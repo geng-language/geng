@@ -1,0 +1,214 @@
+module Test.Argparse.Program exposing (suites)
+
+{-| Integration tests for `Argparse.Program`'s `Outcome` → exit-code mapping.
+
+`Argparse.Program` does I/O and sets the process exit code, so it can't be exercised
+by the pure `gren-lang/test` suite: awaiting its work *in the test process*
+would clobber the runner's own exit code. Instead we drive built example
+programs as child processes (via `ChildProcess.run`) and assert on the
+observable result — exit code plus which stream carried output. This is the
+Gren-native replacement for the old `tests/exit-codes.sh`.
+
+Two examples route all three failure paths through one file-reading command:
+
+  - non-empty file → `Task.succeed {}` → exit 0, size on stdout
+  - empty file     → `Task.fail Argparse.Program.ExitFailure` → exit 1, note on stderr
+  - missing file   → `Task.fail (Argparse.Program.ExitMessage ...)` → exit 1, error on stderr
+
+We run the same three assertions against both, since they cover the two
+context-acquiring runners:
+
+  - `with-permissions/` uses `runWithContext`, invoked as `count <file>`
+  - `root-with-permissions/` uses `runRootWithContext`, invoked as `<file>`
+    (rootless: no command word)
+
+The only difference is whether a `count` command word precedes the path, so the
+per-example config supplies that. Both examples are built by `run-tests.sh`
+before this suite runs; we invoke each with its own directory as the working
+directory, mirroring how the examples are meant to be used (`./run.sh …`), and
+so each can resolve the non-empty `geng.toml` that ships alongside it.
+-}
+
+import Bytes exposing (Bytes)
+import ChildProcess
+import Expect
+import Task exposing (Task)
+import Test exposing (Suite)
+
+
+{-| The examples run as programs, each run once by its suite's `setUpSuite`,
+whose tests look at what it did.
+-}
+suites : ChildProcess.Permission -> Array Suite
+suites cpPerm =
+    outcomeSuites cpPerm
+        { label = "runWithContext (with-permissions)"
+        , dir = "../examples/with-permissions"
+        , argsFor = \file -> [ "count", file ]
+        }
+        ++ outcomeSuites cpPerm
+            { label = "runRootWithContext (root-with-permissions)"
+            , dir = "../examples/root-with-permissions"
+            , argsFor = \file -> [ file ]
+            }
+        ++ [ multilineErrorSuite cpPerm ]
+
+
+-- The three `Outcome` paths, run against one example. `argsFor` turns a target
+-- filename into the example's full argument array — that's the only thing that
+-- differs between the command-word (`count <file>`) and rootless (`<file>`)
+-- runners.
+outcomeSuites :
+    ChildProcess.Permission
+    -> { label : String, dir : String, argsFor : String -> Array String }
+    -> Array Suite
+outcomeSuites cpPerm { label, dir, argsFor } =
+    [ succeedsSuite label cpPerm dir (argsFor "geng.toml")
+    , failsQuietlySuite label cpPerm dir (argsFor "/dev/null")
+    , errorsSuite label cpPerm dir (argsFor "/no/such/file")
+    ]
+
+
+-- `node app <args...>`, run in the given example's own directory so the example
+-- can resolve input files the way its docs do (e.g. `geng.toml`, a non-empty
+-- file that ships with each example).
+runExample :
+    ChildProcess.Permission
+    -> String
+    -> Array String
+    -> Task ChildProcess.FailedRun ChildProcess.SuccessfulRun
+runExample cpPerm dir args =
+    ChildProcess.run cpPerm
+        "node"
+        (Array.pushFirst "app" args)
+        { ChildProcess.defaultRunOptions | workingDirectory = ChildProcess.SetWorkingDirectory dir }
+
+
+bytesToString : Bytes -> String
+bytesToString bytes =
+    Maybe.withDefault "" (Bytes.toString bytes)
+
+
+{-| A suite whose `setUpSuite` is the run and whose tests are given what it
+answered.
+-}
+ranSuite : String -> Task String run -> Array (Test.Test run) -> Suite
+ranSuite name ran tests =
+    Test.suite
+        { name = name
+        , setUpSuite = ran
+        , tearDownSuite = Test.noTearDown
+        , setUp = Task.succeed
+        , tearDown = Test.noTearDown
+        , tests = tests
+        }
+
+
+{-| A run that should succeed, or why it did not.
+-}
+succeeded : Task ChildProcess.FailedRun ChildProcess.SuccessfulRun -> Task String ChildProcess.SuccessfulRun
+succeeded run =
+    run |> Task.mapError (\failure -> "the program did not succeed: " ++ describeFailure failure)
+
+
+-- A child process can fail two ways: the program itself exited non-zero
+-- (`ProgramError`, what every failing case here expects), or Node couldn't even
+-- launch it (`InitError` — e.g. `node` missing). Answer the `ProgramError`
+-- fields; an `InitError`, or a run that succeeded, is the suite's error.
+programError :
+    Task ChildProcess.FailedRun ChildProcess.SuccessfulRun
+    -> Task String { exitCode : Int, stdout : Bytes, stderr : Bytes }
+programError run =
+    run
+        |> Task.map (\_ -> Err "the program succeeded")
+        |> Task.onError
+            (\failure ->
+                when failure is
+                    ChildProcess.ProgramError fields ->
+                        when fields.ending is
+                            ChildProcess.ExitedWith code ->
+                                Task.succeed (Ok { exitCode = code, stdout = fields.stdout, stderr = fields.stderr })
+
+                            _ ->
+                                Task.succeed (Err (describeFailure failure))
+
+                    ChildProcess.InitError _ ->
+                        Task.succeed (Err (describeFailure failure))
+            )
+        |> Task.andThen
+            (\result ->
+                when result is
+                    Ok fields ->
+                        Task.succeed fields
+
+                    Err why ->
+                        Task.fail why
+            )
+
+
+describeFailure : ChildProcess.FailedRun -> String
+describeFailure failure =
+    when failure is
+        ChildProcess.ProgramError { ending } ->
+            "it " ++ ChildProcess.describeEnding ending
+
+        ChildProcess.InitError { program, errorCode } ->
+            "Could not launch the example program '" ++ program ++ "': " ++ errorCode
+
+
+succeedsSuite : String -> ChildProcess.Permission -> String -> Array String -> Suite
+succeedsSuite label cpPerm dir args =
+    -- geng.toml ships with the example and is non-empty → exit 0, size on stdout.
+    ranSuite (label ++ ": count of a non-empty file succeeds")
+        (succeeded (runExample cpPerm dir args))
+        [ Test.pure "reports the size on stdout" <| \{ stdout } ->
+            Expect.equal True
+                (String.contains "bytes" (bytesToString stdout))
+        , Test.pure "writes nothing to stderr" <| \{ stderr } ->
+            Expect.equal "" (bytesToString stderr)
+        ]
+
+
+failsQuietlySuite : String -> ChildProcess.Permission -> String -> Array String -> Suite
+failsQuietlySuite label cpPerm dir args =
+    -- /dev/null reads as empty → Task.fail Argparse.Program.ExitFailure → exit 1, note on stderr,
+    -- nothing on stdout.
+    ranSuite (label ++ ": count of an empty file fails quietly")
+        (programError (runExample cpPerm dir args))
+        [ Test.pure "exits 1" <| \{ exitCode } -> Expect.equal 1 exitCode
+        , Test.pure "writes nothing to stdout" <| \{ stdout } ->
+            Expect.equal "" (bytesToString stdout)
+        , Test.pure "explains itself on stderr" <| \{ stderr } ->
+            Expect.equal True
+                (String.contains "is empty" (bytesToString stderr))
+        ]
+
+
+errorsSuite : String -> ChildProcess.Permission -> String -> Array String -> Suite
+errorsSuite label cpPerm dir args =
+    -- A missing file fails the task → exit 1, diagnostic on stderr.
+    ranSuite (label ++ ": count of a missing file errors")
+        (programError (runExample cpPerm dir args))
+        [ Test.pure "exits 1" <| \{ exitCode } -> Expect.equal 1 exitCode
+        , Test.pure "writes nothing to stdout" <| \{ stdout } ->
+            Expect.equal "" (bytesToString stdout)
+        , Test.pure "writes a diagnostic to stderr" <| \{ stderr } ->
+            Expect.notEqual "" (bytesToString stderr)
+        ]
+
+
+-- A failed task's `String` is printed to stderr verbatim — it must NOT be run
+-- through `PP.text`, which would flatten every newline into a space. The
+-- `multiline-error` example always fails its task with "line one\nline two", so
+-- a faithful printer keeps the two on separate lines; the old PP.text path
+-- joined them with a space.
+multilineErrorSuite : ChildProcess.Permission -> Suite
+multilineErrorSuite cpPerm =
+    ranSuite "task-failure diagnostic preserves newlines"
+        (programError (runExample cpPerm "../examples/multiline-error" []))
+        [ Test.pure "exits 1" <| \{ exitCode } -> Expect.equal 1 exitCode
+        , Test.pure "keeps the newline between the two lines" <| \{ stderr } ->
+            Expect.equal True (String.contains "line one\nline two" (bytesToString stderr))
+        , Test.pure "does not collapse the newline into a space" <| \{ stderr } ->
+            Expect.equal False (String.contains "line one line two" (bytesToString stderr))
+        ]

@@ -1,0 +1,109 @@
+module Main exposing (main)
+
+{-| The low-level alternative to `Argparse.Program.run`: call `Argparse.Parser.run`
+yourself and handle every `CommandParseResult` constructor by hand. Use this
+when you need a custom exit code or your own model/update loop.
+
+This version exits `2` (not `1`) on a usage error, to show that the exit code
+is entirely under your control.
+
+    ./run.sh greet World --loud
+    ./run.sh greet World
+    ./run.sh --help
+-}
+
+import Argparse.Parser
+import Argparse.PrettyPrinter as PP
+import Node
+import Task exposing (Task)
+import WebStream.Log
+
+
+type Command
+    = Greet { name : String, loud : Bool }
+
+
+parser : Argparse.Parser.App Command
+parser =
+    { name = "hello"
+    , version = "1.0.0"
+    , intro = PP.words "A greeter wired up by hand."
+    , outro = PP.empty
+    , commands =
+        Argparse.Parser.defineGroup
+            |> Argparse.Parser.withCommand
+                { word = "greet"
+                , arguments =
+                    Argparse.Parser.oneArg
+                        { value = nameParser
+                        , help = "Who to greet"
+                        }
+                , flags =
+                    Argparse.Parser.initFlags (\loud -> { loud = loud })
+                        |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "loud") "Shout the greeting"
+                , commonDescription = Just "Greet someone by name."
+                , summary = "The `greet` command says hello:"
+                , example = PP.words "hello greet World --loud"
+                , builder =
+                    \name flags ->
+                        Greet { name = name, loud = flags.loud }
+                }
+    }
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                let
+                    args =
+                        Array.dropFirst 2 env.args
+
+                    out doc =
+                        WebStream.Log.line env.stdout (PP.toString doc)
+
+                    -- Full control: usage errors exit with code 2, not the conventional 1.
+                    usageError doc =
+                        WebStream.Log.line env.stderr (PP.toString doc)
+                            |> Task.andThen (\_ -> Node.setExitCode 2)
+                in
+                when Argparse.Parser.run args parser is
+                    Argparse.Parser.UnknownCommand name ->
+                        usageError (PP.text ("Unknown command: " ++ name))
+
+                    Argparse.Parser.BadFlags err ->
+                        usageError (Argparse.Parser.flagErrorPrettified err)
+
+                    Argparse.Parser.BadArguments err ->
+                        usageError (Argparse.Parser.argumentErrorPrettified err)
+
+                    Argparse.Parser.HelpText doc ->
+                        out doc
+
+                    Argparse.Parser.Success cmd ->
+                        when cmd is
+                            Greet { name, loud } ->
+                                out (PP.text (greeting name loud))
+            )
+
+
+greeting : String -> Bool -> String
+greeting name loud =
+    let
+        base =
+            "Hello, " ++ name
+    in
+    if loud then
+        String.toUpper base ++ "!"
+
+    else
+        base ++ "."
+
+
+nameParser : Argparse.Parser.ValueParser String
+nameParser =
+    { label = "name"
+    , fn = Just
+    , examples = [ "World" ]
+    }

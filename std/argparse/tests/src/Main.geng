@@ -1,0 +1,28 @@
+module Main exposing (main)
+
+import ChildProcess
+import Node
+import Task exposing (Task)
+import Test.Argparse.Parser
+import Test.Argparse.PrettyPrinter
+import Test.Argparse.Program
+import Test.Runner.Node
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Test.Runner.Node.runWith env
+                    { init = ChildProcess.initialize
+                    , fileSystem = \_ -> Nothing
+                    , globalSetUp = \_ -> Task.succeed {}
+                    , globalTearDown = \_ -> Task.succeed {}
+                    , suites =
+                        \cpPerm ->
+                            Test.Argparse.Parser.suites
+                                ++ Test.Argparse.PrettyPrinter.suites
+                                ++ Test.Argparse.Program.suites cpPerm
+                    }
+            )

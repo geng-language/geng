@@ -1,0 +1,1772 @@
+module Argparse.Parser exposing
+    ( App
+    , Arg
+    --
+    , ArgumentParser
+    , ArgumentParserError(..)
+    --
+    , Command
+    , CommandParseResult(..)
+    , FlagName(..)
+    --
+    , FlagParser
+    , FlagParserError(..)
+    --
+    , GroupParser
+    --
+    , ValueParser
+    , argumentErrorPrettified
+    , defineGroup
+    , flag
+    , flagErrorPrettified
+    , initFlags
+    , intParser
+    , mapArgs
+    , noArgs
+    , noFlags
+    , oneArg
+    , oneArgThenRest
+    , oneOfArgs
+    , oneOrMoreArgs
+    , optionalArg
+    --
+    , pathParser
+    , requiredFlag
+    , run
+    , runCommand
+    , stringParser
+    , threeArgs
+    , toggle
+    , twoArgs
+    , withCommand
+    , withPrefix
+    , zeroOrMoreArgs
+    )
+
+{-| A module for parsing arguments from the command line. With this you can turn the following
+
+   mycmd greet --overwrite file.txt
+
+Into a data structure.
+
+* `mycmd` is the [Application](#App)
+* `greet` is the [Command](#Command)
+* `--overwrite` is a [Flag](#FlagParser)
+* `file.txt` is an [Argument](#ArgumentParser)
+
+## Application
+
+@docs App, run, runCommand
+
+## Command
+
+@docs Command, CommandParseResult
+
+## Groups
+
+@docs GroupParser, defineGroup, withCommand, withPrefix
+
+## Arguments
+
+@docs ValueParser, Arg, ArgumentParser, ArgumentParserError, argumentErrorPrettified, noArgs, oneArg, twoArgs, threeArgs, zeroOrMoreArgs, oneOrMoreArgs, optionalArg, oneArgThenRest, mapArgs, oneOfArgs
+
+## Flags
+
+@docs FlagParser, FlagName, FlagParserError, flagErrorPrettified, noFlags, initFlags, toggle, flag, requiredFlag
+
+## Common parsers
+
+@docs pathParser, stringParser, intParser
+-}
+
+import Argparse.PrettyPrinter as PP
+import Argparse.Reason as Reason
+import Dict exposing (Dict)
+
+
+{-| Defines a command line application.
+
+* `name` is the name of the application
+* `version` is the application version
+* `commands` is a group of commands that this application recognizes
+* `intro` and `outro` is used when the user calls the application without
+any arguments. They define what text comes before and after the list of
+supported commands.
+-}
+type alias App result =
+    { name : String
+    , version : String
+    , commands : GroupParser result
+    , intro : PP.Document
+    , outro : PP.Document
+    }
+
+
+{-| A parser for a group, or collection, of commands. Build one with
+[defineGroup](#defineGroup), then pipe it through [withCommand](#withCommand)
+and [withPrefix](#withPrefix) to register each command word:
+
+    commands : Argparse.Parser.GroupParser Command
+    commands =
+        Argparse.Parser.defineGroup
+            |> Argparse.Parser.withCommand addCommand    -- word = "add"
+            |> Argparse.Parser.withCommand listCommand   -- word = "list"
+            |> Argparse.Parser.withPrefix "remote" remoteCommands
+
+Given an app named `"mytool"`, the resulting CLI accepts:
+
+    mytool add ...
+    mytool list
+    mytool remote ...
+
+Pass the resulting `GroupParser` as the `commands` field of [App](#App).
+-}
+type GroupParser result
+    = GroupParser
+        { knownCommands : Dict String (Maybe String)
+        , parseFn : String -> String -> Array String -> CommandParseResult result
+        }
+
+
+{-| Defines an empty group of commands. To add commands to this group, you'll
+need to use [withCommand](#withCommand) and [withPrefix](#withPrefix).
+-}
+defineGroup : GroupParser result
+defineGroup =
+    GroupParser
+        { knownCommands = Dict.empty
+        , parseFn = \_appName name _args -> UnknownCommand name
+        }
+
+
+{-| Returns a new group that contains the given command. If there are multiple
+commands in the group with the same `word`, then the last registered command
+wins.
+
+    Argparse.Parser.defineGroup
+        |> Argparse.Parser.withCommand
+            { word = "greet"
+            , arguments = Argparse.Parser.oneArg { value = Argparse.Parser.stringParser, help = "Name to greet" }
+            , flags = Argparse.Parser.noFlags
+            , commonDescription = Just "Say hello."
+            , summary = "The `greet` command prints a greeting:"
+            , example = PP.words "mytool greet Alice"
+            , builder = \name _flags -> Greet name
+            }
+
+This makes `mytool greet Alice` a valid invocation.
+-}
+withCommand :
+    Command args flags result
+    -> GroupParser result
+    -> GroupParser result
+withCommand command (GroupParser { knownCommands, parseFn = next }) =
+    GroupParser
+        { knownCommands = Dict.set command.word command.commonDescription knownCommands
+        , parseFn =
+            \appName name args ->
+                if name /= command.word then
+                    next appName name args
+
+                else
+                    runCommand appName args command
+        }
+
+
+{-| Embeds a group of commands into an existing group, accessible by the given prefix.
+
+    remoteCommands : Argparse.Parser.GroupParser Command
+    remoteCommands =
+        Argparse.Parser.defineGroup
+            |> Argparse.Parser.withCommand addRemoteCommand    -- word = "add"
+            |> Argparse.Parser.withCommand listRemoteCommand   -- word = "list"
+
+    Argparse.Parser.defineGroup
+        |> Argparse.Parser.withPrefix "remote" remoteCommands
+
+This makes `mytool remote add ...` and `mytool remote list` valid invocations.
+`mytool remote --help` lists the commands under the prefix.
+-}
+withPrefix :
+    String
+    -> GroupParser result
+    -> GroupParser result
+    -> GroupParser result
+withPrefix prefix prefixedCommands (GroupParser { knownCommands, parseFn = nextCommand }) =
+    GroupParser
+        { knownCommands = Dict.set prefix Nothing knownCommands
+        , parseFn =
+            \appName name args ->
+                if name /= prefix then
+                    nextCommand appName name args
+
+                else
+                    runPrefix appName prefix args prefixedCommands
+        }
+
+
+{-| Takes input from the user in the form of an `Array` of `String`, and parses it according
+to the given `App` definition.
+-}
+run : Array String -> App result -> CommandParseResult result
+run tokens appDef =
+    let
+        (GroupParser { parseFn = parse }) =
+            appDef.commands
+    in
+    when Array.popFirst tokens is
+        Just { first = command, rest = rawTokensAfterCommand } ->
+            when command is
+                -- If the "command" that was found is actually
+                -- one of our special flags, handle it here.
+                -- Otherwise, call the parse function.
+                "--version" ->
+                    HelpText <| PP.text appDef.version
+
+                "--help" ->
+                    HelpText <| appHelpText appDef
+
+                "-h" ->
+                    HelpText <| appHelpText appDef
+
+                _ ->
+                    parse appDef.name command rawTokensAfterCommand
+
+        Nothing ->
+            -- There's no first token, thus, no command, so show the Help.
+            meant Reason.FromOutside (HelpText <| appHelpText appDef)
+
+
+appHelpText : App result -> PP.Document
+appHelpText appDef =
+    let
+        (GroupParser { knownCommands }) =
+            appDef.commands
+
+        commonCommands =
+            knownCommands
+                |> Dict.mapAndKeepJust
+                    (\_name commonDescription -> commonDescription)
+
+        knownCommandsDocument =
+            PP.verticalBlock
+                [ knownCommands
+                    |> Dict.keys
+                    |> Array.map
+                        (\command -> PP.text <| appDef.name ++ " " ++ command)
+                    |> PP.verticalBlock
+                    |> PP.indent
+                    |> PP.color PP.Cyan
+                , PP.empty
+                , PP.block
+                    [ PP.text "Adding the "
+                    , PP.color PP.Cyan <| PP.text "--help"
+                    , PP.text " "
+                    , PP.words
+                        "flag gives you more details about a specific command."
+                    ]
+                ]
+
+        commandBlock =
+            if Dict.isEmpty commonCommands then
+                PP.verticalBlock
+                    [ PP.words
+                        "In order to do something useful, you need to give me a command. Here's a full list:"
+                    , PP.empty
+                    , knownCommandsDocument
+                    ]
+
+            else
+                PP.verticalBlock
+                    [ PP.words "The most common commands are:"
+                    , PP.empty
+                    , commonCommands
+                        |> Dict.foldl
+                            (\name description acc ->
+                                Array.pushLast
+                                    (PP.verticalBlock
+                                        [ PP.intenseColor PP.Cyan <|
+                                            PP.text (appDef.name ++ " " ++ name)
+                                        , PP.indent <|
+                                            PP.words description
+                                        , PP.empty
+                                        ]
+                                    )
+                                    acc
+                            )
+                            []
+                        |> PP.verticalBlock
+                        |> PP.indent
+                    , PP.words
+                        "There are a bunch of other commands as well though. Here is a full list:"
+                    , PP.empty
+                    , knownCommandsDocument
+                    ]
+    in
+    PP.verticalBlock
+        [ appDef.intro
+        , PP.empty
+        , commandBlock
+        , PP.empty
+        , appDef.outro
+        , PP.empty
+        ]
+
+
+runPrefix :
+    String
+    -> String
+    -> Array String
+    -> GroupParser result
+    -> CommandParseResult result
+runPrefix appName prefixName rawTokensAfterPrefix (GroupParser { parseFn = parse } as groupParser) =
+    when Array.popFirst rawTokensAfterPrefix is
+        Just { first = command, rest = rawTokens } ->
+            when command is
+                -- `mytool prefix --help` lists the prefix's commands, the same
+                -- way the bare `mytool prefix` does. Without this, `--help`
+                -- would be treated as a command name and reported as unknown.
+                -- `-h` is honored as an alias for `--help`.
+                "--help" ->
+                    HelpText <| prefixHelpText appName prefixName groupParser
+
+                "-h" ->
+                    HelpText <| prefixHelpText appName prefixName groupParser
+
+                _ ->
+                    -- the prefix is part of the command's name in its help:
+                    -- `mytool remote add --help` shows `mytool remote add ...`
+                    parse (appName ++ " " ++ prefixName) command rawTokens
+
+        Nothing ->
+            meant Reason.FromOutside (HelpText <| prefixHelpText appName prefixName groupParser)
+
+
+prefixHelpText : String -> String -> GroupParser result -> PP.Document
+prefixHelpText appName prefixName (GroupParser { knownCommands }) =
+    let
+        knownCommandsDocument =
+            PP.verticalBlock
+                [ knownCommands
+                    |> Dict.keys
+                    |> Array.map
+                        (\command ->
+                            PP.text <| appName
+                                ++ " "
+                                ++ prefixName
+                                ++ " "
+                                ++ command
+                        )
+                    |> PP.verticalBlock
+                    |> PP.indent
+                    |> PP.color PP.Cyan
+                , PP.empty
+                , PP.block
+                    [ PP.text "Adding the "
+                    , PP.color PP.Cyan <| PP.text "--help"
+                    , PP.text " "
+                    , PP.words
+                        "flag gives you more details about a specific command."
+                    ]
+                ]
+    in
+    PP.verticalBlock
+        [ PP.words
+            "This is just a prefix. In order to do something useful, you need to give me a command. Here's a full list:"
+        , PP.empty
+        , knownCommandsDocument
+        , PP.empty
+        ]
+
+
+-- COMMAND
+
+
+{-| Definition of a command.
+
+- `word` — the sub-command word the user types (e.g. `"add"` → `todo add …`).
+- `arguments` — the positional arguments this command accepts.
+- `flags` — the flags this command accepts.
+- `commonDescription` — if `Just`, a one-line description shown next to this
+  command in the app-level `--help` listing. Pass `Nothing` to hide the command
+  from that listing.
+- `summary` — a sentence or two shown at the top of this command's own
+  `--help` page.
+- `example` — a usage example rendered below the summary on this command's
+  `--help` page.
+- `builder` — converts the parsed arguments and flags into your own command
+  type.
+-}
+type alias Command args flags result =
+    { word : String
+    , arguments : ArgumentParser args
+    , flags : FlagParser flags
+    , commonDescription : Maybe String
+    , summary : String
+    , example : PP.Document
+    , builder : args -> flags -> result
+    }
+
+
+{-| What the command line gave a flag: nothing after it (`--verbose`), or a
+value (`--title=x`, `--title x`), which may be empty (`--title=`, `--title ""`).
+-}
+type FlagValue
+    = Bare
+    | Given String
+
+
+{-| The result of parsing user input.
+-}
+type CommandParseResult a
+    = UnknownCommand String
+    | BadFlags FlagParserError
+    | BadArguments ArgumentParserError
+    | HelpText PP.Document
+    | Success a
+
+
+parseRawTokens :
+    KnownFlags
+    -> Array String
+    -> { flags : Dict String FlagValue, args : Array String }
+parseRawTokens knownFlags tokens =
+    let
+        shortAliasMap : Dict String String
+        shortAliasMap =
+            Dict.foldl
+                (\key desc acc ->
+                    when desc.name is
+                        LongOnly _ ->
+                            acc
+
+                        ShortOnly short ->
+                            Dict.set short key acc
+
+                        Both { short } ->
+                            Dict.set short key acc
+                )
+                Dict.empty
+                knownFlags
+
+        -- Split a "lhs=rhs" string (left-hand-side, right-hand-side),
+        -- on the first equals sign ("="), but where the rhs can have ='s.
+        -- If there is indeed a "lhs=rhs" pattern, return Just LHS RHS,
+        -- otherwise return Nothing.
+        splitOnFirstEqual : String -> Maybe { lhs : String, rhs : String }
+        splitOnFirstEqual input =
+            let
+                equalIndex =
+                    String.firstIndexOf "=" input
+            in
+            when equalIndex is
+                Nothing ->
+                    meant Reason.Bare Nothing
+
+                Just i ->
+                    Just
+                        { lhs = String.takeFirst (i) input
+                        , rhs = String.dropFirst (i + 1) input
+                        }
+
+        -- Special handling for flag tokens that do not have a "=" in them.
+        -- This would be '--flag value', but not '--flag=value'
+        handleBareFlag : String -> Array String -> { flags : Dict String FlagValue, args : Array String } -> { flags : Dict String FlagValue, args : Array String }
+        handleBareFlag canonKey rest acc =
+            when Dict.get canonKey knownFlags is
+                Just desc ->
+                    -- Only a value-taking flag consumes the next token. A
+                    -- toggle (or a value flag with no following token) just
+                    -- gets recorded with an empty value.
+                    when desc.kind is
+                        TakesValue _ ->
+                            if Array.length rest > 0 then
+                                let
+                                    nextToken =
+                                        Array.getProven 0 rest
+                                in
+                                {- if we wanted to allow '--output --legal-filename',
+                                   we would set the canonKey/nextToken as key/value
+                                   here, and stepNext into the rest of the tokens.
+                                       let
+                                           restWithoutValue =
+                                               Array.dropFirst 1 rest
+                                       in
+                                       stepNext restWithoutValue { acc | flags = Dict.set canonKey nextToken acc.flags }
+                                -}
+                                -- Check the next token; does it look like a --flag ?
+                                if not (String.startsWith "--" nextToken) then
+                                    -- It does not look like a --flag. Use it as a value
+                                    let
+                                        restWithoutValue =
+                                            Array.dropFirst 1 rest
+                                    in
+                                    stepNext restWithoutValue
+                                        { acc
+                                            | flags =
+                                                Dict.set canonKey
+                                                    (Given nextToken)
+                                                    acc.flags
+                                        }
+
+                                else
+                                    -- It does look like a --flag. Even though we know
+                                    -- that the flag we're currently processing needs
+                                    -- a value, don't give it a value. This will later
+                                    -- trigger the error handling to report either that
+                                    -- the next flags is an unknown flag, or that
+                                    -- this flag is missing a value.
+                                    stepNext rest
+                                        { acc | flags = Dict.set canonKey Bare acc.flags }
+
+                            else
+                                -- No next token available to use as a value
+                                stepNext rest
+                                    { acc | flags = Dict.set canonKey Bare acc.flags }
+
+                        Toggle ->
+                            stepNext rest
+                                { acc | flags = Dict.set canonKey Bare acc.flags }
+
+                Nothing ->
+                    -- Unknown flag. Treat as toggle (validation happens later)
+                    meant Reason.NotKnown (stepNext rest { acc | flags = Dict.set canonKey Bare acc.flags })
+
+        -- Handle a short flag token: '-a', '-a=value', or '-a value'
+        handleShortFlag : String -> Array String -> { flags : Dict String FlagValue, args : Array String } -> { flags : Dict String FlagValue, args : Array String }
+        handleShortFlag withoutDash rest acc =
+            let
+                maybeFlagValue =
+                    splitOnFirstEqual withoutDash
+            in
+            when maybeFlagValue is
+                Just { lhs = shortChar, rhs = value } ->
+                    -- "-a=value" form: resolve alias then store directly
+                    let
+                        resolvedKey =
+                            Dict.get shortChar shortAliasMap
+                                |> Maybe.withDefault (meant Reason.NotKnown ("-" ++ shortChar))
+                    in
+                    stepNext rest
+                        { acc | flags = Dict.set resolvedKey (Given value) acc.flags }
+
+                Nothing ->
+                    -- bare "-a" form: resolve alias then delegate to handleBareFlag
+                    meant Reason.Bare
+                        (handleBareFlag
+                            (Dict.get withoutDash shortAliasMap
+                                |> Maybe.withDefault (meant Reason.NotKnown ("-" ++ withoutDash))
+                            )
+                            rest
+                            acc
+                        )
+
+        -- A token that starts with "-" but is not a flag: "-" alone, which
+        -- by convention means standard input, and a negative number such as
+        -- "-5" when no short flag starts with a digit (as Python's argparse
+        -- does), so that a command can take one as an argument.
+        positionalDash : String -> Bool
+        positionalDash token =
+            (token == "-")
+                || (String.any Char.isDigit (String.takeFirst 1 (String.dropFirst 1 token))
+                        && not (Dict.any (\short _ -> String.any Char.isDigit (String.takeFirst 1 short)) shortAliasMap)
+                   )
+
+        -- Step into the next token
+        stepNext : Array String -> { flags : Dict String FlagValue, args : Array String } -> { flags : Dict String FlagValue, args : Array String }
+        stepNext tokens_ acc =
+            when Array.popFirst tokens_ is
+                Just { first = token, rest = remaining } ->
+                    if String.startsWith "--" token then
+                        let
+                            withoutPrefix =
+                                String.dropFirst 2 token
+                        in
+                        when splitOnFirstEqual withoutPrefix is
+                            Just { lhs = flagName, rhs = value } ->
+                                -- '--flag=value'
+                                stepNext remaining
+                                    { acc | flags = Dict.set flagName (Given value) acc.flags }
+
+                            Nothing ->
+                                -- Bare flag (--flag with no '=') needs special handling
+                                meant Reason.Bare
+                                    (if withoutPrefix == "" then
+                                        -- Special case: "--" stops flag parsing (POSIX convention)
+                                        -- Discard "--" and treat the rest as positional args
+                                        { acc | args = acc.args ++ remaining }
+
+                                     else
+                                        handleBareFlag withoutPrefix remaining acc
+                                    )
+
+                    else if String.startsWith "-" token && not (positionalDash token) then
+                        -- Short flag: "-a", "-a=value", or "-a value"
+                        handleShortFlag (String.dropFirst 1 token)
+                            remaining
+                            acc
+
+                    else
+                        -- Positional argument
+                        stepNext remaining { acc | args = Array.pushLast token acc.args }
+
+                Nothing ->
+                    -- There are no more tokens.
+                    meant Reason.NoMore acc
+    in
+    stepNext tokens { flags = Dict.empty, args = [] }
+
+
+{-| Parses tokens against a *single* [Command](#Command), without first
+consuming a command word. Use this to build a tool that has no sub-commands —
+just flags and arguments, like `mytool --loud World` — where [run](#run) would
+otherwise treat the first token (`--loud`) as a command name.
+
+`appName` is only used to render the usage line in `--help` output. The command
+word in `--help` comes from `spec.word`; pass an empty `word` for a rootless
+tool so the usage line reads `mytool <args>`. `--help` (and its alias `-h`) is
+handled here (it yields [HelpText](#CommandParseResult)); `--version`, being application-level,
+is not — intercept it yourself, as [Argparse.Program.runRoot](Argparse.Program#runRoot)
+does.
+-}
+runCommand :
+    String
+    -> Array String
+    -> Command args flags result
+    -> CommandParseResult result
+runCommand appName rawTokens spec =
+    let
+        (FlagParser { knownFlags, parseFn = parseFlags }) =
+            spec.flags
+
+        helpFlagDesc =
+            { kind = Toggle
+            , description = "Show this help text"
+            , name = Both { long = "help", short = "h" }
+            , required = False
+            }
+
+        knownFlagsWithHelp =
+            Dict.set "help" helpFlagDesc knownFlags
+
+        { flags, args } =
+            parseRawTokens knownFlagsWithHelp rawTokens
+
+        (ArgumentParser { parseFn = parseArgs }) =
+            spec.arguments
+    in
+    if Dict.get "help" flags == Just Bare then
+        -- The user gave a command and a --help or -h flag
+        HelpText <| commandHelpText appName spec
+
+    else
+        when
+            { argResult = parseArgs args
+            , flagResult = parseFlags knownFlags (Dict.remove "help" flags)
+            }
+        is
+            { argResult = Ok argValue, flagResult = Ok flagValues } ->
+                Success <| spec.builder argValue flagValues
+
+            { argResult = Err err } ->
+                BadArguments err
+
+            { flagResult = Err err } ->
+                BadFlags err
+
+
+commandHelpText : String -> Command args flags result -> PP.Document
+commandHelpText appName spec =
+    let
+        (ArgumentParser { usage = argumentType, positionals }) =
+            spec.arguments
+
+        (FlagParser { knownFlags }) =
+            spec.flags
+
+        argDocument =
+            positionals
+                |> Array.mapAndFlatten
+                    (\positional ->
+                        [ PP.text ("<" ++ positional.name ++ ">")
+                            |> PP.color PP.Cyan
+                        , PP.words positional.description
+                            |> PP.indent
+                        , PP.empty
+                        ]
+                    )
+                |> PP.verticalBlock
+                |> PP.indent
+
+        argumentsSection =
+            if Array.any (\p -> p.description /= "") positionals then
+                [ PP.words "Arguments:"
+                , PP.empty
+                , argDocument
+                ]
+
+            else
+                []
+
+        flagDocument =
+            Dict.foldl
+                (\_ flagDescription acc ->
+                    Array.prepend acc
+                        [ PP.text
+                            (renderFlagDisplayLine flagDescription)
+                            |> PP.color PP.Cyan
+                        , PP.words flagDescription.description
+                            |> PP.indent
+                        , PP.empty
+                        ]
+                )
+                []
+                knownFlags
+                |> PP.verticalBlock
+                |> PP.indent
+
+        flagsSection =
+            if Dict.isEmpty knownFlags then
+                []
+
+            else
+                [ PP.words
+                    "You can customize this command with the following flags:"
+                , PP.empty
+                , flagDocument
+                ]
+    in
+    PP.verticalBlock <|
+        [ PP.words spec.summary
+        , PP.empty
+        , PP.words (appName ++ " " ++ spec.word ++ " " ++ argumentType)
+            |> PP.indent
+            |> PP.color PP.Cyan
+        , PP.empty
+        , spec.example
+        , PP.empty
+        ]
+        ++ argumentsSection
+        ++ flagsSection
+
+
+-- ARGS
+
+
+{-| Arguments are values that a [Command](#Command) requires to function. An `ArgumentParser`
+is a way of converting an arbitrary number of `String` inputs into Gren values.
+-}
+type ArgumentParser val
+    = ArgumentParser
+        { usage : String
+        , positionals : Array PositionalHelp
+        , parseFn : Array String -> Result ArgumentParserError val
+        }
+
+
+{-| Defines how a raw string argument is converted to a typed value.
+
+* `label` — the placeholder name shown in usage lines, e.g. `"count"` renders as `<count>`
+* `fn` — converts the raw string to the target type; return `Nothing` to signal a parse failure
+* `examples` — one or more example values shown in `--help` output
+
+For example, an integer parser:
+
+    intParser : Argparse.Parser.ValueParser Int
+    intParser =
+        { label = "count"
+        , fn = String.toInt
+        , examples = [ "1", "10" ]
+        }
+
+    -- mytool run --limit 5
+    Argparse.Parser.flag (Argparse.Parser.LongOnly "limit") intParser "Maximum number of items"
+-}
+type alias ValueParser val =
+    { label : String
+    , fn : (String -> Maybe val)
+    , examples : Array String
+    }
+
+
+{-| A single positional argument: a [ValueParser](#ValueParser) plus a `help`
+string describing what the argument means. The help is shown, per argument, in
+the command's `--help` output.
+-}
+type alias Arg val =
+    { value : ValueParser val
+    , help : String
+    }
+
+
+{-| Per-positional metadata retained so command help can describe each argument.
+Internal; built from the [Arg](#Arg)s given to the argument combinators.
+-}
+type alias PositionalHelp =
+    { name : String
+    , description : String
+    , examples : Array String
+    }
+
+
+positionalFromArg : Arg val -> PositionalHelp
+positionalFromArg arg =
+    { name = arg.value.label
+    , description = arg.help
+    , examples = arg.value.examples
+    }
+
+
+{-| There are mainly two things that can go wrong when parsing arguments. You can either get an
+unexpected number of arguments or one or more of those arguments may fail to parse.
+-}
+type ArgumentParserError
+    = ArgumentParserWrongArity { expected : Int, actual : Int }
+    | ArgumentParserInvalidArgument { argument : String, title : String, examples : Array String }
+
+
+{-| Turns an [ArgumentParserError](#ArgumentParserError) into a prettified `String`.
+-}
+argumentErrorPrettified : ArgumentParserError -> PP.Document
+argumentErrorPrettified err =
+    when err is
+        ArgumentParserWrongArity info ->
+            PP.verticalBlock
+                [ PP.words <|
+                    "I was expecting "
+                    ++ String.fromInt info.expected
+                    ++ " arguments, but seem to have received "
+                    ++ String.fromInt info.actual
+                    ++ "."
+                , PP.empty
+                ]
+
+        ArgumentParserInvalidArgument info ->
+            PP.verticalBlock
+                [ PP.words "I'm having trouble with this argument:"
+                , PP.empty
+                , PP.text info.argument
+                    |> PP.color PP.Red
+                    |> PP.indent
+                , PP.empty
+                , PP.block
+                    [ PP.words "It's supposed to be a"
+                    , PP.text (" <" ++ info.title ++ "> ")
+                        |> PP.color PP.Yellow
+                    , PP.words "value, like one of these:"
+                    ]
+                , PP.empty
+                , info.examples
+                    |> Array.map PP.text
+                    |> PP.verticalBlock
+                    |> PP.color PP.Green
+                    |> PP.indent
+                , PP.empty
+                ]
+
+
+{-| Some [Command](#Command)s doesn't require arguments. This parser checks that exactly 0
+arguments were provided.
+-}
+noArgs : ArgumentParser {}
+noArgs =
+    ArgumentParser
+        { usage = ""
+        , positionals = []
+        , parseFn =
+            \args ->
+                if Array.length args /= 0 then
+                    Err <|
+                        ArgumentParserWrongArity
+                            { expected = 0, actual = Array.length args }
+
+                else
+                    Ok {}
+        }
+
+
+{-| Parses exactly one argument.
+-}
+oneArg : Arg val -> ArgumentParser val
+oneArg arg =
+    ArgumentParser
+        { usage = "<" ++ arg.value.label ++ ">"
+        , positionals = [ positionalFromArg arg ]
+        , parseFn =
+            \args ->
+                when args is
+                    [ value ] ->
+                        arg.value.fn value
+                            |> Maybe.map Ok
+                            |> Maybe.withDefault
+                                (meant Reason.FromOutside
+                                    (Err <|
+                                        ArgumentParserInvalidArgument
+                                            { argument = value
+                                            , title = arg.value.label
+                                            , examples = arg.value.examples
+                                            }
+                                    )
+                                )
+
+                    _ ->
+                        Err <|
+                            ArgumentParserWrongArity
+                                { expected = 1, actual = Array.length args }
+        }
+
+
+{-| Parses exactly two arguments.
+-}
+twoArgs : (a -> b -> c) -> Arg a -> Arg b -> ArgumentParser c
+twoArgs combine firstArg secondArg =
+    ArgumentParser
+        { usage = "<" ++ firstArg.value.label ++ "> <" ++ secondArg.value.label ++ ">"
+        , positionals = [ positionalFromArg firstArg, positionalFromArg secondArg ]
+        , parseFn =
+            \args ->
+                when args is
+                    [ first, second ] ->
+                        when
+                            { first = firstArg.value.fn first
+                            , second = secondArg.value.fn second
+                            }
+                        is
+                            { first = Just firstOk, second = Just secondOk } ->
+                                Ok <| combine firstOk secondOk
+
+                            { first = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = first
+                                        , title = firstArg.value.label
+                                        , examples = firstArg.value.examples
+                                        }
+
+                            { second = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = second
+                                        , title = secondArg.value.label
+                                        , examples = secondArg.value.examples
+                                        }
+
+                    _ ->
+                        Err <|
+                            ArgumentParserWrongArity
+                                { expected = 2, actual = Array.length args }
+        }
+
+
+{-| Parses exactly three arguments.
+-}
+threeArgs : (a -> b -> c -> d) -> Arg a -> Arg b -> Arg c -> ArgumentParser d
+threeArgs combine firstArg secondArg thirdArg =
+    ArgumentParser
+        { usage =
+            "<"
+                ++ String.join "> <"
+                    [ firstArg.value.label
+                    , secondArg.value.label
+                    , thirdArg.value.label
+                    ]
+                ++ ">"
+        , positionals =
+            [ positionalFromArg firstArg
+            , positionalFromArg secondArg
+            , positionalFromArg thirdArg
+            ]
+        , parseFn =
+            \args ->
+                when args is
+                    [ first, second, third ] ->
+                        when
+                            { first = firstArg.value.fn first
+                            , second = secondArg.value.fn second
+                            , third = thirdArg.value.fn third
+                            }
+                        is
+                            { first = Just firstOk, second = Just secondOk, third = Just thirdOk } ->
+                                Ok <| combine firstOk secondOk thirdOk
+
+                            { first = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = first
+                                        , title = firstArg.value.label
+                                        , examples = firstArg.value.examples
+                                        }
+
+                            { second = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = second
+                                        , title = secondArg.value.label
+                                        , examples = secondArg.value.examples
+                                        }
+
+                            { third = Nothing } ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = third
+                                        , title = thirdArg.value.label
+                                        , examples = thirdArg.value.examples
+                                        }
+
+                    _ ->
+                        Err <|
+                            ArgumentParserWrongArity
+                                { expected = 3, actual = Array.length args }
+        }
+
+
+{-| Parses zero or more arguments of a single type.
+-}
+zeroOrMoreArgs : Arg val -> ArgumentParser (Array val)
+zeroOrMoreArgs arg =
+    ArgumentParser
+        { usage = "[<" ++ arg.value.label ++ ">...]"
+        , positionals =
+            [ { name = arg.value.label
+              , description = arg.help
+              , examples = arg.value.examples
+              }
+            ]
+        , parseFn =
+            \args ->
+                let
+                    parsedArgs =
+                        Array.mapAndKeepJust arg.value.fn args
+                in
+                if Array.length args /= Array.length parsedArgs then
+                    Err <|
+                        ArgumentParserInvalidArgument
+                            { argument = String.join " " args
+                            , title = arg.value.label
+                            , examples = arg.value.examples
+                            }
+
+                else
+                    Ok parsedArgs
+        }
+
+
+{-| Parses one or more arguments of a single type. Like
+[zeroOrMoreArgs](#zeroOrMoreArgs), but fails if no arguments are given.
+-}
+oneOrMoreArgs : Arg val -> ArgumentParser (Array val)
+oneOrMoreArgs arg =
+    ArgumentParser
+        { usage = "<" ++ arg.value.label ++ ">..."
+        , positionals =
+            [ { name = arg.value.label
+              , description = arg.help
+              , examples = arg.value.examples
+              }
+            ]
+        , parseFn =
+            \args ->
+                if Array.isEmpty args then
+                    Err <|
+                        ArgumentParserWrongArity { expected = 1, actual = 0 }
+
+                else
+                    let
+                        parsedArgs =
+                            Array.mapAndKeepJust arg.value.fn args
+                    in
+                    if Array.length args /= Array.length parsedArgs then
+                        Err <|
+                            ArgumentParserInvalidArgument
+                                { argument = String.join " " args
+                                , title = arg.value.label
+                                , examples = arg.value.examples
+                                }
+
+                    else
+                        Ok parsedArgs
+        }
+
+
+{-| Parses an optional single argument: zero arguments yields `Nothing`, exactly
+one yields `Just` the parsed value, and anything more is an error.
+-}
+optionalArg : Arg val -> ArgumentParser (Maybe val)
+optionalArg arg =
+    ArgumentParser
+        { usage = "[<" ++ arg.value.label ++ ">]"
+        , positionals = [ positionalFromArg arg ]
+        , parseFn =
+            \args ->
+                when args is
+                    [] ->
+                        Ok Nothing
+
+                    [ value ] ->
+                        when arg.value.fn value is
+                            Just parsed ->
+                                Ok (Just parsed)
+
+                            Nothing ->
+                                meant Reason.FromOutside
+                                    (Err <|
+                                        ArgumentParserInvalidArgument
+                                            { argument = value
+                                            , title = arg.value.label
+                                            , examples = arg.value.examples
+                                            }
+                                    )
+
+                    _ ->
+                        Err <|
+                            ArgumentParserWrongArity
+                                { expected = 1, actual = Array.length args }
+        }
+
+
+{-| One argument, then the rest kept as they were given: for a command that
+runs another program, such as `mytool run <program> [-- <argument>...]`, where
+the rest are that program's. An argument that looks like a flag (`-v`,
+`--verbose`) is read as one of this command's flags, so the rest go after `--`
+when they include one: `mytool run app -- -v`.
+
+    parsed : ArgumentParser { first : String, rest : Array String }
+    parsed =
+        oneArgThenRest { value = stringParser, help = "The program to run" }
+
+-}
+oneArgThenRest : Arg val -> ArgumentParser { first : val, rest : Array String }
+oneArgThenRest arg =
+    ArgumentParser
+        { usage = "<" ++ arg.value.label ++ "> [-- <argument>...]"
+        , positionals = [ positionalFromArg arg ]
+        , parseFn =
+            \args ->
+                when Array.popFirst args is
+                    Just { first, rest } ->
+                        when arg.value.fn first is
+                            Just parsed ->
+                                Ok { first = parsed, rest = rest }
+
+                            Nothing ->
+                                Err <|
+                                    ArgumentParserInvalidArgument
+                                        { argument = first
+                                        , title = arg.value.label
+                                        , examples = arg.value.examples
+                                        }
+
+                    Nothing ->
+                        Err <|
+                            ArgumentParserWrongArity { expected = 1, actual = 0 }
+        }
+
+
+{-| Maps a successfully parsed set of arguments into something else.
+-}
+mapArgs : (a -> b) -> ArgumentParser a -> ArgumentParser b
+mapArgs mapper (ArgumentParser { usage, positionals, parseFn = fn }) =
+    ArgumentParser
+        { usage = usage
+        , positionals = positionals
+        , parseFn = \args -> Result.map mapper (fn args)
+        }
+
+
+{-| A list of parsers that will be tried one after another until one
+succeeds.
+-}
+oneOfArgs : Array (ArgumentParser val) -> ArgumentParser val
+oneOfArgs argParsers =
+    ArgumentParser
+        { usage = "<one-of>"
+        , positionals =
+            -- The branches are normally arity variants of the same arguments,
+            -- so describe the first branch's positionals in help.
+            argParsers
+                |> Array.first
+                |> Maybe.map (\(ArgumentParser branch) -> branch.positionals)
+                |> Maybe.withDefault (meant Reason.Empty [])
+        , parseFn =
+            \args ->
+                let
+                    parseResults =
+                        Array.map (\(ArgumentParser { parseFn = fn }) -> fn args)
+                            argParsers
+                in
+                when Result.firstOk parseResults is
+                    Just result ->
+                        Ok result
+
+                    Nothing ->
+                        -- No branch accepted what the user typed. Report the
+                        -- first branch that failed on a value rather than on the
+                        -- number of arguments, or else the first branch's error.
+                        meant Reason.FromOutside
+                            (parseResults
+                                |> Array.findFirst
+                                    (\result ->
+                                        when result is
+                                            Ok _ ->
+                                                False
+
+                                            Err (ArgumentParserWrongArity _) ->
+                                                meant Reason.FromOutside False
+
+                                            _ ->
+                                                meant Reason.FromOutside True
+                                    )
+                                |> (\maybeErr ->
+                                        when maybeErr is
+                                            Nothing ->
+                                                meant Reason.FromOutside (Array.first parseResults)
+
+                                            Just err ->
+                                                Just err.value
+                                   )
+                                |> Maybe.withDefault
+                                    (meant Reason.Empty
+                                        (Err <|
+                                            ArgumentParserInvalidArgument
+                                                { argument = String.join " " args
+                                                , title = "<one-of>"
+                                                , examples = []
+                                                }
+                                        )
+                                    )
+                            )
+        }
+
+
+-- FLAGS
+
+
+{-| Flags are prefixed with `--` and are meant to customize a command.
+Build a `FlagParser` by seeding [initFlags](#initFlags) with a record constructor,
+then chaining [toggle](#toggle) and [flag](#flag):
+
+    type alias MyFlags =
+        { verbose : Bool
+        , output : Maybe Path
+        }
+
+    myFlags : Argparse.Parser.FlagParser MyFlags
+    myFlags =
+        Argparse.Parser.initFlags (\verbose output -> { verbose = verbose, output = output })
+            |> Argparse.Parser.toggle
+                (Argparse.Parser.Both { long = "verbose", short = "v" })
+                "Show detailed output"
+            |> Argparse.Parser.flag
+                (Argparse.Parser.LongOnly "output")
+                (Argparse.Parser.pathParser Path.fromPosixString)
+                "Write output to this file"
+
+This accepts `--verbose` (or `-v`) and `--output <path>`:
+
+    mytool run --verbose --output build/result.txt
+-}
+type FlagParser val
+    = FlagParser
+        { knownFlags : KnownFlags
+        , parseFn : KnownFlags -> Dict String FlagValue -> Result FlagParserError val
+        }
+
+
+type alias KnownFlags =
+    Dict String FlagParserDescription
+
+
+{-| Whether a flag is a bare toggle, or one that takes a value. A `TakesValue`
+flag carries the `title` (the name of its value type, used in help and error
+messages) and `examples`; a `Toggle` carries neither, so a toggle can't
+accidentally be given a value type.
+-}
+type FlagKind
+    = Toggle
+    | TakesValue
+        { title : String
+        , examples : Array String
+        }
+
+
+{-| The name(s) by which a flag is known on the command line. A flag may have
+a long form (`--verbose`), a short form (`-v`), or both. At least one must be
+provided when calling [toggle](#toggle) or [flag](#flag).
+-}
+type FlagName
+    = LongOnly String
+    | ShortOnly String
+    | Both { long : String, short : String }
+
+
+{-| Definition of a single flag: its `kind` (which determines whether it
+accepts a value), a human-readable `description`, and its [FlagName](#FlagName).
+-}
+type alias FlagParserDescription =
+    { kind : FlagKind
+    , description : String
+    , name : FlagName
+    , required : Bool
+    }
+
+
+{-| There are several things that can go wrong when parsing flags:
+
+* The parser can find an associated value for a flag that requires none.
+* The parser might not find an associated value for a flag that does require one.
+* The associated value might fail to parse.
+* The flag might be unknown.
+-}
+type FlagParserError
+    = FlagParserFoundValueOnToggle { knownFlags : KnownFlags, flagName : String }
+    | FlagParserMissingValue { knownFlags : KnownFlags, flagName : String }
+    | FlagParserInvalidValue { knownFlags : KnownFlags, flagName : String }
+    | FlagParserUnknownFlag { knownFlags : KnownFlags, flagName : String }
+    | FlagParserMissingRequiredFlag { knownFlags : KnownFlags, flagName : String }
+
+
+{-| Returns a prettified error message for the given [FlagParserError](#FlagParserError).
+-}
+flagErrorPrettified : FlagParserError -> PP.Document
+flagErrorPrettified err =
+    when err is
+        FlagParserFoundValueOnToggle { knownFlags, flagName } ->
+            PP.verticalBlock
+                [ PP.words "This flag doesn't take a value:"
+                , PP.empty
+                , PP.text (renderFlagKey flagName)
+                    |> PP.color PP.Red
+                    |> PP.indent
+                , PP.empty
+                , PP.words "Try removing the value."
+                , PP.empty
+                ]
+
+        FlagParserMissingValue { knownFlags, flagName } ->
+            PP.verticalBlock
+                [ PP.words "This flag needs more information:"
+                , PP.empty
+                , PP.text (renderFlagKey flagName)
+                    |> PP.color PP.Red
+                    |> PP.indent
+                , describeFlagUse knownFlags flagName
+                ]
+
+        FlagParserInvalidValue { knownFlags, flagName } ->
+            PP.verticalBlock
+                [ PP.words "This flag was passed an invalid value:"
+                , PP.empty
+                , PP.text (renderFlagKey flagName)
+                    |> PP.color PP.Red
+                    |> PP.indent
+                , describeFlagUse knownFlags flagName
+                ]
+
+        FlagParserMissingRequiredFlag { knownFlags, flagName } ->
+            PP.verticalBlock
+                [ PP.words "This flag is required, but was not provided:"
+                , PP.empty
+                , PP.text (renderFlagKey flagName)
+                    |> PP.color PP.Red
+                    |> PP.indent
+                , describeFlagUse knownFlags flagName
+                ]
+
+        FlagParserUnknownFlag { knownFlags, flagName } ->
+            let
+                otherFlags =
+                    Dict.foldl
+                        (\_ desc doc ->
+                            Array.pushLast
+                                (PP.text <|
+                                    renderFlagDisplayLine desc
+                                )
+                                doc
+                        )
+                        []
+                        knownFlags
+
+                suffix =
+                    if Array.length otherFlags == 0 then
+                        PP.empty
+
+                    else
+                        PP.verticalBlock
+                            [ PP.empty
+                            , PP.words "Maybe you meant one of these?"
+                            , PP.empty
+                            , PP.verticalBlock otherFlags
+                                |> PP.indent
+                                |> PP.color PP.Green
+                            , PP.empty
+                            ]
+            in
+            PP.verticalBlock
+                [ PP.words "I don't recognize this flag:"
+                , PP.empty
+                , PP.text (renderFlagKey flagName)
+                    |> PP.color PP.Red
+                    |> PP.indent
+                , suffix
+                , PP.words "If it is an argument and not a flag of mine (one for a program this command runs, say), put -- before it: everything after -- is an argument."
+                , PP.empty
+                ]
+
+
+describeFlagUse : KnownFlags -> String -> PP.Document
+describeFlagUse knownFlags flagName =
+    when Dict.get flagName knownFlags is
+        Just { kind = TakesValue { title, examples }, name = flagNameSpec } ->
+            let
+                primaryPrefix =
+                    when flagNameSpec is
+                        LongOnly long ->
+                            "--" ++ long
+
+                        ShortOnly short ->
+                            "-" ++ short
+
+                        Both { long } ->
+                            "--" ++ long
+
+                exampleDocs =
+                    examples
+                        |> Array.map
+                            (\exampleStr ->
+                                PP.text <| primaryPrefix ++ "=" ++ exampleStr
+                            )
+            in
+            PP.verticalBlock
+                [ PP.empty
+                , PP.block
+                    [ PP.words "It needs a"
+                    , PP.text (" <" ++ title ++ "> ")
+                        |> PP.color PP.Yellow
+                    , PP.words "like this:"
+                    ]
+                , PP.empty
+                , PP.verticalBlock exampleDocs
+                    |> PP.color PP.Green
+                    |> PP.indent
+                , PP.empty
+                ]
+
+        -- A Toggle never reaches here from this module: this is only called
+        -- for the MissingValue / InvalidValue / MissingRequiredFlag errors,
+        -- which only value flags produce. An error built by hand can name any
+        -- flag, though.
+        _ ->
+            meant Reason.NotKnown PP.empty
+
+
+canonicalKey : FlagName -> String
+canonicalKey flagName =
+    when flagName is
+        LongOnly long ->
+            long
+
+        Both { long } ->
+            long
+
+        ShortOnly short ->
+            "-" ++ short
+
+
+renderFlagKey : String -> String
+renderFlagKey key =
+    if String.startsWith "-" key then
+        key
+
+    else
+        "--" ++ key
+
+
+renderFlagDisplayLine : FlagParserDescription -> String
+renderFlagDisplayLine { name, kind, required } =
+    let
+        valueSuffix =
+            when kind is
+                Toggle ->
+                    ""
+
+                TakesValue { title } ->
+                    "=<" ++ title ++ ">"
+
+        requiredSuffix =
+            if required then
+                " (required)"
+
+            else
+                ""
+
+        spelling =
+            when name is
+                LongOnly long ->
+                    "--" ++ long ++ valueSuffix
+
+                ShortOnly short ->
+                    "-" ++ short ++ valueSuffix
+
+                Both { long, short } ->
+                    "--" ++ long ++ valueSuffix ++ ", -" ++ short
+    in
+    spelling ++ requiredSuffix
+
+
+{-| A parser that verifies that no flags have been provided.
+-}
+noFlags : FlagParser {}
+noFlags =
+    initFlags {}
+
+
+{-| Defines an empty group of flags. You'll need to register flags using the
+[toggle](#toggle) and [flag](#flag) functions.
+-}
+initFlags : a -> FlagParser a
+initFlags value =
+    FlagParser
+        { knownFlags = Dict.empty
+        , parseFn =
+            \knownFlags remainingFlags ->
+                when Dict.first remainingFlags is
+                    Just unparsedFlag ->
+                        Err <|
+                            FlagParserUnknownFlag
+                                { knownFlags = knownFlags
+                                , flagName = unparsedFlag.key
+                                }
+
+                    Nothing ->
+                        meant Reason.NoMore (Ok value)
+        }
+
+
+{-| Defines a flag that doesn't require an associated value. We're simply checking
+if the flag is present or not.
+-}
+toggle : FlagName -> String -> FlagParser (Bool -> b) -> FlagParser b
+toggle flagNameSpec desc (FlagParser { knownFlags, parseFn = previousSteps }) =
+    let
+        key =
+            canonicalKey flagNameSpec
+
+        descriptor =
+            { kind = Toggle
+            , description = desc
+            , name = flagNameSpec
+            , required = False
+            }
+    in
+    FlagParser
+        { knownFlags = Dict.set key descriptor knownFlags
+        , parseFn =
+            \flagDescriptions opts ->
+                previousSteps flagDescriptions (Dict.remove key opts)
+                    |> Result.andThen
+                        (\next ->
+                            when Dict.get key opts is
+                                Just Bare ->
+                                    Ok (next True)
+
+                                Just (Given _) ->
+                                    Err <|
+                                        FlagParserFoundValueOnToggle
+                                            { knownFlags = flagDescriptions
+                                            , flagName = key
+                                            }
+
+                                Nothing ->
+                                    meant Reason.NotSet (Ok (next False))
+                        )
+        }
+
+
+{-| Defines a flag that requires an associated value.
+-}
+flag :
+    FlagName
+    -> ValueParser a
+    -> String
+    -> FlagParser (Maybe a -> b)
+    -> FlagParser b
+flag flagNameSpec valueParserFn desc (FlagParser { knownFlags, parseFn = previousSteps }) =
+    let
+        key =
+            canonicalKey flagNameSpec
+
+        descriptor =
+            { kind =
+                TakesValue
+                    { title = valueParserFn.label
+                    , examples = valueParserFn.examples
+                    }
+            , description = desc
+            , name = flagNameSpec
+            , required = False
+            }
+    in
+    FlagParser
+        { knownFlags = Dict.set key descriptor knownFlags
+        , parseFn =
+            \flagDescriptions opts ->
+                previousSteps flagDescriptions (Dict.remove key opts)
+                    |> Result.andThen
+                        (\next ->
+                            when Dict.get key opts is
+                                Just Bare ->
+                                    Err <|
+                                        FlagParserMissingValue
+                                            { knownFlags = flagDescriptions
+                                            , flagName = key
+                                            }
+
+                                Just (Given value) ->
+                                    when valueParserFn.fn value is
+                                        Just parsedValue ->
+                                            Ok (next <| Just parsedValue)
+
+                                        Nothing ->
+                                            meant Reason.FromOutside
+                                                (Err <|
+                                                    FlagParserInvalidValue
+                                                        { knownFlags = flagDescriptions
+                                                        , flagName = key
+                                                        }
+                                                )
+
+                                Nothing ->
+                                    meant Reason.NotSet (Ok (next Nothing))
+                        )
+        }
+
+
+{-| Like [flag](#flag), but the flag *must* be provided. It fills its
+constructor argument with the parsed value directly (`a`, not `Maybe a`), and if
+the flag is absent the whole parse fails with
+[FlagParserMissingRequiredFlag](#FlagParserError). Use it for inputs a command
+cannot run without, when a positional argument would be awkward — for example
+several unordered path options:
+
+    Argparse.Parser.initFlags
+        (\app cov index out -> { app = app, cov = cov, index = index, out = out })
+        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "app") (Argparse.Parser.pathParser Path.fromPosixString) "The application to inspect"
+        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "cov") (Argparse.Parser.pathParser Path.fromPosixString) "The coverage directory"
+        |> Argparse.Parser.requiredFlag (Argparse.Parser.LongOnly "index") (Argparse.Parser.pathParser Path.fromPosixString) "The index file"
+        |> Argparse.Parser.flag (Argparse.Parser.LongOnly "out") (Argparse.Parser.pathParser Path.fromPosixString) "Where to write the result"
+
+It composes in the same `initFlags` chain as [flag](#flag) and
+[toggle](#toggle); required flags are marked as such in `--help`.
+-}
+requiredFlag :
+    FlagName
+    -> ValueParser a
+    -> String
+    -> FlagParser (a -> b)
+    -> FlagParser b
+requiredFlag flagNameSpec valueParserFn desc (FlagParser { knownFlags, parseFn = previousSteps }) =
+    let
+        key =
+            canonicalKey flagNameSpec
+
+        descriptor =
+            { kind =
+                TakesValue
+                    { title = valueParserFn.label
+                    , examples = valueParserFn.examples
+                    }
+            , description = desc
+            , name = flagNameSpec
+            , required = True
+            }
+    in
+    FlagParser
+        { knownFlags = Dict.set key descriptor knownFlags
+        , parseFn =
+            \flagDescriptions opts ->
+                previousSteps flagDescriptions (Dict.remove key opts)
+                    |> Result.andThen
+                        (\next ->
+                            when Dict.get key opts is
+                                Just Bare ->
+                                    Err <|
+                                        FlagParserMissingValue
+                                            { knownFlags = flagDescriptions
+                                            , flagName = key
+                                            }
+
+                                Just (Given value) ->
+                                    when valueParserFn.fn value is
+                                        Just parsedValue ->
+                                            Ok (next parsedValue)
+
+                                        Nothing ->
+                                            meant Reason.FromOutside
+                                                (Err <|
+                                                    FlagParserInvalidValue
+                                                        { knownFlags = flagDescriptions
+                                                        , flagName = key
+                                                        }
+                                                )
+
+                                Nothing ->
+                                    meant Reason.FromOutside
+                                        (Err <|
+                                            FlagParserMissingRequiredFlag
+                                                { knownFlags = flagDescriptions
+                                                , flagName = key
+                                                }
+                                        )
+                        )
+        }
+
+
+-- PARSERS
+
+
+{-| For a path, like `/some/path/file.txt`, made by the platform's own
+function from a string: node's `FileSystem.Path.fromPosixString`, or
+`os`'s `Os.Path.fromString`. The package belongs to no platform, so the
+path type is the caller's. An empty value names no path and is refused
+(`--output=`).
+
+    Argparse.Parser.pathParser Path.fromPosixString
+-}
+pathParser : (String -> path) -> ValueParser path
+pathParser fromString =
+    { label = "path"
+    , fn =
+        \input ->
+            if String.isEmpty input then
+                Nothing
+
+            else
+                Just (fromString input)
+    , examples =
+        [ "folder"
+        , "folder/file.md"
+        ]
+    }
+
+
+{-| For any plain `String` value.
+-}
+stringParser : ValueParser String
+stringParser =
+    { label = "text"
+    , fn = Just
+    , examples = [ "buy milk" ]
+    }
+
+
+{-| For any `Int` value.
+-}
+intParser : ValueParser Int
+intParser =
+    { label = "int"
+    , fn = String.toInt
+    , examples =
+        [ "1"
+        , "10"
+        ]
+    }
