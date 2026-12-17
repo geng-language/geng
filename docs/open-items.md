@@ -12056,6 +12056,11 @@ below, as D439 put it, stays the bar for a release past alpha.
         are linear (D703, D709): the same source can be linear on two targets
         and quadratic on the third. `docs/user/performance.md` §1 lists the
         loops the pass takes and what to write instead.
+      - *Native:* every native program links the Boehm-Demers-Weiser
+        collector, whose licence asks that its notice go with every copy, so
+        a program given to others goes with `lib/geng/LICENSES/Boehm-GC.txt`
+        (Dgmk99, `releasing.md` §RL22.25). The release notes and the site's
+        platforms page say so.
       - *Native and JavaScript:* a slice or a pushed array keeps its whole
         buffer alive, up to four times what it holds (D705) and twice its
         length while it grows (`m3-pushlast.md` §PL13.1): a leak, not a

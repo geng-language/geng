@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4991,3 +4991,85 @@ twelve terminal checks, and `docs` 59. The four that did not:
 - `simulation`: `hello-native`'s recording took the devbox's RPATH, and
   "each way a run ends" ran out of its budget under the load, as at steps 2
   and 3; `check.sh` outside the devbox, alone, passes every check.
+
+### RL22.25 · Third-party notices (Dgmk99; 2026-12-17, on gmktec7)
+
+Gilbert asked whether everything Geng is built from is credited: "I want to be
+sure they get credit for their work; Geng is merely building on top of what
+they have already done." It was not, all of it.
+
+**What was there:** the root `LICENSE` and `compiler/LICENSE` name Evan
+Czaplicki and the Gren contributors, and so does each package that came from
+Gren; `std/test`'s names the elm-test contributors, and `argparse`'s the Gren
+contributors whose `Cli` library it began as. Boehm's licence sat beside its
+source in `internal/c-backend/boehm/`.
+
+**What was missing:**
+- three works ported into `core`, with no notice anywhere: Ryu
+  (`String.Ryu`, transcribed from Ulf Adams's `d2s.c` and `f2s.c`, Apache-2.0
+  or BSL-1.0), fdlibm 5.3 (`Math.Fdlibm` and `Basics`' `pow`, Sun's notice),
+  and the Unicode Character Database 17.0.0 (`Unicode.Tables` and the two
+  `Parse.Letters` tables, generated from it, Unicode License v3);
+- eleven packages without a `LICENSE`: `argparse-node`, `argparse-os`,
+  `argparse-beam`, `protobuf`, `simulation`, and `internal/`'s
+  `beam-backend`, `c-backend`, `core-wire`, `own`, `refine` and `sat`;
+- the backend's Haskell: `geng-backend` links GHC's runtime and 14 of its
+  libraries and 32 Hackage packages (the closure of `exe:geng` in the build
+  plan, 47 with `system-cxx-std-lib`, which has no code), and no install
+  carried their licences, although each asks that a binary reproduce it;
+- Boehm's notice did not reach an install, and a native program, which
+  links the collector, carried nothing to say so.
+
+**Dgmk99 · Geng keeps its notices as puritty does, and checks them.**
+`THIRD-PARTY-NOTICES.md` says what comes from where, and `LICENSES/` holds
+each licence as its project gives it: Boehm's, Ryu's Boost licence (Ryu lets
+the user choose, and Boost asks only for its notice), fdlibm's two Sun
+notices, the Unicode licence, GMP's LGPL-3.0 and GPL-3.0 (GMP is the system's,
+loaded and not shipped, listed with glibc and libstdc++), and in
+`LICENSES/haskell/` one file a Haskell package. Every licence is BSD or MIT
+but those. `scripts/notices.py --update` writes the Haskell table and files
+from the build plan: each package's licence from its Hackage tarball (cabal's
+copy, or Hackage's for one GHC ships), and `rts`'s from GHC's repository at
+`ghc-9.10.3-release`. Without `--update` it checks, with no network: every
+`std/` and `internal/` package has a `LICENSE`; every licence file named is in
+`LICENSES/` and every one there is named; the ported files the `paths` block
+lists are in git; and the table is the plan's closure, package for package
+and version for version.
+- `core`'s `LICENSE`, which travels with it to `lib/geng/std/core/`, keeps
+  the three ported works' notices after its own, and `String.Ryu`,
+  `Math.Fdlibm`, `Basics`' `pow` section and `Unicode.Tables` (through
+  `scripts/unicode-tables.py`) say where they came from.
+- The new `LICENSE`s are `argparse`'s for its three runners and Gilbert's BSD
+  3-Clause, `format`'s, for the eight written for Geng.
+- `release/src-tarball.py` takes `THIRD-PARTY-NOTICES.md` and `LICENSES/`
+  and refuses to make a tarball when the check fails; `build.sh install`
+  copies both into `lib/geng/`, and `build.sh check` fails an install
+  without them.
+- A native program carries Boehm, whose licence asks that its notices be
+  kept on every copy: the release notes and the site's platforms page say to
+  give `lib/geng/LICENSES/Boehm-GC.txt` with a native program, and the
+  register's per-target item has it. The release notes' thanks name the
+  works.
+
+**What moves:** `core`'s source text, so its fingerprint: the refine `core`
+case proves it again and `compiler/core-proved` is recorded, and the five
+backend recordings of the simulation gate are made again (their commands
+carry `core`'s sources, their stages its Core). A mock install's
+`build.sh install` and `check` pass, the notices among them (52 licence
+files).
+
+**The gates** (every one but `fmt-fuzz`, in parallel under `devbox run`,
+8164 s): 16 of 20 pass, `suites` 53/53, `browser` 280, `docs` 59, `cache`
+267. The four that did not:
+- `fmt`: `std/argparse-beam/src/Argparse/Program.geng`, committed at
+  §RL22.24 while it was not yet tracked, so the gate did not list it, had its
+  `import Beam` out of order. Formatted (nothing else moves), the gate
+  passes.
+- `run`: `accept/string-promoted` timed out on `geng-c-gc` under the load,
+  as at §RL22.24; alone, it passes.
+- `simulation`: `hello-native`'s recording took the devbox's RPATH, and
+  "each way a run ends" ran out of its budget under the load, as at
+  §RL22.24; `check.sh` outside the devbox, alone, passes all 73 checks.
+- `scaling`: `source/declarations` timed out at 64000 on `native-make`, one
+  failure of 1585 counts judged; the probe alone, 14 counts judged, no
+  failure.

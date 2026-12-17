@@ -39,7 +39,7 @@ COMPILER = ROOT / "compiler"
 CHECKOUTS: list[tuple[str, list[str] | None]] = [
     # This tree: the compiler, the standard library and the internal packages
     # it builds against, folded in since releasing.md §RL21 (Dnene96).
-    (".", ["compiler", "std", "internal", "LICENSE"]),
+    (".", ["compiler", "std", "internal", "LICENSE", "THIRD-PARTY-NOTICES.md", "LICENSES"]),
 ]
 
 HACKAGE_CACHE = Path.home() / ".cache/cabal/packages/hackage.haskell.org"
@@ -141,6 +141,12 @@ def main() -> None:
             ).stdout
             with tarfile.open(fileobj=io.BytesIO(archive)) as t:
                 t.extractall(dest, filter="tar")
+
+        # every piece from elsewhere has its notice (§RL22.25)
+        notices = subprocess.run([sys.executable, str(ROOT / "scripts/notices.py")],
+                                 capture_output=True, text=True)
+        if notices.returncode != 0:
+            sys.exit(f"scripts/notices.py:\n{notices.stdout}{notices.stderr}")
 
         seed = COMPILER / "app"
         if not args.skip_seed_check:
