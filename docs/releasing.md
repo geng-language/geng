@@ -5193,7 +5193,12 @@ the suite alone passes at 406. The five that did not:
 - `core-golden` and `fmt`: `accept/string-raw-controls` had no Core golden
   yet. Recorded, the two gates pass together (1862 s). A filtered
   `core-golden.py --update` rewrites the top `deps.sha256` with only the
-  filtered case's modules; that file was restored from git.
+  filtered case's modules; that file was restored from git. Since then a
+  filtered run checks and updates only its slice of the three deps
+  manifests: a filtered check had failed all three, held whole or crediting
+  every case with every module. Filtered, the new case's slice passes, a
+  digest changed by hand in `deps.sha256` and `passed/deps.sha256` fails, an
+  update leaves the files as they were; the whole gate passes (906 s).
 - `run`: `accept/string-promoted` timed out on `geng-c-gc` under the load,
   as at §RL22.24 and §RL22.25; alone, it passes.
 - `simulation`: `hello-native`'s recording and "each way a run ends", as at
