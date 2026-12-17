@@ -7393,6 +7393,25 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       around it. The `inplace` pass could reuse a taken record's cell, or
       `pushLast` could be inlined so the record never leaves registers; not
       looked into which, nor whether `Array.Builder.set` pays the same.
+      *Done 2026-12-17 as Dnene169 (`m4-memory-proofs.md` §MP21): both.
+      `pushLast` is an update of its record, which `InPlace` marked already
+      and the C backend now writes into the builder's own cell, and is
+      `@inline` with its growing apart. puritty's inflate, measured alone:
+      17.14 G instructions to 11.14 G, 2.54 G cycles to 1.61 G, no cell a
+      byte; puritty under PixelGUI's inline frames, 2.42 s of CPU to
+      1.58 s. `Array.Builder` is its transient, with no record around it.*
+- [ ] **`Bytes.Builder.pushCodePoint` builds its record anew for every code
+      point**, as `pushLast` did before Dnene169 (§MP21): its four
+      encodings follow a growing path they share, so none is an update of
+      the record matched. Splitting the growing off as `pushLast`'s was
+      would make each an update the C backend writes into the cell.
+- [ ] **Two updates of one constructor's record in a row, both inlined,
+      make a record and a cell** (§MP21): `bump (push x l)`, each
+      `Log { l | … }`, opened in the caller, is an in-place update of the
+      fresh record `push`'s update made, then a new `Log` around it; one
+      write into `l`'s cell would do. Seen in the first form of
+      `corpus/accept/flat-ctor-update-in-place`; not measured anywhere it
+      matters.
 - [x] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by

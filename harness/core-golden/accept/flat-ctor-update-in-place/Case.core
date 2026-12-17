@@ -1,0 +1,622 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  fill
+  rounds
+  summary
+  swap
+  swaps
+  showTwo
+  results
+
+affine data Case.Log
+  | 0 Case.Log { count : Basics.Int, items : Array.Transient.Transient Basics.Int, label : String.String, total : Basics.Float }
+
+affine data Case.Two
+  | 0 Case.Left { items : Array.Transient.Transient Basics.Int, n : Basics.Int }
+  | 1 Case.Right { items : Array.Transient.Transient Basics.Int, n : Basics.Int }
+
+
+derived instance Inspect.Inspect Case.Log
+  inspect =
+    Case.$i$Inspect$Log$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Log$inspectAnnotation
+
+derived instance Inspect.Inspect Case.Two
+  inspect =
+    Case.$i$Inspect$Two$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Two$inspectAnnotation
+
+
+signature fill at 32:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+  arg 2 taken l : Case.Log
+
+signature rounds at 50:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+  arg 2 taken l : Case.Log
+
+signature summary at 59:1 : (Case.Log -> String.String)
+  arg 0 taken l : Case.Log
+
+signature swap at 89:1 : (Case.Two -> Case.Two)
+  arg 0 taken t : Case.Two
+
+signature swaps at 99:1 : (Basics.Int, Case.Two -> Case.Two)
+  arg 1 taken t : Case.Two
+
+signature showTwo at 108:1 : (Case.Two -> String.String)
+  arg 0 taken t : Case.Two
+
+
+$i$Inspect$Log$inspect : (Case.Log -> String.String)
+$i$Inspect$Log$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Log#0 $c0) ->
+        app
+          Inspect.ctor
+          "Log"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "count"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .count
+                          $c0
+                  record
+                    .name =
+                      "items"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Transient$inspect
+                          Inspect.$i$Inspect$Int
+                        access .items
+                          $c0
+                  record
+                    .name =
+                      "label"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$String$inspect
+                        access .label
+                          $c0
+                  record
+                    .name =
+                      "total"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Float$inspect
+                        access .total
+                          $c0
+
+
+$i$Inspect$Log$inspectAnnotation : (Inspect.Proxy Case.Log -> Maybe.Maybe String.String)
+$i$Inspect$Log$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Log : { inspect : (Case.Log -> String.String), inspectAnnotation : (Inspect.Proxy Case.Log -> Maybe.Maybe String.String) }
+$i$Inspect$Log =
+  record
+    .inspect =
+      Case.$i$Inspect$Log$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Log$inspectAnnotation
+
+$i$Inspect$Two$inspect : (Case.Two -> String.String)
+$i$Inspect$Two$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Left#0 $c0) ->
+        app
+          Inspect.ctor
+          "Left"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "items"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Transient$inspect
+                          Inspect.$i$Inspect$Int
+                        access .items
+                          $c0
+                  record
+                    .name =
+                      "n"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .n
+                          $c0
+      (Case.Right#1 $c0) ->
+        app
+          Inspect.ctor
+          "Right"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "items"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Transient$inspect
+                          Inspect.$i$Inspect$Int
+                        access .items
+                          $c0
+                  record
+                    .name =
+                      "n"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .n
+                          $c0
+
+
+$i$Inspect$Two$inspectAnnotation : (Inspect.Proxy Case.Two -> Maybe.Maybe String.String)
+$i$Inspect$Two$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Two : { inspect : (Case.Two -> String.String), inspectAnnotation : (Inspect.Proxy Case.Two -> Maybe.Maybe String.String) }
+$i$Inspect$Two =
+  record
+    .inspect =
+      Case.$i$Inspect$Two$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Two$inspectAnnotation
+
+fill : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+fill =
+  \i, n, $2 ->
+    case
+      $2
+    of
+      (Case.Log#0 l) ->
+        case
+          app
+            witapp
+              Basics.ge
+              Basics.$i$Ord$Int
+            i
+            n
+        of
+          Basics.True#0 ->
+            Case.Log#0
+              l
+          Basics.False#1 ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                app
+                  Basics.$i$Integral$Int$modBy
+                  3i32
+                  i
+                0i32
+            of
+              Basics.True#0 ->
+                app
+                  Case.fill
+                  app
+                    Basics.$i$Num$Int$add
+                    i
+                    1i32
+                  n
+                  Case.Log#0
+                    update
+                      l
+                      .count =
+                        app
+                          Basics.$i$Num$Int$add
+                          access .count
+                            l
+                          1i32
+              Basics.False#1 ->
+                let
+                  x =
+                    app
+                      Basics.$i$Integral$Int$modBy
+                      1000i32
+                      app
+                        Basics.$i$Num$Int$mul
+                        i
+                        7919i32
+                in
+                  app
+                    Case.fill
+                    app
+                      Basics.$i$Num$Int$add
+                      i
+                      1i32
+                    n
+                    Case.Log#0
+                      update
+                        l
+                        .items =
+                          app
+                            Array.Builder.pushLast
+                            x
+                            access .items
+                              l
+                        .total =
+                          app
+                            Basics.$i$Num$Float$add
+                            access .total
+                              l
+                            app
+                              Basics.toFloat
+                              x
+
+
+
+
+rounds : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+rounds =
+  \r, n, l ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        r
+        n
+    of
+      Basics.True#0 ->
+        l
+      Basics.False#1 ->
+        app
+          Case.rounds
+          app
+            Basics.$i$Num$Int$add
+            r
+            1i32
+          n
+          app
+            Case.fill
+            app
+              Basics.$i$Num$Int$mul
+              r
+              200i32
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$mul
+                r
+                200i32
+              200i32
+            l
+
+
+showTwo : (Case.Two -> String.String)
+showTwo =
+  \t ->
+    case
+      t
+    of
+      (Case.Left#0 r) ->
+        app
+          String.$i$Appendable$String$append
+          "Left "
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              access .n
+                r
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.join
+                ","
+                app
+                  Array.map
+                  String.fromInt
+                  app
+                    Array.Builder.toArray
+                    access .items
+                      r
+      (Case.Right#1 r) ->
+        app
+          String.$i$Appendable$String$append
+          "Right "
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              access .n
+                r
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.join
+                ","
+                app
+                  Array.map
+                  String.fromInt
+                  app
+                    Array.Builder.toArray
+                    access .items
+                      r
+
+
+summary : (Case.Log -> String.String)
+summary =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Log#0 l) ->
+        let
+          items =
+            app
+              Array.Builder.toArray
+              access .items
+                l
+        in
+          let
+            n =
+              app
+                Array.length
+                items
+          in
+            let
+              windows =
+                app
+                  Array.$i$Appendable$Array$append
+                  app
+                    Array.slice
+                    0i32
+                    1500i32
+                    items
+                  app
+                    Array.$i$Appendable$Array$append
+                    app
+                      Array.slice
+                      app
+                        Basics.$i$Num$Int$sub
+                        app
+                          Basics.$i$Integral$Int$idiv
+                          n
+                          2i32
+                        750i32
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Integral$Int$idiv
+                          n
+                          2i32
+                        750i32
+                      items
+                    app
+                      Array.slice
+                      app
+                        Basics.$i$Num$Int$sub
+                        n
+                        1500i32
+                      n
+                      items
+            in
+              app
+                String.join
+                " "
+                array
+                  app
+                    String.fromInt
+                    access .count
+                      l
+                  app
+                    String.fromInt
+                    n
+                  app
+                    String.fromInt
+                    app
+                      Array.foldl
+                      Basics.$i$Num$Int$add
+                      0i32
+                      windows
+                  app
+                    String.fromInt
+                    app
+                      Array.foldl
+                      \x, acc ->
+                        app
+                          Basics.$i$Integral$Int$modBy
+                          1000003i32
+                          app
+                            Basics.$i$Num$Int$add
+                            app
+                              Basics.$i$Num$Int$mul
+                              acc
+                              31i32
+                            x
+                      7i32
+                      windows
+                  app
+                    String.fromFloat
+                    access .total
+                      l
+                  access .label
+                    l
+
+
+swap : (Case.Two -> Case.Two)
+swap =
+  \t ->
+    case
+      t
+    of
+      (Case.Left#0 r) ->
+        Case.Right#1
+          let
+            $fn =
+              app
+                Basics.$i$Num$Int$add
+                access .n
+                  r
+                1i32
+          in
+            let
+              $fitems =
+                app
+                  Array.Builder.pushLast
+                  access .n
+                    r
+                  access .items
+                    r
+            in
+              update
+                r
+                .items =
+                  $fitems
+                .n =
+                  $fn
+      (Case.Right#1 r) ->
+        Case.Left#0
+          let
+            $fn =
+              app
+                Basics.$i$Num$Int$add
+                access .n
+                  r
+                10i32
+          in
+            let
+              $fitems =
+                app
+                  Array.Builder.pushLast
+                  access .n
+                    r
+                  access .items
+                    r
+            in
+              update
+                r
+                .items =
+                  $fitems
+                .n =
+                  $fn
+
+
+swaps : (Basics.Int, Case.Two -> Case.Two)
+swaps =
+  \k, t ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        k
+        0i32
+    of
+      Basics.True#0 ->
+        t
+      Basics.False#1 ->
+        app
+          Case.swaps
+          app
+            Basics.$i$Num$Int$sub
+            k
+            1i32
+          app
+            Case.swap
+            t
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "two fields of four, or one, 20,000 times over a growing builder"
+      .value =
+        app
+          Case.summary
+          app
+            Case.rounds
+            0i32
+            100i32
+            Case.Log#0
+              record
+                .count =
+                  0i32
+                .items =
+                  app
+                    Array.Builder.empty
+                    0i32
+                .label =
+                  "log"
+                .total =
+                  0.0f64
+    record
+      .name =
+        "none at all"
+      .value =
+        app
+          Case.summary
+          app
+            Case.fill
+            0i32
+            0i32
+            Case.Log#0
+              record
+                .count =
+                  5i32
+                .items =
+                  app
+                    Array.Builder.empty
+                    4i32
+                .label =
+                  "none"
+                .total =
+                  1.5f64
+    record
+      .name =
+        "a record moved to the other constructor, seven times"
+      .value =
+        app
+          Case.showTwo
+          app
+            Case.swaps
+            7i32
+            Case.Left#0
+              record
+                .items =
+                  app
+                    Array.Builder.empty
+                    0i32
+                .n =
+                  0i32
+

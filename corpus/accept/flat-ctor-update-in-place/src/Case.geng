@@ -1,0 +1,128 @@
+module Case exposing (results)
+
+{-| A constructor whose one argument is a record, built from an update of the
+record a value of the same constructor held, where nothing reads that value
+again: `Log { l | … }` after matching `Log l`. `InPlace` marks the update and
+natively the C backend writes the fields into the value's own cell (Dnene169),
+which is what `Bytes.Builder.pushLast` does once for each byte. JavaScript
+writes the record in place and the BEAM copies; every target answers the
+same.
+
+`fill` changes two fields of four, neither first in the layout, or one.
+The builder starts empty and grows a dozen times over 13,333 pushes, so a
+new buffer, young, is stored into a `Log` the collector has made old, which
+the write barrier must remember (`geng-c-gc` collects every 250
+allocations). `swap` moves a record to the other constructor of `Two`, which
+is built anew, its tag the new one.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+@affine
+type Log
+    = Log { count : Int, items : Builder Int, label : String, total : Float }
+
+
+{-| Every third step adds one to `count`; the others push a value and add it
+to `total`: one field of four, or two, neither the first in the layout. A
+function in a recursive group is not inlined, so each step rebuilds `Log`
+from the `Log l` it matched, as `Bytes.Builder.pushLast` does. -}
+fill : Int -> Int -> (taken l : Log) -> Log
+fill i n (Log l) =
+    if i >= n then
+        Log l
+
+    else if modBy 3 i == 0 then
+        fill (i + 1) n (Log { l | count = l.count + 1 })
+
+    else
+        let
+            x =
+                modBy 1000 (i * 7919)
+        in
+        fill (i + 1) n (Log { l | items = Builder.pushLast x l.items, total = l.total + toFloat x })
+
+
+{-| `fill` in rounds of 200, so that no target recurses deeper than 300
+where its tail calls are not loops. -}
+rounds : Int -> Int -> (taken l : Log) -> Log
+rounds r n l =
+    if r >= n then
+        l
+
+    else
+        rounds (r + 1) n (fill (r * 200) (r * 200 + 200) l)
+
+
+summary : (taken l : Log) -> String
+summary (Log l) =
+    let
+        items =
+            Builder.toArray l.items
+
+        n =
+            Array.length items
+
+        -- three windows of 1,500, so that no fold recurses deeper on the
+        -- targets where `core`'s folds are not loops; `total` is the whole
+        windows =
+            Array.slice 0 1500 items ++ Array.slice (n // 2 - 750) (n // 2 + 750) items ++ Array.slice (n - 1500) n items
+    in
+    String.join " "
+        [ String.fromInt l.count
+        , String.fromInt n
+        , String.fromInt (Array.foldl (+) 0 windows)
+        , String.fromInt (Array.foldl (\x acc -> modBy 1000003 (acc * 31 + x)) 7 windows)
+        , String.fromFloat l.total
+        , l.label
+        ]
+
+
+@affine
+type Two
+    = Left { n : Int, items : Builder Int }
+    | Right { n : Int, items : Builder Int }
+
+
+swap : (taken t : Two) -> Two
+swap t =
+    when t is
+        Left r ->
+            Right { r | n = r.n + 1, items = Builder.pushLast r.n r.items }
+
+        Right r ->
+            Left { r | n = r.n + 10, items = Builder.pushLast r.n r.items }
+
+
+swaps : Int -> (taken t : Two) -> Two
+swaps k t =
+    if k <= 0 then
+        t
+
+    else
+        swaps (k - 1) (swap t)
+
+
+showTwo : (taken t : Two) -> String
+showTwo t =
+    when t is
+        Left r ->
+            "Left " ++ String.fromInt r.n ++ " " ++ String.join "," (Array.map String.fromInt (Builder.toArray r.items))
+
+        Right r ->
+            "Right " ++ String.fromInt r.n ++ " " ++ String.join "," (Array.map String.fromInt (Builder.toArray r.items))
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "two fields of four, or one, 20,000 times over a growing builder"
+      , value = summary (rounds 0 100 (Log { count = 0, items = Builder.empty 0, label = "log", total = 0 }))
+      }
+    , { name = "none at all"
+      , value = summary (fill 0 0 (Log { count = 5, items = Builder.empty 4, label = "none", total = 1.5 }))
+      }
+    , { name = "a record moved to the other constructor, seven times"
+      , value = showTwo (swaps 7 (Left { n = 0, items = Builder.empty 0 }))
+      }
+    ]

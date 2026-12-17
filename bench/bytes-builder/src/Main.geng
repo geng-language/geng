@@ -1,0 +1,39 @@
+module Main exposing (main)
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Env
+import Os.File
+import Os.Path
+import Task exposing (Task)
+import Vt.Inflate as Inflate
+
+
+many : Int -> Bytes -> Int -> Int
+many k data acc =
+    if k <= 0 then
+        acc
+
+    else
+        when Inflate.zlib 1836000 1836000 data is
+            Ok out ->
+                many (k - 1) data (acc + Bytes.length out)
+
+            Err why ->
+                -1
+
+
+main : Task Never {}
+main =
+    Task.map2 (\e fs -> { args = e.args, fs = fs }) Os.Env.getEnvironment Os.File.initialize
+        |> Task.andThen
+            (\go ->
+                when go.args is
+                    [ path, times ] ->
+                        Os.File.readFile go.fs (Os.Path.fromString path)
+                            |> Task.andThen (\data -> Console.write (String.fromInt (many (Maybe.withDefault 1 (String.toInt times)) data 0) ++ "\n"))
+                            |> Task.onError (\_ -> Console.write "cannot read\n")
+
+                    _ ->
+                        Console.write "usage: pl FILE TIMES\n"
+            )

@@ -173,7 +173,12 @@ collect expr found =
                     record r.layout found
 
                 Low.XUpdate u ->
-                    record u.layout found
+                    when u.cell is
+                        Just c ->
+                            { found | ctors = Dict.set (ctorStruct c) c found.ctors }
+
+                        Nothing ->
+                            record u.layout found
 
                 Low.XField f ->
                     record f.layout found
@@ -2444,12 +2449,27 @@ stmt ctx ind dest expr =
                     "geng_u_" ++ u.id
 
                 struct =
-                    "struct " ++ Names.recordName u.layout
+                    when u.cell is
+                        Just c ->
+                            "struct " ++ ctorStruct c
+
+                        Nothing ->
+                            "struct " ++ Names.recordName u.layout
 
                 shapeOfField name =
                     Array.findFirst (\f -> f.field == name) u.layout
                         |> Maybe.map (\found -> found.value.shape)
                         |> Maybe.withDefault Low.P
+
+                -- a record's field by its name; a flat constructor's
+                -- (`cell`) by its place in the layout, as its payloads are
+                memberOf name =
+                    when u.cell is
+                        Just _ ->
+                            "f" ++ String.fromInt (Array.findFirst (\f -> f.field == name) u.layout |> Maybe.map .index |> Maybe.withDefault 0)
+
+                        Nothing ->
+                            fieldName name
 
                 -- Every value is made before the first field is written, since
                 -- one may read the record as it was; a pointer written into a
@@ -2460,7 +2480,7 @@ stmt ctx ind dest expr =
                 written i f =
                     let
                         slot =
-                            temp ++ "->" ++ fieldName f.field
+                            temp ++ "->" ++ memberOf f.field
 
                         held =
                             temp ++ "_v" ++ String.fromInt i

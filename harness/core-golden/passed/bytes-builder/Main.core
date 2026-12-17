@@ -30,22 +30,96 @@ foldlHelp$q364 =
       $t0 =
         \acc, array, index, len ->
           let
-            $m0 =
+            $m2 =
               prim i32_lt
                 index
                 len
           in
             case
-              $m0
+              $m2
             of
               Basics.True#0 ->
                 jump $t0
-                  app
-                    Bytes.Builder.pushLast
-                    prim arr_get
-                      array
-                      index
+                  case
                     acc
+                  of
+                    (Bytes.Builder.Builder#0 $n1) ->
+                      let
+                        $n0 =
+                          prim arr_get
+                            array
+                            index
+                      in
+                        let
+                          $n2 =
+                            access .buffer
+                              $n1
+                        in
+                          let
+                            $n3 =
+                              access .count
+                                $n1
+                          in
+                            let
+                              $m1 =
+                                let
+                                  $m0 =
+                                    prim i32_lt
+                                      $n3
+                                      0i32
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      let
+                                        $n4 =
+                                          prim bt_length
+                                            $n2
+                                      in
+                                        prim i32_lt
+                                          $n3
+                                          $n4
+
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  Bytes.Builder.Builder#0
+                                    update
+                                      $n1
+                                      .buffer =
+                                        let
+                                          $n5 =
+                                            prim i32_and
+                                              255i32
+                                              $n0
+                                        in
+                                          prim bt_set_u8
+                                            $n2
+                                            $n3
+                                            $n5
+                                      .count =
+                                        prim i32_add
+                                          $n3
+                                          1i32
+                                Basics.False#1 ->
+                                  app
+                                    Bytes.Builder.pushLastGrown
+                                    $n0
+                                    app
+                                      Bytes.Builder.roomFor
+                                      1i32
+                                      record
+                                        .buffer =
+                                          $n2
+                                        .count =
+                                          $n3
+
+
                   array
                   prim i32_add
                     index
@@ -471,263 +545,200 @@ main =
             "grown from a hint of 0: "
             $n0
         let
-          $n5 =
-            let
-              $m0 =
-                app
-                  Bytes.Builder.pushLast
-                  418i32
-                  app
-                    Bytes.Builder.pushLast
-                    -1i32
-                    app
-                      Bytes.Builder.pushLast
-                      256i32
-                      Bytes.Builder.Builder#0
-                        record
-                          .buffer =
-                            prim bt_new
-                              16i32
-                          .count =
-                            0i32
-            in
-              case
-                $m0
-              of
-                (Bytes.Builder.Builder#0 $n3) ->
-                  let
-                    $n4 =
-                      access .count
-                        $n3
-                  in
-                    app
-                      Bytes.slice
-                      0i32
-                      $n4
-                      prim bt_to_bytes
-                        access .buffer
-                          $n3
-
-          $n6 =
-            app
-              Bytes.toHexString
-              record
-                .padding =
-                  Basics.True#0
-              $n5
-        in
-          prim str_append
-            "low eight bits: "
-            $n6
-        let
-          $n11 =
-            let
-              $m1 =
-                app
-                  Bytes.Builder.pushLast
-                  2i32
-                  app
-                    Bytes.Builder.append
-                    Bytes.empty
-                    let
-                      $q366 =
-                        app
-                          Bytes.Builder.pushLast
-                          1i32
-                          Bytes.Builder.Builder#0
-                            record
-                              .buffer =
-                                prim bt_new
-                                  16i32
-                              .count =
-                                0i32
-                    in
-                      app
-                        Bytes.Builder.append
-                        app
-                          Bytes.fromString
-                          "abcdefghijklmnopqrstuvwxyz"
-                        $q366
-            in
-              case
-                $m1
-              of
-                (Bytes.Builder.Builder#0 $n9) ->
-                  let
-                    $n10 =
-                      access .count
-                        $n9
-                  in
-                    app
-                      Bytes.slice
-                      0i32
-                      $n10
-                      prim bt_to_bytes
-                        access .buffer
-                          $n9
-
+          $n8 =
+            record
+              .buffer =
+                prim bt_new
+                  16i32
+              .count =
+                0i32
+          $n9 =
+            access .buffer
+              $n8
           $n12 =
-            app
-              Bytes.toHexString
-              record
-                .padding =
-                  Basics.True#0
-              $n11
-        in
-          prim str_append
-            "append: "
-            $n12
-        let
-          $q368 =
-            Bytes.Builder.Builder#0
-              record
-                .buffer =
-                  prim bt_new
-                    16i32
-                .count =
-                  0i32
-          $q369 =
-            array
-              0i32
-              127i32
-              128i32
-              2047i32
-              2048i32
-              65535i32
-              65536i32
-              1114111i32
-          $n17 =
+            prim bt_length
+              $n9
+          $n28 =
             let
-              $m2 =
-                app
-                  Main.foldlHelp$q371
-                  $q368
-                  $q369
-                  0i32
-                  prim arr_length
-                    $q369
-            in
-              case
-                $m2
-              of
-                (Bytes.Builder.Builder#0 $n15) ->
-                  let
-                    $n16 =
-                      access .count
-                        $n15
-                  in
-                    app
-                      Bytes.slice
-                      0i32
-                      $n16
-                      prim bt_to_bytes
-                        access .buffer
-                          $n15
-
-          $n18 =
-            app
-              Bytes.toHexString
-              record
-                .padding =
-                  Basics.True#0
-              $n17
-        in
-          prim str_append
-            "code points: "
-            $n18
-        let
-          $n23 =
-            let
-              $m4 =
-                app
-                  Bytes.$i$Eq$Bytes$eq
-                  let
-                    $q373 =
-                      Bytes.Builder.Builder#0
-                        record
-                          .buffer =
-                            prim bt_new
-                              16i32
-                          .count =
-                            0i32
-                    $q374 =
-                      array
-                        65i32
-                        233i32
-                        54620i32
-                        128512i32
-                  in
+              $m7 =
+                let
+                  $m6 =
                     let
                       $m3 =
-                        app
-                          Main.foldlHelp$q371
-                          $q373
-                          $q374
-                          0i32
-                          prim arr_length
-                            $q374
+                        let
+                          $m0 =
+                            prim i32_lt
+                              0i32
+                              $n12
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Bytes.Builder.Builder#0
+                                update
+                                  $n8
+                                  .buffer =
+                                    prim bt_set_u8
+                                      $n9
+                                      0i32
+                                      0i32
+                                  .count =
+                                    1i32
+                            Basics.False#1 ->
+                              app
+                                Bytes.Builder.pushLastGrown
+                                256i32
+                                app
+                                  Bytes.Builder.roomFor
+                                  1i32
+                                  record
+                                    .buffer =
+                                      $n9
+                                    .count =
+                                      0i32
+
                     in
                       case
                         $m3
                       of
-                        (Bytes.Builder.Builder#0 $n21) ->
+                        (Bytes.Builder.Builder#0 $n14) ->
                           let
-                            $n22 =
-                              access .count
-                                $n21
+                            $n15 =
+                              access .buffer
+                                $n14
                           in
-                            app
-                              Bytes.slice
-                              0i32
-                              $n22
-                              prim bt_to_bytes
-                                access .buffer
-                                  $n21
+                            let
+                              $n16 =
+                                access .count
+                                  $n14
+                            in
+                              let
+                                $m2 =
+                                  let
+                                    $m1 =
+                                      prim i32_lt
+                                        $n16
+                                        0i32
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.False#1
+                                      Basics.False#1 ->
+                                        let
+                                          $n17 =
+                                            prim bt_length
+                                              $n15
+                                        in
+                                          prim i32_lt
+                                            $n16
+                                            $n17
 
-                  app
-                    Bytes.fromString
-                    "Aé한😀"
+                              in
+                                case
+                                  $m2
+                                of
+                                  Basics.True#0 ->
+                                    Bytes.Builder.Builder#0
+                                      update
+                                        $n14
+                                        .buffer =
+                                          prim bt_set_u8
+                                            $n15
+                                            $n16
+                                            255i32
+                                        .count =
+                                          prim i32_add
+                                            $n16
+                                            1i32
+                                  Basics.False#1 ->
+                                    app
+                                      Bytes.Builder.pushLastGrown
+                                      -1i32
+                                      app
+                                        Bytes.Builder.roomFor
+                                        1i32
+                                        record
+                                          .buffer =
+                                            $n15
+                                          .count =
+                                            $n16
+
+
+                in
+                  case
+                    $m6
+                  of
+                    (Bytes.Builder.Builder#0 $n20) ->
+                      let
+                        $n21 =
+                          access .buffer
+                            $n20
+                      in
+                        let
+                          $n22 =
+                            access .count
+                              $n20
+                        in
+                          let
+                            $m5 =
+                              let
+                                $m4 =
+                                  prim i32_lt
+                                    $n22
+                                    0i32
+                              in
+                                case
+                                  $m4
+                                of
+                                  Basics.True#0 ->
+                                    Basics.False#1
+                                  Basics.False#1 ->
+                                    let
+                                      $n23 =
+                                        prim bt_length
+                                          $n21
+                                    in
+                                      prim i32_lt
+                                        $n22
+                                        $n23
+
+                          in
+                            case
+                              $m5
+                            of
+                              Basics.True#0 ->
+                                Bytes.Builder.Builder#0
+                                  update
+                                    $n20
+                                    .buffer =
+                                      prim bt_set_u8
+                                        $n21
+                                        $n22
+                                        162i32
+                                    .count =
+                                      prim i32_add
+                                        $n22
+                                        1i32
+                              Basics.False#1 ->
+                                app
+                                  Bytes.Builder.pushLastGrown
+                                  418i32
+                                  app
+                                    Bytes.Builder.roomFor
+                                    1i32
+                                    record
+                                      .buffer =
+                                        $n21
+                                      .count =
+                                        $n22
+
+
             in
               case
-                $m4
-              of
-                Basics.True#0 ->
-                  "yes"
-                Basics.False#1 ->
-                  "no"
-
-        in
-          prim str_append
-            "the same as fromString: "
-            $n23
-        let
-          $q377 =
-            Bytes.Builder.Builder#0
-              record
-                .buffer =
-                  prim bt_new
-                    16i32
-                .count =
-                  0i32
-          $q378 =
-            array
-              55296i32
-              57343i32
-              -1i32
-              1114112i32
-          $n28 =
-            let
-              $m5 =
-                app
-                  Main.foldlHelp$q371
-                  $q377
-                  $q378
-                  0i32
-                  prim arr_length
-                    $q378
-            in
-              case
-                $m5
+                $m7
               of
                 (Bytes.Builder.Builder#0 $n26) ->
                   let
@@ -752,26 +763,407 @@ main =
               $n28
         in
           prim str_append
-            "not scalar values: "
+            "low eight bits: "
             $n29
+        let
+          $n51 =
+            let
+              $m12 =
+                let
+                  $m11 =
+                    app
+                      Bytes.Builder.append
+                      Bytes.empty
+                      let
+                        $n37 =
+                          record
+                            .buffer =
+                              prim bt_new
+                                16i32
+                            .count =
+                              0i32
+                        $n38 =
+                          access .buffer
+                            $n37
+                        $n41 =
+                          prim bt_length
+                            $n38
+                        $q366 =
+                          let
+                            $m8 =
+                              prim i32_lt
+                                0i32
+                                $n41
+                          in
+                            case
+                              $m8
+                            of
+                              Basics.True#0 ->
+                                Bytes.Builder.Builder#0
+                                  update
+                                    $n37
+                                    .buffer =
+                                      prim bt_set_u8
+                                        $n38
+                                        0i32
+                                        1i32
+                                    .count =
+                                      1i32
+                              Basics.False#1 ->
+                                app
+                                  Bytes.Builder.pushLastGrown
+                                  1i32
+                                  app
+                                    Bytes.Builder.roomFor
+                                    1i32
+                                    record
+                                      .buffer =
+                                        $n38
+                                      .count =
+                                        0i32
+
+                      in
+                        app
+                          Bytes.Builder.append
+                          app
+                            Bytes.fromString
+                            "abcdefghijklmnopqrstuvwxyz"
+                          $q366
+                in
+                  case
+                    $m11
+                  of
+                    (Bytes.Builder.Builder#0 $n43) ->
+                      let
+                        $n44 =
+                          access .buffer
+                            $n43
+                      in
+                        let
+                          $n45 =
+                            access .count
+                              $n43
+                        in
+                          let
+                            $m10 =
+                              let
+                                $m9 =
+                                  prim i32_lt
+                                    $n45
+                                    0i32
+                              in
+                                case
+                                  $m9
+                                of
+                                  Basics.True#0 ->
+                                    Basics.False#1
+                                  Basics.False#1 ->
+                                    let
+                                      $n46 =
+                                        prim bt_length
+                                          $n44
+                                    in
+                                      prim i32_lt
+                                        $n45
+                                        $n46
+
+                          in
+                            case
+                              $m10
+                            of
+                              Basics.True#0 ->
+                                Bytes.Builder.Builder#0
+                                  update
+                                    $n43
+                                    .buffer =
+                                      prim bt_set_u8
+                                        $n44
+                                        $n45
+                                        2i32
+                                    .count =
+                                      prim i32_add
+                                        $n45
+                                        1i32
+                              Basics.False#1 ->
+                                app
+                                  Bytes.Builder.pushLastGrown
+                                  2i32
+                                  app
+                                    Bytes.Builder.roomFor
+                                    1i32
+                                    record
+                                      .buffer =
+                                        $n44
+                                      .count =
+                                        $n45
+
+
+            in
+              case
+                $m12
+              of
+                (Bytes.Builder.Builder#0 $n49) ->
+                  let
+                    $n50 =
+                      access .count
+                        $n49
+                  in
+                    app
+                      Bytes.slice
+                      0i32
+                      $n50
+                      prim bt_to_bytes
+                        access .buffer
+                          $n49
+
+          $n52 =
+            app
+              Bytes.toHexString
+              record
+                .padding =
+                  Basics.True#0
+              $n51
+        in
+          prim str_append
+            "append: "
+            $n52
+        let
+          $q368 =
+            Bytes.Builder.Builder#0
+              record
+                .buffer =
+                  prim bt_new
+                    16i32
+                .count =
+                  0i32
+          $q369 =
+            array
+              0i32
+              127i32
+              128i32
+              2047i32
+              2048i32
+              65535i32
+              65536i32
+              1114111i32
+          $n57 =
+            let
+              $m13 =
+                app
+                  Main.foldlHelp$q371
+                  $q368
+                  $q369
+                  0i32
+                  prim arr_length
+                    $q369
+            in
+              case
+                $m13
+              of
+                (Bytes.Builder.Builder#0 $n55) ->
+                  let
+                    $n56 =
+                      access .count
+                        $n55
+                  in
+                    app
+                      Bytes.slice
+                      0i32
+                      $n56
+                      prim bt_to_bytes
+                        access .buffer
+                          $n55
+
+          $n58 =
+            app
+              Bytes.toHexString
+              record
+                .padding =
+                  Basics.True#0
+              $n57
+        in
+          prim str_append
+            "code points: "
+            $n58
+        let
+          $n63 =
+            let
+              $m15 =
+                app
+                  Bytes.$i$Eq$Bytes$eq
+                  let
+                    $q373 =
+                      Bytes.Builder.Builder#0
+                        record
+                          .buffer =
+                            prim bt_new
+                              16i32
+                          .count =
+                            0i32
+                    $q374 =
+                      array
+                        65i32
+                        233i32
+                        54620i32
+                        128512i32
+                  in
+                    let
+                      $m14 =
+                        app
+                          Main.foldlHelp$q371
+                          $q373
+                          $q374
+                          0i32
+                          prim arr_length
+                            $q374
+                    in
+                      case
+                        $m14
+                      of
+                        (Bytes.Builder.Builder#0 $n61) ->
+                          let
+                            $n62 =
+                              access .count
+                                $n61
+                          in
+                            app
+                              Bytes.slice
+                              0i32
+                              $n62
+                              prim bt_to_bytes
+                                access .buffer
+                                  $n61
+
+                  app
+                    Bytes.fromString
+                    "Aé한😀"
+            in
+              case
+                $m15
+              of
+                Basics.True#0 ->
+                  "yes"
+                Basics.False#1 ->
+                  "no"
+
+        in
+          prim str_append
+            "the same as fromString: "
+            $n63
+        let
+          $q377 =
+            Bytes.Builder.Builder#0
+              record
+                .buffer =
+                  prim bt_new
+                    16i32
+                .count =
+                  0i32
+          $q378 =
+            array
+              55296i32
+              57343i32
+              -1i32
+              1114112i32
+          $n68 =
+            let
+              $m16 =
+                app
+                  Main.foldlHelp$q371
+                  $q377
+                  $q378
+                  0i32
+                  prim arr_length
+                    $q378
+            in
+              case
+                $m16
+              of
+                (Bytes.Builder.Builder#0 $n66) ->
+                  let
+                    $n67 =
+                      access .count
+                        $n66
+                  in
+                    app
+                      Bytes.slice
+                      0i32
+                      $n67
+                      prim bt_to_bytes
+                        access .buffer
+                          $n66
+
+          $n69 =
+            app
+              Bytes.toHexString
+              record
+                .padding =
+                  Basics.True#0
+              $n68
+        in
+          prim str_append
+            "not scalar values: "
+            $n69
         let
           $q380 =
             app
               Bytes.Builder.pushCodePoint
               128512i32
-              app
-                Bytes.Builder.pushLast
-                1i32
-                Bytes.Builder.Builder#0
+              let
+                $n77 =
                   record
                     .buffer =
                       prim bt_new
                         16i32
                     .count =
                       0i32
-          $n33 =
+              in
+                let
+                  $n78 =
+                    access .buffer
+                      $n77
+                in
+                  let
+                    $n81 =
+                      prim bt_length
+                        $n78
+                  in
+                    let
+                      $m17 =
+                        prim i32_lt
+                          0i32
+                          $n81
+                    in
+                      case
+                        $m17
+                      of
+                        Basics.True#0 ->
+                          Bytes.Builder.Builder#0
+                            update
+                              $n77
+                              .buffer =
+                                prim bt_set_u8
+                                  $n78
+                                  0i32
+                                  1i32
+                              .count =
+                                1i32
+                        Basics.False#1 ->
+                          app
+                            Bytes.Builder.pushLastGrown
+                            1i32
+                            app
+                              Bytes.Builder.roomFor
+                              1i32
+                              record
+                                .buffer =
+                                  $n78
+                                .count =
+                                  0i32
+
+          $n84 =
             let
-              $m6 =
+              $m18 =
                 app
                   Bytes.Builder.append
                   app
@@ -780,48 +1172,48 @@ main =
                   $q380
             in
               case
-                $m6
+                $m18
               of
-                (Bytes.Builder.Builder#0 $n32) ->
+                (Bytes.Builder.Builder#0 $n83) ->
                   access .count
-                    $n32
+                    $n83
 
-          $n35 =
+          $n86 =
             let
-              $m7 =
+              $m19 =
                 prim i32_lt
-                  $n33
+                  $n84
                   0i32
             in
               case
-                $m7
+                $m19
               of
                 Basics.True#0 ->
                   let
-                    $n34 =
+                    $n85 =
                       app
                         String.intDigits
-                        $n33
+                        $n84
                   in
                     prim str_append
                       "-"
-                      $n34
+                      $n85
                 Basics.False#1 ->
                   app
                     String.intDigits
                     prim i32_neg
-                      $n33
+                      $n84
 
         in
           prim str_append
             "length: "
-            $n35
+            $n86
         let
-          $n42 =
+          $n93 =
             app
               Bytes.length
               let
-                $n40 =
+                $n91 =
                   record
                     .buffer =
                       prim bt_new
@@ -835,37 +1227,37 @@ main =
                   0i32
                   prim bt_to_bytes
                     access .buffer
-                      $n40
-          $n44 =
+                      $n91
+          $n95 =
             let
-              $m8 =
+              $m20 =
                 prim i32_lt
-                  $n42
+                  $n93
                   0i32
             in
               case
-                $m8
+                $m20
               of
                 Basics.True#0 ->
                   let
-                    $n43 =
+                    $n94 =
                       app
                         String.intDigits
-                        $n42
+                        $n93
                   in
                     prim str_append
                       "-"
-                      $n43
+                      $n94
                 Basics.False#1 ->
                   app
                     String.intDigits
                     prim i32_neg
-                      $n42
+                      $n93
 
         in
           prim str_append
             "empty: "
-            $n44
+            $n95
   in
     let
       $q382 =

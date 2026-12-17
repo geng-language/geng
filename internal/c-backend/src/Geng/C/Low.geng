@@ -289,7 +289,12 @@ type Expr
     | XRecord { layout : Array Field, fields : Array Expr }
     -- A record update; with `inPlace`, the fields written into the record the
     -- base is, which nothing reads again (geng-lang `m4-puritty.md` §VA17).
-    | XUpdate { id : String, layout : Array Field, base : Expr, fields : Array { field : String, value : Expr }, inPlace : Bool }
+    -- With `cell`, always in place, the base is a value of that flat
+    -- constructor, the layout its record's, and the fields are written into
+    -- its cell, field i of the layout its payload i: the constructor built
+    -- again from an update of its own record (geng-lang `open-items.md`,
+    -- `Bytes.Builder.pushLast`).
+    | XUpdate { id : String, layout : Array Field, base : Expr, fields : Array { field : String, value : Expr }, inPlace : Bool, cell : Maybe Ctor }
     | XField { base : Expr, layout : Array Field, field : String, shape : Shape }
     | XData { ctor : Ctor, args : Array Expr }
     -- A boxed datatype's constructor with no field: a static object.

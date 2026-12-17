@@ -60,6 +60,7 @@ empty n =
 
 
 {-| The low eight bits of `byte` written after the rest. -}
+@inline
 pushLast : Int -> (taken b : Builder) -> Builder
 pushLast byte (Builder b) =
     let
@@ -69,26 +70,31 @@ pushLast byte (Builder b) =
         at0 =
             b.count
     in
-    -- the room tested here, so that a push with room calls nothing
+    -- the room tested here, so that a push with room calls nothing; and
+    -- small, with the growing apart, so that a native caller inlines it, and
+    -- an update of `b`, so that natively the builder is written where it is
     if at0 >= 0 && at0 < Bytes.Transient.length buffer0 then
-        Builder { buffer = Bytes.Transient.setU8 buffer0 at0 (Bitwise.and 255 byte), count = at0 + 1 }
+        Builder { b | buffer = Bytes.Transient.setU8 buffer0 at0 (Bitwise.and 255 byte), count = at0 + 1 }
 
     else
-        let
-            room =
-                roomFor 1 { buffer = buffer0, count = at0 }
+        pushLastGrown byte (roomFor 1 { buffer = buffer0, count = at0 })
 
-            buffer =
-                room.buffer
 
-            at =
-                room.count
-        in
-        if at >= 0 && at < Bytes.Transient.length buffer then
-            Builder { buffer = Bytes.Transient.setU8 buffer at (Bitwise.and 255 byte), count = at + 1 }
+{-| `pushLast` once its buffer has grown. -}
+pushLastGrown : Int -> (taken room : State) -> Builder
+pushLastGrown byte room =
+    let
+        buffer =
+            room.buffer
 
-        else
-            Builder { buffer = buffer, count = at }
+        at =
+            room.count
+    in
+    if at >= 0 && at < Bytes.Transient.length buffer then
+        Builder { buffer = Bytes.Transient.setU8 buffer at (Bitwise.and 255 byte), count = at + 1 }
+
+    else
+        Builder { buffer = buffer, count = at }
 
 
 {-| A code point written after the rest as UTF-8: one byte below 0x80, two

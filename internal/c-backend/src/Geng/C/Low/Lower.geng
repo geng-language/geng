@@ -6,8 +6,8 @@ module Geng.C.Low.Lower exposing
 join and case, which lower one another. -}
 
 import Dict exposing (Dict)
-import Geng.C.Low exposing (ArmOf(..), Binding, Crash(..), Ctx, Entry(..), Expr(..), Fun, Global(..), Lit(..), Program, Shape(..), labelKey)
-import Geng.C.Low.Calls exposing (construct, ctorFieldTypes, ctorReads, dictNode, fieldOf, global, inlineRead, irrefutable)
+import Geng.C.Low exposing (ArmOf(..), Binding, Crash(..), Ctor, CtorInfo, Ctx, Entry(..), Expr(..), Fun, Global(..), Lit(..), Program, Shape(..), labelKey)
+import Geng.C.Low.Calls exposing (construct, ctorFieldTypes, ctorReads, dictNode, fieldOf, flatLayout, global, inlineRead, irrefutable, withoutAt)
 import Geng.C.Low.Libraries exposing (elementShape, hostFnMaker, libraryOf, literal, primSuffix, rootType, rooted, rowRecords, sourceName, tags, taskExtras, variable)
 import Geng.C.Low.Names exposing (at, bindLocal, ctorAt, extend, funParts, globalName, localName, pathRoot, provided, recordLayout, shapeOf, spellPath, step, tables, tag, tagged)
 import Geng.C.Low.Size exposing (nonTailOf, shallow, shallowFun, splitFuns)
@@ -244,7 +244,12 @@ lowerNode ctx expr =
         Core.ECtor c ->
             when Dict.get (Link.key c.name) ctx.tables.ctors is
                 Just info ->
-                    construct ctx info expr.type_ (Array.indexedMap (\i a -> lowerExpr (at i ctx) a) c.args) shape
+                    when reuse ctx info expr.type_ c.args is
+                        Just written ->
+                            written
+
+                        Nothing ->
+                            construct ctx info expr.type_ (Array.indexedMap (\i a -> lowerExpr (at i ctx) a) c.args) shape
 
                 Nothing ->
                     XCannot { why = "the constructor " ++ Link.key c.name ++ " has no declaration", shape = shape }
@@ -320,6 +325,7 @@ lowerNode ctx expr =
                                 , base = base
                                 , fields = fields
                                 , inPlace = u.inPlace
+                                , cell = Nothing
                                 }
 
                 Nothing ->
@@ -1030,3 +1036,111 @@ dictPrim ctx op args type_ shape =
 
         Nothing ->
             XCannot { why = "dict_" ++ op ++ " in a program with no Dict", shape = shape }
+
+
+{-| A flat constructor built from an update `InPlace` marked, of the record a
+value of the same constructor holds: `C { b | f = x }` where `b` is the
+record `C b` matched. The record is that value's cell, so the fields are
+written there and the cell answered, where `construct` would make a cell
+anew. The mark is `InPlace`'s proof that nothing reads the record again, nor
+the value that holds it (`Core.Pass.InPlace`'s holders), and the value's
+constructor is the one built, so its tag stands. Anything else answers
+`Nothing`, and is built as before. -}
+reuse : Ctx -> CtorInfo -> Core.Type -> Array Core.Expr -> Maybe Expr
+reuse ctx info type_ args =
+    when { flat = info.flat, args = args } is
+        { flat = Just names, args = [ arg ] } ->
+            when arg.node is
+                Core.EUpdate u ->
+                    if not u.inPlace then
+                        Nothing
+
+                    else
+                        let
+                            ctor =
+                                ctorAt ctx.tables info type_
+
+                            inner =
+                                at 0 ctx
+
+                            base =
+                                lowerExpr (at 0 inner) u.base
+                        in
+                        when inlineRead base is
+                            Just read ->
+                                when payloadsOf ctor read is
+                                    Just on ->
+                                        Just
+                                            (XUpdate
+                                                { id = spellPath inner.path
+                                                , layout = flatLayout names ctor
+                                                , base = on
+                                                , fields = Array.indexedMap (\i f -> { field = f.field, value = lowerExpr (at (i + 1) inner) f.value }) u.fields
+                                                , inPlace = True
+                                                , cell = Just ctor
+                                                }
+                                            )
+
+                                    Nothing ->
+                                        Nothing
+
+                            _ ->
+                                Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The value whose payloads a flat constructor's record reads, each field
+`i` of it payload `i` of one local of constructor `ctor`, unmasked. -}
+payloadsOf : Ctor -> Expr -> Maybe Expr
+payloadsOf ctor read =
+    when withoutAt read is
+        XRecord r ->
+            let
+                reads =
+                    Array.indexedMap
+                        (\i field ->
+                            when withoutAt field is
+                                XPayload p ->
+                                    when withoutAt p.on is
+                                        XVar v ->
+                                            if p.ctor == ctor && p.index == i && not p.mask then
+                                                Just v.name
+
+                                            else
+                                                Nothing
+
+                                        _ ->
+                                            Nothing
+
+                                _ ->
+                                    Nothing
+                        )
+                        r.fields
+            in
+            when Array.first reads is
+                Just (Just name) ->
+                    if Array.length r.fields == Array.length ctor.fields && Array.all (\x -> x == Just name) reads then
+                        Array.first r.fields
+                            |> Maybe.andThen
+                                (\first ->
+                                    when withoutAt first is
+                                        XPayload p ->
+                                            Just p.on
+
+                                        _ ->
+                                            Nothing
+                                )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing

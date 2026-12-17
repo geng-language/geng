@@ -1407,3 +1407,94 @@ re-recorded: no emitted Core changes, since the change is in the C runtime
 alone, and `native`, `embed` (`GENG_GC_STRESS` among its runs), `suites`'
 native rows, `run`, `optimize` and `scaling` hold their counts and outputs
 as before it.
+
+## MP21 · Dnene169: a constructor built again from its own record, written in its cell (2026-12-17)
+
+**What was found.** `Bytes.Builder.pushLast` made a 24-byte `Builder` cell
+for every byte natively, though its builder is `taken` (`open-items.md`,
+measured in puritty: `pixelgui.md` PX5 there). `bench/bytes-builder/`
+inflates a 1.8 MB frame with puritty's `Vt.Inflate`, a `pushLast` a byte;
+100 frames took 17.14 G instructions and 2.54 G cycles, `pushLast` 46% of
+the samples. Two causes, each a fix:
+
+1. **The cell.** `Builder` is a constructor of one record,
+   `Builder { buffer, count }`, which the C backend lays out flat: one
+   cell, its payloads the record's fields. `pushLast` matched `Builder b`
+   and built `Builder { buffer = …, count = … }`, a new record and so a new
+   cell. Written as an update, `Builder { b | buffer = …, count = … }`,
+   `InPlace` marks it in place already: `b` is a place inside the
+   parameter, which every caller hands over (`exclusive [True, True]` in
+   `GENG_INPLACE_REPORT`). But the C backend lowered an update of a flat
+   constructor's record as a new record of its payloads (D522), whatever
+   its mark, and the constructor around it as a new cell.
+2. **The call.** `pushLast`, with its growing path, was too large for
+   clang to inline at `Vt.Inflate`'s three call sites, so every byte paid a
+   call and a prologue that saves six registers, for the write barrier's
+   call it never makes.
+
+**Dnene169 · A flat constructor built from an `InPlace` update of the
+record a value of the same constructor holds is written into that value's
+cell, natively.** `Geng.C.Low.Lower.reuse`: `C { b | f = x }`, where `b`
+reads every payload of one local of constructor `C`, unmasked and in order,
+lowers to an `XUpdate` with `cell = Just C`, which `Print` writes into the
+cell as it writes a record in place, field `i` of the layout at payload
+`i`, a pointer through the barrier and one the field holds already not
+written (D993). It rests on `InPlace`'s proof and adds none: the update is
+marked only where nothing reads the record again, nor a value that holds
+it, and the value matched holds it. The constructor must be the one
+matched, so the tag stands; another constructor of the same record type is
+built anew. JavaScript writes the record in place already, and the BEAM
+copies, so neither changes.
+
+In `core`, `pushLast` is the update, small, with the growing apart in
+`pushLastGrown`, and `@inline` (D545), so that a caller's loop holds it.
+Inlined, `InPlace` still proves the update inside `Vt.Inflate.codes`, where
+the builder is `st.out`: no `Builder` is made a byte, only when the buffer
+grows.
+
+| `bench/bytes-builder`, 100 frames | instructions | cycles | `pushLast` |
+|---|---|---|---|
+| before | 17.14 G | 2.54 G | 46%, `minor_scan` 4% |
+| written in its cell | 14.99 G | 2.20 G | 42%, `minor_scan` gone |
+| that, without the barrier (by hand, unsafe) | 14.80 G | 2.14 G | |
+| in its cell and inlined | **11.14 G** | **1.61 G** | inlined; `codes` 61%, `adler32` 35% |
+
+A plain tail loop of 100 M pushes took 0.07 s before and after: there clang
+inlined `pushLast`, and a cell that dies at once costs little. What a cell
+a byte costs is in a loop that cannot inline it.
+
+**In puritty.** PixelGUI's `Full` presenter, inline zlib, as in its
+`pixelgui.md` PX4 (`bench/pixelgui/drive.py`, ten seconds animated and two
+held): puritty's CPU over the run was 2.32, 2.42 and 2.50 s built before,
+and 1.58, 1.65 and 1.56 s built with this, the same puritty (`3c06e70d`)
+and machine, run in turn. Profiled after: `Inflate.codes` 46%, `adler32`
+14%, drawing 13%, `minor_scan` 7% (23% before, PX5), and no `pushLast`.
+
+**The case.** `corpus/accept/flat-ctor-update-in-place`: a `Log` of four
+fields, one or two of them updated 20,000 times by a recursive function
+(which the `inline` pass leaves alone, so the update stays one of the value
+matched), its builder growing past old cells under `geng-c-gc`; and a
+record moved to the other constructor of its type, built anew. Its native
+C writes `Log`'s cell for both updates.
+
+**What moved in the gates**, each from `core`'s edit: the refinement
+report of `corpus/refine/core` (the same goals, all proved, at
+`Bytes.Builder`'s new lines, one of `pushLast`'s two `setU8` goals now
+`pushLastGrown`'s), and so `core-proved`'s fingerprint (§WR94); the Core
+goldens of `accept/bytes-builder` (`pushLast` inlined into its `Main`,
+`pushLastGrown` one more binding linked) and `core.Bytes.Builder`'s hash in
+the three `deps.sha256`; the simulation's five backend recordings, which
+carry `core`'s sources in their command and its hashes in their stage; and
+the wire gate's counts, by the new case. Every gate but fmt-fuzz ran
+(syntax unchanged); `browser` (no Playwright) and three `suites`
+(`compiler-node-cli` and `node-websocket` without their `node_modules`,
+`toml-conformance` without `toml-test`) could not run in this checkout,
+which wants them installed (the gap `open-items.md` names for a fresh
+clone), and the rest pass.
+
+**Left** (`open-items.md`): `pushCodePoint` builds its record anew still,
+its four encodings after a growing path it shares with them; and two
+updates of one constructor's record in a row, once both are inlined, are
+an in-place update of a fresh record and a new cell around it (the case's
+first form, `push` then `bump`), where one write into the first cell would
+do.
