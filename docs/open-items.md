@@ -7380,6 +7380,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Built 2026-11-02 (§VA63): `pushLast`, `pushCodePoint`, `append`,
       `toBytes`; `accept/bytes-builder`. The decoder is 2.4× C on Korean
       text, 1.3× on ASCII.*
+- [ ] **`Bytes.Builder.pushLast` allocates its record for every byte**
+      natively, though its builder is `taken`: the byte goes in place, then
+      a new 24-byte `{ buffer, count }` is made in the nursery (its header
+      `0x10010` written by `g_core__Bytes_oBuilder__pushLast`), and the
+      call is not inlined. Measured 2026-12-17 in puritty (`pixelgui.md`
+      PX5 there): inflating a 1.8 MB frame a byte at a time, `pushLast` was
+      42% of the samples and `minor_scan` 23%, the collection those records
+      feed; puritty's whole cost for 300 such frames 2.45 s of CPU, where
+      the same frames read from shared memory cost 0.74 s. The module's
+      "writes a byte in place, O(1)" holds for the buffer, not the record
+      around it. The `inplace` pass could reuse a taken record's cell, or
+      `pushLast` could be inlined so the record never leaves registers; not
+      looked into which, nor whether `Array.Builder.set` pays the same.
 - [x] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by
@@ -12272,6 +12285,19 @@ below, as D439 put it, stays the bar for a release past alpha.
       `Argparse.Parser.run` itself and prints the result. An
       `argparse-beam` is `test-runner-beam`'s shape: the same module, over
       the `beam` package's arguments and exit.
+
+- [ ] **A fresh clone cannot build its own front end.** `compiler/app` is
+      ignored (`compiler/.gitignore`), and `build_front_end.sh` builds the
+      next `app` with the one before it: with none it stops ("no ./app to
+      bootstrap from"), and no Geng release is published yet to take one
+      from. Found 2026-12-17 on nene, building puritty from a fresh clone at
+      `1da494da8`: `devbox install`, `prepare-deps` and `build_bin.sh` passed,
+      the front end stopped there. Gilbert chose to seed it with the old
+      checkout's `app` (from 2026-12-13): the bootstrap build, unchecked, then
+      the new bundle building itself, checked and the same byte for byte.
+      What a person with only the repository does is not settled: a release's
+      `app`, the stock-Gren chain the script's comment names, or an `app`
+      kept where a clone can fetch it.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 
