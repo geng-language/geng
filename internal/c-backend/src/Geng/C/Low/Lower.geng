@@ -6,8 +6,8 @@ module Geng.C.Low.Lower exposing
 join and case, which lower one another. -}
 
 import Dict exposing (Dict)
-import Geng.C.Low exposing (ArmOf(..), Binding, Crash(..), Ctor, CtorInfo, Ctx, Entry(..), Expr(..), Fun, Global(..), Lit(..), Program, Shape(..), labelKey)
-import Geng.C.Low.Calls exposing (construct, ctorFieldTypes, ctorReads, dictNode, fieldOf, flatLayout, global, inlineRead, irrefutable, withoutAt)
+import Geng.C.Low exposing (ArmOf(..), Binding, Crash(..), Ctor, CtorInfo, Ctx, Entry(..), Expr(..), Field, Fun, Global(..), Lit(..), Program, Shape(..), labelKey)
+import Geng.C.Low.Calls exposing (construct, ctorFieldTypes, ctorReads, dictNode, fieldOf, global, inlineRead, irrefutable, withoutAt)
 import Geng.C.Low.Libraries exposing (elementShape, hostFnMaker, libraryOf, literal, primSuffix, rootType, rooted, rowRecords, sourceName, tags, taskExtras, variable)
 import Geng.C.Low.Names exposing (at, bindLocal, ctorAt, extend, funParts, globalName, localName, pathRoot, provided, recordLayout, shapeOf, spellPath, step, tables, tag, tagged)
 import Geng.C.Low.Size exposing (nonTailOf, shallow, shallowFun, splitFuns)
@@ -544,24 +544,49 @@ lowerLet ctx i binds body =
 
         Just b ->
             let
-                here =
-                    at i ctx
-
-                name =
-                    localName b.binder.name here.path
-
-                shape =
-                    shapeOf ctx.tables b.binder.type_
-
-                value =
-                    lowerExpr here b.value
+                bound =
+                    bindLet ctx i b
             in
-            XLet
-                { name = name
-                , shape = shape
-                , value = value
-                , body = lowerLet (bindLocal b.binder.name { c = name, shape = shape, captured = False, inline = Nothing } ctx) (i + 1) (Array.dropFirst 1 binds) body
-                }
+            bound.wrap (lowerLet bound.inner (i + 1) (Array.dropFirst 1 binds) body)
+
+
+{-| The `i`th binding of a `let`: what wraps the rest, and the context the
+rest is lowered in. A binding of a record `onCell` writes into its value's
+cell writes it there, and its name stands for the record read from the
+cell, as a flat constructor's matched record does (D522), so that an update
+of it is one of that cell again and a constructor around that is the cell
+(`reuse`, Dnene170): `bump (push x l)`, both inlined, writes `l`'s cell
+twice where it made a record and a cell. -}
+bindLet : Ctx -> Int -> Core.Bind -> { wrap : Expr -> Expr, inner : Ctx }
+bindLet ctx i b =
+    let
+        here =
+            at i ctx
+
+        name =
+            localName b.binder.name here.path
+
+        shape =
+            shapeOf ctx.tables b.binder.type_
+
+        written =
+            when b.value.node is
+                Core.EUpdate u ->
+                    onCell here u
+
+                _ ->
+                    Nothing
+    in
+    when written is
+        Just cell ->
+            { wrap = \rest -> XLet { name = name, shape = P, value = cell.write, body = rest }
+            , inner = bindLocal b.binder.name { c = name, shape = shape, captured = False, inline = Just cell.read } ctx
+            }
+
+        Nothing ->
+            { wrap = \rest -> XLet { name = name, shape = shape, value = lowerExpr here b.value, body = rest }
+            , inner = bindLocal b.binder.name { c = name, shape = shape, captured = False, inline = Nothing } ctx
+            }
 
 
 {-| A recursive group of local functions: every member is in scope in every
@@ -1040,101 +1065,133 @@ dictPrim ctx op args type_ shape =
 
 {-| A flat constructor built from an update `InPlace` marked, of the record a
 value of the same constructor holds: `C { b | f = x }` where `b` is the
-record `C b` matched. The record is that value's cell, so the fields are
+record `C b` matched, or a local a `let` bound to such a record written in
+its cell (`bindLet`). The record is that value's cell, so the fields are
 written there and the cell answered, where `construct` would make a cell
 anew. The mark is `InPlace`'s proof that nothing reads the record again, nor
 the value that holds it (`Core.Pass.InPlace`'s holders), and the value's
-constructor is the one built, so its tag stands. Anything else answers
-`Nothing`, and is built as before. -}
+constructor is the one built, so its tag stands. The update may be under
+`let`s, as `float` leaves it (Dnene170): they are bound before it, as
+`construct`'s argument would bind them. Anything else answers `Nothing`, and
+is built as before. -}
 reuse : Ctx -> CtorInfo -> Core.Type -> Array Core.Expr -> Maybe Expr
 reuse ctx info type_ args =
     when { flat = info.flat, args = args } is
-        { flat = Just names, args = [ arg ] } ->
-            when arg.node is
-                Core.EUpdate u ->
-                    if not u.inPlace then
-                        Nothing
-
-                    else
-                        let
-                            ctor =
-                                ctorAt ctx.tables info type_
-
-                            inner =
-                                at 0 ctx
-
-                            base =
-                                lowerExpr (at 0 inner) u.base
-                        in
-                        when inlineRead base is
-                            Just read ->
-                                when payloadsOf ctor read is
-                                    Just on ->
-                                        Just
-                                            (XUpdate
-                                                { id = spellPath inner.path
-                                                , layout = flatLayout names ctor
-                                                , base = on
-                                                , fields = Array.indexedMap (\i f -> { field = f.field, value = lowerExpr (at (i + 1) inner) f.value }) u.fields
-                                                , inPlace = True
-                                                , cell = Just ctor
-                                                }
-                                            )
-
-                                    Nothing ->
-                                        Nothing
-
-                            _ ->
-                                Nothing
-
-                _ ->
-                    Nothing
+        { flat = Just _, args = [ arg ] } ->
+            reuseIn (at 0 ctx) (ctorAt ctx.tables info type_) arg
 
         _ ->
             Nothing
 
 
-{-| The value whose payloads a flat constructor's record reads, each field
-`i` of it payload `i` of one local of constructor `ctor`, unmasked. -}
-payloadsOf : Ctor -> Expr -> Maybe Expr
-payloadsOf ctor read =
+{-| `reuse` of the argument `arg`, lowered at `here`: the update, or the
+`let`s around it bound as `lowerLet` binds them. -}
+reuseIn : Ctx -> Ctor -> Core.Expr -> Maybe Expr
+reuseIn here ctor arg =
+    when arg.node is
+        Core.EUpdate u ->
+            onCell here u
+                |> Maybe.andThen
+                    (\cell ->
+                        if cell.ctor == ctor then
+                            Just cell.write
+
+                        else
+                            Nothing
+                    )
+
+        Core.ELet let_ ->
+            reuseLet here ctor 0 let_.binds let_.body
+
+        _ ->
+            Nothing
+
+
+reuseLet : Ctx -> Ctor -> Int -> Array Core.Bind -> Core.Expr -> Maybe Expr
+reuseLet ctx ctor i binds body =
+    when Array.first binds is
+        Nothing ->
+            reuseIn (at i ctx) ctor body
+
+        Just b ->
+            let
+                bound =
+                    bindLet ctx i b
+            in
+            reuseLet bound.inner ctor (i + 1) (Array.dropFirst 1 binds) body
+                |> Maybe.map bound.wrap
+
+
+{-| An update `InPlace` marked whose base is the record of a flat
+constructor's value, each field `i` its payload `i`: the fields written into
+that value's cell (`write`, an `XUpdate` with `cell`, which answers the
+cell), the constructor, and the record read from the cell (`read`), which
+after the write is the updated record. -}
+onCell : Ctx -> { base : Core.Expr, fields : Array Core.FieldExpr, inPlace : Bool } -> Maybe { write : Expr, ctor : Ctor, read : Expr }
+onCell here u =
+    if not u.inPlace then
+        Nothing
+
+    else
+        let
+            base =
+                lowerExpr (at 0 here) u.base
+        in
+        inlineRead base
+            |> Maybe.andThen cellRead
+            |> Maybe.map
+                (\cell ->
+                    { write =
+                        XUpdate
+                            { id = spellPath here.path
+                            , layout = cell.layout
+                            , base = cell.on
+                            , fields = Array.indexedMap (\i f -> { field = f.field, value = lowerExpr (at (i + 1) here) f.value }) u.fields
+                            , inPlace = True
+                            , cell = Just cell.ctor
+                            }
+                    , ctor = cell.ctor
+                    , read = base
+                    }
+                )
+
+
+{-| The value a flat constructor's record reads, its constructor, and the
+record's layout, when each field `i` of the record is payload `i` of one
+local, unmasked, and there is a field for every payload. -}
+cellRead : Expr -> Maybe { on : Expr, ctor : Ctor, layout : Array Field }
+cellRead read =
     when withoutAt read is
         XRecord r ->
             let
-                reads =
-                    Array.indexedMap
-                        (\i field ->
-                            when withoutAt field is
-                                XPayload p ->
-                                    when withoutAt p.on is
-                                        XVar v ->
-                                            if p.ctor == ctor && p.index == i && not p.mask then
-                                                Just v.name
-
-                                            else
-                                                Nothing
-
-                                        _ ->
-                                            Nothing
+                payload field =
+                    when withoutAt field is
+                        XPayload p ->
+                            when withoutAt p.on is
+                                XVar v ->
+                                    Just { name = v.name, on = p.on, ctor = p.ctor, index = p.index, mask = p.mask }
 
                                 _ ->
                                     Nothing
-                        )
-                        r.fields
-            in
-            when Array.first reads is
-                Just (Just name) ->
-                    if Array.length r.fields == Array.length ctor.fields && Array.all (\x -> x == Just name) reads then
-                        Array.first r.fields
-                            |> Maybe.andThen
-                                (\first ->
-                                    when withoutAt first is
-                                        XPayload p ->
-                                            Just p.on
 
-                                        _ ->
-                                            Nothing
-                                )
+                        _ ->
+                            Nothing
+
+                payloads =
+                    Array.map payload r.fields
+
+                same i x =
+                    when { x = x, first = Array.first payloads } is
+                        { x = Just p, first = Just (Just f) } ->
+                            p.name == f.name && p.ctor == f.ctor && p.index == i && not p.mask
+
+                        _ ->
+                            False
+            in
+            when Array.first payloads is
+                Just (Just first) ->
+                    if Array.length r.fields == Array.length first.ctor.fields && Array.all identity (Array.indexedMap same payloads) then
+                        Just { on = first.on, ctor = first.ctor, layout = r.layout }
 
                     else
                         Nothing

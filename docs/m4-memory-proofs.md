@@ -1492,9 +1492,77 @@ the wire gate's counts, by the new case. Every gate but fmt-fuzz ran
 which wants them installed (the gap `open-items.md` names for a fresh
 clone), and the rest pass.
 
-**Left** (`open-items.md`): `pushCodePoint` builds its record anew still,
+**Left** (`open-items.md`; both done in §MP22): `pushCodePoint` builds its record anew still,
 its four encodings after a growing path it shares with them; and two
 updates of one constructor's record in a row, once both are inlined, are
 an in-place update of a fresh record and a new cell around it (the case's
 first form, `push` then `bump`), where one write into the first cell would
 do.
+
+## MP22 · Dnene170: the same under `let`s, and `pushCodePoint` (2026-12-17)
+
+§MP21 left two items. Both turned out to be one gap in the C backend: an
+update `InPlace` marks is written into a flat constructor's cell only when
+the constructor's argument is that update itself.
+
+**What was found.** Two programs, measured natively with puritty's passes:
+a `Log` of three fields stepped 100 M times either by `bump (push x l)`
+(two small updates, each inlined) or by `both x l` (one update of two
+fields). Both took 2.99 G instructions and 0.58 G cycles, `minor_scan` 8%
+of the samples, and both allocated a cell a step. The single update had
+the same cost as the two. Once inlined, neither is the shape §MP21 handles:
+
+- `float` moves an update's field values into `let`s ahead of it, so the
+  constructor's argument is `let … in let … in { l | … }`, which `reuse`
+  did not look through;
+- the first of two updates is bound by a `let`, `$n5 = { l | total = … }`,
+  and the second, `Log { $n5 | count = … }`, updates that local. D522
+  lowers the first as a new record of `l`'s payloads, and `construct` wraps
+  the second in a new cell.
+
+**Dnene170 · An update `InPlace` marks, of the record a flat constructor's
+value holds, is written into that value's cell natively wherever it is
+bound by a `let`, and the local stands for the record read from the
+cell.** `Geng.C.Low.Lower.bindLet`: such a binding lowers to the write
+(`onCell`, the `XUpdate` with `cell` of Dnene169), and its name is bound
+as D522 binds a matched flat constructor's record: an inline read of the
+cell's payloads, now the updated ones. An update of that local is then one
+of the cell again, and a constructor around it is the cell (`reuse`). And
+`reuse` looks through a chain of `let`s to the update, binding them as
+`lowerLet` does, before it. The proof is still `InPlace`'s: the record is
+written only where nothing reads it again, nor the value that holds it, so
+nothing could read the cell's old fields; the local's reads are of the new
+ones until another update of it, which the same proof says is its last
+use. A local read as a whole record (`relabelled` in the case) is built
+from the cell where it is read, one allocation, as D522 built it before;
+one moved to another constructor (`swapLet`) is built anew from the cell.
+
+Both programs then allocate nothing in the loop, and clang folds the loop
+away: 0.9 M instructions for the whole run, against 2.99 G.
+
+**`pushCodePoint`** built a `room` record and a `Builder` cell for every
+code point. It is now `pushLast`'s shape: the room tested, then
+`Builder { b | buffer = encodeAt cp at0 buffer0, count = at0 + utf8Width cp }`,
+with the growing in `pushCodePointGrown`, and the four encodings in
+`encodeAt`, which tests its own room so that its goals are its own, and is
+`@inline`. Not inlined, `encodeAt` was a call a code point and the saving
+went into it. 30 M code points of each width in turn, pushed by a loop:
+
+| build | instructions | cycles | `minor_scan` |
+|---|---|---|---|
+| before | 2.18 G | 328 M | 8% |
+| written in its cell | 2.11 G | 330 M | 1% (`encodeAt` a call, 33%) |
+| and `encodeAt` inlined | **1.39 G** | **254 M** | none |
+
+Its callers in puritty are `Vt.Charset`'s decoders to UTF-8, a code point
+at a time from a host in another charset, and the mouse's legacy report;
+not measured there.
+
+**The case.** `corpus/accept/flat-ctor-update-in-place` grew the three
+shapes: `steps`' `bump (push x l)`, both inlined, whose C writes `l`'s cell
+twice and allocates nothing; `relabelled`, a record bound and read as a
+record; and `swapLet`, a record updated under a `let` and moved to the
+other constructor. `accept/bytes-builder` pushes 4,000 code points, each
+width in turn from a hint of 0, so that the buffer grows under each width
+(checked by simulating `roomFor`), and compares them with
+`Bytes.fromString`.

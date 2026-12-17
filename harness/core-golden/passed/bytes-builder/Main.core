@@ -18,6 +18,8 @@ module Main
 -- typed
   hex
   grown
+  widths
+  cp
   main
 
 main task
@@ -222,6 +224,58 @@ foldlHelp$q385 =
 
     in
       jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q398 : ((Basics.Int -> Basics.Int), Bytes.Builder.Builder, Array.Array Basics.Int, Basics.Int, Basics.Int -> Bytes.Builder.Builder)
+foldlHelp$q398 =
+  \$q399, acc, array, index, len ->
+    join
+      $t0 =
+        \$q399, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q402 =
+                    prim arr_get
+                      array
+                      index
+                  $q403 =
+                    acc
+                  $q404 =
+                    app
+                      Bytes.Builder.pushCodePoint
+                      app
+                        $q399
+                        $q402
+                      $q403
+                  $q405 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q399
+                    $q404
+                    array
+                    $q405
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q399
         acc
         array
         index
@@ -531,6 +585,167 @@ hex =
         .padding =
           Basics.True#0
       b
+
+widths : String.String
+widths =
+  let
+    cp =
+      \i ->
+        let
+          $n1 =
+            prim i32_rem
+              i
+              4i32
+        in
+          let
+            $m1 =
+              let
+                $m0 =
+                  app
+                    Basics.signsDisagree
+                    $n1
+                    4i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    prim i32_add
+                      $n1
+                      4i32
+                  Basics.False#1 ->
+                    $n1
+
+          in
+            case
+              $m1
+            of
+              0i32 ->
+                65i32
+              1i32 ->
+                233i32
+              2i32 ->
+                54620i32
+              _ ->
+                128512i32
+
+  in
+    let
+      $q395 =
+        Bytes.Builder.Builder#0
+          record
+            .buffer =
+              prim bt_new
+                16i32
+            .count =
+              0i32
+      $n3 =
+        Basics.identity
+      $n6 =
+        prim tr_new
+          4000i32
+      $n7 =
+        prim tr_generate
+          $n6
+          0i32
+          4000i32
+          $n3
+      $q396 =
+        prim tr_to_array
+          $n7
+      b =
+        let
+          $m2 =
+            app
+              Main.foldlHelp$q398
+              cp
+              $q395
+              $q396
+              0i32
+              prim arr_length
+                $q396
+        in
+          case
+            $m2
+          of
+            (Bytes.Builder.Builder#0 $n9) ->
+              let
+                $n10 =
+                  access .count
+                    $n9
+              in
+                app
+                  Bytes.slice
+                  0i32
+                  $n10
+                  prim bt_to_bytes
+                    access .buffer
+                      $n9
+
+    in
+      let
+        $n11 =
+          app
+            Bytes.length
+            b
+        $n14 =
+          let
+            $m3 =
+              prim i32_lt
+                $n11
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n12 =
+                    app
+                      String.intDigits
+                      $n11
+                in
+                  prim str_append
+                    "-"
+                    $n12
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n11
+
+      in
+        let
+          $n13 =
+            let
+              $m4 =
+                app
+                  Bytes.$i$Eq$Bytes$eq
+                  b
+                  app
+                    Bytes.fromString
+                    app
+                      String.repeatHelp
+                      1000i32
+                      "Aé한😀"
+                      ""
+            in
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  "the same as fromString"
+                Basics.False#1 ->
+                  "NOT the same as fromString"
+
+          $n15 =
+            prim str_append
+              " bytes, "
+              $n13
+        in
+          prim str_append
+            $n14
+            $n15
 
 main : Task.Internal.Task Basics.Never {  }
 main =
@@ -1051,6 +1266,13 @@ main =
             "the same as fromString: "
             $n63
         let
+          $n64 =
+            Main.widths
+        in
+          prim str_append
+            "each width in turn, grown: "
+            $n64
+        let
           $q377 =
             Bytes.Builder.Builder#0
               record
@@ -1065,7 +1287,7 @@ main =
               57343i32
               -1i32
               1114112i32
-          $n68 =
+          $n69 =
             let
               $m16 =
                 app
@@ -1079,38 +1301,38 @@ main =
               case
                 $m16
               of
-                (Bytes.Builder.Builder#0 $n66) ->
+                (Bytes.Builder.Builder#0 $n67) ->
                   let
-                    $n67 =
+                    $n68 =
                       access .count
-                        $n66
+                        $n67
                   in
                     app
                       Bytes.slice
                       0i32
-                      $n67
+                      $n68
                       prim bt_to_bytes
                         access .buffer
-                          $n66
+                          $n67
 
-          $n69 =
+          $n70 =
             app
               Bytes.toHexString
               record
                 .padding =
                   Basics.True#0
-              $n68
+              $n69
         in
           prim str_append
             "not scalar values: "
-            $n69
+            $n70
         let
           $q380 =
             app
               Bytes.Builder.pushCodePoint
               128512i32
               let
-                $n77 =
+                $n78 =
                   record
                     .buffer =
                       prim bt_new
@@ -1119,20 +1341,20 @@ main =
                       0i32
               in
                 let
-                  $n78 =
+                  $n79 =
                     access .buffer
-                      $n77
+                      $n78
                 in
                   let
-                    $n81 =
+                    $n82 =
                       prim bt_length
-                        $n78
+                        $n79
                   in
                     let
                       $m17 =
                         prim i32_lt
                           0i32
-                          $n81
+                          $n82
                     in
                       case
                         $m17
@@ -1140,10 +1362,10 @@ main =
                         Basics.True#0 ->
                           Bytes.Builder.Builder#0
                             update
-                              $n77
+                              $n78
                               .buffer =
                                 prim bt_set_u8
-                                  $n78
+                                  $n79
                                   0i32
                                   1i32
                               .count =
@@ -1157,11 +1379,11 @@ main =
                               1i32
                               record
                                 .buffer =
-                                  $n78
+                                  $n79
                                 .count =
                                   0i32
 
-          $n84 =
+          $n85 =
             let
               $m18 =
                 app
@@ -1174,15 +1396,15 @@ main =
               case
                 $m18
               of
-                (Bytes.Builder.Builder#0 $n83) ->
+                (Bytes.Builder.Builder#0 $n84) ->
                   access .count
-                    $n83
+                    $n84
 
-          $n86 =
+          $n87 =
             let
               $m19 =
                 prim i32_lt
-                  $n84
+                  $n85
                   0i32
             in
               case
@@ -1190,30 +1412,30 @@ main =
               of
                 Basics.True#0 ->
                   let
-                    $n85 =
+                    $n86 =
                       app
                         String.intDigits
-                        $n84
+                        $n85
                   in
                     prim str_append
                       "-"
-                      $n85
+                      $n86
                 Basics.False#1 ->
                   app
                     String.intDigits
                     prim i32_neg
-                      $n84
+                      $n85
 
         in
           prim str_append
             "length: "
-            $n86
+            $n87
         let
-          $n93 =
+          $n94 =
             app
               Bytes.length
               let
-                $n91 =
+                $n92 =
                   record
                     .buffer =
                       prim bt_new
@@ -1227,12 +1449,12 @@ main =
                   0i32
                   prim bt_to_bytes
                     access .buffer
-                      $n91
-          $n95 =
+                      $n92
+          $n96 =
             let
               $m20 =
                 prim i32_lt
-                  $n93
+                  $n94
                   0i32
             in
               case
@@ -1240,24 +1462,24 @@ main =
               of
                 Basics.True#0 ->
                   let
-                    $n94 =
+                    $n95 =
                       app
                         String.intDigits
-                        $n93
+                        $n94
                   in
                     prim str_append
                       "-"
-                      $n94
+                      $n95
                 Basics.False#1 ->
                   app
                     String.intDigits
                     prim i32_neg
-                      $n93
+                      $n94
 
         in
           prim str_append
             "empty: "
-            $n95
+            $n96
   in
     let
       $q382 =

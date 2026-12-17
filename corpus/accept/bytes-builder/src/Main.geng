@@ -11,6 +11,9 @@ module Main exposing (main)
   - `pushCodePoint` writes UTF-8 at each length's edges, the same as
     `Bytes.fromString`, and U+FFFD for a surrogate, for -1 and for one past
     U+10FFFF;
+  - `pushCodePoint` of each width in turn, 4,000 of them from a hint of 0,
+    grows its buffer under every width and writes what `Bytes.fromString`
+    does;
   - `length` counts what is written, and `toBytes` answers exactly it.
 
 Every expected line was worked out from the rule, not captured from a run.
@@ -40,6 +43,30 @@ grown =
     String.fromInt (Bytes.length b) ++ " bytes, " ++ (if same then "each its index's low byte" else "NOT its index's low bytes")
 
 
+widths : String
+widths =
+    let
+        cp : Int -> Int
+        cp i =
+            when modBy 4 i is
+                0 ->
+                    0x41
+
+                1 ->
+                    0xE9
+
+                2 ->
+                    0xD55C
+
+                _ ->
+                    0x1F600
+
+        b =
+            Builder.toBytes (Array.foldl (\i acc -> Builder.pushCodePoint (cp i) acc) (Builder.empty 0) (Array.initialize 4000 0 identity))
+    in
+    String.fromInt (Bytes.length b) ++ " bytes, " ++ (if b == Bytes.fromString (String.repeat 1000 "Aé한😀") then "the same as fromString" else "NOT the same as fromString")
+
+
 main : Task Never {}
 main =
     [ "grown from a hint of 0: " ++ grown
@@ -47,6 +74,7 @@ main =
     , "append: " ++ hex (Builder.toBytes (Builder.empty 2 |> Builder.pushLast 1 |> Builder.append (Bytes.fromString "abcdefghijklmnopqrstuvwxyz") |> Builder.append Bytes.empty |> Builder.pushLast 2))
     , "code points: " ++ hex (Builder.toBytes (Array.foldl Builder.pushCodePoint (Builder.empty 0) [ 0, 0x7F, 0x80, 0x7FF, 0x800, 0xFFFF, 0x10000, 0x10FFFF ]))
     , "the same as fromString: " ++ (if Builder.toBytes (Array.foldl Builder.pushCodePoint (Builder.empty 0) [ 0x41, 0xE9, 0xD55C, 0x1F600 ]) == Bytes.fromString "Aé한😀" then "yes" else "no")
+    , "each width in turn, grown: " ++ widths
     , "not scalar values: " ++ hex (Builder.toBytes (Array.foldl Builder.pushCodePoint (Builder.empty 0) [ 0xD800, 0xDFFF, -1, 0x110000 ]))
     , "length: " ++ String.fromInt (Builder.length (Builder.empty 8 |> Builder.pushLast 1 |> Builder.pushCodePoint 0x1F600 |> Builder.append (Bytes.fromString "xyz")))
     , "empty: " ++ String.fromInt (Bytes.length (Builder.toBytes (Builder.empty 100)))

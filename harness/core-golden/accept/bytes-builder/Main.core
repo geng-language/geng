@@ -9,6 +9,8 @@ module Main
 -- typed
   hex
   grown
+  widths
+  cp
   main
 
 main task
@@ -98,6 +100,76 @@ hex =
         .padding =
           Basics.True#0
       b
+
+widths : String.String
+widths =
+  let
+    cp =
+      \i ->
+        case
+          app
+            Basics.$i$Integral$Int$modBy
+            4i32
+            i
+        of
+          0i32 ->
+            65i32
+          1i32 ->
+            233i32
+          2i32 ->
+            54620i32
+          _ ->
+            128512i32
+
+  in
+    let
+      b =
+        app
+          Bytes.Builder.toBytes
+          app
+            Array.foldl
+            \i, acc ->
+              app
+                Bytes.Builder.pushCodePoint
+                app
+                  cp
+                  i
+                acc
+            app
+              Bytes.Builder.empty
+              0i32
+            app
+              Array.initialize
+              4000i32
+              0i32
+              Basics.identity
+    in
+      app
+        String.$i$Appendable$String$append
+        app
+          String.fromInt
+          app
+            Bytes.length
+            b
+        app
+          String.$i$Appendable$String$append
+          " bytes, "
+          case
+            app
+              Bytes.$i$Eq$Bytes$eq
+              b
+              app
+                Bytes.fromString
+                app
+                  String.repeat
+                  1000i32
+                  "Aé한😀"
+          of
+            Basics.True#0 ->
+              "the same as fromString"
+            Basics.False#1 ->
+              "NOT the same as fromString"
+
 
 main : Task.Internal.Task Basics.Never {  }
 main =
@@ -215,6 +287,10 @@ main =
           Basics.False#1 ->
             "no"
 
+      app
+        String.$i$Appendable$String$append
+        "each width in turn, grown: "
+        Main.widths
       app
         String.$i$Appendable$String$append
         "not scalar values: "

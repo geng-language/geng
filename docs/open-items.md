@@ -7400,18 +7400,25 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       17.14 G instructions to 11.14 G, 2.54 G cycles to 1.61 G, no cell a
       byte; puritty under PixelGUI's inline frames, 2.42 s of CPU to
       1.58 s. `Array.Builder` is its transient, with no record around it.*
-- [ ] **`Bytes.Builder.pushCodePoint` builds its record anew for every code
+- [x] **`Bytes.Builder.pushCodePoint` builds its record anew for every code
       point**, as `pushLast` did before Dnene169 (§MP21): its four
       encodings follow a growing path they share, so none is an update of
       the record matched. Splitting the growing off as `pushLast`'s was
       would make each an update the C backend writes into the cell.
-- [ ] **Two updates of one constructor's record in a row, both inlined,
+      *Done 2026-12-17 as Dnene170 (`m4-memory-proofs.md` §MP22): split as
+      `pushLast` was, its encodings in an inlined `encodeAt`; 30 M code
+      points, 2.18 G instructions to 1.39 G, 328 M cycles to 254 M.*
+- [x] **Two updates of one constructor's record in a row, both inlined,
       make a record and a cell** (§MP21): `bump (push x l)`, each
       `Log { l | … }`, opened in the caller, is an in-place update of the
       fresh record `push`'s update made, then a new `Log` around it; one
       write into `l`'s cell would do. Seen in the first form of
       `corpus/accept/flat-ctor-update-in-place`; not measured anywhere it
       matters.
+      *Done 2026-12-17 as Dnene170 (§MP22): one update under `float`'s
+      `let`s made a cell too. A `let` bound to such an update writes the
+      cell and stands for its record, and `reuse` looks through `let`s:
+      both shapes allocate nothing a step where they made a cell.*
 - [x] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by

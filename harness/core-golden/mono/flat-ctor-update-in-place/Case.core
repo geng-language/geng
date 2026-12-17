@@ -16,7 +16,15 @@ module Case
   fill
   rounds
   summary
+  push
+  bump
+  steps
+  stepRounds
+  relabelled
+  described
   swap
+  swapLet
+  swapLets
   swaps
   showTwo
   results
@@ -42,22 +50,46 @@ derived instance Inspect.Inspect Case.Two
     Case.$i$Inspect$Two$inspectAnnotation
 
 
-signature fill at 32:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+signature fill at 42:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
   arg 2 taken l : Case.Log
 
-signature rounds at 50:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+signature rounds at 60:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
   arg 2 taken l : Case.Log
 
-signature summary at 59:1 : (Case.Log -> String.String)
+signature summary at 69:1 : (Case.Log -> String.String)
   arg 0 taken l : Case.Log
 
-signature swap at 89:1 : (Case.Two -> Case.Two)
+signature push at 94:1 : (Basics.Int, Case.Log -> Case.Log)
+  arg 1 taken l : Case.Log
+
+signature bump at 99:1 : (Case.Log -> Case.Log)
+  arg 0 taken l : Case.Log
+
+signature steps at 104:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+  arg 2 taken l : Case.Log
+
+signature stepRounds at 114:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+  arg 2 taken l : Case.Log
+
+signature relabelled at 124:1 : (String.String, Case.Log -> String.String)
+  arg 1 taken l : Case.Log
+
+signature described at 133:1 : ({ count : Basics.Int, items : Array.Transient.Transient Basics.Int, label : String.String, total : Basics.Float } -> String.String)
+  arg 0 taken r : { count : Basics.Int, items : Array.Transient.Transient Basics.Int, label : String.String, total : Basics.Float }
+
+signature swap at 144:1 : (Case.Two -> Case.Two)
   arg 0 taken t : Case.Two
 
-signature swaps at 99:1 : (Basics.Int, Case.Two -> Case.Two)
+signature swapLet at 155:1 : (Case.Two -> Case.Two)
+  arg 0 taken t : Case.Two
+
+signature swapLets at 173:1 : (Basics.Int, Case.Two -> Case.Two)
   arg 1 taken t : Case.Two
 
-signature showTwo at 108:1 : (Case.Two -> String.String)
+signature swaps at 182:1 : (Basics.Int, Case.Two -> Case.Two)
+  arg 1 taken t : Case.Two
+
+signature showTwo at 191:1 : (Case.Two -> String.String)
   arg 0 taken t : Case.Two
 
 
@@ -354,6 +386,120 @@ $i$Inspect$Two =
     .inspectAnnotation =
       Case.$i$Inspect$Two$inspectAnnotation
 
+bump : (Case.Log -> Case.Log)
+bump =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Log#0 l) ->
+        Case.Log#0
+          update in place
+            l
+            .count =
+              prim i32_add
+                access .count
+                  l
+                1i32
+
+
+described : ({ count : Basics.Int, items : Array.Transient.Transient Basics.Int, label : String.String, total : Basics.Float } -> String.String)
+described =
+  \r ->
+    let
+      $n8 =
+        let
+          $m0 =
+            prim i32_lt
+              access .count
+                r
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .count
+                      r
+              in
+                prim str_append_uu
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .count
+                    r
+
+      $n1 =
+        prim tr_to_array
+          access .items
+            r
+      $n2 =
+        prim arr_length
+          $n1
+      $n5 =
+        let
+          $m1 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
+                    $n2
+              in
+                prim str_append_uu
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
+
+      $n4 =
+        app
+          String.fromFloat
+          access .total
+            r
+      $n6 =
+        prim str_append
+          " "
+          $n4
+      $n7 =
+        prim str_append
+          $n5
+          $n6
+      $n9 =
+        prim str_append
+          " "
+          $n7
+      $n10 =
+        prim str_append
+          $n8
+          $n9
+      $n11 =
+        prim str_append
+          " "
+          $n10
+    in
+      prim str_append
+        access .label
+          r
+        $n11
+
 fill : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
 fill =
   \i, n, $2 ->
@@ -600,6 +746,62 @@ foldlHelp$q106 =
         index
         len
 
+push : (Basics.Int, Case.Log -> Case.Log)
+push =
+  \x, $1 ->
+    case
+      $1
+    of
+      (Case.Log#0 l) ->
+        Case.Log#0
+          update in place
+            l
+            .items =
+              prim tr_push
+                access .items
+                  l
+                x
+            .total =
+              let
+                $n0 =
+                  app
+                    Basics.toFloat
+                    x
+              in
+                prim f64_add
+                  access .total
+                    l
+                  $n0
+
+
+relabelled : (String.String, Case.Log -> String.String)
+relabelled =
+  \s, $1 ->
+    case
+      $1
+    of
+      (Case.Log#0 l) ->
+        let
+          $flabel =
+            s
+          $fcount =
+            prim i32_add
+              access .count
+                l
+              100i32
+          r =
+            update in place
+              l
+              .count =
+                $fcount
+              .label =
+                $flabel
+        in
+          app
+            Case.described
+            r
+
+
 rounds : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
 rounds =
   \r, n, l ->
@@ -812,6 +1014,147 @@ showTwo =
                 $n17
 
 
+
+steps : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+steps =
+  \i, n, l ->
+    join
+      $t0 =
+        \i, n, l ->
+          let
+            $m1 =
+              prim i32_lt
+                i
+                n
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    i
+                    1i32
+                  n
+                  case
+                    l
+                  of
+                    (Case.Log#0 $n12) ->
+                      let
+                        $n9 =
+                          prim i32_mul
+                            i
+                            7919i32
+                      in
+                        let
+                          $n10 =
+                            prim i32_rem
+                              $n9
+                              1000i32
+                        in
+                          let
+                            $n11 =
+                              let
+                                $m0 =
+                                  app
+                                    Basics.signsDisagree
+                                    $n10
+                                    1000i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    prim i32_add
+                                      $n10
+                                      1000i32
+                                  Basics.False#1 ->
+                                    $n10
+
+                          in
+                            let
+                              $n14 =
+                                update in place
+                                  $n12
+                                  .items =
+                                    prim tr_push
+                                      access .items
+                                        $n12
+                                      $n11
+                                  .total =
+                                    let
+                                      $n13 =
+                                        app
+                                          Basics.toFloat
+                                          $n11
+                                    in
+                                      prim f64_add
+                                        access .total
+                                          $n12
+                                        $n13
+                            in
+                              Case.Log#0
+                                update in place
+                                  $n14
+                                  .count =
+                                    prim i32_add
+                                      access .count
+                                        $n14
+                                      1i32
+
+              Basics.False#1 ->
+                l
+
+    in
+      jump $t0
+        i
+        n
+        l
+
+stepRounds : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+stepRounds =
+  \r, n, l ->
+    join
+      $t0 =
+        \r, n, l ->
+          let
+            $m0 =
+              prim i32_lt
+                r
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_add
+                    r
+                    1i32
+                  n
+                  app
+                    Case.steps
+                    prim i32_mul
+                      r
+                      200i32
+                    let
+                      $n1 =
+                        prim i32_mul
+                          r
+                          200i32
+                    in
+                      prim i32_add
+                        $n1
+                        200i32
+                    l
+              Basics.False#1 ->
+                l
+
+    in
+      jump $t0
+        r
+        n
+        l
 
 summary : (Case.Log -> String.String)
 summary =
@@ -1076,6 +1419,95 @@ swap =
 
 
 
+swapLet : (Case.Two -> Case.Two)
+swapLet =
+  \t ->
+    case
+      t
+    of
+      (Case.Left#0 _) ->
+        case
+          t
+        of
+          (Case.Left#0 r) ->
+            let
+              r2 =
+                update in place
+                  r
+                  .n =
+                    prim i32_add
+                      access .n
+                        r
+                      1i32
+            in
+              Case.Right#1
+                update in place
+                  r2
+                  .items =
+                    prim tr_push
+                      access .items
+                        r2
+                      access .n
+                        r2
+
+      (Case.Right#1 _) ->
+        case
+          t
+        of
+          (Case.Right#1 r) ->
+            let
+              r2 =
+                update in place
+                  r
+                  .n =
+                    prim i32_add
+                      access .n
+                        r
+                      10i32
+            in
+              Case.Left#0
+                update in place
+                  r2
+                  .items =
+                    prim tr_push
+                      access .items
+                        r2
+                      access .n
+                        r2
+
+
+
+swapLets : (Basics.Int, Case.Two -> Case.Two)
+swapLets =
+  \k, t ->
+    join
+      $t0 =
+        \k, t ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                k
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_sub
+                    k
+                    1i32
+                  app
+                    Case.swapLet
+                    t
+              Basics.False#1 ->
+                t
+
+    in
+      jump $t0
+        k
+        t
+
 swaps : (Basics.Int, Case.Two -> Case.Two)
 swaps =
   \k, t ->
@@ -1160,6 +1592,87 @@ results =
           Case.showTwo
           app
             Case.swaps
+            7i32
+            Case.Left#0
+              record
+                .items =
+                  prim tr_new
+                    0i32
+                .n =
+                  0i32
+    record
+      .name =
+        "two updates in a row, both inlined, 20,000 times"
+      .value =
+        app
+          Case.summary
+          app
+            Case.stepRounds
+            0i32
+            100i32
+            Case.Log#0
+              record
+                .count =
+                  0i32
+                .items =
+                  prim tr_new
+                    0i32
+                .label =
+                  "steps"
+                .total =
+                  0.0f64
+    record
+      .name =
+        "updated under a let and read as a record"
+      .value =
+        let
+          $m0 =
+            app
+              Case.steps
+              0i32
+              5i32
+              Case.Log#0
+                record
+                  .count =
+                    1i32
+                  .items =
+                    prim tr_new
+                      0i32
+                  .label =
+                    "log"
+                  .total =
+                    0.5f64
+        in
+          case
+            $m0
+          of
+            (Case.Log#0 $n6) ->
+              let
+                $n8 =
+                  prim i32_add
+                    access .count
+                      $n6
+                    100i32
+                $n9 =
+                  update in place
+                    $n6
+                    .count =
+                      $n8
+                    .label =
+                      "relabelled"
+              in
+                app
+                  Case.described
+                  $n9
+
+    record
+      .name =
+        "updated under a let, then moved, seven times"
+      .value =
+        app
+          Case.showTwo
+          app
+            Case.swapLets
             7i32
             Case.Left#0
               record

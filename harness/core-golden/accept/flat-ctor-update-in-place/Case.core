@@ -10,7 +10,15 @@ module Case
   fill
   rounds
   summary
+  push
+  bump
+  steps
+  stepRounds
+  relabelled
+  described
   swap
+  swapLet
+  swapLets
   swaps
   showTwo
   results
@@ -36,22 +44,46 @@ derived instance Inspect.Inspect Case.Two
     Case.$i$Inspect$Two$inspectAnnotation
 
 
-signature fill at 32:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+signature fill at 42:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
   arg 2 taken l : Case.Log
 
-signature rounds at 50:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+signature rounds at 60:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
   arg 2 taken l : Case.Log
 
-signature summary at 59:1 : (Case.Log -> String.String)
+signature summary at 69:1 : (Case.Log -> String.String)
   arg 0 taken l : Case.Log
 
-signature swap at 89:1 : (Case.Two -> Case.Two)
+signature push at 94:1 : (Basics.Int, Case.Log -> Case.Log)
+  arg 1 taken l : Case.Log
+
+signature bump at 99:1 : (Case.Log -> Case.Log)
+  arg 0 taken l : Case.Log
+
+signature steps at 104:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+  arg 2 taken l : Case.Log
+
+signature stepRounds at 114:1 : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+  arg 2 taken l : Case.Log
+
+signature relabelled at 124:1 : (String.String, Case.Log -> String.String)
+  arg 1 taken l : Case.Log
+
+signature described at 133:1 : ({ count : Basics.Int, items : Array.Transient.Transient Basics.Int, label : String.String, total : Basics.Float } -> String.String)
+  arg 0 taken r : { count : Basics.Int, items : Array.Transient.Transient Basics.Int, label : String.String, total : Basics.Float }
+
+signature swap at 144:1 : (Case.Two -> Case.Two)
   arg 0 taken t : Case.Two
 
-signature swaps at 99:1 : (Basics.Int, Case.Two -> Case.Two)
+signature swapLet at 155:1 : (Case.Two -> Case.Two)
+  arg 0 taken t : Case.Two
+
+signature swapLets at 173:1 : (Basics.Int, Case.Two -> Case.Two)
   arg 1 taken t : Case.Two
 
-signature showTwo at 108:1 : (Case.Two -> String.String)
+signature swaps at 182:1 : (Basics.Int, Case.Two -> Case.Two)
+  arg 1 taken t : Case.Two
+
+signature showTwo at 191:1 : (Case.Two -> String.String)
   arg 0 taken t : Case.Two
 
 
@@ -197,6 +229,61 @@ $i$Inspect$Two =
     .inspectAnnotation =
       Case.$i$Inspect$Two$inspectAnnotation
 
+bump : (Case.Log -> Case.Log)
+bump =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Log#0 l) ->
+        Case.Log#0
+          update
+            l
+            .count =
+              app
+                Basics.$i$Num$Int$add
+                access .count
+                  l
+                1i32
+
+
+described : ({ count : Basics.Int, items : Array.Transient.Transient Basics.Int, label : String.String, total : Basics.Float } -> String.String)
+described =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      access .label
+        r
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            access .count
+              r
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                app
+                  Array.length
+                  app
+                    Array.Builder.toArray
+                    access .items
+                      r
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.fromFloat
+                  access .total
+                    r
+
 fill : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
 fill =
   \i, n, $2 ->
@@ -279,6 +366,65 @@ fill =
                               x
 
 
+
+
+push : (Basics.Int, Case.Log -> Case.Log)
+push =
+  \x, $1 ->
+    case
+      $1
+    of
+      (Case.Log#0 l) ->
+        Case.Log#0
+          update
+            l
+            .items =
+              app
+                Array.Builder.pushLast
+                x
+                access .items
+                  l
+            .total =
+              app
+                Basics.$i$Num$Float$add
+                access .total
+                  l
+                app
+                  Basics.toFloat
+                  x
+
+
+relabelled : (String.String, Case.Log -> String.String)
+relabelled =
+  \s, $1 ->
+    case
+      $1
+    of
+      (Case.Log#0 l) ->
+        let
+          r =
+            let
+              $flabel =
+                s
+            in
+              let
+                $fcount =
+                  app
+                    Basics.$i$Num$Int$add
+                    access .count
+                      l
+                    100i32
+              in
+                update
+                  l
+                  .count =
+                    $fcount
+                  .label =
+                    $flabel
+        in
+          app
+            Case.described
+            r
 
 
 rounds : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
@@ -370,6 +516,78 @@ showTwo =
                     Array.Builder.toArray
                     access .items
                       r
+
+
+steps : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+steps =
+  \i, n, l ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        l
+      Basics.False#1 ->
+        app
+          Case.steps
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Case.bump
+            app
+              Case.push
+              app
+                Basics.$i$Integral$Int$modBy
+                1000i32
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  7919i32
+              l
+
+
+stepRounds : (Basics.Int, Basics.Int, Case.Log -> Case.Log)
+stepRounds =
+  \r, n, l ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        r
+        n
+    of
+      Basics.True#0 ->
+        l
+      Basics.False#1 ->
+        app
+          Case.stepRounds
+          app
+            Basics.$i$Num$Int$add
+            r
+            1i32
+          n
+          app
+            Case.steps
+            app
+              Basics.$i$Num$Int$mul
+              r
+              200i32
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$mul
+                r
+                200i32
+              200i32
+            l
 
 
 summary : (Case.Log -> String.String)
@@ -530,6 +748,83 @@ swap =
                   $fn
 
 
+swapLet : (Case.Two -> Case.Two)
+swapLet =
+  \t ->
+    case
+      t
+    of
+      (Case.Left#0 r) ->
+        let
+          r2 =
+            update
+              r
+              .n =
+                app
+                  Basics.$i$Num$Int$add
+                  access .n
+                    r
+                  1i32
+        in
+          Case.Right#1
+            update
+              r2
+              .items =
+                app
+                  Array.Builder.pushLast
+                  access .n
+                    r2
+                  access .items
+                    r2
+      (Case.Right#1 r) ->
+        let
+          r2 =
+            update
+              r
+              .n =
+                app
+                  Basics.$i$Num$Int$add
+                  access .n
+                    r
+                  10i32
+        in
+          Case.Left#0
+            update
+              r2
+              .items =
+                app
+                  Array.Builder.pushLast
+                  access .n
+                    r2
+                  access .items
+                    r2
+
+
+swapLets : (Basics.Int, Case.Two -> Case.Two)
+swapLets =
+  \k, t ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        k
+        0i32
+    of
+      Basics.True#0 ->
+        t
+      Basics.False#1 ->
+        app
+          Case.swapLets
+          app
+            Basics.$i$Num$Int$sub
+            k
+            1i32
+          app
+            Case.swapLet
+            t
+
+
 swaps : (Basics.Int, Case.Two -> Case.Two)
 swaps =
   \k, t ->
@@ -610,6 +905,68 @@ results =
           Case.showTwo
           app
             Case.swaps
+            7i32
+            Case.Left#0
+              record
+                .items =
+                  app
+                    Array.Builder.empty
+                    0i32
+                .n =
+                  0i32
+    record
+      .name =
+        "two updates in a row, both inlined, 20,000 times"
+      .value =
+        app
+          Case.summary
+          app
+            Case.stepRounds
+            0i32
+            100i32
+            Case.Log#0
+              record
+                .count =
+                  0i32
+                .items =
+                  app
+                    Array.Builder.empty
+                    0i32
+                .label =
+                  "steps"
+                .total =
+                  0.0f64
+    record
+      .name =
+        "updated under a let and read as a record"
+      .value =
+        app
+          Case.relabelled
+          "relabelled"
+          app
+            Case.steps
+            0i32
+            5i32
+            Case.Log#0
+              record
+                .count =
+                  1i32
+                .items =
+                  app
+                    Array.Builder.empty
+                    0i32
+                .label =
+                  "log"
+                .total =
+                  0.5f64
+    record
+      .name =
+        "updated under a let, then moved, seven times"
+      .value =
+        app
+          Case.showTwo
+          app
+            Case.swapLets
             7i32
             Case.Left#0
               record
