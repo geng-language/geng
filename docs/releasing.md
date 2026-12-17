@@ -5162,6 +5162,16 @@ it is building the first one with `bootstrap.js`, compiles 82 modules
 unchecked, has the result build itself, and keeps it, in 38 s. That `app` is
 byte for byte the checkout's.
 
+**The source tarball, as a user builds it.** `release/src-tarball.py` at
+9260b0cbc assembles 2700 entries, `compiler/bootstrap.js` among them and no
+`compiler/app`. `release/try.sh noble` builds it with no network: the
+backend, then `build_front_end.sh` saying there is no `./app` and building
+the first with `bootstrap.js` (82 modules), then the front end building
+itself and agreeing byte for byte; the install's checks pass (the notices'
+52 licences, `geng help`, node, `examples/hello` with clang, native with
+clang 18.1.3 and gcc 13), build 396 s and install and check 30 s. Its `app`
+is byte for byte the checkout's.
+
 **What moves:**
 - `release/src-tarball.py` no longer carries `compiler/app`: `check_seed` and
   `--skip-seed-check` are gone, and the tarball takes `bootstrap.js` with
