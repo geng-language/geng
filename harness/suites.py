@@ -281,8 +281,10 @@ SUITES = [
         # they were. 78 since Dgmk72: -h is --help, before a command, after
         # one and after a prefix, and not after --. 80 since Dgmk76: a line of
         # words counts the space before each word, and an unbroken line is never
-        # split (ffi.md §F9.8).
-        [Run("Main", {"passed": 80, "failed": 0})],
+        # split (ffi.md §F9.8). 24 since releasing.md §RL22.23: Cli.Parser is
+        # gone, geng's command line is argparse's, and its tests are argparse's
+        # suite; what is left is Cli.PrettyPrinter's.
+        [Run("Main", {"passed": 24, "failed": 0})],
     ),
     # 5 since releasing.md Dnene118 deleted FileSystem.Lock and its six
     # tests: geng.toml found and parsed. 6 since Dgmk73: a [sources] key
@@ -401,8 +403,10 @@ SUITES = [
         "argparse",
         "std/argparse/tests",
         # 151 since releasing.md §RL22.21: oneArgThenRest's five checks, and
-        # a prefixed command's usage checked for the prefix.
-        [Run("Main", {"passed": 151, "failed": 0})],
+        # a prefixed command's usage checked for the prefix; 154 since
+        # §RL22.23: oneOfArgs' usage shows its branches, three checks; 156:
+        # -h and --help after -- are arguments (Dgmk72), from the cli suite.
+        [Run("Main", {"passed": 156, "failed": 0})],
         prebuild=[
             ("std/argparse/examples/with-permissions", "Main", "app"),
             ("std/argparse/examples/root-with-permissions", "Main", "app"),

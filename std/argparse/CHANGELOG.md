@@ -11,6 +11,8 @@
 
 - A command under a prefix shows the prefix in its help's usage:
   `mytool remote add --help` showed `mytool add ...`
+- `oneOfArgs` shows its branches in a usage line, `[<version> | <lower>
+  <upper>]`, where it showed `<one-of>`
 
 
 ## [3.0.0] - 2026-11-02

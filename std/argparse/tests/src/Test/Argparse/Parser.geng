@@ -804,6 +804,12 @@ suites =
                 , pure "After --, flags are the rest's, and the command's own flags still count before it" <| \{} ->
                     Parser.run [ "run", "--verbose", "app", "--", "-v", "--x" ] runApp
                         |> Expect.equal (Parser.Success { first = "app", rest = [ "-v", "--x" ], verbose = True })
+                , pure "-h after -- is an argument, not --help (geng-lang Dgmk72)" <| \{} ->
+                    Parser.run [ "run", "app", "--", "-h" ] runApp
+                        |> Expect.equal (Parser.Success { first = "app", rest = [ "-h" ], verbose = False })
+                , pure "--help after -- is an argument too" <| \{} ->
+                    Parser.run [ "run", "app", "--", "--help" ] runApp
+                        |> Expect.equal (Parser.Success { first = "app", rest = [ "--help" ], verbose = False })
                 , pure "No argument is one too few" <| \{} ->
                     Parser.run [ "run" ] runApp
                         |> Expect.equal (Parser.BadArguments (Parser.ArgumentParserWrongArity { expected = 1, actual = 0 }))
@@ -814,6 +820,53 @@ suites =
 
                         _ ->
                             Expect.fail "Expected the command's help text"
+                ]
+            , group "oneOfArgs usage" <|
+                let
+                    helpOf arguments =
+                        when
+                            Parser.run [ "pick", "--help" ]
+                                { testApp
+                                    | commands =
+                                        Parser.defineGroup
+                                            |> Parser.withCommand
+                                                { word = "pick"
+                                                , arguments = arguments
+                                                , flags = Parser.noFlags
+                                                , commonDescription = Nothing
+                                                , summary = "Picks"
+                                                , example = PP.empty
+                                                , builder = \a _ -> a
+                                                }
+                                }
+                        is
+                            Parser.HelpText doc ->
+                                PP.toString doc
+
+                            _ ->
+                                "no help text"
+
+                    one =
+                        Parser.oneArg { value = Parser.stringParser, help = "One" }
+                            |> Parser.mapArgs (\a -> [ a ])
+
+                    two =
+                        Parser.twoArgs (\a b -> [ a, b ])
+                            { value = Parser.stringParser, help = "One" }
+                            { value = Parser.stringParser, help = "Two" }
+
+                    none =
+                        Parser.noArgs |> Parser.mapArgs (\{} -> [])
+                in
+                [ pure "A branch with no arguments puts the rest in brackets" <| \{} ->
+                    helpOf (Parser.oneOfArgs [ none, one, two ])
+                        |> expectStringContains "my-program pick [<text> | <text> <text>]"
+                , pure "Branches that all take arguments are in parentheses" <| \{} ->
+                    helpOf (Parser.oneOfArgs [ one, two ])
+                        |> expectStringContains "my-program pick (<text> | <text> <text>)"
+                , pure "One branch is its own usage" <| \{} ->
+                    helpOf (Parser.oneOfArgs [ two ])
+                        |> expectStringContains "my-program pick <text> <text>"
                 ]
             , group "withPrefix" <|
                 let

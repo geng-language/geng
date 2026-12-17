@@ -1,8 +1,9 @@
 module Main exposing (main, serveBackend, start)
 
+import Argparse.Parser
+import Argparse.PrettyPrinter as ArgPP
 import Bytes exposing (Bytes)
 import ChildProcess
-import Cli.Parser
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report exposing (Report)
 import Compiler.Backend
@@ -492,28 +493,30 @@ parseCommand context compilerPath =
         endWithErrorReport =
             endWithErrorReportIn context
     in
-    when Cli.Parser.run CliParser.parser context.args is
-        Cli.Parser.UnknownCommand commandName ->
+    when Argparse.Parser.run context.args CliParser.parser is
+        Argparse.Parser.UnknownCommand commandName ->
             -- with the commands it may have meant (geng-lang Dnene148)
             endWithErrorString (Terminal.Unknown.message context.args)
 
-        Cli.Parser.BadFlags err ->
+        Argparse.Parser.BadFlags err ->
             err
-                |> Cli.Parser.flagErrorPrettified
-                |> endWithError
+                |> Argparse.Parser.flagErrorPrettified
+                |> commandLineText printOpts
+                |> endWithErrorString
 
-        Cli.Parser.BadArguments err ->
+        Argparse.Parser.BadArguments err ->
             err
-                |> Cli.Parser.argumentErrorPrettified
-                |> endWithError
+                |> Argparse.Parser.argumentErrorPrettified
+                |> commandLineText printOpts
+                |> endWithErrorString
 
-        Cli.Parser.HelpText prettifiedText ->
+        Argparse.Parser.HelpText prettifiedText ->
             prettifiedText
-                |> Report.prettyPrint printOpts
+                |> commandLineText printOpts
                 |> WebStream.Log.line context.stdout
                 |> succeeded
 
-        Cli.Parser.Success parsedCommand ->
+        Argparse.Parser.Success parsedCommand ->
             let
                 versionsBackend =
                     versionsBackendIn context compilerPath
@@ -833,6 +836,24 @@ endWithErrorIn : Context -> PP.Document -> Task x Int
 endWithErrorIn context prettyErr =
     Report.prettyPrint (printOptsIn context) prettyErr
         |> endWithErrorStringIn context
+
+
+{-| The command line's help and its parse errors, which argparse's printer
+makes (releasing.md §RL22.21), as `Report.prettyPrint` renders a report: 80
+columns, and colour only when it is wanted. -}
+commandLineText : { useColor : Bool } -> ArgPP.Document -> String
+commandLineText { useColor } doc =
+    ArgPP.toStringWithOptions
+        { maxColumns = 80
+        , indentationSize = 4
+        , newlineSeparator = "\n"
+        }
+        (if useColor then
+            doc
+
+         else
+            ArgPP.stripColor doc
+        )
 
 
 {-| An error's text on stderr, and the exit code 1. -}

@@ -1175,11 +1175,35 @@ mapArgs mapper (ArgumentParser { usage, positionals, parseFn = fn }) =
 
 {-| A list of parsers that will be tried one after another until one
 succeeds.
+
+Its usage is its branches', separated by `|`: in brackets when a branch takes
+no arguments, as `[<version> | <lower> <upper>]`, and otherwise in
+parentheses when there is more than one, as `(<file> | <from> <to>)`.
 -}
 oneOfArgs : Array (ArgumentParser val) -> ArgumentParser val
 oneOfArgs argParsers =
+    let
+        usages =
+            Array.map (\(ArgumentParser branch) -> branch.usage) argParsers
+
+        shown =
+            Array.keepIf (\branchUsage -> branchUsage /= "") usages
+
+        joined =
+            String.join " | " shown
+
+        usage =
+            if Array.length shown < Array.length usages && joined /= "" then
+                "[" ++ joined ++ "]"
+
+            else if Array.length shown > 1 then
+                "(" ++ joined ++ ")"
+
+            else
+                joined
+    in
     ArgumentParser
-        { usage = "<one-of>"
+        { usage = usage
         , positionals =
             -- The branches are normally arity variants of the same arguments,
             -- so describe the first branch's positionals in help.
@@ -1229,7 +1253,7 @@ oneOfArgs argParsers =
                                         (Err <|
                                             ArgumentParserInvalidArgument
                                                 { argument = String.join " " args
-                                                , title = "<one-of>"
+                                                , title = usage
                                                 , examples = []
                                                 }
                                         )

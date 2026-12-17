@@ -12264,6 +12264,14 @@ below, as D439 put it, stays the bar for a release past alpha.
       written in the member's directory, since the output path is worked
       out before the build knows its workspace. Harmless; a second
       `.geng/` to ignore.
+- [ ] **argparse has no runner for the BEAM** (`releasing.md` §RL22.21
+      answer 4, Dgmk97). `Argparse.Parser` is runtime `any` and parses on
+      every target, but `Argparse.Program`, which reads the command line,
+      runs the parse and sets the exit status, exists only as
+      `argparse-node` and `argparse-os`. A BEAM program calls
+      `Argparse.Parser.run` itself and prints the result. An
+      `argparse-beam` is `test-runner-beam`'s shape: the same module, over
+      the `beam` package's arguments and exit.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 
