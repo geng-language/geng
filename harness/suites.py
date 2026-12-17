@@ -400,7 +400,9 @@ SUITES = [
     Suite(
         "argparse",
         "vendor/geng-language/argparse/tests",
-        [Run("Main", {"passed": 146, "failed": 0})],
+        # 151 since releasing.md §RL22.21: oneArgThenRest's five checks, and
+        # a prefixed command's usage checked for the prefix.
+        [Run("Main", {"passed": 151, "failed": 0})],
         prebuild=[
             ("vendor/geng-language/argparse/examples/with-permissions", "Main", "app"),
             ("vendor/geng-language/argparse/examples/root-with-permissions", "Main", "app"),
