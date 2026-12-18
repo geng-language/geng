@@ -1,7 +1,7 @@
 # Packages: where they come from
 
 Where a package comes from, how `[sources]` and your own configuration change
-that, and how to publish one.
+that, how to add and upgrade one, and how to publish one.
 
 There is no registry. A package is named by where it lives, such as
 `github.com/someone/textdiff`, and comes from that git repository. Its
@@ -132,7 +132,30 @@ already; `ssh git@<host>` once by hand adds it.
 When no URL answers, the report lists each one Geng tried and the first line
 git wrote about it.
 
+## Using a package
+
+```
+geng package install github.com/someone/textdiff
+```
+
+adds it to `[dependencies]` at its newest release, as the range from that
+release up to the next breaking one (`0.3.1 <= v < 0.4.0`, or
+`1.2.0 <= v < 2.0.0`), and writes `geng.lock`. Each package is built at the
+highest version anything asks for, and the version a range asks for is its
+lower bound, so a newer release is never taken by itself. `geng package outdated` lists the dependencies that
+have one, and `geng package upgrade` moves them to it, each to the range from
+its newest release, after showing the plan; `geng package upgrade NAME` moves
+one. A move to a new major version can break your code, and the plan says
+which; `geng package diff NAME 1.2.0 2.0.0` shows what changed.
+`geng package uninstall NAME` takes one out.
+
 ## Publishing a package
+
+`geng init --package` in a clone names the package from the clone's `origin`
+remote and the directory it is run in, so that the name is where `install`
+will find it: in the directory `verify` of a clone of
+`git@git.example.com:tools/checks.git`, it is
+`git.example.com/tools/checks/verify`.
 
 Publishing is tagging. With the version in `geng.toml`:
 

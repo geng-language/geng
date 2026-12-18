@@ -21,6 +21,8 @@ Each case is a directory:
 `"app-git": ["v1.0.0"]` in `case.json` makes `app/` a git repository of its
 own, one commit with these tags, as a package being published is; without it,
 `app/` is a directory in no repository but the one the work directory is in.
+`"app-remote": "git@git.test:acme/tools.git"` gives that repository an `origin`
+with this URL, as a clone has; nothing is fetched from it.
 
 The repositories are made fresh for every run, one commit per snapshot in
 order, with a fixed author and fixed dates, so a commit's hash is the same on
@@ -278,6 +280,8 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
             git(["commit", "--quiet", "-m", "the package"], app, {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date})
             for tag in meta["app-git"]:
                 git(["tag", tag], app)
+            if "app-remote" in meta:
+                git(["remote", "add", "origin", meta["app-remote"]], app)
         if (case_dir / "config").is_dir():
             shutil.copytree(case_dir / "config", work / "config")
             # every file, not only geng's: `config/git/config` is git's own,

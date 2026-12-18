@@ -14,6 +14,8 @@ module Git exposing
     , knownRoot
     , listRefs
     , localPath
+    , nameFromRemote
+    , nameFromUrl
     , probe
     , published
     , publishingUrls
@@ -1031,6 +1033,117 @@ localPath context directory =
                 else
                     prefix
             )
+
+
+{-| The package name a directory of a clone would have: its `origin` remote's
+URL as a name, then the directory from the top of the repository, so the
+directory `extras` of a clone of `git@gitlab.com:you/tools.git` is
+`gitlab.com/you/tools/extras`, as `install` finds it (Dnene175). The URL is the
+one configured, before an `insteadOf` rewrites it. `Nothing` outside a clone,
+with no `origin`, or with a URL that is not a name.
+-}
+nameFromRemote : Context -> Path -> Task x (Maybe String)
+nameFromRemote context directory =
+    runGitFor 5000 context [ "config", "--get", "remote.origin.url" ] (Just directory)
+        |> Task.andThen
+            (\url ->
+                localPath context directory
+                    |> Task.map
+                        (\prefix ->
+                            nameFromUrl (String.trim url)
+                                |> Maybe.map
+                                    (\name ->
+                                        if prefix == "" then
+                                            name
+
+                                        else
+                                            name ++ "/" ++ prefix
+                                    )
+                        )
+            )
+        |> Task.onError (\_ -> Task.succeed Nothing)
+
+
+{-| A git URL as a package name: the host, lower-cased and without a user or a
+port, then the path without a trailing `.git`. `https://`, `http://`, `ssh://`,
+`git://` and `git+ssh://` URLs are read, and the scp form
+`git@gitlab.com:you/tools.git`. A local path is no name.
+-}
+nameFromUrl : String -> Maybe String
+nameFromUrl url =
+    let
+        schemes =
+            [ "https://", "http://", "ssh://", "git+ssh://", "git://" ]
+
+        afterScheme =
+            schemes
+                |> Array.findFirst (\scheme -> String.startsWith scheme url)
+                |> Maybe.map (\found -> { rest = String.dropFirst (String.count found.value) url, scp = False })
+
+        scpLike =
+            -- user@host:path, with no / before the colon
+            when String.firstIndexOf ":" url is
+                Just colon ->
+                    if colon > 0 && not (String.contains "/" (String.takeFirst colon url)) then
+                        Just { rest = String.takeFirst colon url ++ "/" ++ String.dropFirst (colon + 1) url, scp = True }
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        split { rest } =
+            when String.firstIndexOf "/" rest is
+                Just slash ->
+                    let
+                        authority =
+                            String.takeFirst slash rest
+
+                        withoutUser =
+                            when String.lastIndexOf "@" authority is
+                                Just at ->
+                                    String.dropFirst (at + 1) authority
+
+                                Nothing ->
+                                    authority
+
+                        host =
+                            when String.firstIndexOf ":" withoutUser is
+                                Just colon ->
+                                    String.takeFirst colon withoutUser
+
+                                Nothing ->
+                                    withoutUser
+
+                        path =
+                            String.dropFirst (slash + 1) rest
+                                |> trimEnd "/"
+                                |> trimEnd ".git"
+                                |> trimEnd "/"
+                    in
+                    if host == "" || path == "" then
+                        Nothing
+
+                    else
+                        Just (String.toLower host ++ "/" ++ path)
+
+                Nothing ->
+                    Nothing
+
+        trimEnd suffix text =
+            if String.endsWith suffix text then
+                String.dropLast (String.count suffix) text
+
+            else
+                text
+    in
+    when afterScheme is
+        Just found ->
+            split found
+
+        Nothing ->
+            Maybe.andThen split scpLike
 
 
 hasLocalTag : Context -> Path -> String -> Task Error {}

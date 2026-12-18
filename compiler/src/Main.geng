@@ -659,6 +659,28 @@ parseCommand context compilerPath =
                         |> succeeded
                         |> Task.onError (endWithErrorReport (Report.Terminal printOpts))
 
+                CliParser.PackageUpgrade requested ->
+                    Terminal.PackageInstall.readProjectOutline context.fsPermission
+                        |> Task.mapError Terminal.PackageInstall.prettifyProjectOutlineError
+                        |> Task.andThen
+                            (\projectOutline ->
+                                Terminal.PackageInstall.upgradePackages
+                                    { fsPermission = context.fsPermission
+                                    , cpPermission = context.cpPermission
+                                    , cacheRoot = context.cacheRoot
+                                    , corePath = context.corePath
+                                    , interactive = context.interactive
+                                    , useColor = context.useColor
+                                    , stdout = context.stdout
+                                    , stdin = context.stdin
+                                    }
+                                    projectOutline
+                                    requested
+                                    |> Task.mapError Terminal.PackageInstall.prettifyAddPackageError
+                            )
+                        |> succeeded
+                        |> Task.onError (endWithErrorReport (Report.Terminal printOpts))
+
                 CliParser.PackageValidate { offline } ->
                     Terminal.PackageInstall.readProjectOutline context.fsPermission
                         |> Task.mapError Terminal.PackageInstall.prettifyProjectOutlineError

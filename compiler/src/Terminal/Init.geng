@@ -19,6 +19,7 @@ import Compiler.Runtime as Runtime
 import Dict
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
+import Git
 import Json.Encode as Json
 import Meta
 import SemanticVersionRange
@@ -108,8 +109,8 @@ run config =
             (\confirmed ->
                 if confirmed then
                     runNonInteractive config Path.empty
-                        |> Task.andThen (\_ -> starter config)
-                        |> Task.andThen (\wrote -> WebStream.Log.line config.stdout (Report.prettyPrint { useColor = config.useColor } (made config wrote)))
+                        |> Task.andThen (\outline -> starter config |> Task.map (\wrote -> { outline = outline, wrote = wrote }))
+                        |> Task.andThen (\{ outline, wrote } -> WebStream.Log.line config.stdout (Report.prettyPrint { useColor = config.useColor } (made config outline wrote)))
 
                 else
                     WebStream.Log.line config.stdout "Ok, I won't do anything."
@@ -148,7 +149,7 @@ generateManifest config projectPath =
                 Outline.Pkg
                     { runtime = config.runtime
                     , target = Nothing
-                    , name = PackageName.example
+                    , name = identity.packageName
                     , summary = ""
                     , license = License.bsd3
                     , version = { major = 0, minor = 1, patch = 0 }
@@ -192,10 +193,38 @@ generateManifest config projectPath =
 {-| A `beam` application's name and version, which `geng release` needs
 (geng-lang `releasing.md` Dgmk91): the project directory's name made an Erlang
 atom, as a build without a `name` makes its output's, and 0.1.0, where a
-package starts too. Other applications name neither.
+package starts too. Other applications name neither. A package's name is
+where `install` would find it, from the clone it is made in, or else the
+placeholder `example.com/example/package` (Dnene175).
 -}
-appIdentity : Config -> Path -> Task Error { name : Maybe String, version : Maybe { major : Int, minor : Int, patch : Int } }
+appIdentity : Config -> Path -> Task Error { name : Maybe String, version : Maybe { major : Int, minor : Int, patch : Int }, packageName : PackageName }
 appIdentity config projectPath =
+    if config.package then
+        Git.nameFromRemote
+            { cpPermission = config.cpPermission
+            , fsPermission = config.fsPermission
+            , cacheRoot = config.cacheRoot
+            , sources = Dict.empty
+            , environment = Dict.empty
+            }
+            (Path.append projectPath (Path.fromPosixString "."))
+            |> Task.map
+                (\found ->
+                    { name = Nothing
+                    , version = Nothing
+                    , packageName =
+                        found
+                            |> Maybe.andThen PackageName.fromString
+                            |> Maybe.withDefault PackageName.example
+                    }
+                )
+
+    else
+        applicationIdentity config projectPath
+
+
+applicationIdentity : Config -> Path -> Task Error { name : Maybe String, version : Maybe { major : Int, minor : Int, patch : Int }, packageName : PackageName }
+applicationIdentity config projectPath =
     when { package = config.package, runtime = config.runtime } is
         { package = False, runtime = Runtime.Beam } ->
             FileSystem.realPath config.fsPermission (Path.append projectPath (Path.fromPosixString "."))
@@ -204,11 +233,12 @@ appIdentity config projectPath =
                     (\real ->
                         { name = Just (Terminal.Beam.atomOf (Path.filenameWithExtension real))
                         , version = Just { major = 0, minor = 1, patch = 0 }
+                        , packageName = PackageName.example
                         }
                     )
 
         _ ->
-            Task.succeed { name = Nothing, version = Nothing }
+            Task.succeed { name = Nothing, version = Nothing, packageName = PackageName.example }
 
 
 install : Config -> Path -> Outline -> Task Error Outline
@@ -325,9 +355,25 @@ starterLines runtime =
 
 
 {-| What `geng init` made, and what to run next. -}
-made : Config -> Bool -> PP.Document
-made config wrote =
+made : Config -> Outline -> Bool -> PP.Document
+made config outline wrote =
     let
+        named =
+            when outline is
+                Outline.Pkg pkg ->
+                    if pkg.name == PackageName.example then
+                        [ PP.words ("Its name is a placeholder, " ++ PackageName.toString pkg.name ++ ". Write where it will be published instead, such as github.com/you/name: the name is where geng package install finds it.")
+                        , PP.empty
+                        ]
+
+                    else
+                        [ PP.words ("Its name, " ++ PackageName.toString pkg.name ++ ", is where this clone's origin remote is, which is where geng package install will find it. Change it in geng.toml if it will be published somewhere else.")
+                        , PP.empty
+                        ]
+
+                Outline.App _ ->
+                    []
+
         next =
             if config.package then
                 [ PP.words "Add your modules to src/ and list the ones users may import in the [modules] table's exposed, then check it with:"
@@ -372,6 +418,7 @@ made config wrote =
             )
          , PP.empty
          ]
+            ++ named
             ++ next
         )
 

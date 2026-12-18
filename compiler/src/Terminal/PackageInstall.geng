@@ -22,6 +22,7 @@ module Terminal.PackageInstall exposing
     , readProjectOutline
     , resolve
     , run
+    , upgradePackages
     , userGitContext
     , writeLock
     )
@@ -2082,6 +2083,7 @@ type AddPackageError
     | AddPackageEditOutlineError String
     | AddPackageGitError Git.Error
     | AddPackageInstallError PackageInstallError
+    | AddPackageNotADependency String
 
 
 {-| Add a package to a project's `[dependencies]` at its newest version, as a
@@ -2120,7 +2122,7 @@ addPackage config ({ projectPath, outline } as options) requestedPackage =
             say config
                 (PP.verticalBlock
                     [ PP.words (packageNameStr ++ " is already a dependency, at " ++ SemanticVersionRange.toString range ++ ", so I changed nothing.")
-                    , PP.words "To move it to a newer release, change its range in geng.toml. geng package outdated lists the dependencies that have one."
+                    , PP.words ("geng package upgrade " ++ packageNameStr ++ " moves it to its newest release.")
                     ]
                 )
 
@@ -2171,6 +2173,152 @@ addPackage config ({ projectPath, outline } as options) requestedPackage =
                                             )
                                 )
                     )
+
+
+{-| Move direct dependencies to their newest releases: each whose newest release
+is past its range's lower bound, the version minimal version selection builds
+it at, is given the range from that release up to the next breaking one, as
+`addPackage` gives a new one, and the lock is written again. With a name, only
+that dependency; without, every one (Dnene175). One taken from a `path` or a
+`{ git, rev }` in `[sources]` has no releases to move to, and is left.
+
+The newest releases are found from the names, as `install` finds a new one, and
+not from a resolution of the project as it is: a project whose ranges no longer
+resolve, because a dependency now asks for a newer release of another than its
+range allows, is the one that most needs this.
+
+A newest release in a new major version is a breaking change, and the plan
+says so before it asks.
+-}
+upgradePackages : Config -> Options -> Maybe PackageName -> Task AddPackageError {}
+upgradePackages config ({ projectPath, outline } as options) requested =
+    let
+        dependencies =
+            when outline is
+                Outline.App app ->
+                    app.dependencies
+
+                Outline.Pkg pkg ->
+                    pkg.dependencies
+
+        withRange move current =
+            when current is
+                Outline.App app ->
+                    Outline.App { app | dependencies = Dict.set (PackageName.toString move.name) move.range app.dependencies }
+
+                Outline.Pkg pkg ->
+                    Outline.Pkg { pkg | dependencies = Dict.set (PackageName.toString move.name) move.range pkg.dependencies }
+
+        -- The plan's lines are not wrapped, so a breaking change is said on
+        -- a short line of its own.
+        lines move =
+            [ PackageName.toString move.name
+                ++ " "
+                ++ SemanticVersion.toString move.from
+                ++ " -> "
+                ++ SemanticVersion.toString move.to
+                ++ ", at "
+                ++ SemanticVersionRange.toString move.range
+            ]
+                ++ (if move.to.major /= move.from.major || (move.to.major == 0 && move.to.minor /= move.from.minor) then
+                        [ "    a breaking change: geng package diff shows what changed" ]
+
+                    else
+                        []
+                   )
+
+        unknown =
+            when requested is
+                Just name ->
+                    not (Dict.member (PackageName.toString name) dependencies)
+
+                Nothing ->
+                    False
+    in
+    if unknown then
+        Task.fail (AddPackageNotADependency (Maybe.map PackageName.toString requested |> Maybe.withDefault ""))
+
+    else
+        setup config options
+            |> Task.mapError AddPackageInstallError
+            |> Task.andThen
+                (\env ->
+                    dependencies
+                        |> Dict.foldl
+                            (\nameStr range acc ->
+                                when PackageName.fromString nameStr is
+                                    Nothing ->
+                                        acc
+
+                                    Just name ->
+                                        if requested /= Nothing && requested /= Just name then
+                                            acc
+
+                                        else
+                                            when Git.sourceFor env.sources nameStr is
+                                                Just { source = Outline.LocalPath _ } ->
+                                                    acc
+
+                                                Just { source = Outline.Commit _ } ->
+                                                    acc
+
+                                                _ ->
+                                                    acc
+                                                        |> Task.andThen
+                                                            (\found ->
+                                                                latestVersion env name
+                                                                    |> Task.map
+                                                                        (\latest ->
+                                                                            if SemanticVersion.compare latest (SemanticVersionRange.lowerBound range) == GT then
+                                                                                Array.pushLast { name = name, current = SemanticVersionRange.lowerBound range, latest = latest } found
+
+                                                                            else
+                                                                                found
+                                                                        )
+                                                            )
+                            )
+                            (Task.succeed [])
+                )
+            |> Task.andThen
+                (\newer ->
+                    let
+                        moves =
+                            newer
+                                |> Array.map (\found -> { name = found.name, from = found.current, to = found.latest, range = upToNextBreaking found.latest })
+                    in
+                    if Array.isEmpty moves then
+                        say config
+                            (PP.words
+                                (when requested is
+                                    Just name ->
+                                        PackageName.toString name ++ " is at its newest release, so I changed nothing."
+
+                                    Nothing ->
+                                        "All dependencies are at their newest releases, so I changed nothing."
+                                )
+                            )
+
+                    else
+                        resolve config { projectPath = projectPath, outline = Array.foldl withRange outline moves }
+                            |> Task.mapError AddPackageInstallError
+                            |> Task.andThen
+                                (\resolved ->
+                                    promptUpdateOutline config
+                                        projectPath
+                                        "The plan is to move these dependencies to their newest releases:"
+                                        (Array.foldl (\move acc -> acc ++ lines move) [] moves)
+                                        (\text -> Array.foldl (\move edited -> Result.andThen (Outline.setDependency (PackageName.toString move.name) move.range) edited) (Ok text) moves)
+                                        |> Task.andThen (\{} -> writeLock config.fsPermission resolved |> Task.mapError AddPackageInstallError)
+                                        |> Task.andThen
+                                            (\{} ->
+                                                say config
+                                                    (moves
+                                                        |> Array.map (\move -> PP.words ("Moved " ++ PackageName.toString move.name ++ " to " ++ SemanticVersion.toString move.to ++ ", at " ++ SemanticVersionRange.toString move.range ++ "."))
+                                                        |> PP.verticalBlock
+                                                    )
+                                            )
+                                )
+                )
 
 
 {-| What `geng package install` did: the dependency it added to `geng.toml`. -}
@@ -2390,6 +2538,17 @@ prettifyAddPackageError error =
 
         AddPackageInstallError installErr ->
             prettifyError installErr
+
+        AddPackageNotADependency name ->
+            Report.create
+                "NOT A DEPENDENCY"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.verticalBlock
+                    [ PP.words ("geng.toml does not list " ++ name ++ " among its dependencies, so there is nothing to upgrade.")
+                    , PP.empty
+                    , PP.words "geng package install adds one, at its newest release."
+                    ]
+                )
 
 
 type ReadProjectOutlineError

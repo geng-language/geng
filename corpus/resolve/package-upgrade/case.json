@@ -1,0 +1,80 @@
+{
+    "title": "geng package upgrade moves a dependency to its newest release, the range from it up to the next breaking one, a named one alone or every one, editing geng.toml's text and keeping its comments, and writes the lock; with nothing newer it changes nothing, and a name that is not a dependency is refused",
+    "backs": "Dnene175; packaging.md K8, K9",
+    "repos": {
+        "acme/widget": {
+            "1": [
+                "v1.0.0"
+            ],
+            "2": [
+                "v1.1.0"
+            ]
+        },
+        "acme/gadget": {
+            "1": [
+                "v1.0.0"
+            ],
+            "2": [
+                "v2.0.0"
+            ]
+        }
+    },
+    "steps": [
+        {
+            "geng": [
+                "package",
+                "upgrade",
+                "git.test/acme/nothing"
+            ],
+            "exit": 1,
+            "report": "not-a-dependency.txt"
+        },
+        {
+            "geng": [
+                "package",
+                "upgrade",
+                "git.test/acme/widget"
+            ],
+            "exit": 0,
+            "report": "upgrade-widget.txt"
+        },
+        {
+            "file": "geng.toml",
+            "expect": "toml-1.txt"
+        },
+        {
+            "lock": "lock-1.txt"
+        },
+        {
+            "geng": [
+                "package",
+                "upgrade"
+            ],
+            "exit": 0,
+            "report": "upgrade-all.txt"
+        },
+        {
+            "file": "geng.toml",
+            "expect": "toml-2.txt"
+        },
+        {
+            "lock": "lock-2.txt"
+        },
+        {
+            "geng": [
+                "package",
+                "upgrade"
+            ],
+            "exit": 0,
+            "report": "upgrade-nothing.txt"
+        },
+        {
+            "geng": [
+                "package",
+                "outdated"
+            ],
+            "exit": 0,
+            "report": "outdated.txt"
+        }
+    ]
+}

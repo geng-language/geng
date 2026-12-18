@@ -39,6 +39,7 @@ type Command
     | PackageInstall (Maybe PackageName)
     | PackageUninstall PackageName
     | PackageOutdated
+    | PackageUpgrade (Maybe PackageName)
     | PackageValidate { offline : Bool }
     | PackageBump
     | PackageDiff DiffArgs
@@ -1033,6 +1034,38 @@ packageCommands =
                     |> PP.indent
                     |> PP.color PP.Green
             , builder = \_args _flags -> PackageOutdated
+            }
+        |> Argparse.Parser.withCommand
+            { word = "upgrade"
+            , arguments = Argparse.Parser.optionalArg { value = packageNameParser, help = "The dependency to upgrade; without it, every one with a newer release." }
+            , flags = Argparse.Parser.noFlags
+            , commonDescription = Nothing
+            , summary =
+                "The `upgrade` command moves dependencies to their newest releases, the ones"
+                    ++ " `geng package outdated` lists:"
+            , example =
+                PP.verticalBlock
+                    [ PP.text "geng package upgrade"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        Each is given the range from its newest release up to the next breaking one, as install gives a new
+                        dependency, and geng.lock is written again. With a name, only that dependency moves:
+                        """
+                    , PP.empty
+                    , PP.text "geng package upgrade github.com/someone/textdiff"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        A newest release in a new major version can break your code, and the plan says which before it
+                        asks; geng package diff shows what changed.
+                        """
+                    ]
+            , builder = \arg _flags -> PackageUpgrade arg
             }
         |> Argparse.Parser.withCommand
             { word = "validate"

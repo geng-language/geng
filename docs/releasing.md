@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171); §RL22.29 has `validate`, `bump` and `diff` find a package as `install` does (Dnene172), and `geng doc` outside a project shows the whole standard library (Dnene173, `geng-doc.md` §DC25); §RL22.30 publishes and installs a package on gitlab.com, and fixes what that found (Dnene174).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171); §RL22.29 has `validate`, `bump` and `diff` find a package as `install` does (Dnene172), and `geng doc` outside a project shows the whole standard library (Dnene173, `geng-doc.md` §DC25); §RL22.30 publishes and installs a package on gitlab.com, and fixes what that found (Dnene174); §RL22.31 names a new package from its clone and adds `geng package upgrade` (Dnene175).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -5469,4 +5469,67 @@ the site's page, say why gitlab.com is asked rather than known.
   a password, so that row of the report reads "could not read Username …
   terminal prompts disabled". It is git's line and GitLab's way of not saying
   whether a private repository exists.
+
+### RL22.31 · `init` names a package from its clone, and `geng package upgrade` (Dnene175; 2026-12-18, on nene)
+
+**Where it came from.** Two of the three things §RL22.30 left for Gilbert;
+he agreed with the suggestions. The third, GitLab asking for a password over
+https for a repository that does not exist, stays: it is git's line and
+GitLab's choice.
+
+**Dnene175 · A new package is named where `install` will find it, and
+`upgrade` moves dependencies to their newest releases.**
+
+- **`geng init --package` in a clone** takes the name from the `origin`
+  remote's URL as configured (`git config --get remote.origin.url`, before an
+  `insteadOf` rewrites it) and the directory it is run in: `extras/` of a
+  clone of `git@gitlab.com:you/tools.git` is `gitlab.com/you/tools/extras`.
+  `Git.nameFromUrl` reads `https://`, `http://`, `ssh://`, `git://`,
+  `git+ssh://` and the scp form, drops a user, a port and `.git`, and
+  lower-cases the host. Outside a clone, with no `origin`, or with a URL that
+  is no name (a local path, `file://`), the name is the placeholder as
+  before, and `init` now says it is one and what to write. Measured on
+  gitlab.com and seven URL forms:
+
+| `origin` | name |
+|---|---|
+| `git@gitlab.com:gilramir/geng-gitlab-test.git`, in `more/deeper` | `gitlab.com/gilramir/geng-gitlab-test/more/deeper` |
+| `https://gitlab.com/gilramir/geng-gitlab-test.git` | `gitlab.com/gilramir/geng-gitlab-test` |
+| `ssh://git@bitbucket.example.com:7999/proj/tools.git` | `bitbucket.example.com/proj/tools` |
+| `https://user@Git.Example.COM/scm/proj/repo/` | `git.example.com/scm/proj/repo` |
+| `git://codeberg.org/someone/toml` | `codeberg.org/someone/toml` |
+| `git+ssh://git@sr.ht/~you/thing` | the placeholder: `~` is not in a name (D306) |
+| `/home/…/repo.git`, `file:///srv/repo.git` | the placeholder |
+
+- **`geng package upgrade [NAME]`** gives each direct dependency whose newest
+  release is past its range's lower bound the range from that release up to
+  the next breaking one, as `install` gives a new one, after showing the
+  plan; a move to a new major version (or minor, below 1.0.0) is marked as
+  breaking, with `geng package diff` named. It edits `geng.toml`'s text,
+  keeping comments, and writes the lock. A dependency from a `path` or a
+  `{ git, rev }` has no releases and is left. The newest releases are found
+  from the names, as `install` finds a new one, not from a resolution: on
+  gitlab.com, an application at `geng-gitlab-test` 0.1.0 with `extras` 0.1.0,
+  which asks for 0.2.0, did not resolve, so `outdated` could not say
+  anything, and `upgrade` moved it to 0.2.0 and it built. At a terminal
+  (under `script`), "n" left `geng.toml` and the lock as they were.
+  `install` of a dependency already there, and `outdated`, now name it.
+
+**The gate.** `corpus/resolve/package-upgrade` (a name that is not a
+dependency; one named; every one, with a comment kept; nothing left) and
+`init-package-name` (an scp remote, at the root and in a directory), for
+which `harness/resolve.py` gained `"app-remote"`. `package-commands`'
+`install-again.txt` and `outdated.txt` were re-recorded with the new
+sentences. `geng help packages`, and the site's page, have a section on
+installing and upgrading, and say how `init` names a package. `resolve`
+passes 35 cases and `docs` 59, `help-list` and `help-missing` re-recorded
+for the page's new first sentence; `own` and `refine` were not run again,
+since `validate`, `bump` and `diff` did not change.
+
+**For Gilbert: sr.ht and `~`.** D312 lists `sr.ht` with the hosts whose
+repositories are the first three elements, and D306 leaves `~` out of a name
+("Go's module path rule without its `~`", for D296's escape). Every sr.ht
+repository is `sr.ht/~user/name`, so no package there can be named, and the
+entry in D312 is never used. Either `~` comes into names (and D296's escape
+covers it), or sr.ht comes off the list; nothing was changed.
 
