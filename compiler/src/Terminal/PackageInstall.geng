@@ -1998,8 +1998,7 @@ newerVersions config ({ outline } as options) =
 
 
 type AddPackageError
-    = AddPackageAlreadyInstalled
-    | AddPackagePromptError WebStream.Error
+    = AddPackagePromptError WebStream.Error
     | AddPackageUserCancelled
     | AddPackageWriteOutlineError FileSystem.Error
     | AddPackageEditOutlineError String
@@ -2008,7 +2007,9 @@ type AddPackageError
 
 
 {-| Add a package to a project's `[dependencies]` at its newest version, as a
-range from that version up to the next breaking one.
+range from that version up to the next breaking one, and say what was added.
+A package that is already a dependency is left as it is, and that is said too:
+asking for what is already there is not an error, as it is not in Gren.
 
 The lower bound is the newest release itself rather than the start of its minor
 series, since minimal version selection builds with the lower bound and it has
@@ -2036,55 +2037,76 @@ addPackage config ({ projectPath, outline } as options) requestedPackage =
                 Outline.Pkg pkg ->
                     Outline.Pkg { pkg | dependencies = Dict.set packageNameStr range pkg.dependencies }
     in
-    if Dict.member packageNameStr dependencies then
-        Task.fail AddPackageAlreadyInstalled
-
-    else
-        setup config options
-            |> Task.mapError AddPackageInstallError
-            |> Task.andThen (\env -> latestVersion env requestedPackage)
-            |> Task.andThen
-                (\packageVersion ->
-                    let
-                        range =
-                            upToNextBreaking packageVersion
-                    in
-                    resolve config { projectPath = projectPath, outline = withDependency range }
-                        |> Task.mapError AddPackageInstallError
-                        |> Task.andThen
-                            (\resolved ->
-                                let
-                                    before =
-                                        readLockSilently config projectPath
-
-                                    added =
-                                        before
-                                            |> Task.map
-                                                (\oldLock ->
-                                                    resolved.lock.packages
-                                                        |> Array.keepIf
-                                                            (\entry ->
-                                                                not (Array.any (\old -> old.name == entry.name && old.version == entry.version) oldLock.packages)
-                                                            )
-                                                        |> Array.map (\entry -> PackageName.toString entry.name ++ " " ++ SemanticVersion.toString entry.version)
-                                                )
-                                in
-                                added
-                                    |> Task.andThen
-                                        (\addedPackages ->
-                                            promptUpdateOutline config
-                                                projectPath
-                                                "The plan is to add the following dependencies:"
-                                                addedPackages
-                                                (Outline.setDependency packageNameStr range)
-                                        )
-                                    |> Task.andThen
-                                        (\{} ->
-                                            writeLock config.fsPermission resolved
-                                                |> Task.mapError AddPackageInstallError
-                                        )
-                            )
+    when Dict.get packageNameStr dependencies is
+        Just range ->
+            say config
+                (PP.verticalBlock
+                    [ PP.words (packageNameStr ++ " is already a dependency, at " ++ SemanticVersionRange.toString range ++ ", so I changed nothing.")
+                    , PP.words "To move it to a newer release, change its range in geng.toml. geng package outdated lists the dependencies that have one."
+                    ]
                 )
+
+        Nothing ->
+            setup config options
+                |> Task.mapError AddPackageInstallError
+                |> Task.andThen (\env -> latestVersion env requestedPackage)
+                |> Task.andThen
+                    (\packageVersion ->
+                        let
+                            range =
+                                upToNextBreaking packageVersion
+                        in
+                        resolve config { projectPath = projectPath, outline = withDependency range }
+                            |> Task.mapError AddPackageInstallError
+                            |> Task.andThen
+                                (\resolved ->
+                                    let
+                                        before =
+                                            readLockSilently config projectPath
+
+                                        added =
+                                            before
+                                                |> Task.map
+                                                    (\oldLock ->
+                                                        resolved.lock.packages
+                                                            |> Array.keepIf
+                                                                (\entry ->
+                                                                    not (Array.any (\old -> old.name == entry.name && old.version == entry.version) oldLock.packages)
+                                                                )
+                                                            |> Array.map (\entry -> PackageName.toString entry.name ++ " " ++ SemanticVersion.toString entry.version)
+                                                    )
+                                    in
+                                    added
+                                        |> Task.andThen
+                                            (\addedPackages ->
+                                                promptUpdateOutline config
+                                                    projectPath
+                                                    "The plan is to add the following dependencies:"
+                                                    addedPackages
+                                                    (Outline.setDependency packageNameStr range)
+                                                    |> Task.andThen
+                                                        (\{} ->
+                                                            writeLock config.fsPermission resolved
+                                                                |> Task.mapError AddPackageInstallError
+                                                        )
+                                                    |> Task.andThen (\{} -> say config (addedReport packageNameStr range))
+                                            )
+                                )
+                    )
+
+
+{-| What `geng package install` did: the dependency it added to `geng.toml`. -}
+addedReport : String -> SemanticVersionRange -> PP.Document
+addedReport packageNameStr range =
+    PP.words ("Added " ++ packageNameStr ++ " to geng.toml, at " ++ SemanticVersionRange.toString range ++ ".")
+
+
+{-| A message on standard output, wrapped and colored as the prompts are. -}
+say : Config -> PP.Document -> Task AddPackageError {}
+say config document =
+    Report.prettyPrint { useColor = config.useColor } document
+        |> WebStream.Log.line config.stdout
+        |> Task.map (\_ -> {})
 
 
 upToNextBreaking : SemanticVersion -> SemanticVersionRange
@@ -2204,9 +2226,6 @@ promptUpdateOutline config projectPath heading packages edit =
 prettifyAddPackageError : AddPackageError -> Report
 prettifyAddPackageError error =
     when error is
-        AddPackageAlreadyInstalled ->
-            Report.empty
-
         AddPackagePromptError streamErr ->
             Report.create
                 "FAILED TO COMMUNICATE WITH USER"
