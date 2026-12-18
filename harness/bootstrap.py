@@ -44,8 +44,12 @@ def differences(front, boot, where=""):
 
 def check():
     """The problems found, none when the two commands agree."""
-    env = {**os.environ, "GENG_STD": str(ROOT / "std")}
-    boot = subprocess.run(["node", str(COMPILER / "bootstrap.js"), "--command"],
+    # node is the devbox's, as the other harness scripts run it: a machine
+    # whose shell has no node of its own still runs the check.
+    devbox = ROOT / ".devbox" / "nix" / "profile" / "default" / "bin"
+    env = {**os.environ, "GENG_STD": str(ROOT / "std"),
+           "PATH": f"{devbox}{os.pathsep}{os.environ.get('PATH', '')}"}
+    boot = subprocess.run([str(devbox / "node"), str(COMPILER / "bootstrap.js"), "--command"],
                           capture_output=True, text=True, env=env)
     if boot.returncode != 0:
         return [f"bootstrap.js --command failed:\n{boot.stderr}"]
@@ -67,7 +71,7 @@ def check():
             f"exec '{COMPILER / 'geng'}' \"$@\" < '{fifo}' 3<&-\n"
         )
         catcher.chmod(0o755)
-        made = subprocess.run(["node", str(COMPILER / "app"), "make", "Main", f"--output={Path(tmp) / 'app'}"],
+        made = subprocess.run([str(devbox / "node"), str(COMPILER / "app"), "make", "Main", f"--output={Path(tmp) / 'app'}"],
                               cwd=COMPILER, capture_output=True, text=True,
                               env={**env, "GENG_BIN": str(catcher)})
         if not kept.exists() or kept.stat().st_size == 0:
