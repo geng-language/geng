@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Clone the repos Geng forks from, at pinned commits, and cut the `geng` branch
-# in each. DESIGN.md §9 item 1 / SEED.md step 1.
+# in each. docs/DESIGN.md §9 item 1.
 #
 # `vendor/` is git-ignored: the forks are separate git repositories with their
 # own history, and this script plus PINS is the only thing this repository

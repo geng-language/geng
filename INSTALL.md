@@ -1,0 +1,92 @@
+# Building Geng from source
+
+This explains how to build the compiler from a checkout of this repository.
+To build a release instead, use its source tarball,
+`geng-VERSION-src.tar.gz`: its `README.md` and `build.sh` build and install
+it with no network. [Getting started](https://geng-lang.org/docs/getting-started/)
+covers the binary tarball.
+
+The compiler has two halves, both in `compiler/`:
+
+- the **backend**, `compiler/geng`, written in Haskell (`compiler/compiler`,
+  `builder` and `terminal`) and built with cabal;
+- the **front end**, `compiler/app`, written in Geng (`compiler/src`) and run
+  on Node.js. It is the `geng` command you type, and it runs the backend.
+
+A checkout has no `app`. The first one is built by `compiler/bootstrap.js`, a
+short Node script. The new `app` then builds itself again, and the build stops
+unless the two agree byte for byte.
+
+## With devbox
+
+[devbox](https://www.jetify.com/devbox) provides the tools at the versions
+the project is tested with. There are two `devbox.json` files:
+`compiler/devbox.json` for building the compiler (GHC, cabal, Node.js), and
+the top-level `devbox.json` for running programs and the gates (Erlang,
+clang, gcc, the Boehm collector, Z3, Python).
+
+```sh
+cd compiler
+devbox run prepare-deps   # cabal update and npm ci; the first run is slow
+devbox run build          # makes compiler/geng, then compiler/app
+```
+
+`devbox run build-dev` builds the backend at `-O0`, which compiles faster and
+runs five to seven times slower. `devbox run test` runs the backend's own
+tests. `devbox shell` gives a shell with the tools on `PATH`.
+
+## Without devbox
+
+You need:
+
+- GHC 9.10 and cabal 3.12, from [ghcup](https://www.haskell.org/ghcup/):
+  `ghcup install ghc 9.10.3` and `ghcup install cabal 3.12.1.0`
+- the development files of GMP, libffi and ncurses, which GHC links against
+- Node.js 22 or later
+
+Then:
+
+```sh
+cd compiler
+cabal update         # cabal fetches the backend's dependencies from Hackage
+./build_bin.sh       # the backend, compiler/geng
+./build_front_end.sh # the front end, compiler/app
+```
+
+`./build_dev_bin.sh` instead of `./build_bin.sh` gives the `-O0` backend.
+
+## Running it
+
+The front end finds the standard library (`std/`) and the `geng help` pages
+beside itself, so from a checkout it needs only to be told where the backend
+is:
+
+```sh
+GENG_BIN=$PWD/compiler/geng node compiler/app --version
+```
+
+To have a `geng` command, put a script like this on your `PATH`, with the
+path to your checkout in it:
+
+```sh
+#!/bin/sh
+C=$HOME/src/geng/compiler
+GENG_BIN=${GENG_BIN:-$C/geng} exec node "$C/app" "$@"
+```
+
+What you need beside the compiler depends on what you build:
+
+| To build | You need |
+|---|---|
+| programs for Node.js or the browser | nothing more |
+| native programs for Linux | a C compiler: the first of `clang`, `gcc` and `cc` on `PATH`, or the one `GENG_CC` names |
+| native programs for Windows | mingw-w64's clang, `x86_64-w64-mingw32-clang`, and its UCRT runtime |
+| programs for the BEAM | Erlang/OTP 27.3.4.3 or later |
+
+The top-level `devbox.json` has all of these except the Windows cross compiler.
+
+## Checking a change
+
+`./harness/run.py` runs every corpus program on every target and compares
+the output. `./harness/gates.py` runs all of the gates. `harness/README.md`
+says what each gate holds, and what it needs beyond the tools above.

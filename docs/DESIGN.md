@@ -1,6 +1,7 @@
 # Geng — compiler and platform architecture
 
-Status: **draft for discussion.** SEED.md states the goals; this document is a
+Status: **draft for discussion.** The original statement of goals, `SEED.md`,
+is retired; `git log -- SEED.md` has it. This document is a
 first pass at the shape of the thing, and at the decisions that have to be made
 *before* code, because they are the ones that are catastrophic to change later.
 
