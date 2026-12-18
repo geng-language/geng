@@ -27,7 +27,7 @@ clang, gcc, the Boehm collector, Z3, Python).
 
 ```sh
 cd compiler
-devbox run prepare-deps   # cabal update and npm ci; the first run is slow
+devbox run prepare-deps   # cabal update; the first run is slow
 devbox run build          # makes compiler/geng, then compiler/app
 ```
 
