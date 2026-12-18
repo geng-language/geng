@@ -89,7 +89,7 @@ it needs the front-end built:
 
 ```bash
 ./scripts/vendor.sh && (cd compiler && devbox run build)
-./harness/fmt.py                        # all six checks
+./harness/fmt.py                        # all seven checks
 ./harness/fmt.py --no-core              # all but the Core comparison
 ./harness/fmt.py -f string -v
 ```
@@ -108,6 +108,13 @@ as it stands in the tree. The other checks format a copy and are content when
 formatting changes one, so until 2026-09-22 nothing said that 40 of the 101
 had never been formatted (`docs/m2-interop.md` §EI21.2). `-f` narrows it by
 path.
+
+A seventh runs first too, and needs nothing built: `tools/check-keywords.py`,
+which fails when a keyword the parser knows (`Parse/Variable.hs`'s
+`reservedWords`, `Parse/Keyword.hs`) is missing from an editor grammar: Vim's,
+`tools/vim/syntax/geng.vim`, or the TextMate one,
+`tools/textmate/geng.tmLanguage.json`, which the website copies. A keyword
+added to the language is then not left uncolored in an editor.
 
 `harness/fmt-known.txt` is its `divergence.txt`: a source the formatter cannot
 parse yet, with the upstream issue that says why. A listed file is reported as

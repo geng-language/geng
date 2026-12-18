@@ -16,7 +16,8 @@ it existed; testing the tool that ships is the point of the gate.
     ./harness/fmt.py --fmt-bin PATH   # a different front-end build
 
 Four checks over programs, in increasing strength, a fifth over the
-formatter's own fixtures, and a sixth over this repository's own sources:
+formatter's own fixtures, a sixth over this repository's own sources, and a
+seventh over the editor grammars:
 
 1. **It parses.** The formatter accepts every source the compiler accepts.
    This is not a formality: Geng has *two* parsers of its own syntax — the
@@ -64,6 +65,13 @@ formatter's own fixtures, and a sixth over this repository's own sources:
    runs first, in one `node` run, since it needs nothing the others make.
    `corpus/` is left out: a reject case's layout is part of its expectation
    (below), and every accept case's layout is check 4's question.
+
+7. **The editor grammars know every keyword.** `tools/check-keywords.py` reads
+   the parser's reserved words and keywords and fails when Vim's
+   `tools/vim/syntax/geng.vim` or the TextMate `tools/textmate/geng.tmLanguage.json`,
+   which the website copies, does not color one, so a keyword added to the
+   language is not left plain in an editor. It runs first, with check 6, since
+   it needs nothing built.
 
 **Reject cases get 1 to 3 only.** A reject case's `expected.txt` is the
 compiler's error report, which quotes source lines *by number*, so its
@@ -508,6 +516,17 @@ def main() -> int:
         print(f"\n{len(unformatted)} of this repository's own source(s) not formatted")
         return 1
     print("[  ok  ] this repository's own sources outside corpus/ are formatted")
+
+    # 7 — THE EDITOR GRAMMARS KNOW EVERY KEYWORD, which needs nothing either
+    vim = subprocess.run(
+        [sys.executable, str(HERE.parent / "tools/check-keywords.py")],
+        capture_output=True,
+        text=True,
+    )
+    if vim.returncode != 0:
+        print(f"[ FAIL ] {(vim.stderr or vim.stdout).strip()}")
+        return 1
+    print(f"[  ok  ] {vim.stdout.strip()}")
 
     roots = mirror(WORK / "first")
     files = sources(roots)

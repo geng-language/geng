@@ -1,0 +1,181 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "geng",
+  "scopeName": "source.geng",
+  "fileTypes": [
+    "geng"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#definitions"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.documentation.geng",
+          "begin": "\\{-\\|",
+          "end": "-\\}",
+          "patterns": [
+            {
+              "include": "#blockComment"
+            },
+            {
+              "name": "storage.modifier.attribute.geng",
+              "match": "^@docs\\b"
+            }
+          ]
+        },
+        {
+          "include": "#blockComment"
+        },
+        {
+          "name": "comment.line.double-dash.geng",
+          "match": "--.*$"
+        }
+      ]
+    },
+    "blockComment": {
+      "name": "comment.block.geng",
+      "begin": "\\{-",
+      "end": "-\\}",
+      "patterns": [
+        {
+          "include": "#blockComment"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.geng",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.geng",
+              "match": "\\\\(u\\{[0-9A-Fa-f]+\\}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.geng",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.geng",
+              "match": "\\\\(u\\{[0-9A-Fa-f]+\\}|.)"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.geng",
+          "match": "'(\\\\(u\\{[0-9A-Fa-f]+\\}|.)|[^'\\\\])'"
+        }
+      ]
+    },
+    "attributes": {
+      "name": "storage.modifier.attribute.geng",
+      "match": "^@[a-z][A-Za-z0-9_]*"
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "^(type)\\s+(alias)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.geng"
+            },
+            "2": {
+              "name": "keyword.other.geng"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.geng",
+          "match": "^(class|instance)\\b(?=\\s+[A-Z])"
+        },
+        {
+          "match": "^(infix)\\s+(left|right|non)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.geng"
+            },
+            "2": {
+              "name": "keyword.other.geng"
+            }
+          }
+        },
+        {
+          "match": "\\(\\s*(taken)\\b(?=\\s+[a-z])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.geng"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.geng",
+          "match": "\\b(if|then|else|when|is|let|in|meant)\\b"
+        },
+        {
+          "name": "keyword.other.geng",
+          "match": "\\b(module|import|exposing|as|type|where)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "name": "constant.numeric.geng",
+      "match": "\\b(0x[0-9A-Fa-f_]+|0b[01_]+|[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9]+)?)\\b"
+    },
+    "constants": {
+      "name": "constant.language.geng",
+      "match": "\\b(True|False)\\b"
+    },
+    "types": {
+      "name": "entity.name.type.geng",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    "definitions": {
+      "name": "entity.name.function.geng",
+      "match": "^[a-z][A-Za-z0-9_]*(?=\\s*:(?!:))"
+    },
+    "operators": {
+      "name": "keyword.operator.geng",
+      "match": "\\|>|<\\||>>|<<|\\+\\+|==|/=|<=|>=|&&|\\|\\||//|->|\\.\\.|[+\\-*/^<>=|\\\\]"
+    }
+  }
+}
