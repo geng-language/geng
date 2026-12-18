@@ -18,7 +18,7 @@ TREES = {
     "puritty vt": HOME / "puritty/vt/src",
     "puritty app": HOME / "puritty/app/src",
     "compiler front end": HOME / "geng-lang/compiler/src",
-    "compiler-common": HOME / "geng-lang/std/compiler-common/src",
+    "compiler": HOME / "geng-lang/std/compiler/src",
 }
 SKIP = {"tests", "test", ".gren", "gren_packages", "node_modules"}
 

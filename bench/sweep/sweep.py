@@ -376,7 +376,7 @@ def toolchain() -> str:
         REPO / "compiler",
         REPO,
         REPO / "std" / "core",
-        REPO / "std" / "compiler-common",
+        REPO / "std" / "compiler",
         REPO / "std" / "format",
     ):
         parts.append(git_head(where) + git_dirty(where))
@@ -519,7 +519,7 @@ def list_items(n: int) -> str:
 
 def fmt_std(probe: Probe) -> Path:
     """The standard library the formatter is built against. The formatter's two
-    packages, `compiler-common` and `format`, are standard (releasing.md
+    packages, `compiler` and `format`, are standard (releasing.md
     §RL15), so no manifest names them: a probe that pins either to a commit
     gets a standard library of its own, links to this tree's `std/` but for
     those, which are each exported at its commit with its manifest's name made
@@ -529,7 +529,7 @@ def fmt_std(probe: Probe) -> Path:
     # package's: it is exported from the root, since `git archive` in a
     # subdirectory keeps only that subdirectory's path, which those commits
     # do not have.
-    checkouts = {"compiler-common": REPO, "format": REPO}
+    checkouts = {"compiler": REPO, "format": REPO}
     # A probe names the formatter library by its checkout, as it did before.
     pins = {("format" if k == "gren-format-lib" else k): v for k, v in probe.packages.items()}
     if not pins:

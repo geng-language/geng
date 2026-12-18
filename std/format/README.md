@@ -11,6 +11,6 @@ It ships with the compiler, so a manifest never lists it.
 
 To format Geng code you need one module and one function: **`Formatter`**
 and its **`prettyPrint`**. Hand it the syntax tree and the parse context
-that `compiler-common`'s parser gives you for a file, and it gives back the
+that the standard `compiler` package's parser gives you for a file, and it gives back the
 formatted source, or an error. The `Formatter` module's documentation shows
 a complete example.

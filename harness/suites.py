@@ -266,8 +266,8 @@ SUITES = [
     # 549 since releasing.md §RL22.18: Runtime.built is every runtime isBuilt
     # says yes to, linux and windows included, and builtNames says so.
     Suite(
-        "compiler-common",
-        "std/compiler-common/tests",
+        "compiler",
+        "std/compiler/tests",
         [Run("Main", {"passed": 549, "failed": 0})],
         beam=True,
         native=True,

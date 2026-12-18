@@ -5,7 +5,7 @@
 `src/Fmt.geng` is what the fork's `Terminal.Format` does to a file: parse,
 render, parse again, compare the trees, render again and hold the two to a
 fixed point, then ask whether the first rendering is the file's bytes. The
-formatting is `gren-format-lib` over `compiler-common`'s parser, as it is in
+formatting is `gren-format-lib` over `compiler`'s parser, as it is in
 the front end. `native/Main.geng` runs it as a native executable over `os`,
 walking the directories it is given as `geng fmt` walks one, and
 `node/Main.geng` runs it on node over `FileSystem`. The fourth column is the
@@ -38,7 +38,7 @@ import run  # noqa: E402
 
 WORK = REPO / ".harness-work" / "bench-fmt"
 PACKAGES = {
-    "github.com/geng-language/compiler-common": REPO / "std" / "compiler-common",
+    "github.com/geng-language/compiler": REPO / "std" / "compiler",
     "github.com/gilramir/gren-format-lib": REPO / "std" / "format",
 }
 DIRECTORIES = [

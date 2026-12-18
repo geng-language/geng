@@ -4,7 +4,7 @@
 -- operand counts. "Parse.Type" reads a predicate by them, and
 -- "Canonicalize.Type" says which module each function must be of.
 --
--- The formatter's own parser, @compiler-common@'s @Compiler.Parse.Type@, is
+-- The formatter's own parser, @compiler@'s @Compiler.Parse.Type@, is
 -- Geng and cannot import this; @harness/predicate_grammar.py@ (the refine
 -- gate's @predicate-grammar@ case) holds its lists to these, these to
 -- @core@'s signatures, and @BigInt@'s annotations in "Canonicalize.Type" to

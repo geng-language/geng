@@ -5,7 +5,7 @@ PK={'core':R+'/std/core','github.com/geng-language/c-backend':R+'/internal/c-bac
 'github.com/gilramir/gren-toml':R+'/vendor/gilramir/gren-toml',
 'github.com/geng-language/compiler-node':R+'/std/compiler-node','github.com/geng-language/test':R+'/std/test',
 'github.com/geng-language/argparse':R+'/vendor/geng-language/argparse','github.com/gilramir/gren-civil-time':R+'/vendor/gilramir/gren-civil-time',
-'github.com/geng-language/compiler-common':R+'/std/compiler-common','github.com/geng-language/core-wire':R+'/internal/core-wire',
+'github.com/geng-language/compiler':R+'/std/compiler','github.com/geng-language/core-wire':R+'/internal/core-wire',
 'github.com/geng-language/os':R+'/std/os'}
 APPROOTS=[R+'/corpus',R+'/vendor',R+'/packages','/home/gram/prj/puritty/app',R+'/harness/geng-test',R+'/.harness-work/bench-self/quad-self-node']
 rows=set()
