@@ -1,4 +1,4 @@
-# compiler-common
+# compiler
 
 The parts of the Geng compiler that do not depend on a platform, for programs
 that read Geng source.

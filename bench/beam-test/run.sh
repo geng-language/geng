@@ -41,8 +41,8 @@ suite() { # name module max-mb
   python3 "$here/prepare.py" > /dev/null
   suite core Main 0
   suite core Main 64
-  suite compiler-common Main 0
-  suite compiler-common Main 64
+  suite compiler Main 0
+  suite compiler Main 64
   suite url Main 0
   suite diff Main 0
   suite test SeedTestsMain 0

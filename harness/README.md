@@ -413,7 +413,7 @@ The `predicate-grammar` step runs `harness/predicate_grammar.py`. The
 compiler's parser and canonicalizer read a predicate's operators and the
 functions it may call, with their operand counts, from one module,
 `AST/Predicate.hs`; the step holds the formatter's Geng parser
-(`compiler-common`'s `Compiler/Parse/Type.geng`) to it, it to `core`'s
+(`compiler`'s `Compiler/Parse/Type.geng`) to it, it to `core`'s
 signatures, and the canonicalizer's types for `BigInt`'s functions to
 `core`'s (`m4-refine-wrap.md` §WR85, review-2026-11-21 §8.8).
 
@@ -701,14 +701,14 @@ goldens hold.
 
 `./harness/suites.py` builds each ported package's own test suite with the fork
 and runs it (`docs/m1b-test.md` §TS5, §TS7, §TS8): `core`'s, `gren-lang/test`'s,
-`compiler-common`'s and `compiler-node`'s, `compiler-node`'s CLI integration
+`compiler`'s and `compiler-node`'s, `compiler-node`'s CLI integration
 tests, `node`'s unit suite and its six integration suites, `core`'s integration
 tests, `argparse`'s (§TS10), `core`'s `BigInt` suite
 (`docs/m4-refine-wrap.md` §WR35, on node and natively as `bigint-native`),
 `civil-time`'s with its slow probe, `toml`'s, `geng-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
 §F18, with the CLI built into its checkout first, since the suite spawns it),
 and the official toml-test runner against `toml`.
-Five of them, `core`'s, `gren-lang/test`'s, `compiler-common`'s, `url`'s and
+Five of them, `core`'s, `gren-lang/test`'s, `compiler`'s, `url`'s and
 `geng-diff`'s, are built for the BEAM too and run there as `NAME-beam`, held to
 the same count (`docs/m2-beam-toptier.md` D459): each is a project derived into
 `.harness-work/suites/NAME-beam/` with its manifest's runtime `beam`, run on
@@ -751,7 +751,7 @@ surely as one whose tests fail. Each program is also held to the bindings
 the specializer leaves a witness node in, which the fork writes to
 `GENG_SPECIALIZE_REPORT` and the script records beside the count (D356,
 `docs/m1b-classes.md` §G54.6): the corpus is held to that by `geng-hs-spec`,
-and D353 cost `compiler-common`'s suite four specializations with every gate
+and D353 cost `compiler`'s suite four specializations with every gate
 passing, because no corpus case had a record deep enough to show it.
 `core`'s suite stopped building at D131 and
 nothing noticed until `m1b-str.md` §T21.4 happened to try it, which is why this
@@ -952,7 +952,7 @@ C++ (`ffi.md` F9, Dgmk70). Its work directory is
 ## The formatter's fuzzers: `fmt-fuzz.py`
 
 `./harness/fmt-fuzz.py` builds the `gren-format` CLI in `tools/format`,
-which the fork builds from `std/format` and `compiler-common`, and runs the library's own
+which the fork builds from `std/format` and `compiler`, and runs the library's own
 fuzzers over the syntax Geng added (`docs/m1a-fmt.md` §F18):
 `fuzz-idempotency.py` over the seven Geng fixture suites (`Classes/`,
 `Attributes/`, `ExpressionAnnotation/`, `Refinements/`, `Meant/`,

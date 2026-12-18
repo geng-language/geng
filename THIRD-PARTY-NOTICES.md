@@ -15,7 +15,7 @@ that nothing is left out (`docs/releasing.md` §RL22.25).
 | work | by | what of it is in Geng | licence |
 |---|---|---|---|
 | [Elm](https://elm-lang.org) | Evan Czaplicki | the compiler's Haskell, `core`, `browser`, `url` and the package model, through Gren | BSD 3-Clause (`LICENSE`, `compiler/LICENSE`) |
-| [Gren](https://gren-lang.org) | the Gren contributors | the compiler (`compiler/`), its front end (`compiler-node`, `compiler-common`), and `core`, `node`, `browser`, `url`, `web-streams`, `test-runner-node` | BSD 3-Clause (`LICENSE`, `compiler/LICENSE`, each package's `LICENSE`) |
+| [Gren](https://gren-lang.org) | the Gren contributors | the compiler (`compiler/`), its front end (`compiler-node`, `compiler`), and `core`, `node`, `browser`, `url`, `web-streams`, `test-runner-node` | BSD 3-Clause (`LICENSE`, `compiler/LICENSE`, each package's `LICENSE`) |
 | [elm-test](https://github.com/elm-explorations/test), through Gren's `test` | the elm-test contributors | `test`'s fuzzers, expectations and runner | BSD 3-Clause (`std/test/LICENSE`) |
 | Gren's `compiler-node` `Cli` library, through gren-argparse | the Gren contributors | `argparse` and its runners | BSD 3-Clause (`std/argparse*/LICENSE`) |
 
@@ -32,7 +32,7 @@ std/core/src/String/Ryu.geng            Ryu-BSL-1.0.txt
 std/core/src/Math/Fdlibm.geng           fdlibm.txt
 std/core/src/Basics.geng                fdlibm.txt
 std/core/src/Unicode/Tables.geng        Unicode-3.0.txt
-std/compiler-common/src/Compiler/Parse/Letters.geng  Unicode-3.0.txt
+std/compiler/src/Compiler/Parse/Letters.geng  Unicode-3.0.txt
 compiler/compiler/src/Parse/Letters.hs  Unicode-3.0.txt
 internal/c-backend/boehm/LICENSE        Boehm-GC.txt
 ```

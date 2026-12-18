@@ -21,7 +21,7 @@ formatter's own fixtures, and a sixth over this repository's own sources:
 1. **It parses.** The formatter accepts every source the compiler accepts.
    This is not a formality: Geng has *two* parsers of its own syntax — the
    Haskell one in `compiler/src/Parse` that `geng make` compiles with, and the
-   Gren one in `compiler-common/src/Compiler/Parse` that the formatter reads
+   Gren one in `std/compiler/src/Compiler/Parse` that the formatter reads
    with (D86). They are within 3% of each other in size and neither is a
    subset of the other by construction, so their agreement is a thing to test
    rather than to assume. A syntax change that lands in one and not the other
@@ -84,10 +84,10 @@ that are not already formatted are not an obstacle; that it parses, that
 `--check` agrees, and that a second pass changes nothing are what is asked.
 
 **And so does every other package the fork builds** (`m1b-test.md` §TS8.4):
-`node`, this repository's `packages/`, the compiler's own `compiler-common` and
+`node`, this repository's `packages/`, the standard `compiler` package and
 `compiler-node`, the test framework and runners, and the ported `gilramir`
 libraries. Check 1 is D86's agreement, and until 2026-09-18 it was asked of the
-corpus and `core` only, so two layouts in `compiler-common`'s own sources that
+corpus and `core` only, so two layouts in `compiler`'s own sources that
 `geng make` compiles and this parser refused went unseen: branches at the
 column of a `when` that begins a line, and an argument on the next line at its
 function's column. `gren-coverage-node`, which indexes a package with this
@@ -130,7 +130,7 @@ PACKAGE_SRCS = {
     "node": "std/node/src",
     "test": "std/test/src",
     "test-runner-node": "std/test-runner-node/src",
-    "compiler-common": "std/compiler-common/src",
+    "compiler": "std/compiler/src",
     "compiler-node": "std/compiler-node/src",
     # The command line's parser, printer and reports, in the fork since
     # releasing.md Dnene118.

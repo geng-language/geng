@@ -5207,3 +5207,42 @@ the suite alone passes at 406. The five that did not:
 - `scaling`: `source/declarations` at 64000 on `native-make` and
   `source/records` (update) at 4000 on `native-bin` timed out, two of 1585
   counts judged; the probes alone, 14 and 18 counts judged, no failure.
+
+### RL22.27 · `compiler-common` is `compiler` (2026-12-17, on gmktec7)
+
+Gilbert asked whether the split standard packages could be one package each:
+`argparse` and its three runners, `test` and its three, and `compiler-common`
+with `compiler-node`. The split comes from K3: a manifest has one `runtime`,
+and the runners use their platform (the process, files), so they cannot sit
+in a `runtime = "any"` package, while the portable halves must stay `any`
+(`std/format` parses with `compiler-common` natively and on the BEAM).
+Merging them needs D519's per-runtime source directories extended to
+packages, which Dnene110 already waits on for the test runners; both are
+left for D519 (0.2), if at all.
+
+The name is the one thing that can change now. `compiler-common` is the
+Gren-era name for "the half of the compiler that is not node's", and alone
+it reads as a leftover. It is renamed **`compiler`**: `std/compiler-common`
+is `std/compiler`, its manifest says `name = "compiler"`, and `compiler-node`
+keeps its name. Standard packages are listed nowhere (§RL14.4), so no
+manifest changes.
+
+**What moves:** every live reference (the harness, the bench and release
+scripts, `bootstrap.js`, comments in the compiler, `std/compiler`, `core`'s
+tests and `tools/coverage`, `THIRD-PARTY-NOTICES.md`, the 0.1.0 release
+notes, `std/format`'s README and `CLAUDE.md`); the `geng doc` index golden
+and `reject/bare-name-not-standard`'s list of standard packages; the site's
+FAQ and status pages; and the standard library's documentation site,
+regenerated, where `compiler/` replaces `compiler-common/` (it also picks up
+4e7fed32a's example package, never published). **What stays:** `docs/`,
+`DESIGN.md`, `SEED.md` and the dated bench and coverage records, which name
+the package as it was; `gren-lang/compiler-common`, its issue numbers and
+versions, which are upstream's; and `std/format`'s design documents and test
+comments, which describe upstream's parser. `CLAUDE.md` maps the old name.
+
+**The gates:** `docs` 59, `suites` 53/53, `fmt` and `core-golden` 266
+items, `resolve` 30 cases with `bootstrap.js`'s command the front end's
+(under `devbox run`; outside it the system's node 18 cannot run the
+front end, which needs `String.prototype.isWellFormed`).
+`reject/bare-name-not-standard` passes on every target, its wording checked on
+`geng-hs`. `scripts/notices.py`: 0 problems.

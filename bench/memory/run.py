@@ -130,7 +130,7 @@ PROGRAMS = [
         native=FMT / "native" / "Main.geng",
         node=FMT / "node" / "Main.geng",
         packages={
-            "github.com/geng-language/compiler-common": REPO / "std" / "compiler-common",
+            "github.com/geng-language/compiler": REPO / "std" / "compiler",
             "github.com/gilramir/gren-format-lib": REPO / "std" / "format",
         },
         args=["std/core/src", "compiler/src"],

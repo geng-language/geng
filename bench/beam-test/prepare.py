@@ -30,7 +30,7 @@ WORK = REPO / ".harness-work" / "beam-test"
 SUITES = {
     "core": "std/core/tests",
     "test": "std/test/tests",
-    "compiler-common": "std/compiler-common/tests",
+    "compiler": "std/compiler/tests",
     "url": "std/url/tests",
     "diff": "vendor/gilramir/geng-diff/tests",
 }

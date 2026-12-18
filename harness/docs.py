@@ -670,7 +670,7 @@ SITE_PACKAGES = dict(STANDARD)
 SITE_PACKAGES["toml"] = REPO / "std/toml"
 SITE_PACKAGES["civil-time"] = REPO / "std/civil-time"
 # and the three for programs that read and write Geng source
-SITE_PACKAGES["compiler-common"] = REPO / "std/compiler-common"
+SITE_PACKAGES["compiler"] = REPO / "std/compiler"
 SITE_PACKAGES["format"] = REPO / "std/format"
 SITE_PACKAGES["compiler-node"] = REPO / "std/compiler-node"
 SITE_KNOWN = HERE / "docs-site-known.txt"

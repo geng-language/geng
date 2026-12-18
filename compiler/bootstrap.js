@@ -138,7 +138,7 @@ function manifest(dir) {
   return parseToml(fs.readFileSync(file, "utf8"), file);
 }
 
-// --- runtimes, as compiler-common's Compiler.Runtime has them ---------------
+// --- runtimes, as std/compiler's Compiler.Runtime has them -----------
 
 const PLATFORM = { any: "common", browser: "browser", node: "node", beam: "node", os: "node", linux: "node", windows: "node", host: "host" };
 const TARGETS = {

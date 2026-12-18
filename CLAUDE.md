@@ -43,6 +43,9 @@ is `std/format`, `vendor/gilramir/gren-coverage-node` is `tools/coverage`, and
 `vendor/gilramir/gren-format` is `tools/format`. Since §RL22.21,
 `vendor/geng-language/argparse` is `std/argparse`, with its runners
 `std/argparse-node`, `std/argparse-os` and, since §RL22.24, `std/argparse-beam`.
+Since §RL22.27, the standard package `compiler-common` (`std/compiler-common`)
+is `compiler` (`std/compiler`); `gren-lang/compiler-common` and its issue
+numbers are still upstream's.
 
 **When a dependency will not build, set `GENG_DEP_ERRORS=1`.** A dependency
 whose modules cannot be found (an import nothing provides, a header naming

@@ -16,4 +16,4 @@ It covers:
 - `Compiler.Paths`: the paths the compiler uses, such as a project's root and
   the compiler's cache.
 
-The parts that do not depend on Node.js are in the `compiler-common` package.
+The parts that do not depend on Node.js are in the `compiler` package.

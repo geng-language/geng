@@ -15,7 +15,7 @@ which functions those are.
 Each program is built by the fork with `--sourcemaps`, run under
 `NODE_V8_COVERAGE`, and joined by `gren-coverage-node` (`vendor/gilramir`,
 ported to Geng on its `geng` branch) against an index of every measured
-package's sources, which the tool reads with `compiler-common`'s parser. The
+package's sources, which the tool reads with `compiler`'s parser. The
 joins are merged region by region: a function is **hit** if any program ran
 it, **never** if some program linked it and none ran it, **eliminated** if every
 program that linked the module dropped it as dead code, and **absent** if no
@@ -73,7 +73,7 @@ PACKAGES = {
     "log": "std/log",
     "protobuf": "std/protobuf",
     "core-wire": "internal/core-wire",
-    "compiler-common": "std/compiler-common",
+    "compiler": "std/compiler",
     "compiler-node": "std/compiler-node",
 }
 

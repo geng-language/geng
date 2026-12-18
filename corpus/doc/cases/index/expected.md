@@ -35,7 +35,7 @@ Calendar dates and clock times, with or without an offset from UTC
 - Civil.Offset: A fixed offset from UTC, as written in a date-time.
 - Civil.Time: A time of day, with no date and no time zone.
 
-## compiler-common 0.1.0  (standard)
+## compiler 0.1.0  (standard)
 
 Common functionality of the Geng compiler
 

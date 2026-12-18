@@ -295,7 +295,7 @@ getInnerWidthHelp pos _ word
 -- Above ASCII, what a letter is comes from @Parse.Letters@, generated from
 -- @core@'s pinned Unicode version, not from GHC's @Data.Char@. GHC 9.10
 -- answers from Unicode 15, so letters added in 16.0 and 17.0 were not letters
--- here while @compiler-common@ accepted them (@docs/m1b-str.md@ §T23). These
+-- here while @compiler@ accepted them (@docs/m1b-str.md@ §T23). These
 -- are only asked about codepoints of two bytes or more, which are never ASCII.
 
 isUpperLetter :: Char -> Bool

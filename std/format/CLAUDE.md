@@ -2,7 +2,7 @@
 
 `gilramir/gren-format-lib` is a Gren **package** (`platform: common`) holding the
 formatter library. All formatter source is in `src/Formatter/`. It also hosts
-three AST utilities in `src/Compiler/`, moved here from `compiler-common`
+three AST utilities in `src/Compiler/`, moved here from `compiler-common` (now the standard package `compiler`)
 because only this tooling uses them: `Compiler.Ast.Compare` (semantic AST
 equality), `Compiler.Ast.Source.Json`, `Compiler.Parse.Context.Json`.
 

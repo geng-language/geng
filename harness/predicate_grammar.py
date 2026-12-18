@@ -12,7 +12,7 @@ methods and the `BigInt` module's functions with their operand counts, its
 tests, and a container's `member`. Three things cannot read that module,
 and are held to it here:
 
-- the formatter's parser, `compiler-common`'s `Compiler/Parse/Type.geng`,
+- the formatter's parser, `compiler`'s `Compiler/Parse/Type.geng`,
   Geng, whose operators, remainders, and qualified functions of one and of
   two operands must be the module's;
 - `core`: `Bitwise`'s methods must be `class Bits`'s, with their arities;
@@ -38,7 +38,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 GRAMMAR = REPO / "compiler" / "compiler" / "src" / "AST" / "Predicate.hs"
 CANONICALIZE = REPO / "compiler" / "compiler" / "src" / "Canonicalize" / "Type.hs"
-GENG_PARSER = REPO / "std" / "compiler-common" / "src" / "Compiler" / "Parse" / "Type.geng"
+GENG_PARSER = REPO / "std" / "compiler" / "src" / "Compiler" / "Parse" / "Type.geng"
 CORE = REPO / "std" / "core" / "src"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
