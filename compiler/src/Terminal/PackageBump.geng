@@ -85,99 +85,62 @@ run config { projectPath, outline } =
                 Task.fail Unversioned
 
             else
-                Git.fetchVersions config.cpPermission pkgOutline.name
-                    |> Task.mapError VersionFetchError
-                    |> Task.andThen
-                        (\knownVersions ->
-                            if not <| Array.member pkgOutline.version knownVersions then
-                                Task.fail CurrentVersionUnpublished
+                let
+                    installConfig =
+                        { fsPermission = config.fsPermission
+                        , cpPermission = config.cpPermission
+                        , cacheRoot = config.cacheRoot
+                        , corePath = config.corePath
+                        , interactive = config.interactive
+                        , useColor = config.useColor
+                        , stdout = config.stdout
+                        , stdin = config.stdin
+                        }
+                in
+                Task.await (Terminal.PackageInstall.gitContext installConfig { projectPath = projectPath, outline = outline } |> Task.mapError InstallError) <| \git ->
+                Task.await (Git.published git (PackageName.toString pkgOutline.name) |> Task.mapError VersionFetchError) <| \pub ->
+                    let
+                        knownVersions =
+                            Array.map .version pub.versions
+                    in
+                    if not <| Array.member pkgOutline.version knownVersions then
+                        Task.fail CurrentVersionUnpublished
 
-                            else
-                                Terminal.PackageInstall.run
-                                    { fsPermission = config.fsPermission
-                                    , cpPermission = config.cpPermission
-                                    , cacheRoot = config.cacheRoot
-                                    , corePath = config.corePath
-                                    , interactive = config.interactive
-                                    , useColor = config.useColor
-                                    , stdout = config.stdout
-                                    , stdin = config.stdin
+                    else
+                        Task.await (Terminal.PackageInstall.run installConfig { projectPath = projectPath, outline = outline } |> Task.mapError InstallError) <| \currentPackage ->
+                        Task.await (Git.checkoutPublished git pub pkgOutline.version |> Task.mapError (\_ -> PreviousPackageCorruption)) <| \packagePath ->
+                        Task.await (readPublishedOutline config packagePath) <| \publishedOutline ->
+                        Task.await (Terminal.PackageInstall.resolve installConfig { projectPath = packagePath, outline = publishedOutline } |> Task.mapError (\_ -> PreviousPackageCorruption)) <| \publishedPackage ->
+                            Task.succeed
+                                { projectPath = projectPath
+                                , knownVersions = knownVersions
+                                , publishedVersion =
+                                    { outline = publishedPackage.outline
+                                    , rootSources = publishedPackage.rootSources
+                                    , dependencies = publishedPackage.dependencies
                                     }
-                                    { projectPath = projectPath, outline = outline }
-                                    |> Task.mapError InstallError
-                                    |> Task.map
-                                        (\resolved ->
-                                            { packageName = pkgOutline.name
-                                            , packageVersion = pkgOutline.version
-                                            , knownVersions = knownVersions
-                                            , currentPackage = resolved
-                                            }
-                                        )
-                        )
-                    |> Task.andThen
-                        (\{ packageName, packageVersion, knownVersions, currentPackage } ->
-                            Git.clonePackageCached
-                                { childProcessPermission = config.cpPermission
-                                , fileSystemPermission = config.fsPermission
-                                , cacheRoot = config.cacheRoot
-                                , packageName = packageName
-                                , version = packageVersion
+                                , currentVersion =
+                                    { outline = currentPackage.outline
+                                    , rootSources = currentPackage.rootSources
+                                    , dependencies = currentPackage.dependencies
+                                    }
                                 }
-                                |> Task.mapError (\_ -> PreviousPackageCorruption)
-                                |> Task.andThen
-                                    (\repoPath ->
-                                        Path.append (Path.fromPosixString Outline.fileName) repoPath
-                                            |> Terminal.PackageInstall.readOutline config.fsPermission
-                                            |> Task.mapError (\_ -> PreviousPackageCorruption)
-                                            |> Task.andThen
-                                                (\result ->
-                                                    when result is
-                                                        Ok decodedOutline ->
-                                                            Task.succeed decodedOutline
 
-                                                        Err err ->
-                                                            Task.fail PreviousPackageCorruption
-                                                )
-                                            |> Task.andThen
-                                                (\publishedOutline ->
-                                                    Terminal.PackageInstall.run
-                                                        { fsPermission = config.fsPermission
-                                                        , cpPermission = config.cpPermission
-                                                        , cacheRoot = config.cacheRoot
-                                                        , corePath = config.corePath
-                                                        , interactive = config.interactive
-                                                        , useColor = config.useColor
-                                                        , stdout = config.stdout
-                                                        , stdin = config.stdin
-                                                        }
-                                                        { projectPath = repoPath, outline = publishedOutline }
-                                                        |> Task.mapError (\_ -> PreviousPackageCorruption)
-                                                        |> Task.map
-                                                            (\resolved ->
-                                                                { currentPackage = currentPackage
-                                                                , publishedPackage = resolved
-                                                                , knownVersions = knownVersions
-                                                                }
-                                                            )
-                                                )
-                                    )
-                        )
-                    |> Task.map
-                        (\{ currentPackage, publishedPackage, knownVersions } ->
-                            { projectPath = projectPath
-                            , knownVersions = knownVersions
-                            , publishedVersion =
-                                { outline = publishedPackage.outline
-                                , rootSources = publishedPackage.rootSources
-                                , dependencies = publishedPackage.dependencies
-                                }
-                            , currentVersion =
-                                { outline = currentPackage.outline
-                                , rootSources = currentPackage.rootSources
-                                , dependencies = currentPackage.dependencies
-                                }
-                            }
-                        )
+
+readPublishedOutline : Config -> Path -> Task Error Outline
+readPublishedOutline config packagePath =
+    Path.append (Path.fromPosixString Outline.fileName) packagePath
+        |> Terminal.PackageInstall.readOutline config.fsPermission
+        |> Task.mapError (\_ -> PreviousPackageCorruption)
+        |> Task.andThen
+            (\result ->
+                when result is
+                    Ok decodedOutline ->
+                        Task.succeed decodedOutline
+
+                    Err _ ->
+                        Task.fail PreviousPackageCorruption
+            )
 
 
 prettifyError : Error -> Report

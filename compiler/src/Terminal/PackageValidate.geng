@@ -48,6 +48,7 @@ type alias Config =
 type alias Options =
     { projectPath : Path
     , outline : Outline
+    , offline : Bool
     }
 
 
@@ -60,12 +61,14 @@ type Error
     | BadSummary
     | HasLocalDependencies
     | FailedToFetchVersions Git.Error
+    | NotInRepository Git.Error
+    | WrongDirectory { identifier : String, root : String, named : String, directory : String }
     | FailedToReadReadme FileSystem.Error
     | ShortReadme
     | FailedToReadLicense FileSystem.Error
     | NoPublishedVersionAndNot1
-    | NoLocalTag
-    | HasLocalChanges
+    | NoLocalTag String
+    | HasLocalChanges String
     | PackageInstallError Terminal.PackageInstall.PackageInstallError
     | PreviousPackageCorrupted
 
@@ -87,7 +90,7 @@ type alias Result =
 
 
 run : Config -> Options -> Task Error Result
-run config { projectPath, outline } =
+run config { projectPath, outline, offline } =
     when outline is
         Outline.App _ ->
             Task.fail IsApplication
@@ -112,13 +115,11 @@ run config { projectPath, outline } =
                 Task.fail HasLocalDependencies
 
             else
-                Task.await (Task.mapError FailedToFetchVersions <| fetchPublished config.cpPermission pkgOutline.name) <| \knownVersions ->
-                Task.await (verifyVersion pkgOutline.version knownVersions) <| \{} ->
-                Task.await (verifyReadme config.fsPermission projectPath) <| \{} ->
-                Task.await (verifyLicense config.fsPermission projectPath) <| \{} ->
-                Task.await (Task.mapError (\_ -> NoLocalTag) <| Git.hasLocalTag config.cpPermission pkgOutline.version) <| \{} ->
-                Task.await (Task.mapError (\_ -> HasLocalChanges) <| Git.hasNoLocalChangesSinceTag config.cpPermission pkgOutline.version) <| \{} ->
-                    Terminal.PackageInstall.run
+                let
+                    identifier =
+                        PackageName.toString pkgOutline.name
+
+                    installConfig =
                         { fsPermission = config.fsPermission
                         , cpPermission = config.cpPermission
                         , cacheRoot = config.cacheRoot
@@ -128,87 +129,144 @@ run config { projectPath, outline } =
                         , stdout = config.stdout
                         , stdin = config.stdin
                         }
-                        { projectPath = projectPath, outline = outline }
-                        |> Task.mapError PackageInstallError
-                        |> Task.andThen
-                            (\currentPackage ->
-                                let
-                                    maybePreviousPackageVersion =
-                                        knownVersions
-                                            |> Array.keepIf (\v -> SemanticVersion.compare v pkgOutline.version == LT)
-                                            |> Array.sortWith SemanticVersion.compare
-                                            |> Array.last
-                                in
-                                when maybePreviousPackageVersion is
-                                    Nothing ->
-                                        Task.succeed
-                                            { projectPath = projectPath
-                                            , knownVersions = knownVersions
-                                            , previousVersion = Nothing
-                                            , currentVersion =
-                                                { outline = currentPackage.outline
-                                                , rootSources = currentPackage.rootSources
-                                                , dependencies = currentPackage.dependencies
-                                                }
-                                            }
+                in
+                Task.await (Terminal.PackageInstall.gitContext installConfig { projectPath = projectPath, outline = outline } |> Task.mapError PackageInstallError) <| \git ->
+                Task.await (Git.localPath git projectPath |> Task.mapError NotInRepository) <| \directory ->
+                Task.await (publishedOrOffline config git offline identifier) <| \maybePublished ->
+                Task.await (samePath identifier directory maybePublished) <| \{} ->
+                    let
+                        knownVersions =
+                            maybePublished
+                                |> Maybe.map (\pub -> Array.map .version pub.versions)
+                                |> Maybe.withDefault []
 
-                                    Just packageVersion ->
-                                        Git.clonePackageCached
-                                            { childProcessPermission = config.cpPermission
-                                            , fileSystemPermission = config.fsPermission
-                                            , cacheRoot = config.cacheRoot
-                                            , packageName = pkgOutline.name
-                                            , version = packageVersion
-                                            }
-                                            |> Task.mapError (\_ -> PreviousPackageCorrupted)
-                                            |> Task.andThen
-                                                (\repoPath ->
-                                                    Path.append (Path.fromPosixString Outline.fileName) repoPath
-                                                        |> Terminal.PackageInstall.readOutline config.fsPermission
-                                                        |> Task.mapError (\_ -> PreviousPackageCorrupted)
-                                                        |> Task.andThen
-                                                            (\result ->
-                                                                when result is
-                                                                    Ok decodedOutline ->
-                                                                        Task.succeed decodedOutline
+                        tag =
+                            Git.tagName directory pkgOutline.version
+                    in
+                    Task.await (verifyVersion offline pkgOutline.version knownVersions) <| \{} ->
+                    Task.await (verifyReadme config.fsPermission projectPath) <| \{} ->
+                    Task.await (verifyLicense config.fsPermission projectPath) <| \{} ->
+                    Task.await (Task.mapError (\_ -> NoLocalTag tag) <| Git.hasLocalTag git projectPath tag) <| \{} ->
+                    Task.await (Task.mapError (\_ -> HasLocalChanges tag) <| Git.hasNoLocalChangesSinceTag git projectPath tag) <| \{} ->
+                    Task.await (Terminal.PackageInstall.run installConfig { projectPath = projectPath, outline = outline } |> Task.mapError PackageInstallError) <| \currentPackage ->
+                    Task.await (previousOf installConfig git pkgOutline.version maybePublished) <| \previousVersion ->
+                        Task.succeed
+                            { projectPath = projectPath
+                            , knownVersions = knownVersions
+                            , previousVersion = previousVersion
+                            , currentVersion =
+                                { outline = currentPackage.outline
+                                , rootSources = currentPackage.rootSources
+                                , dependencies = currentPackage.dependencies
+                                }
+                            }
 
-                                                                    Err err ->
-                                                                        Task.fail PreviousPackageCorrupted
-                                                            )
-                                                        |> Task.andThen
-                                                            (\previousOutline ->
-                                                                Terminal.PackageInstall.run
-                                                                    { fsPermission = config.fsPermission
-                                                                    , cpPermission = config.cpPermission
-                                                                    , cacheRoot = config.cacheRoot
-                                                                    , corePath = config.corePath
-                                                                    , interactive = config.interactive
-                                                                    , useColor = config.useColor
-                                                                    , stdout = config.stdout
-                                                                    , stdin = config.stdin
-                                                                    }
-                                                                    { projectPath = repoPath, outline = previousOutline }
-                                                                    |> Task.mapError (\_ -> PreviousPackageCorrupted)
-                                                            )
-                                                )
-                                            |> Task.map
-                                                (\previousPackage ->
-                                                    { projectPath = projectPath
-                                                    , knownVersions = knownVersions
-                                                    , previousVersion =
-                                                        Just
-                                                            { outline = previousPackage.outline
-                                                            , rootSources = previousPackage.rootSources
-                                                            , dependencies = previousPackage.dependencies
-                                                            }
-                                                    , currentVersion =
-                                                        { outline = currentPackage.outline
-                                                        , rootSources = currentPackage.rootSources
-                                                        , dependencies = currentPackage.dependencies
-                                                        }
-                                                    }
-                                                )
-                            )
+
+{-| The package's repository, asked for its published versions after saying
+which URLs will be tried; or, offline, nothing asked and that said instead.
+-}
+publishedOrOffline : Config -> Git.Context -> Bool -> String -> Task Error (Maybe Git.Published)
+publishedOrOffline config git offline identifier =
+    if offline then
+        say config
+            (PP.verticalBlock
+                [ PP.words
+                    """
+                    --offline: I am not asking this package's git server for its published
+                    versions, so I will not check that this version is new, that a first
+                    version is 0.1.0 or 1.0.0, or that its number matches how the API changed
+                    since the version before it.
+                    """
+                , PP.empty
+                ]
+            )
+            |> Task.map (\_ -> Nothing)
+
+    else
+        say config
+            (PP.verticalBlock
+                [ PP.words ("I am asking " ++ identifier ++ "'s git server for its published versions. I will try, until one answers:")
+                , PP.empty
+                , PP.indent (PP.verticalBlock (Array.map PP.text (Git.publishingUrls git identifier)))
+                , PP.empty
+                , PP.words "geng package validate --offline checks everything else without asking."
+                , PP.empty
+                ]
+            )
+            |> Task.andThen (\_ -> Git.published git identifier |> Task.mapError FailedToFetchVersions)
+            |> Task.map Just
+
+
+{-| The directory the package is in, within its repository, has to be the one
+its identifier names there, since that is where its tags say it is. -}
+samePath : String -> String -> Maybe Git.Published -> Task Error {}
+samePath identifier directory maybePublished =
+    when maybePublished is
+        Just pub ->
+            if pub.path == directory then
+                Task.succeed {}
+
+            else
+                Task.fail (WrongDirectory { identifier = identifier, root = pub.remote.root, named = pub.path, directory = directory })
+
+        Nothing ->
+            Task.succeed {}
+
+
+{-| The version before this one, checked out and resolved, for the backend to
+compare the API with. -}
+previousOf : Terminal.PackageInstall.Config -> Git.Context -> SemanticVersion -> Maybe Git.Published -> Task Error (Maybe { outline : Outline, rootSources : Dict String Compiler.Backend.SourceFile, dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool } })
+previousOf installConfig git version maybePublished =
+    let
+        previous =
+            maybePublished
+                |> Maybe.andThen
+                    (\pub ->
+                        pub.versions
+                            |> Array.keepIf (\found -> SemanticVersion.compare found.version version == LT)
+                            |> Array.last
+                            |> Maybe.map (\found -> { pub = pub, version = found.version })
+                    )
+    in
+    when previous is
+        Nothing ->
+            Task.succeed Nothing
+
+        Just { pub, version = previousVersion } ->
+            Git.checkoutPublished git pub previousVersion
+                |> Task.mapError (\_ -> PreviousPackageCorrupted)
+                |> Task.andThen
+                    (\packagePath ->
+                        Path.append (Path.fromPosixString Outline.fileName) packagePath
+                            |> Terminal.PackageInstall.readOutline installConfig.fsPermission
+                            |> Task.mapError (\_ -> PreviousPackageCorrupted)
+                            |> Task.andThen
+                                (\result ->
+                                    when result is
+                                        Ok previousOutline ->
+                                            Terminal.PackageInstall.resolve installConfig { projectPath = packagePath, outline = previousOutline }
+                                                |> Task.mapError (\_ -> PreviousPackageCorrupted)
+
+                                        Err _ ->
+                                            Task.fail PreviousPackageCorrupted
+                                )
+                    )
+                |> Task.map
+                    (\previousPackage ->
+                        Just
+                            { outline = previousPackage.outline
+                            , rootSources = previousPackage.rootSources
+                            , dependencies = previousPackage.dependencies
+                            }
+                    )
+
+
+{-| A message on standard output, wrapped and colored as the reports are. -}
+say : Config -> PP.Document -> Task Error {}
+say config document =
+    Report.prettyPrint { useColor = config.useColor } document
+        |> WebStream.Log.line config.stdout
+        |> Task.map (\_ -> {})
 
 
 badSummary : String -> Bool
@@ -243,27 +301,12 @@ hasLocalSources sources =
         sources
 
 
-{-| The versions the package's repository has published. A repository with
-no version tags has published none, which is what `verifyVersion` asks about
-for a first version, and not an error as it is for a dependency (geng-lang
-`releasing.md` Dgmk89). -}
-fetchPublished : ChildProcess.Permission -> PackageName -> Task Git.Error (Array SemanticVersion)
-fetchPublished permission name =
-    Git.fetchVersions permission name
-        |> Task.onError
-            (\err ->
-                when err is
-                    Git.NoVersions ->
-                        Task.succeed []
+verifyVersion : Bool -> SemanticVersion -> Array SemanticVersion -> Task Error {}
+verifyVersion offline vsn publishedVersions =
+    if offline then
+        Task.succeed {}
 
-                    _ ->
-                        Task.fail err
-            )
-
-
-verifyVersion : SemanticVersion -> Array SemanticVersion -> Task Error {}
-verifyVersion vsn publishedVersions =
-    if Array.isEmpty publishedVersions then
+    else if Array.isEmpty publishedVersions then
         -- 0.1.0 as well as 1.0.0: a 0.x version says the package may still
         -- break, as every package of Geng's own does (geng-lang
         -- `releasing.md` Dgmk89, Dnene95, §RL13.1).
@@ -384,6 +427,46 @@ prettifyError error =
                 "I was attempting to fetch available versions for this package"
                 gitError
 
+        NotInRepository gitError ->
+            Git.report
+                "NOT IN A GIT REPOSITORY"
+                "A package is published from a git repository, so I asked git where this one is in its repository"
+                gitError
+
+        WrongDirectory { identifier, root, named, directory } ->
+            Report.create
+                "PACKAGE IN ANOTHER DIRECTORY"
+                (Just (Path.fromPosixString Outline.fileName))
+                (PP.verticalBlock
+                    [ PP.words
+                        (identifier
+                            ++ "'s repository is "
+                            ++ root
+                            ++ ", so the identifier puts the package "
+                            ++ (if named == "" then
+                                    "at the repository's root"
+
+                                else
+                                    "in its directory " ++ named
+                               )
+                            ++ ". But it is "
+                            ++ (if directory == "" then
+                                    "at the root"
+
+                                else
+                                    "in " ++ directory
+                               )
+                            ++ "."
+                        )
+                    , PP.empty
+                    , PP.words
+                        """
+                        Someone who installs the package looks for it where its identifier says, and
+                        for tags that begin with that directory. Rename the package, or move it.
+                        """
+                    ]
+                )
+
         FailedToReadReadme _ ->
             Report.create
                 "NO README"
@@ -441,34 +524,31 @@ prettifyError error =
                     """
                 )
 
-        NoLocalTag ->
+        NoLocalTag tag ->
             Report.create
                 "NO TAG"
                 Nothing
                 (PP.verticalBlock
-                    [ PP.words
-                        """
-                        Packages must be tagged in git, but I cannot find a tag for the version
-                        specified in geng.toml.
-                        """
+                    [ PP.words ("A version is published by tagging it in git, and this repository has no tag " ++ tag ++ " for the version in geng.toml.")
                     , PP.empty
                     , PP.words
                         """
-                        Semver formatted tags is how we find a specific package version on GitHub.
+                        A package at the root of its repository is tagged v1.2.0, and one in a
+                        directory below it is tagged with the directory first, as in dir/v1.2.0.
+                        Tag the commit to publish and push the tag.
                         """
                     ]
                 )
 
-        HasLocalChanges ->
+        HasLocalChanges tag ->
             Report.create
                 "LOCAL CHANGES"
                 Nothing
                 (PP.words
-                    """
-                    The code in the tagged commit does not match the code in your working
-                    directory. This means you have commits or local changes that are not
-                    going to be available when downloaded!
-                    """
+                    ("The package's directory is not as the tag "
+                        ++ tag
+                        ++ " has it: there are changes since, committed or not, and someone who installs this version gets the tagged code without them."
+                    )
                 )
 
         PackageInstallError installError ->

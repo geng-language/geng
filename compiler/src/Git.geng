@@ -2,24 +2,26 @@ module Git exposing
     --
     ( Context
     , Error(..)
+    --
+    , Published
     , Refs
     , Remote
     , checkout
+    , checkoutPublished
     , checkoutRev
-    --
-    , clonePackage
-    , clonePackageCached
-    , fetchLatestVersion
-    , fetchVersions
     , hasLocalTag
     , hasNoLocalChangesSinceTag
     , knownRoot
     , listRefs
+    , localPath
     , probe
+    , published
+    , publishingUrls
     , report
     , sourceFor
     , tagName
     , versions
+    , workingCopy
     )
 
 {-| Packages come from git servers (Geng's `packaging.md` K9).
@@ -41,9 +43,9 @@ named. Finding a package is three questions, each answered here:
 A version is fetched once, into the package cache, under its repository and
 commit ([checkout](#checkout)).
 
-The functions at the bottom are older and GitHub-only, for `geng package
-validate`, `bump` and `diff`, which publish from a repository's root and keep
-that until a package is published from somewhere else (D300).
+The functions at the bottom are for `geng package validate`, `bump` and `diff`
+and `geng run`'s package, which find a package's own repository the same way
+(Dnene172, where D300 had them ask `https://<identifier>.git` alone).
 -}
 
 import Bytes
@@ -64,8 +66,6 @@ import Terminal.Help as Help
 
 type Error
     = NoVersions
-    | NoSuchRepo
-    | NoSuchRepoOrVersion SemanticVersion
     | FailedCommand { args : Array String, message : String }
     | NoRepository { identifier : String, tried : Array { url : String, why : String } }
     | NoSuchTag { repository : String, tag : String }
@@ -90,22 +90,6 @@ report title context err =
                         root of the repository, and path/v1.2.0 for one in a directory below it.
                         """
                     ]
-                )
-
-        NoSuchRepo ->
-            Report.create
-                title
-                Nothing
-                (PP.verticalBlock
-                    [ PP.words (context ++ ", but I couldn't find the repository.") ]
-                )
-
-        NoSuchRepoOrVersion vsn ->
-            Report.create
-                title
-                Nothing
-                (PP.verticalBlock
-                    [ PP.words <| context ++ ", but I couldn't find the repository, or its tag v" ++ SemanticVersion.toString vsn ++ "." ]
                 )
 
         FailedCommand { args, message } ->
@@ -859,82 +843,192 @@ runGitFor milliseconds context args directory =
         |> Task.map (\result -> Bytes.toStringLossy result.stdout)
 
 
--- GITHUB, FOR PUBLISHING
+-- PUBLISHING
 
 
-{-| Where a published package's repository is: `https://` and its identifier,
-for a package at the root of a repository on a host that answers `https`.
+{-| A package's repository and the versions it has published, for `geng package
+validate`, `bump` and `diff` and `geng run`'s package: `path` is the package's
+directory in the repository, `""` at its root, and `versions` are the tags for
+that path, oldest first.
 -}
-repositoryUrl : PackageName -> String
-repositoryUrl name =
-    "https://" ++ PackageName.toString name ++ ".git"
-
-
-clonePackage : ChildProcess.Permission -> Path -> PackageName -> SemanticVersion -> Task Error ChildProcess.SuccessfulRun
-clonePackage cpPerm repo name version =
-    let
-        url =
-            repositoryUrl name
-
-        args =
-            [ "clone"
-            , "--branch"
-            , tagName "" version
-            , "--depth"
-            , "1"
-            , "--"
-            , url
-            , Path.toPosixString repo
-            ]
-    in
-    ChildProcess.run
-        cpPerm
-        "git"
-        args
-        { shell = ChildProcess.NoShell
-        , workingDirectory = ChildProcess.InheritWorkingDirectory
-        , environmentVariables = ChildProcess.InheritEnvironmentVariables
-        , maximumBytesWrittenToStreams = 1024 * 1024
-        , runDuration = ChildProcess.Milliseconds 30000
-        }
-        |> Task.mapError
-            (\details ->
-                when details is
-                    ChildProcess.ProgramError { ending = ChildProcess.ExitedWith 128 } ->
-                        NoSuchRepoOrVersion version
-
-                    _ ->
-                        constructFailedCommand args details
-            )
-
-
-clonePackageCached :
-    { childProcessPermission : ChildProcess.Permission
-    , fileSystemPermission : FileSystem.Permission
-    , cacheRoot : Compiler.Paths.CacheRoot
-    , packageName : PackageName
-    , version : SemanticVersion
+type alias Published =
+    { remote : Remote
+    , path : String
+    , versions : Array { version : SemanticVersion, commit : String }
     }
-    -> Task Error Path
-clonePackageCached { childProcessPermission, fileSystemPermission, cacheRoot, packageName, version } =
-    let
-        packageDir =
-            PackageName.toFileName packageName ++ "__" ++ String.replace "." "_" (SemanticVersion.toString version)
-                |> Path.fromPosixString
 
-        packageSourcesDir =
-            Compiler.Paths.packageSources cacheRoot
 
-        repoDir =
-            Path.prepend packageSourcesDir packageDir
-    in
-    FileSystem.checkAccess fileSystemPermission [] repoDir
-        |> Task.map (\_ -> repoDir)
-        |> Task.onError
-            (\_ ->
-                clonePackage childProcessPermission repoDir packageName version
-                    |> Task.map (\_ -> repoDir)
+{-| Find a package's repository as a dependency's is found, with the same
+`[sources]`, URLs and reports (Dnene172): its root from the identifier or a
+probe, and its tags for the package's path. A repository with no version tags
+answers no versions, which is the caller's to judge.
+-}
+published : Context -> String -> Task Error Published
+published context identifier =
+    (when knownRoot context.sources identifier is
+        Just root ->
+            listRefs context root
+
+        Nothing ->
+            probe context identifier
+    )
+        |> Task.map
+            (\remote ->
+                let
+                    path =
+                        if remote.root == identifier then
+                            ""
+
+                        else
+                            String.dropFirst (String.count remote.root + 1) identifier
+                in
+                { remote = remote
+                , path = path
+                , versions =
+                    versions path remote.refs
+                        |> Dict.values
+                        |> Array.sortWith (\a b -> SemanticVersion.compare a.version b.version)
+                }
             )
+
+
+{-| The URLs [published](#published) tries for an identifier, in order, for
+saying what will be asked before it is.
+-}
+publishingUrls : Context -> String -> Array String
+publishingUrls context identifier =
+    let
+        elements =
+            String.split "/" identifier
+
+        roots =
+            when knownRoot context.sources identifier is
+                Just root ->
+                    [ root ]
+
+                Nothing ->
+                    Array.range 2 (Array.length elements)
+                        |> Array.map (\count -> String.join "/" (Array.takeFirst count elements))
+    in
+    Array.mapAndFlatten (urlsFor context.sources) roots
+
+
+{-| A published version, checked out into the package cache: the package's
+directory in the checkout.
+-}
+checkoutPublished : Context -> Published -> SemanticVersion -> Task Error Path
+checkoutPublished context pub version =
+    checkoutRoot context pub version
+        |> Task.map (\{ directory } -> below pub directory)
+
+
+{-| A clone of a published version of its own, for `geng run --package` and
+`geng profile --package`, which build in the package's directory and write its
+lock, `.geng/` and program there. A checkout in the package cache is not to be
+written in, since it is checked before every use, so this is a clone of it
+under `run/`, beside `packages/`, made once for each commit; and `geng cache
+clean` removes it with the rest of the version's directory.
+-}
+workingCopy : Context -> Published -> SemanticVersion -> Task Error Path
+workingCopy context pub version =
+    checkoutRoot context pub version
+        |> Task.andThen
+            (\{ directory, commit } ->
+                let
+                    runs =
+                        Compiler.Paths.packageSources context.cacheRoot
+                            |> Path.parentPath
+                            |> Maybe.withDefault Path.empty
+                            |> Path.append (Path.fromPosixString ("run/" ++ PackageName.escapePath pub.remote.root))
+
+                    final =
+                        Path.append (Path.fromPosixString commit) runs
+                in
+                exists context final
+                    |> Task.andThen
+                        (\made ->
+                            if made then
+                                Task.succeed (below pub final)
+
+                            else
+                                Random.generate (Random.int 0 999999999)
+                                    |> Task.andThen
+                                        (\n ->
+                                            let
+                                                temporary =
+                                                    Path.append (Path.fromPosixString (".clone-" ++ String.fromInt n)) runs
+                                            in
+                                            FileSystem.makeDirectory context.fsPermission { recursive = True } runs
+                                                |> Task.mapError CacheError
+                                                |> Task.andThen (\_ -> runGit context [ "clone", "--quiet", "--", Path.toPosixString directory, Path.toPosixString temporary ] Nothing)
+                                                |> Task.andThen
+                                                    (\_ ->
+                                                        FileSystem.move context.fsPermission final temporary
+                                                            |> Task.mapError CacheError
+                                                    )
+                                                |> Task.map (\_ -> below pub final)
+                                        )
+                        )
+            )
+
+
+checkoutRoot : Context -> Published -> SemanticVersion -> Task Error { directory : Path, commit : String }
+checkoutRoot context pub version =
+    let
+        tag =
+            tagName pub.path version
+    in
+    when Array.findFirst (\found -> found.version == version) pub.versions is
+        Just { value } ->
+            checkout context { root = pub.remote.root, url = Just pub.remote.url, tag = tag, commit = value.commit }
+                |> Task.map (\directory -> { directory = directory, commit = value.commit })
+
+        Nothing ->
+            Task.fail (NoSuchTag { repository = pub.remote.root, tag = tag })
+
+
+below : Published -> Path -> Path
+below pub directory =
+    if pub.path == "" then
+        directory
+
+    else
+        Path.append (Path.fromPosixString pub.path) directory
+
+
+{-| The directory of a working copy, from the top of its repository: `""` at the
+top, and `pkg/sub` below it. It is what a version's tag begins with.
+-}
+localPath : Context -> Path -> Task Error String
+localPath context directory =
+    runGitFor 5000 context [ "rev-parse", "--show-prefix" ] (Just directory)
+        |> Task.map
+            (\output ->
+                let
+                    prefix =
+                        String.trim output
+                in
+                if String.endsWith "/" prefix then
+                    String.dropLast 1 prefix
+
+                else
+                    prefix
+            )
+
+
+hasLocalTag : Context -> Path -> String -> Task Error {}
+hasLocalTag context directory tag =
+    runGitFor 5000 context [ "rev-parse", "--verify", "--quiet", "refs/tags/" ++ tag ] (Just directory)
+        |> Task.map (\_ -> {})
+
+
+{-| Whether the package's directory is as its tag has it. Changes elsewhere in
+the repository are another package's.
+-}
+hasNoLocalChangesSinceTag : Context -> Path -> String -> Task Error {}
+hasNoLocalChangesSinceTag context directory tag =
+    runGitFor 5000 context [ "diff-index", "--quiet", tag, "--", "." ] (Just directory)
+        |> Task.map (\_ -> {})
 
 
 constructFailedCommand : Array String -> ChildProcess.FailedRun -> Error
@@ -952,108 +1046,3 @@ constructFailedCommand args details =
                         , "Message: " ++ Bytes.toStringLossy err.stderr
                         ]
         }
-
-
-fetchLatestVersion : ChildProcess.Permission -> PackageName -> Task Error SemanticVersion
-fetchLatestVersion cpPerm name =
-    fetchVersions cpPerm name
-        |> Task.andThen
-            (\vsns ->
-                when Array.last vsns is
-                    Nothing ->
-                        Task.fail NoVersions
-
-                    Just v ->
-                        Task.succeed v
-            )
-
-
-fetchVersions : ChildProcess.Permission -> PackageName -> Task Error (Array SemanticVersion)
-fetchVersions cpPerm name =
-    let
-        url =
-            repositoryUrl name
-
-        args =
-            [ "ls-remote"
-            , "--tags"
-            , "--"
-            , url
-            ]
-    in
-    ChildProcess.run
-        cpPerm
-        "git"
-        args
-        { shell = ChildProcess.NoShell
-        , workingDirectory = ChildProcess.InheritWorkingDirectory
-        , environmentVariables = ChildProcess.InheritEnvironmentVariables
-        , maximumBytesWrittenToStreams = 1024 * 1024
-        , runDuration = ChildProcess.Milliseconds 30000
-        }
-        |> Task.mapError
-            (\details ->
-                when details is
-                    ChildProcess.ProgramError { ending = ChildProcess.ExitedWith 128 } ->
-                        NoSuchRepo
-
-                    _ ->
-                        constructFailedCommand args details
-            )
-        |> Task.andThen
-            (\result ->
-                when Bytes.toString result.stdout is
-                    Nothing ->
-                        Task.fail NoVersions
-
-                    Just tagList ->
-                        versions "" (parseRefs tagList)
-                            |> Dict.values
-                            |> Array.map .version
-                            |> Array.sortWith SemanticVersion.compare
-                            |> (\vsns ->
-                                    if Array.isEmpty vsns then
-                                        Task.fail NoVersions
-
-                                    else
-                                        Task.succeed vsns
-                               )
-            )
-
-
-hasLocalTag : ChildProcess.Permission -> SemanticVersion -> Task Error {}
-hasLocalTag permission vsn =
-    let
-        args =
-            [ "show", "--name-only", tagName "" vsn ]
-    in
-    ChildProcess.run permission
-        "git"
-        args
-        { shell = ChildProcess.NoShell
-        , workingDirectory = ChildProcess.InheritWorkingDirectory
-        , environmentVariables = ChildProcess.InheritEnvironmentVariables
-        , maximumBytesWrittenToStreams = 1024 * 1024
-        , runDuration = ChildProcess.Milliseconds 5000
-        }
-        |> Task.mapError (\details -> constructFailedCommand args details)
-        |> Task.map (\_ -> {})
-
-
-hasNoLocalChangesSinceTag : ChildProcess.Permission -> SemanticVersion -> Task Error {}
-hasNoLocalChangesSinceTag permission vsn =
-    let
-        args =
-            [ "diff-index", "--quiet", tagName "" vsn ]
-    in
-    ChildProcess.run permission
-        "git"
-        args
-        { shell = ChildProcess.NoShell
-        , workingDirectory = ChildProcess.InheritWorkingDirectory
-        , environmentVariables = ChildProcess.InheritEnvironmentVariables
-        , maximumBytesWrittenToStreams = 4096
-        , runDuration = ChildProcess.Milliseconds 5000
-        }
-        |> Task.mapError (\details -> constructFailedCommand args details)
-        |> Task.map (\_ -> {})

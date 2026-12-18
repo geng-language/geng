@@ -253,31 +253,23 @@ inProject entryPoints resolution =
 clonePackage : MakeConfig -> PackageName -> Task Error ProjectOutline
 clonePackage config packageName =
     let
-        clone =
-            Git.fetchLatestVersion config.cpPermission packageName
-                |> Task.andThen
-                    (\version ->
-                        Git.clonePackageCached
-                            { childProcessPermission = config.cpPermission
-                            , fileSystemPermission = config.fsPermission
-                            , cacheRoot = config.cacheRoot
-                            , packageName = packageName
-                            , version = version
-                            }
-                    )
-                |> Task.mapError
-                    (\e ->
-                        PackageInstallError <|
-                            PackageInstall.PackageInstallGitError <|
-                                { package = packageName
-                                , error = e
-                                }
-                    )
+        gitError e =
+            PackageInstallError (PackageInstall.PackageInstallGitError { package = packageName, error = e })
+
+        latest git pub =
+            when Array.last pub.versions is
+                Just found ->
+                    Git.workingCopy git pub found.version |> Task.mapError gitError
+
+                Nothing ->
+                    Task.fail (gitError Git.NoVersions)
     in
-    Task.await clone <| \repoDir ->
-    Task.await (getProjectOutline config.fsPermission repoDir) <| \outline ->
+    Task.await (PackageInstall.userGitContext { fsPermission = config.fsPermission, cpPermission = config.cpPermission, cacheRoot = config.cacheRoot } |> Task.mapError PackageInstallError) <| \git ->
+    Task.await (Git.published git (PackageName.toString packageName) |> Task.mapError gitError) <| \pub ->
+    Task.await (latest git pub) <| \packageDir ->
+    Task.await (getProjectOutline config.fsPermission packageDir) <| \outline ->
         Task.succeed
-            { projectPath = repoDir
+            { projectPath = packageDir
             , outline = outline
             }
 

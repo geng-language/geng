@@ -4,6 +4,7 @@ exit 0
 `geng help TOPIC` prints one of these:
 
 - `language`: What Geng keeps from Gren and Elm, what it changes, and where to read more: classes, sized numbers, tasks as the whole of effects, externs, packages from git, refinement types and ownership.
+- `packages`: Where a package comes from, how `[sources]` and your own configuration change that, and how to publish one.
 - `testing`: Tests are written with the `test` package and run with `geng test`, which finds every module in the project that exposes `suites : Array Suite`, builds them for the project's target and runs them.
 - `simulation`: `geng simulate` runs a program's tasks on a simulated clock, file system and child processes, through every order their events can complete in, and replays any failure it finds exactly.
 - `refinements`: A refinement is a fact about an argument or a result, written in its type, that the compiler proves at every call before the program runs.

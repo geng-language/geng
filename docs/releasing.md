@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171); §RL22.29 has `validate`, `bump` and `diff` find a package as `install` does (Dnene172), and `geng doc` outside a project shows the whole standard library (Dnene173, `geng-doc.md` §DC25).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -5312,3 +5312,88 @@ against the xcb-imdkit that `app/build.sh` builds (puritty's README, the
 script and `harness/units.py` now say to build first, and the script says
 so when it has not been).
 
+
+### RL22.29 · `validate`, `bump` and `diff` find a package as `install` does (Dnene172; 2026-12-18, on nene)
+
+Gilbert published a package from the binary tarball on another machine: a
+Bitbucket server reached over ssh, with an `insteadOf` rule in `~/.gitconfig`,
+the package in a directory of its repository (`<host>/<group>/<repo>/<dir>`).
+`geng package install` found it, and `geng package validate` could not. The
+agent that did the work reported what it ran into.
+
+**Why `validate` failed:** D300 (`m1b-manifest.md` §MF4.8) kept `validate`,
+`bump` and `diff` on GitHub's shape "until a package is published from
+elsewhere": they asked `https://<identifier>.git` alone, read only `v1.2.0`
+tags, ran `git` in whatever directory the command started in, and cloned the
+previous version into a directory of their own. A package in a directory has
+no repository at `<identifier>.git`, so the listing failed, and its report,
+`NoSuchRepo`, named neither the URL nor git's message. `geng run --package`
+fetched the same way.
+
+**Dnene172 · the package commands find a package's own repository as a
+dependency's is found.** `Git.published` asks what `install` asks, in the same
+environment and with the same `[sources]` (the project's, its workspace's and
+the user's `config.toml`): the root from a `[sources]` entry, a `.git`
+element or a well-known host, or else a probe, `https://` and then `ssh://`
+for each prefix; its versions are the tags for the package's directory,
+`dir/v1.2.0`. A version is checked out into the package cache as a
+dependency's is, by `Git.checkoutPublished`, and resolved without writing a
+lock there (`PackageInstall.resolve`, since a checkout is checked before every
+use). `geng run --package` builds in its own clone of the checkout, under
+`run/` beside `packages/` (`Git.workingCopy`), since a build writes its lock,
+`.geng/` and program beside the manifest. The GitHub-only functions are gone,
+and with them `NoSuchRepo` and `NoSuchRepoOrVersion`: a repository no server
+answers for is `NoRepository`, which lists each URL with git's first line.
+
+**`validate` in a directory.** The local tag is the package's directory in
+its working copy (`git rev-parse --show-prefix`) and the version,
+`dir/v1.2.0`, and "no changes since the tag" looks at that directory alone,
+since another directory is another package. Online, the directory has to be
+the one the identifier names below the repository's root, or the version is
+refused (`PACKAGE IN ANOTHER DIRECTORY`): that is where an installer looks.
+
+**`validate` says what it asks.** Before it lists the tags it says so, with
+the URLs it will try in order; `--offline` asks nothing and says which checks
+it skips (that the version is new, that a first version is 0.1.0 or 1.0.0, and
+that the number matches the API's change). The rest is checked either way.
+
+**A first version's ownership was never checked.** With no previous version,
+the binary's first run stops for the ownership checker alone and stages it
+under `own/`, which `Terminal.Refine.compareVersions` did not look at: it
+found nothing staged, made no second run, and so refused no violation and
+printed no verdict. A package's first `validate` that passed said nothing at
+all. Now a stage under `own/` alone is checked as `new/` is, and the second
+run is the command.
+
+**Where packages come from is a page now.** `geng help packages` says what
+the code does, from the report's list of what nothing said: the probe and its
+cost, `.git` in a name, tags for a package in a directory, all four
+`[sources]` forms, `~/.config/geng/config.toml`, the environment git runs in
+and that `~/.gitconfig` and `~/.ssh/config` apply, and the ssh port. `geng
+help language` and `geng package install --help` point to it, and the
+package commands' examples name a placeholder, `github.com/someone/textdiff`,
+not a real package.
+
+**A range from Gren.** `INCOMPATIBLE COMPILER`, for a project whose `geng`
+range begins above this compiler, says what `geng init` writes; and for a
+range in 0.6 it says that Geng's versions began again at 0.1.0 after Gren's
+0.6, so the range is older, not newer (`corpus/resolve/compiler-range-from-gren`).
+
+**Measured:** `corpus/resolve/validate-subdirectory`, a package
+`git.test/acme/verific/verific` in `verific/` of its repository, reached only
+through a `[sources]` rewrite in the user's `config.toml`: `validate` probes
+`acme`, answers at `acme/verific`, clones it once and passes; `diff` reports
+the new function as MINOR from the cached checkout, with no clone;
+`--offline` runs no git command and ends with its verdict; a change since the
+tag is `LOCAL CHANGES`. `harness/resolve.py` makes a case's `app/` a
+repository of its own with `"app-git"` (before, `validate-first-version`'s
+local tag was looked for in the geng-lang checkout).
+
+The gates this moves, on the final build:
+- `resolve` passes 32 cases, `compiler-range-from-gren` being the new one.
+- `own` (35) and `refine` (137) pass. Their `insteadOf` is now the prefix
+  `https://example.com/refined`, which the URLs the probe asks begin with.
+  Their 18 recorded `validate` outputs gained the lines that say what is
+  asked, and nothing else changed in them.
+- `docs` passes 59. `help-list` and `help-missing` list the new page;
+  `outside-not-found` has Dnene173's sentence.

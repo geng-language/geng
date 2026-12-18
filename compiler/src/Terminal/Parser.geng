@@ -39,7 +39,7 @@ type Command
     | PackageInstall (Maybe PackageName)
     | PackageUninstall PackageName
     | PackageOutdated
-    | PackageValidate
+    | PackageValidate { offline : Bool }
     | PackageBump
     | PackageDiff DiffArgs
     | Paths Paths.Options
@@ -503,7 +503,7 @@ parser =
                         , PP.empty
                         , PP.words
                             """
-                            This shows Array.map's signature, its comment and the targets its module builds for. A module name shows the whole module, a package name its modules, and no name every package the project can reach. A name is found as the project would import it; when two packages expose the module, both are listed, and geng doc PACKAGE NAME picks one. Outside a project only core is shown. The answer is coloured on a terminal, markdown otherwise, and JSON with --json.
+                            This shows Array.map's signature, its comment and the targets its module builds for. A module name shows the whole module, a package name its modules, and no name every package the project can reach. A name is found as the project would import it; when two packages expose the module, both are listed, and geng doc PACKAGE NAME picks one. Outside a project, the standard library is shown, every runtime's. The answer is coloured on a terminal, markdown otherwise, and JSON with --json.
                             """
                         ]
                 , builder =
@@ -952,19 +952,29 @@ packageCommands =
                 PP.verticalBlock
                     [ PP.words
                         """
-                        For example, if you want to compare texts line by line with the
-                        geng-diff package, you would say:
+                        For example, to add a package that lives at
+                        github.com/someone/textdiff, you would say:
                         """
                     , PP.empty
-                    , PP.text "geng package install github.com/gilramir/geng-diff"
+                    , PP.text "geng package install github.com/someone/textdiff"
                         |> PP.indent
                         |> PP.color PP.Green
                     , PP.empty
                     , PP.words
                         """
                         Notice that you must say where the package's repository is, not only its
-                        name! After running this command, you could say `import UnifiedDiff`
-                        in your code.
+                        name! After running this command, you can import the modules it exposes.
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        On github.com, bitbucket.org, codeberg.org and sr.ht the repository is the
+                        first three elements of the name. On any other host I ask the server about
+                        each prefix of the name, shortest first, over https:// and then ssh://, and
+                        the first that answers is the repository; a package can be in a directory
+                        below it. A [sources] entry in geng.toml or in ~/.config/geng/config.toml
+                        can say where a repository is and how to reach it, and your ~/.gitconfig
+                        applies too. geng help packages says all of it.
                         """
                     , PP.empty
                     , PP.words
@@ -988,11 +998,11 @@ packageCommands =
                 PP.verticalBlock
                     [ PP.words
                         """
-                        For example, if you want to get rid of the geng-diff package in your project,
-                        you would say:
+                        For example, if you want to get rid of the github.com/someone/textdiff
+                        package in your project, you would say:
                         """
                     , PP.empty
-                    , PP.text "geng package uninstall github.com/gilramir/geng-diff"
+                    , PP.text "geng package uninstall github.com/someone/textdiff"
                         |> PP.indent
                         |> PP.color PP.Green
                     , PP.empty
@@ -1027,7 +1037,9 @@ packageCommands =
         |> Argparse.Parser.withCommand
             { word = "validate"
             , arguments = Argparse.Parser.noArgs
-            , flags = Argparse.Parser.noFlags
+            , flags =
+                Argparse.Parser.initFlags (\offline -> { offline = offline })
+                    |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "offline") "Do not ask the package's git server for its published versions; check the rest"
             , commonDescription = Nothing
             , summary =
                 "The `validate` command checks that you've done everything necessary for"
@@ -1058,11 +1070,20 @@ packageCommands =
                     , PP.empty
                     , PP.words
                         """
+                        It asks the package's git server for the versions already published, to
+                        check that this one is new and that its number matches how the API changed,
+                        and it says which URLs it will try before it asks. The server is found as
+                        geng package install finds one (geng help packages). With --offline it asks
+                        nothing and checks the rest.
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
                         Once this command passes, geng generate docs writes the package's
                         documentation, and geng doc reads it.
                         """
                     ]
-            , builder = \_args _flags -> PackageValidate
+            , builder = \_args flags -> PackageValidate flags
             }
         |> Argparse.Parser.withCommand
             { word = "bump"
@@ -1116,11 +1137,11 @@ packageCommands =
                 PP.verticalBlock
                     [ PP.words
                         """
-                        For example, to see what changed in the geng-diff package between
-                        versions 1.0.0 and 2.0.0, you can say:
+                        For example, to see what changed in the github.com/someone/textdiff
+                        package between versions 1.0.0 and 2.0.0, you can say:
                         """
                     , PP.empty
-                    , PP.text "geng package diff github.com/gilramir/geng-diff 1.0.0 2.0.0"
+                    , PP.text "geng package diff github.com/someone/textdiff 1.0.0 2.0.0"
                         |> PP.indent
                         |> PP.color PP.Green
                     , PP.empty
@@ -1486,8 +1507,8 @@ packageNameParser =
     { label = "package"
     , fn = PackageName.fromString
     , examples =
-        [ "github.com/gilramir/geng-diff"
-        , "gitlab.com/acme/tooling/inventory"
+        [ "github.com/someone/textdiff"
+        , "git.example.com/tools/checks/verify"
         ]
     }
 

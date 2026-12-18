@@ -239,7 +239,27 @@ compareVersions { refuseOwnership } config =
                                         (\staged ->
                                             when staged is
                                                 { own = Nothing, values = Nothing, facts = Nothing } ->
-                                                    Task.succeed exitCode
+                                                    -- A first version has no other to
+                                                    -- compare with, and with no goals of
+                                                    -- its own its run stopped for the
+                                                    -- ownership checker alone, under own/:
+                                                    -- it is checked, and the second run is
+                                                    -- the command (Dnene172).
+                                                    ownershipStaged config (Path.append (Path.fromPosixString "own") dir)
+                                                        |> Task.andThen
+                                                            (\ownership ->
+                                                                if ownership then
+                                                                    (if refuseOwnership then
+                                                                        refuseStaged config (Path.append (Path.fromPosixString "own") dir)
+
+                                                                     else
+                                                                        Task.succeed {}
+                                                                    )
+                                                                        |> Task.andThen (\_ -> config.run Dict.empty)
+
+                                                                else
+                                                                    Task.succeed exitCode
+                                                            )
 
                                                 _ ->
                                                     let
@@ -290,13 +310,14 @@ build of it would be refused with. Nothing, when the binary staged none.
 -}
 refuseNewVersion : Config -> Path -> Task Report {}
 refuseNewVersion config dir =
-    let
-        staged =
-            Path.append (Path.fromPosixString "new") dir
-    in
-    FileSystem.checkAccess config.fs [] (Path.append (Path.fromPosixString "ownership/manifest") staged)
-        |> Task.map (\_ -> True)
-        |> Task.onError (\_ -> Task.succeed False)
+    refuseStaged config (Path.append (Path.fromPosixString "new") dir)
+
+
+{-| The ownership violations of a version staged in `staged`, refused as a
+build's are; nothing, when nothing is staged there. -}
+refuseStaged : Config -> Path -> Task Report {}
+refuseStaged config staged =
+    ownershipStaged config staged
         |> Task.andThen
             (\present ->
                 if present then
@@ -306,6 +327,13 @@ refuseNewVersion config dir =
                 else
                     Task.succeed {}
             )
+
+
+ownershipStaged : Config -> Path -> Task Report Bool
+ownershipStaged config staged =
+    FileSystem.checkAccess config.fs [] (Path.append (Path.fromPosixString "ownership/manifest") staged)
+        |> Task.map (\_ -> True)
+        |> Task.onError (\_ -> Task.succeed False)
 
 
 {-| Each version's ownership facts (geng-lang `m4-own.md` §OW33, D972): the

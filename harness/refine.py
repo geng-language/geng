@@ -42,7 +42,8 @@ own so a user's cache is not touched, shared by the cases so `core` is built onc
 **The semver cases** (§RF29, D855). Each `corpus/refine/semver/<case>/` is two
 versions of a package's one module, `old.geng` and `new.geng`. The old one is
 committed to a git repository and tagged `v1.0.0`, which git is told to fetch
-`https://example.com/refined.git` from, and the new one is the working copy.
+`https://example.com/refined` from (an `insteadOf` prefix, which the `.git`
+URL matches too), and the new one is the working copy.
 `geng package diff 1.0.0` there must print the case's `expected.txt`, and
 `geng package bump`, with no input, the first line of its `versions.txt`. Then
 the working copy is committed as 1.0.1, a PATCH, and tagged, and
@@ -292,7 +293,7 @@ def semver(
     e = semver_env(work)
     e.update(inherited or {})
     (work / "gitconfig").write_text(
-        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined.git\n'
+        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined\n'
         "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
     )
     for git in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "1.0.0"], ["tag", "v1.0.0"]):
@@ -448,7 +449,7 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
     shutil.copy(case / "Main.geng", app / "src" / "Main.geng")
     e = semver_env(work)
     (work / "gitconfig").write_text(
-        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined.git\n'
+        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined\n'
         "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
     )
     for git in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "1.0.0"], ["tag", "v1.0.0"]):

@@ -659,7 +659,7 @@ parseCommand context compilerPath =
                         |> succeeded
                         |> Task.onError (endWithErrorReport (Report.Terminal printOpts))
 
-                CliParser.PackageValidate ->
+                CliParser.PackageValidate { offline } ->
                     Terminal.PackageInstall.readProjectOutline context.fsPermission
                         |> Task.mapError Terminal.PackageInstall.prettifyProjectOutlineError
                         |> Task.andThen
@@ -674,7 +674,7 @@ parseCommand context compilerPath =
                                     , stdout = context.stdout
                                     , stdin = context.stdin
                                     }
-                                    projectOutline
+                                    { projectPath = projectOutline.projectPath, outline = projectOutline.outline, offline = offline }
                                     |> Task.mapError Terminal.PackageValidate.prettifyError
                             )
                         |> Task.andThen
@@ -1841,8 +1841,8 @@ commandDocsHtml context compilerPath flags dir =
 
 
 {-| `geng doc` (geng-lang `geng-doc.md` §DC16): the project resolved, or
-outside one an application of `core` alone made in a temporary directory
-(Dgmk50); the binary's `docs` command asked for every package's
+outside one an application of the standard library made in a temporary
+directory, every runtime's package in it (Dgmk50, Dnene173); the binary's `docs` command asked for every package's
 documentation as a lookup reads it, written to a temporary file; and
 `Terminal.Doc` answering from that. -}
 commandDoc : Context -> Path -> CliParser.DocOptions -> Task x Int
@@ -1989,6 +1989,11 @@ withLookup context compilerPath json respond =
                                                 , fromWorkspace = []
                                                 }
                                         }
+                                )
+                            |> Task.andThen
+                                (\resolution ->
+                                    Terminal.PackageInstall.includeAllStandard context resolution
+                                        |> Task.mapError Terminal.PackageInstall.prettifyError
                                 )
                             |> Task.map (\resolution -> { resolution = resolution, inProject = False, scratch = Just dir })
                     )

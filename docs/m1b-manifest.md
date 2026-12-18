@@ -470,7 +470,8 @@ manifest of its own.
     the lower bounds that reach a package.
   - **D300** (§MF4.8): 5c builds all of K9's resolution at once. `geng package
     validate`, `bump` and `diff` keep GitHub-only `git ls-remote` until a
-    package is published from elsewhere.
+    package is published from elsewhere. (2026-12-18: one was, and Dnene172,
+    `releasing.md` §RL22.29, has them find a package as `install` does.)
   - **D301** (§MF4.9): the extension is `.geng` only, in 5e, with the
     formatter's fixtures renamed in the same checkpoint. The corpus keeps
     `.geng` on disk, and the harness names each copied source for its target.

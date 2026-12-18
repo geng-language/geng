@@ -18,6 +18,10 @@ Each case is a directory:
                                         `geng/config.toml` for machine-wide `[sources]`
     corpus/resolve/<name>/*.txt         what a step compares against
 
+`"app-git": ["v1.0.0"]` in `case.json` makes `app/` a git repository of its
+own, one commit with these tags, as a package being published is; without it,
+`app/` is a directory in no repository but the one the work directory is in.
+
 The repositories are made fresh for every run, one commit per snapshot in
 order, with a fixed author and fixed dates, so a commit's hash is the same on
 every machine and a lock file can be compared byte for byte. `case.json` names
@@ -29,8 +33,7 @@ They are served by a `git daemon` on a free local port, under the host
 `git.test`, which no machine resolves, so a case can only reach them through a
 `[sources]` entry. `{GIT}` in the project's `geng.toml`, or in any file of a
 case's `config/`, is the daemon's URL. `config/git/config` is git's own, and an
-`insteadOf` there reaches a command that does not read `[sources]` yet
-(`package diff`'s two versions, gren-open-issues.md §GI16).
+`insteadOf` there reaches git as a user's `~/.gitconfig` does.
 
 A step is one of:
 
@@ -249,10 +252,17 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
         # every manifest: a workspace's members have theirs below app/
         for manifest in app.rglob("geng.toml"):
             manifest.write_text(manifest.read_text().replace("{GIT}", daemon.url))
+        if "app-git" in meta:
+            git(["init", "--quiet", "--initial-branch=main"], app)
+            git(["add", "--all"], app)
+            date = "2026-01-02T00:00:00Z"
+            git(["commit", "--quiet", "-m", "the package"], app, {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date})
+            for tag in meta["app-git"]:
+                git(["tag", tag], app)
         if (case_dir / "config").is_dir():
             shutil.copytree(case_dir / "config", work / "config")
             # every file, not only geng's: `config/git/config` is git's own,
-            # and its `insteadOf` reaches a command that reads no [sources]
+            # and its `insteadOf` reaches git as a user's ~/.gitconfig does
             for f in (work / "config").rglob("*"):
                 if f.is_file():
                     f.write_text(f.read_text().replace("{GIT}", daemon.url))

@@ -206,7 +206,9 @@ which targets it builds for, and `geng doc` shows them for each module.
 - There is no registry. Packages come from git, chosen by version tags, and
   `geng.lock` records the commit of each.
 - `[sources]` in `geng.toml` takes a package from a path, for working on
-  one beside your project.
+  one beside your project, or from another URL. `geng help packages` says
+  how a repository is found, how `[sources]` and your own
+  `~/.config/geng/config.toml` change it, and how to publish.
 - `runtime` says where a program runs (`browser`, `node`, `beam`, `os`), and
   `target` what it is built to (`js`, `beam`, `native`, `wasm`).
 - `core` comes with the compiler and is never listed as a dependency.

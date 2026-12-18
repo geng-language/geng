@@ -759,7 +759,8 @@ Gilbert took the three recommendations.
 
 - **Dgmk50 · Outside a project, `geng doc` shows `core`.** For anything else
   it says that the rest of the standard library needs a project until the
-  toolchain carries it (§RL8 step 2, which decides the install layout).
+  toolchain carries it (§RL8 step 2, which decides the install layout). (2026-12-18: it does, and Dnene173, §DC25, shows the whole standard
+  library outside a project.)
 - **Dgmk51 · Search by type is piece 3b**, after lookup and name search are in
   use.
 - **Dgmk52 · §DC8's rules stand as written.** An unqualified name is looked up
@@ -1788,3 +1789,24 @@ was:
 
 `harness/docs-site-known.txt` is empty. The docs gate passes 51 of 51, and
 the `toml`, `toml-conformance` and `url` suites pass.
+
+## DC25 · Dnene173 · Outside a project, the whole standard library (2026-12-18, on nene)
+
+An agent working outside a project could look up `core` and nothing else, so
+`Os.File` and `Test` needed a project first. Dgmk50 kept it so "until the
+toolchain carries" the standard library, and since `releasing.md` §RL15 it
+does: `std/` is beside the compiler in every install.
+
+**Dnene173 · Outside a project, `geng doc` shows every standard package,
+every runtime's.** The temporary application it makes is given every package
+in `std/` (`PackageInstall.includeAllStandard`), not only those its runtime
+can use, since outside a project no runtime is chosen. In a project, the
+packages are still the ones the project's runtime can use (Dnene107). A name
+the standard library does not have gets the answer that a package from
+anywhere else needs a project that depends on it.
+
+**Measured** in a directory with no project: `geng doc Os.File` shows the
+module from `os`, and `geng doc FileSystem.readFile` the function from `node`.
+`geng help --llm` there, whose index is now the whole standard library, is
+19,431 characters, under its budget of 48,000 (§DC17.5).
+

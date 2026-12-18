@@ -8,6 +8,8 @@ module Terminal.PackageInstall exposing
     , ReadProjectOutlineError(..)
     , addPackage
     , checkEntries
+    , gitContext
+    , includeAllStandard
     , includeEveryStandard
     , includeStandard
     , newerVersions
@@ -20,6 +22,7 @@ module Terminal.PackageInstall exposing
     , readProjectOutline
     , resolve
     , run
+    , userGitContext
     , writeLock
     )
 
@@ -191,10 +194,7 @@ setup config { projectPath, outline } =
     Task.await (Workspace.find config.fsPermission projectPath |> Task.mapError (\bad -> PackageInstallInvalidWorkspace bad)) <| \workspace ->
         let
             userConfigPath =
-                Dict.get "XDG_CONFIG_HOME" envVars
-                    |> Maybe.map Path.fromPosixString
-                    |> Maybe.withDefault (Path.append (Path.fromPosixString ".config") homeDir)
-                    |> Path.append (Path.fromPosixString "geng/config.toml")
+                userConfigPathFrom envVars homeDir
 
             rootSources =
                 when outline is
@@ -223,28 +223,7 @@ setup config { projectPath, outline } =
                         Dict.empty
 
             gitEnvironment =
-                -- A git that wants a password or a host key answer would wait for
-                -- one forever, since nothing is at its terminal.
-                Dict.singleton "GIT_TERMINAL_PROMPT" "0"
-                    |> (if Dict.member "GIT_SSH_COMMAND" envVars then
-                            identity
-
-                        else
-                            -- An unreachable host is given up on: without a
-                            -- timeout, ssh waits for the kernel's (geng-lang
-                            -- gren-open-issues.md §GI9).
-                            Dict.set "GIT_SSH_COMMAND" "ssh -o BatchMode=yes -o ConnectTimeout=15"
-                       )
-                    -- git's own transports only: a source URL in a project being
-                    -- built cannot name a remote helper (`<helper>::`, `fd::`),
-                    -- which runs a program of that name (a security review's T7).
-                    -- One the user set is theirs.
-                    |> (if Dict.member "GIT_ALLOW_PROTOCOL" envVars then
-                            identity
-
-                        else
-                            Dict.set "GIT_ALLOW_PROTOCOL" "file:git:http:https:ssh"
-                       )
+                gitEnvironmentFrom envVars
         in
         Task.await (readUserSources config.fsPermission userConfigPath) <| \userSources ->
         Task.await (readLock config.fsPermission lockPath) <| \oldLock ->
@@ -322,6 +301,93 @@ setup config { projectPath, outline } =
                     , environment = gitEnvironment
                     }
                 }
+
+
+{-| Where the user's own `[sources]` are: `geng/config.toml` in
+`$XDG_CONFIG_HOME`, or in `~/.config`. -}
+userConfigPathFrom : Dict String String -> Path -> Path
+userConfigPathFrom envVars homeDir =
+    Dict.get "XDG_CONFIG_HOME" envVars
+        |> Maybe.map Path.fromPosixString
+        |> Maybe.withDefault (Path.append (Path.fromPosixString ".config") homeDir)
+        |> Path.append (Path.fromPosixString "geng/config.toml")
+
+
+{-| What git runs with, beside the user's own environment. Each is set only
+when the user has not set it. -}
+gitEnvironmentFrom : Dict String String -> Dict String String
+gitEnvironmentFrom envVars =
+    -- A git that wants a password or a host key answer would wait for
+    -- one forever, since nothing is at its terminal.
+    Dict.singleton "GIT_TERMINAL_PROMPT" "0"
+        |> (if Dict.member "GIT_SSH_COMMAND" envVars then
+                identity
+
+            else
+                -- An unreachable host is given up on: without a
+                -- timeout, ssh waits for the kernel's (geng-lang
+                -- gren-open-issues.md §GI9).
+                Dict.set "GIT_SSH_COMMAND" "ssh -o BatchMode=yes -o ConnectTimeout=15"
+           )
+        -- git's own transports only: a source URL in a project being
+        -- built cannot name a remote helper (`<helper>::`, `fd::`),
+        -- which runs a program of that name (a security review's T7).
+        -- One the user set is theirs.
+        |> (if Dict.member "GIT_ALLOW_PROTOCOL" envVars then
+                identity
+
+            else
+                Dict.set "GIT_ALLOW_PROTOCOL" "file:git:http:https:ssh"
+           )
+
+
+{-| The git that `geng package validate`, `bump` and `diff` find a package's own
+repository with: the project's, its workspace's and the user's `[sources]`, in
+the environment resolution uses (Dnene172). -}
+gitContext : Config -> Options -> Task PackageInstallError Git.Context
+gitContext config options =
+    setup config options |> Task.map .git
+
+
+{-| The same with the user's `[sources]` alone, for `geng run`'s package, which
+has no project of its own. -}
+userGitContext :
+    { fsPermission : FileSystem.Permission, cpPermission : ChildProcess.Permission, cacheRoot : Compiler.Paths.CacheRoot }
+    -> Task PackageInstallError Git.Context
+userGitContext config =
+    Task.await Node.getEnvironmentVariables <| \envVars ->
+    Task.await (FileSystem.homeDirectory config.fsPermission) <| \homeDir ->
+        let
+            userConfigPath =
+                userConfigPathFrom envVars homeDir
+
+            userBase =
+                Path.parentPath userConfigPath |> Maybe.withDefault Path.empty
+        in
+        readUserSources config.fsPermission userConfigPath
+            |> Task.map
+                (\userSources ->
+                    { cpPermission = config.cpPermission
+                    , fsPermission = config.fsPermission
+                    , cacheRoot = config.cacheRoot
+                    , sources =
+                        Dict.map
+                            (\_ source ->
+                                when source is
+                                    Outline.LocalPath path ->
+                                        if path.root == "" then
+                                            Outline.LocalPath (Path.prepend userBase path)
+
+                                        else
+                                            source
+
+                                    _ ->
+                                        source
+                            )
+                            userSources
+                    , environment = gitEnvironmentFrom envVars
+                    }
+                )
 
 
 readUserSources : FileSystem.Permission -> Path -> Task PackageInstallError (Dict String Outline.Source)
@@ -1341,6 +1407,16 @@ includeEveryStandard config resolution =
         |> Task.map (\withStd -> { resolution | outline = withStd.outline, dependencies = withStd.deps, standardRefused = withStd.refused })
 
 
+{-| Include every standard package, whatever its runtime: for `geng doc`
+outside a project, where no runtime is chosen and any module of the standard
+library may be asked about (Dnene173).
+-}
+includeAllStandard : { a | fsPermission : FileSystem.Permission, corePath : Path } -> PackageResolution -> Task PackageInstallError PackageResolution
+includeAllStandard config resolution =
+    withStandardLibrary config True (\_ -> True) resolution.outline resolution.rootSources resolution.dependencies
+        |> Task.map (\withStd -> { resolution | outline = withStd.outline, dependencies = withStd.deps, standardRefused = withStd.refused })
+
+
 {-| The standard packages the build imports, added to what resolution chose
 (geng-lang `releasing.md` §RL15, Dnene106). The standard library is the
 directory that holds `core`. When `core` is itself the project, there is
@@ -1668,18 +1744,20 @@ prettifyError error =
                 "INCOMPATIBLE COMPILER"
                 Nothing
                 (PP.verticalBlock
-                    [ PP.words
+                    ([ PP.words
                         ("The geng.toml file says this project is compatible with a Geng compiler in the "
                             ++ SemanticVersionRange.toString rootCompiler
                             ++ " version range."
                         )
-                    , PP.empty
-                    , PP.words
+                     , PP.empty
+                     , PP.words
                         ("However, you're currently using a Geng compiler with version "
                             ++ SemanticVersion.toString Meta.version
                             ++ ", which is not compatible."
                         )
-                    ]
+                     ]
+                        ++ renumbered rootCompiler
+                    )
                 )
 
         PackageInstallIncompatibleCompiler { package, packageCompiler, isApplication } ->
@@ -2107,6 +2185,39 @@ say config document =
     Report.prettyPrint { useColor = config.useColor } document
         |> WebStream.Log.line config.stdout
         |> Task.map (\_ -> {})
+
+
+{-| What to say when a project's range begins above this compiler: that `geng
+init` writes the range from this one, and for a range in 0.6, that Geng's
+versions began again at 0.1.0 after Gren's, so 0.6 is Gren's series and older
+than this compiler, not newer. -}
+renumbered : SemanticVersionRange -> Array PP.Document
+renumbered range =
+    let
+        lower =
+            SemanticVersionRange.lowerBound range
+
+        fromThis =
+            "geng = \""
+                ++ SemanticVersion.toString { major = Meta.version.major, minor = Meta.version.minor, patch = 0 }
+                ++ " <= v\""
+    in
+    if SemanticVersion.compare lower Meta.version /= GT then
+        []
+
+    else if lower.major == 0 && lower.minor == 6 then
+        [ PP.empty
+        , PP.words
+            ("Geng's versions began again at 0.1.0 after Gren's 0.6, so a range in 0.6 is Gren's numbering: it names an older compiler than this one, not a newer. For this compiler, write "
+                ++ fromThis
+                ++ " in geng.toml, as geng init does."
+            )
+        ]
+
+    else
+        [ PP.empty
+        , PP.words ("The range begins above this compiler, so it asks for a newer Geng. To build with this one, write " ++ fromThis ++ " in geng.toml, as geng init does.")
+        ]
 
 
 upToNextBreaking : SemanticVersion -> SemanticVersionRange

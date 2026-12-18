@@ -86,61 +86,26 @@ runLocal config maybeVersion =
                         Task.fail LocalCannotDiffApplication
 
                     Outline.Pkg pkgOutline ->
-                        let
-                            versionTask =
-                                when maybeVersion is
-                                    Just v ->
-                                        Task.succeed v
+                        Task.await (Terminal.PackageInstall.gitContext (installConfig config) { projectPath = projectPath, outline = outline } |> Task.mapError LocalInstallError) <| \git ->
+                        Task.await (Git.published git (PackageName.toString pkgOutline.name) |> Task.mapError LocalFetchVersionsFailed) <| \pub ->
+                            let
+                                remoteVersion =
+                                    when maybeVersion is
+                                        Just v ->
+                                            v
 
-                                    Nothing ->
-                                        Git.fetchVersions config.cpPermission pkgOutline.name
-                                            |> Task.mapError LocalFetchVersionsFailed
-                                            |> Task.map
-                                                (\knownVersions ->
-                                                    Array.last knownVersions
-                                                        |> Maybe.withDefault
-                                                            { major = 1
-                                                            , minor = 0
-                                                            , patch = 0
-                                                            }
-                                                )
-                        in
-                        versionTask
-                            |> Task.andThen
-                                (\remoteVersion ->
-                                    Terminal.PackageInstall.run
-                                        { fsPermission = config.fsPermission
-                                        , cpPermission = config.cpPermission
-                                        , cacheRoot = config.cacheRoot
-                                        , corePath = config.corePath
-                                        , interactive = config.interactive
-                                        , useColor = config.useColor
-                                        , stdout = config.stdout
-                                        , stdin = config.stdin
-                                        }
-                                        { projectPath = projectPath, outline = outline }
-                                        |> Task.mapError LocalInstallError
-                                        |> Task.map
-                                            (\resolved ->
-                                                { projectPath = projectPath
-                                                , packageName = pkgOutline.name
-                                                , packageVersion = remoteVersion
-                                                , currentPackage = resolved
-                                                }
-                                            )
-                                )
-            )
-        |> Task.andThen
-            (\{ projectPath, packageName, packageVersion, currentPackage } ->
-                installHiddenProject config projectPath packageName packageVersion
-                    |> Task.mapError LocalHiddenProjectError
-                    |> Task.map
-                        (\resolved ->
-                            { projectPath = projectPath
-                            , currentPackage = currentPackage
-                            , remotePackage = resolved
-                            }
-                        )
+                                        Nothing ->
+                                            Array.last pub.versions
+                                                |> Maybe.map .version
+                                                |> Maybe.withDefault { major = 1, minor = 0, patch = 0 }
+                            in
+                            Task.await (Terminal.PackageInstall.run (installConfig config) { projectPath = projectPath, outline = outline } |> Task.mapError LocalInstallError) <| \currentPackage ->
+                            Task.await (installHiddenProject config git pub remoteVersion |> Task.mapError LocalHiddenProjectError) <| \remotePackage ->
+                                Task.succeed
+                                    { projectPath = projectPath
+                                    , currentPackage = currentPackage
+                                    , remotePackage = remotePackage
+                                    }
             )
         |> Task.map
             (\{ projectPath, currentPackage, remotePackage } ->
@@ -191,19 +156,13 @@ type InstallHiddenProjectError
     | HiddenProjectInstallError Terminal.PackageInstall.PackageInstallError
 
 
-installHiddenProject : Config -> Path -> PackageName -> SemanticVersion -> Task InstallHiddenProjectError Terminal.PackageInstall.PackageResolution
-installHiddenProject config projectPath packageName packageVersion =
-    Git.clonePackageCached
-        { childProcessPermission = config.cpPermission
-        , fileSystemPermission = config.fsPermission
-        , cacheRoot = config.cacheRoot
-        , packageName = packageName
-        , version = packageVersion
-        }
+installHiddenProject : Config -> Git.Context -> Git.Published -> SemanticVersion -> Task InstallHiddenProjectError Terminal.PackageInstall.PackageResolution
+installHiddenProject config git pub packageVersion =
+    Git.checkoutPublished git pub packageVersion
         |> Task.mapError HiddenProjectGitCloneError
         |> Task.andThen
-            (\repoPath ->
-                Path.append (Path.fromPosixString Outline.fileName) repoPath
+            (\packagePath ->
+                Path.append (Path.fromPosixString Outline.fileName) packagePath
                     |> Terminal.PackageInstall.readOutline config.fsPermission
                     |> Task.mapError HiddenProjectReadOutlineError
                     |> Task.andThen
@@ -217,20 +176,23 @@ installHiddenProject config projectPath packageName packageVersion =
                         )
                     |> Task.andThen
                         (\publishedOutline ->
-                            Terminal.PackageInstall.run
-                                { fsPermission = config.fsPermission
-                                , cpPermission = config.cpPermission
-                                , cacheRoot = config.cacheRoot
-                                , corePath = config.corePath
-                                , interactive = config.interactive
-                                , useColor = config.useColor
-                                , stdout = config.stdout
-                                , stdin = config.stdin
-                                }
-                                { projectPath = repoPath, outline = publishedOutline }
+                            Terminal.PackageInstall.resolve (installConfig config) { projectPath = packagePath, outline = publishedOutline }
                                 |> Task.mapError HiddenProjectInstallError
                         )
             )
+
+
+installConfig : Config -> Terminal.PackageInstall.Config
+installConfig config =
+    { fsPermission = config.fsPermission
+    , cpPermission = config.cpPermission
+    , cacheRoot = config.cacheRoot
+    , corePath = config.corePath
+    , interactive = config.interactive
+    , useColor = config.useColor
+    , stdout = config.stdout
+    , stdin = config.stdin
+    }
 
 
 prettifyHiddenProjectError : InstallHiddenProjectError -> Report
@@ -239,7 +201,7 @@ prettifyHiddenProjectError error =
         HiddenProjectGitCloneError gitError ->
             Git.report
                 "FAILED TO FETCH PACKAGE"
-                "I was attempting to fetch a package from GitHub"
+                "I was attempting to fetch a published version of the package"
                 gitError
 
         HiddenProjectReadOutlineError fsErr ->
@@ -285,30 +247,32 @@ runGlobal config packageName lowerVersion upperVersion =
     Terminal.PackageInstall.readProjectOutline config.fsPermission
         |> Task.mapError GlobalReadProjectOutlineError
         |> Task.andThen
-            (\{ projectPath } ->
-                Task.map2
-                    (\firstPackage secondPackage ->
-                        { projectPath = projectPath
-                        , firstPackage =
-                            { outline = firstPackage.outline
-                            , rootSources = firstPackage.rootSources
-                            , dependencies = firstPackage.dependencies
+            (\{ projectPath, outline } ->
+                Task.await (Terminal.PackageInstall.gitContext (installConfig config) { projectPath = projectPath, outline = outline } |> Task.mapError (\err -> GlobalHiddenProjectError (HiddenProjectInstallError err))) <| \git ->
+                Task.await (Git.published git (PackageName.toString packageName) |> Task.mapError (\err -> GlobalHiddenProjectError (HiddenProjectGitCloneError err))) <| \pub ->
+                    Task.map2
+                        (\firstPackage secondPackage ->
+                            { projectPath = projectPath
+                            , firstPackage =
+                                { outline = firstPackage.outline
+                                , rootSources = firstPackage.rootSources
+                                , dependencies = firstPackage.dependencies
+                                }
+                            , secondPackage =
+                                { outline = secondPackage.outline
+                                , rootSources = secondPackage.rootSources
+                                , dependencies = secondPackage.dependencies
+                                }
                             }
-                        , secondPackage =
-                            { outline = secondPackage.outline
-                            , rootSources = secondPackage.rootSources
-                            , dependencies = secondPackage.dependencies
-                            }
-                        }
-                    )
-                    -- The newer first, as `runLocal` puts the project's own
-                    -- code: the backend diffs the first against the second,
-                    -- and with the lower first it called the newer
-                    -- version's additions removals (geng-lang
-                    -- gren-open-issues.md §GI9, §GI16).
-                    (installHiddenProject config projectPath packageName upperVersion)
-                    (installHiddenProject config projectPath packageName lowerVersion)
-                    |> Task.mapError GlobalHiddenProjectError
+                        )
+                        -- The newer first, as `runLocal` puts the project's own
+                        -- code: the backend diffs the first against the second,
+                        -- and with the lower first it called the newer
+                        -- version's additions removals (geng-lang
+                        -- gren-open-issues.md §GI9, §GI16).
+                        (installHiddenProject config git pub upperVersion)
+                        (installHiddenProject config git pub lowerVersion)
+                        |> Task.mapError GlobalHiddenProjectError
             )
 
 
