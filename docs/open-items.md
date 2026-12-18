@@ -11997,6 +11997,11 @@ below, as D439 put it, stays the bar for a release past alpha.
       packages are Windows-only tests its pure modules on Linux without a
       second project.
       Next is piece 3b (search by type) or piece 5 (checked examples).
+- [ ] **After 0.1.0: `geng coverage`** (`m4-coverage.md`, Gilbert
+      2026-12-17). `tools/coverage` is Node-only and indexes the sources with
+      a second parse; the plan is a `geng coverage` command on an index the
+      compiler emits, shared with `geng report proofs`, then native and BEAM
+      after §CV4's survey. Nothing is started.
 - [ ] **`geng make --output=/dev/null` skips the target check**
       (`geng-doc.md` §DC13.4, found 2026-12-04). A check-only build stops
       before code generation, where `Generate.checkTarget` runs, so it

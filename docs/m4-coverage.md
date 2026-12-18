@@ -1,7 +1,9 @@
 # Coverage in the Geng toolset: a plan
 
 Status: plan (2026-11-08). Nothing moves yet; Gilbert asked for the plan
-and said the move can wait.
+and said the move can wait. **After 0.1.0** (Gilbert, 2026-12-17, on nene,
+asked why `tools/coverage` is not a user's tool): until then the coverage
+tool stays in `tools/`, a Node-only tool of this tree, as `tools/format` is.
 
 Gilbert, 2026-11-08: bring coverage into the `geng` toolset, beside
 `geng profile` and the new `geng checks` (`m4-proof-report.md`, Dnene20).
