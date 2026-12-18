@@ -273,8 +273,7 @@ The most common commands are:
     todo list
         Show every task.
 
-There are a bunch of other commands as
-well though. Here is a full list:
+The complete list of other commands:
 
     todo add
     todo list

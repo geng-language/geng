@@ -10,6 +10,12 @@
   `argparse-node`'s and `argparse-os`'s, colouring and wrapping by the `beam`
   package's `standardOutputTerminal` and `standardErrorTerminal`
 
+### Changed
+
+- The top-level help says "The complete list of other commands:" before
+  its list of every command, where it said "There are a bunch of other
+  commands as well though. Here is a full list:"
+
 ### Fixed
 
 - A command under a prefix shows the prefix in its help's usage:
