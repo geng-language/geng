@@ -41,6 +41,9 @@ A step is one of:
     {"geng": [...], "exit": 1, "report": "x.txt"}    and compare what it printed
     {"geng": [...], "in": "game"}                    in a directory below app/: a
                                                     workspace's member (Dnene124)
+    {"geng": [...], "input": "yes"}                  with 2 MB of `y` lines on its
+                                                    standard input, more than a pipe
+                                                    holds, as `yes |` gives (Dnene174)
     {"lock": "lock-1.txt"}                          geng.lock is exactly this file
     {"file": "geng.toml", "expect": "toml-1.txt"}    a file of the project is exactly this
     {"git": "git-1.txt"}                             the repositories git was asked
@@ -56,6 +59,12 @@ URL `{GIT}`. `git` is run through a shim on `PATH` that records each `ls-remote`
 and `clone` and the repository git parsed from its arguments, which is how a
 case says a package was found without probing, or a build needed no network at
 all.
+
+`"git-answers"` in case.json maps a URL to a file of the case: an `ls-remote` of
+that URL prints the file to standard error and exits 128, as git does when a
+server refuses. It is how a case replays what a server it cannot reach said,
+such as gitlab.com's framed `remote:` lines (Dnene174); the files hold what the
+server was measured to say.
 
 Each case gets its own package cache and configuration directory, so nothing on
 the machine and no other case can answer for it.
@@ -99,20 +108,25 @@ GIT_SHIM = """#!/bin/sh
 # before it is an option to git, and is logged as `(none)`.
 case "$1" in
   ls-remote|clone)
+    repo="(none)"; after=""; skip=""; first=1
+    for arg in "$@"; do
+      if [ -n "$first" ]; then first=""; continue; fi
+      if [ -n "$skip" ]; then skip=""; continue; fi
+      if [ -n "$after" ]; then repo="$arg"; break; fi
+      case "$arg" in
+        --) after=1 ;;
+        --branch|--depth) skip=1 ;;
+        -*) ;;
+        *) repo="$arg"; break ;;
+      esac
+    done
     if [ -n "$GENG_GIT_LOG" ]; then
-      repo="(none)"; after=""; skip=""; first=1
-      for arg in "$@"; do
-        if [ -n "$first" ]; then first=""; continue; fi
-        if [ -n "$skip" ]; then skip=""; continue; fi
-        if [ -n "$after" ]; then repo="$arg"; break; fi
-        case "$arg" in
-          --) after=1 ;;
-          --branch|--depth) skip=1 ;;
-          -*) ;;
-          *) repo="$arg"; break ;;
-        esac
-      done
       printf '%s %s\\n' "$1" "$repo" >> "$GENG_GIT_LOG"
+    fi
+    # a server's recorded refusal, replayed (git-answers)
+    if [ "$1" = ls-remote ] && [ -n "$GENG_GIT_ANSWERS" ]; then
+      answer="$GENG_GIT_ANSWERS/$(printf '%s' "$repo" | tr '/:@' '___')"
+      if [ -f "$answer" ]; then cat "$answer" >&2; exit 128; fi
     fi ;;
 esac
 exec REAL_GIT "$@"
@@ -245,6 +259,11 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
     env["GENG_HOME"] = str(home)
     link_builds(shared, home)
     env["GENG_GIT_LOG"] = str(git_log)
+    answers = work / "git-answers"
+    answers.mkdir()
+    for url, name in meta.get("git-answers", {}).items():
+        shutil.copy(case_dir / name, answers / url.replace("/", "_").replace(":", "_").replace("@", "_"))
+    env["GENG_GIT_ANSWERS"] = str(answers)
 
     daemon = Daemon(served)
     problems: list[str] = []
@@ -291,6 +310,9 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
                     env=env,
                     capture_output=True,
                     timeout=600,
+                    # a pipe that keeps writing; the write that finds it
+                    # closed is ignored, as `yes` is killed by SIGPIPE
+                    **({"input": b"y\n" * (1 << 20)} if step.get("input") == "yes" else {}),
                 )
                 output = normal((proc.stdout + proc.stderr).decode("utf-8", "replace"))
                 if proc.returncode != step.get("exit", 0):

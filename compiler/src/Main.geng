@@ -3062,7 +3062,9 @@ them end. Our standard input is copied to the backend's for as long as the
 backend runs, which is what `geng package bump` and `diff` read when they ask
 a question. That copy ends only when our input
 closes, and at a terminal it never does, so it races the backend's exit, and
-losing cancels it (D109).
+losing cancels it (D109). A pipe that keeps writing, `yes | geng package bump`,
+can make the copy fail first, with EPIPE once the backend has stopped reading;
+that ends the copy and nothing else (Dnene174).
 
 The program this replaced sent itself a message per chunk and exited the moment
 the backend did, which could land before the backend's last output had been
@@ -3096,7 +3098,13 @@ talkWith context { headless, encodedCommand, readInput } child =
                         |> Task.andThen
                             (\_ ->
                                 if readInput then
+                                    -- The backend may exit without reading
+                                    -- the rest: a pipe that keeps writing,
+                                    -- such as `yes |`, then fails with EPIPE.
+                                    -- That ends the copy, not the run; the
+                                    -- backend's exit status is the answer.
                                     copy context.stdin streams.input
+                                        |> Task.onError (\_ -> Task.succeed {})
 
                                 else
                                     Task.succeed {}

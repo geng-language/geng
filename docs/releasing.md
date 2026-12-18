@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171); §RL22.29 has `validate`, `bump` and `diff` find a package as `install` does (Dnene172), and `geng doc` outside a project shows the whole standard library (Dnene173, `geng-doc.md` §DC25).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171); §RL22.29 has `validate`, `bump` and `diff` find a package as `install` does (Dnene172), and `geng doc` outside a project shows the whole standard library (Dnene173, `geng-doc.md` §DC25); §RL22.30 publishes and installs a package on gitlab.com, and fixes what that found (Dnene174).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -5397,3 +5397,76 @@ The gates this moves, on the final build:
   asked, and nothing else changed in them.
 - `docs` passes 59. `help-list` and `help-missing` list the new page;
   `outside-not-found` has Dnene173's sentence.
+
+### RL22.30 · A package on gitlab.com, published and installed (Dnene174; 2026-12-18, on nene)
+
+**Where it came from.** After §RL22.29, Gilbert made an empty repository on
+gitlab.com, `gilramir/geng-gitlab-test`, to check that Geng works with a host
+it knows nothing about. Everything was done as a user would, with the
+toolchain from this tree, an empty package cache, and no `[sources]`,
+`insteadOf` or `config.toml` unless named.
+
+**What was done, and worked:**
+- `geng init --package` in a clone, the name filled in, `Greeting` written.
+  `validate` asked gitlab.com (four URLs, 1.4 s), wanted a longer README,
+  then the tag `v0.1.0`, then passed. Tag and branch pushed over ssh.
+- In a new application, `geng package install gitlab.com/gilramir/geng-gitlab-test`
+  (3.4 s), a build, and the program printed `Greeting.hello`'s line. A
+  rebuild ran git twice, both local checks of the cached checkout.
+  `geng doc Greeting.hello` named the package.
+- 0.2.0 added `goodbye`: `diff 0.1.0` said MINOR, `bump` chose 0.2.0,
+  `validate` passed, and it was tagged and pushed. The application's
+  `outdated` listed 0.2.0, `diff` of the two published versions from outside
+  the package said MINOR, and the range moved by hand built 0.2.0.
+- A second package in the directory `extras/` of the same repository, with
+  the first as a dependency: `validate` asked for the tag `extras/v0.1.0`,
+  and after it passed. Installed beside the first, both are locked at the
+  one repository, and the program used both.
+- ssh alone, through the `insteadOf` rule Go users write
+  (`git@gitlab.com:` for `https://gitlab.com/`): the build and `validate`
+  went over ssh only, as a logging `GIT_SSH_COMMAND` showed. Each prefix
+  probed costs two ssh connections then, since both URLs Geng tries become
+  ssh. Through `"gitlab.com/" = "ssh://git@gitlab.com/"` in `config.toml`
+  instead, one each: four connections for the cold build of both packages.
+- `gitlab.com` stays out of the well-known hosts: a group can hold subgroups,
+  so its repositories are not always three elements deep. GitLab answers a
+  prefix that is not a repository with a 403 over https in 0.2 s and an
+  error over ssh in 0.6 s, so probing costs about a second.
+
+**Two bugs found, fixed (Dnene174):**
+- **`yes | geng package bump` failed after changing the version**, exit 1
+  and "Something went wrong when communicating with compiler backend:
+  Cancelled: Error: write EPIPE"; `diff` the same. The front end copies its
+  standard input to the backend's (D109), and the backend exits without
+  reading it; a pipe that keeps writing made the copy fail with EPIPE before
+  the race with the backend's exit ended, and the failure won. A failed copy
+  now ends the copy and nothing else: the backend's exit status is the
+  answer. `harness/resolve.py` steps take `"input": "yes"`, and
+  `validate-subdirectory`'s `diff` runs with it.
+- **A refusal from gitlab.com read `remote:` and nothing else.** The report
+  gives each URL the first line git wrote, and GitLab frames its one
+  sentence ("ERROR: The project you were looking for could not be found or
+  you don't have permission to view it.") in empty `remote:` lines and rules
+  of `=`. Lines that say nothing are passed over now. `harness/resolve.py`
+  replays a server's recorded answer to a URL (`"git-answers"`), and
+  `corpus/resolve/gitlab-refusal` holds what gitlab.com said, byte for byte
+  but for the names.
+
+Both cases fail with their fix taken out, and pass with it. The gates the
+change reaches pass: `resolve` 33 cases, `docs` 59, `own` 35, `refine` 137.
+
+**Smaller things.** SHORT README now says a README has at least 300 bytes:
+twice it was not clear how long was long enough. `geng help packages`, and
+the site's page, say why gitlab.com is asked rather than known.
+
+**Left as they are, for Gilbert:**
+- `geng init --package` writes the name `example.com/example/package`. In a
+  clone it could take the name from the `origin` remote.
+- `geng package install` of a dependency already present says to edit the
+  range by hand. An upgrade command, or `install` taking a new major range,
+  would save that.
+- Over https, GitLab answers a repository that does not exist by asking for
+  a password, so that row of the report reads "could not read Username …
+  terminal prompts disabled". It is git's line and GitLab's way of not saying
+  whether a private repository exists.
+

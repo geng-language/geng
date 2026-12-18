@@ -21,7 +21,10 @@ repository ends in this order:
    `git.example.com/tools/checks.git/verify` is the directory `verify` of
    `git.example.com/tools/checks.git`. Nothing is probed.
 3. **A well-known host** has its repositories at the first three elements:
-   `github.com`, `bitbucket.org`, `codeberg.org` and `sr.ht`.
+   `github.com`, `bitbucket.org`, `codeberg.org` and `sr.ht`. `gitlab.com`
+   is not one: a GitLab group can hold subgroups, so a repository there may
+   be deeper, and it is found by asking. GitLab refuses a prefix that is not
+   a repository at once, so that costs about a second.
 4. **Otherwise Geng asks the server**, shortest prefix first, and the first
    prefix that answers is the repository. For each prefix it tries
    `https://<prefix>` and then `ssh://git@<host>/<rest of the prefix>`, so for

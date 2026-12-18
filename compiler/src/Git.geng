@@ -788,8 +788,8 @@ listingTimeLimit =
 
 {-| The first line git wrote to standard error, which is the cause (ssh's
 "connect to host … Connection timed out", curl's "Failed to connect", "remote:
-Repository not found"); the lines after it are git's advice. Or that it was
-stopped.
+Repository not found"); the lines after it are git's advice. A line that says
+nothing is passed over (`saysSomething`). Or that it was stopped.
 -}
 whyNoAnswer : Error -> String
 whyNoAnswer err =
@@ -810,12 +810,29 @@ whyNoAnswer err =
                                     line
                                 )
                         )
-                    |> Array.keepIf (\line -> line /= "" && not (String.startsWith "It " line) && not (String.startsWith "Exit code:" line))
+                    |> Array.keepIf (\line -> saysSomething line && not (String.startsWith "It " line) && not (String.startsWith "Exit code:" line))
                     |> Array.first
                     |> Maybe.withDefault "no answer"
 
         _ ->
             "no answer"
+
+
+{-| Whether a line of git's standard error says anything. A server's message
+comes on `remote:` lines, and GitLab frames its one sentence in empty ones and
+rules of `=`, so its first line is `remote:` alone (Dnene174).
+-}
+saysSomething : String -> Bool
+saysSomething line =
+    let
+        said =
+            if String.startsWith "remote:" line then
+                String.trim (String.dropFirst 7 line)
+
+            else
+                line
+    in
+    said /= "" && String.any (\c -> c /= '=' && c /= '-') said
 
 
 runGitFor : Int -> Context -> Array String -> Maybe Path -> Task Error String
