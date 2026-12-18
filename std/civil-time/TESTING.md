@@ -4,8 +4,7 @@ How this package's own tests run. This file is for working on the package; its u
 
 
 ```sh
-git clone <this repo>     # --recurse-submodules is optional; see below
-devbox run test
+./harness/suites.py -s civil-time   # from the geng-lang checkout
 ```
 
 The suite is 101 checks and runs in a few milliseconds.
@@ -44,7 +43,7 @@ year 9999, using only the length of each month, and checks at each day that
 the day number, the day of the year, the weekday, the text form and the
 `Posix` all agree with the walk. It then sends every second of a day through
 `Posix` and back, and every offset through text and back. It takes about ten
-seconds, so it has its own runner and is not part of `devbox run test`.
+seconds, so it has its own runner and is not part of the suite.
 
 ### The submodule is only for regenerating tests
 
@@ -63,11 +62,11 @@ one Jinja2 template per generated module. Each script gathers its data and
 renders its template.
 
 ```sh
-devbox run gen                       # all three, then gren-format on the examples
+devbox run gen                       # all three, then geng fmt on the examples
 
 python3 tools/gen-dates.py           # needs Python and Jinja2
 python3 tools/gen-conformance.py     # also needs the submodule
-python3 tools/gen-examples.py        # then gren-format tests/src/Examples/
+python3 tools/gen-examples.py        # then geng fmt tests/src/Examples/
 ```
 
 **If you cloned without `--recurse-submodules`**, the tests still pass. Only

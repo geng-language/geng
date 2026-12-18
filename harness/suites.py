@@ -60,7 +60,8 @@ build does not write either.
 
 `toml-conformance` runs toml-test v2.2.0 against `toml`'s two interfaces.
 Its binary is `std/toml/toml-test/.bin/toml-test`, which
-`toml-test/conformance.sh` installs with `go install` the first time; the gate
+`toml-test/conformance.sh` installs with `go install` the first time, under
+that directory's own devbox, which has Go (`devbox run test` there); the gate
 fails, saying so, when it is not there.
 """
 
@@ -840,7 +841,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         if suite.kind == "toml-test":
             if not TOML_TEST.exists():
                 ok = False
-                lines.append(f"{run.module}: {TOML_TEST.relative_to(REPO)} is missing; run toml-test/conformance.sh once")
+                lines.append(f"{run.module}: {TOML_TEST.relative_to(REPO)} is missing; run `devbox run test` in std/toml/toml-test once, which installs it with Go")
                 continue
             wrappers = []
             for word in ("decode", "encode"):

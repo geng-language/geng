@@ -28,12 +28,11 @@ Four modules, each depending only on the ones above it:
 
 ## Commands
 
-Everything runs inside devbox; `gren` and node 22 are not on `PATH` otherwise.
+The suite runs from the geng-lang checkout, as every standard package's does;
+the package's own devbox holds only what `probe` and `gen` need.
 
 ```sh
-devbox run build    # compile the package
-devbox run docs     # check the doc comments parse
-devbox run test     # tests/run.sh: 100 checks, milliseconds
+./harness/suites.py -s civil-time   # tests/: 100 checks, milliseconds
 devbox run probe    # tests/probe.sh: the exhaustive checks, about ten seconds
 devbox run gen      # regenerate the six generated test modules, and format them
 ```

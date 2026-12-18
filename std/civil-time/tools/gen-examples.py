@@ -9,7 +9,7 @@ lines. Each source module gets its own test module, because the examples in
 `Civil.Time` need `Civil.Time` under it.
 
 The Gren itself lives in tools/templates/Examples.geng. The output is not
-formatted here; `devbox run gen` runs gren-format over it afterwards.
+formatted here; `devbox run gen` runs `geng fmt` over it afterwards.
 
 Run from the package root:  python3 tools/gen-examples.py
 """

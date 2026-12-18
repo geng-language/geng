@@ -4,8 +4,8 @@ How this package's own tests run. This file is for working on the package; its u
 
 
 ```sh
-devbox run test          # 241 checks, ~1.1s, no network
-devbox run conformance   # the official toml-test runner; needs Go
+./harness/suites.py -s toml               # from the geng-lang checkout: 241 checks, ~1.1s, no network
+./harness/suites.py -s toml-conformance   # the official toml-test runner; its first run needs Go
 ```
 
 ### First, the one thing that has to be beside the repo
@@ -42,7 +42,7 @@ git submodule update --init
 
 ### What the two commands check
 
-`devbox run test` runs `tests/`, which reads the corpus off the disk rather than
+The `toml` suite runs `tests/`, which reads the corpus off the disk rather than
 from a baked-in fixture, so it follows the submodule rather than a snapshot of
 it. Nine suites, in ~0.9s and with no network:
 
@@ -57,9 +57,10 @@ it. Nine suites, in ~0.9s and with no network:
 
 The first three are the ones that need the submodule.
 
-`devbox run conformance` shells into `toml-test/` and runs the **official Go
-runner** against both the decoder and encoder interfaces. It needs Go, and a
-network the first time to install the runner into `toml-test/.bin`:
+The `toml-conformance` suite runs the **official Go
+runner** against both the decoder and encoder interfaces. Its first run needs the
+runner installed into `toml-test/.bin`, with Go and a network (`devbox run test`
+there):
 
 ```
   valid tests: 214 passed,  0 failed

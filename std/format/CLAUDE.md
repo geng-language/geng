@@ -13,8 +13,8 @@ that depends on it locally.
 ## Build & check
 
 ```bash
-cd gren-format-lib
-devbox run -- gren make Formatter          # module NAME, not a file path
+cd std/format
+geng make Formatter          # module NAME, not a file path
 ```
 
 ## Tests

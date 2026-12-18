@@ -90,9 +90,6 @@ devbox run build   # produces ./gren-toml-decode and ./gren-toml-encode
 devbox run test    # builds, then runs the official suite over both
 ```
 
-Or `devbox run conformance` from the package root, which is this directory's
-`test` under another name.
-
 This directory has a devbox.json of its own because it needs Go, and the
 package's toolchain should not: someone who only wants to build the library
 should not be made to fetch a Go distribution to do it.

@@ -41,17 +41,17 @@ empty, or the three corpus suites have nothing to read.
 
 ## Commands
 
-Everything runs inside devbox; `gren` and node 22 are not on `PATH` otherwise.
+The suites run from the geng-lang checkout, as every standard package's do;
+the package's own devbox holds only what `gen` needs.
 
 ```sh
-devbox run build    # compile the package
-devbox run docs     # check the doc comments parse
-devbox run test     # tests/run.sh: 266 checks, 714 of them corpus files, ~1.1s
+./harness/suites.py -s toml               # tests/: 266 checks, 714 of them corpus files, ~1.1s
+./harness/suites.py -s toml-conformance   # toml-test/: the official runner
 devbox run gen      # regenerate the two generated test fixtures
-
-devbox run conformance   # toml-test/: the official runner. Needs Go and,
-                         # on first use, a network.
 ```
+
+The first conformance run needs the runner installed: `devbox run test` in
+`toml-test/`, which needs Go and a network.
 
 `toml-test/` has its own devbox.json because it needs Go, and the package's own
 toolchain should not: a contributor who only wants to build the library should
