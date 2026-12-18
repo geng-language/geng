@@ -10,6 +10,7 @@ are inherited from a container rather than written down. So this pins the bytes.
     ./harness/core-golden.py                 # check every golden
     ./harness/core-golden.py --update        # rewrite them
     ./harness/core-golden.py -f record       # only matching items
+    ./harness/core-golden.py -f new --update # record one new case, and its slice of the deps manifests
     ./harness/core-golden.py --geng-bin PATH # a different backend build
     ./harness/core-golden.py -j 8            # eight workers (default: half the CPUs)
 
@@ -791,7 +792,9 @@ def main() -> int:
                 else:
                     print(f"[  ok  ] {item.id}  ({len(own)} module(s))")
 
-    if deps_seen:
+    if deps_seen and args.filter:
+        failures += check_deps_slice(GOLDEN / "deps.sha256", deps_seen, args.update)
+    elif deps_seen:
         manifest = GOLDEN / "deps.sha256"
         rendered = render_deps(deps_seen)
         if args.update:
@@ -810,7 +813,7 @@ def main() -> int:
 
     for manifest, seen in [(PASSED_DEPS, passed_seen), (MONO_DEPS, mono_seen)]:
         if seen:
-            failures += check_case_deps(harness, manifest, seen, args.update)
+            failures += check_case_deps(harness, manifest, seen, args.update, bool(args.filter))
 
     print()
     verb = "updated" if args.update else "checked"
@@ -818,12 +821,50 @@ def main() -> int:
     return 1 if failures else 0
 
 
-def check_case_deps(harness, manifest: Path, seen: dict[str, dict[str, str]], update: bool) -> list[str]:
+def check_deps_slice(manifest: Path, seen: dict[str, bytes], update: bool) -> list[str]:
+    """`deps.sha256` under `-f`: only the modules this run compiled.
+
+    The manifest is every module any case has, so a filtered run holds each of
+    its modules to its line and leaves the others; `--update -f` rewrites
+    those lines and keeps the rest. Only a whole run can drop a module.
+    """
+    recorded: dict[str, str] = {}
+    if manifest.is_file():
+        for line in manifest.read_text().splitlines():
+            d, m = line.split("  ", 1)
+            recorded[m] = d
+    got = {m: digest(v) for m, v in seen.items()}
+    if update:
+        recorded.update(got)
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text("".join(f"{recorded[m]}  {m}\n" for m in sorted(recorded)))
+        print(f"[update] deps.sha256  ({len(got)} of {len(recorded)} modules)")
+        return []
+    if not recorded:
+        print("[ FAIL ] deps.sha256  (missing; run --update)")
+        return ["deps.sha256"]
+    want = "".join(f"{recorded[m]}  {m}\n" for m in sorted(got) if m in recorded)
+    have = "".join(f"{got[m]}  {m}\n" for m in sorted(got))
+    if want != have:
+        print("[ FAIL ] deps.sha256")
+        print(indent(diff(want.encode(), have.encode(), str(manifest), "emitted")))
+        return ["deps.sha256"]
+    print(f"[  ok  ] deps.sha256  ({len(got)} of {len(recorded)} modules)")
+    return []
+
+
+def check_case_deps(
+    harness, manifest: Path, seen: dict[str, dict[str, str]], update: bool, filtered: bool = False
+) -> list[str]:
     """A per-case dependency manifest (`passed/deps.sha256`, `mono/deps.sha256`)
     against what this run compiled.
 
     Held to the cases this run compiled, so that `-f` checks a slice of the
-    manifest and `--update -f` rewrites only that slice of it.
+    manifest and `--update -f` rewrites only that slice of it. A module's `*`
+    line stands for every case, those that do not have the module too, so a
+    filtered check holds each case only to the modules it compiled; a whole
+    run compares the manifest entire, which is how a module no case has any
+    longer is seen.
     """
     every = [i.name for i in collect(harness) if i.kind == "accept"]
     recorded = parse_passed_deps(manifest.read_text(), every) if manifest.is_file() else {}
@@ -838,7 +879,12 @@ def check_case_deps(harness, manifest: Path, seen: dict[str, dict[str, str]], up
     if not recorded:
         print(f"[ FAIL ] {name}  (missing; run --update)")
         return [name]
-    want = render_passed_deps({c: recorded[c] for c in seen})
+    if filtered:
+        want = render_passed_deps(
+            {c: {m: d for m, d in recorded[c].items() if m in seen[c]} for c in seen}
+        )
+    else:
+        want = render_passed_deps({c: recorded[c] for c in seen})
     got = render_passed_deps(seen)
     if want != got:
         print(f"[ FAIL ] {name}")

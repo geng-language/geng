@@ -5,12 +5,9 @@ The tarball keeps this tree's layout (`compiler/`, `std/`, `internal/`), so ever
 `[sources]` path in a manifest resolves as it does in a checkout. It holds what git
 tracks at HEAD (`git archive`), so build products and caches never get in. The
 separate packages under `vendor/` are not in it: the toolchain's build reads none
-of them (releasing.md §RL22.3). Beside it:
+of them (releasing.md §RL22.3). It carries no front end: `build_front_end.sh`
+makes the first with `compiler/bootstrap.js` (releasing.md §RL22.26). Beside it:
 
-- `compiler/app`, the front end's seed. The front end is Geng
-  compiled to JavaScript and only a front end can build it (the comment at the
-  top of `build_front_end.sh`); the build builds a new one with the seed and
-  then the new one with itself, and says whether the result is the seed.
 - `hackage/`, the Haskell packages the backend's build plan takes from Hackage,
   as their source tarballs, so the build needs no network.
 - `SOURCES`, each checkout's path and commit, and whether it had changes git
@@ -24,7 +21,6 @@ import argparse
 import gzip
 import io
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -39,7 +35,7 @@ COMPILER = ROOT / "compiler"
 CHECKOUTS: list[tuple[str, list[str] | None]] = [
     # This tree: the compiler, the standard library and the internal packages
     # it builds against, folded in since releasing.md §RL21 (Dnene96).
-    (".", ["compiler", "std", "internal", "LICENSE"]),
+    (".", ["compiler", "std", "internal", "LICENSE", "THIRD-PARTY-NOTICES.md", "LICENSES"]),
 ]
 
 HACKAGE_CACHE = Path.home() / ".cache/cabal/packages/hackage.haskell.org"
@@ -61,29 +57,6 @@ def hackage_packages() -> list[tuple[str, str]]:
         if unit.get("pkg-src", {}).get("type") == "repo-tar":
             found.add((unit["pkg-name"], unit["pkg-version"]))
     return sorted(found)
-
-
-def check_seed(seed: Path) -> None:
-    """Refuse a seed the checkout's sources do not build back into itself.
-
-    The tarball's build makes a front end with the seed and says whether it is
-    the seed. That says something only if the seed was built from the sources
-    beside it, so it is checked here the same way: the seed builds `Main` with
-    the backend beside it, and the result must be the seed byte for byte. A
-    seed older than a commit to the front end, `core` or a package it uses
-    fails, and `build_front_end.sh` makes a current one."""
-    with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / "app"
-        built = subprocess.run(
-            ["node", str(seed), "make", "Main", f"--output={out}"],
-            cwd=COMPILER, capture_output=True, text=True,
-            env={**os.environ, "GENG_BIN": str(COMPILER / "geng")},
-        )
-        if built.returncode != 0:
-            sys.exit(f"the seed could not build the front end:\n{built.stdout}{built.stderr}")
-        if out.read_bytes() != seed.read_bytes():
-            sys.exit(f"{seed} is not what the sources build; run build_front_end.sh "
-                     "(or pass --skip-seed-check)")
 
 
 def write_revisions(hackage: Path, packages: list[tuple[str, str]]) -> int:
@@ -118,7 +91,6 @@ def main() -> None:
     # that said otherwise disagreed with it (ffi.md §F9.8, Dgmk76)
     parser.add_argument("--version", default=json.loads((COMPILER / "package.json").read_text())["version"])
     parser.add_argument("--allow-dirty", action="store_true")
-    parser.add_argument("--skip-seed-check", action="store_true")
     args = parser.parse_args()
 
     name = f"geng-{args.version}-src"
@@ -142,10 +114,11 @@ def main() -> None:
             with tarfile.open(fileobj=io.BytesIO(archive)) as t:
                 t.extractall(dest, filter="tar")
 
-        seed = COMPILER / "app"
-        if not args.skip_seed_check:
-            check_seed(seed)
-        shutil.copy2(seed, top / "compiler/app")
+        # every piece from elsewhere has its notice (§RL22.25)
+        notices = subprocess.run([sys.executable, str(ROOT / "scripts/notices.py")],
+                                 capture_output=True, text=True)
+        if notices.returncode != 0:
+            sys.exit(f"scripts/notices.py:\n{notices.stdout}{notices.stderr}")
 
         hackage = top / "hackage"
         hackage.mkdir()

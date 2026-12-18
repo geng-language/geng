@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), and §RL22.23 moves `geng`'s command line onto it.**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -4920,3 +4920,289 @@ own:
 **Correction to §RL22.22:** it said the argparse tests' and examples' locks
 were gone; the step 2 commit has them, holding no package, as every
 standard test program's lock does. The text is corrected there.
+
+### RL22.24 · A BEAM runner for argparse (Dgmk98; 2026-12-17, on gmktec7)
+
+§RL22.21's answer 4 put a BEAM runner in the register; Gilbert asked for it
+now, with what it needs from the `beam` package first: whether each stream
+is a terminal, and how wide.
+
+**Measured, OTP 27.3 under escript** (the program `geng make` builds for the
+`beam` target):
+- `io:getopts(standard_io)` has `stdout` and `stderr` (and `stdin`), each
+  `true` exactly when that stream is a terminal: with both on a terminal,
+  with standard output piped, and with standard error sent to a file.
+- `io:columns/1` and `io:rows/1` give the size of a sized terminal, under
+  the escript and under `erl -noshell` and `-noinput` alike (100 by 30 from
+  a pseudo-terminal sized so), and `{error, enotsup}` from a terminal nobody
+  sized, which is what `os` reports as 0 by 0. A first probe run under
+  `script` without `stty cols` read as though escript could never answer
+  the width; it was the unsized terminal.
+- Neither way round costs a process: `shell:start_interactive({noshell,
+  cooked})`, tried for the width, crashed `user_drv` on a terminal and
+  printed OTP's banner elsewhere, and `stty` from `os:cmd` has no
+  controlling terminal to ask, since the port's child is in a session of
+  its own.
+
+**Dgmk98 · The `beam` package says whether standard output and standard
+error are terminals, and their size, as `Os.Env` does:**
+`Beam.standardOutputTerminal` and `Beam.standardErrorTerminal`, each a
+`Task x (Maybe { columns : Int, rows : Int })`, `Nothing` for a pipe or a
+file and 0 by 0 for a terminal with no size. The externs in `geng_beam.erl`
+answer `Os.Env`'s code (-1, or columns × 65536 + rows) and are
+`-geng_direct`. **`argparse-beam`** is the fourth argparse package and the
+third runner: `argparse-os`'s `Argparse.Program` with `Beam` where that has
+`Os.Env`, the same entry points, `Failure`s and exit codes, colouring and
+wrapping each stream by its own answer. Its `runWithContext` examples read
+an environment variable where `os`'s acquire a file permission: the BEAM has
+no permissions to mint.
+
+**Tests:**
+- `corpus/interop/platform-terminal`: both answers `Nothing` when the
+  streams are pipes, from the escript and from `erl -s geng_main main`.
+- `harness/beam.py`'s new terminal check, in the `beam` gate: the same
+  program on a pseudo-terminal of 100 by 30 (both streams, then each with
+  the other a pipe) and on one never sized (0 by 0); then
+  `std/argparse/examples/beam-no-subcommand`, `no-subcommand` on the BEAM:
+  help coloured and wrapped to a 30-column terminal, plain with `NO_COLOR`
+  or through a pipe, an unknown flag's report coloured only when standard
+  error is the terminal, a `Failure`'s message and status 3, and a
+  command's own output. Twelve checks; with the extern answering -1 always,
+  seven fail.
+- The `argparse` suite builds the example, as it does the others.
+
+**What moves:** the standard list is 24, so
+`corpus/reject/bare-name-not-standard` is recorded again and
+`Help.Standard` generated again; `corpus/doc`'s cases do not move, their
+projects being node's. The release notes and the site's status page say
+there is a runner for the BEAM. The register's entry is closed.
+
+**The gates** (every one but `fmt-fuzz`, in parallel under `devbox run`,
+8324 s): 16 of 20 pass, `beam` among them with its 35 interop cases and the
+twelve terminal checks, and `docs` 59. The four that did not:
+- `suites`: `argparse` failed building the BEAM example, its prebuild
+  wanting the specializer report a node build writes; a BEAM build writes
+  none, so the check is skipped for one. Again with `scaling`, alone:
+  53/53.
+- `scaling`: skipped, `suites` having failed; after it, 1036 series, 1585
+  counts judged, no failure.
+- `run`: `accept/string-promoted` timed out on `geng-c-gc` under the load,
+  as at step 2; alone, it passes.
+- `simulation`: `hello-native`'s recording took the devbox's RPATH, and
+  "each way a run ends" ran out of its budget under the load, as at steps 2
+  and 3; `check.sh` outside the devbox, alone, passes every check.
+
+### RL22.25 · Third-party notices (Dgmk99; 2026-12-17, on gmktec7)
+
+Gilbert asked whether everything Geng is built from is credited: "I want to be
+sure they get credit for their work; Geng is merely building on top of what
+they have already done." It was not, all of it.
+
+**What was there:** the root `LICENSE` and `compiler/LICENSE` name Evan
+Czaplicki and the Gren contributors, and so does each package that came from
+Gren; `std/test`'s names the elm-test contributors, and `argparse`'s the Gren
+contributors whose `Cli` library it began as. Boehm's licence sat beside its
+source in `internal/c-backend/boehm/`.
+
+**What was missing:**
+- three works ported into `core`, with no notice anywhere: Ryu
+  (`String.Ryu`, transcribed from Ulf Adams's `d2s.c` and `f2s.c`, Apache-2.0
+  or BSL-1.0), fdlibm 5.3 (`Math.Fdlibm` and `Basics`' `pow`, Sun's notice),
+  and the Unicode Character Database 17.0.0 (`Unicode.Tables` and the two
+  `Parse.Letters` tables, generated from it, Unicode License v3);
+- eleven packages without a `LICENSE`: `argparse-node`, `argparse-os`,
+  `argparse-beam`, `protobuf`, `simulation`, and `internal/`'s
+  `beam-backend`, `c-backend`, `core-wire`, `own`, `refine` and `sat`;
+- the backend's Haskell: `geng-backend` links GHC's runtime and 14 of its
+  libraries and 32 Hackage packages (the closure of `exe:geng` in the build
+  plan, 47 with `system-cxx-std-lib`, which has no code), and no install
+  carried their licences, although each asks that a binary reproduce it;
+- Boehm's notice did not reach an install, and a native program, which
+  links the collector, carried nothing to say so.
+
+**Dgmk99 · Geng keeps its notices as puritty does, and checks them.**
+`THIRD-PARTY-NOTICES.md` says what comes from where, and `LICENSES/` holds
+each licence as its project gives it: Boehm's, Ryu's Boost licence (Ryu lets
+the user choose, and Boost asks only for its notice), fdlibm's two Sun
+notices, the Unicode licence, GMP's LGPL-3.0 and GPL-3.0 (GMP is the system's,
+loaded and not shipped, listed with glibc and libstdc++), and in
+`LICENSES/haskell/` one file a Haskell package. Every licence is BSD or MIT
+but those. `scripts/notices.py --update` writes the Haskell table and files
+from the build plan: each package's licence from its Hackage tarball (cabal's
+copy, or Hackage's for one GHC ships), and `rts`'s from GHC's repository at
+`ghc-9.10.3-release`. Without `--update` it checks, with no network: every
+`std/` and `internal/` package has a `LICENSE`; every licence file named is in
+`LICENSES/` and every one there is named; the ported files the `paths` block
+lists are in git; and the table is the plan's closure, package for package
+and version for version.
+- `core`'s `LICENSE`, which travels with it to `lib/geng/std/core/`, keeps
+  the three ported works' notices after its own, and `String.Ryu`,
+  `Math.Fdlibm`, `Basics`' `pow` section and `Unicode.Tables` (through
+  `scripts/unicode-tables.py`) say where they came from.
+- The new `LICENSE`s are `argparse`'s for its three runners and Gilbert's BSD
+  3-Clause, `format`'s, for the eight written for Geng.
+- `release/src-tarball.py` takes `THIRD-PARTY-NOTICES.md` and `LICENSES/`
+  and refuses to make a tarball when the check fails; `build.sh install`
+  copies both into `lib/geng/`, and `build.sh check` fails an install
+  without them.
+- A native program carries Boehm, whose licence asks that its notices be
+  kept on every copy: the release notes and the site's platforms page say to
+  give `lib/geng/LICENSES/Boehm-GC.txt` with a native program, and the
+  register's per-target item has it. The release notes' thanks name the
+  works.
+
+**What moves:** `core`'s source text, so its fingerprint: the refine `core`
+case proves it again and `compiler/core-proved` is recorded, and the five
+backend recordings of the simulation gate are made again (their commands
+carry `core`'s sources, their stages its Core). A mock install's
+`build.sh install` and `check` pass, the notices among them (52 licence
+files).
+
+**The gates** (every one but `fmt-fuzz`, in parallel under `devbox run`,
+8164 s): 16 of 20 pass, `suites` 53/53, `browser` 280, `docs` 59, `cache`
+267. The four that did not:
+- `fmt`: `std/argparse-beam/src/Argparse/Program.geng`, committed at
+  §RL22.24 while it was not yet tracked, so the gate did not list it, had its
+  `import Beam` out of order. Formatted (nothing else moves), the gate
+  passes.
+- `run`: `accept/string-promoted` timed out on `geng-c-gc` under the load,
+  as at §RL22.24; alone, it passes.
+- `simulation`: `hello-native`'s recording took the devbox's RPATH, and
+  "each way a run ends" ran out of its budget under the load, as at
+  §RL22.24; `check.sh` outside the devbox, alone, passes all 73 checks.
+- `scaling`: `source/declarations` timed out at 64000 on `native-make`, one
+  failure of 1585 counts judged; the probe alone, 14 counts judged, no
+  failure.
+
+### RL22.26 · The front end bootstrapped without a seed (Dgmk100; 2026-12-17, on gmktec7)
+
+Gilbert cloned a fresh checkout on nene and asked how its first `app` comes
+about. It did not: `build_front_end.sh` builds `app` with the `app` it
+already has, refused a checkout with none ("no ./app to bootstrap from"),
+and its comment's advice, stock Gren against a `core` from before classes,
+had been dead since `core` declared classes (D134). The source tarball
+carried a seed, `compiler/app`, which `release/src-tarball.py` held to the
+sources by having it rebuild itself. Gilbert: "i rather don't like
+depending on a seed app".
+
+**What a first build needs.** The backend does the compiling; the front
+end's part in a `make` is one JSON command on the backend's standard input:
+the project's outline, every source as text, and each dependency's outline
+and sources. For `compiler/` that means reading `geng.toml` (a small TOML),
+following `[sources]` paths and the standard library, adding the standard
+packages a module imports (`Terminal.StandardLibrary`), and writing the
+outlines as the front end does. It needs no type checking and no parsing of
+Geng beyond a module's `import` lines, and the backend's `GENG_BOOTSTRAP`
+already takes a first build as unchecked (Dnene64).
+
+**Dgmk100 · `compiler/bootstrap.js` makes the first front end, and nothing
+prebuilt is kept or shipped.** A Node script of 355 lines, with no
+dependencies: the TOML subset the manifests are written in, the runtimes'
+platforms and targets as `Compiler.Runtime` has them, the source walk, the
+import scan, the standard index and the outlines. `node bootstrap.js OUT`
+runs the backend as `GENG_BOOTSTRAP`'s build; `--command` prints the
+command instead. It knows one project, `compiler/`, built for node, and
+refuses a manifest it cannot read rather than guessing. `build_front_end.sh`
+uses it when there is no `app`, and then, as before, has the new bundle
+build itself with every check and agree byte for byte before keeping it.
+
+**Held to the front end.** `bootstrap.js` is a second reader of what the
+front end reads, so it can drift. `harness/bootstrap.py` runs
+`bootstrap.js --command` and `app make Main` on the same tree, catching the
+front end's command with a `GENG_BIN` that keeps a copy of its standard
+input, and compares the two value for value but for the output path. The
+`resolve` gate runs it after its cases (an unfiltered run), and says so on
+its last line. With the `.js` sources left out of the walk on purpose, it
+fails and names each `Ext` module only the front end sent. Two things the
+catcher had to learn: a pipeline `tee | geng` deadlocks, since the shell
+waits on `tee`, `tee` on a standard input the front end holds open for the
+`go` of a build held at the refinement cut (`Main.talkHeld`), and the front
+end waits on the shell; so the catcher `exec`s the backend and leaves `tee`
+behind a FIFO, reading the original standard input through fd 3, since a
+background job's standard input is `/dev/null`. And the command is only the
+first line: `go` follows it.
+
+**The backend's escapes.** Replaying a captured command re-encoded by
+Python's `json.dumps` had the backend refuse `compiler-common`'s
+`Compiler.License` for its en dash: `Json.String.fromSnippetUnescaped`
+turned `\t`, `\r`, `\n`, `\"` and `\\` into their characters and kept
+`\uXXXX`, `\b`, `\f` and `\/` as written, so the parser read the escape. It
+is the stock compiler's (`docs/upstream/compiler-json-escapes-in-sources.md`,
+filed by Gilbert as compiler#407), and Geng had it too: the front end, like `JSON.stringify`,
+writes a control character as `\u0007`, so a string literal holding a raw
+BEL was refused as a bad escape. `bootstrap.js` writes with
+`JSON.stringify`, so it would meet the same. The decoder now reads every
+JSON escape: `\b`, `\f`, `\/`, and `\uXXXX` as its code point in UTF-8, a
+surrogate pair as one code point and a surrogate alone as U+FFFD.
+
+**Tests:**
+- `compiler/tests/Json/DecodeSpec.hs`: seven cases of `stringUnescaped`, the
+  five escapes it always read, `\b` `\f` `\/`, a control as `JSON.stringify`
+  writes BEL, a letter outside ASCII in either case of hex, a pair, a
+  surrogate alone, and the same text unescaped. The suite had not compiled
+  since `Src.ClassMethod` became a 4-tuple: `Parse/ClassSpec.hs`'s pattern
+  is fixed, and the suite is 570 examples, 0 failures.
+- `corpus/accept/string-raw-controls`: raw BEL, form feed, backspace, U+001F
+  and DEL in string literals, and the same escaped, read as their code
+  points. It requires `raw-controls-in-strings`, a fork feature in
+  `harness/run.py`, since stock refuses the source (BAD UNICODE ESCAPE at the
+  BEL). The 22 fork targets pass; the front end sends the BEL as `\u0007`,
+  which the backend before the fix kept as six characters.
+- `std/format`'s fixture `PatternsAndLiterals/RawControlCharacters`: the
+  same controls written raw in strings, a char and a multi-line string come
+  back raw from `geng fmt` (D602 leaves a literal as written), and the output
+  is a fixed point. With a `\u{0007}` put in the expected file for the raw
+  BEL, the suite fails; `suites` holds `format` at 406.
+- `harness/bootstrap.py`, in the `resolve` gate: 30 cases and the commands
+  equal, 73 s; the check alone takes 11 s.
+
+**End to end.** A copy of what git tracks under `compiler/`, `std/` and
+`internal/`, with the built backend and no `app`: `build_front_end.sh` says
+it is building the first one with `bootstrap.js`, compiles 82 modules
+unchecked, has the result build itself, and keeps it, in 38 s. That `app` is
+byte for byte the checkout's.
+
+**The source tarball, as a user builds it.** `release/src-tarball.py` at
+9260b0cbc assembles 2700 entries, `compiler/bootstrap.js` among them and no
+`compiler/app`. `release/try.sh noble` builds it with no network: the
+backend, then `build_front_end.sh` saying there is no `./app` and building
+the first with `bootstrap.js` (82 modules), then the front end building
+itself and agreeing byte for byte; the install's checks pass (the notices'
+52 licences, `geng help`, node, `examples/hello` with clang, native with
+clang 18.1.3 and gcc 13), build 396 s and install and check 30 s. Its `app`
+is byte for byte the checkout's.
+
+**What moves:**
+- `release/src-tarball.py` no longer carries `compiler/app`: `check_seed` and
+  `--skip-seed-check` are gone, and the tarball takes `bootstrap.js` with
+  what git holds. `release/tree/build.sh` says the front end built itself and
+  agrees with its first build, `release/tree/README.md`'s "How the front end
+  is built" says how the first is made, `release/try.sh` keeps only `app`,
+  and `release/release.sh` no longer speaks of a seed.
+- `build_front_end.sh`'s header says how the first build is made; the
+  stock-Gren advice is gone.
+- The register's pinned-bootstrap item notes that the JavaScript front end's
+  first build needs no earlier `app` now; a compiler written in Geng alone
+  still needs a first stage, which is that item.
+
+**The gates** (every one but `fmt-fuzz`, in parallel under `devbox run`,
+9021 s): 15 of 20 pass, `suites` 53/53, `browser` 280, `docs` 59, `cache`
+268, `resolve` 30 cases with `bootstrap.js`'s command the front end's. The
+formatter fixture and `format`'s count of 406 came after the run started;
+the suite alone passes at 406. The five that did not:
+- `core-golden` and `fmt`: `accept/string-raw-controls` had no Core golden
+  yet. Recorded, the two gates pass together (1862 s). A filtered
+  `core-golden.py --update` rewrites the top `deps.sha256` with only the
+  filtered case's modules; that file was restored from git. Since then a
+  filtered run checks and updates only its slice of the three deps
+  manifests: a filtered check had failed all three, held whole or crediting
+  every case with every module. Filtered, the new case's slice passes, a
+  digest changed by hand in `deps.sha256` and `passed/deps.sha256` fails, an
+  update leaves the files as they were; the whole gate passes (906 s).
+- `run`: `accept/string-promoted` timed out on `geng-c-gc` under the load,
+  as at §RL22.24 and §RL22.25; alone, it passes.
+- `simulation`: `hello-native`'s recording and "each way a run ends", as at
+  §RL22.25; `check.sh` outside the devbox, alone, passes all 73 checks.
+- `scaling`: `source/declarations` at 64000 on `native-make` and
+  `source/records` (update) at 4000 on `native-bin` timed out, two of 1585
+  counts judged; the probes alone, 14 and 18 counts judged, no failure.

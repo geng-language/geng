@@ -1,0 +1,29 @@
+module Main exposing (main)
+
+{-| The harness runs a program with its output and its errors captured, so
+neither is a terminal and both answers are `Nothing`. On a terminal they are
+`Just`, which `harness/beam.py`'s terminal check holds, under a
+pseudo-terminal (releasing.md §RL22.24).
+-}
+
+import Beam
+import Console
+import Task exposing (Task)
+
+
+describe : String -> Maybe { columns : Int, rows : Int } -> String
+describe stream answer =
+    when answer is
+        Nothing ->
+            stream ++ ": not a terminal\n"
+
+        Just { columns, rows } ->
+            stream ++ ": a terminal, " ++ String.fromInt columns ++ " by " ++ String.fromInt rows ++ "\n"
+
+
+main : Task Never {}
+main =
+    Task.map2 (\out err -> describe "out" out ++ describe "err" err)
+        Beam.standardOutputTerminal
+        Beam.standardErrorTerminal
+        |> Task.andThen Console.write

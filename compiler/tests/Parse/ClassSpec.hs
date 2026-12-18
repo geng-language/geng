@@ -105,5 +105,5 @@ moduleClasses str =
         ]
 
 methodName :: Src.ClassMethod -> String
-methodName (_, A.At _ name, _) =
+methodName (_, _, A.At _ name, _) =
   Name.toChars name

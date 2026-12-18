@@ -8,11 +8,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 2026-12-16 `github.com/geng-language/argparse`, formerly the Gren package
 `gilramir/gren-argparse`) for declarative command-line
 argument parsing, extracted from the Gren compiler's own CLI. (This is the directory
-formerly named `gren-cli`.) There are three Geng
+formerly named `gren-cli`.) There are four Geng
 packages: the root, `runtime = "any"`, exposing `Argparse.Parser` and
 `Argparse.PrettyPrinter`; `std/argparse-node` (`argparse-node`), node's
-`Argparse.Program`; and `std/argparse-os` (`argparse-os`), the same runner for native
-programs on Geng's `os`. A change to one runner is made to the other too.
+`Argparse.Program`; `std/argparse-os` (`argparse-os`), the same runner for native
+programs on Geng's `os`; and `std/argparse-beam` (`argparse-beam`), the same again
+for the BEAM. A change to one runner is made to the others too.
 `pathParser` takes the platform's path function.
 
 ## Commands
@@ -68,7 +69,11 @@ Validation is done by compiling and by the test suite.
   paths — non-empty file → 0, empty file → `ExitFailure`/1, missing file →
   `ExitMessage`/1), and `root-with-permissions/` (`Argparse.Program.runRootWithContext` — the
   rootless `wc <file>` tool acquiring a `FileSystem.Permission`, i.e.
-  `runRoot` + context; same three `Failure` paths). Each `run.sh` builds the **module
+  `runRoot` + context; same three `Failure` paths). `os-no-subcommand/` and
+  `beam-no-subcommand/` are `no-subcommand/` on the other two runners, built with
+  `geng make Main --output=app` and no `run.sh`; the BEAM one's `nobody` fails with
+  `ExitMessageValue`/3, and `harness/beam.py`'s terminal check runs it on a
+  pseudo-terminal (geng-lang releasing.md §RL22.24). Each `run.sh` builds the **module
   name** `Main` (not the path `src/Main.gren`: gren 0.6.5 rejects the path form
   with a `<module-names>` error) into an **executable** `app` (not `app.js`,
   which is a *library module* that exports `Main.init` without calling it, so it

@@ -6,6 +6,9 @@
 
 - `oneArgThenRest`: one argument, then the rest as they were given, for a
   command that runs another program (`mytool run <program> [-- <argument>...]`)
+- `argparse-beam`: `Argparse.Program` for the BEAM, the same runner as
+  `argparse-node`'s and `argparse-os`'s, colouring and wrapping by the `beam`
+  package's `standardOutputTerminal` and `standardErrorTerminal`
 
 ### Fixed
 

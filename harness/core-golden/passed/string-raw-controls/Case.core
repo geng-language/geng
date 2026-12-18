@@ -1,0 +1,156 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 String
+
+-- typed
+  results
+  row
+  hex
+
+hex : (Basics.Int -> String.String)
+hex =
+  \n ->
+    let
+      digit =
+        \d ->
+          app
+            String.slice
+            d
+            prim i32_add
+              d
+              1i32
+            "0123456789ABCDEF"
+    in
+      letrec
+        go =
+          \m ->
+            let
+              $m0 =
+                prim i32_lt
+                  m
+                  16i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    digit
+                    m
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      app
+                        go
+                        prim i32_div
+                          m
+                          16i32
+                  in
+                    let
+                      $n3 =
+                        app
+                          digit
+                          let
+                            $n0 =
+                              prim i32_div
+                                m
+                                16i32
+                            $n1 =
+                              prim i32_mul
+                                $n0
+                                16i32
+                          in
+                            prim i32_sub
+                              m
+                              $n1
+                    in
+                      prim str_append
+                        $n2
+                        $n3
+
+      in
+        app
+          go
+          n
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, text ->
+    record
+      .name =
+        name
+      .value =
+        app
+          String.join
+          " "
+          let
+            $n0 =
+              Array.Builder.pushLast
+            $n1 =
+              prim tr_new
+                0i32
+            $n2 =
+              prim str_foldl
+                text
+                $n1
+                $n0
+            $n3 =
+              prim tr_to_array
+                $n2
+          in
+            let
+              $n4 =
+                prim arr_length
+                  $n3
+            in
+              let
+                $n5 =
+                  app
+                    Array.mapHelp
+                    \char ->
+                      app
+                        Case.hex
+                        prim char_to_i32
+                          char
+                    $n3
+                    0i32
+                    $n4
+                    prim tr_new
+                      $n4
+              in
+                prim tr_to_array
+                  $n5
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "BEL, raw"
+      "ab"
+    app
+      Case.row
+      "form feed and backspace, raw"
+      ""
+    app
+      Case.row
+      "U+001F and DEL, raw"
+      ""
+    app
+      Case.row
+      "the same, escaped"
+      ""
+    app
+      Case.row
+      "a slash and a backslash"
+      "/\"
+

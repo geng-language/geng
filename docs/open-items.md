@@ -8970,6 +8970,10 @@ every milestone piece starts (a survey that is meant to find things):
       the compiler uses it.
       *Dnene64, 2026-11-21: Gilbert asked whether the self-hosted compiler
       has the problem; the Haskell-binary half of it goes, the rest is this.*
+      *Dgmk100, 2026-12-17 (`releasing.md` §RL22.26): the JavaScript front
+      end's first build needs no earlier `app` now, `compiler/bootstrap.js`
+      writing the backend's command; a compiler in Geng alone still needs a
+      first stage, which is this item.*
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted
@@ -12095,6 +12099,11 @@ below, as D439 put it, stays the bar for a release past alpha.
         are linear (D703, D709): the same source can be linear on two targets
         and quadratic on the third. `docs/user/performance.md` §1 lists the
         loops the pass takes and what to write instead.
+      - *Native:* every native program links the Boehm-Demers-Weiser
+        collector, whose licence asks that its notice go with every copy, so
+        a program given to others goes with `lib/geng/LICENSES/Boehm-GC.txt`
+        (Dgmk99, `releasing.md` §RL22.25). The release notes and the site's
+        platforms page say so.
       - *Native and JavaScript:* a slice or a pushed array keeps its whole
         buffer alive, up to four times what it holds (D705) and twice its
         length while it grows (`m3-pushlast.md` §PL13.1): a leak, not a
@@ -12303,14 +12312,14 @@ below, as D439 put it, stays the bar for a release past alpha.
       written in the member's directory, since the output path is worked
       out before the build knows its workspace. Harmless; a second
       `.geng/` to ignore.
-- [ ] **argparse has no runner for the BEAM** (`releasing.md` §RL22.21
+- [x] **argparse has no runner for the BEAM** (`releasing.md` §RL22.21
       answer 4, Dgmk97). `Argparse.Parser` is runtime `any` and parses on
       every target, but `Argparse.Program`, which reads the command line,
-      runs the parse and sets the exit status, exists only as
-      `argparse-node` and `argparse-os`. A BEAM program calls
-      `Argparse.Parser.run` itself and prints the result. An
-      `argparse-beam` is `test-runner-beam`'s shape: the same module, over
-      the `beam` package's arguments and exit.
+      runs the parse and sets the exit status, existed only as
+      `argparse-node` and `argparse-os`. **Built** 2026-12-17 (§RL22.24,
+      Dgmk98): `argparse-beam`, with the `beam` package's
+      `standardOutputTerminal` and `standardErrorTerminal` to colour and wrap
+      by.
 
 - [ ] **A fresh clone cannot build its own front end.** `compiler/app` is
       ignored (`compiler/.gitignore`), and `build_front_end.sh` builds the

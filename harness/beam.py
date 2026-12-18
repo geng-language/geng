@@ -466,6 +466,134 @@ def run_console(verbose: bool) -> int:
     return 1
 
 
+def tty_run(program: Path, args: list[str], env: dict[str, str], size: tuple[int, int] | None, out_tty: bool, err_tty: bool) -> tuple[int, str, str]:
+    """`program` run with its standard output and standard error each a
+    pseudo-terminal or a pipe, the terminal `size` (columns, rows) or never
+    sized: its status, and what each stream carried, `\\r\\n` made `\\n`."""
+    import fcntl
+    import pty
+    import struct
+    import termios
+
+    master, slave = pty.openpty()
+    if size is not None:
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
+    proc = subprocess.Popen(
+        [str(program), *args],
+        cwd=program.parent,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=slave if out_tty else subprocess.PIPE,
+        stderr=slave if err_tty else subprocess.PIPE,
+    )
+    os.close(slave)
+    chunks = []
+    while True:
+        try:
+            chunk = os.read(master, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        chunks.append(chunk)
+    os.close(master)
+    out, err = proc.communicate(timeout=300)
+    on_tty = b"".join(chunks).decode("utf-8", "replace").replace("\r\n", "\n")
+    return (
+        proc.returncode,
+        on_tty if out_tty else out.decode("utf-8", "replace"),
+        on_tty if err_tty else err.decode("utf-8", "replace"),
+    )
+
+
+def run_terminal(verbose: bool) -> int:
+    """`Beam.standardOutputTerminal` and `standardErrorTerminal` on a terminal,
+    and `argparse-beam`'s runner by them (releasing.md §RL22.24, Dgmk98).
+
+    `corpus/interop/platform-terminal` holds the answers with both streams
+    pipes, which is all a corpus case can be; here the same program runs under
+    a pseudo-terminal of 100 by 30, with one stream a pipe and the other the
+    terminal, and on a terminal nobody sized, which says 0 by 0 as on `os`.
+    Then `std/argparse/examples/beam-no-subcommand`'s escript: help coloured
+    and wrapped to a 30-column terminal, plain with `NO_COLOR` or through a
+    pipe, an error on standard error only when it is the terminal, and a
+    `Failure`'s status.
+    """
+    target = harness.TARGETS["geng-beam"]
+    missing = target.available()
+    if missing:
+        print(f"skip terminal: {missing}")
+        return 0
+    env = target.env()
+    env.pop("NO_COLOR", None)
+    env["TERM"] = "xterm"
+    root = WORK / "terminal"
+    shutil.rmtree(root, ignore_errors=True)
+    built = {}
+    for name, source in [
+        ("probe", INTEROP / "platform-terminal"),
+        ("greet", REPO / "std" / "argparse" / "examples" / "beam-no-subcommand"),
+    ]:
+        work = root / name
+        shutil.copytree(source / "src", work / "src")
+        manifest = source / "geng.toml"
+        if manifest.exists():
+            shutil.copyfile(manifest, work / "geng.toml")
+        else:
+            (work / "geng.toml").write_text(
+                '[application]\ngeng = "0.1.0 <= v"\nruntime = "beam"\ntarget = "beam"\nsource-directories = ["src"]\n\n[dependencies]\n'
+            )
+        made = subprocess.run(target.gren() + ["make", "Main", "--output=app"], cwd=work, env=env, capture_output=True, text=True, timeout=900)
+        if made.returncode != 0:
+            print(f"FAIL terminal: {name} did not build:\n" + made.stdout + made.stderr)
+            return 1
+        built[name] = work / "app"
+
+    probe, greet = built["probe"], built["greet"]
+    sized = (100, 30)
+    wrapped = (30, 20)
+    rows = [
+        ("both streams a terminal", tty_run(probe, [], env, sized, True, True), 0, "out: a terminal, 100 by 30\nerr: a terminal, 100 by 30\n", None),
+        ("standard output a pipe", tty_run(probe, [], env, sized, False, True), 0, "out: not a terminal\nerr: a terminal, 100 by 30\n", None),
+        ("standard error a pipe", tty_run(probe, [], env, sized, True, False), 0, "out: a terminal, 100 by 30\nerr: not a terminal\n", None),
+        ("a terminal nobody sized", tty_run(probe, [], env, None, True, True), 0, "out: a terminal, 0 by 0\nerr: a terminal, 0 by 0\n", None),
+    ]
+    failed = 0
+    for title, (status, out, err), want_status, want_out, _ in rows:
+        if status != want_status or out != want_out:
+            failed += 1
+            print(f"FAIL terminal: {title}: status {status}, output {out!r}, wanted {want_out!r}")
+        elif verbose:
+            print(f"ok   terminal: {title}")
+
+    esc = "\x1b["
+    checks = []
+    status, out, _ = tty_run(greet, ["--help"], env, wrapped, True, True)
+    checks.append(("help on a terminal is coloured", status == 0 and esc in out, out))
+    checks.append(("and wrapped to its 30 columns", status == 0 and all(len(re.sub(r"\x1b\[[0-9;]*m", "", l)) <= 30 for l in out.splitlines()) and "You can customize this command with the following flags:" not in out, out))
+    status, out, _ = tty_run(greet, ["--help"], {**env, "NO_COLOR": "1"}, wrapped, True, True)
+    checks.append(("NO_COLOR takes the colour out", status == 0 and esc not in out and "<name>" in out, out))
+    status, out, _ = tty_run(greet, ["--help"], env, wrapped, False, True)
+    checks.append(("help through a pipe is plain, at 80 columns", status == 0 and esc not in out and "You can customize this command with the following flags:" in out, out))
+    status, out, err = tty_run(greet, ["--bad", "World"], env, wrapped, True, False)
+    checks.append(("an unknown flag: status 1, plain on standard error", status == 1 and out == "" and esc not in err and "--bad" in err, out + err))
+    status, out, err = tty_run(greet, ["--bad", "World"], env, wrapped, False, True)
+    checks.append(("and coloured when standard error is the terminal", status == 1 and out == "" and esc in err, out + err))
+    status, out, err = tty_run(greet, ["nobody"], env, sized, True, False)
+    checks.append(("a Failure's message and status", status == 3 and err == "There is nobody to greet.\n", out + err))
+    status, out, err = tty_run(greet, ["--loud", "World"], env, sized, True, False)
+    checks.append(("a command's own output", status == 0 and out == "HELLO, WORLD!\n" and err == "", out + err))
+    for title, ok, got in checks:
+        if not ok:
+            failed += 1
+            print(f"FAIL terminal: {title}:\n" + got)
+        elif verbose:
+            print(f"ok   terminal: {title}")
+    if failed == 0:
+        print(f"ok   {len(rows) + len(checks)} terminal checks: the beam package's answers and argparse-beam's runner by them")
+    return 1 if failed else 0
+
+
 def run_prim_diff(verbose: bool) -> int:
     """`geng_prim` against the JavaScript, primitive by primitive (§BM19.5).
 
@@ -1694,6 +1822,7 @@ def main() -> int:
     code |= run_unspecialized(args.verbose)
     code |= run_spec_layouts(args.verbose)
     code |= run_interop(args.verbose)
+    code |= run_terminal(args.verbose)
     code |= run_release(args.verbose)
     if not args.no_link:
         code |= run_link(args.jobs, args.filter, args.verbose)

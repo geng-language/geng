@@ -147,6 +147,7 @@ PACKAGE_SRCS = {
     "argparse": "std/argparse/src",
     "argparse-node": "std/argparse-node/src",
     "argparse-os": "std/argparse-os/src",
+    "argparse-beam": "std/argparse-beam/src",
     "civil-time": "std/civil-time/src",
     "toml": "std/toml/src",
     "simulation": "std/simulation/src",

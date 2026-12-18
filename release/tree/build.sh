@@ -8,8 +8,8 @@
 #
 # Needs GHC 9.10, cabal 3.12, Node 22 or later, and a C compiler (clang, gcc or
 # cc on PATH, or GENG_CC) for native programs. Nothing is downloaded: the Haskell
-# packages are in hackage/, and the front end is built by the seed in
-# compiler/app.
+# packages are in hackage/, and the front end's first build is
+# compiler/bootstrap.js's.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 version=$(cat "$here/VERSION")
@@ -52,13 +52,9 @@ build() {
     cabal update geng-vendored >/dev/null
     say "the backend, with GHC $(ghc --numeric-version)"
     ./build_bin.sh
-    say "the front end, with Node $(node --version), from the seed"
+    say "the front end, with Node $(node --version)"
     ./build_front_end.sh
-    if cmp -s app app.prev; then
-        say "the front end built itself, and is the seed byte for byte"
-    else
-        say "the front end built itself, and differs from the seed (app.prev)"
-    fi
+    say "the front end built itself, and agrees with its first build byte for byte"
 }
 
 # The standard library as a user's build reads it: each package's manifest and
@@ -86,7 +82,10 @@ install() {
     # the symbols are a quarter of the backend, and no user reads them
     if command -v strip >/dev/null; then strip "$L/bin/geng-backend"; fi
     cp "$C/app" "$L/bin/geng.js"
-    cp "$here/VERSION" "$here/SOURCES" "$here/LICENSE" "$L/"
+    cp "$here/VERSION" "$here/SOURCES" "$here/LICENSE" "$here/THIRD-PARTY-NOTICES.md" "$L/"
+    # what Geng is built from, and their licences (releasing.md §RL22.25)
+    rm -rf "$L/LICENSES"
+    cp -R "$here/LICENSES" "$L/LICENSES"
     # the pages `geng help` reads (geng-lang geng-doc.md §DC19, Dgmk57)
     rm -rf "$L/help" "$L/std"
     cp -R "$C/help" "$L/help"
@@ -161,6 +160,15 @@ check() {
             failed=1
         fi
     }
+
+    # the notices and every licence they name travel with the install (§RL22.25)
+    if [ -f "$L/THIRD-PARTY-NOTICES.md" ] && [ -f "$L/LICENSES/Boehm-GC.txt" ] &&
+        [ -f "$L/LICENSES/haskell/base.txt" ] && [ -f "$L/std/core/LICENSE" ]; then
+        say "ok    the notices: $(find "$L/LICENSES" -name '*.txt' | wc -l) licences"
+    else
+        say "FAIL  the notices: THIRD-PARTY-NOTICES.md or LICENSES/ is not in $L"
+        failed=1
+    fi
 
     # `geng help` reads its pages from the install, wherever it is run
     if (cd "$work" && "$geng" help hint imports 2>&1 | head -n 1 | grep -qx "# Imports"); then

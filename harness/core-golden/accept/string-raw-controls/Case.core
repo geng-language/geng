@@ -1,0 +1,120 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  results
+  row
+  hex
+
+hex : (Basics.Int -> String.String)
+hex =
+  \n ->
+    let
+      digit =
+        \d ->
+          app
+            String.slice
+            d
+            app
+              Basics.$i$Num$Int$add
+              d
+              1i32
+            "0123456789ABCDEF"
+    in
+      letrec
+        go =
+          \m ->
+            case
+              app
+                witapp
+                  Basics.lt
+                  Basics.$i$Ord$Int
+                m
+                16i32
+            of
+              Basics.True#0 ->
+                app
+                  digit
+                  m
+              Basics.False#1 ->
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    go
+                    app
+                      Basics.$i$Integral$Int$idiv
+                      m
+                      16i32
+                  app
+                    digit
+                    app
+                      Basics.$i$Num$Int$sub
+                      m
+                      app
+                        Basics.$i$Num$Int$mul
+                        app
+                          Basics.$i$Integral$Int$idiv
+                          m
+                          16i32
+                        16i32
+
+      in
+        app
+          go
+          n
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, text ->
+    record
+      .name =
+        name
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              String.toArray
+              text
+            app
+              Array.map
+              \char ->
+                app
+                  Case.hex
+                  app
+                    Char.toCode
+                    char
+          app
+            String.join
+            " "
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "BEL, raw"
+      "ab"
+    app
+      Case.row
+      "form feed and backspace, raw"
+      ""
+    app
+      Case.row
+      "U+001F and DEL, raw"
+      ""
+    app
+      Case.row
+      "the same, escaped"
+      ""
+    app
+      Case.row
+      "a slash and a backslash"
+      "/\"
+

@@ -56,6 +56,9 @@ all.
 
 Each case gets its own package cache and configuration directory, so nothing on
 the machine and no other case can answer for it.
+
+After the cases, an unfiltered run holds `compiler/bootstrap.js`'s command to
+the front end's (`harness/bootstrap.py`, `docs/releasing.md` §RL22.26).
 """
 
 from __future__ import annotations
@@ -376,8 +379,19 @@ def main() -> int:
         else:
             print(f"[  ok  ] {case_dir.name}")
 
-    print(f"\n{checked} cases: {checked - failures} pass" + (f", {failures} FAIL" if failures else ""))
-    return 1 if failures else 0
+    # `compiler/bootstrap.js` is a second reader of the manifests and the
+    # standard library, so it is held here to the front end's own command
+    # (`docs/releasing.md` §RL22.26, Dgmk100); a filtered run leaves it out.
+    bootstrap, bootstrap_failed = "", False
+    if not args.filter:
+        spec = importlib.util.spec_from_file_location("bootstrap", HERE / "bootstrap.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        bootstrap_failed = module.main() != 0
+        bootstrap = "; bootstrap.js FAIL" if bootstrap_failed else "; bootstrap.js's command is the front end's"
+
+    print(f"\n{checked} cases: {checked - failures} pass" + (f", {failures} FAIL" if failures else "") + bootstrap)
+    return 1 if failures or bootstrap_failed else 0
 
 
 if __name__ == "__main__":

@@ -5,19 +5,20 @@ value; get back a typed command to pattern-match on.
 
 These are standard packages. They ship with the compiler, so a manifest never
 lists them: a module that imports `Argparse.Parser` or `Argparse.Program`
-reaches them. There are three:
+reaches them. There are four:
 
 | package | runtime | modules |
 |---|---|---|
 | `argparse` | any | `Argparse.Parser`, `Argparse.PrettyPrinter` |
 | `argparse-node` | node | `Argparse.Program` |
 | `argparse-os` | os, native | `Argparse.Program` |
+| `argparse-beam` | beam | `Argparse.Program` |
 
 The parser belongs to no platform. A `Program` runner for each platform does
 the common work of a CLI program: parsing the command line, running your code,
-and exiting with a proper return code. Both runners have the same entry points
+and exiting with a proper return code. The runners have the same entry points
 and the same `Failure`s, and the same module name, so a program moves between
-node and native with no change to its imports.
+node, native and the BEAM with no change to its imports.
 
 Built-in `--help`, `--version`, and ANSI-colored error messages are included.
 
@@ -158,7 +159,8 @@ myParser =
 
 `Argparse.Program.run` wires the parser into a `Node` program
 (`argparse-node`; `argparse-os`'s is the same with `Os.Env` where this
-has `Node`, its `env` an `Os.Env.Environment`, see `examples/os-no-subcommand/`):
+has `Node`, its `env` an `Os.Env.Environment`, see `examples/os-no-subcommand/`;
+`argparse-beam`'s has `Beam`, see `examples/beam-no-subcommand/`):
 
 ```geng
 import Argparse.Program

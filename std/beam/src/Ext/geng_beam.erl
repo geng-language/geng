@@ -1,5 +1,6 @@
 %% The `beam` package's externs (geng-lang m2-interop.md D406, §EI15): the
-%% program's arguments, environment and exit status.
+%% program's arguments, environment and exit status, and whether its standard
+%% output and standard error are terminals.
 %%
 %% Each is a `Task` extern, so each takes its arguments and then a `Succeed`
 %% and a `Fail` (D387) and answers `none`, having nothing to cancel. What they
@@ -8,11 +9,13 @@
 %% makes the text of them (D546, D547).
 
 -module(geng_beam).
--export([args/2, environment_variables/3, exit_with_code/3, set_exit_code/3]).
+-export([args/2, environment_variables/3, exit_with_code/3, set_exit_code/3,
+         standard_output_terminal/2, standard_error_terminal/2]).
 
 %% D476 · these rows answer before they return in a tree of one, so it runs
 %% them in place (geng-lang m2-beam-toptier.md §TT46).
--geng_direct([{args, 2}, {environment_variables, 3}, {set_exit_code, 3}]).
+-geng_direct([{args, 2}, {environment_variables, 3}, {set_exit_code, 3},
+              {standard_output_terminal, 2}, {standard_error_terminal, 2}]).
 
 %% `geng_rt:run_main/2` keeps the arguments `geng_main` was started with.
 args(Succeed, _Fail) ->
@@ -45,6 +48,32 @@ set_exit_code(Code, Succeed, _Fail) ->
     geng_rt:set_exit_code(Code),
     Succeed(#{}),
     none.
+
+%% Whether standard output (standard error) is a terminal, and its size: -1
+%% for no terminal, and otherwise its columns times 65536 and its rows, as
+%% `Os.Env`'s C answers. Since OTP 26, `io:getopts/1` on `standard_io` says of
+%% each of stdin, stdout and stderr whether it is a terminal; where it says
+%% nothing, an io server of a host's own, it is taken as not one.
+%% `io:columns/1` and `io:rows/1` answer `enotsup` for a terminal that has not
+%% been given a size, which is 0 here, as it is on `os` (geng-lang
+%% releasing.md §RL22.24).
+standard_output_terminal(Succeed, _Fail) ->
+    Succeed(terminal(stdout, standard_io)),
+    none.
+
+standard_error_terminal(Succeed, _Fail) ->
+    Succeed(terminal(stderr, standard_error)),
+    none.
+
+terminal(Stream, Device) ->
+    Options = try io:getopts(standard_io) catch _:_ -> [] end,
+    case erlang:is_list(Options) andalso proplists:get_value(Stream, Options, false) =:= true of
+        false -> -1;
+        true -> dimension(catch io:columns(Device)) * 65536 + dimension(catch io:rows(Device))
+    end.
+
+dimension({ok, N}) when erlang:is_integer(N), N > 0, N < 65536 -> N;
+dimension(_) -> 0.
 
 %% `NAME=value`, split at the first `=`. A name may not hold one, and a value
 %% may.
