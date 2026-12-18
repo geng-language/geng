@@ -16,7 +16,6 @@ not identical.
 
 Links:
  * The application
-   * [gren-format npmjs page](https://www.npmjs.com/package/gren-format)
    * [gren-format GitHub page](https://github.com/gilramir/gren-format)
  * The library
    * [gren-format-lib Gren package page](https://packages.gren-lang.org/package/gilramir/gren-format-lib)

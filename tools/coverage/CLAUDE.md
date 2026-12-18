@@ -14,12 +14,12 @@ and worked example.
 ## Build & run
 
 ```bash
-./build.sh                # devbox run build; produces ./app
+./build.sh                # the tree's compiler/app make Main; produces ./app
 node app --help
 ```
 
-`app` is a `platform: node` Gren application (`gren.json`); build/test only via
-devbox from inside this directory.
+`app` is a `runtime = "node"` application (`geng.toml`), built with the
+geng-lang tree's compiler, which `devbox run build` in `compiler/` makes first.
 
 ## Layout
 

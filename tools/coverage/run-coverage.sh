@@ -1,25 +1,31 @@
 #!/bin/bash
 #
-# End-to-end coverage for the initial target: the gren-format-lib test harness.
+# End-to-end coverage for the initial target: std/format's test harness.
 #   entry point : tests/Main   (NOT the CLI — different DCE)
 #   denominator : src/**
 #
-# Drives the `gren-coverage-node` command as an installed user would (see
-# DEPLOY.md — `npm install -g gren-coverage-node`), not the in-repo ./app build.
-# Run from the root of the project being measured (e.g. gren-format-lib/) —
+# Drives this directory's ./app (built by ./build.sh) and builds the measured
+# project with the tree's compiler/. Run from the root of the project being
+# measured (e.g. std/format/) —
 # this assumes the CWD is already there. Builds a sourcemapped test app, runs
 # it under V8 coverage, and joins the V8 data against a fresh index of the
 # project's sources into coverage.json (`join` indexes the --src project
 # itself). Writes intermediates under out/.
 #
-# Usage:  (cd /path/to/gren-format-lib && /path/to/gren-coverage-node/run-coverage.sh)
+# Usage:  (cd std/format && ../../tools/coverage/run-coverage.sh)
 
 set -e
 
-if ! command -v gren-coverage-node >/dev/null; then
-  echo "!! gren-coverage-node not found on PATH — see DEPLOY.md to build + install it" >&2
+TOOL_DIR=$(dirname "$(realpath "$0")")
+GENG_LANG=$(cd "${TOOL_DIR}/../.." && pwd)
+COMPILER="${GENG_LANG}/compiler"
+export PATH="${GENG_LANG}/.devbox/nix/profile/default/bin:${PATH}"
+export GENG_BIN="${COMPILER}/geng" GENG_STD="${GENG_STD:-${GENG_LANG}/std}"
+if [ ! -x "${TOOL_DIR}/app" ]; then
+  echo "!! no ${TOOL_DIR}/app — run ${TOOL_DIR}/build.sh first" >&2
   exit 1
 fi
+coverage() { node "${TOOL_DIR}/app" "$@"; }
 
 ROOT=$(pwd)   # clean absolute path (no ..) for report SF/file
 OUT="${ROOT}/out"
@@ -30,7 +36,7 @@ mkdir -p "${OUT}"
 echo "==> building the test harness with sourcemaps (output NOT *.js)"
 # Build Main from inside tests/ (its own gren app); never name the output *.js
 # or it will define the program without starting it (see PLAN.md).
-devbox run -- bash -c "cd tests && gren make Main --sourcemaps --output=cov-app" >/dev/null 2>&1
+( cd tests && node "${COMPILER}/app" make Main --sourcemaps --output=cov-app ) >/dev/null 2>&1
 
 echo "==> running the harness under V8 coverage"
 rm -rf "${COVDIR}" && mkdir -p "${COVDIR}"
@@ -47,14 +53,14 @@ echo "==> joining"
 # gren-coverage.js (the one irreducibly-JS step) for the sourcemap/V8 decode.
 # Absolute --src keeps the report's file paths clean (no ..). Its stdout summary
 # is suppressed here; the "wrote ..." note goes to stderr.
-gren-coverage-node join \
+coverage join \
   --app "${ROOT}/tests/cov-app" \
   --cov "${COVDIR}" \
   --src "${ROOT}" \
   --out "${OUT}/coverage.json" >/dev/null
 
 echo "==> rendering lcov -> ${OUT}/coverage.lcov"
-gren-coverage-node render lcov "${OUT}/coverage.json" > "${OUT}/coverage.lcov"
+coverage render lcov "${OUT}/coverage.json" > "${OUT}/coverage.lcov"
 
 if command -v genhtml >/dev/null; then
   echo "==> genhtml -> ${OUT}/html/index.html"
@@ -64,7 +70,7 @@ else
 fi
 
 # Terminal report (the four-state view).
-gren-coverage-node render text "${OUT}/coverage.json"
+coverage render text "${OUT}/coverage.json"
 
 # Propagate the test result so CI still fails on a failing suite.
 exit "${test_rc}"

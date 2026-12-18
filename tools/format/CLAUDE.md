@@ -70,7 +70,7 @@ want the verdict — `node app --show F.gren > /dev/null && echo clean`.
 ## Tests
 
 ```bash
-cd gren-format && devbox run test    # builds ./app + the test app, runs all 84
+cd tools/format && tests/run-tests.sh    # builds ./app + the test app, runs all 84
 ```
 
 CLI integration tests are in `tests/`, written in Gren on

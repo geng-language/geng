@@ -1,7 +1,5 @@
 # gren-coverage-node
 
-Published at [npmjs](https://www.npmjs.com/package/gren-coverage-node).
-
 Code coverage for **Gren applications that run on Node**. It reports coverage at
 three levels of detail — per line, per function, and per `when` / `if` branch.
 
@@ -43,22 +41,17 @@ four-state report above.
 
 ![Coverage pipeline](docs/diagrams/coverage-pipeline.png)
 
-## Install
+## Build
+
+The tool is built from the geng-lang checkout, with the tree's own compiler
+(`devbox run build` in `compiler/` first):
 
 ```bash
-npm install -g gren-coverage-node
-gren-coverage-node --help
+tools/coverage/build.sh
+node tools/coverage/app --help
 ```
 
-`gren-coverage-node` is the command used everywhere below. See
-[DEPLOY.md](./DEPLOY.md) if you'd rather build from source and install the
-tarball yourself (`./build.sh` → `npm pack` → `npm install -g
-./gren-coverage-node-*.tgz`).
-
-If you're hacking on this tool itself rather than just using it, you need
-[devbox](https://www.jetify.com/devbox) (it pins Node and the Gren compiler
-for you) — `./build.sh` produces `./app`, runnable directly as `./app
-<command>` or `node app <command>`.
+`gren-coverage-node` below stands for `node tools/coverage/app`.
 
 ## Using it in your project
 
@@ -213,13 +206,13 @@ next line doesn't wrongly mark that next line as covered.
 
 [`run-coverage.sh`](./run-coverage.sh) in this repo wraps all the steps into
 one script, run against `gren-format-lib`'s own test suite. It's a good
-template to copy for your own project. It assumes `gren-coverage-node` is already
-on your `PATH` (it checks and bails with a pointer to `DEPLOY.md` if not), and
-that the caller's working directory is already the root of the project being
-measured — so you run it as:
+template to copy for your own project. It runs this directory's `./app` (it
+checks and bails with a pointer to `build.sh` if it is not built) and builds the
+project with the tree's compiler, and it assumes the caller's working directory
+is already the root of the project being measured — so you run it as:
 
 ```bash
-( cd /path/to/gren-format-lib && /path/to/gren-coverage-node/run-coverage.sh )
+( cd std/format && ../../tools/coverage/run-coverage.sh )
 ```
 
 The core of it is:
@@ -252,9 +245,7 @@ however you like.
 ```
 build.sh                 builds the CLI into ./app (chmod +x'd)
 run-coverage.sh          the full example (build → run → join → render → html)
-package.json             npm packaging — exposes ./app as the `gren-coverage-node` bin
-DEPLOY.md                how to build, test the packaged tarball, and publish
-gren.json / devbox.json  the Gren app (platform: node)
+geng.toml                the application (runtime: node)
 src/
   Main.gren              command-line wiring + dispatch
   Coverage/Schema.gren   the coverage.json data format (decoders)
@@ -278,8 +269,4 @@ for the decode and passes its output along. Everything else is native Gren too.
 `join` locates the script by looking in the same directory as the running
 program, so **`gren-coverage.js` must sit next to the built `app`.** The build
 puts both at the top level of this repo, so this works out of the box — but if
-you move or copy `app` elsewhere, bring `gren-coverage.js` along with it. This
-also holds for the npm package: `app` and `gren-coverage.js` are packaged and
-installed side by side, and the lookup still resolves correctly through npm's
-`node_modules/.bin` symlink (Node resolves the symlink to its real path before
-`join` looks for its sibling).
+you move or copy `app` elsewhere, bring `gren-coverage.js` along with it.
