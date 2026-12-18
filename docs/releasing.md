@@ -4839,8 +4839,9 @@ The suite is 151.
 - **The old home:** a last commit on argparse's `main` (`fb64e22`) says
   where it went; the checkout is set aside as
   `vendor/geng-language/argparse.folded`. `push.sh` no longer reaches it:
-  its two commits are pushed by hand, and the repository archived, by
-  Gilbert.
+  its two commits were pushed by hand, and the repository moved by Gilbert
+  (2026-12-17) to `github.com/gilramir/geng-argparse`, kept as a backup and
+  out of the organization; the checkout's `origin` names it there.
 - **Documents:** the release notes list argparse in the standard library
   and not among the packages released with it; the site's status page lists
   it, and `reference/tooling.md`'s example manifest names geng-diff.
