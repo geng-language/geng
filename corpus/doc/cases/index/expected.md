@@ -37,7 +37,7 @@ Calendar dates and clock times, with or without an offset from UTC
 
 ## compiler 0.1.0  (standard)
 
-Common functionality of the Geng compiler
+The Geng compiler's parser, syntax tree, names and versions, on any platform
 
 - Compiler.Ast.Source: The Abstract Syntax Tree (AST) of Geng.
 - Compiler.Dependencies: Minimal version selection: which version of each package a project is built with.
