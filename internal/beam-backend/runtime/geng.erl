@@ -61,12 +61,14 @@ upper(_) -> false.
 unescape([$_, $d | Rest]) -> [$. | unescape(Rest)];
 unescape([$_, $h | Rest]) -> [$- | unescape(Rest)];
 unescape([$_, $u | Rest]) -> [$_ | unescape(Rest)];
+unescape([$_, $t | Rest]) -> [$~ | unescape(Rest)];
 unescape([C | Rest]) -> [C | unescape(Rest)];
 unescape([]) -> [].
 
 escape([$_ | Rest]) -> "_u" ++ escape(Rest);
 escape([$. | Rest]) -> "_d" ++ escape(Rest);
 escape([$- | Rest]) -> "_h" ++ escape(Rest);
+escape([$~ | Rest]) -> "_t" ++ escape(Rest);
 escape([C | Rest]) -> [C | escape(Rest)];
 escape([]) -> [].
 

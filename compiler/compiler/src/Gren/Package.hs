@@ -122,8 +122,8 @@ toJsonString (Name identifier) =
   Coerce.coerce identifier
 
 -- | The identifier's path elements, each escaped so that what is left is
--- letters, digits and underscores: @_@ is @_u@, @.@ is @_d@ and @-@ is @_h@
--- (D296). The escape is injective within an element, and an escaped element
+-- letters, digits and underscores: @_@ is @_u@, @.@ is @_d@, @-@ is @_h@ and
+-- @~@ is @_t@ (D296, Dnene176). The escape is injective within an element, and an escaped element
 -- has no character a separator could be, so a generated name joins them with
 -- whatever separator its language allows and stays injective: the JavaScript
 -- one with @$@, a dump file with @-@ and the C spike with @_s@.
@@ -136,6 +136,7 @@ escapedSegments name =
         '_' -> "_u"
         '.' -> "_d"
         '-' -> "_h"
+        '~' -> "_t"
         _ -> [c]
 
 splitSegments :: String -> [String]
@@ -149,8 +150,9 @@ splitSegments chars =
 -- lower-case, then one or more path elements, with no scheme, no empty
 -- element, no @.@ or @..@ element and no trailing slash.
 --
--- An element is ASCII letters, digits, @.@, @_@ and @-@, and does not begin or
--- end with a dot, which is Go's module path rule less the tilde. Those are the
+-- An element is ASCII letters, digits, @.@, @_@, @-@ and @~@, and does not
+-- begin or end with a dot, which is Go's module path rule. The tilde came in
+-- with Dnene176, for SourceHut's @git.sr.ht/~user/name@. Those are the
 -- characters 'escapedSegments' has an escape for.
 isValid :: String -> Bool
 isValid chars =
@@ -181,7 +183,7 @@ isHost host =
 isElement :: String -> Bool
 isElement element =
   not (null element)
-    && all (\c -> Char.isAsciiLower c || Char.isAsciiUpper c || Char.isDigit c || c == '.' || c == '_' || c == '-') element
+    && all (\c -> Char.isAsciiLower c || Char.isAsciiUpper c || Char.isDigit c || c == '.' || c == '_' || c == '-' || c == '~') element
     && notAtEitherEnd '.' element
 
 notAtEitherEnd :: Char -> String -> Bool
@@ -281,3 +283,4 @@ isIdentifierByte word =
     || word == 0x2F {-/-}
     || word == 0x5F {-_-}
     || word == 0x2D {---}
+    || word == 0x7E {-~-}

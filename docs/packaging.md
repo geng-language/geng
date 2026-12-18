@@ -438,7 +438,8 @@ Given an identifier `host/a/b/c` and a version constraint:
      (`git.corp.example/team/pkg.git/sub` — Go's rule, and the one to use
      when a server is not on the list below);
    - for **well-known hosts** — `github.com`, `bitbucket.org`, `codeberg.org`,
-     `sr.ht` — the root is the first three elements; `gitlab.com` allows
+     `gitea.com`, `opendev.org`, `git.sr.ht` (Dnene176; `sr.ht` until then)
+     — the root is the first three elements; `gitlab.com` allows
      nested groups, so it falls through to probing;
    - otherwise the resolver **probes**: `git ls-remote` on `host/a`, then
      `host/a/b`, then `host/a/b/c`, shortest first, and the first that

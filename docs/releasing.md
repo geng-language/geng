@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171); §RL22.29 has `validate`, `bump` and `diff` find a package as `install` does (Dnene172), and `geng doc` outside a project shows the whole standard library (Dnene173, `geng-doc.md` §DC25); §RL22.30 publishes and installs a package on gitlab.com, and fixes what that found (Dnene174); §RL22.31 names a new package from its clone and adds `geng package upgrade` (Dnene175).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171); §RL22.29 has `validate`, `bump` and `diff` find a package as `install` does (Dnene172), and `geng doc` outside a project shows the whole standard library (Dnene173, `geng-doc.md` §DC25); §RL22.30 publishes and installs a package on gitlab.com, and fixes what that found (Dnene174); §RL22.31 names a new package from its clone and adds `geng package upgrade` (Dnene175); §RL22.32 widens the well-known hosts and lets `~` into names (Dnene176).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -5532,4 +5532,59 @@ repositories are the first three elements, and D306 leaves `~` out of a name
 repository is `sr.ht/~user/name`, so no package there can be named, and the
 entry in D312 is never used. Either `~` comes into names (and D296's escape
 covers it), or sr.ht comes off the list; nothing was changed.
+
+### RL22.32 · More well-known hosts, and `~` in a name (Dnene176; 2026-12-18, on nene)
+
+**Where it came from.** §RL22.31 found the `sr.ht` entry of D312 unusable,
+and Gilbert asked which hosts are known and why there is a list at all. The
+list only saves the probe's requests on a first install: for a name on a
+listed host, the repository is the first three elements, and nothing else
+about the host is special (the same `https://` then `ssh://git@` URLs and the
+same tags). Measured, the request it saves: `github.com/gilramir` 0.25 s over
+https and 0.59 s over ssh, `bitbucket.org/atlassian` 0.22 s and 0.18 s,
+`codeberg.org/forgejo` 0.60 s and 0.72 s. Go keeps a list for the same
+reason (`cmd/go/internal/vcs/vcs.go`, `vcsPaths`), first made to tell its
+version-control systems apart; for other hosts it reads a `go-import` meta
+tag rather than probing, and most fetches go through `proxy.golang.org`.
+Cargo has no such question: a git dependency is a whole URL. Gilbert kept
+the list, to save the request, and asked for Go's hosts in it.
+
+Go's other hosts, checked: `hub.jazz.net` no longer answers; `git.apache.org`
+still serves git, but its repositories end in `.git`
+(`git.apache.org/repos/asf/commons-lang.git`), which the `.git` rule already
+finds with no request; `git.openstack.org` redirects to `opendev.org`, where a
+repository is `opendev.org/namespace/name`; `chiselapp.com` is Fossil, and
+`git ls-remote` gets a 403. `sr.ht` was wrong twice: SourceHut's git is on
+`git.sr.ht`, and its owners are `~user`, which D306 kept out of names.
+
+**Dnene176 · The well-known hosts are `github.com`, `bitbucket.org`,
+`codeberg.org`, `gitea.com`, `opendev.org` and `git.sr.ht`, and a path
+element may hold `~`.** That is Go's module path rule whole, as D306 had it
+less the tilde. D296's escape gives `~` as `_t`, after `_`, so it stays
+injective: `git.sr.ht/~acme/tools` is `git_dsr_dht`, `_tacme`, `tools`. The
+host may not hold one. Changed together, since each keeps its own copy:
+`Gren.Package` in the backend (`isElement`, the parser's characters,
+`escapedSegments`), `Compiler.PackageName` (`isElement`, `escapePath`), the
+BEAM backend's `escapeSegment`, and the BEAM runtime's `geng.erl`, whose
+`escape` and `unescape` are in `runtime/geng.erl` and, the same text, in
+`Runtime.geng`. The C backend escapes any character it has no rule for
+(`_x126x`), and needed nothing.
+
+**Measured.** `corpus/resolve/sourcehut-tilde`: an application depending on
+`git.sr.ht/~acme/tools`, through a `[sources]` key with a `~` in it (git
+daemon serves no `~` path), resolves with one `ls-remote` and one clone and
+no probe, and builds. The same package in a `node`, a `beam` and an `os`
+application, each run: all three print its label, and its code is in each
+program under its escaped name, `$git_dsr_dht$_tacme$tools$$Tools$label` in
+the JavaScript, the module `git_dsr_dht@_tacme@tools@Tools` in the escript,
+and `g_git_osr_oht_s_x126xacme_stools__Tools__label` in the native binary.
+A constant there was inlined into `Main` on the BEAM and checked nothing, so
+the fixture's function is recursive. `geng:name/1` gives back
+`git.sr.ht/~acme/tools Tools`, and `geng:module/2` the module. The backend's
+`Gren.PackageSpec` and `std/compiler`'s `PackageName` tests take a `~` and
+refuse one in a host. The gates it reaches pass: `resolve` 36 cases (the two
+reports that list the hosts re-recorded, only that sentence changed),
+`docs` 59, `beam`, the `compiler` suite at 552 where it was 549, and the
+backend's `Gren.PackageSpec`. A name without a `~` escapes as before, so no
+golden of any other gate moves.
 

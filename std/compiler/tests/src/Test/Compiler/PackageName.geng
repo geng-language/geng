@@ -25,6 +25,7 @@ suites =
                 , accepts "os"
                 , accepts "civil-time"
                 , accepts "a-b.example/X_y.z/Upper"
+                , accepts "git.sr.ht/~someone/tools"
                 , pure "toString gives back what was read" <| \{} ->
                     Pkg.fromString "gitlab.com/acme/tooling/argparse"
                         |> Maybe.map Pkg.toString
@@ -43,6 +44,7 @@ suites =
                     , refuses "github.com-/x/y" "a host ending with a hyphen"
                     , refuses "github..com/x/y" "a host with two dots together"
                     , refuses "git_hub.com/x/y" "an underscore in a host"
+                    , refuses "git~sr.ht/x/y" "a tilde in a host"
                     , refuses "github.com/x/.." "a .. element"
                     , refuses "github.com/./y" "a . element"
                     , refuses "github.com/.x/y" "an element beginning with a dot"
@@ -87,6 +89,8 @@ suites =
                     Expect.equal "github_dcom-gilramir-geng_hdiff" (Pkg.toFileName (name "github.com/gilramir/geng-diff"))
                 , pure "_ . and - each have an escape, and / is -" <| \{} ->
                     Expect.equal "a_ub_dc_hd-e" (Pkg.escapePath "a_b.c-d/e")
+                , pure "~ has one too, after _ so its _ is not escaped again" <| \{} ->
+                    Expect.equal "git_dsr_dht-_tsomeone-x_u_ty" (Pkg.escapePath "git.sr.ht/~someone/x_~y")
                 , pure "two identifiers that differ only in their separators differ" <| \{} ->
                     Expect.notEqual
                         (Pkg.toFileName (name "host.example/a-b/c"))

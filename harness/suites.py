@@ -266,10 +266,12 @@ SUITES = [
     # "operators over multiple lines without indent" now holds that ending.
     # 549 since releasing.md §RL22.18: Runtime.built is every runtime isBuilt
     # says yes to, linux and windows included, and builtNames says so.
+    # 552 since releasing.md Dnene176: a name may hold ~, a host may not, and
+    # escapePath gives ~ as _t.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 549, "failed": 0})],
+        [Run("Main", {"passed": 552, "failed": 0})],
         beam=True,
         native=True,
     ),

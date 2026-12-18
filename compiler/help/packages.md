@@ -21,7 +21,9 @@ repository ends in this order:
    `git.example.com/tools/checks.git/verify` is the directory `verify` of
    `git.example.com/tools/checks.git`. Nothing is probed.
 3. **A well-known host** has its repositories at the first three elements:
-   `github.com`, `bitbucket.org`, `codeberg.org` and `sr.ht`. `gitlab.com`
+   `github.com`, `bitbucket.org`, `codeberg.org`, `gitea.com`, `opendev.org`
+   and `git.sr.ht` (SourceHut, whose owners are written `~user`, as in
+   `git.sr.ht/~someone/tools`). `gitlab.com`
    is not one: a GitLab group can hold subgroups, so a repository there may
    be deeper, and it is found by asking. GitLab refuses a prefix that is not
    a repository at once, so that costs about a second.

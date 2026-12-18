@@ -135,8 +135,8 @@ report title context err =
                         """
                         A package is found from its identifier: the repository is the first path
                         element that ends in .git, or the first three elements on github.com,
-                        bitbucket.org, codeberg.org and sr.ht, or else the shortest prefix a server
-                        answers for. A [sources] entry can say where the repository is and how to
+                        bitbucket.org, codeberg.org, gitea.com, opendev.org and git.sr.ht, or else
+                        the shortest prefix a server answers for. A [sources] entry can say where the repository is and how to
                         reach it.
                         """
                     ]
@@ -280,9 +280,15 @@ sourceFor sources identifier =
         sources
 
 
+{-| The hosts whose repositories are always the first three elements of a name,
+`host/owner/repository`, so that finding one asks no server (D312). `gitlab.com`
+is not one: a group there can hold subgroups. `git.sr.ht` is SourceHut's,
+whose owners are `~user`; `opendev.org` is where Go's `git.openstack.org` went
+(Dnene176).
+-}
 wellKnownHosts : Array String
 wellKnownHosts =
-    [ "github.com", "bitbucket.org", "codeberg.org", "sr.ht" ]
+    [ "github.com", "bitbucket.org", "codeberg.org", "gitea.com", "opendev.org", "git.sr.ht" ]
 
 
 {-| The repository root of an identifier, when it can be known without asking a

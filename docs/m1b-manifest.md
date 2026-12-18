@@ -455,8 +455,8 @@ manifest of its own.
     sorts by (package, module, name).
   - **D296** (§MF4.4): a URL identifier enters a JavaScript or C name through an
     injective escape. Segments are joined by `$`, and within a segment `_` is
-    `_u`, `.` is `_d` and `-` is `_h`: `$github_dcom$x$y_hz$Basics$add`, and
-    `$core$Basics$add`. 5b measures the size difference over `bench/json`
+    `_u`, `.` is `_d` and `-` is `_h` (and `~` is `_t` since Dnene176):
+    `$github_dcom$x$y_hz$Basics$add`, and `$core$Basics$add`. 5b measures the size difference over `bench/json`
     first, against a per-program index, and the choice holds unless that
     measurement makes it untenable.
   - **D297** (§MF4.5): the front end finds `core` beside its own install
@@ -667,7 +667,8 @@ and `findCore`.
   or `-`. An element is ASCII letters, digits, `.`, `_` and `-`, not empty, and
   neither begins nor ends with a dot, which excludes `.` and `..`. That is Go's
   module path rule without its `~`, and it is exactly the characters D296's
-  escape covers. A host written with a capital is refused rather than
+  escape covers. (2026-12-18: Dnene176, `releasing.md` §RL22.32, lets `~` in,
+  for SourceHut's `git.sr.ht/~user/name`, and D296 escapes it as `_t`.) A host written with a capital is refused rather than
   lower-cased, so an identifier's bytes are its identity everywhere it is
   compared. There is no length limit.
 - **D307** — 2026-09-17. **Where `core` is, and what a manifest that lists it
@@ -948,7 +949,8 @@ against 2,078,177 before. The extra bytes were not measured by package.
 - **D312** — 2026-09-17. **Roots, transports and tags.** A root is taken, in
   order, from a `[sources]` entry naming one, a `.git` path element, the
   well-known hosts `github.com`, `bitbucket.org`, `codeberg.org` and `sr.ht` (the
-  first three elements), `geng.lock`, a root that already answered for a prefix
+  first three elements; since Dnene176, `releasing.md` §RL22.32, `gitea.com`,
+  `opendev.org` and `git.sr.ht` in place of `sr.ht`), `geng.lock`, a root that already answered for a prefix
   of the identifier, and last a probe. The third to last is equivalent to
   probing, which would stop there too, and it makes a second package in a
   repository cost nothing. `https://` then `ssh://git@host/path`, with

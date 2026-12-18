@@ -21,9 +21,11 @@ spec = do
           "github.com/geng-language/platforms/browser",
           "gitlab.com/acme/tooling/argparse",
           "git.corp.example/team/pkg.git/sub",
-          "example.com/Acme/Widget_2"
+          "example.com/Acme/Widget_2",
+          "git.sr.ht/~someone/tools",
+          "github.com/x~y"
         ]
-        `shouldBe` replicate 6 True
+        `shouldBe` replicate 8 True
 
     it "refuses Gren's author/project, a bare host and malformed paths" $
       map Pkg.isValid
@@ -38,7 +40,7 @@ spec = do
           "github.com/../x",
           "GitHub.com/x",
           "https://github.com/x",
-          "github.com/x~y",
+          "git~sr.ht/x",
           ".github.com/x",
           ""
         ]
@@ -54,6 +56,10 @@ spec = do
     it "escapes each path element" $
       Pkg.escapedSegments (named "github.com/geng-language/my_pkg")
         `shouldBe` ["github_dcom", "geng_hlanguage", "my_upkg"]
+
+    it "escapes a tilde (Dnene176)" $
+      Pkg.escapedSegments (named "git.sr.ht/~someone/tools")
+        `shouldBe` ["git_dsr_dht", "_tsomeone", "tools"]
 
     it "writes core and a hosted package the way D296 shows" $ do
       js "core" "Basics" "add" `shouldBe` "$core$$Basics$add"
