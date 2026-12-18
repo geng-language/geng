@@ -55,6 +55,11 @@ cabal update         # cabal fetches the backend's dependencies from Hackage
 
 `./build_dev_bin.sh` instead of `./build_bin.sh` gives the `-O0` backend.
 
+`compiler/cabal.project` pins the Hackage index the backend's dependencies
+are chosen from (`index-state`), so every machine builds the same versions,
+the ones `THIRD-PARTY-NOTICES.md` lists. If cabal says the index is older
+than that, run `cabal update`.
+
 ## Running it
 
 The front end finds the standard library (`std/`) and the `geng help` pages

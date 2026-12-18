@@ -7,7 +7,7 @@ offline on Ubuntu 24.04 and RHEL 8 and 9 (§RL12, Dnene79, 2026-11-30);
 how breaking changes are made before and after 1.0 is proposed in §RL13
 (2026-12-03); the final package list, where each repository goes, and the
 order to 0.1.0 are proposed in §RL14 (2026-12-05), and Gilbert answered
-its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100).**
+its questions the same day (§RL14.7, §RL14.8, §RL14.10, §RL14.11, Dnene93–Dnene105); §RL14.12 is the plan as it stands. §RL15 is step 1.1, the standard library beside the toolchain (Dnene106–Dnene108); §RL16 and §RL17 are steps 1.2 and 1.3; §RL18 is step 1.4, the breaks (Dnene115–Dnene119); §RL19 is step 1.5, a race that keeps what its readers took (Dnene122). §RL21 is step 2, the repositories, with the fold before 0.1.0 (Dgmk78–Dgmk82), 0.1.0 itself (§RL21.9) and `gren-format` folded in (§RL21.10, Dgmk83). §RL22 is step 1.7, the binary tarball, starting with the C compiler a build finds (Dgmk84); `geng init` and `validate` are fixed (§RL22.6) and `simulation` is standard (§RL22.7); the binary tarball is built (§RL22.8); the gate's images have OTP 27 (§RL22.9); `release/gate.sh` is the release gate (§RL22.13); the cache prunes itself (§RL22.14, Dgmk94) and is one directory (§RL22.15, Dgmk95); `harness/https.py` is the `https://` resolver gate, waiting on the packages' tags and visibility (§RL22.16); the documentation, the release notes and `release/release.sh` (§RL22.17); `Runtime.built` names linux and windows (§RL22.18); Dgmk96, `Geng` in place of `Unicode` (§RL22.19); the standard library says its version once (§RL22.20); §RL22.21 surveys `argparse` as a standard package and `geng` on it, §RL22.22 makes it one (Dgmk97), §RL22.23 moves `geng`'s command line onto it, and §RL22.24 gives it a runner for the BEAM (Dgmk98); §RL22.25 credits what Geng is built from, in `THIRD-PARTY-NOTICES.md` and `LICENSES/` (Dgmk99); §RL22.26 builds the first front end with `compiler/bootstrap.js`, with no seed, and the backend reads every JSON escape (Dgmk100); §RL22.28 pins the backend's Hackage index (Dnene171).**
 Gilbert asked for this so that applications, starting with
 `~/prj/hangil-collab`, can build in CI against a released Geng instead of a
 checkout of this tree.
@@ -5252,3 +5252,63 @@ compiler" said what `compiler-common` was beside `compiler-node`; it is now
 "The Geng compiler's parser, syntax tree, names and versions, on any
 platform" (76 characters), as `argparse`'s says "on any platform". The
 `geng doc` index golden and `Help.Standard` follow; `docs` 59.
+
+### RL22.28 · The backend's Hackage index is pinned (Dnene171; 2026-12-17, on nene)
+
+Gilbert asked for a one-off test of the release from outside: a source
+tarball, the toolchain built from it, and puritty, ohnotype and the Story
+Point Saloon cloned from GitHub, built and tested with it. The tarball could
+not be made on nene. `release/src-tarball.py` runs `scripts/notices.py`
+first, and on nene the check found eight problems. These were four packages at
+versions other than the table's: `directory` 1.3.11.1, `file-io` 0.2.1,
+`scientific` 0.3.10.0 and `text` 2.1.5, where the table, written from
+gmktec7's plan (§RL22.25), has 1.3.11.0, 0.2.0, 0.3.8.1 and 2.1.4.
+
+**Why:** nothing pinned what cabal resolves. `compiler/` had no
+`cabal.project`, so the backend's plan was the newest that `gren.cabal`'s
+bounds allow in whichever Hackage index the machine last fetched. nene's
+was fetched after those four releases (2026-09-27 to 2026-12-14),
+gmktec7's before. The two machines built backends from different code, and
+a tarball's `hackage/` would have depended on the machine that made it.
+
+**Dnene171 · `compiler/cabal.project` pins the Hackage index.** It says
+`index-state: hackage.haskell.org 2026-09-01T00:00:00Z`, a time between
+`directory` 1.3.11.0 (2026-05-27), the newest package the table holds, and
+`scientific` 0.3.9.0 (2026-09-27), the first upload it does not hold. At that
+state cabal resolves on nene exactly the plan the table lists, so the
+notices and gmktec7's tested backend stay as they are, and `notices.py`
+reports 0 problems. A machine whose index is newer resolves the same plan;
+one whose index is older needs `cabal update` first. The tarball's
+`build.sh` writes its own `cabal.project` from `hackage/constraints` and
+does not read this one. Moving the backend to newer packages means moving
+the index-state, then `scripts/notices.py --update`, in one commit.
+
+**Measured with the pin:** the backend builds (`scientific` 0.3.8.1 is
+the one package rebuilt; the plan's test suite also moves back, to `hspec`
+2.11.17 and `tasty` 1.5.4), and its own tests pass, 570 examples.
+`release/src-tarball.py` makes the tarball with its notices check: 10.4 MB,
+43 Hackage packages, 14 of them revised. From it, `build.sh` builds the
+toolchain (the front end agrees with its first build byte for byte), and
+`install` and `check` pass: the notices (52 licences), `geng help`, node,
+hello with clang, and native with clang 21.1.8 and gcc 15.3.0.
+
+**The one-off test itself**, run before the pin with the notices check
+stepped around: the tarball's toolchain, and fresh clones from GitHub with
+their `[sources]` paths into geng-lang's `vendor/` removed, so that explore
+and geng-i18next came from GitHub at their `v0.1.0` tags:
+- the Story Point Saloon: `bin/test` 57, `bin/check --end-to-end` (the
+  locales, the web and server builds, 21 end-to-end checks);
+- ohnotype: `make test` 207, `make site`, `make checks` (0 new, 0 gone),
+  `make browser-test` (18 rounds, no errors);
+- puritty: `harness/units.py --no-windows`, 12 of 12 runs at their counts
+  (vt 269, tmux 171, app 1019 on node and Linux, and the ssh suites);
+  `app/build.sh` (93 modules); `scripts/checks.sh` (0 new, 0 gone).
+
+It found two things in the projects, both fixed in them with this commit:
+their `geng.toml`s still named geng-lang's `vendor/` (now gone: each
+`geng.lock` names the tag's commit), and in a fresh puritty clone the unit
+gate's checks failed with no message, since `scripts/checks.sh` compiles
+against the xcb-imdkit that `app/build.sh` builds (puritty's README, the
+script and `harness/units.py` now say to build first, and the script says
+so when it has not been).
+
