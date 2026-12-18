@@ -15,6 +15,11 @@
 - The top-level help says "The complete list of other commands:" before
   its list of every command, where it said "There are a bunch of other
   commands as well though. Here is a full list:"
+- The help for a program run with no command says "Give one of these
+  commands:", and for a prefix run with no command after it, "This prefix
+  needs one of these commands after it:", where both said "In order to do
+  something useful, you need to give me a command. Here's a full list:"
+  (the prefix's with "This is just a prefix." before it)
 
 ### Fixed
 
