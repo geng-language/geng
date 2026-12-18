@@ -16,6 +16,7 @@ import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Git
+import HttpServer
 import Json.Decode as Decode
 import Json.Encode as Json
 import Meta
@@ -48,6 +49,7 @@ import Terminal.PackageUninstall
 import Terminal.PackageValidate
 import Terminal.Parser as CliParser
 import Terminal.Paths
+import Terminal.Preview
 import Terminal.Profile
 import Terminal.Protobuf
 import Terminal.Refine
@@ -711,6 +713,9 @@ parseCommand context compilerPath =
                                     (Compiler.Backend.PackageValidate backendFlags)
                             )
                         |> Task.onError (endWithErrorReport (Report.Terminal printOpts))
+
+                CliParser.PackagePreview flags ->
+                    commandPackagePreview context compilerPath flags
 
                 CliParser.PackageBump ->
                     Terminal.PackageInstall.readProjectOutline context.fsPermission
@@ -2114,6 +2119,158 @@ withLookup context compilerPath json respond =
         |> Task.andThen resolveOrCore
         |> Task.andThen lookup
         |> Task.onError (endWithErrorReportIn context reportType)
+
+
+{-| `geng package preview` (geng-lang `geng-doc.md` §DC26, Dnene177): the
+server is `Terminal.Preview`'s; each build resolves the package again, so a
+change to geng.toml is read, and asks the binary twice, with JSON reports
+captured: the documentation as `geng doc` reads it with every dependency's
+(`DocsLookup`), and as `geng package validate` builds it (`DocsDevNull`),
+whose refusals are the banner's. -}
+commandPackagePreview : Context -> Path -> CliParser.PreviewFlags -> Task x Int
+commandPackagePreview context compilerPath flags =
+    let
+        quiet =
+            Terminal.Help.getNullStream
+                |> Task.map WebStream.writable
+
+        removeQuietly dir =
+            FileSystem.remove context.fsPermission { recursive = True } dir
+                |> Task.map (\_ -> {})
+                |> Task.onError (\_ -> Task.succeed {})
+
+        docsRun resolution output =
+            captureBackend context
+                compilerPath
+                (Compiler.Backend.Docs
+                    { output = Just output
+                    , report = Just {}
+                    , projectPath = resolution.projectPath
+                    , outline = resolution.outline
+                    , rootSources = resolution.rootSources
+                    , dependencies = resolution.dependencies
+                    }
+                )
+
+        build =
+            quiet
+                |> Task.andThen (\stream -> resolveProject { context | stdout = stream, interactive = False })
+                |> Task.andThen
+                    (\resolution ->
+                        when resolution.outline is
+                            Outline.App _ ->
+                                Task.fail (Report.create "NOT A PACKAGE" Nothing (PP.words "geng package preview shows a package's documentation, and this project is an application: its geng.toml has an [application] table, where a package's has a [package] table."))
+
+                            Outline.Pkg pkg ->
+                                FileSystem.makeTempDirectory context.fsPermission "geng-preview-"
+                                    |> Task.mapError (\e -> Report.create "CANNOT MAKE A TEMPORARY DIRECTORY" Nothing (PP.words (FileSystem.errorToString e)))
+                                    |> Task.andThen
+                                        (\dir ->
+                                            let
+                                                file =
+                                                    Path.append (Path.fromPosixString "lookup.json") dir
+                                            in
+                                            docsRun resolution (Compiler.Backend.DocsLookup (context.pathToString file))
+                                                |> Task.andThen
+                                                    (\lenient ->
+                                                        if lenient.status /= 0 then
+                                                            Task.succeed (Err lenient)
+
+                                                        else
+                                                            FileSystem.readFile context.fsPermission file
+                                                                |> Task.map (\bytes -> Ok (Bytes.toString bytes |> Maybe.withDefault ""))
+                                                                |> Task.onError (\e -> Task.succeed (Err { status = 1, errors = "The compiler wrote no documentation: " ++ FileSystem.errorToString e }))
+                                                    )
+                                                |> Task.andThen
+                                                    (\lookup ->
+                                                        (when lookup is
+                                                            Ok _ ->
+                                                                docsRun resolution Compiler.Backend.DocsDevNull
+
+                                                            Err _ ->
+                                                                Task.succeed { status = 0, errors = "" }
+                                                        )
+                                                            |> Task.map (\check -> { lookup = lookup, check = check })
+                                                    )
+                                                |> Task.andThen (\runs -> removeQuietly dir |> Task.map (\_ -> runs))
+                                                |> Task.onError (\report -> removeQuietly dir |> Task.andThen (\_ -> Task.fail report))
+                                        )
+                                    |> Task.andThen
+                                        (\runs ->
+                                            FileSystem.readFile context.fsPermission (Path.append (Path.fromPosixString "README.md") resolution.projectPath)
+                                                |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "")
+                                                |> Task.onError (\_ -> Task.succeed "")
+                                                |> Task.map
+                                                    (\readme ->
+                                                        { name = PackageName.toString pkg.name
+                                                        , version = SemanticVersion.toString pkg.version
+                                                        , summary = pkg.summary
+                                                        , readme = readme
+                                                        , groups =
+                                                            when pkg.exposedModules is
+                                                                Outline.ExposedArray modules ->
+                                                                    [ { name = "", modules = Array.map ModuleName.toString modules } ]
+
+                                                                Outline.ExposedDict byGroup ->
+                                                                    Dict.foldl (\group modules acc -> Array.pushLast { name = group, modules = Array.map ModuleName.toString modules } acc) [] byGroup
+                                                        , lookup = runs.lookup
+                                                        , check = runs.check
+                                                        }
+                                                    )
+                                        )
+                    )
+    in
+    HttpServer.initialize
+        |> Task.andThen
+            (\http ->
+                Terminal.PackageInstall.readProjectOutline context.fsPermission
+                    |> Task.mapError Terminal.PackageInstall.prettifyProjectOutlineError
+                    |> Task.andThen
+                        (\projectOutline ->
+                            Terminal.Preview.run
+                                { http = http
+                                , fs = context.fsPermission
+                                , stdout = context.stdout
+                                , projectPath = projectOutline.projectPath
+                                , toString = context.pathToString
+                                , host = Maybe.withDefault "127.0.0.1" flags.host
+                                , port = Maybe.withDefault 8000 flags.port
+                                , portGiven = flags.port /= Nothing
+                                , build = build
+                                }
+                        )
+            )
+        |> Task.map (\_ -> 0)
+        |> Task.onError (endWithErrorReportIn context (Report.Terminal (printOptsIn context)))
+
+
+{-| A run of the binary whose standard error is kept, not passed on: with
+`--report=json` that is the report, for the caller to read. Its standard
+output is read and dropped. -}
+captureBackend : Context -> Path -> Compiler.Backend.Command -> Task Report Terminal.Preview.Captured
+captureBackend context compilerPath backendCommand =
+    startBackend context compilerPath Dict.empty
+        |> Task.andThen
+            (\child ->
+                let
+                    exited =
+                        ChildProcess.waitForExit child |> Task.map Ending.status
+                in
+                when ChildProcess.streams child is
+                    Nothing ->
+                        exited |> Task.map (\status -> { status = status, errors = "" })
+
+                    Just streams ->
+                        Task.map2 (\_ errorChunks -> errorChunks)
+                            (Task.concurrent
+                                [ Task.race (WebStream.write (encodeForIn context backendCommand) streams.input |> Task.andThen (\_ -> Task.map (\_ -> {}) exited)) [ Task.map (\_ -> {}) exited ]
+                                , collect streams.output [] |> Task.map (\_ -> {})
+                                ]
+                            )
+                            (collect streams.error [])
+                            |> Task.andThen (\errorChunks -> exited |> Task.map (\status -> { status = status, errors = Bytes.flatten errorChunks |> Bytes.toString |> Maybe.withDefault "" }))
+                            |> Task.mapError (\e -> Report.create "CANNOT TALK TO THE COMPILER BACKEND" Nothing (PP.words (WebStream.errorToString e)))
+            )
 
 
 {-| `geng package diff`, as `parseUserArgs` dispatches it. -}

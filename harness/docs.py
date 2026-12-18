@@ -832,6 +832,134 @@ def site_unbranded() -> list[str]:
 AST = REPO / "corpus" / "ast"
 
 
+def preview() -> list[str]:
+    """`geng package preview` (geng-doc.md §DC26, Dnene177) on the doc corpus's
+    `rough`, a package written without its documentation, in a copy: the pages
+    are served with the banner listing what `geng package validate` refuses and
+    links into core; a save replaced twice by renaming and then edited, as
+    `sed -i` and many editors save, is seen, and the pages say the gaps are
+    gone; a change that does not compile keeps the pages with the problem on
+    them; and a port in use is said before any build."""
+    import socket
+    import time
+    import urllib.request
+    import urllib.error
+
+    work = WORK / "preview"
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(DOC / "packages" / "rough", work)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    log = work.parent / "preview.log"
+    problems: list[str] = []
+
+    def get(path: str) -> tuple[int, str, dict]:
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        opener = urllib.request.build_opener(NoRedirect)
+        try:
+            with opener.open(base + path, timeout=30) as r:
+                return r.status, r.read().decode(), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(), dict(e.headers)
+
+    def generation() -> int:
+        try:
+            return json.loads(get("/_preview/state")[1])["generation"]
+        except (OSError, ValueError, KeyError):
+            return -1
+
+    def wait(what, test, seconds: float = 120) -> bool:
+        end = time.time() + seconds
+        while time.time() < end:
+            if test():
+                return True
+            if server.poll() is not None:
+                problems.append(f"the preview ended while waiting for {what}:\n{ANSI.sub('', log.read_text())[-2000:]}")
+                return False
+            time.sleep(0.2)
+        problems.append(f"no {what} in {seconds:.0f} s:\n{ANSI.sub('', log.read_text())[-2000:]}")
+        return False
+
+    source = work / "src" / "Rough.geng"
+    with open(log, "w") as out:
+        server = subprocess.Popen(["node", str(FORK / "app"), "package", "preview", f"--port={port}"],
+                                  cwd=work, env=env(), stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        if not wait("first build", lambda: "The preview is at" in log.read_text()):
+            return problems
+        said = ANSI.sub("", log.read_text())
+        if f"{base}/github.com/geng-language/doc-rough/" not in said:
+            problems.append(f"the preview does not say where it is:\n{said[-1500:]}")
+        if "that geng package validate refuses" not in said or "NO DOCS" not in said:
+            problems.append(f"the terminal does not list rough's gaps:\n{said[-1500:]}")
+        status, _, headers = get("/github.com/geng-language/doc-rough")
+        if status != 302 or headers.get("Location", headers.get("location")) != "/github.com/geng-language/doc-rough/":
+            problems.append(f"a package's directory without its slash is {status}, not a redirect to it with one")
+        status, page, _ = get("/github.com/geng-language/doc-rough/Rough.html")
+        if status != 200:
+            problems.append(f"Rough.html is {status}")
+        if "refuses this documentation" not in page or "NO DOCS" not in page:
+            problems.append("Rough.html's banner does not list what validate refuses")
+        if "/_preview/state" not in page:
+            problems.append("Rough.html has no script to reload it")
+        if "core/Basics.html#Int" not in page:
+            problems.append("Rough.html's Int is not a link into core")
+        if get("/core/Basics.html")[0] != 200:
+            problems.append("core's pages are not served beside the package's")
+        first = generation()
+
+        # a save replaced twice, then edited in place
+        documented = source.read_text().replace(
+            "module Rough exposing (double, half, Pair)\n",
+            "module Rough exposing (double, half, Pair)\n\n{-| Rough.\n\n@docs double, half, Pair\n\n-}\n").replace(
+            "\ntype alias Pair", "\n{-| Two numbers. -}\ntype alias Pair").replace(
+            "\ndouble : Int", "\n{-| Twice. -}\ndouble : Int")
+        for text in (source.read_text() + "\n", source.read_text()):
+            (work / "src" / "Rough.geng~").write_text(text)
+            (work / "src" / "Rough.geng~").rename(source)
+            time.sleep(0.3)
+        if not wait("build after the replacements", lambda: generation() > first):
+            return problems
+        settled = generation()
+        time.sleep(0.5)
+        with open(source, "w") as f:
+            f.write(documented)
+        if not wait("build after a save", lambda: generation() > settled and "finds nothing missing" in get("/github.com/geng-language/doc-rough/Rough.html")[1]):
+            return problems
+
+        # a change that does not compile
+        fixed = generation()
+        with open(source, "a") as f:
+            f.write("\nbroken : Int\nbroken = \"x\"\n")
+        if not wait("build after a broken save", lambda: generation() > fixed):
+            return problems
+        status, page, _ = get("/github.com/geng-language/doc-rough/Rough.html")
+        if status != 200 or "does not build" not in page or "Twice." not in page:
+            problems.append(f"a broken save does not keep the last pages with the problem on them ({status})")
+
+        # a port in use, said before a build
+        start = time.time()
+        p = subprocess.run(["node", str(FORK / "app"), "package", "preview", f"--port={port}"],
+                           cwd=work, env=env(), capture_output=True, text=True, timeout=120)
+        if p.returncode == 0 or "is in use" not in p.stdout + p.stderr or "Building" in p.stdout:
+            problems.append(f"a second preview on the same port does not stop before building:\n{ANSI.sub('', p.stdout + p.stderr)[-1500:]}")
+        elif time.time() - start > 10:
+            problems.append(f"a port in use took {time.time() - start:.1f} s to say")
+    finally:
+        import os
+        import signal
+        try:
+            os.killpg(server.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        server.wait(timeout=30)
+    return problems
+
+
 def ast(cwd: Path, args: list[str]) -> tuple[int, list, list]:
     """`geng generate ast` in `cwd`: its exit status, its trees and its JSON reports."""
     r = subprocess.run(["node", str(FORK / "app"), "generate", "ast", "--report=json", *args],
@@ -993,6 +1121,17 @@ def main() -> None:
             else:
                 passed += 1
                 print(f"ok   {name}")
+
+    if not a.filter or "preview" in a.filter:
+        problems = preview()
+        if problems:
+            failed += 1
+            print("FAIL preview")
+            for prob in problems:
+                print("     " + prob.replace("\n", "\n     "))
+        else:
+            passed += 1
+            print("ok   preview")
 
     if not a.no_standard and (not a.filter or "site" in a.filter):
         root = WORK / "site" / toolchain_version()

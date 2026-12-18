@@ -159,6 +159,15 @@ will find it: in the directory `verify` of a clone of
 `git@git.example.com:tools/checks.git`, it is
 `git.example.com/tools/checks/verify`.
 
+Before publishing, `geng package preview` shows the package's documentation in
+a browser as it will look once published, at `http://127.0.0.1:8000/`, with
+every dependency's beside it so their types are links. It draws the pages
+again whenever a source file, the README or `geng.toml` changes, and an open
+page reloads itself. It shows the documentation as it is, gaps and all, and
+lists what `geng package validate` will refuse in a banner on each page and in
+the terminal. `--port` chooses the port, and `--host=0.0.0.0` serves it on
+every interface, for a browser on another machine.
+
 Publishing is tagging. With the version in `geng.toml`:
 
 ```

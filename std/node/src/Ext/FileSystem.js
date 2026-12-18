@@ -498,6 +498,10 @@ function devNull(succeed, fail) {
 // that cannot be watched fails the task; an error from a running watcher
 // stops it, as there is no task left to fail.
 function watch(makeError, events, build, recursive, pathString, succeed, fail) {
+  if (recursive && process.platform === "linux") {
+    watchTree(makeError, events, build, pathString, succeed, fail);
+    return;
+  }
   var watcher;
   try {
     watcher = fs.watch(
@@ -520,6 +524,103 @@ function watch(makeError, events, build, recursive, pathString, succeed, fail) {
     watcher.close();
   });
   succeed(watcher);
+}
+
+// A recursive watch on Linux, where node's follows each file by its inode:
+// a file replaced by renaming another over it, as `sed -i` and many editors
+// save, is lost to node's watch after the second replacement, and nothing
+// that file does afterwards is reported (geng-lang geng-doc.md §DC26). Here
+// every directory is watched by name instead, which inotify keeps through any
+// replacement, and a directory that appears is watched as well. A directory
+// that cannot be read is left out rather than failing the watch, as node's
+// does by throwing (nodejs/node#66791); only the root must be watchable. Names
+// are relative to the root, with "/", as node gives them.
+function watchTree(makeError, events, build, root, succeed, fail) {
+  var watchers = new Map();
+  var closed = false;
+
+  function drop(rel) {
+    watchers.forEach(function (w, key) {
+      if (key === rel || key.startsWith(rel + "/")) {
+        w.close();
+        watchers.delete(key);
+      }
+    });
+  }
+
+  function add(rel) {
+    if (closed || watchers.has(rel)) {
+      return;
+    }
+    var full = rel === "" ? root : path.join(root, rel);
+    var w = fs.watch(full, {}, function (eventType, filename) {
+      if (closed) {
+        return;
+      }
+      var name = filename ? (rel === "" ? String(filename) : rel + "/" + String(filename)) : null;
+      var names = name === null ? [] : [name];
+      if (eventType === "change") {
+        events.emit(build(true, names));
+      } else if (eventType === "rename") {
+        events.emit(build(false, names));
+        if (name !== null) {
+          fs.stat(path.join(root, name), function (err, stats) {
+            if (closed) {
+              return;
+            }
+            if (!err && stats.isDirectory()) {
+              addTree(name);
+            } else if (err) {
+              drop(name);
+            }
+          });
+        }
+      }
+    });
+    w.on("error", function () {
+      w.close();
+      watchers.delete(rel);
+    });
+    watchers.set(rel, w);
+  }
+
+  function addTree(rel) {
+    try {
+      add(rel);
+    } catch (err) {
+      if (rel === "") {
+        throw err;
+      }
+      return;
+    }
+    var entries;
+    try {
+      entries = fs.readdirSync(rel === "" ? root : path.join(root, rel), { withFileTypes: true });
+    } catch (err) {
+      return;
+    }
+    entries.forEach(function (entry) {
+      if (entry.isDirectory()) {
+        addTree(rel === "" ? entry.name : rel + "/" + entry.name);
+      }
+    });
+  }
+
+  try {
+    addTree("");
+  } catch (err) {
+    fail(makeError(err.code || "", err.message || ""));
+    return;
+  }
+  succeed({
+    close: function () {
+      closed = true;
+      watchers.forEach(function (w) {
+        w.close();
+      });
+      watchers.clear();
+    },
+  });
 }
 
 function unwatch(watcher, succeed, fail) {

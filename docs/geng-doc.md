@@ -8,7 +8,8 @@ is surveyed (§DC15), decided (Dgmk50–Dgmk52) and built (§DC16). Piece 4,
 `geng help`, is surveyed, decided (§DC17, Dgmk53–Dgmk56) and built (§DC18);
 its pages are read from disk (§DC19, Dgmk57), and the standard library's
 docs cite no design (§DC20, Dgmk58). Piece 7, the HTML site, is built
-(§DC24, Dnene155).**
+(§DC24, Dnene155), and `geng package preview` serves a package's pages
+while its author writes them (§DC26, Dnene177).**
 Gilbert asked for a help and documentation system that serves people and LLMs
 alike. An LLM writing Geng needs three things it cannot get today: the syntax,
 the list of standard packages and their modules, and a package's documentation
@@ -1810,3 +1811,89 @@ module from `os`, and `geng doc FileSystem.readFile` the function from `node`.
 `geng help --llm` there, whose index is now the whole standard library, is
 19,431 characters, under its budget of 48,000 (§DC17.5).
 
+
+## DC26 · Dnene177 · `geng package preview` (2026-12-18, on nene)
+
+Gilbert asked for what Gren's `gren-doc-preview` is to a Gren package author:
+the package's documentation drawn as the package site draws it, served from
+the author's machine, while they write it. Gren's comes with the site's
+server (`gren-packages` 6.0.1 on npm, Robin Heggelund Hansen's): run in a
+package, it builds `docs.json`, stores it in the site's database and serves
+the site on port 3000. Its README says it does not reload: the author starts
+it again after each change. It renders what the site's own code renders, which
+is the point of it.
+
+Geng's site is drawn by the compiler (§DC24.3, Dnene155), so a preview needs
+no second renderer. `geng generate docs --html` already drew a local package as
+the site would, with two gaps for an author at work: it refuses a package
+whose documentation has a gap, which is right before publishing and in the
+way while writing, and its tree holds only the packages documented into it,
+so `String` in a signature is text rather than a link to `core`.
+
+**Dnene177 · `geng package preview` serves a package's documentation from
+this machine, as the site draws it, and draws it again when the package
+changes. It shows the documentation as it is and says what `geng package
+validate` refuses, on every page and in the terminal. It listens on
+127.0.0.1, port 8000 or the next free one, and `--host` and `--port` say
+otherwise: `--host=0.0.0.0` serves it on every interface.**
+
+- **A build** is two runs of the binary, each with `--report=json` and its
+  standard error kept rather than printed (`captureBackend`). The first is
+  `geng doc`'s lookup (`DocsLookup`, §DC16): the package's documentation read
+  as a reader reads it, never refused (`Build.KeepReadDocs`), and every
+  dependency's from the cache. The second is the strict build
+  `geng package validate` makes (`DocsDevNull`, `Docs.fromModule`), whose
+  refusals are the banner's list. The package is resolved again for each
+  build, so a change to `geng.toml` is read.
+- **The pages** are `Docs.Site.render`'s, from the package and every
+  dependency in the lookup, so a type from `core` or any other dependency is
+  a link and its pages are there. They are kept in memory and served from it.
+  The title is "Preview of NAME VERSION", and the footer says the preview
+  made them, so a screenshot is not mistaken for the site.
+- **The banner** goes after each page's `<body>`, as it is served: green when
+  validate refuses nothing; amber with each refusal as the terminal shows it
+  when it refuses something; red, over the last pages that built, when a
+  change does not compile. A strict build stops at a module's first
+  refusal, as validate does, so fixing one can show the next.
+- **Reloading.** Each page carries a script that asks `/_preview/state`
+  every second for the build's number and reloads when it has changed. The
+  package's directory is watched (`FileSystem.watchRecursive`); a change to
+  a `.geng` file, the README or `geng.toml` starts a build 150 ms later, so an
+  editor's several events for one save make one build, and a change during a
+  build makes one more after it. Builds run in a process of their own, so
+  pages are served while one runs.
+- **Listening comes first,** so a port in use is said at once, before a build
+  is spent: without `--port`, the next of 20 ports is tried; with it, the
+  command stops.
+
+**Node's recursive watch loses a replaced file on Linux.** The first
+version's reload missed every change after two `sed -i` edits. Node 22's
+recursive `fs.watch` on Linux follows each file by its inode, and after a
+file has been replaced twice by renaming another over it, which is how
+`sed -i` and many editors save, it reports nothing more about that file. A
+watch of the directory, which inotify keeps by name, sees every one.
+`std/node`'s `FileSystem.watchRecursive` now does that on Linux
+(`watchTree` in `Ext/FileSystem.js`): every directory under the root is
+watched, one that appears is watched too, and one that cannot be read is
+left out rather than ending the watch. Node's crashes the process in that
+case (nodejs/node#66791). The replacement is not reported to node; no open
+issue names it. `corpus/accept/node-filesystem-watch` has a row that
+replaces a file twice and then writes it. On node's watch the row says "the
+write after them is lost (end.txt)" on all 16 node runs; on this one it
+passes on all 16, three runs in a row. A recursive watch sees a directory
+made after it began, which has a row too.
+
+**The gate.** The docs gate's `preview` check runs the command on the doc
+corpus's `rough`, a package written without its documentation. It checks:
+the terminal's list of refusals and the URL; a package's directory without
+its slash redirected to it with one; the banner and the reload script on a
+module page; `Int` as a link into `core`, and `core`'s pages served; a file
+replaced twice and then saved, with the next build's banner saying nothing
+is missing; a change that does not compile keeping the last pages, with
+the problem on them; and a second preview on the same port stopping before
+it builds. With node's own watch the check fails with "no build after a
+save".
+
+**Measured** on nene: the first build of `std/argparse`'s copy, from start
+to the URL, 0.8 s with the cache warm. From a save to the new pages being
+served, debounce included, 0.74 s.

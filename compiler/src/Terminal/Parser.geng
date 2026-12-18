@@ -8,6 +8,7 @@ module Terminal.Parser exposing
     , FormatFlags
     , HelpOptions
     , MakeFlags
+    , PreviewFlags
     , ProfileOptions
     , ProtobufFlags
     , ReleaseFlags
@@ -41,6 +42,7 @@ type Command
     | PackageOutdated
     | PackageUpgrade (Maybe PackageName)
     | PackageValidate { offline : Bool }
+    | PackagePreview PreviewFlags
     | PackageBump
     | PackageDiff DiffArgs
     | Paths Paths.Options
@@ -162,6 +164,14 @@ type alias ChecksOptions =
     , html : Maybe String
     , baseline : Maybe String
     , update : Bool
+    }
+
+
+{-| `geng package preview` (geng-lang `geng-doc.md` §DC26): where to serve
+the pages. -}
+type alias PreviewFlags =
+    { port : Maybe Int
+    , host : Maybe String
     }
 
 
@@ -1068,6 +1078,37 @@ packageCommands =
             , builder = \arg _flags -> PackageUpgrade arg
             }
         |> Argparse.Parser.withCommand
+            { word = "preview"
+            , arguments = Argparse.Parser.noArgs
+            , flags =
+                Argparse.Parser.initFlags (\port host -> { port = port, host = host })
+                    |> Argparse.Parser.flag (Argparse.Parser.LongOnly "port") portParser "The port to serve on. Without this, 8000, or the next free one after it."
+                    |> Argparse.Parser.flag (Argparse.Parser.LongOnly "host") hostParser "The address to serve on. Without this, 127.0.0.1, so only this machine can read the pages; --host=0.0.0.0 serves on every interface, and other machines reach the pages at this one's address."
+            , commonDescription = Nothing
+            , summary = "The `preview` command shows your package's documentation in a browser, as it will look once published:"
+            , example =
+                PP.verticalBlock
+                    [ PP.text "geng package preview"
+                        |> PP.indent
+                        |> PP.color PP.Green
+                    , PP.empty
+                    , PP.words
+                        """
+                        It serves the pages from this machine, with every dependency's beside them so
+                        their types are links, and draws them again whenever a source file, the README
+                        or geng.toml changes; an open page reloads itself.
+                        """
+                    , PP.empty
+                    , PP.words
+                        """
+                        It shows the documentation as it is, gaps and all, and lists what geng package
+                        validate will refuse in a banner on every page and in the terminal. A change
+                        that does not compile leaves the last pages that did, with the problem on them.
+                        """
+                    ]
+            , builder = \_args flags -> PackagePreview flags
+            }
+        |> Argparse.Parser.withCommand
             { word = "validate"
             , arguments = Argparse.Parser.noArgs
             , flags =
@@ -1253,6 +1294,38 @@ releaseDirParser =
         [ "release"
         , "_build/release"
         ]
+    }
+
+
+portParser : Argparse.Parser.ValueParser Int
+portParser =
+    { label = "port"
+    , fn =
+        \s ->
+            String.toInt s
+                |> Maybe.andThen
+                    (\n ->
+                        if n > 0 && n < 65536 then
+                            Just n
+
+                        else
+                            Nothing
+                    )
+    , examples = [ "8000", "3000" ]
+    }
+
+
+hostParser : Argparse.Parser.ValueParser String
+hostParser =
+    { label = "address"
+    , fn =
+        \s ->
+            if s == "" then
+                Nothing
+
+            else
+                Just s
+    , examples = [ "127.0.0.1", "0.0.0.0" ]
     }
 
 

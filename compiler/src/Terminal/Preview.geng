@@ -1,0 +1,779 @@
+module Terminal.Preview exposing
+    ( Built
+    , Captured
+    , Config
+    , run
+    )
+
+{-| `geng package preview` (geng-lang `geng-doc.md` §DC26, Dnene177): a
+package's documentation, served from this machine as the site's renderer
+draws it (`Docs.Site`, §DC24), and drawn again whenever one of its sources,
+its README or its manifest changes.
+
+Each build is two runs of the binary, which the caller makes (`Config.build`):
+the documentation as `geng doc` reads it, never refused, with every
+dependency's (`DocsLookup`), so the pages show the package as it is and its
+types link to theirs; and the documentation as `geng package validate` builds
+it (`DocsDevNull`), whose refusals are the banner's list. Both report as JSON
+on standard error, which is how a refusal reaches the banner as well as the
+terminal.
+
+The pages are kept in memory and served from there, each HTML page with the
+banner put after its `<body>` and a script that asks `/_preview/state` each
+second and reloads the page when a build has finished since it was served.
+A build that does not compile leaves the last pages that did, with the
+problem in the banner.
+
+-}
+
+import Bytes exposing (Bytes)
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Dict exposing (Dict)
+import Docs.Html as H
+import Docs.Site
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import HttpServer exposing (Request, ServerError(..))
+import HttpServer.Response as Response exposing (Response)
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
+import Meta
+import Process
+import SemanticVersion
+import Source exposing (Source)
+import Task exposing (Task)
+import Terminal.Doc as Doc
+import Url
+import WebStream
+import WebStream.Log
+
+
+{-| What a run of the binary said: its exit status and its standard error,
+which with `--report=json` is a report as JSON. -}
+type alias Captured =
+    { status : Int
+    , errors : String
+    }
+
+
+{-| One build's answers: the package as its manifest and README have it, the
+lenient run's lookup JSON or what stopped it, and the strict run. -}
+type alias Built =
+    { name : String
+    , version : String
+    , summary : String
+    , readme : String
+    , groups : Array { name : String, modules : Array String }
+    , lookup : Result Captured String
+    , check : Captured
+    }
+
+
+type alias Config =
+    { http : HttpServer.Permission
+    , stdout : WebStream.Writable Bytes
+    , projectPath : Path
+    , toString : Path -> String
+    , host : String
+    , port : Int
+    , portGiven : Bool
+    , fs : FileSystem.Permission
+    , build : Task Report Built
+    }
+
+
+type alias Problem =
+    { title : String
+    , place : String
+    , message : String
+    }
+
+
+type Status
+    = Fine
+    | Gaps (Array Problem)
+    | Broken (Array Problem)
+
+
+type alias State =
+    { files : Dict String String
+    , label : String
+    , packageDir : String
+    , status : Status
+    , generation : Int
+    , building : Bool
+    , dirty : Bool
+    , waiting : Bool
+    }
+
+
+type Msg
+    = Asked { request : Request, response : Response }
+    | Changed (Maybe Path)
+    | Settled
+    | Finished (Result Report Built)
+
+
+-- RUN
+
+
+{-| Build once, serve, and build again on every change, until the program is
+stopped. Fails only when the server cannot listen. -}
+run : Config -> Task Report {}
+run config =
+    let
+        initial =
+            { files = Dict.empty
+            , label = ""
+            , packageDir = ""
+            , status = Fine
+            , generation = 0
+            , building = False
+            , dirty = False
+            , waiting = False
+            }
+    in
+    -- listen first, so a port in use is said before a build is spent
+    listen config config.port 0
+        |> Task.andThen
+            (\{ server, port } ->
+                Source.new
+                    |> Task.andThen
+                        (\source ->
+                            HttpServer.onRequest server source (\request response -> Asked { request = request, response = response })
+                                |> Task.andThen (\_ -> say config "Building the documentation...")
+                                |> Task.andThen (\_ -> attempt config.build)
+                                |> Task.andThen (\result -> finish config result initial)
+                                |> Task.andThen
+                                    (\state ->
+                                        watch config source
+                                            |> Task.andThen (\_ -> say config (served config port state))
+                                            |> Task.andThen (\_ -> loop config source state)
+                                    )
+                        )
+            )
+
+
+watch : Config -> Source Msg -> Task Report {}
+watch config source =
+    FileSystem.watchRecursive config.fs
+        source
+        (\event ->
+            when event is
+                FileSystem.Changed path ->
+                    Changed path
+
+                FileSystem.Moved path ->
+                    Changed path
+        )
+        config.projectPath
+        |> Task.map (\_ -> {})
+        |> Task.mapError (\e -> Report.create "CANNOT WATCH THE PACKAGE" Nothing (PP.words ("I cannot watch " ++ config.toString config.projectPath ++ " for changes: " ++ FileSystem.errorToString e)))
+
+
+attempt : Task Report Built -> Task x (Result Report Built)
+attempt build =
+    build
+        |> Task.map Ok
+        |> Task.onError (\report -> Task.succeed (Err report))
+
+
+listen : Config -> Int -> Int -> Task Report { server : HttpServer.Server, port : Int }
+listen config port tries =
+    HttpServer.createServer config.http { host = config.host, port = port }
+        |> Task.map (\server -> { server = server, port = port })
+        |> Task.onError
+            (\(ServerError e) ->
+                if e.code == "EADDRINUSE" && not config.portGiven && tries < 20 then
+                    listen config (port + 1) (tries + 1)
+
+                else
+                    Task.fail (cannotServe config port e)
+            )
+
+
+cannotServe : Config -> Int -> { code : String, message : String } -> Report
+cannotServe config port e =
+    Report.create "CANNOT SERVE THE PREVIEW"
+        Nothing
+        (PP.words
+            (if e.code == "EADDRINUSE" then
+                "Port " ++ String.fromInt port ++ " on " ++ config.host ++ " is in use. Choose another with --port."
+
+             else
+                "I cannot listen on port " ++ String.fromInt port ++ " of " ++ config.host ++ ": " ++ e.message ++ " (" ++ e.code ++ ")."
+            )
+        )
+
+
+served : Config -> Int -> State -> String
+served config port state =
+    let
+        everywhere =
+            config.host == "0.0.0.0" || config.host == "::"
+
+        hostText =
+            if everywhere then
+                "localhost"
+
+            else if String.contains ":" config.host then
+                "[" ++ config.host ++ "]"
+
+            else
+                config.host
+
+        url =
+            "http://"
+                ++ hostText
+                ++ ":"
+                ++ String.fromInt port
+                ++ "/"
+                ++ state.packageDir
+                ++ (if state.packageDir == "" then
+                        ""
+
+                    else
+                        "/"
+                   )
+    in
+    "\nThe preview is at "
+        ++ url
+        ++ "\n"
+        ++ (if everywhere then
+                "It is served on every interface, so other machines reach it at this one's address, port " ++ String.fromInt port ++ ".\n"
+
+            else
+                ""
+           )
+        ++ "The pages reload when a source, the README or geng.toml changes. Ctrl-C stops it."
+
+
+loop : Config -> Source Msg -> State -> Task x {}
+loop config source state =
+    Source.next source
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just msg ->
+                        update config source msg state
+                            |> Task.andThen (loop config source)
+            )
+
+
+update : Config -> Source Msg -> Msg -> State -> Task x State
+update config source msg state =
+    when msg is
+        Asked { request, response } ->
+            Response.send (respond state request response)
+                |> Task.map (\_ -> state)
+
+        Changed path ->
+            if not (worthABuild config path) || state.waiting then
+                Task.succeed state
+
+            else
+                -- an editor's save is often several events; one build for
+                -- them all
+                Process.spawn (Process.sleep 150 |> Task.andThen (\_ -> Source.emit source Settled))
+                    |> Task.map (\_ -> { state | waiting = True })
+
+        Settled ->
+            if state.building then
+                Task.succeed { state | waiting = False, dirty = True }
+
+            else
+                startBuild config source { state | waiting = False }
+
+        Finished result ->
+            finish config result { state | building = False }
+                |> Task.andThen
+                    (\done ->
+                        if done.dirty then
+                            startBuild config source { done | dirty = False }
+
+                        else
+                            Task.succeed done
+                    )
+
+
+startBuild : Config -> Source Msg -> State -> Task x State
+startBuild config source state =
+    say config "\nA file changed; building the documentation again..."
+        |> Task.andThen (\_ -> Process.spawn (attempt config.build |> Task.andThen (\result -> Source.emit source (Finished result))))
+        |> Task.map (\_ -> { state | building = True })
+
+
+{-| A change under the project that can change the pages: a source, the
+README or the manifest, and not what the compiler writes in `.geng/`. A
+change the watcher could not name is taken to be one. -}
+worthABuild : Config -> Maybe Path -> Bool
+worthABuild config path =
+    when path is
+        Nothing ->
+            True
+
+        Just p ->
+            let
+                text =
+                    Path.toPosixString p
+
+                inside dir =
+                    String.startsWith (dir ++ "/") text || String.contains ("/" ++ dir ++ "/") text
+            in
+            (String.endsWith ".geng" text || text == "README.md" || text == "geng.toml")
+                && not (inside ".geng" || inside ".git" || inside "node_modules")
+
+
+-- A BUILD'S ANSWERS
+
+
+finish : Config -> Result Report Built -> State -> Task x State
+finish config result state =
+    let
+        next =
+            outcome config result state
+    in
+    say config (terminalText next.status next.label)
+        |> Task.map (\_ -> next)
+
+
+outcome : Config -> Result Report Built -> State -> State
+outcome config result state =
+    let
+        bumped =
+            { state | generation = state.generation + 1 }
+    in
+    when result is
+        Err report ->
+            { bumped | status = Broken (problemsFrom config (Report.toString Report.Json config.toString report)) }
+
+        Ok built ->
+            let
+                named =
+                    { bumped | label = built.name ++ " " ++ built.version, packageDir = built.name }
+            in
+            when built.lookup is
+                Err captured ->
+                    { named | status = Broken (problemsFrom config captured.errors) }
+
+                Ok text ->
+                    when packagesFrom built text |> Result.andThen (Docs.Site.render (siteConfig built)) is
+                        Err problem ->
+                            { named | status = Broken [ { title = "CANNOT DRAW THE PAGES", place = "", message = problem } ] }
+
+                        Ok files ->
+                            { named
+                                | files = Array.foldl (\file acc -> Dict.set file.path file.content acc) Dict.empty files
+                                , status =
+                                    if built.check.status == 0 then
+                                        Fine
+
+                                    else
+                                        Gaps (problemsFrom config built.check.errors)
+                            }
+
+
+siteConfig : Built -> Docs.Site.Config
+siteConfig built =
+    { title = "Preview of " ++ built.name ++ " " ++ built.version
+    , generator = "geng " ++ SemanticVersion.toString Meta.version ++ " (package preview)"
+    , brand = False
+    , packageVersions = True
+    }
+
+
+{-| The package and every dependency the lookup holds, as the site reads
+them. A dependency is listed under one group, as an overview of it needs only
+its modules; one whose documentation the cache could not give is left out,
+and a link to it is text. -}
+packagesFrom : Built -> String -> Result String (Array Docs.Site.Package)
+packagesFrom built text =
+    let
+        modulesOf docs =
+            Decode.decodeValue Doc.docsModules docs
+                |> Result.map (Array.map .name)
+                |> Result.withDefault []
+
+        dependency =
+            Decode.map4
+                (\name version summary docs ->
+                    Maybe.map
+                        (\d ->
+                            { name = name
+                            , version = version
+                            , summary = summary
+                            , readme = ""
+                            , groups = [ { name = "", modules = modulesOf d } ]
+                            , docs = d
+                            }
+                        )
+                        docs
+                )
+                (Decode.field "name" Decode.string)
+                (Decode.field "version" Decode.string)
+                (Decode.field "summary" Decode.string)
+                (Decode.maybe (Decode.field "modules" Decode.value))
+
+        lookup =
+            Decode.map2 (\own deps -> { own = own, deps = deps })
+                (Decode.field "project" (Decode.field "modules" Decode.value))
+                (Decode.field "packages" (Decode.array dependency))
+    in
+    when Decode.decodeString lookup text is
+        Err e ->
+            Err ("The compiler's documentation lookup: " ++ Decode.errorToString e)
+
+        Ok { own, deps } ->
+            Ok
+                (Array.pushFirst
+                    { name = built.name
+                    , version = built.version
+                    , summary = built.summary
+                    , readme = built.readme
+                    , groups = built.groups
+                    , docs = own
+                    }
+                    (Array.keepIf (\d -> d.name /= built.name) (Array.mapAndKeepJust identity deps))
+                )
+
+
+{-| A report as the binary or this program writes it with `--report=json`:
+a compile's errors, each module's problems, or one error. Text that is not
+one is kept whole, as one problem. -}
+problemsFrom : Config -> String -> Array Problem
+problemsFrom config text =
+    let
+        trimmed =
+            String.trim text
+
+        relative path =
+            let
+                root =
+                    config.toString config.projectPath ++ "/"
+            in
+            if String.startsWith root path then
+                String.dropFirst (String.count root) path
+
+            else
+                path
+
+        message =
+            Decode.oneOf
+                [ Decode.string
+                , Decode.array (Decode.oneOf [ Decode.string, Decode.field "string" Decode.string ])
+                    |> Decode.map (String.join "")
+                ]
+
+        problem path =
+            Decode.map3
+                (\title line body ->
+                    { title = title
+                    , place =
+                        relative path
+                            ++ (when line is
+                                    Just l ->
+                                        ":" ++ String.fromInt l
+
+                                    Nothing ->
+                                        ""
+                               )
+                    , message = body
+                    }
+                )
+                (Decode.field "title" Decode.string)
+                (Decode.maybe (Decode.at [ "region", "start", "line" ] Decode.int))
+                (Decode.field "message" message)
+
+        inModule =
+            Decode.field "path" Decode.string
+                |> Decode.andThen (\path -> Decode.field "problems" (Decode.array (problem path)))
+
+        report =
+            Decode.field "type" Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        if kind == "compile-errors" then
+                            Decode.field "errors" (Decode.array inModule)
+                                |> Decode.map Array.flatten
+
+                        else
+                            Decode.map3 (\title path body -> [ { title = title, place = relative path, message = body } ])
+                                (Decode.field "title" Decode.string)
+                                (Decode.oneOf [ Decode.field "path" Decode.string, Decode.succeed "" ])
+                                (Decode.field "message" message)
+                    )
+    in
+    if trimmed == "" then
+        []
+
+    else
+        when Decode.decodeString report trimmed is
+            Ok problems ->
+                problems
+
+            Err _ ->
+                [ { title = "THE COMPILER STOPPED", place = "", message = trimmed } ]
+
+
+-- THE TERMINAL
+
+
+say : Config -> String -> Task x {}
+say config text =
+    WebStream.Log.line config.stdout text
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+terminalText : Status -> String -> String
+terminalText status label =
+    let
+        count problems =
+            when Array.length problems is
+                1 ->
+                    "1 problem"
+
+                n ->
+                    String.fromInt n ++ " problems"
+    in
+    when status is
+        Fine ->
+            "Built " ++ label ++ ". geng package validate finds nothing missing from its documentation."
+
+        Gaps problems ->
+            String.join "\n\n" (Array.map problemText problems)
+                ++ "\n\nBuilt "
+                ++ label
+                ++ ", with "
+                ++ count problems
+                ++ " that geng package validate refuses. The pages show the documentation as it is."
+
+        Broken problems ->
+            String.join "\n\n" (Array.map problemText problems)
+                ++ "\n\nThis does not build, so the pages are still the last ones that did."
+
+
+problemText : Problem -> String
+problemText problem =
+    let
+        dashes =
+            80 - 4 - String.count problem.title - String.count problem.place
+    in
+    "-- "
+        ++ problem.title
+        ++ " "
+        ++ String.repeat (max 1 dashes) "-"
+        ++ (if problem.place == "" then
+                ""
+
+            else
+                " " ++ problem.place
+           )
+        ++ "\n\n"
+        ++ problem.message
+
+
+-- SERVING
+
+
+respond : State -> Request -> Response -> Response
+respond state request response =
+    let
+        path =
+            pathOf request.url.path
+
+        plain status body =
+            response
+                |> Response.setStatus status
+                |> Response.setHeader "content-type" "text/plain; charset=utf-8"
+                |> Response.setHeader "cache-control" "no-store"
+                |> Response.setBody body
+    in
+    if path == "_preview/state" then
+        response
+            |> Response.setHeader "content-type" "application/json"
+            |> Response.setHeader "cache-control" "no-store"
+            |> Response.setBody (Encode.encode 0 (Encode.object [ { key = "generation", value = Encode.int state.generation } ]))
+
+    else
+        when Dict.get path state.files is
+            Just content ->
+                response
+                    |> Response.setHeader "content-type" (contentType path)
+                    |> Response.setHeader "cache-control" "no-store"
+                    |> Response.setBody
+                        (if String.endsWith ".html" path then
+                            withBanner state content
+
+                         else
+                            content
+                        )
+
+            Nothing ->
+                if Dict.member (path ++ "/index.html") state.files then
+                    -- a package's directory, whose pages link relative to it
+                    response
+                        |> Response.setStatus 302
+                        |> Response.setHeader "location" ("/" ++ path ++ "/")
+                        |> Response.setBody ""
+
+                else if Dict.isEmpty state.files then
+                    response
+                        |> Response.setStatus 503
+                        |> Response.setHeader "content-type" "text/html; charset=utf-8"
+                        |> Response.setHeader "cache-control" "no-store"
+                        |> Response.setBody (withBanner state "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>Preview</title></head><body></body></html>\n")
+
+                else
+                    plain 404 ("Nothing is at /" ++ path ++ " in this preview.\n")
+
+
+{-| The page a request's path names, from the tree's top: a directory's is
+its `index.html`. -}
+pathOf : String -> String
+pathOf raw =
+    let
+        decoded =
+            Url.percentDecode raw |> Maybe.withDefault raw
+
+        bare =
+            if String.startsWith "/" decoded then
+                String.dropFirst 1 decoded
+
+            else
+                decoded
+    in
+    if bare == "" || String.endsWith "/" bare then
+        bare ++ "index.html"
+
+    else
+        bare
+
+
+contentType : String -> String
+contentType path =
+    if String.endsWith ".html" path then
+        "text/html; charset=utf-8"
+
+    else if String.endsWith ".css" path then
+        "text/css; charset=utf-8"
+
+    else if String.endsWith ".js" path then
+        "text/javascript; charset=utf-8"
+
+    else if String.endsWith ".md" path then
+        "text/markdown; charset=utf-8"
+
+    else if String.endsWith ".svg" path then
+        "image/svg+xml"
+
+    else if String.endsWith ".json" path then
+        "application/json"
+
+    else
+        "text/plain; charset=utf-8"
+
+
+{-| A page with the banner after its `<body>` tag, and the script that
+reloads it when a build finishes. -}
+withBanner : State -> String -> String
+withBanner state page =
+    let
+        extra =
+            banner state ++ reloader state.generation
+    in
+    when String.firstIndexOf "<body" page is
+        Nothing ->
+            page
+
+        Just start ->
+            when String.firstIndexOfFrom start ">" page is
+                Nothing ->
+                    page
+
+                Just end ->
+                    String.takeFirst (end + 1) page ++ extra ++ String.dropFirst (end + 1) page
+
+
+banner : State -> String
+banner state =
+    let
+        style colors =
+            "font:14px/1.45 system-ui,sans-serif;padding:10px 16px;border-bottom:1px solid rgba(0,0,0,.15);" ++ colors
+
+        problems ps =
+            String.join ""
+                (Array.map
+                    (\p ->
+                        H.tag "pre"
+                            [ H.attr "style" "font:12.5px/1.4 ui-monospace,'Fira Code',monospace;white-space:pre-wrap;margin:8px 0 0;padding:8px 10px;background:rgba(255,255,255,.55);border-radius:6px;color:#2a2200" ]
+                            (H.escape (problemText p))
+                    )
+                    ps
+                )
+
+        count ps =
+            when Array.length ps is
+                1 ->
+                    "1 problem"
+
+                n ->
+                    String.fromInt n ++ " problems"
+
+        lead =
+            H.tag "strong" [] "Preview"
+                ++ (if state.label == "" then
+                        ""
+
+                    else
+                        " of " ++ H.escape state.label
+                   )
+                ++ ", not published. The pages reload when a file changes."
+    in
+    when state.status is
+        Fine ->
+            H.tag "div"
+                [ H.attr "id" "geng-preview", H.attr "style" (style "background:#e3f5ec;color:#0b4f36") ]
+                (lead ++ " geng package validate finds nothing missing from the documentation.")
+
+        Gaps ps ->
+            H.tag "div"
+                [ H.attr "id" "geng-preview", H.attr "style" (style "background:#fff3d1;color:#4a3500") ]
+                (lead
+                    ++ H.tag "details"
+                        [ H.attr "open" "" ]
+                        (H.tag "summary" [ H.attr "style" "cursor:pointer;margin-top:4px" ] ("geng package validate refuses this documentation: " ++ count ps ++ ".")
+                            ++ problems ps
+                        )
+                )
+
+        Broken ps ->
+            H.tag "div"
+                [ H.attr "id" "geng-preview", H.attr "style" (style "background:#fde2dd;color:#5c130a") ]
+                (lead
+                    ++ H.tag "details"
+                        [ H.attr "open" "" ]
+                        (H.tag "summary"
+                            [ H.attr "style" "cursor:pointer;margin-top:4px" ]
+                            (if Dict.isEmpty state.files then
+                                "The package does not build, so there are no pages yet."
+
+                             else
+                                "The last change does not build, so these pages are from the last one that did."
+                            )
+                            ++ problems ps
+                        )
+                )
+
+
+reloader : Int -> String
+reloader generation =
+    H.tag "script"
+        []
+        ("(function(){var g="
+            ++ String.fromInt generation
+            ++ ";function poll(){fetch(\"/_preview/state\",{cache:\"no-store\"}).then(function(r){return r.json()}).then(function(s){if(s.generation!==g){location.reload()}else{setTimeout(poll,1000)}},function(){setTimeout(poll,2000)})}setTimeout(poll,1000)})();"
+        )

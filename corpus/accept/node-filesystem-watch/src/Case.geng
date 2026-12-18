@@ -29,6 +29,8 @@ run write fs =
             (\dir ->
                 [ row "a write is delivered" (delivered fs dir)
                 , row "a recursive watch sees a subdirectory" (recursive fs dir)
+                , row "a recursive watch keeps a file replaced twice" (replacedTwice fs dir)
+                , row "a recursive watch sees a directory made after it began" (laterDirectory fs dir)
                 , row "nothing is delivered after unwatch" (afterUnwatch fs dir)
                 , row "two watchers fan in to one reader" (fanIn fs dir)
                 , row "unwatch twice is not an error" (unwatchTwice fs dir)
@@ -106,6 +108,91 @@ recursive fs dir =
                             |> Task.andThen (\_ -> untilNamed "b.txt" eventName 50 events)
                     )
             )
+
+
+{-| A file replaced by renaming another over it, twice, as `sed -i` and many
+editors save, and then written: node's own recursive watch on Linux followed
+the file by its inode and lost it after the second replacement, so the write
+was never reported (geng-lang `geng-doc.md` §DC26). The events of the
+replacements are read up to a marker file, and after the write a second
+marker ends the row, so a lost write is a row that says so, not a wait. -}
+replacedTwice : FileSystem.Permission -> Path -> Task FileSystem.Error String
+replacedTwice fs dir =
+    let
+        sub =
+            at dir "five/inner"
+
+        replace text =
+            FileSystem.writeFile fs (Bytes.fromString text) (at sub "f.txt~")
+                |> Task.andThen (\_ -> FileSystem.move fs (at sub "f.txt") (at sub "f.txt~"))
+    in
+    FileSystem.makeDirectory fs { recursive = True } sub
+        |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "a") (at sub "f.txt"))
+        |> Task.andThen
+            (\_ ->
+                withSource
+                    (\events ->
+                        FileSystem.watchRecursive fs events identity (at dir "five")
+                            |> Task.andThen (\_ -> replace "b")
+                            |> Task.andThen (\_ -> replace "c")
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "x") (at sub "mark.txt"))
+                            |> Task.andThen (\_ -> untilNamed "mark.txt" eventName 200 events)
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "d") (at sub "f.txt"))
+                            |> Task.andThen (\_ -> Process.sleep 100)
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "x") (at sub "end.txt"))
+                            |> Task.andThen (\_ -> firstOf [ "f.txt", "end.txt" ] 200 events)
+                            |> Task.map
+                                (\first ->
+                                    if first == "f.txt" then
+                                        "the write after them is delivered"
+
+                                    else
+                                        "the write after them is lost (" ++ first ++ ")"
+                                )
+                    )
+            )
+
+
+laterDirectory : FileSystem.Permission -> Path -> Task FileSystem.Error String
+laterDirectory fs dir =
+    FileSystem.makeDirectory fs { recursive = False } (at dir "six")
+        |> Task.andThen
+            (\_ ->
+                withSource
+                    (\events ->
+                        FileSystem.watchRecursive fs events identity (at dir "six")
+                            |> Task.andThen (\_ -> FileSystem.makeDirectory fs { recursive = True } (at dir "six/new/deeper"))
+                            |> Task.andThen (\_ -> untilNamed "new" eventName 200 events)
+                            -- the new directory is watched once its event is
+                            -- seen; a moment for the watch to begin
+                            |> Task.andThen (\_ -> Process.sleep 100)
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "x") (at dir "six/new/deeper/g.txt"))
+                            |> Task.andThen (\_ -> untilNamed "g.txt" eventName 200 events)
+                    )
+            )
+
+
+{-| The first of `wanted` an event names. -}
+firstOf : Array String -> Int -> Source WatchEvent -> Task x String
+firstOf wanted remaining events =
+    if remaining <= 0 then
+        Task.succeed "none"
+
+    else
+        Source.next events
+            |> Task.andThen
+                (\event ->
+                    when event is
+                        Just e ->
+                            if Array.member (eventName e) wanted then
+                                Task.succeed (eventName e)
+
+                            else
+                                firstOf wanted (remaining - 1) events
+
+                        Nothing ->
+                            Task.succeed "closed"
+                )
 
 
 {-| An event from before `unwatch` may still be in the source, so the row asks

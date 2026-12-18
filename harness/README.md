@@ -695,6 +695,19 @@ has its entry, `Array.Array` links to its own, `Json.Decode.map8`'s
 signature breaks at its arrows, `node`'s `HttpServer` links `core`'s `Task`,
 and `Array.md` is `geng doc`'s markdown of the module.
 
+It holds `geng package preview` too (`geng-doc.md` §DC26, Dnene177).
+`preview` runs it on a copy of `corpus/doc/packages/rough`, on a free port,
+and reads the pages it serves. The terminal must list the refusals and say
+the URL. A module page must carry the banner with what `geng package
+validate` refuses, the reload script, and `Int` as a link into `core`,
+whose pages are served too. A package's directory without its slash must
+redirect to it with one. The source is then replaced twice by renaming
+another over it and saved, as editors save, and the next build's banner
+must say nothing is missing. A save that does not compile must keep the last
+pages, with the problem on them. A second preview on the same port must stop
+before it builds. With node's own recursive watch on Linux the check fails
+with "no build after a save".
+
 It holds `geng generate ast` too (`generate-ast.md` §GA4, Dnene164). Each
 `corpus/ast/<case>/` runs `geng generate ast --report=json src`, and its
 exit status, trees and reports must be its `expected.json`;
