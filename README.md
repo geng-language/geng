@@ -1,5 +1,7 @@
 # Geng
 
+**Home page: [geng-lang.org](https://geng-lang.org/)**
+
 Geng is a small, statically typed, pure functional language. It compiles to
 JavaScript for the browser and Node.js, to the Erlang virtual machine (the
 BEAM), and to native executables and shared libraries. WebAssembly and the
@@ -9,7 +11,7 @@ program has no exceptions, no null, no mutation and no data races, and the
 compiler checks all of that.**
 
 The language, its guides and the standard library documentation are at
-[geng-lang.org](https://geng-lang.org).
+[geng-lang.org](https://geng-lang.org/).
 
 ## What that buys you
 
