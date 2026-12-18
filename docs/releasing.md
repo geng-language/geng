@@ -5246,3 +5246,9 @@ items, `resolve` 30 cases with `bootstrap.js`'s command the front end's
 front end, which needs `String.prototype.isWellFormed`).
 `reject/bare-name-not-standard` passes on every target, its wording checked on
 `geng-hs`. `scripts/notices.py`: 0 problems.
+
+**The summary follows the name.** "Common functionality of the Geng
+compiler" said what `compiler-common` was beside `compiler-node`; it is now
+"The Geng compiler's parser, syntax tree, names and versions, on any
+platform" (76 characters), as `argparse`'s says "on any platform". The
+`geng doc` index golden and `Help.Standard` follow; `docs` 59.
