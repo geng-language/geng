@@ -2,8 +2,8 @@
 
 Geng is built on other people's work. Its compiler and its standard library
 began as Gren's, and Gren's as Elm's; much of what Geng is, it has because
-Evan Czaplicki and Robin Hansen and the many Elm and Gren contributors
-made it first. Geng's own changes are Gilbert Ramirez's,
+Evan Czaplicki and Robin Heggelund Hansen and the many Elm and Gren
+contributors made it first. Geng's own changes are Gilbert Ramirez's,
 under the BSD 3-Clause License, as theirs are (`LICENSE`).
 
 This file says what comes from elsewhere, and `LICENSES/` holds each
