@@ -2037,3 +2037,55 @@ tree's standard library: outside a project and in an application, the first
 run keeps a file and both runs answer as the tree does; a backend whose time
 changed is asked again; and the tree's own standard library keeps nothing.
 With the backend left unchanged, it fails.
+
+## DC29 · Dnene182 · An application's lookup reads a file beside each dependency (2026-12-18, on nene)
+
+**What it cost.** In an application with dependencies, the lookup asked
+the binary, which loaded every dependency as a build does: every module's
+interface and Core decoded from the shared cache, to compute the targets each
+module serves (§DC13, Dgmk47) by walking the modules every module refers to.
+Profiled, 36% of the binary's time was the collector copying what was
+decoded, and most of the rest decoding Core and walking it. After §RL22.33 this was the slowest lookup left on the NFS hosts:
+1.7 s on a physical one and 2.1 s on a VM.
+
+**Dnene182.** Beside each dependency's artifacts, `NAME.dat`, the binary
+writes `NAME.docs`: the exposed modules' documentation, each module's
+targets and the modules it refers to (`Docs.Reach`), and the modules that
+call `Debug`. They are written from the same artifacts, when the package is
+compiled or, for an artifact written before there was the file, when it is
+next read. An application's lookup reads only these, and computes the
+targets from them by the same walk (`Target.reachedBy`, of which
+`Target.reached` is now the case over Core, and `Docs.withTargetsFrom`, of
+which `Docs.withTargets` is). When any file is not there or does not
+decode, or a package is one a build refuses (a target drift, a `Debug` call
+from a package not on a path), the lookup loads the dependencies as before,
+which compiles what is missing, writes the files, and reports the refusal as
+it always has. A file that does not decode is removed without a notice,
+since it only says what its artifact says. A package's own lookup is
+unchanged: it builds the package's documentation, which needs the
+dependencies' interfaces.
+
+**Measured** on nene, warm, `geng doc Array`, the same front end and
+standard library with the binary before and after:
+
+| | before | after |
+|---|---|---|
+| a two-module application, one path dependency | 0.76 s | 0.33 s |
+| puritty's `app/linux`, 33 packages | 1.19 s | 0.51 s |
+| of that, the binary | | 0.13 s |
+
+What is left of puritty's is the front end reading and showing the lookup,
+and the binary's 0.13 s is mostly hashing the sources that name each
+dependency's artifacts. Every answer was compared byte for byte with the
+binary before: in four applications (the two above and the Story Point
+Saloon's server and web client, of the node, beam and browser runtimes), for
+the listing, a standard module, a value, a dependency's module and a module
+not there, on the first run, which compiles and writes the files, and on the
+second: all 32 the same.
+
+**The gate.** The docs gate's `doc/side`, in an application with a path
+dependency: the first lookup writes a `.docs` beside each `.dat`; with every
+`.dat` overwritten the second answers the same and leaves them as they are,
+so it did not read them; with the files removed or damaged the lookup
+answers the same and writes them again. With the binary before this change
+it fails.

@@ -20,6 +20,7 @@ module Gren.Details
     Kernels,
     loadKernels,
     loadDocs,
+    loadDocsOnly,
     toHeader,
     packageFingerprints,
   )
@@ -29,12 +30,14 @@ import AST.Canonical qualified as Can
 import AST.Source qualified as Src
 import Compile qualified
 import Control.Concurrent (forkIO)
+import Control.Exception qualified as Exception
 import Control.Concurrent.MVar (MVar, modifyMVar_, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar)
 import Control.Monad (liftM2, liftM4)
 import Core.AST qualified as Core
 import Core.Target qualified as Target
 import Core.Wire qualified as Wire
 import Data.Binary (Binary, Get, Put, get, getWord8, put, putWord8)
+import Data.Binary qualified as Binary
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder qualified as BB
 import Data.ByteString.Lazy qualified as BSL
@@ -73,6 +76,8 @@ import Reporting.Annotation qualified as A
 import Reporting.Error qualified as E
 import Reporting.Exit qualified as Exit
 import Reporting.Task qualified as Task
+import System.Directory qualified as Dir
+import System.FilePath qualified as FilePath
 
 -- DETAILS
 
@@ -578,10 +583,93 @@ readDepArtifacts path =
 -- shared with every other build on the machine and two of them compiling the
 -- same package at the same moment is ordinary rather than a mistake.
 writeDepArtifacts :: FilePath -> DepArtifacts -> IO ()
-writeDepArtifacts path (DepArtifacts ifaces cores kernels docs) =
+writeDepArtifacts path artifacts@(DepArtifacts ifaces cores kernels docs) =
   case traverse encodeCore cores of
     Nothing -> return ()
-    Just encoded -> File.writeBinaryAtomic path (Cached ifaces encoded kernels docs)
+    Just encoded ->
+      do
+        File.writeBinaryAtomic path (Cached ifaces encoded kernels docs)
+        writeDocsSide path artifacts
+
+-- THE DOCUMENTATION BESIDE IT
+
+-- | What @geng doc@'s lookup needs of a dependency, kept beside its artifacts
+-- so that the lookup reads it and not every module's Core (geng-lang
+-- @geng-doc.md@ §DC29, Dnene182): the exposed modules' documentation, each
+-- module's 'Docs.Reach', and the modules that call @Debug@, which
+-- 'refuseDebug' asks of. Written from the same 'DepArtifacts' as the file
+-- beside it, so it says what that file says.
+data DocsSide = DocsSide
+  { _side_docs :: BS.ByteString,
+    _side_reaches :: Map.Map ModuleName.Raw Docs.Reach,
+    _side_debug :: [ModuleName.Raw]
+  }
+
+instance Binary DocsSide where
+  put (DocsSide docs reaches debug) = put docs >> put reaches >> put debug
+  get = DocsSide <$> get <*> get <*> get
+
+docsSidePath :: FilePath -> FilePath
+docsSidePath path =
+  FilePath.replaceExtension path "docs"
+
+writeDocsSide :: FilePath -> DepArtifacts -> IO ()
+writeDocsSide path (DepArtifacts _ cores _ docs) =
+  File.writeBinaryAtomic (docsSidePath path) $
+    DocsSide docs (Map.map Docs.reach cores) (Map.keys (Map.filter Nitpick.hasDebugUses cores))
+
+-- | A file beside an artifact, or 'Nothing'. One that does not decode is
+-- removed, without the notice 'File.readBinary' gives, since it is only ever
+-- what its artifact says and 'build' writes it again from that.
+readDocsSide :: FilePath -> IO (Maybe DocsSide)
+readDocsSide path =
+  do
+    exists <- Dir.doesFileExist path
+    if not exists
+      then return Nothing
+      else do
+        result <- Binary.decodeFileOrFail path
+        case result of
+          Right side -> return (Just side)
+          Left _ ->
+            do
+              Exception.try (Dir.removeFile path) >>= \(_ :: Either Exception.IOException ()) -> return ()
+              return Nothing
+
+-- | Every dependency's documentation and every module's 'Docs.Reach', from
+-- the files beside their artifacts, for @geng doc@'s lookup (§DC29,
+-- Dnene182). 'Nothing' when any of them is not there, or a package is one
+-- 'build' would refuse, a target drift or a @Debug@ call: then the lookup
+-- loads the dependencies as a build does, which compiles what is missing,
+-- writes these files, and reports a refusal as it always has.
+loadDocsOnly :: Map.Map Pkg.Name Dependency -> IO (Maybe (Docs, Map.Map ModuleName.Canonical Docs.Reach))
+loadDocsOnly solution =
+  do
+    cache <- Dirs.getArtifactCache
+    let prints = packageFingerprints solution
+    sides <- sequence (Map.intersectionWithKey (readSide cache) prints solution)
+    return $
+      do
+        found <- sequence sides
+        return
+          ( Map.map _side_docs found,
+            Map.foldrWithKey (\pkg side acc -> Map.union acc (Map.mapKeysMonotonic (ModuleName.Canonical pkg) (_side_reaches side))) Map.empty found
+          )
+  where
+    readSide cache pkg fingerprint (Dependency outline _ local) =
+      case outline of
+        Outline.App _ ->
+          return Nothing
+        Outline.Pkg (Outline.PkgOutline _ _ _ version _ _ _ _ declared) ->
+          do
+            side <- readDocsSide (docsSidePath (Dirs.packageArtifacts cache pkg version fingerprint))
+            return $ case side of
+              Just found
+                | not (drifts declared (foldr (Set.intersection . Docs._reachTargets) Target.everything (_side_reaches found))),
+                  local || null (_side_debug found) ->
+                    Just found
+              _ ->
+                Nothing
 
 -- BUILD
 
@@ -610,9 +698,13 @@ build cache depsMVar fingerprint pkg (Dependency outline sources local) =
         built <-
           case cached of
             Just artifacts ->
-              return $ case targetDrift pkg declared (_cores artifacts) of
-                Just drift -> Left (Just (Exit.BD_TargetDrift drift))
-                Nothing -> Right artifacts
+              do
+                -- an artifact written before there was the file beside it
+                side <- Dir.doesFileExist (docsSidePath path)
+                if side then return () else writeDocsSide path artifacts
+                return $ case targetDrift pkg declared (_cores artifacts) of
+                  Just drift -> Left (Just (Exit.BD_TargetDrift drift))
+                  Nothing -> Right artifacts
             Nothing -> compileDep path depsMVar pkg version sources exposed deps platform declared
         return (built >>= refuseDebug local pkg version)
 
@@ -701,6 +793,15 @@ compileDep path depsMVar pkg version sources exposed deps platform declared =
                               writeDepArtifacts path artifacts
                               return (Right artifacts)
 
+-- | Whether the targets a package's externs serve are not what its rule asks:
+-- 'targetDrift''s two conditions, for 'loadDocsOnly', which has no Core to
+-- name the declarations that are why.
+drifts :: Outline.TargetRule -> Set.Set Target.Target -> Bool
+drifts rule derived =
+  case rule of
+    Outline.Declared targets -> targets /= derived
+    Outline.Implied _ targets -> not (Set.isSubsetOf targets derived)
+
 -- | What is wrong with a package's targets, if anything (D318, Dgmk48). A
 -- declared @target@ must be what its externs serve: the targets it declares
 -- and does not serve, each with the declarations that are why, and the ones it
@@ -731,6 +832,7 @@ targetDrift pkg rule cores =
   where
     canonical = Map.mapKeys (ModuleName.Canonical pkg) cores
     derived = Target.packageTargets cores
+
     refusedOf missing =
       [ (target, Target.refusals target canonical)
       | target <- Set.toAscList missing

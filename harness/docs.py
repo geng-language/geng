@@ -763,6 +763,73 @@ def doc_kept() -> list[str]:
     return problems
 
 
+def doc_side() -> list[str]:
+    """An application's `geng doc` reads what is kept beside each
+    dependency's artifacts, not their Core (geng-doc.md §DC29, Dnene182): in
+    an application with a path dependency, the first lookup compiles it and
+    writes a `.docs` beside each `.dat`; the second answers the same with
+    every `.dat` made unreadable, which it would compile again if it read
+    them; with the `.docs` gone or damaged the lookup loads the artifacts as
+    a build does, writes them again, and answers the same."""
+    import tempfile
+
+    problems = []
+    tmp = Path(tempfile.mkdtemp(prefix="geng-doc-side-"))
+    try:
+        lib = tmp / "lib"
+        (lib / "src").mkdir(parents=True)
+        (lib / "geng.toml").write_text(
+            '[package]\nname = "example.com/lib"\nversion = "1.0.0"\nsummary = "A library"\n'
+            'license = "BSD-3-Clause"\ngeng = "0.1.0 <= v"\n\n[platform]\nruntime = "any"\n\n'
+            '[modules]\nexposed = ["Lib"]\n')
+        (lib / "src" / "Lib.geng").write_text('module Lib exposing (one)\n\n{-| A library. -}\n\n\n{-| One. -}\none : Int\none =\n    1\n')
+        app = tmp / "app"
+        (app / "src").mkdir(parents=True)
+        (app / "geng.toml").write_text(
+            '[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\nsource-directories = ["src"]\n\n'
+            '[dependencies]\n"example.com/lib" = "1.0.0 <= v < 2.0.0"\n\n[sources]\n"example.com/lib" = { path = "../lib" }\n')
+        e = {**env(), "NO_COLOR": "1", "GENG_HOME": str(tmp / "home")}
+
+        def answers() -> list[str]:
+            out = []
+            for args in ((), ("Lib",), ("FileSystem",), ("Array.get",)):
+                p = subprocess.run(["node", str(FORK / "app"), "doc", *args], cwd=app, env=e, capture_output=True,
+                                   text=True, stdin=subprocess.DEVNULL, timeout=300)
+                out.append(f"exit {p.returncode}\n{p.stdout}{p.stderr}")
+            return out
+
+        def files(suffix: str) -> list[Path]:
+            return sorted((tmp / "home").rglob(f"*{suffix}"))
+
+        first = answers()
+        if not all(a.startswith("exit 0") for a in first) or "Lib" not in first[0]:
+            problems.append(f"the first lookup: {[a[:200] for a in first]}")
+        dats, sides = files(".dat"), files(".docs")
+        dats = [d for d in dats if d.with_suffix(".docs") in sides]
+        if len(sides) < 2 or len(dats) != len(sides):
+            problems.append(f"not a .docs beside each dependency's .dat: {len(dats)} .dat, {len(sides)} .docs")
+            return problems
+        kept = {d: d.read_bytes() for d in dats}
+        for d in dats:
+            d.write_bytes(b"not an artifact")
+        if answers() != first:
+            problems.append("the lookup from the .docs answers differently")
+        if any(d.read_bytes() != b"not an artifact" for d in dats):
+            problems.append("the lookup read a .dat when the .docs were there")
+        for d, b in kept.items():
+            d.write_bytes(b)
+        for side in sides[1:]:
+            side.unlink()
+        sides[0].write_bytes(b"damaged")
+        if answers() != first:
+            problems.append("the lookup without the .docs answers differently")
+        if len(files(".docs")) != len(sides) or sides[0].read_bytes() == b"damaged":
+            problems.append("the lookup without the .docs did not write them again")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return problems
+
+
 def help_pages_current() -> list[str]:
     """Every hint an error message names has its page in `help/hint/`, and
     `src/Help/Standard.geng` is what the standard packages' manifests make."""
@@ -1218,7 +1285,7 @@ def main() -> None:
 
     if not a.filter or "help" in a.filter:
         known = packages_by_name()
-        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("doc/kept", doc_kept), ("help/llm", lambda: help_budget(known))):
+        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("doc/kept", doc_kept), ("doc/side", doc_side), ("help/llm", lambda: help_budget(known))):
             problems = check()
             if problems:
                 failed += 1

@@ -8,6 +8,7 @@ module Docs
 where
 
 import Build qualified
+import Data.ByteString qualified as BS
 import Data.ByteString.Builder qualified as B
 import Data.Map (Map)
 import Data.NonEmptyList qualified as NE
@@ -74,10 +75,21 @@ runHelp :: Reporting.Style -> Flags -> IO (Either Exit.Docs ())
 runHelp style (Flags maybeOutput _ root outline sources dependencies) =
   Task.run $
     do
-      details <- Task.eio Exit.DocsBadDetails (Details.load root outline dependencies)
-      case maybeOutput of
-        Just (Lookup target) -> lookupDocs target root outline sources dependencies details
-        _ -> writeDocs style maybeOutput root sources details
+      -- An application's lookup reads what is kept beside each dependency's
+      -- artifacts, not its Core (geng-lang geng-doc.md §DC29, Dnene182).
+      kept <-
+        case (maybeOutput, outline) of
+          (Just (Lookup _), Outline.App _) -> Task.io (Details.loadDocsOnly dependencies)
+          _ -> return Nothing
+      case (maybeOutput, kept) of
+        (Just (Lookup target), Just (docs, reaches)) ->
+          writeLookup target Nothing dependencies docs reaches
+        _ ->
+          do
+            details <- Task.eio Exit.DocsBadDetails (Details.load root outline dependencies)
+            case maybeOutput of
+              Just (Lookup target) -> lookupDocs target root outline sources dependencies details
+              _ -> writeDocs style maybeOutput root sources details
 
 writeDocs :: Reporting.Style -> Maybe Output -> FilePath -> Build.Sources -> Details.Details -> Task ()
 writeDocs style maybeOutput root sources details =
@@ -132,15 +144,25 @@ lookupDocs target root outline sources dependencies details =
           Just <$> buildExposed Reporting.silent root details sources Build.KeepReadDocs (NE.List m ms)
         _ ->
           return Nothing
-    let cores = Details.loadCores details
-        project =
+    let project =
           case (outline, own) of
-            (Outline.Pkg pkg, Just docs) -> packageEntry pkg [("modules", Docs.encode docs)]
-            _ -> Json.null
+            (Outline.Pkg pkg, Just docs) -> Just (pkg, docs)
+            _ -> Nothing
+    writeLookup target project dependencies (Details.loadDocs details) (Map.map Docs.reach (Details.loadCores details))
+
+-- | The lookup's JSON, from the project's own documentation if it is a
+-- package, and each dependency's with the 'Docs.Reach' of every module.
+writeLookup :: FilePath -> Maybe (Outline.PkgOutline, Docs.Documentation) -> Map Package.Name Details.Dependency -> Map Package.Name BS.ByteString -> Map ModuleName.Canonical Docs.Reach -> Task ()
+writeLookup target own dependencies docsOf reaches =
+  do
+    let project =
+          case own of
+            Just (pkg, docs) -> packageEntry pkg [("modules", Docs.encode docs)]
+            Nothing -> Json.null
         dependency (pkg, bytes) =
           case (Map.lookup pkg dependencies, D.fromByteString Docs.decoder bytes) of
             (Just (Details.Dependency (Outline.Pkg o) _ _), Right docs) ->
-              Just (packageEntry o [("modules", Docs.encode (Docs.withTargets pkg cores docs))])
+              Just (packageEntry o [("modules", Docs.encode (Docs.withTargetsFrom pkg reaches docs))])
             (Just (Details.Dependency (Outline.Pkg o) _ _), Left problem) ->
               Just (packageEntry o [("problem", Json.chars (decodeProblem problem))])
             _ ->
@@ -148,7 +170,7 @@ lookupDocs target root outline sources dependencies details =
         value =
           Json.object
             [ "project" Json.==> project,
-              "packages" Json.==> Json.list id (Maybe.mapMaybe dependency (Map.toList (Details.loadDocs details)))
+              "packages" Json.==> Json.list id (Maybe.mapMaybe dependency (Map.toList docsOf))
             ]
     Task.io (Json.writeUgly target value)
   where
