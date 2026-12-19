@@ -69,6 +69,7 @@ import Terminal.Help as Help
 type Error
     = NoVersions
     | FailedCommand { args : Array String, message : String }
+    | NoGit
     | NoRepository { identifier : String, tried : Array { url : String, why : String } }
     | NoSuchTag { repository : String, tag : String }
     | MovedTag { repository : String, tag : String, locked : String, found : String }
@@ -108,6 +109,22 @@ report title context err =
                     , PP.empty
                     , PP.words message
                         |> PP.indent
+                    ]
+                )
+
+        NoGit ->
+            -- the command's own title names what git would have told it
+            Report.create
+                "GIT NOT FOUND"
+                Nothing
+                (PP.verticalBlock
+                    [ PP.words (context ++ ", but I could not find git on your PATH.")
+                    , PP.empty
+                    , PP.words
+                        """
+                        Geng fetches packages, and reads a package's versions, with git. Install
+                        it from your system's packages, then run this again.
+                        """
                     ]
                 )
 
@@ -822,6 +839,9 @@ whyNoAnswer err =
                     |> Array.first
                     |> Maybe.withDefault "no answer"
 
+        NoGit ->
+            "git is not on the PATH"
+
         _ ->
             "no answer"
 
@@ -1167,8 +1187,25 @@ hasNoLocalChangesSinceTag context directory tag =
         |> Task.map (\_ -> {})
 
 
+{-| A failed run of git, or `NoGit` when there is none to run: the spawn's
+`ENOENT`, which would otherwise read as a failure of the command.
+-}
 constructFailedCommand : Array String -> ChildProcess.FailedRun -> Error
 constructFailedCommand args details =
+    when details is
+        ChildProcess.InitError err ->
+            if err.errorCode == "ENOENT" then
+                NoGit
+
+            else
+                failedCommand args details
+
+        ChildProcess.ProgramError _ ->
+            failedCommand args details
+
+
+failedCommand : Array String -> ChildProcess.FailedRun -> Error
+failedCommand args details =
     FailedCommand
         { args = Array.pushFirst "git" args
         , message =

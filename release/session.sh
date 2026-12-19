@@ -173,8 +173,9 @@ expect "geng package validate, nothing exposed" 1 "NO EXPOSED MODULES" geng pack
 printf 'module Greeting exposing (hello)\n\n{-| Greetings.\n\n@docs hello\n\n-}\n\n\n{-| Says hello. -}\nhello : String -> String\nhello name =\n    "Hello, " ++ name\n' >src/Greeting.geng
 sed -i -e 's/^exposed = \[\]/exposed = ["Greeting"]/' -e 's/^summary = ""/summary = "Greetings"/' geng.toml
 # validate's success needs the package's repository, which is the https://
-# resolver gate's to reach (releasing.md §RL21.2 step 7); offline it says so
-expect "geng package validate, no repository" 1 "FAILED TO FETCH VERSIONS" geng package validate
+# resolver gate's to reach (releasing.md §RL21.2 step 7). The images have no
+# git, and validate says that is what is missing (§RL22.35, Dnene184).
+expect "geng package validate, no git" 1 "GIT NOT FOUND" geng package validate
 expect "geng generate docs" 0 "" geng generate docs
 # a package's tests are the modules in its tests/, on node for runtime any
 mkdir tests && cp "$work/Strings.geng" tests/Strings.geng

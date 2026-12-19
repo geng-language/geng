@@ -1,0 +1,152 @@
+module Terminal.DocCache exposing
+    ( Label
+    , key
+    , labelFor
+    , outside
+    , read
+    , write
+    )
+
+{-| The standard library's part of `geng doc`'s lookup, kept between runs
+(geng-lang `geng-doc.md` §DC28, Dnene180).
+
+A lookup has the binary load every package the project can reach, and the
+front end reads every source file of each to give them to it: about 1,600
+file operations for the standard library alone. On a home directory on NFS
+each is a round trip to the server, and `geng doc Array` took 2.5 s every
+time. An installed standard library does not change, so what the binary
+answers for it is kept, in the cache, and read back with a handful of
+operations: the install's `SOURCES` and `VERSION`, the backend's metadata,
+and the kept file.
+
+What is kept is the binary's own answer for exactly the packages a run
+would give it: every standard package outside a project, and those of the
+project's runtime in an application that depends on nothing else. Any other
+project asks the binary as before. So is a standard library that is not an
+install's (a checkout has no `SOURCES` beside it), since it can change under
+the cache.
+
+The key names the install, its `SOURCES` and `VERSION`, and the backend by
+its path, size and modification time; it is the first line of the kept file,
+and a file whose key differs is not used. The cache directory is shared by
+every build of one version, so two installs replace each other's file, and
+each is answered right.
+-}
+
+import Bytes
+import Compiler.Paths
+import Compiler.Runtime as Runtime exposing (Runtime)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import String
+import Task exposing (Task)
+import Terminal.WriteWhole
+import Time
+
+
+{-| Which lookup a kept file holds: every standard package, or a runtime's.
+-}
+type Label
+    = Label String
+
+
+{-| Every standard package, as outside a project.
+-}
+outside : Label
+outside =
+    Label "all"
+
+
+{-| The standard packages of an application's runtime.
+-}
+labelFor : Runtime -> Label
+labelFor runtime =
+    Label (Runtime.toString runtime)
+
+
+{-| The key of the install whose standard library holds `core` at `corePath`,
+or `Nothing` when it is not an install's or cannot be read.
+-}
+key : FileSystem.Permission -> { corePath : Path, backendPath : Path } -> Task x (Maybe String)
+key fs paths =
+    let
+        installRoot =
+            Path.parentPath paths.corePath |> Maybe.andThen Path.parentPath
+
+        text path =
+            FileSystem.readFile fs path
+                |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "")
+    in
+    when installRoot is
+        Nothing ->
+            Task.succeed Nothing
+
+        Just root ->
+            Task.map3
+                (\sources version backend ->
+                    Just
+                        (String.join "\u{0000}"
+                            [ Path.toPosixString root
+                            , sources
+                            , version
+                            , Path.toPosixString paths.backendPath
+                            , String.fromInt64 backend.byteSize
+                            , String.fromInt64 (Time.posixToMillis backend.lastModified)
+                            ]
+                            |> String.replace "\n" " "
+                        )
+                )
+                (text (Path.append (Path.fromPosixString "SOURCES") root))
+                (text (Path.append (Path.fromPosixString "VERSION") root))
+                (FileSystem.metadata fs { resolveLink = True } paths.backendPath)
+                |> Task.onError (\_ -> Task.succeed Nothing)
+
+
+file : Compiler.Paths.CacheRoot -> Label -> Path
+file cacheRoot (Label label) =
+    Path.append (Path.fromPosixString ("doc/standard-" ++ label ++ ".json")) (Compiler.Paths.cacheRootToPath cacheRoot)
+
+
+{-| The kept lookup for the key, when there is one.
+-}
+read : FileSystem.Permission -> Compiler.Paths.CacheRoot -> Label -> String -> Task x (Maybe String)
+read fs cacheRoot label wanted =
+    FileSystem.readFile fs (file cacheRoot label)
+        |> Task.map
+            (\bytes ->
+                Bytes.toString bytes
+                    |> Maybe.andThen
+                        (\text ->
+                            when String.firstIndexOf "\n" text is
+                                Just at ->
+                                    if String.takeFirst at text == wanted then
+                                        Just (String.dropFirst (at + 1) text)
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+                        )
+            )
+        |> Task.onError (\_ -> Task.succeed Nothing)
+
+
+{-| Keep a lookup under the key. A failure is not the run's: the next run
+asks the binary again.
+-}
+write : FileSystem.Permission -> Compiler.Paths.CacheRoot -> Label -> String -> String -> Task x {}
+write fs cacheRoot label keyText lookup =
+    let
+        path =
+            file cacheRoot label
+    in
+    (when Path.parentPath path is
+        Just dir ->
+            FileSystem.makeDirectory fs { recursive = True } dir |> Task.map (\_ -> {})
+
+        Nothing ->
+            Task.succeed {}
+    )
+        |> Task.andThen (\_ -> Terminal.WriteWhole.write fs (Bytes.fromString (keyText ++ "\n" ++ lookup)) path)
+        |> Task.onError (\_ -> Task.succeed {})

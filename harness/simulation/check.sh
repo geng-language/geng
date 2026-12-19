@@ -50,7 +50,7 @@ want "a beam program is refused" "-- ONLY JAVASCRIPT IS SIMULATED" "$(cd "$work/
 # geng simulate (§SM14): the runner as the compiler carries it, the search
 # and its report, replay, and each way a run fails.
 if python3 "$C/simulate/embed.py" --check; then echo "ok   the compiler carries the runner as simulate/geng_simulate.js is"; else failed=1; fi
-for p in counter modes files programs streams listing install faults seeded backend; do
+for p in counter modes files programs streams listing install faults seeded backend serve; do
     cp -r "$here/$p" "$work/$p"
     # A source directory must be relative to the manifest, a package's
     # path need not be: both are made relative to the copy.
@@ -75,6 +75,12 @@ mkdir "$work/files/empty"
 real=$(cd "$work/files/empty" && node -e "require('../real.js').Geng.Main.init({})" 2>&1)
 want "the simulated file system answers as node's does" "$real" "$(run "$work/files/sim.js" 1 0)"
 want "and the comparison has something in it" "46" "$(echo "$real" | wc -l)"
+
+# A server (§SM27): listening, and a second on its address refused as node
+# refuses it. File watching is held by corpus/accept/node-filesystem-watch on
+# run.py's geng-hs-sim, against what node's own watch delivers.
+(cd "$work/serve" && geng make Main --simulate --output=sim.js >/dev/null 2>&1)
+want "a simulated server listens, and a second on its address is refused" "first: listening|second: EADDRINUSE | listen EADDRINUSE: address already in use 127.0.0.1:8000" "$(run "$work/serve/sim.js" 1 0 | paste -sd'|')"
 
 # Child processes (§SM16): a stand-in for each program, each way a run ends,
 # spawn, wait and kill, and the order in which two programs end as a choice.

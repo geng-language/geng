@@ -15,17 +15,24 @@ There is no indent file: `geng fmt` decides layout.
 
 ## Installing
 
-Link this directory into a package directory:
+Link this directory into a package directory. An install of Geng has it as
+`share/geng/editors/vim`, beside its `bin/`; in a checkout of Geng's source
+it is `tools/vim`.
 
 ```sh
+GENG=$(dirname "$(dirname "$(readlink -f "$(command -v geng)")")")
+
 # Neovim
 mkdir -p ~/.config/nvim/pack/geng/start
-ln -s ~/prj/geng-lang/tools/vim ~/.config/nvim/pack/geng/start/geng
+ln -s "$GENG/share/geng/editors/vim" ~/.config/nvim/pack/geng/start/geng
 
 # Vim
 mkdir -p ~/.vim/pack/geng/start
-ln -s ~/prj/geng-lang/tools/vim ~/.vim/pack/geng/start/geng
+ln -s "$GENG/share/geng/editors/vim" ~/.vim/pack/geng/start/geng
 ```
+
+A link follows the install: unpack a newer release in its place and the
+editor reads the new files.
 
 Your configuration needs `filetype plugin on` and `syntax enable` (or
 `syntax on`).

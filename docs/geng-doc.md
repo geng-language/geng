@@ -1948,3 +1948,152 @@ and fails on a line over 80 columns outside a bare or `text` fence that
 `help/examples` still compiles every example in the gated pages, rewritten
 ones included. The doc corpus's four `help-*` cases were re-recorded for the
 menu and the filling; no other case moved.
+
+## DC28 · Dnene180 · `geng doc` keeps the standard library's lookup (2026-12-18, on nene)
+
+`geng doc Array` from the rhel8 tarball took about 2.5 s every time on a
+host whose home directory is on NFS, cached in memory or not. Here, on local
+disk, it took 0.9 s warm and 2.3 s the first time after an install; `geng
+help` took 0.13 s.
+
+**Where the time went.** Each lookup (§DC15) resolves a project, outside one
+a scratch application of every standard package (Dnene173), and has the
+binary write every package's documentation, which the front end reads back.
+The written file is 1.3 MB and costs tens of milliseconds. The rest:
+- the front end reads every source file of every package it hands the
+  binary: about 400 opens in the standard library, from node's four I/O
+  threads, and about 150 stats of the install's directories;
+- the binary finds each package's cached build by those sources and loads
+  all of it, Core included, as `geng make` does: about 14 MB for 26
+  packages, 650 ms of its 930 here.
+
+About 1,600 file operations in all, 750 of them on the install and the
+cache. On NFS each open and stat is a round trip to the server even when the
+data is cached, which is the 2.5 s. Fewer cores is not it: on 2 cores it is
+1.05 s, on 4 0.86 s.
+
+**What it does now** (`Terminal.DocCache`). An installed standard library
+does not change, so the binary's answer for it is kept in the cache,
+`doc/standard-LABEL.json`, and read back instead:
+- **outside a project**, every standard package (`all`);
+- **in an application** with no `[dependencies]`, no `[sources]`, no
+  workspace dependencies and a `geng` range this compiler is in, the
+  standard packages of its runtime (`node`, `beam`, `os`, `browser`, ...).
+  A manifest names no standard package (§RL15), so its lookup holds the
+  standard library alone, and an application's own modules are not in it.
+
+The first line of the kept file is its key: the install's directory, its
+`SOURCES` and `VERSION`, and the backend's path, size and modification time.
+A file with another key is not used, and the next answer replaces it,
+written whole beside it and renamed over it. A standard library that is not
+an install's, such as a checkout's (no `SOURCES` beside `std/`), keeps
+nothing, since it can change under the cache. A package project, or an
+application with any other dependency, asks the binary as before.
+
+**Measured**, on nene, with the rhel8 tarball's backend and this front end:
+
+| | before | after, first run | after, then |
+|---|---|---|---|
+| outside a project | 0.9 s (2.3 s first) | 2.2 s | 0.14 s |
+| application of no dependencies, any runtime | 0.9 s | about 1 s | 0.11–0.14 s |
+| file operations on the install and the cache | about 750 | | about 30 |
+| application with a dependency, or a package | 0.8 s | 0.8 s | 0.8 s, unchanged |
+
+What is left of a hit is node starting and the launcher's search of `PATH`,
+as `geng help` has. Every answer, outside a project, in an application of
+each runtime, with a path dependency and in a package, was compared byte for
+byte with the front end before this change, for a name, a module, a search,
+`--json` and a name that is not there: all the same, on the first run and
+the second.
+
+**Left, and measured on the host where it hurt.** A project with
+dependencies still reads every standard source file and loads every
+package's build. Naming the install's standard library to the binary by its
+key instead of by its sources would save the reading. A script run on two
+hosts whose home directory is on NFS, a VM and a physical machine, in an
+application with one path dependency, measured what that is worth: warm
+timings, and the time `strace -T` saw in opens and stats, by where the file
+is.
+
+| | `geng help` | `geng doc` | `geng make` | file operations in `doc` | of them, `std/` | file operations in `make` | of them, the cache |
+|---|---|---|---|---|---|---|---|
+| nene, local disk | 0.10 s | 0.8 s | 1.8 s | 0.006 s | 0.001 s | 0.007 s | 0.001 s |
+| NFS, a VM | 0.35 s | 2.0 s | 5.7 s | 0.067 s | 0.035 s | 0.113 s | 0.031 s |
+| NFS, a physical host | 0.21 s | 1.68 s | 3.4 s | 0.074 s | 0.027 s | 0.268 s | 0.163 s |
+
+The file operations are 4% of `doc` and 8% of `make` on the physical host,
+and every command, `geng help` too, which does little but start node, is
+about twice nene's time there and three times on the VM. The cost is CPU,
+not NFS (reads were not timed, only opens and stats). So the larger change
+is not worth making: it would save about 30 ms. What is worth it is less
+work: a warm `geng make` of a two-module application takes 1.8 s on nene,
+which an unchanged project should not need. Profiled, it was `core` proved
+again in every build, since the install did not ship the record of the
+`core` the harness proved: 0.50 s with it (`releasing.md` §RL22.33,
+Dnene181).
+
+**The gate.** The docs gate's `doc/kept` lays out an install around this
+tree's standard library: outside a project and in an application, the first
+run keeps a file and both runs answer as the tree does; a backend whose time
+changed is asked again; and the tree's own standard library keeps nothing.
+With the backend left unchanged, it fails.
+
+## DC29 · Dnene182 · An application's lookup reads a file beside each dependency (2026-12-18, on nene)
+
+**What it cost.** In an application with dependencies, the lookup asked
+the binary, which loaded every dependency as a build does: every module's
+interface and Core decoded from the shared cache, to compute the targets each
+module serves (§DC13, Dgmk47) by walking the modules every module refers to.
+Profiled, 36% of the binary's time was the collector copying what was
+decoded, and most of the rest decoding Core and walking it. After §RL22.33 this was the slowest lookup left on the NFS hosts:
+1.7 s on a physical one and 2.1 s on a VM.
+
+**Dnene182.** Beside each dependency's artifacts, `NAME.dat`, the binary
+writes `NAME.docs`: the exposed modules' documentation, each module's
+targets and the modules it refers to (`Docs.Reach`), and the modules that
+call `Debug`. They are written from the same artifacts, when the package is
+compiled or, for an artifact written before there was the file, when it is
+next read. An application's lookup reads only these, and computes the
+targets from them by the same walk (`Target.reachedBy`, of which
+`Target.reached` is now the case over Core, and `Docs.withTargetsFrom`, of
+which `Docs.withTargets` is). When any file is not there or does not
+decode, or a package is one a build refuses (a target drift, a `Debug` call
+from a package not on a path), the lookup loads the dependencies as before,
+which compiles what is missing, writes the files, and reports the refusal as
+it always has. A file that does not decode is removed without a notice,
+since it only says what its artifact says. A package's own lookup is
+unchanged: it builds the package's documentation, which needs the
+dependencies' interfaces.
+
+**Measured** on nene, warm, `geng doc Array`, the same front end and
+standard library with the binary before and after:
+
+| | before | after |
+|---|---|---|
+| a two-module application, one path dependency | 0.76 s | 0.33 s |
+| puritty's `app/linux`, 33 packages | 1.19 s | 0.51 s |
+| of that, the binary | | 0.13 s |
+
+On the NFS hosts of §DC28, `geng-nfs-measure.sh` with a tarball of this
+change, the same two-module application:
+
+| warm `geng doc` | before | after |
+|---|---|---|
+| NFS, a physical host | 1.65–1.75 s | 0.60–0.69 s |
+| NFS, a VM | 1.98–2.13 s | 0.94–0.99 s |
+
+What is left of puritty's is the front end reading and showing the lookup,
+and the binary's 0.13 s is mostly hashing the sources that name each
+dependency's artifacts. Every answer was compared byte for byte with the
+binary before: in four applications (the two above and the Story Point
+Saloon's server and web client, of the node, beam and browser runtimes), for
+the listing, a standard module, a value, a dependency's module and a module
+not there, on the first run, which compiles and writes the files, and on the
+second: all 32 the same.
+
+**The gate.** The docs gate's `doc/side`, in an application with a path
+dependency: the first lookup writes a `.docs` beside each `.dat`; with every
+`.dat` overwritten the second answers the same and leaves them as they are,
+so it did not read them; with the files removed or damaged the lookup
+answers the same and writes them again. With the binary before this change
+it fails.

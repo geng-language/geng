@@ -1608,10 +1608,61 @@ reopened when:
 | left | reopen when |
 |---|---|
 | Partial-order reduction (§SM11) | a real program's search is held back by orders that commute. One fault over a whole `geng make` reached only the build's early and late parts in 1,800 s, but at about 3.5 s a run, the cost there is the run, not repeated orders. |
-| HTTP servers and clients | a node program in Geng serves or fetches over HTTP. The compiler's one use, the backend's download, does not run under simulation, since the backend is a stand-in. This is the likeliest to be needed, and the largest: a request, its connection and its body are each events, and a server needs a stand-in for its clients. |
-| File watching | a program has a watch mode. None does. |
+| HTTP servers and clients | a node program in Geng serves or fetches over HTTP. The compiler's one use, the backend's download, does not run under simulation, since the backend is a stand-in. This is the likeliest to be needed, and the largest: a request, its connection and its body are each events, and a server needs a stand-in for its clients. **Listening is simulated since §SM27**; requests and clients are still left. |
+| File watching | a program has a watch mode. None does. **Simulated since §SM27**, for `geng package preview`'s. |
 | File ownership and mode | a program's correctness depends on them. No program uses them. |
 | A failed write leaving part of the new text (§SM21) | a reader checks less than "the file is whole". An empty file, which is simulated, is caught by the same checks. |
 | Faults on the BEAM through Concuerror's process kills (§SM21) | a BEAM program's crash handling needs checking past what a TLA+ model of it says. |
 | A recording is one project and one command (§SM23) | not a gap: a new case is a `record.sh` run. |
+
+## SM27 · Watching and listening, for `geng package preview` (2026-12-18, on nene)
+
+`geng package preview` (`geng-doc.md` §DC26, Dnene177) put both of
+§SM26's "reopen when" conditions in the front end at once: it watches a
+package's files and serves its pages over HTTP. Neither had a simulation,
+so `geng make --simulate` refused the front end ("EXTERN HAS NO
+SIMULATION": `FileSystem.watchExtern` and four `HttpServer` externs), and
+the simulation gate failed the 6 checks that build it (§SM19, §SM23,
+§SM24) from that commit on.
+
+**Watching** (`std/node/src/Ext/Sim/FileSystem.js`) reports what the
+simulated file system's own operations change, as node's watch reports the
+disk's:
+- a name made, removed or renamed is a `rename`, and a file's bytes, mode
+  or times changed a `change`; a new file written is both, as on Linux;
+- the name is relative to the watched directory, any depth down for
+  `watchRecursive` and only its own entries for `watch`; a watched file
+  reports its own name;
+- each report is an event of the engine's, so when it arrives against the
+  program's other work is a choice the search takes;
+- a missing path fails with node's `ENOENT ... watch`, a recursive watch of
+  a file with `ENOTDIR ... scandir` as the Linux walk does, and a fault
+  with Linux's `ENOSPC` "System limit for number of file watchers reached";
+- writes through a handle or a stream report under the path they were
+  opened with.
+
+A run with no watch has no extra event, so no other simulation's search
+moves. Left out: a directory removed whole is one report, its own name,
+where Linux reports each name under it too.
+
+**Listening** (`std/node/src/Ext/Sim/HttpServer.js`): a simulation has no
+network and no client, so a server listens and is never asked anything.
+A second server on an address one already listens on in the run fails as
+node's does, `EADDRINUSE` with node's message, and a fault refuses a
+listen the same way, as a port another program holds would. Port 0 is
+given the next ephemeral port from 32768. Requests, and a stand-in for the
+clients that make them, are still §SM26's.
+
+**Checked.**
+- `corpus/accept/node-filesystem-watch`, whose expected output is what
+  node's own watch delivers, passes on `run.py`'s `geng-hs-sim`: a write, a
+  subdirectory, a file replaced twice by renaming and then written, a
+  directory made after the watch began, nothing after unwatch, two
+  watchers into one source, and a missing path. It was a skip there, and
+  is the one case that moved: 405 pass and 78 skip, from 404 and 79.
+- `harness/simulation/serve`, a new `check.sh` check: a first server
+  listens, and a second on its address prints `EADDRINUSE | listen
+  EADDRINUSE: address already in use 127.0.0.1:8000`, the wording node
+  gives for real.
+- The front end builds with `--simulate` again, and the 6 checks pass.
 

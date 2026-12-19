@@ -35,7 +35,9 @@ COMPILER = ROOT / "compiler"
 CHECKOUTS: list[tuple[str, list[str] | None]] = [
     # This tree: the compiler, the standard library and the internal packages
     # it builds against, folded in since releasing.md §RL21 (Dnene96).
-    (".", ["compiler", "std", "internal", "LICENSE", "THIRD-PARTY-NOTICES.md", "LICENSES"]),
+    # The editor files go into an install's `share/geng/editors/`.
+    (".", ["compiler", "std", "internal", "LICENSE", "THIRD-PARTY-NOTICES.md", "LICENSES",
+           "CHANGELOG.md", "tools/vim", "tools/textmate"]),
 ]
 
 HACKAGE_CACHE = Path.home() / ".cache/cabal/packages/hackage.haskell.org"

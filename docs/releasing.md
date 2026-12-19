@@ -5588,3 +5588,108 @@ reports that list the hosts re-recorded, only that sentence changed),
 backend's `Gren.PackageSpec`. A name without a `~` escapes as before, so no
 golden of any other gate moves.
 
+
+### RL22.33 · The install ships `core-proved` (Dnene181; 2026-12-18, on nene)
+
+**Found by measuring on NFS hosts** (`geng-doc.md` §DC28). A warm `geng make`
+of a two-module application took 1.8 s from the rhel8 tarball's install, and
+0.50 s from the tree, on the same machine with the same front end and the
+same standard library. The backend alone made the difference: 3.35 s of CPU
+on one core against 0.70 s, though both were built from one source with GHC
+9.10.3, the same pinned Hackage versions and `-O2`. An unstripped build from
+the same container profiled with `Core.Wire.Encode` and the binary encoding
+of canonical ASTs, which the tree's never runs.
+
+**The cause.** The backend reads `core-proved` beside itself, the
+fingerprint of the `core` that `harness/refine.py` proved (review-2026-11-21
+R16, `m4-refine-wrap.md` §WR94): a build whose `core` is not named there
+stages `core-unproved`, and the front end checks `core`'s goals itself. The
+record's comment says it "is shipped with the binary", and the source
+tarball has it, but `build.sh install` copied only the backend, so every
+build from every install proved `core` again.
+
+**Dnene181.** `build.sh install` copies `compiler/core-proved` to
+`lib/geng/bin/` beside the backend, and `build.sh check` fails when it is not
+there or is not the tree's.
+
+**Measured**, the same install with the record copied in by hand:
+
+| | without | with |
+|---|---|---|
+| warm `geng make`, two-module application, nene | 1.85 s | 0.50 s |
+
+On the NFS hosts of §DC28 the same build took 3.4 s (physical) and 5.7 s (a
+VM). With a tarball that ships the record, `geng-nfs-measure.sh` there:
+
+| warm `geng make` | before | after |
+|---|---|---|
+| nene, local disk | 1.8 s | 0.52 s |
+| NFS, a physical host | 3.4 s | 1.00–1.05 s |
+| NFS, a VM | 5.7 s | 1.41–1.58 s |
+
+`geng doc` in the same application, which has a dependency and so asks the
+binary (§DC28), did not move: 1.65–1.75 s and 1.98–2.13 s there, 0.8 s here.
+
+### RL22.34 · The editor files and a changelog ship (Dnene183; 2026-12-19, on nene)
+
+Gilbert, reading the 0.1.0 notes before the tag: they said there was no
+editor support, though `tools/vim` (Vim and Neovim) and `tools/textmate` (a
+TextMate grammar, which geng-lang.org highlights with) are in the tree; the
+files should be in the binary tarball, where a user can find them; and the
+release needs a `CHANGELOG.md`, though it says only that 0.1.0 is the first.
+
+**Dnene183.**
+
+- The source tarball takes `CHANGELOG.md`, `tools/vim` and `tools/textmate`.
+- `build.sh install` copies the editor files to `PREFIX/share/geng/editors/`,
+  where data files go under a prefix, so `/usr/local` is not given an
+  `editors/` of its own, and `CHANGELOG.md` to `lib/geng/` beside `LICENSE`.
+  `build.sh check` fails when any of them is not there.
+- `tools/vim/README.md`'s install step links the install's directory, found
+  from `geng` on `PATH`, rather than a checkout's; `tools/textmate/README.md`
+  names where the grammar is.
+- The notes list the editor files under the tools, and the known limit is
+  now that there is no language server.
+
+### RL22.35 · A missing git is reported as one (Dnene184; 2026-12-19, on nene)
+
+**Found by the release gate.** `release.sh` on 53434a93b failed one check in
+all three images: `geng package validate` in a package with no repository
+expected `FAILED TO FETCH VERSIONS`, and said instead:
+
+    -- NOT IN A GIT REPOSITORY ---------------------------------------------
+    A package is published from a git repository, so I asked git where this
+    one is in its repository, so I tried to execute:
+        git rev-parse --show-prefix
+    But it returned the following error message:
+        Exit code: ENOENT
+
+Since Dnene172 (§RL22.29) `validate` asks git where the package is before it
+lists the tags, so the first git it runs is a different command. The images
+have no git, by design, and the spawn's `ENOENT` was reported as a failure
+of the command, under the title of what the command was for: a user
+without git was told the package is not in a repository.
+
+**Dnene184.** A git that cannot be started for `ENOENT` is `Git.NoGit`,
+reported under its own title whatever command asked:
+
+    -- GIT NOT FOUND --------------------------------------------------------
+    A package is published from a git repository, so I asked git where this
+    one is in its repository, but I could not find git on your PATH.
+
+    Geng fetches packages, and reads a package's versions, with git. Install
+    it from your system's packages, then run this again.
+
+Where a resolver lists what it tried for an identifier, the attempt's
+reason is `git is not on the PATH`. The release session's check is now
+`geng package validate, no git`, expecting `GIT NOT FOUND`. With git on the
+`PATH` and no repository, the report is still `NOT IN A GIT REPOSITORY`,
+with git's own message.
+
+**The same run's other failure** was a race in a test:
+`corpus/accept/os-process-terminal` asks what is in a terminal's foreground
+while `sh` runs `sleep` with job control, and polled until anything was.
+The shell's child takes the foreground before it runs `sleep`, so on
+`geng-c-gcc` it once answered `sh` (10 runs again: all passed). It now polls
+until the foreground is not `sh`, so a program that does report the shell
+still fails, at the last of its 40 tries.

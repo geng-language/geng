@@ -20,6 +20,9 @@ module Gren.Docs
     Context,
     Targets (..),
     withTargets,
+    withTargetsFrom,
+    Reach (..),
+    reach,
     Fact (..),
     factFromToken,
     factKey,
@@ -39,6 +42,7 @@ import AST.Source qualified as Src
 import AST.Utils.Binop qualified as Binop
 import Core.AST qualified as Core
 import Core.Target qualified as Target
+import Data.Binary qualified as Binary
 import Data.Coerce qualified as Coerce
 import Data.List qualified as List
 import Data.Map ((!))
@@ -116,17 +120,39 @@ data Targets = Targets
 -- 'Target.reached' from it serves.
 withTargets :: Pkg.Name -> Map.Map ModuleName.Canonical Core.Module -> Documentation -> Documentation
 withTargets pkg cores =
+  withTargetsFrom pkg (Map.map reach cores)
+
+-- | What 'withTargets' needs of a module's Core: the targets it serves and
+-- the modules it names. A dependency's are kept beside its cached artifacts,
+-- so @geng doc@ reads them and not its Core (geng-lang @geng-doc.md@ §DC29,
+-- Dnene182).
+data Reach = Reach
+  { _reachTargets :: Set.Set Target.Target,
+    _reachHomes :: Set.Set ModuleName.Canonical
+  }
+
+instance Binary.Binary Reach where
+  put (Reach targets homes) = Binary.put targets >> Binary.put homes
+  get = Reach <$> Binary.get <*> Binary.get
+
+reach :: Core.Module -> Reach
+reach core =
+  Reach (Target.moduleTargets core) (Target.homes core)
+
+-- | 'withTargets', from each module's 'Reach'.
+withTargetsFrom :: Pkg.Name -> Map.Map ModuleName.Canonical Reach -> Documentation -> Documentation
+withTargetsFrom pkg reaches =
   Map.mapWithKey $ \name modul ->
     let home = ModuleName.Canonical pkg name
-        reached = Target.reached cores [home]
-        served = Target.packageTargets reached
+        reached = Target.reachedBy _reachHomes reaches [home]
+        served = foldr (Set.intersection . _reachTargets) Target.everything reached
         limiting =
           [ other
-          | (other, core) <- Map.toAscList reached,
+          | (other, r) <- Map.toAscList reached,
             other /= home,
-            Target.moduleTargets core /= Target.everything
+            _reachTargets r /= Target.everything
           ]
-     in if Map.member home cores
+     in if Map.member home reaches
           then modul {_targets = Just (Targets (Set.toAscList served) limiting)}
           else modul
 

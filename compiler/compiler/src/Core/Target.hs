@@ -23,6 +23,8 @@ module Core.Target
     Refusal (..),
     refusals,
     reached,
+    reachedBy,
+    homes,
   )
 where
 
@@ -30,6 +32,7 @@ import Core.AST qualified as Core
 import Core.Refs qualified as Refs
 import Data.Map (Map)
 import Data.Map qualified as Map
+import Data.Binary (Binary (..))
 import Data.Name (Name)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -43,6 +46,12 @@ data Target
   | Native
   | Wasm
   deriving (Eq, Ord, Show, Enum, Bounded)
+
+-- | A target in a cached file, by its name, so a damaged byte fails the read
+-- rather than the build.
+instance Binary Target where
+  put = put . toChars
+  get = get >>= maybe (fail "not a target") return . fromChars
 
 toChars :: Target -> String
 toChars target =
@@ -128,7 +137,14 @@ refusals target modules =
 -- carries no import list, so an import nothing is used from brings no module in,
 -- which costs nothing: such a module contributes no code to any backend.
 reached :: Map ModuleName.Canonical Core.Module -> [ModuleName.Canonical] -> Map ModuleName.Canonical Core.Module
-reached modules starts =
+reached =
+  reachedBy homes
+
+-- | 'reached' over anything that knows the modules it refers to: a module's
+-- Core, or the summary of it @geng doc@ reads in place of the Core (geng-lang
+-- @geng-doc.md@ §DC29, Dnene182).
+reachedBy :: (a -> Set ModuleName.Canonical) -> Map ModuleName.Canonical a -> [ModuleName.Canonical] -> Map ModuleName.Canonical a
+reachedBy refersTo modules starts =
   Map.restrictKeys modules (go Set.empty starts)
   where
     go seen pending =
@@ -139,11 +155,13 @@ reached modules starts =
           | otherwise ->
               case Map.lookup home modules of
                 Nothing -> go (Set.insert home seen) rest
-                Just m -> go (Set.insert home seen) (Set.toList (homes m) ++ rest)
+                Just m -> go (Set.insert home seen) (Set.toList (refersTo m) ++ rest)
 
-    homes m =
-      let refs =
-            foldMap (Refs.refsIn . Core._bindValue) (Core._moduleDefs m)
-              <> foldMap (foldMap (Refs.refsIn . snd) . Core._instMethods) (Core._moduleInstances m)
-          named = Set.map Core._qnHome (Set.union (Refs._refGlobals refs) (Refs._refCtors refs))
-       in Set.delete (Core._moduleName m) named
+-- | The other modules a module names a value or a constructor of ('reached').
+homes :: Core.Module -> Set ModuleName.Canonical
+homes m =
+  let refs =
+        foldMap (Refs.refsIn . Core._bindValue) (Core._moduleDefs m)
+          <> foldMap (foldMap (Refs.refsIn . snd) . Core._instMethods) (Core._moduleInstances m)
+      named = Set.map Core._qnHome (Set.union (Refs._refGlobals refs) (Refs._refCtors refs))
+   in Set.delete (Core._moduleName m) named
