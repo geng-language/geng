@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186), at the decision point before P2.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 is next.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -332,7 +332,7 @@ Gilbert took all six leanings of §SH9:
   function only after a stage 0 that has it is pinned.
 - **Dgmk104 · The compiler in Geng runs on node through P4**, every phase is
   benchmarked on node and natively as `bench/native-self` is, and the host is
-  chosen at P5 on those numbers.
+  chosen at P5 on those numbers. *The host is native at the end, Dnene187 (§SH12).*
 - **Dgmk105 · Stage 0, until `v0.1.0` is published, is a binary tarball built
   here from `main`**, pinned by its SHA-256, and replaced by the release's
   tarball when nene publishes it. *Spent before it was used: `v0.1.0` was
@@ -539,3 +539,14 @@ The fallback is not needed. What the numbers bear on is Dgmk104: through P4
 the compiler in Geng runs on node, where puritty's `Main` would take about a
 minute more to solve, so P5's choice of host has its first number, and it
 says native. That is Gilbert's to weigh; nothing in P2 depends on it.
+
+**Dnene187 · The compiler in Geng ends native; until then it runs on node,
+as Dgmk104 has it (Gilbert, 2026-12-19: when the cutover lands does not
+matter to him, the end is a native compiler, and the way there was left to
+me).** Node stays the host through P4: until the cutover the Haskell is the
+compiler everyone builds with, so node's factor of about five costs only the
+port's own comparisons, and on node each phase runs in the process the front
+end already is, with no C build in the loop. Every phase is still measured
+natively too, and P5 is the switch to the native host, not a choice of one.
+What node needs meanwhile is written above: `--max-old-space-size` for a
+module the size of puritty's `Main`, and the 1 GiB stack of D645's worker.
