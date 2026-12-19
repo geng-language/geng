@@ -30,6 +30,7 @@ import Core.Wire qualified as Wire
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder qualified as B
 import Data.ByteString.Char8 qualified as BSC
+import Data.ByteString.UTF8 qualified as BS_UTF8
 import Data.List qualified as List
 import Data.Map qualified as Map
 import Data.Maybe qualified as Maybe
@@ -489,7 +490,7 @@ javaScript =
       program <- linkCore whole kernels (_coresPassed cores)
       dumpLinkOrder program
       exts <- (if simulate then simulatedExternFiles else externFiles) target sources program
-      dumpExternFiles exts
+      dumpRequest shape maybeSources simulate exts
       let jsMode =
             case mode of
               Dev -> Mode.Dev
@@ -1088,18 +1089,33 @@ dumpLinkOrder program =
             | item <- Program._progLinked program
             ]
 
-dumpExternFiles :: Map.Map (Pkg.Name, N.Name) BS.ByteString -> Task ()
-dumpExternFiles exts =
-  case Dump.externFilesDir of
+dumpRequest :: Shape -> Maybe (Map.Map ModuleName.Canonical String) -> Bool -> Map.Map (Pkg.Name, N.Name) BS.ByteString -> Task ()
+dumpRequest shape maybeSources simulate exts =
+  case Dump.jsRequestDir of
     Nothing -> return ()
     Just dir ->
       Task.io $
         do
+          let (shapeName, root) =
+                case shape of
+                  Bare -> ("bare", "")
+                  NodeScript name -> ("node", N.toChars name)
+                  BrowserScript name -> ("browser", N.toChars name)
+                  HtmlPage name -> ("html", N.toChars name)
+              table sub suffix rows =
+                do
+                  Dir.createDirectoryIfMissing True (dir </> sub)
+                  mapM_ (\(i, (_, _, bytes)) -> BS.writeFile (dir </> sub </> (show i ++ suffix)) bytes) (zip [0 :: Int ..] rows)
+                  writeFile (dir </> sub </> "index.tsv") $
+                    unlines [pkg ++ "\t" ++ modul ++ "\t" ++ show i ++ suffix | (i, (pkg, modul, _)) <- zip [0 :: Int ..] rows]
           Dir.createDirectoryIfMissing True dir
-          let rows = zip [0 :: Int ..] (Map.toAscList exts)
-          mapM_ (\(i, (_, bytes)) -> BS.writeFile (dir </> (show i ++ ".js")) bytes) rows
-          writeFile (dir </> "index.tsv") $
-            unlines [Pkg.toChars pkg ++ "\t" ++ N.toChars modul ++ "\t" ++ show i ++ ".js" | (i, ((pkg, modul), _)) <- rows]
+          writeFile (dir </> "request.txt") $
+            unlines [shapeName, root, if simulate then "simulate" else "real"]
+          table "externs" ".js" [(Pkg.toChars pkg, N.toChars modul, bytes) | ((pkg, modul), bytes) <- Map.toAscList exts]
+          case maybeSources of
+            Nothing -> return ()
+            Just sources ->
+              table "sources" ".geng" [(Pkg.toChars pkg, N.toChars modul, BS_UTF8.fromString text) | (ModuleName.Canonical pkg modul, text) <- Map.toAscList sources]
 
 dumpLink :: Whole.Program -> Map.Map N.Name [K.Chunk] -> Cores -> Task ()
 dumpLink whole kernels cores =

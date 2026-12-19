@@ -683,7 +683,8 @@ to `strictEq`.
 
 **The extern files** are not in a stage directory, so the Haskell writes the
 ones a build used under `GENG_DUMP_EXTERN_FILES` (`environment-variables.md`
-EV7), and `bench/js/node` reads them from there.
+EV7), and `bench/js/node` reads them from there. (§SH16 folds it into
+`GENG_DUMP_JS_REQUEST`.)
 
 **Checked**, by `bench/js/run.py`: each stage emitted by the Haskell and by
 `Geng.Js.Program`, the bare `.js` a build to a `.js` file writes, compared
@@ -707,3 +708,63 @@ the source map (`Generate/SourceMap.hs`, VLQ; the Builder keeps the mappings
 already), and the simulation engine and its extern files
 (`Generate/CoreJS/Simulation.hs`). The bench checks Node's bare shape only so
 far; Dnene188's shapes come with those.
+
+## SH16 · P2 step 2 done: every shape, the source map and simulations (2026-12-19, on nene)
+
+`Geng.Js.Program.emit` is `Generate.hs`'s `javaScript` past the link: the
+simulation engine before the program in a simulation, the source map after
+it (`Geng.Js.SourceMap`, from `Generate/SourceMap.hs` and `VLQ.hs`, with the
+Haskell's indented JSON and its own base64), and the wrappers, a Node script
+(3 lines before the program), a script a page loads (D1092) and a page
+(`Generate/Html.hs`). `Simulation.combined`, which joins an extern file to
+its simulation, goes with the choice of extern files, in the front end at
+the cut: the backend is handed the files chosen.
+
+**The request is dumped whole.** `GENG_DUMP_JS_REQUEST` replaces §SH15's
+`GENG_DUMP_EXTERN_FILES`: the shape and the module it names, whether it
+simulates, the extern files, and with `--sourcemaps` each module's text.
+`bench/js/run.py` stages a case once and emits it again for each variant
+into a directory of its own: for node, the bare `.js`, a Node script with a
+source map, and a simulation (left out where an extern has none); for
+`corpus/browser`, built as `harness/browser.py` builds it, the page with a
+source map and the script a page loads.
+
+| | files | the same |
+|---|---:|---|
+| dev: 263 accept cases (263 bare, 263 with a map, 245 simulations) and 40 browser cases (40 pages with a map, 40 scripts) | 851 | 851 |
+| `--optimize`: 253 and 40 | 823 | 823 |
+
+**Dnene189 · Where the Haskell's JavaScript is wrong, the Haskell is fixed
+and the port is written right; where the fix would change what is checked
+beyond the bug, it waits for the cut.** The bench found two bugs, both
+fixed in the fork, and the Geng side was never written to copy them:
+
+- *`sourcesContent` held each module's text with every non-ASCII character
+  encoded twice* (`"café"` as `"cafÃ©"`): `gatherSources` read the bytes as
+  one `Char` a byte. It is stock Gren's (`terminal/Make.hs`), written up as
+  `docs/upstream/compiler-sourcemap-sources-double-encoded.md`, not yet
+  filed. `Make.hs` decodes UTF-8 now.
+- *The simulation engine's text had a lone 0xA7 byte*, invalid UTF-8, where
+  a comment has `§`: a `ByteString` literal keeps a character's low byte.
+  It is built through `B.stringUtf8` now. Geng's own code, not upstream's.
+
+**What the bench does not show: the maps are not accurate.** Read with
+node's `SourceMap` (`bench/js/check-map.js`), the front end's map puts 267
+of its 2,045 top-level definitions at their name, and the corpus's maps
+miss the same way, which the Geng backend copies byte for byte. A likely
+cause is that a mapping takes its file from the definition it is emitted in
+and its position from a span that inlining can bring from another module.
+It goes in the register (`open-items.md`, M4) as Dnene189 says, to be fixed
+in the Geng backend after the cut.
+
+**Measured**, on the front end's stage on nene, Node script with a map:
+the Haskell is OOM-killed at 12, 24 and 48 GB (the file it leaves is the
+program cut short, no map), so it cannot be compared; the Geng backend on
+node writes the 23.6 MB file in 5.3 s and 1.3 GB, its first 8,422,092 bytes
+the same as what the Haskell wrote before it was killed. Without a map it is
+§SH15's 3.6 s and 0.84 GB.
+
+Step 2 is done. Next is step 3, the cut (§SH13): the front end chooses the
+extern files, with `Simulation.combined` and `gatherSources` ported, and
+runs a JavaScript build's backend on `Terminal.BackendWorker`'s worker, as a
+BEAM build's.

@@ -14,16 +14,20 @@ the Haskell's, over the corpus (Dnene188).
    Haskell's, byte for byte; a difference is printed as the case and the
    first line that differs, and the run exits 1.
 
-3. **JavaScript.** With the extern files the Haskell used beside each stage
-   (`GENG_DUMP_EXTERN_FILES`), the driver also writes the program's
-   JavaScript with `Geng.Js.Program`, which has to be the Haskell's `out.js`
-   byte for byte (§SH15); the first byte that differs is printed.
+3. **Files.** Each stage is emitted again for each variant, into a directory
+   of its own with what the build asked for dumped (`GENG_DUMP_JS_REQUEST`):
+   for node, the bare `.js`, a Node script with a source map, and a
+   simulation where every effect it reaches has one; for `corpus/browser`,
+   as `harness/browser.py` builds it, the page with a source map and the
+   script a page loads. The driver writes each with `Geng.Js.Program.emit`,
+   which has to be the Haskell's file byte for byte (§SH15, §SH16); the
+   first byte that differs is printed.
 
 `--optimize` stages and checks `--optimize` builds, in a directory of their
 own, so both modes' stages can be kept. `--keep` reuses the stages of an
 earlier run, for work on the Geng side only.
 `--stage DIR` checks only the given stage directories, each with an
-`order.txt` the Haskell wrote beside it. Every build and run is in an 8 GB
+`order.txt` and the variant directories beside it. Every build and run is in an 8 GB
 scope.
 """
 
@@ -63,6 +67,41 @@ def sh(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedPr
 # STAGE
 
 
+# Each variant is the stage emitted once more: its directory, the file the
+# build writes in it, and the flags that ask for it. The first writes the
+# link order too.
+NODE_VARIANTS = [
+    ("bare", "out.js", []),
+    ("node-map", "app", ["--sourcemaps"]),
+    ("sim", "out.js", ["--simulate"]),
+]
+BROWSER_VARIANTS = [
+    ("html-map", "index.html", ["--sourcemaps"]),
+    ("script", "main.js", []),
+]
+
+
+def variants(where: Path, emit, table) -> str:
+    """Each variant from the stage at `where`, with its request dumped; a
+    simulation the build refuses for an extern with no simulation is left out.
+    `emit(output, flags, env)` runs one build."""
+    for i, (name, output, flags) in enumerate(table):
+        d = where / name
+        d.mkdir()
+        env = {"GENG_STAGE_READ": f"passed:{where}", "GENG_DUMP_JS_REQUEST": str(d / "request")}
+        if i == 0:
+            env["GENG_DUMP_LINK_ORDER"] = str(where / "order.txt")
+        proc = emit(str(d / output), flags, env)
+        if proc.returncode != 0:
+            text = proc.stdout + proc.stderr
+            if name == "sim" and "EXTERN HAS NO SIMULATION" in text:
+                shutil.rmtree(d)
+                continue
+            return f"{where}: {name} did not build from the stage:\n{text}"
+        (d / "output.txt").write_text(output)
+    return ""
+
+
 def stage(jobs: int, only: list[str]) -> None:
     shutil.rmtree(STAGES, ignore_errors=True)
     home = WORK / "home"
@@ -92,30 +131,62 @@ def stage(jobs: int, only: list[str]) -> None:
                 if built.proc.returncode != 0:
                     shutil.rmtree(where)
                     return ""
-                built = here.compile(
-                    case.entry_module,
-                    str(where / "out.js"),
-                    600,
-                    {
-                        **base,
-                        "GENG_STAGE_READ": f"passed:{where}",
-                        "GENG_DUMP_LINK_ORDER": str(where / "order.txt"),
-                        "GENG_DUMP_EXTERN_FILES": str(where / "externs"),
-                    },
-                )
-                if built.proc.returncode != 0:
-                    return f"{case.id}: built to the stage and not from it:\n{built.proc.stdout}{built.proc.stderr}"
+                (where / "out.js").unlink(missing_ok=True)
+
+                def emit(output: str, flags: list[str], env: dict[str, str]) -> subprocess.CompletedProcess:
+                    return here.sh(target.compile_cmd(case.entry_module, output) + flags, 600, {**base, **env})
+
+                return variants(where, emit, NODE_VARIANTS)
             except subprocess.TimeoutExpired:
                 return f"{case.id}: timed out"
-            return ""
         finally:
             free.append(ws)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
         problems = [p for p in ex.map(one, cases) if p]
+    problems += stage_browser(jobs, only)
     for p in problems:
         print(f"!! {p}")
-    print(f"staged {len(stage_dirs())} of {len(cases)} cases")
+    print(f"staged {len(stage_dirs())} cases")
+
+
+def stage_browser(jobs: int, only: list[str]) -> list[str]:
+    """`corpus/browser`'s cases, staged as `harness/browser.py` builds them:
+    the page with a source map and the script a page loads."""
+    import browser
+
+    cases = sorted(p for p in (REPO / "corpus" / "browser").iterdir() if (p / "src").is_dir() and (not only or f"browser/{p.name}" in only))
+    env = {**browser.env(), "GENG_HOME": os.environ["GENG_HOME"]}
+    app = REPO / "compiler" / "app"
+
+    def one(case: Path) -> str:
+        project = WORK / "browser" / case.name
+        shutil.rmtree(project, ignore_errors=True)
+        project.mkdir(parents=True)
+        shutil.copytree(case / "src", project / "src")
+        (project / "geng.toml").write_text(browser.MANIFEST)
+        where = STAGES / "browser" / case.name
+        where.mkdir(parents=True)
+        optimize = ["--optimize"] if run.OPTIMIZE else []
+
+        def emit(output: str, flags: list[str], extra: dict[str, str]) -> subprocess.CompletedProcess:
+            return subprocess.run(
+                capped(["node", str(app), "make", "Main", f"--output={output}", *flags, *optimize]),
+                cwd=project,
+                env={**env, **extra},
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+
+        staged = emit(str(where / "index.html"), [], {"GENG_STAGE_WRITE": f"passed:{where}"})
+        if staged.returncode != 0:
+            shutil.rmtree(where)
+            return ""
+        return variants(where, emit, BROWSER_VARIANTS)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+        return [p for p in ex.map(one, cases) if p]
 
 
 def stage_dirs() -> list[Path]:
@@ -169,30 +240,43 @@ def first_byte_difference(a: bytes, b: bytes) -> str:
     return f"haskell has {len(a)} bytes, geng {len(b)}"
 
 
-def check(cmd: list[str], dirs: list[Path]) -> tuple[list[str], list[str]]:
-    def one(source: Path) -> tuple[str, str]:
+def check(cmd: list[str], dirs: list[Path]) -> tuple[list[str], list[str], int]:
+    """The order, and each variant's file, from the driver against the
+    Haskell's; and how many files were compared."""
+
+    def one(source: Path) -> tuple[str, list[str], int]:
         out = OUT / source.relative_to(STAGES) if source.is_relative_to(STAGES) else OUT / source.name
         out.mkdir(parents=True, exist_ok=True)
-        env = {**os.environ, "JS_IN": str(source), "JS_ORDER": str(out / "order.txt")}
-        if (source / "externs").is_dir():
-            env["JS_OUT"] = str(out / "out.js")
-            env["JS_EXTERNS"] = str(source / "externs")
-        done = subprocess.run(capped(cmd), env=env, capture_output=True, text=True)
-        if done.returncode != 0:
-            failed = f"{source}: the driver failed:\n{done.stdout}{done.stderr}"
-            return failed, failed
         ordered = ""
-        if (source / "order.txt").read_bytes() != (out / "order.txt").read_bytes():
-            ordered = f"{source}: {first_difference(source / 'order.txt', out / 'order.txt')}"
-        if "JS_OUT" not in env:
-            return ordered, f"{source}: no externs/ beside it, so no JavaScript to compare"
-        haskell = (source / "out.js").read_bytes()
-        geng = (out / "out.js").read_bytes()
-        return ordered, "" if haskell == geng else f"{source}: {first_byte_difference(haskell, geng)}"
+        emitted = []
+        asked = sorted(d for d in source.iterdir() if (d / "request").is_dir())
+        if not asked:
+            return f"{source}: no variant with a request beside it", [], 0
+        for i, d in enumerate(asked):
+            output = (d / "output.txt").read_text().strip()
+            (out / d.name).mkdir(exist_ok=True)
+            env = {
+                **os.environ,
+                "JS_IN": str(source),
+                "JS_ORDER": str(out / "order.txt"),
+                "JS_OUT": str(out / d.name / output),
+                "JS_REQUEST": str(d / "request"),
+            }
+            done = subprocess.run(capped(cmd), env=env, capture_output=True, text=True)
+            if done.returncode != 0:
+                emitted.append(f"{d}: the driver failed:\n{done.stdout}{done.stderr}")
+                continue
+            if i == 0 and (source / "order.txt").read_bytes() != (out / "order.txt").read_bytes():
+                ordered = f"{source}: {first_difference(source / 'order.txt', out / 'order.txt')}"
+            haskell = (d / output).read_bytes()
+            geng = (out / d.name / output).read_bytes()
+            if haskell != geng:
+                emitted.append(f"{d}: {first_byte_difference(haskell, geng)}")
+        return ordered, emitted, len(asked)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         results = list(ex.map(one, dirs))
-    return [o for o, _ in results if o], [j for _, j in results if j]
+    return [o for o, _, _ in results if o], [e for _, es, _ in results for e in es], sum(n for _, _, n in results)
 
 
 def main() -> None:
@@ -216,13 +300,13 @@ def main() -> None:
             stage(args.jobs, args.only)
         dirs = stage_dirs()
     cmd = build()
-    ordered, emitted = check(cmd, dirs)
+    ordered, emitted, files = check(cmd, dirs)
     for d in ordered:
         print(f"!! order: {d}")
     for d in emitted:
         print(f"!! js: {d}")
     print(f"order: {len(dirs) - len(ordered)} of {len(dirs)} the same")
-    print(f"js: {len(dirs) - len(emitted)} of {len(dirs)} the same")
+    print(f"files: {files - len(emitted)} of {files} the same")
     sys.exit(1 if ordered or emitted else 0)
 
 

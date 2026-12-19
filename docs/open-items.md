@@ -8986,6 +8986,20 @@ every milestone piece starts (a survey that is meant to find things):
       cold stage 3 to stage 2 byte for byte. The compiler's sources are held
       to 0.1.0 and its standard library; `std/` on the branch is not
       (Dgmk103).*
+- [ ] **Source maps point a large share of definitions at the wrong
+      place, and the Haskell cannot write the front end's at all**
+      (`m4-self-host.md` §SH16, Dnene189). Read with node's `SourceMap`, the
+      front end's map puts 267 of 2,045 top-level definitions at their
+      name; corpus maps miss the same way (`prim-coverage`'s `q101` points
+      past the end of its file), and the Geng backend writes those maps byte
+      for byte, so the format is what is off. A likely cause, not yet
+      checked: a mapping's file is the definition it is emitted in
+      (`_home env`), its position the expression's span, which inlining
+      can bring from another module. The Haskell's map of the front end is
+      OOM-killed at 48 GB; the Geng backend writes it in 5.3 s and 1.3 GB.
+      Fix in the Geng backend after the cut, when nothing has to match the
+      Haskell: give a mapping its span's own file, and check the map the
+      way §SH16's script does.
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted
@@ -12314,7 +12328,10 @@ below, as D439 put it, stays the bar for a release past alpha.
       gate run's changes touched no code `os-net` builds. It crashed the
       same way a second time on 2026-12-09, in the full gate run for
       Dnene123 (front end and manifest only, again nothing `os-net`
-      builds), and passed 3 runs by itself right after. Not looked into
+      builds), and passed 3 runs by itself right after. A third time on
+      2026-12-19, in the run gate for §SH16 (the JavaScript backend's
+      source map and simulation text, nothing `os-net` builds); 4 runs by
+      itself passed right after. Not looked into
       yet: whether it is the native `Os.Net` code or Wine's sockets. The
       next steps are a core dump from Wine, or a loop of runs on beelink1's
       real Windows.

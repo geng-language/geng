@@ -60,11 +60,13 @@ link files =
         |> Result.andThen identity
 
 
-{-| The program's JavaScript, bare, as a build to a `.js` file writes it;
-`sources` is each extern file by package and module, a tab between them.
+{-| The file the Haskell wrote for the request it dumped
+(`GENG_DUMP_JS_REQUEST`): `request` is `request.txt`'s lines, `externs` each
+extern file and `sources` each module's text, each by package and module with
+a tab between them.
 -}
-emit : { program : Link.Program, mode : Core.Mode } -> Dict String String -> String
-emit linked sources =
+emit : { program : Link.Program, mode : Core.Mode } -> { request : Array String, externs : Dict String String, sources : Maybe (Dict String String) } -> Result String String
+emit linked asked =
     let
         mode =
             when linked.mode is
@@ -73,8 +75,32 @@ emit linked sources =
 
                 Core.ModeProd ->
                     Expression.Prod (Program.shortenFieldNames (Program.fieldNames linked.program))
+
+        shape =
+            when asked.request is
+                [ "bare", _, _ ] ->
+                    Ok Program.Bare
+
+                [ "node", name, _ ] ->
+                    Ok (Program.NodeScript name)
+
+                [ "browser", name, _ ] ->
+                    Ok (Program.BrowserScript name)
+
+                [ "html", name, _ ] ->
+                    Ok (Program.HtmlPage name)
+
+                _ ->
+                    Err "request.txt: not a shape, a module and simulate or real"
     in
-    Program.generate mode linked.program sources
+    shape
+        |> Result.map
+            (\s ->
+                Program.emit
+                    { mode = mode, shape = s, sources = asked.sources, simulate = Array.get 2 asked.request == Just "simulate" }
+                    linked.program
+                    asked.externs
+            )
 
 
 collect : Array a -> Array (Result String a) -> Result String (Array a)

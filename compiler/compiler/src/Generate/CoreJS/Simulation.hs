@@ -58,9 +58,13 @@ engineLines :: Int
 engineLines =
   BSC.count '\n' engineText
 
+-- | The text as UTF-8: a literal 'BS.ByteString' keeps a character's low byte
+-- only, which wrote the comments' @§@ as a lone 0xA7 (geng-lang
+-- @m4-self-host.md@ §SH16).
 engineText :: BS.ByteString
 engineText =
-  [r|var _GengSim = (function () {
+  BL.toStrict . B.toLazyByteString . B.stringUtf8 $
+    [r|var _GengSim = (function () {
   var config = (typeof globalThis !== "undefined" && globalThis.__gengSimulation) || {};
   var env = typeof process !== "undefined" && process.env ? process.env : {};
   var setting = function (name, variable, fallback) {

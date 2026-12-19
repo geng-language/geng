@@ -1,7 +1,9 @@
 module Geng.Js.Program exposing
-    ( fieldNames
+    ( Request
+    , Shape(..)
+    , emit
+    , fieldNames
     , generate
-    , node
     , shortenFieldNames
     )
 
@@ -23,13 +25,78 @@ import Geng.Js.Expression as Expression
 import Geng.Js.Extern as Extern
 import Geng.Js.Name as JsName
 import Geng.Js.Prim as Prim
+import Geng.Js.SourceMap as SourceMap
 import Geng.Js.Text as Text
 import Set exposing (Set)
 import UInt32
 
 
-{-| The program, without a wrapper. -}
-generate : Expression.Mode -> Link.Program -> Extern.Sources -> String
+{-| What a build asks of the backend besides the program
+(`Generate.hs`'s `Request`): the mode, the shape of the file, each module's
+text when it wants a source map, and whether it is a simulation.
+-}
+type alias Request =
+    { mode : Expression.Mode
+    , shape : Shape
+    , sources : Maybe SourceMap.Sources
+    , simulate : Bool
+    }
+
+
+{-| The wrappers (`Generate/Node.hs`, `Generate/Html.hs`), each naming the
+root module whose `main` it starts.
+-}
+type Shape
+    = Bare
+    | NodeScript String
+    | BrowserScript String
+    | HtmlPage String
+
+
+{-| The file a build writes, as `Generate.hs`'s `javaScript` makes it: the
+simulation engine first in a simulation, the map after the program, and the
+program in its wrapper.
+-}
+emit : Request -> Link.Program -> Extern.Sources -> String
+emit request program externs =
+    let
+        generated =
+            generate request.mode program externs
+
+        engine =
+            if request.simulate then
+                { text = Text.simulationEngine, lines = (JS.measure Text.simulationEngine).lines }
+
+            else
+                { text = "", lines = 0 }
+
+        source =
+            engine.text ++ generated.code
+
+        mapped leadingLines js =
+            when request.sources is
+                Nothing ->
+                    js
+
+                Just sources ->
+                    SourceMap.generateOnto (leadingLines + engine.lines) sources generated.mappings js
+    in
+    when request.shape is
+        Bare ->
+            mapped 0 source
+
+        NodeScript name ->
+            mapped 3 (nodeScript name source)
+
+        BrowserScript name ->
+            mapped 0 (browserScript name source)
+
+        HtmlPage name ->
+            htmlPage name (mapped 2 source)
+
+
+{-| The program, without a wrapper, and its mappings. -}
+generate : Expression.Mode -> Link.Program -> Extern.Sources -> { code : String, mappings : Array JS.Mapping }
 generate mode program sources =
     let
         env =
@@ -86,16 +153,37 @@ generate mode program sources =
         built =
             Array.foldl (item env) started (Link.linkOrder program)
     in
-    prelude
-        ++ JS.code built
-        ++ exports program.mains
-        ++ "}(this.module ? this.module.exports : this));"
+    { code =
+        prelude
+            ++ JS.code built
+            ++ exports program.mains
+            ++ "}(this.module ? this.module.exports : this));"
+    , mappings = built.mappings
+    }
 
 
-{-| `Generate/Node.hs`'s wrapper, for the module `name`. -}
-node : String -> String -> String
-node name javascript =
+{-| `Generate/Node.hs`'s wrapper, three lines before the program. -}
+nodeScript : String -> String -> String
+nodeScript name javascript =
     "#!/usr/bin/env node\n\ntry {\n" ++ javascript ++ "\nthis.Geng." ++ name ++ ".init({});\n}\ncatch (e)\n{\nconsole.error(e);\nprocess.exitCode = 1;\n}\n"
+
+
+{-| `Generate/Html.hs`'s `script`, a program a page loads (D1092). -}
+browserScript : String -> String -> String
+browserScript name javascript =
+    javascript ++ "\nthis.Geng." ++ name ++ ".init({});\n"
+
+
+{-| `Generate/Html.hs`'s `sandwich`, a page holding the program. -}
+htmlPage : String -> String -> String
+htmlPage name javascript =
+    "<!DOCTYPE HTML>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <title>"
+        ++ name
+        ++ "</title>\n</head>\n\n<body>\n<script>\ntry {\n"
+        ++ javascript
+        ++ "\n\n  Geng."
+        ++ name
+        ++ ".init({});\n}\ncatch (e)\n{\n  var pre = document.createElement(\"pre\");\n  pre.textContent = String(e);\n  document.body.appendChild(pre);\n  throw e;\n}\n</script>\n</body>\n</html>"
 
 
 prelude : String

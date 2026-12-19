@@ -10,7 +10,7 @@ import Control.Monad (when)
 import Core.AST qualified as Core
 import Core.Target qualified as Target
 import Data.ByteString.Builder qualified as B
-import Data.ByteString.Char8 qualified as ByteString8
+import Data.ByteString.UTF8 qualified as BS_UTF8
 import Data.Map (Map)
 import Data.Map qualified as Map
 import Data.Maybe qualified as Maybe
@@ -406,7 +406,10 @@ gatherSources (Flags _ _ _ _ _ _ outline sources deps _) =
           )
           mappedSources
           deps
-   in Map.map ByteString8.unpack mappedModules
+   in -- UTF-8 decoded, not a Char a byte: the map's sourcesContent was each
+      -- non-ASCII character encoded twice (docs/upstream,
+      -- compiler-sourcemap-sources-double-encoded.md).
+      Map.map BS_UTF8.toString mappedModules
 
 writeToDisk :: Reporting.Style -> FilePath -> B.Builder -> NE.List ModuleName.Raw -> Task ()
 writeToDisk style target builder names =

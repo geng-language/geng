@@ -1,0 +1,371 @@
+module Geng.Js.SourceMap exposing
+    ( Sources
+    , generateOnto
+    )
+
+{-| A source map, as `Generate/SourceMap.hs` and `Generate/VLQ.hs` write it
+(`docs/m4-self-host.md` §SH16): the Builder's mappings as version 3's
+`mappings`, the modules' text as `sourcesContent`, the whole as the
+Haskell's indented JSON, base64 in a data URL after the program.
+
+The Haskell's choices are kept: a line with no mapping is a `;`, a line is
+numbered as a `Word16` and so is a column, the segments of a line go out by
+column and, at one column, in the order they were written, and a module's
+index and a name's are the order each was first seen.
+
+-}
+
+import Bitwise
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Js.Builder as JS
+
+
+{-| Each module's text, by package and module with a tab between them. -}
+type alias Sources =
+    Dict String String
+
+
+{-| The program with its map after it; `leadingLines` is how many lines a
+wrapper writes before the program.
+-}
+generateOnto : Int -> Sources -> Array JS.Mapping -> String -> String
+generateOnto leadingLines sources mappings code =
+    code
+        ++ "\n"
+        ++ "//# sourceMappingURL=data:application/json;base64,"
+        ++ base64 (utf8 (json sources (encode (Array.map (\m -> { m | genLine = JS.word16 (m.genLine + leadingLines) }) mappings))))
+
+
+-- MAPPINGS
+
+
+type alias Indexed a =
+    { next : Int
+    , index : Dict String Int
+    , items : Array a
+    }
+
+
+emptyIndexed : Indexed a
+emptyIndexed =
+    { next = 0, index = Dict.empty, items = [] }
+
+
+insert : String -> a -> Indexed a -> { index : Int, table : Indexed a }
+insert k item table =
+    when Dict.get k table.index is
+        Just i ->
+            { index = i, table = table }
+
+        Nothing ->
+            { index = table.next
+            , table = { next = table.next + 1, index = Dict.set k table.next table.index, items = Array.pushLast item table.items }
+            }
+
+
+type alias Encoded =
+    { sources : Indexed Core.ModuleName
+    , names : Indexed String
+    , prevCol : Maybe Int
+    , prevSource : Int
+    , prevLine : Int
+    , prevSourceCol : Int
+    , prevName : Int
+    , vlqs : Array String
+    }
+
+
+encode : Array JS.Mapping -> Encoded
+encode mappings =
+    let
+        byLine =
+            Array.foldl
+                (\m acc ->
+                    Dict.set m.genLine (Array.pushLast m (Dict.get m.genLine acc |> Maybe.withDefault [])) acc
+                )
+                Dict.empty
+                mappings
+
+        lastLine =
+            Dict.foldl (\k _ acc -> max k acc) 0 byLine
+
+        start =
+            { sources = emptyIndexed
+            , names = emptyIndexed
+            , prevCol = Nothing
+            , prevSource = 0
+            , prevLine = 0
+            , prevSourceCol = 0
+            , prevName = 0
+            , vlqs = []
+            }
+    in
+    lines 1 lastLine byLine start
+
+
+lines : Int -> Int -> Dict Int (Array JS.Mapping) -> Encoded -> Encoded
+lines current last byLine acc =
+    if current > last then
+        acc
+
+    else
+        let
+            -- by column and, at one column, as written: the index makes the
+            -- order not depend on the sort being stable
+            segments =
+                Dict.get current byLine
+                    |> Maybe.withDefault []
+                    |> Array.indexedMap (\i m -> { i = i, m = m })
+                    |> Array.sortWith
+                        (\x y ->
+                            when compare x.m.genCol y.m.genCol is
+                                EQ ->
+                                    compare x.i y.i
+
+                                order ->
+                                    order
+                        )
+                    |> Array.map .m
+
+            done =
+                Array.foldl segment acc segments
+        in
+        lines (current + 1) last byLine { done | prevCol = Nothing, vlqs = Array.pushLast ";" done.vlqs }
+
+
+segment : JS.Mapping -> Encoded -> Encoded
+segment m acc =
+    let
+        source =
+            insert (m.home.package ++ "\t" ++ m.home.module_) m.home acc.sources
+
+        genCol =
+            JS.word16 (m.genCol - 1)
+
+        sourceLine =
+            m.srcLine - 1
+
+        sourceCol =
+            m.srcCol - 1
+
+        prefix =
+            when acc.prevCol is
+                Nothing ->
+                    ""
+
+                Just _ ->
+                    ","
+
+        common =
+            prefix
+                ++ vlq (genCol - Maybe.withDefault 0 acc.prevCol)
+                ++ vlq (source.index - acc.prevSource)
+                ++ vlq (sourceLine - acc.prevLine)
+                ++ vlq (sourceCol - acc.prevSourceCol)
+
+        moved =
+            { acc
+                | sources = source.table
+                , prevCol = Just genCol
+                , prevSource = source.index
+                , prevLine = sourceLine
+                , prevSourceCol = sourceCol
+            }
+    in
+    when m.name is
+        Just n ->
+            let
+                named =
+                    insert n n acc.names
+            in
+            { moved
+                | names = named.table
+                , prevName = named.index
+                , vlqs = Array.pushLast (common ++ vlq (named.index - acc.prevName)) acc.vlqs
+            }
+
+        Nothing ->
+            { moved | vlqs = Array.pushLast common acc.vlqs }
+
+
+vlq : Int -> String
+vlq num =
+    let
+        signed =
+            if num < 0 then
+                Bitwise.or (Bitwise.shiftLeftBy 1 (Bitwise.and (negate num) 0x7FFFFFFF)) 1
+
+            else
+                Bitwise.shiftLeftBy 1 (Bitwise.and num 0x7FFFFFFF)
+    in
+    vlqDigits signed ""
+
+
+vlqDigits : Int -> String -> String
+vlqDigits num acc =
+    let
+        low =
+            Bitwise.and num 31
+
+        rest =
+            Bitwise.shiftRightZfBy 5 num
+
+        digit =
+            if rest > 0 then
+                Bitwise.or low 32
+
+            else
+                low
+
+        out =
+            acc ++ String.slice digit (digit + 1) alphabet
+    in
+    if rest > 0 then
+        vlqDigits rest out
+
+    else
+        out
+
+
+alphabet : String
+alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+
+-- JSON
+
+
+{-| `Json.Encode.encode`'s indented form, for the five fields the Haskell
+writes. A source is escaped as `Json.Encode.chars` escapes, `\r`, `\n`, `"`
+and `\` only; a module's name and a name are written between quotes as they
+are.
+-}
+json : Sources -> Encoded -> String
+json sources e =
+    let
+        modules =
+            e.sources.items
+
+        content home =
+            when Dict.get (home.package ++ "\t" ++ home.module_) sources is
+                Just text ->
+                    "\"" ++ escape text ++ "\""
+
+                Nothing ->
+                    "null"
+
+        quote s =
+            "\"" ++ s ++ "\""
+    in
+    object
+        [ { key = "version", value = "3" }
+        , { key = "sources", value = array "    " (Array.map (\home -> quote home.module_) modules) }
+        , { key = "sourcesContent", value = array "    " (Array.map content modules) }
+        , { key = "names", value = array "    " (Array.map quote e.names.items) }
+        , { key = "mappings", value = quote (String.join "" e.vlqs) }
+        ]
+
+
+object : Array { key : String, value : String } -> String
+object fields =
+    "{\n" ++ String.join ",\n" (Array.map (\f -> "    \"" ++ f.key ++ "\": " ++ f.value) fields) ++ "\n}"
+
+
+array : String -> Array String -> String
+array indent items =
+    if Array.isEmpty items then
+        "[]"
+
+    else
+        "[\n" ++ String.join ",\n" (Array.map (\i -> indent ++ "    " ++ i) items) ++ "\n" ++ indent ++ "]"
+
+
+escape : String -> String
+escape text =
+    text
+        |> String.replace "\\" "\\\\"
+        |> String.replace "\"" "\\\""
+        |> String.replace "\n" "\\n"
+        |> String.replace "\u{000D}" "\\r"
+
+
+-- BASE64
+
+
+utf8 : String -> Array Int
+utf8 text =
+    String.foldl
+        (\c acc ->
+            let
+                n =
+                    Char.toCode c
+            in
+            if n < 0x80 then
+                Array.pushLast n acc
+
+            else if n < 0x0800 then
+                acc
+                    |> Array.pushLast (Bitwise.or 0xC0 (Bitwise.shiftRightZfBy 6 n))
+                    |> Array.pushLast (Bitwise.or 0x80 (Bitwise.and n 0x3F))
+
+            else if n < 0x00010000 then
+                acc
+                    |> Array.pushLast (Bitwise.or 0xE0 (Bitwise.shiftRightZfBy 12 n))
+                    |> Array.pushLast (Bitwise.or 0x80 (Bitwise.and (Bitwise.shiftRightZfBy 6 n) 0x3F))
+                    |> Array.pushLast (Bitwise.or 0x80 (Bitwise.and n 0x3F))
+
+            else
+                acc
+                    |> Array.pushLast (Bitwise.or 0xF0 (Bitwise.shiftRightZfBy 18 n))
+                    |> Array.pushLast (Bitwise.or 0x80 (Bitwise.and (Bitwise.shiftRightZfBy 12 n) 0x3F))
+                    |> Array.pushLast (Bitwise.or 0x80 (Bitwise.and (Bitwise.shiftRightZfBy 6 n) 0x3F))
+                    |> Array.pushLast (Bitwise.or 0x80 (Bitwise.and n 0x3F))
+        )
+        []
+        text
+
+
+base64 : Array Int -> String
+base64 bytes =
+    base64Groups bytes 0 []
+        |> String.join ""
+
+
+base64Groups : Array Int -> Int -> Array String -> Array String
+base64Groups bytes i acc =
+    let
+        count =
+            Array.length bytes
+    in
+    if i >= count then
+        acc
+
+    else
+        let
+            at k =
+                Array.get k bytes |> Maybe.withDefault 0
+
+            digit n =
+                String.slice n (n + 1) alphabet
+
+            triple =
+                Bitwise.or (Bitwise.shiftLeftBy 16 (at i)) (Bitwise.or (Bitwise.shiftLeftBy 8 (at (i + 1))) (at (i + 2)))
+
+            four =
+                digit (Bitwise.and (Bitwise.shiftRightZfBy 18 triple) 63)
+                    ++ digit (Bitwise.and (Bitwise.shiftRightZfBy 12 triple) 63)
+                    ++ (if i + 1 < count then
+                            digit (Bitwise.and (Bitwise.shiftRightZfBy 6 triple) 63)
+
+                        else
+                            "="
+                       )
+                    ++ (if i + 2 < count then
+                            digit (Bitwise.and triple 63)
+
+                        else
+                            "="
+                       )
+        in
+        base64Groups bytes (i + 3) (Array.pushLast four acc)

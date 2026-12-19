@@ -2,12 +2,12 @@ module Main exposing (main)
 
 {-| `bench/js` on node (`docs/m4-self-host.md` §SH14).
 
-    JS_IN=<stage directory> JS_ORDER=<file> [JS_OUT=<file> JS_EXTERNS=<directory>] node app
+    JS_IN=<stage directory> JS_ORDER=<file> [JS_OUT=<file> JS_REQUEST=<directory>] node app
 
 reads a `passed` stage, links it as a JavaScript build does, and writes the
 link order to `JS_ORDER` a name a line, as `GENG_DUMP_LINK_ORDER` does. With
-`JS_OUT`, it writes the program's JavaScript there too (§SH15), reading the
-extern files from `JS_EXTERNS`, which `GENG_DUMP_EXTERN_FILES` wrote.
+`JS_OUT`, it writes there the file the Haskell wrote for the request in
+`JS_REQUEST`, which `GENG_DUMP_JS_REQUEST` dumped (§SH15, §SH16).
 -}
 
 import Bytes exposing (Bytes)
@@ -54,8 +54,19 @@ run vars fs =
                             Task.succeed {}
 
                         Just outFile ->
-                            Task.await (externs fs (Dict.get "JS_EXTERNS" vars |> Maybe.withDefault "")) <| \sources ->
-                                write fs outFile (JsAll.emit linked sources)
+                            let
+                                dir =
+                                    Dict.get "JS_REQUEST" vars |> Maybe.withDefault ""
+                            in
+                            Task.await (readText fs (dir ++ "/request.txt")) <| \request ->
+                            Task.await (table fs (dir ++ "/externs")) <| \externs ->
+                            Task.await (optionalTable fs (dir ++ "/sources")) <| \sources ->
+                                when JsAll.emit linked { request = String.split "\n" request |> Array.takeFirst 3, externs = externs, sources = sources } is
+                                    Ok text ->
+                                        write fs outFile text
+
+                                    Err problem ->
+                                        Task.fail problem
 
 
 write : FileSystem.Permission -> String -> String -> Task String {}
@@ -80,8 +91,23 @@ readText fs file =
             )
 
 
-externs : FileSystem.Permission -> String -> Task String (Dict String String)
-externs fs dir =
+optionalTable : FileSystem.Permission -> String -> Task String (Maybe (Dict String String))
+optionalTable fs dir =
+    FileSystem.checkAccess fs [] (Path.fromPosixString dir)
+        |> Task.map (\_ -> True)
+        |> Task.onError (\_ -> Task.succeed False)
+        |> Task.andThen
+            (\there ->
+                if there then
+                    table fs dir |> Task.map Just
+
+                else
+                    Task.succeed Nothing
+            )
+
+
+table : FileSystem.Permission -> String -> Task String (Dict String String)
+table fs dir =
     Task.await (readText fs (dir ++ "/index.tsv")) <| \index ->
         index
             |> String.split "\n"
