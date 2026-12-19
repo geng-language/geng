@@ -33,6 +33,9 @@ user generates, so a refusal from the mangling (D182) and one from the checker
 look the same. `schema/geng/core/v7.proto` must be accepted and generate
 exactly `internal/core-wire/src/Geng/Core/V7.geng`: that is M2's Core codec,
 checked in so a Geng program can depend on it, and `harness/wire.py` runs it.
+`schema/geng/solve/v1.proto` likewise generates exactly
+`internal/solve/src/Geng/Solve/V1.geng`, the constraint dump the solver in Geng
+reads (`docs/m4-self-host.md` §SH12).
 
 Then two things of everything generated: `geng fmt --check` must pass on it, so
 that a project formatting its sources in CI is not failed by generated ones, and
@@ -57,6 +60,12 @@ REPO = HERE.parent
 CORPUS = REPO / "corpus" / "proto"
 FORK = REPO / "compiler"
 V7 = REPO / "schema" / "geng" / "core" / "v7.proto"
+# The schemas checked in with the module each generates: the file, and the
+# module's path under a generated `src/`.
+SCHEMAS = [
+    (V7, Path("Geng") / "Core" / "V7.geng"),
+    (REPO / "schema" / "geng" / "solve" / "v1.proto", Path("Geng") / "Solve" / "V1.geng"),
+]
 DESCRIBE = REPO / "scripts" / "protobuf-survey" / "parser" / "describe.py"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "proto"
@@ -252,20 +261,23 @@ def main() -> int:
             else:
                 print(f"[  ok  ] {name}")
 
-    if not args.filter or args.filter in "v6":
+    for schema, module in SCHEMAS:
+        label = str(schema.relative_to(REPO))
+        if args.filter and args.filter not in label:
+            continue
         checked += 1
-        result = geng(["--describe", str(V7)], REPO)
-        made = geng(["--proto-path=schema", f"--output={project / 'src'}", str(V7.relative_to(REPO))], REPO)
-        want = generates(V7)
-        written = project / "src" / "Geng" / "Core" / "V7.geng"
+        result = geng(["--describe", str(schema)], REPO)
+        made = geng(["--proto-path=schema", f"--output={project / 'src'}", label], REPO)
+        want = generates(schema)
+        written = project / "src" / module
         if result.returncode != 0 or made.returncode != 0:
             failures += 1
-            print(f"[ FAIL ] schema/geng/core/v7.proto\n         {result.stderr}{made.stderr}")
+            print(f"[ FAIL ] {label}\n         {result.stderr}{made.stderr}")
         elif want is None or not want.exists() or want.read_text() != written.read_text():
             failures += 1
-            print(f"[ FAIL ] schema/geng/core/v7.proto\n         the generated module differs from {want}")
+            print(f"[ FAIL ] {label}\n         the generated module differs from {want}")
         else:
-            print("[  ok  ] schema/geng/core/v7.proto")
+            print(f"[  ok  ] {label}")
 
     generated = sorted((project / "src").rglob("*.geng"))
     if generated:

@@ -39,6 +39,7 @@ import System.IO.Unsafe (unsafePerformIO)
 import Type.Constrain.Module qualified as Type
 import Type.Resolve qualified as Resolve
 import Type.Solve qualified as Type
+import Type.SolveDump qualified as SolveDump
 import Type.Type qualified as Type (LiteralSite (..))
 
 -- COMPILE
@@ -153,11 +154,29 @@ canonicalize pkg ifaces modul =
 
 typeCheck :: Map.Map ModuleName.Raw I.Interface -> Src.Module -> Can.Module -> Either E.Error Type.Solved
 typeCheck ifaces modul canonical =
-  case unsafePerformIO (Type.run =<< Type.constrain canonical) of
+  case unsafePerformIO (solve canonical) of
     Right solved ->
       Right solved
     Left errors ->
       Left (E.BadTypes (Localizer.fromModule modul) (nominals ifaces canonical) errors)
+
+-- | The constraint solved, and under @GENG_DUMP_SOLVE@ written out with what
+-- the solve made of it, for the solver in Geng (geng-lang @m4-self-host.md@
+-- §SH12): the constraint before the solve, since the solve changes its
+-- variables.
+solve :: Can.Module -> IO (Either (NE.List TypeError.Error) Type.Solved)
+solve canonical =
+  do
+    constraint <- Type.constrain canonical
+    case SolveDump.directory of
+      Nothing ->
+        Type.run constraint
+      Just dir ->
+        do
+          if SolveDump.timesOnly
+            then return ()
+            else SolveDump.writeConstraint dir (Can._name canonical) constraint
+          SolveDump.solveTimed dir (Can._name canonical) (Type.run constraint)
 
 -- | The nominal aliases a type error may be about (geng-lang
 -- @m4-refine-t1.md@ Dnene68): the module's own and its imports', each with

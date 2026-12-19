@@ -326,7 +326,9 @@ first line says whether `protoc` accepts it, since some files are refused only
 because `geng generate protobuf` does not read them yet. `--protoc` checks those lines,
 and each accepted file's description, against `protoc` itself, given a Python
 with `grpcio-tools`; the gate does not need one. `schema/geng/core/v7.proto`
-must be accepted as well.
+must be accepted as well, and so must `schema/geng/solve/v1.proto`, the
+constraint dump the solver in Geng reads (`docs/m4-self-host.md` §SH12), which
+must generate exactly `internal/solve/src/Geng/Solve/V1.geng`.
 
 Every accepted file must also generate a module. A file whose opening comment
 says `// generates: PATH` must generate exactly that file, which is how

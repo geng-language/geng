@@ -1,0 +1,660 @@
+module Geng.Solve.Unify exposing (Answer, unify)
+
+{-| The Haskell compiler's `Type.Unify`, for P1 of geng-lang
+`m4-self-host.md` (§SH12).
+
+The Haskell writes unification in continuation-passing style: a step goes on
+to its success continuation or its error continuation, each handed the state
+of the moment. Here each step answers the state and whether it succeeded,
+and the state a failure answers is the one the Haskell's error continuation
+is handed: from inside the step that failed, its pairs in progress and its
+depth not yet taken back off. `unifyArgs` and `unifyField` go on after a
+failure with that state, as the Haskell's do.
+
+-}
+
+import Bitwise
+import Dict exposing (Dict)
+import Geng.Solve.Names as Names
+import Geng.Solve.Type as T exposing (Classes, Content(..), ErrorType, FlatType(..), Var)
+import Geng.Solve.UnionFind as UF
+
+
+type alias Answer =
+    { store : UF.Store
+    , vars : Array Var
+    , error : Maybe { actual : ErrorType, expected : ErrorType }
+    }
+
+
+{-| The store, the variables made so far in their order made, the pairs being
+unified (the Haskell's list, read from its end) and how deep. -}
+type alias U =
+    { store : UF.Store
+    , vars : Array Var
+    , inProgress : Array { a : Var, b : Var }
+    , depth : Int
+    }
+
+
+type alias Step =
+    { u : U
+    , ok : Bool
+    }
+
+
+unify : Var -> Var -> (taken store : UF.Store) -> Answer
+unify v1 v2 store =
+    let
+        done =
+            guardedUnify v1 v2 { store = store, vars = [], inProgress = [], depth = 0 }
+    in
+    if done.ok then
+        { store = done.u.store, vars = done.u.vars, error = Nothing }
+
+    else
+        let
+            pair =
+                Names.toErrorTypePair v1 v2 done.u.store
+
+            shared1 =
+                UF.isShared v1 pair.store
+
+            shared2 =
+                UF.isShared v2 pair.store
+
+            errored =
+                if not shared1 && not shared2 then
+                    UF.union v1 v2 errorDescriptor pair.store
+
+                else if shared1 && not shared2 then
+                    UF.set v2 errorDescriptor pair.store
+
+                else if not shared1 && shared2 then
+                    UF.set v1 errorDescriptor pair.store
+
+                else
+                    pair.store
+        in
+        { store = errored, vars = done.u.vars, error = Just { actual = pair.first, expected = pair.second } }
+
+
+errorDescriptor : UF.Descriptor
+errorDescriptor =
+    { content = Error, rank = T.noRank, mark = T.noMark, copy = -1 }
+
+
+type alias Context =
+    { first : Var
+    , firstDesc : UF.Descriptor
+    , second : Var
+    , secondDesc : UF.Descriptor
+    }
+
+
+reorient : Context -> Context
+reorient c =
+    { first = c.second, firstDesc = c.secondDesc, second = c.first, secondDesc = c.firstDesc }
+
+
+ok : (taken u : U) -> Step
+ok u =
+    { u = u, ok = True }
+
+
+mismatch : (taken u : U) -> Step
+mismatch u =
+    { u = u, ok = False }
+
+
+merge : Context -> Content -> (taken u : U) -> Step
+merge c content u =
+    { u = { u | store = UF.union c.first c.second { content = content, rank = min c.firstDesc.rank c.secondDesc.rank, mark = T.noMark, copy = -1 } u.store }
+    , ok = True
+    }
+
+
+mergeError : Context -> (taken u : U) -> Step
+mergeError c u =
+    if UF.isShared c.first u.store || UF.isShared c.second u.store then
+        ok u
+
+    else
+        merge c Error u
+
+
+fresh : Context -> Content -> (taken u : U) -> { u : U, var : Var }
+fresh c content u =
+    let
+        made =
+            UF.fresh { content = content, rank = min c.firstDesc.rank c.secondDesc.rank, mark = T.noMark, copy = -1 } u.store
+    in
+    { u = { u | store = made.store, vars = Array.pushLast made.var u.vars }, var = made.var }
+
+
+guardedUnify : Var -> Var -> (taken u : U) -> Step
+guardedUnify left right u =
+    let
+        equivalent =
+            UF.equivalent left right u.store
+
+        again =
+            if Bitwise.and u.depth (u.depth - 1) == 0 then
+                anyMeets left right u.inProgress 0 u.store
+
+            else
+                False
+    in
+    if equivalent || again then
+        ok u
+
+    else
+        let
+            outerInProgress =
+                u.inProgress
+
+            outerDepth =
+                u.depth
+
+            c =
+                { first = left, firstDesc = UF.get left u.store, second = right, secondDesc = UF.get right u.store }
+
+            inner =
+                actuallyUnify c { u | inProgress = Array.pushLast { a = left, b = right } u.inProgress, depth = u.depth + 1 }
+        in
+        if inner.ok then
+            let
+                after =
+                    inner.u
+            in
+            ok { after | inProgress = outerInProgress, depth = outerDepth }
+
+        else
+            inner
+
+
+{-| `anyM (meets left right) inProgress`: the Haskell's list is read from the
+front, which is this array's end; which pair answers first changes nothing,
+as the answer is the same. -}
+anyMeets : Var -> Var -> Array { a : Var, b : Var } -> Int -> UF.Store -> Bool
+anyMeets left right pairs i store =
+    when Array.get i pairs is
+        Nothing ->
+            False
+
+        Just pair ->
+            if
+                (UF.equivalent left pair.a store && UF.equivalent right pair.b store)
+                    || (UF.equivalent left pair.b store && UF.equivalent right pair.a store)
+            then
+                True
+
+            else
+                anyMeets left right pairs (i + 1) store
+
+
+subUnify : Var -> Var -> (taken u : U) -> Step
+subUnify a b u =
+    guardedUnify a b u
+
+
+actuallyUnify : Context -> (taken u : U) -> Step
+actuallyUnify c u =
+    let
+        second =
+            c.secondDesc.content
+    in
+    when c.firstDesc.content is
+        FlexVar _ ->
+            unifyFlex c c.firstDesc.content second u
+
+        FlexSuper { classes } ->
+            unifyFlexSuper c classes c.firstDesc.content second u
+
+        RigidVar _ ->
+            unifyRigid c 0 c.firstDesc.content second u
+
+        RigidSuper { classes } ->
+            unifyRigid c classes c.firstDesc.content second u
+
+        Alias alias ->
+            unifyAlias c alias second u
+
+        Structure flatType ->
+            unifyStructure c flatType c.firstDesc.content second u
+
+        Error ->
+            mergeError c u
+
+
+unifyFlex : Context -> Content -> Content -> (taken u : U) -> Step
+unifyFlex c content other u =
+    when other is
+        Error ->
+            mergeError c u
+
+        FlexVar maybeName ->
+            when maybeName is
+                Nothing ->
+                    merge c content u
+
+                Just _ ->
+                    merge c other u
+
+        _ ->
+            merge c other u
+
+
+{-| `classes` is 0 for a `RigidVar`, which the Haskell has as `Nothing`. -}
+unifyRigid : Context -> Classes -> Content -> Content -> (taken u : U) -> Step
+unifyRigid c classes content other u =
+    when other is
+        FlexVar _ ->
+            merge c content u
+
+        FlexSuper { classes = wanted } ->
+            if classes /= 0 && T.entailedBy classes wanted then
+                merge c content u
+
+            else
+                mismatch u
+
+        Error ->
+            mergeError c u
+
+        _ ->
+            mismatch u
+
+
+unifyFlexSuper : Context -> Classes -> Content -> Content -> (taken u : U) -> Step
+unifyFlexSuper c classes content other u =
+    when other is
+        Structure flatType ->
+            unifyFlexSuperStructure c classes flatType u
+
+        RigidVar _ ->
+            mismatch u
+
+        RigidSuper { classes = have } ->
+            if T.entailedBy have classes then
+                merge c other u
+
+            else
+                mismatch u
+
+        FlexVar _ ->
+            merge c content u
+
+        FlexSuper { classes = otherClasses } ->
+            let
+                merged =
+                    T.union classes otherClasses
+            in
+            if not (T.inhabited merged) then
+                mismatch u
+
+            else if merged == classes then
+                merge c content u
+
+            else if merged == otherClasses then
+                merge c other u
+
+            else
+                merge c (FlexSuper { classes = merged, name = Nothing }) u
+
+        Alias { real } ->
+            subUnify c.first real u
+
+        Error ->
+            mergeError c u
+
+
+{-| No class the unifier knows has array obligations, so an array, and every
+structure but a type of no arguments, is a mismatch. -}
+unifyFlexSuperStructure : Context -> Classes -> FlatType -> (taken u : U) -> Step
+unifyFlexSuperStructure c classes flatType u =
+    when flatType is
+        App1 { home, name, args } ->
+            if Array.isEmpty args && Array.all (\cl -> T.admitsAtom cl home name) (T.classList classes) then
+                merge c (Structure flatType) u
+
+            else
+                mismatch u
+
+        _ ->
+            mismatch u
+
+
+unifyAlias : Context -> { home : T.ModuleName, name : String, args : Array T.VarArg, real : Var } -> Content -> (taken u : U) -> Step
+unifyAlias c alias other u =
+    when other is
+        FlexVar _ ->
+            merge c (Alias alias) u
+
+        FlexSuper _ ->
+            subUnify alias.real c.second u
+
+        RigidVar _ ->
+            subUnify alias.real c.second u
+
+        RigidSuper _ ->
+            subUnify alias.real c.second u
+
+        Alias otherAlias ->
+            if alias.name == otherAlias.name && T.sameHome alias.home otherAlias.home then
+                let
+                    args =
+                        unifyPairs (Array.map .var alias.args) (Array.map .var otherAlias.args) 0 False u
+                in
+                if args.ok then
+                    merge c other args.u
+
+                else
+                    args
+
+            else
+                subUnify alias.real otherAlias.real u
+
+        Structure _ ->
+            subUnify alias.real c.second u
+
+        Error ->
+            mergeError c u
+
+
+{-| `unifyArgs` and `unifyAliasArgs`: every pair is unified, a failure
+going on to the next with the state it failed with, and the whole fails if
+any did or the lengths differ. -}
+unifyPairs : Array Var -> Array Var -> Int -> Bool -> (taken u : U) -> Step
+unifyPairs args1 args2 i failed u =
+    when { a = Array.get i args1, b = Array.get i args2 } is
+        { a = Just a, b = Just b } ->
+            let
+                one =
+                    subUnify a b u
+            in
+            unifyPairs args1 args2 (i + 1) (failed || not one.ok) one.u
+
+        { a = Nothing, b = Nothing } ->
+            { u = u, ok = not failed }
+
+        _ ->
+            mismatch u
+
+
+unifyStructure : Context -> FlatType -> Content -> Content -> (taken u : U) -> Step
+unifyStructure c flatType content other u =
+    when other is
+        FlexVar _ ->
+            merge c content u
+
+        FlexSuper { classes } ->
+            unifyFlexSuperStructure (reorient c) classes flatType u
+
+        RigidVar _ ->
+            mismatch u
+
+        RigidSuper _ ->
+            mismatch u
+
+        Alias { real } ->
+            subUnify c.first real u
+
+        Structure otherFlatType ->
+            unifyStructures c flatType otherFlatType other u
+
+        Error ->
+            mergeError c u
+
+
+unifyStructures : Context -> FlatType -> FlatType -> Content -> (taken u : U) -> Step
+unifyStructures c flatType otherFlatType other u =
+    when { one = flatType, two = otherFlatType } is
+        { one = App1 app1, two = App1 app2 } ->
+            if T.sameHome app1.home app2.home && app1.name == app2.name then
+                let
+                    args =
+                        unifyPairs app1.args app2.args 0 False u
+                in
+                if args.ok then
+                    merge c other args.u
+
+                else
+                    args
+
+            else
+                mismatch u
+
+        { one = Fun1 f1, two = Fun1 f2 } ->
+            let
+                args =
+                    subUnify f1.arg f2.arg u
+            in
+            if not args.ok then
+                args
+
+            else
+                let
+                    results =
+                        subUnify f1.result f2.result args.u
+                in
+                if not results.ok then
+                    results
+
+                else
+                    merge c other results.u
+
+        { one = EmptyRecord1 closure1, two = EmptyRecord1 closure2 } ->
+            when meetClosures closure1 closure2 is
+                Just closure ->
+                    merge c (Structure (EmptyRecord1 closure)) u
+
+                Nothing ->
+                    mismatch u
+
+        { one = Record1 r1, two = Record1 r2 } ->
+            let
+                s1 =
+                    gatherFields r1.fields r1.ext u.store
+
+                s2 =
+                    gatherFields r2.fields r2.ext u.store
+            in
+            unifyRecord c s1 s2 u
+
+        { one = Record1 r1, two = EmptyRecord1 _ } ->
+            if Dict.isEmpty r1.fields then
+                subUnify r1.ext c.second u
+
+            else
+                mismatch u
+
+        { one = EmptyRecord1 _, two = Record1 r2 } ->
+            if Dict.isEmpty r2.fields then
+                subUnify c.first r2.ext u
+
+            else
+                mismatch u
+
+        _ ->
+            mismatch u
+
+
+type alias RecordStructure =
+    { fields : Dict String Var
+    , ext : Var
+    }
+
+
+gatherFields : Dict String Var -> Var -> UF.Store -> RecordStructure
+gatherFields fields var store =
+    when (UF.get var store).content is
+        Structure (Record1 sub) ->
+            gatherFields (Dict.union fields sub.fields) sub.ext store
+
+        Alias { real } ->
+            gatherFields fields real store
+
+        _ ->
+            { fields = fields, ext = var }
+
+
+unifyRecord : Context -> RecordStructure -> RecordStructure -> (taken u : U) -> Step
+unifyRecord c s1 s2 u =
+    let
+        shared =
+            Dict.foldl
+                (\name v1 acc ->
+                    when Dict.get name s2.fields is
+                        Just v2 ->
+                            Dict.set name { actual = v1, expected = v2 } acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                s1.fields
+
+        unique1 =
+            Dict.diff s1.fields s2.fields
+
+        unique2 =
+            Dict.diff s2.fields s1.fields
+    in
+    if Dict.isEmpty unique1 then
+        if Dict.isEmpty unique2 then
+            let
+                exts =
+                    subUnify s1.ext s2.ext u
+            in
+            if exts.ok then
+                unifySharedFields c shared Dict.empty s1.ext exts.u
+
+            else
+                exts
+
+        else
+            let
+                sub =
+                    fresh c (Structure (Record1 { fields = unique2, ext = s2.ext })) u
+
+                exts =
+                    subUnify s1.ext sub.var sub.u
+            in
+            if exts.ok then
+                unifySharedFields c shared Dict.empty sub.var exts.u
+
+            else
+                exts
+
+    else if Dict.isEmpty unique2 then
+        let
+            sub =
+                fresh c (Structure (Record1 { fields = unique1, ext = s1.ext })) u
+
+            exts =
+                subUnify sub.var s2.ext sub.u
+        in
+        if exts.ok then
+            unifySharedFields c shared Dict.empty sub.var exts.u
+
+        else
+            exts
+
+    else
+        let
+            otherFields =
+                Dict.union unique1 unique2
+
+            ext =
+                fresh c (FlexVar Nothing) u
+
+            sub1 =
+                fresh c (Structure (Record1 { fields = unique1, ext = ext.var })) ext.u
+
+            sub2 =
+                fresh c (Structure (Record1 { fields = unique2, ext = ext.var })) sub1.u
+
+            first =
+                subUnify s1.ext sub2.var sub2.u
+        in
+        if not first.ok then
+            first
+
+        else
+            let
+                second =
+                    subUnify sub1.var s2.ext first.u
+            in
+            if not second.ok then
+                second
+
+            else
+                unifySharedFields c shared otherFields ext.var second.u
+
+
+{-| Each shared field unified in name order, one that fails left out and the
+next unified with the state it failed with; the whole fails if any did. -}
+unifySharedFields : Context -> Dict String { actual : Var, expected : Var } -> Dict String Var -> Var -> (taken u : U) -> Step
+unifySharedFields c shared otherFields ext u =
+    let
+        names =
+            Dict.keys shared
+
+        pairs =
+            Dict.values shared
+
+        matched =
+            unifyFields names pairs 0 Dict.empty u
+    in
+    if Dict.count shared == Dict.count matched.fields then
+        merge c (Structure (Record1 { fields = Dict.union matched.fields otherFields, ext = ext })) matched.u
+
+    else
+        mismatch matched.u
+
+
+unifyFields : Array String -> Array { actual : Var, expected : Var } -> Int -> Dict String Var -> (taken u : U) -> { u : U, fields : Dict String Var }
+unifyFields names pairs i acc u =
+    when { name = Array.get i names, pair = Array.get i pairs } is
+        { name = Just name, pair = Just pair } ->
+            let
+                one =
+                    subUnify pair.actual pair.expected u
+            in
+            unifyFields names
+                pairs
+                (i + 1)
+                (if one.ok then
+                    Dict.set name pair.actual acc
+
+                 else
+                    acc
+                )
+                one.u
+
+        _ ->
+            { u = u, fields = acc }
+
+
+meetClosures : T.Closure -> T.Closure -> Maybe T.Closure
+meetClosures a b =
+    when { a = a, b = b } is
+        { a = T.Born, b = other } ->
+            Just other
+
+        { a = other, b = T.Born } ->
+            Just other
+
+        { a = T.Written, b = T.Written } ->
+            Just T.Written
+
+        { a = T.Refined r1, b = T.Refined r2 } ->
+            if T.sameHome r1.home r2.home && r1.name == r2.name then
+                Just a
+
+            else
+                Nothing
+
+        _ ->
+            Nothing

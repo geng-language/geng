@@ -8998,6 +8998,12 @@ every milestone piece starts (a survey that is meant to find things):
       going to replace the haskell compiler with a compiler written in geng";
       meanwhile its front end's costs are recorded, not fixed, as the
       rebuild importing 1,024 modules is.*
+      *Dnene186, 2026-12-19, on nene (`m4-self-host.md` §SH12): P1, the
+      solver ported to Geng (`internal/solve`), writes the Haskell's result
+      byte for byte on 920 modules, the corpus's and puritty's. Natively it
+      solves puritty's `Main` in 14.6 s against the Haskell's 14.1, on node
+      in 69.1 s with a 17 GB heap. The dump hook (`GENG_DUMP_SOLVE`) goes
+      with P4.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

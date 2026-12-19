@@ -1,0 +1,754 @@
+module Geng.Solve.Read exposing (Input, fromDump)
+
+{-| A `geng.solve.v1.Dump`, which the Haskell compiler writes when
+`GENG_DUMP_SOLVE` names a directory, read into the constraint the solver
+takes: P1 of geng-lang `m4-self-host.md` (§SH12).
+
+The dump's tables are flat: an entry names other entries by their place, and
+only ones before it, so each table is read front to back into a builder that
+already holds everything an entry can name. Strings and modules are counted
+from 1, 0 meaning none. A reference past what is there is the dump's mistake,
+and is reported with the table and the place.
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Dict exposing (Dict)
+import Geng.Solve.Type as T exposing (CanType(..), Constraint(..), Content(..), Type(..))
+import Geng.Solve.V1 as V1
+import UInt32
+
+
+type alias Input =
+    { home : T.ModuleName
+    , variables : Array Content
+    , constraint : Constraint
+    }
+
+
+type alias Tables =
+    { strings : Array String
+    , modules : Array T.ModuleName
+    }
+
+
+fromDump : V1.Dump -> Result String Input
+fromDump (V1.Dump dump) =
+    let
+        strings =
+            dump.strings
+    in
+    Result.sequenceMap (moduleOf strings) dump.modules
+        |> Result.andThen
+            (\modules ->
+                let
+                    tables =
+                        { strings = strings, modules = modules }
+                in
+                Result.map3
+                    (\home variables constraint -> { home = home, variables = variables, constraint = constraint })
+                    (moduleRef tables dump.module_)
+                    (Result.sequenceMap (variableOf tables) dump.variables)
+                    (readAll tables dump)
+            )
+
+
+readAll : Tables -> { r | types : Array V1.Type, canTypes : Array V1.CanType, constraints : Array V1.Constraint } -> Result String Constraint
+readAll tables dump =
+    readTypes tables dump.types 0 (Builder.empty (Array.length dump.types))
+        |> Result.andThen
+            (\types ->
+                readCans tables dump.canTypes 0 (Builder.empty (Array.length dump.canTypes))
+                    |> Result.andThen
+                        (\cans ->
+                            readCons { tables = tables, types = types, cans = cans } dump.constraints 0 (Builder.empty (Array.length dump.constraints))
+                        )
+            )
+
+
+-- STRINGS AND MODULES
+
+
+at : String -> UInt32 -> Array a -> Result String a
+at table i entries =
+    let
+        n =
+            UInt32.toInt i
+    in
+    if n < 1 then
+        Err ("no " ++ table ++ " at " ++ String.fromInt n)
+
+    else
+        when Array.get (n - 1) entries is
+            Just e ->
+                Ok e
+
+            Nothing ->
+                Err ("no " ++ table ++ " at " ++ String.fromInt n)
+
+
+str : Tables -> UInt32 -> Result String String
+str tables i =
+    at "string" i tables.strings
+
+
+maybeStr : Tables -> UInt32 -> Result String (Maybe String)
+maybeStr tables i =
+    if UInt32.toInt i == 0 then
+        Ok Nothing
+
+    else
+        Result.map Just (str tables i)
+
+
+moduleOf : Array String -> V1.ModuleRef -> Result String T.ModuleName
+moduleOf strings (V1.ModuleRef m) =
+    Result.map2 (\package name -> { package = package, module_ = name })
+        (at "string" m.package strings)
+        (at "string" m.name strings)
+
+
+moduleRef : Tables -> UInt32 -> Result String T.ModuleName
+moduleRef tables i =
+    at "module" i tables.modules
+
+
+region : Maybe V1.Region -> T.Region
+region maybeRegion =
+    when maybeRegion is
+        Just (V1.Region r) ->
+            { startRow = UInt32.toInt r.startRow, startCol = UInt32.toInt r.startCol, endRow = UInt32.toInt r.endRow, endCol = UInt32.toInt r.endCol }
+
+        Nothing ->
+            { startRow = 0, startCol = 0, endRow = 0, endCol = 0 }
+
+
+-- VARIABLES
+
+
+variableOf : Tables -> V1.Variable -> Result String Content
+variableOf tables (V1.Variable v) =
+    let
+        classes =
+            Array.foldl
+                (\c acc ->
+                    when c is
+                        V1.ClassNameNum ->
+                            T.union T.num acc
+
+                        V1.ClassNameIntegral ->
+                            T.union T.integral acc
+
+                        V1.ClassNameFractional ->
+                            T.union T.fractional acc
+
+                        V1.ClassNameBits ->
+                            T.union T.bits acc
+
+                        _ ->
+                            acc
+                )
+                0
+                v.classes
+    in
+    when v.kind is
+        V1.VariableKindFlex ->
+            Result.map FlexVar (maybeStr tables v.name)
+
+        V1.VariableKindFlexSuper ->
+            Result.map (\name -> FlexSuper { classes = classes, name = name }) (maybeStr tables v.name)
+
+        V1.VariableKindRigid ->
+            Result.map RigidVar (str tables v.name)
+
+        V1.VariableKindRigidSuper ->
+            Result.map (\name -> RigidSuper { classes = classes, name = name }) (str tables v.name)
+
+        V1.VariableKind_Unrecognized k ->
+            Err ("a variable of kind " ++ String.fromInt k)
+
+
+-- TYPES
+
+
+ref : String -> UInt32 -> Builder a -> Result String a
+ref table i built =
+    let
+        n =
+            UInt32.toInt i
+    in
+    when Builder.get n built is
+        Just e ->
+            Ok e
+
+        Nothing ->
+            Err ("no " ++ table ++ " at " ++ String.fromInt n ++ " of " ++ String.fromInt (Builder.length built))
+
+
+refs : String -> Array UInt32 -> Builder a -> Result String (Array a)
+refs table indices built =
+    refsHelp table indices 0 built []
+
+
+refsHelp : String -> Array UInt32 -> Int -> Builder a -> Array a -> Result String (Array a)
+refsHelp table indices i built acc =
+    when Array.get i indices is
+        Nothing ->
+            Ok acc
+
+        Just n ->
+            when ref table n built is
+                Ok e ->
+                    refsHelp table indices (i + 1) built (Array.pushLast e acc)
+
+                Err e ->
+                    Err e
+
+
+strs : Tables -> Array UInt32 -> Result String (Array String)
+strs tables indices =
+    Result.sequenceMap (str tables) indices
+
+
+readTypes : Tables -> Array V1.Type -> Int -> (taken built : Builder Type) -> Result String (Builder Type)
+readTypes tables entries i built =
+    when Array.get i entries is
+        Nothing ->
+            Ok built
+
+        Just entry ->
+            let
+                one =
+                    typeOf tables entry built
+            in
+            when one is
+                Ok t ->
+                    readTypes tables entries (i + 1) (Builder.pushLast t built)
+
+                Err e ->
+                    Err ("type " ++ String.fromInt i ++ ": " ++ e)
+
+
+typeOf : Tables -> V1.Type -> Builder Type -> Result String Type
+typeOf tables (V1.Type t) built =
+    when t.type_ is
+        Nothing ->
+            Err "no type"
+
+        Just (V1.Type_Placeholder name) ->
+            Result.map PlaceHolder (str tables name)
+
+        Just (V1.Type_Alias (V1.AliasN a)) ->
+            Result.map3
+                (\home name args -> \real -> AliasN { home = home, name = name, args = args, real = real })
+                (moduleRef tables a.home)
+                (str tables a.name)
+                (Result.map2 (Array.map2 (\n tipe -> { name = n, tipe = tipe })) (strs tables a.argNames) (refs "type" a.argTypes built))
+                |> Result.andThen (\f -> Result.map f (ref "type" a.real built))
+
+        Just (V1.Type_Var v) ->
+            Ok (VarN (UInt32.toInt v))
+
+        Just (V1.Type_App (V1.AppN a)) ->
+            Result.map3 (\home name args -> AppN { home = home, name = name, args = args })
+                (moduleRef tables a.home)
+                (str tables a.name)
+                (refs "type" a.args built)
+
+        Just (V1.Type_Fun (V1.FunN f)) ->
+            Result.map2 (\arg result -> FunN { arg = arg, result = result })
+                (ref "type" f.arg built)
+                (ref "type" f.result built)
+
+        Just (V1.Type_EmptyRecord closure) ->
+            Result.map EmptyRecordN (closureOf tables closure)
+
+        Just (V1.Type_Record (V1.RecordN r)) ->
+            Result.map3 (\names types ext -> RecordN { fields = zipDict names types, ext = ext })
+                (strs tables r.fieldNames)
+                (refs "type" r.fieldTypes built)
+                (ref "type" r.ext built)
+
+
+zipDict : Array String -> Array a -> Dict String a
+zipDict names values =
+    Array.foldl (\pair acc -> Dict.set pair.name pair.value acc) Dict.empty (Array.map2 (\name value -> { name = name, value = value }) names values)
+
+
+closureOf : Tables -> V1.Closure -> Result String T.Closure
+closureOf tables (V1.Closure c) =
+    when c.closure is
+        Just (V1.Closure_Born _) ->
+            Ok T.Born
+
+        Just (V1.Closure_Written _) ->
+            Ok T.Written
+
+        Just (V1.Closure_Refined (V1.Refined r)) ->
+            Result.map2 (\home name -> T.Refined { home = home, name = name }) (moduleRef tables r.home) (str tables r.name)
+
+        Nothing ->
+            Err "no closure"
+
+
+-- CANONICAL TYPES
+
+
+readCans : Tables -> Array V1.CanType -> Int -> (taken built : Builder CanType) -> Result String (Builder CanType)
+readCans tables entries i built =
+    when Array.get i entries is
+        Nothing ->
+            Ok built
+
+        Just entry ->
+            let
+                one =
+                    canOf tables entry built
+            in
+            when one is
+                Ok t ->
+                    readCans tables entries (i + 1) (Builder.pushLast t built)
+
+                Err e ->
+                    Err ("canonical type " ++ String.fromInt i ++ ": " ++ e)
+
+
+canOf : Tables -> V1.CanType -> Builder CanType -> Result String CanType
+canOf tables (V1.CanType t) built =
+    when t.type_ is
+        Nothing ->
+            Err "no type"
+
+        Just (V1.CanType_Lambda (V1.TLambda l)) ->
+            Result.map2 (\arg result -> TLambda { arg = arg, result = result })
+                (ref "canonical type" l.arg built)
+                (ref "canonical type" l.result built)
+
+        Just (V1.CanType_Var name) ->
+            Result.map TVar (str tables name)
+
+        Just (V1.CanType_Con (V1.TType c)) ->
+            Result.map3 (\home name args -> TType { home = home, name = name, args = args })
+                (moduleRef tables c.home)
+                (str tables c.name)
+                (refs "canonical type" c.args built)
+
+        Just (V1.CanType_Record (V1.TRecord r)) ->
+            Result.map3
+                (\names types ext ->
+                    TRecord
+                        { fields =
+                            zipDict names
+                                (Array.map2 (\order tipe -> { order = UInt32.toInt order, tipe = tipe }) r.fieldOrders types)
+                        , ext = ext
+                        }
+                )
+                (strs tables r.fieldNames)
+                (refs "canonical type" r.fieldTypes built)
+                (maybeStr tables r.ext)
+
+        Just (V1.CanType_Alias (V1.TAlias a)) ->
+            Result.map3
+                (\home name args ->
+                    \body ->
+                        TAlias
+                            { home = home
+                            , name = name
+                            , args = args
+                            , aliasType =
+                                if a.filled then
+                                    T.Filled { nominal = a.nominal, tipe = body }
+
+                                else
+                                    T.Holey { nominal = a.nominal, tipe = body }
+                            }
+                )
+                (moduleRef tables a.home)
+                (str tables a.name)
+                (Result.map2 (Array.map2 (\n tipe -> { name = n, tipe = tipe })) (strs tables a.argNames) (refs "canonical type" a.argTypes built))
+                |> Result.andThen (\f -> Result.map f (ref "canonical type" a.body built))
+
+
+-- CONSTRAINTS
+
+
+type alias Read =
+    { tables : Tables
+    , types : Builder Type
+    , cans : Builder CanType
+    }
+
+
+readCons : Read -> Array V1.Constraint -> Int -> (taken built : Builder Constraint) -> Result String Constraint
+readCons r entries i built =
+    when Array.get i entries is
+        Nothing ->
+            -- The last is the root.
+            ref "constraint" (UInt32.fromInt (Builder.length built - 1)) built
+
+        Just entry ->
+            let
+                one =
+                    conOf r entry built
+            in
+            when one is
+                Ok c ->
+                    readCons r entries (i + 1) (Builder.pushLast c built)
+
+                Err e ->
+                    Err ("constraint " ++ String.fromInt i ++ ": " ++ e)
+
+
+typeAt : Read -> UInt32 -> Result String Type
+typeAt r i =
+    ref "type" i r.types
+
+
+conOf : Read -> V1.Constraint -> Builder Constraint -> Result String Constraint
+conOf r (V1.Constraint c) built =
+    let
+        tables =
+            r.tables
+    in
+    when c.constraint is
+        Nothing ->
+            Err "no constraint"
+
+        Just (V1.Constraint_True _) ->
+            Ok CTrue
+
+        Just (V1.Constraint_SaveTheEnvironment _) ->
+            Ok CSaveTheEnvironment
+
+        Just (V1.Constraint_Equal (V1.CEqual e)) ->
+            Result.map3 (\category t expected -> CEqual { region = region e.region, category = category, tipe = t, expected = expected })
+                (required "category" e.category |> Result.andThen (categoryOf tables))
+                (typeAt r e.type_)
+                (required "expectation" e.expected |> Result.andThen (expectedOf r))
+
+        Just (V1.Constraint_Local (V1.CLocal l)) ->
+            Result.map2 (\name expected -> CLocal { region = region l.region, name = name, expected = expected })
+                (str tables l.name)
+                (required "expectation" l.expected |> Result.andThen (expectedOf r))
+
+        Just (V1.Constraint_Foreign (V1.CForeign f)) ->
+            Result.map3 (\name annotation expected -> CForeign { region = region f.region, name = name, annotation = annotation, expected = expected })
+                (str tables f.name)
+                (required "annotation" f.annotation |> Result.andThen (annotationOf r))
+                (required "expectation" f.expected |> Result.andThen (expectedOf r))
+
+        Just (V1.Constraint_Pattern (V1.CPattern p)) ->
+            Result.map3 (\category t expected -> CPattern { region = region p.region, category = category, tipe = t, expected = expected })
+                (required "category" p.category |> Result.andThen (pCategoryOf tables))
+                (typeAt r p.type_)
+                (required "expectation" p.expected |> Result.andThen (pExpectedOf r))
+
+        Just (V1.Constraint_Node (V1.CNode n)) ->
+            Result.map (\t -> CNode { id = UInt32.toInt n.id, region = region n.region, tipe = t }) (typeAt r n.type_)
+
+        Just (V1.Constraint_Literal (V1.CLiteral l)) ->
+            Result.map
+                (\t ->
+                    CLiteral
+                        { site =
+                            if l.inPattern then
+                                T.InPattern
+
+                            else
+                                T.InExpression
+                        , region = region l.region
+                        , value = l.value
+                        , tipe = t
+                        }
+                )
+                (typeAt r l.type_)
+
+        Just (V1.Constraint_Restrict i) ->
+            Result.map CRestrict (ref "constraint" i built)
+
+        Just (V1.Constraint_And (V1.CAnd a)) ->
+            Result.map CAnd (refs "constraint" a.constraints built)
+
+        Just (V1.Constraint_Let (V1.CLet l)) ->
+            Result.map3
+                (\header headerCon bodyCon ->
+                    CLet
+                        { rigids = Array.map UInt32.toInt l.rigids
+                        , flexes = Array.map UInt32.toInt l.flexes
+                        , header = header
+                        , headerCon = headerCon
+                        , bodyCon = bodyCon
+                        }
+                )
+                (Result.sequenceMap (headerOf r) l.header)
+                (ref "constraint" l.headerCon built)
+                (ref "constraint" l.bodyCon built)
+
+
+required : String -> Maybe a -> Result String a
+required what maybe =
+    when maybe is
+        Just a ->
+            Ok a
+
+        Nothing ->
+            Err ("no " ++ what)
+
+
+headerOf : Read -> V1.HeaderEntry -> Result String T.HeaderEntry
+headerOf r (V1.HeaderEntry h) =
+    Result.map2 (\name t -> { name = name, region = region h.region, tipe = t })
+        (str r.tables h.name)
+        (typeAt r h.type_)
+
+
+annotationOf : Read -> V1.Annotation -> Result String T.Annotation
+annotationOf r (V1.Annotation a) =
+    Result.map2 (\vars t -> { vars = vars, tipe = t })
+        (Result.sequenceMap (freeVarOf r.tables) a.vars)
+        (ref "canonical type" a.type_ r.cans)
+
+
+freeVarOf : Tables -> V1.FreeVar -> Result String T.FreeVar
+freeVarOf tables (V1.FreeVar v) =
+    Result.map2 (\name classes -> { name = name, classes = classes })
+        (str tables v.name)
+        (Result.sequenceMap
+            (\(V1.ClassRef c) -> Result.map2 (\home name -> { home = home, name = name }) (moduleRef tables c.home) (str tables c.name))
+            v.classes
+        )
+
+
+-- EXPECTATIONS
+
+
+expectedOf : Read -> V1.Expected -> Result String (T.Expected Type)
+expectedOf r (V1.Expected e) =
+    when e.expected is
+        Nothing ->
+            Err "no expectation"
+
+        Just (V1.Expected_NoExpectation t) ->
+            Result.map T.NoExpectation (typeAt r t)
+
+        Just (V1.Expected_FromContext (V1.FromContext f)) ->
+            Result.map2 (\context t -> T.FromContext { region = region f.region, context = context, tipe = t })
+                (required "context" f.context |> Result.andThen (contextOf r.tables))
+                (typeAt r f.type_)
+
+        Just (V1.Expected_FromAnnotation (V1.FromAnnotation f)) ->
+            Result.map3 (\name sub t -> T.FromAnnotation { name = name, arity = UInt32.toInt f.arity, sub = sub, tipe = t })
+                (str r.tables f.name)
+                (required "sub-context" f.sub |> Result.andThen subOf)
+                (typeAt r f.type_)
+
+
+subOf : V1.SubContext -> Result String T.SubContext
+subOf (V1.SubContext s) =
+    when s.sub is
+        Just (V1.SubContext_TypedIfBranch i) ->
+            Ok (T.TypedIfBranch (UInt32.toInt i))
+
+        Just (V1.SubContext_TypedCaseBranch i) ->
+            Ok (T.TypedCaseBranch (UInt32.toInt i))
+
+        Just (V1.SubContext_TypedBody _) ->
+            Ok T.TypedBody
+
+        Nothing ->
+            Err "no sub-context"
+
+
+contextOf : Tables -> V1.Context -> Result String T.Context
+contextOf tables (V1.Context c) =
+    when c.context is
+        Nothing ->
+            Err "no context"
+
+        Just (V1.Context_ArrayEntry i) ->
+            Ok (T.ArrayEntry (UInt32.toInt i))
+
+        Just (V1.Context_Negate _) ->
+            Ok T.Negate
+
+        Just (V1.Context_OpLeft n) ->
+            Result.map T.OpLeft (str tables n)
+
+        Just (V1.Context_OpRight n) ->
+            Result.map T.OpRight (str tables n)
+
+        Just (V1.Context_IfCondition _) ->
+            Ok T.IfCondition
+
+        Just (V1.Context_IfBranch i) ->
+            Ok (T.IfBranch (UInt32.toInt i))
+
+        Just (V1.Context_CaseBranch i) ->
+            Ok (T.CaseBranch (UInt32.toInt i))
+
+        Just (V1.Context_CallArity (V1.CallArity a)) ->
+            Result.map (\callee -> T.CallArity { callee = callee, arity = UInt32.toInt a.arity })
+                (required "callee" a.callee |> Result.andThen (maybeNameOf tables))
+
+        Just (V1.Context_CallArg (V1.CallArg a)) ->
+            Result.map (\callee -> T.CallArg { callee = callee, index = UInt32.toInt a.index })
+                (required "callee" a.callee |> Result.andThen (maybeNameOf tables))
+
+        Just (V1.Context_RecordAccess (V1.RecordAccess a)) ->
+            Result.map2
+                (\record field -> T.RecordAccess { recordRegion = region a.recordRegion, record = record, fieldRegion = region a.fieldRegion, field = field })
+                (maybeStr tables a.record)
+                (str tables a.field)
+
+        Just (V1.Context_RecordUpdateKeys (V1.RecordUpdateKeys k)) ->
+            Result.map
+                (\names -> T.RecordUpdateKeys (Array.map2 (\name r -> { name = name, region = region (Just r) }) names k.regions))
+                (strs tables k.names)
+
+        Just (V1.Context_RecordUpdateValue n) ->
+            Result.map T.RecordUpdateValue (str tables n)
+
+        Just (V1.Context_Destructure _) ->
+            Ok T.Destructure
+
+        Just (V1.Context_Annotation _) ->
+            Ok T.AnnotationContext
+
+        Just (V1.Context_Refinement n) ->
+            Result.map T.Refinement (str tables n)
+
+
+maybeNameOf : Tables -> V1.MaybeName -> Result String T.MaybeName
+maybeNameOf tables (V1.MaybeName m) =
+    when m.name is
+        Just (V1.MaybeName_FuncName n) ->
+            Result.map T.FuncName (str tables n)
+
+        Just (V1.MaybeName_CtorName n) ->
+            Result.map T.CtorName (str tables n)
+
+        Just (V1.MaybeName_OpName n) ->
+            Result.map T.OpName (str tables n)
+
+        Just (V1.MaybeName_NoName _) ->
+            Ok T.NoName
+
+        Nothing ->
+            Err "no name"
+
+
+categoryOf : Tables -> V1.Category -> Result String T.Category
+categoryOf tables (V1.Category c) =
+    when c.category is
+        Nothing ->
+            Err "no category"
+
+        Just (V1.Category_Array _) ->
+            Ok T.CatArray
+
+        Just (V1.Category_Number _) ->
+            Ok T.CatNumber
+
+        Just (V1.Category_Float _) ->
+            Ok T.CatFloat
+
+        Just (V1.Category_String _) ->
+            Ok T.CatString
+
+        Just (V1.Category_Char _) ->
+            Ok T.CatChar
+
+        Just (V1.Category_If _) ->
+            Ok T.CatIf
+
+        Just (V1.Category_Case _) ->
+            Ok T.CatCase
+
+        Just (V1.Category_CallResult m) ->
+            Result.map T.CallResult (maybeNameOf tables m)
+
+        Just (V1.Category_Lambda _) ->
+            Ok T.CatLambda
+
+        Just (V1.Category_Accessor n) ->
+            Result.map T.Accessor (str tables n)
+
+        Just (V1.Category_Access n) ->
+            Result.map T.Access (str tables n)
+
+        Just (V1.Category_Record _) ->
+            Ok T.CatRecord
+
+        Just (V1.Category_Effects _) ->
+            Ok T.Effects
+
+        Just (V1.Category_Local n) ->
+            Result.map T.Local (str tables n)
+
+        Just (V1.Category_Foreign n) ->
+            Result.map T.Foreign (str tables n)
+
+        Just (V1.Category_Annotated _) ->
+            Ok T.Annotated
+
+
+pExpectedOf : Read -> V1.PExpected -> Result String (T.PExpected Type)
+pExpectedOf r (V1.PExpected e) =
+    when e.expected is
+        Nothing ->
+            Err "no expectation"
+
+        Just (V1.PExpected_NoExpectation t) ->
+            Result.map T.PNoExpectation (typeAt r t)
+
+        Just (V1.PExpected_FromContext (V1.PFromContext f)) ->
+            Result.map2 (\context t -> T.PFromContext { region = region f.region, context = context, tipe = t })
+                (required "context" f.context |> Result.andThen (pContextOf r.tables))
+                (typeAt r f.type_)
+
+
+pContextOf : Tables -> V1.PContext -> Result String T.PContext
+pContextOf tables (V1.PContext c) =
+    when c.context is
+        Just (V1.PContext_TypedArg (V1.PNamedIndex p)) ->
+            Result.map (\name -> T.PTypedArg { name = name, index = UInt32.toInt p.index }) (str tables p.name)
+
+        Just (V1.PContext_CaseMatch i) ->
+            Ok (T.PCaseMatch (UInt32.toInt i))
+
+        Just (V1.PContext_CtorArg (V1.PNamedIndex p)) ->
+            Result.map (\name -> T.PCtorArg { name = name, index = UInt32.toInt p.index }) (str tables p.name)
+
+        Just (V1.PContext_ArrayEntry i) ->
+            Ok (T.PArrayEntry (UInt32.toInt i))
+
+        Nothing ->
+            Err "no context"
+
+
+pCategoryOf : Tables -> V1.PCategory -> Result String T.PCategory
+pCategoryOf tables (V1.PCategory c) =
+    when c.category is
+        Just (V1.PCategory_Record _) ->
+            Ok T.PRecord
+
+        Just (V1.PCategory_Array _) ->
+            Ok T.PArray
+
+        Just (V1.PCategory_Ctor n) ->
+            Result.map T.PCtor (str tables n)
+
+        Just (V1.PCategory_Int _) ->
+            Ok T.PInt
+
+        Just (V1.PCategory_Str _) ->
+            Ok T.PStr
+
+        Just (V1.PCategory_Chr _) ->
+            Ok T.PChr
+
+        Just (V1.PCategory_Bool _) ->
+            Ok T.PBool
+
+        Nothing ->
+            Err "no category"

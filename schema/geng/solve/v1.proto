@@ -1,0 +1,404 @@
+// The type solver's input: one module's constraint, as the Haskell compiler's
+// `Type.Constrain` makes it and before `Type.Solve.run` touches it.
+// generates: internal/solve/src/Geng/Solve/V1.geng
+//
+// This is P1's dump (geng-lang `docs/m4-self-host.md` §SH8, §SH12, Dgmk101):
+// the solver is ported to Geng before the constraint generator is, so the
+// Haskell writes what the generator made, under `GENG_DUMP_SOLVE=<dir>`, and
+// the Geng solver reads it. It goes when P4 ports `Type.Constrain`. Read it
+// beside `compiler/compiler/src/Type/Type.hs` (`Constraint`, `Type`) and
+// `Reporting/Error/Type.hs` (`Expected`, `Category` and the rest), which
+// every message here mirrors, and `Type/SolveDump.hs`, which writes it.
+//
+// TABLES. Nothing nests deeper than one entry: a type, a canonical type and a
+// constraint each refer to the others of their kind by a 0-based index into
+// their table, and every entry comes after the entries it refers to, so a
+// reader can build each table front to back. The last constraint is the root.
+// Strings and module names are 1-based indices into `strings` and `modules`,
+// where 0 is none: an unnamed variable, a closed record, `Nothing`.
+syntax = "proto3";
+
+package geng.solve.v1;
+
+message Dump {
+  repeated string strings = 1;
+  repeated ModuleRef modules = 2;
+  // The module the constraint is of.
+  uint32 module = 3;
+  repeated Variable variables = 4;
+  repeated Type types = 5;
+  repeated CanType can_types = 6;
+  repeated Constraint constraints = 7;
+}
+
+// `ModuleName.Canonical`: the package's name and the module's.
+message ModuleRef {
+  uint32 package = 1;
+  uint32 name = 2;
+}
+
+// A variable as `Type.Constrain` makes one, at rank 0 with no mark and no
+// copy: `Structure`, `Alias` and `Error` are the solver's to make.
+message Variable {
+  VariableKind kind = 1;
+  // 0 for a flexible variable with no name.
+  uint32 name = 2;
+  // `FlexSuper`'s and `RigidSuper`'s, never empty for them.
+  repeated ClassName classes = 3;
+}
+
+enum VariableKind {
+  VARIABLE_KIND_FLEX = 0;
+  VARIABLE_KIND_FLEX_SUPER = 1;
+  VARIABLE_KIND_RIGID = 2;
+  VARIABLE_KIND_RIGID_SUPER = 3;
+}
+
+// `Type.Class.Class`: the classes the unifier knows.
+enum ClassName {
+  CLASS_NAME_UNSPECIFIED = 0;
+  CLASS_NAME_NUM = 1;
+  CLASS_NAME_INTEGRAL = 2;
+  CLASS_NAME_FRACTIONAL = 3;
+  CLASS_NAME_BITS = 4;
+}
+
+// `Type.Type.Type`.
+message Type {
+  oneof type {
+    uint32 placeholder = 1;
+    AliasN alias = 2;
+    uint32 var = 3;
+    AppN app = 4;
+    FunN fun = 5;
+    Closure empty_record = 6;
+    RecordN record = 7;
+  }
+}
+
+message AliasN {
+  uint32 home = 1;
+  uint32 name = 2;
+  repeated uint32 arg_names = 3;
+  repeated uint32 arg_types = 4;
+  uint32 real = 5;
+}
+
+message AppN {
+  uint32 home = 1;
+  uint32 name = 2;
+  repeated uint32 args = 3;
+}
+
+message FunN {
+  uint32 arg = 1;
+  uint32 result = 2;
+}
+
+// Fields in name order, as `Map` keeps them.
+message RecordN {
+  repeated uint32 field_names = 1;
+  repeated uint32 field_types = 2;
+  uint32 ext = 3;
+}
+
+// `Type.Type.Closure`: where a closed record came from (Dnene68).
+message Closure {
+  oneof closure {
+    bool born = 1;
+    bool written = 2;
+    Refined refined = 3;
+  }
+}
+
+message Refined {
+  uint32 home = 1;
+  uint32 name = 2;
+}
+
+// `AST.Canonical.Type`, in an annotation `CForeign` instantiates.
+message CanType {
+  oneof type {
+    TLambda lambda = 1;
+    uint32 var = 2;
+    TType con = 3;
+    TRecord record = 4;
+    TAlias alias = 5;
+  }
+}
+
+message TLambda {
+  uint32 arg = 1;
+  uint32 result = 2;
+}
+
+message TType {
+  uint32 home = 1;
+  uint32 name = 2;
+  repeated uint32 args = 3;
+}
+
+// Fields in name order, each with the order it was written in.
+message TRecord {
+  repeated uint32 field_names = 1;
+  repeated uint32 field_orders = 2;
+  repeated uint32 field_types = 3;
+  uint32 ext = 4;
+}
+
+message TAlias {
+  uint32 home = 1;
+  uint32 name = 2;
+  repeated uint32 arg_names = 3;
+  repeated uint32 arg_types = 4;
+  // `Filled` when true, `Holey` when false.
+  bool filled = 5;
+  bool nominal = 6;
+  uint32 body = 7;
+}
+
+// `AST.Canonical.Annotation`: the variables in name order.
+message Annotation {
+  repeated FreeVar vars = 1;
+  uint32 type = 2;
+}
+
+message FreeVar {
+  uint32 name = 1;
+  repeated ClassRef classes = 2;
+}
+
+// `AST.Canonical.Class`.
+message ClassRef {
+  uint32 home = 1;
+  uint32 name = 2;
+}
+
+// `Reporting.Annotation.Region`.
+message Region {
+  uint32 start_row = 1;
+  uint32 start_col = 2;
+  uint32 end_row = 3;
+  uint32 end_col = 4;
+}
+
+// `Type.Type.Constraint`.
+message Constraint {
+  oneof constraint {
+    bool true = 1;
+    bool save_the_environment = 2;
+    CEqual equal = 3;
+    CLocal local = 4;
+    CForeign foreign = 5;
+    CPattern pattern = 6;
+    CNode node = 7;
+    CLiteral literal = 8;
+    uint32 restrict = 9;
+    CAnd and = 10;
+    CLet let = 11;
+  }
+}
+
+message CEqual {
+  Region region = 1;
+  Category category = 2;
+  uint32 type = 3;
+  Expected expected = 4;
+}
+
+message CLocal {
+  Region region = 1;
+  uint32 name = 2;
+  Expected expected = 3;
+}
+
+message CForeign {
+  Region region = 1;
+  uint32 name = 2;
+  Annotation annotation = 3;
+  Expected expected = 4;
+}
+
+message CPattern {
+  Region region = 1;
+  PCategory category = 2;
+  uint32 type = 3;
+  PExpected expected = 4;
+}
+
+message CNode {
+  uint32 id = 1;
+  Region region = 2;
+  uint32 type = 3;
+}
+
+message CLiteral {
+  bool in_pattern = 1;
+  Region region = 2;
+  // The literal's value in decimal: an `Integer`, which may not fit 64 bits.
+  string value = 3;
+  uint32 type = 4;
+}
+
+message CAnd {
+  repeated uint32 constraints = 1;
+}
+
+message CLet {
+  repeated uint32 rigids = 1;
+  repeated uint32 flexes = 2;
+  // By name.
+  repeated HeaderEntry header = 3;
+  uint32 header_con = 4;
+  uint32 body_con = 5;
+}
+
+message HeaderEntry {
+  uint32 name = 1;
+  Region region = 2;
+  uint32 type = 3;
+}
+
+// `Reporting.Error.Type.Expected Type`.
+message Expected {
+  oneof expected {
+    uint32 no_expectation = 1;
+    FromContext from_context = 2;
+    FromAnnotation from_annotation = 3;
+  }
+}
+
+message FromContext {
+  Region region = 1;
+  Context context = 2;
+  uint32 type = 3;
+}
+
+message FromAnnotation {
+  uint32 name = 1;
+  uint32 arity = 2;
+  SubContext sub = 3;
+  uint32 type = 4;
+}
+
+message Context {
+  oneof context {
+    uint32 array_entry = 1;
+    bool negate = 2;
+    uint32 op_left = 3;
+    uint32 op_right = 4;
+    bool if_condition = 5;
+    uint32 if_branch = 6;
+    uint32 case_branch = 7;
+    CallArity call_arity = 8;
+    CallArg call_arg = 9;
+    RecordAccess record_access = 10;
+    RecordUpdateKeys record_update_keys = 11;
+    uint32 record_update_value = 12;
+    bool destructure = 13;
+    bool annotation = 14;
+    uint32 refinement = 15;
+  }
+}
+
+message CallArity {
+  MaybeName callee = 1;
+  uint32 arity = 2;
+}
+
+message CallArg {
+  MaybeName callee = 1;
+  uint32 index = 2;
+}
+
+message RecordAccess {
+  Region record_region = 1;
+  uint32 record = 2;
+  Region field_region = 3;
+  uint32 field = 4;
+}
+
+// The fields an update names, by name, each with the region of its update:
+// the update's expression is not the solver's, and is not written.
+message RecordUpdateKeys {
+  repeated uint32 names = 1;
+  repeated Region regions = 2;
+}
+
+message SubContext {
+  oneof sub {
+    uint32 typed_if_branch = 1;
+    uint32 typed_case_branch = 2;
+    bool typed_body = 3;
+  }
+}
+
+message MaybeName {
+  oneof name {
+    uint32 func_name = 1;
+    uint32 ctor_name = 2;
+    uint32 op_name = 3;
+    bool no_name = 4;
+  }
+}
+
+message Category {
+  oneof category {
+    bool array = 1;
+    bool number = 2;
+    bool float = 3;
+    bool string = 4;
+    bool char = 5;
+    bool if = 6;
+    bool case = 7;
+    MaybeName call_result = 8;
+    bool lambda = 9;
+    uint32 accessor = 10;
+    uint32 access = 11;
+    bool record = 12;
+    bool effects = 13;
+    uint32 local = 14;
+    uint32 foreign = 15;
+    bool annotated = 16;
+  }
+}
+
+// `Reporting.Error.Type.PExpected Type`.
+message PExpected {
+  oneof expected {
+    uint32 no_expectation = 1;
+    PFromContext from_context = 2;
+  }
+}
+
+message PFromContext {
+  Region region = 1;
+  PContext context = 2;
+  uint32 type = 3;
+}
+
+message PContext {
+  oneof context {
+    PNamedIndex typed_arg = 1;
+    uint32 case_match = 2;
+    PNamedIndex ctor_arg = 3;
+    uint32 array_entry = 4;
+  }
+}
+
+message PNamedIndex {
+  uint32 name = 1;
+  uint32 index = 2;
+}
+
+message PCategory {
+  oneof category {
+    bool record = 1;
+    bool array = 2;
+    uint32 ctor = 3;
+    bool int = 4;
+    bool str = 5;
+    bool chr = 6;
+    bool bool = 7;
+  }
+}

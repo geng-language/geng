@@ -1,0 +1,69 @@
+module Main exposing (main)
+
+{-| `SolveAll` as a native executable over `os`: every `.solve.pb` in the
+directory `SOLVE_IN` names solved, each module's `.solved.txt` written to the
+directory `SOLVE_OUT` names.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict
+import Os.Directory as Directory
+import Os.Env
+import Os.Error
+import Os.File as File
+import Os.Path as Path
+import SolveAll
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Task.await Os.Env.getEnvironmentVariables <| \vars ->
+    Task.await File.initialize <| \fs ->
+        run fs (Dict.member "SOLVE_BRIEF" vars) (Dict.get "SOLVE_IN" vars |> Maybe.withDefault "") (Dict.get "SOLVE_OUT" vars |> Maybe.withDefault "")
+            |> Task.onError
+                (\problem ->
+                    Console.writeErr (problem ++ "\n")
+                        |> Task.andThen (\_ -> Os.Env.setExitCode 1)
+                )
+
+
+run : File.Permission -> Bool -> String -> String -> Task String {}
+run fs brief from to =
+    Task.await (Directory.list fs (Path.fromString from) |> Task.mapError Os.Error.toString) <| \entries ->
+    Task.await (entries |> Array.map (\entry -> Path.filename entry.path) |> Array.keepIf SolveAll.isDump |> Array.sort |> Array.map (read fs from) |> Task.sequence) <| \files ->
+    Task.await Time.now <| \start ->
+        when SolveAll.decode files is
+            Err problem ->
+                Task.fail problem
+
+            Ok decoded ->
+                Task.await Time.now <| \afterDecode ->
+                    let
+                        solved =
+                            SolveAll.solve decoded
+                    in
+                    Task.await Time.now <| \afterSolve ->
+                        let
+                            texts =
+                                SolveAll.render brief solved
+                        in
+                        Task.await Time.now <| \afterRender ->
+                        Task.await (texts |> Array.map (write fs to) |> Task.sequence) <| \_ ->
+                            Console.write (SolveAll.report (Array.length files) start afterDecode afterSolve afterRender)
+
+
+read : File.Permission -> String -> String -> Task String { name : String, data : Bytes }
+read fs directory name =
+    File.readFile fs (Path.append (Path.fromString name) (Path.fromString directory))
+        |> Task.mapError Os.Error.toString
+        |> Task.map (\data -> { name = name, data = data })
+
+
+write : File.Permission -> String -> { name : String, text : String } -> Task String {}
+write fs directory file =
+    File.writeFile fs (Bytes.fromString file.text) (Path.append (Path.fromString file.name) (Path.fromString directory))
+        |> Task.mapError Os.Error.toString
+        |> Task.map (\_ -> {})

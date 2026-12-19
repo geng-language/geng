@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185). P1 is next.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186), at the decision point before P2.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -427,3 +427,115 @@ this, and is closed.
 and its `devbox run build`, fail until `scripts/stage0.sh install` is run
 there. Stage 0 is a Linux x64 tarball; other platforms need their own pin
 when the compiler is built on them.
+
+## SH12 · P1: the solver in Geng, measured (2026-12-19, on nene)
+
+**Dnene186 · P1's oracle is a constraint dump and a text: under
+`GENG_DUMP_SOLVE=DIR` the Haskell writes each module's constraint, before
+the solve, as `schema/geng/solve/v1.proto`'s `Dump`, and the result as one
+line an entry; `internal/solve`, the solver ported to Geng, reads the first
+and must write the second byte for byte. `bench/solve/run.py` holds that over
+the corpus and the standard packages, on node and natively. It is a bench,
+not a gate, and the hook goes when P4 ports `Type.Constrain`.**
+
+**The dump.** `compiler/src/Type/SolveDump.hs`, called from
+`Compile.typeCheck` only when the variable is set. The tables are flat and
+each entry names only entries before it: strings and modules (counted from 1,
+0 for none), variables (each written where it is first met, with its content
+then, which is always a variable the generator made: a structure or a rank
+there is the hook's error), solver types, canonical types and constraints,
+the last the root. A constraint writes an alias with its whole expansion at
+every mention, so the encoder shares: a type value it has met, by its
+`StableName`, gets its index back, and an entry whose bytes equal one already
+written is that one. Without it puritty's `Main` took more than 40 GB and was
+killed; with it `Main`'s dump is 3.7 MB, and `core`'s 55 modules went from
+8.0 to 6.7 MB.
+
+**The text.** `annotation`, `node`, `core`, `default` and `literal` lines,
+each map in key order, or `error` lines in the order the solver reports them
+(`SolveDump.renderResult` and `Geng.Solve.Render` say the forms). Every type
+is written in full. That is gigabytes for puritty's `Main`, whose node types
+hold `Model`'s expansion thousands of times, so `GENG_DUMP_SOLVE_BRIEF`
+writes a filled alias without its body and an aliased Core record by its
+alias alone; the corpus is compared in full, puritty brief.
+`GENG_DUMP_SOLVE_TIMES` writes neither file, only each module's
+`.solve.ns`: the solve, with the result's maps forced as far as their sizes,
+by the monotonic clock. The dump costs the Haskell's solve its speed: with
+it, `Main`'s solve took 172.8 s, in a build of 17.7 GB, against 14.1 s
+without, so every Haskell time below is from a build with only the times.
+
+**The port**, `internal/solve`: 6,195 lines of Geng beside the 3,760 that
+`v1.proto` generates:
+
+- `UnionFind`: the store is two builders, five `Int`s a point (link, weight
+  and the shared bit, rank, mark, copy) and the contents; `find` is pure and
+  `union` compresses both paths, keeping the heavier root and the first on a
+  tie, as the Haskell does.
+- `Unify`: the Haskell's continuations become a state and whether the step
+  succeeded. A failure answers the state the Haskell's error continuation is
+  handed, from inside the failing step, and `unifyArgs` and the record fields
+  go on with it as the Haskell's do.
+- `Solve`: the pools are vectors with an identity. `solveLet` grows the
+  vector with `MVector.grow`, a copy, and goes on with it while its caller
+  keeps the old one; a pool written after that through one is not seen
+  through the other, and the port writes where the Haskell would. The
+  closed-alias cache (Dgmk41) is a `Dict` keyed by the alias and its
+  arguments written as a string.
+- `Names`: the naming walks, error types, annotations and node types. The
+  Haskell hands `varNames` a function that registers a name; here it is a
+  small type, so the store stays in first-order functions.
+- Names compare as `String`s. The Haskell compares bytes, which is code
+  point order, and on JavaScript a `String` compares by UTF-16 units; the two
+  differ only between a character past U+FFFF and one from U+E000 to U+FFFF,
+  which no name has.
+
+**What agreed**, every module byte for byte, on node and natively:
+
+| what | modules |
+|---|---:|
+| the corpus's accept and reject cases, and the standard packages they compile (in full) | 653 |
+| puritty's `app/linux` (brief) | 93 |
+| puritty's packages, `vt`, `os`, `core` and the rest (brief) | 174 |
+
+The corpus's errors are 27 `bad-expr`, 2 `too-general` and an `infinite`; no
+`bad-pattern` reached the solver. It agreed the first time the drivers ran,
+over the first 60 modules, and every difference since was in a driver, not
+the solver.
+
+**Measured.** nene, node 22.22.3, the native driver under the devbox's
+clang; Geng's times are the drivers' own clocks around the solve, the best
+of five for `core`; puritty's are one run each; peak RSS from
+`/usr/bin/time -v`.
+
+| solve | Haskell | Geng native | Geng node |
+|---|---:|---:|---:|
+| `core`, 55 modules | 157 ms | 104 ms | 336 ms |
+| puritty `Main` | 14.1 s | 14.6 s | 69.1 s |
+| puritty's 93 app modules | 20.6 s | 16.7 s | 58.1 s |
+| peak RSS, `Main` | 10.8 GB, the whole build | 8.8 GB | 17.2 GB |
+
+Decoding the dump and writing the text are not in these times (on `Main`,
+128 and 153 ms natively). The Haskell's peak is its process in a parallel
+build of all 93 modules (84 s wall), which `m4-compiler-ram.md` §CR8 had at
+2.5 to 3.2 GB on gmktec7; this is what nene measured.
+
+**What the measurement found besides.**
+
+- **Node needs a larger heap.** Node's default old space of about 4 GB is
+  not enough for `Main`: the driver died at 4.3 GB until it was given
+  `--max-old-space-size=32768`. The compiler in Geng on node needs the flag,
+  and a bound to go with it.
+- **And a large stack.** `accept/append-chain-4000` unifies a type 4,000
+  deep, recursively as the Haskell does, which overflows node's default stack;
+  `run.py` gives the node driver 1 GiB, as D645's worker has. Natively the
+  default stack was enough.
+- **Node is 4.7 times native** on `Main` and 3.2 on `core`, near the 3.7 of
+  `bench/native-self` (§SH5).
+
+**The decision point** (Dgmk101). The solver in Geng, natively, is the
+Haskell's speed on the largest module there is and faster over a program,
+in less memory than the Haskell's build process; on node it is about five times slower and twice the memory.
+The fallback is not needed. What the numbers bear on is Dgmk104: through P4
+the compiler in Geng runs on node, where puritty's `Main` would take about a
+minute more to solve, so P5's choice of host has its first number, and it
+says native. That is Gilbert's to weigh; nothing in P2 depends on it.

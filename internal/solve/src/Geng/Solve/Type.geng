@@ -1,0 +1,625 @@
+module Geng.Solve.Type exposing
+    ( AliasArg
+    , AliasType(..)
+    , Annotation
+    , CanArg
+    , CanField
+    , CanType(..)
+    , Category(..)
+    , ClassRef
+    , Classes
+    , Closure(..)
+    , Constraint(..)
+    , Content(..)
+    , Context(..)
+    , Error(..)
+    , ErrorArg
+    , ErrorType(..)
+    , Expected(..)
+    , Extension(..)
+    , FlatType(..)
+    , FreeVar
+    , HeaderEntry
+    , Literal
+    , LiteralSite(..)
+    , MaybeName(..)
+    , ModuleName
+    , PCategory(..)
+    , PContext(..)
+    , PExpected(..)
+    , Region
+    , SubContext(..)
+    , Type(..)
+    , Var
+    , VarArg
+    , Width
+    , admitsAtom
+    , arrayHome
+    , basics
+    , bits
+    , bitwise
+    , charHome
+    , classList
+    , classesOf
+    , defaultsTo
+    , entailedBy
+    , fractional
+    , fromTypeVariable
+    , fromTypeVariableScheme
+    , getVarNamesMark
+    , inhabited
+    , integral
+    , iteratedDealiasCan
+    , iteratedDealiasError
+    , noMark
+    , noRank
+    , num
+    , occursMark
+    , outermostRank
+    , sameHome
+    , stringHome
+    , toDeclared
+    , union
+    )
+
+{-| What the type solver reads and makes: a port of the Haskell compiler's
+`Type.Type` (the constraint, the solver's types and contents), `Type.Class`,
+`Type.Error`'s types and `Reporting.Error.Type`'s errors, for P1 of
+geng-lang `docs/m4-self-host.md` (§SH12, Dgmk101).
+
+A constructor takes one argument, so each that took several in Haskell takes
+a record. A variable is an `Int`, its index in the union-find store
+(`Geng.Solve.UnionFind`), which is the Haskell `Point`'s identity: two
+variables are the same variable exactly when their indices are equal.
+
+Names are `String`s, compared as `Dict` compares them. The Haskell compares
+names bytewise, which is code point order; on JavaScript a `String` compares
+by UTF-16 code units, and the two differ only between a character past
+U+FFFF and one from U+E000 to U+FFFF, which no name in the corpus has.
+
+-}
+
+import Bitwise
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Maybe exposing (Maybe(..))
+import String
+
+
+-- NAMES
+
+
+type alias ModuleName =
+    Core.ModuleName
+
+
+type alias Region =
+    { startRow : Int
+    , startCol : Int
+    , endRow : Int
+    , endCol : Int
+    }
+
+
+basics : ModuleName
+basics =
+    { package = "core", module_ = "Basics" }
+
+
+bitwise : ModuleName
+bitwise =
+    { package = "core", module_ = "Bitwise" }
+
+
+arrayHome : ModuleName
+arrayHome =
+    { package = "core", module_ = "Array" }
+
+
+stringHome : ModuleName
+stringHome =
+    { package = "core", module_ = "String" }
+
+
+charHome : ModuleName
+charHome =
+    { package = "core", module_ = "Char" }
+
+
+sameHome : ModuleName -> ModuleName -> Bool
+sameHome a b =
+    a.module_ == b.module_ && a.package == b.package
+
+
+-- THE CONSTRAINT
+
+
+{-| Where a closed record came from (Dnene68): `Type.Type.Closure`. -}
+type Closure
+    = Born
+    | Written
+    | Refined { home : ModuleName, name : String }
+
+
+{-| `Type.Type.Type`: the types a constraint is written in. -}
+type Type
+    = PlaceHolder String
+    | AliasN { home : ModuleName, name : String, args : Array AliasArg, real : Type }
+    | VarN Var
+    | AppN { home : ModuleName, name : String, args : Array Type }
+    | FunN { arg : Type, result : Type }
+    | EmptyRecordN Closure
+    | RecordN { fields : Dict String Type, ext : Type }
+
+
+type alias AliasArg =
+    { name : String, tipe : Type }
+
+
+type LiteralSite
+    = InExpression
+    | InPattern
+
+
+type alias HeaderEntry =
+    { name : String, region : Region, tipe : Type }
+
+
+{-| `Type.Type.Constraint`. A `CLet`'s header is in name order. -}
+type Constraint
+    = CTrue
+    | CSaveTheEnvironment
+    | CEqual { region : Region, category : Category, tipe : Type, expected : Expected Type }
+    | CLocal { region : Region, name : String, expected : Expected Type }
+    | CForeign { region : Region, name : String, annotation : Annotation, expected : Expected Type }
+    | CPattern { region : Region, category : PCategory, tipe : Type, expected : PExpected Type }
+    | CNode { id : Int, region : Region, tipe : Type }
+    | CLiteral { site : LiteralSite, region : Region, value : String, tipe : Type }
+    | CRestrict Constraint
+    | CAnd (Array Constraint)
+    | CLet { rigids : Array Var, flexes : Array Var, header : Array HeaderEntry, headerCon : Constraint, bodyCon : Constraint }
+
+
+-- VARIABLES
+
+
+type alias Var =
+    Int
+
+
+{-| `Type.Type.Content`. -}
+type Content
+    = FlexVar (Maybe String)
+    | FlexSuper { classes : Classes, name : Maybe String }
+    | RigidVar String
+    | RigidSuper { classes : Classes, name : String }
+    | Structure FlatType
+    | Alias { home : ModuleName, name : String, args : Array VarArg, real : Var }
+    | Error
+
+
+type alias VarArg =
+    { name : String, var : Var }
+
+
+{-| `Type.Type.FlatType`: a record's fields in name order. -}
+type FlatType
+    = App1 { home : ModuleName, name : String, args : Array Var }
+    | Fun1 { arg : Var, result : Var }
+    | EmptyRecord1 Closure
+    | Record1 { fields : Dict String Var, ext : Var }
+
+
+noRank : Int
+noRank =
+    0
+
+
+outermostRank : Int
+outermostRank =
+    1
+
+
+{-| The marks are `Type.Type`'s: 2 is no mark, 1 the occurs check's and 0
+`getVarNames`', and the solver counts up from 3.
+-}
+noMark : Int
+noMark =
+    2
+
+
+occursMark : Int
+occursMark =
+    1
+
+
+getVarNamesMark : Int
+getVarNamesMark =
+    0
+
+
+-- CANONICAL TYPES
+
+
+{-| `AST.Canonical.Type`. A record's fields are in name order, each with the
+order it was written in.
+-}
+type CanType
+    = TLambda { arg : CanType, result : CanType }
+    | TVar String
+    | TType { home : ModuleName, name : String, args : Array CanType }
+    | TRecord { fields : Dict String CanField, ext : Maybe String }
+    | TAlias { home : ModuleName, name : String, args : Array CanArg, aliasType : AliasType }
+
+
+type alias CanField =
+    { order : Int, tipe : CanType }
+
+
+type alias CanArg =
+    { name : String, tipe : CanType }
+
+
+type AliasType
+    = Holey { nominal : Bool, tipe : CanType }
+    | Filled { nominal : Bool, tipe : CanType }
+
+
+{-| `AST.Canonical.Annotation`: the variables in name order. -}
+type alias Annotation =
+    { vars : Array FreeVar, tipe : CanType }
+
+
+type alias FreeVar =
+    { name : String, classes : Array ClassRef }
+
+
+type alias ClassRef =
+    { home : ModuleName, name : String }
+
+
+{-| `AST.Utils.Type.iteratedDealias`. -}
+iteratedDealiasCan : CanType -> CanType
+iteratedDealiasCan tipe =
+    when tipe is
+        TAlias { args, aliasType } ->
+            when aliasType is
+                Holey { tipe = real } ->
+                    iteratedDealiasCan (dealiasHelp (Array.foldl (\a d -> Dict.set a.name a.tipe d) Dict.empty args) real)
+
+                Filled { tipe = real } ->
+                    iteratedDealiasCan real
+
+        _ ->
+            tipe
+
+
+dealiasHelp : Dict String CanType -> CanType -> CanType
+dealiasHelp table tipe =
+    when tipe is
+        TLambda { arg, result } ->
+            TLambda { arg = dealiasHelp table arg, result = dealiasHelp table result }
+
+        TVar x ->
+            Dict.get x table |> Maybe.withDefault tipe
+
+        TRecord { fields, ext } ->
+            TRecord { fields = Dict.map (\_ f -> { order = f.order, tipe = dealiasHelp table f.tipe }) fields, ext = ext }
+
+        TAlias { home, name, args, aliasType } ->
+            TAlias { home = home, name = name, args = Array.map (\a -> { name = a.name, tipe = dealiasHelp table a.tipe }) args, aliasType = aliasType }
+
+        TType { home, name, args } ->
+            TType { home = home, name = name, args = Array.map (dealiasHelp table) args }
+
+
+-- ERRORS
+
+
+{-| `Reporting.Error.Type.Expected`. -}
+type Expected t
+    = NoExpectation t
+    | FromContext { region : Region, context : Context, tipe : t }
+    | FromAnnotation { name : String, arity : Int, sub : SubContext, tipe : t }
+
+
+type Context
+    = ArrayEntry Int
+    | Negate
+    | OpLeft String
+    | OpRight String
+    | IfCondition
+    | IfBranch Int
+    | CaseBranch Int
+    | CallArity { callee : MaybeName, arity : Int }
+    | CallArg { callee : MaybeName, index : Int }
+    | RecordAccess { recordRegion : Region, record : Maybe String, fieldRegion : Region, field : String }
+    | RecordUpdateKeys (Array { name : String, region : Region })
+    | RecordUpdateValue String
+    | Destructure
+    | AnnotationContext
+    | Refinement String
+
+
+type SubContext
+    = TypedIfBranch Int
+    | TypedCaseBranch Int
+    | TypedBody
+
+
+type MaybeName
+    = FuncName String
+    | CtorName String
+    | OpName String
+    | NoName
+
+
+type Category
+    = CatArray
+    | CatNumber
+    | CatFloat
+    | CatString
+    | CatChar
+    | CatIf
+    | CatCase
+    | CallResult MaybeName
+    | CatLambda
+    | Accessor String
+    | Access String
+    | CatRecord
+    | Effects
+    | Local String
+    | Foreign String
+    | Annotated
+
+
+type PExpected t
+    = PNoExpectation t
+    | PFromContext { region : Region, context : PContext, tipe : t }
+
+
+type PContext
+    = PTypedArg { name : String, index : Int }
+    | PCaseMatch Int
+    | PCtorArg { name : String, index : Int }
+    | PArrayEntry Int
+
+
+type PCategory
+    = PRecord
+    | PArray
+    | PCtor String
+    | PInt
+    | PStr
+    | PChr
+    | PBool
+
+
+{-| `Type.Error.Type`: a type as an error shows it. -}
+type ErrorType
+    = ELambda { arg : ErrorType, result : ErrorType, more : Array ErrorType }
+    | EInfinite
+    | EError
+    | EFlexVar String
+    | EFlexSuper { classes : Classes, name : String }
+    | ERigidVar String
+    | ERigidSuper { classes : Classes, name : String }
+    | EType { home : ModuleName, name : String, args : Array ErrorType }
+    | ERecord { fields : Dict String ErrorType, ext : Extension }
+    | EAlias { home : ModuleName, name : String, args : Array ErrorArg, real : ErrorType }
+
+
+type alias ErrorArg =
+    { name : String, tipe : ErrorType }
+
+
+type Extension
+    = Closed
+    | FlexOpen String
+    | RigidOpen String
+
+
+{-| `Type.Error.iteratedDealias`. -}
+iteratedDealiasError : ErrorType -> ErrorType
+iteratedDealiasError tipe =
+    when tipe is
+        EAlias { real } ->
+            iteratedDealiasError real
+
+        _ ->
+            tipe
+
+
+{-| `Reporting.Error.Type.Error`. -}
+type Error
+    = BadExpr { region : Region, category : Category, tipe : ErrorType, expected : Expected ErrorType }
+    | BadPattern { region : Region, category : PCategory, tipe : ErrorType, expected : PExpected ErrorType }
+    | InfiniteType { region : Region, name : String, tipe : ErrorType }
+    | AnnotationTooGeneral { region : Region, name : String, var : String }
+
+
+-- THE RESULT
+
+
+{-| A numeric literal as the constraint recorded it. -}
+type alias Literal =
+    { site : LiteralSite, region : Region, value : String, tipe : Type }
+
+
+{-| A literal with the `Basics` type it came out at. -}
+type alias Width =
+    { site : LiteralSite, region : Region, value : String, width : Maybe String }
+
+
+-- CLASSES
+
+
+{-| `Type.Class.Classes`: a set of the four classes the unifier knows, as
+bits, never empty. -}
+type alias Classes =
+    Int
+
+
+num : Classes
+num =
+    1
+
+
+integral : Classes
+integral =
+    2
+
+
+fractional : Classes
+fractional =
+    4
+
+
+bits : Classes
+bits =
+    8
+
+
+{-| In `Type.Class.Class`'s order. -}
+classList : Classes -> Array Classes
+classList cs =
+    Array.keepIf (\c -> Bitwise.and cs c /= 0) [ num, integral, fractional, bits ]
+
+
+union : Classes -> Classes -> Classes
+union a b =
+    Bitwise.or a b
+
+
+entailedBy : Classes -> Classes -> Bool
+entailedBy have want =
+    Bitwise.and want (Bitwise.complement have) == 0
+
+
+toDeclared : Classes -> { home : ModuleName, name : String }
+toDeclared c =
+    if c == num then
+        { home = basics, name = "Num" }
+
+    else if c == integral then
+        { home = basics, name = "Integral" }
+
+    else if c == fractional then
+        { home = basics, name = "Fractional" }
+
+    else
+        { home = bitwise, name = "Bits" }
+
+
+fromDeclared : ModuleName -> String -> Classes
+fromDeclared home name =
+    if sameHome home basics && name == "Num" then
+        num
+
+    else if sameHome home basics && name == "Integral" then
+        integral
+
+    else if sameHome home basics && name == "Fractional" then
+        fractional
+
+    else if sameHome home bitwise && name == "Bits" then
+        bits
+
+    else
+        0
+
+
+{-| `Type.Type.classesOf`: the closed classes among those written, 0 for
+none. -}
+classesOf : Array ClassRef -> Classes
+classesOf refs =
+    Array.foldl (\r acc -> Bitwise.or acc (fromDeclared r.home r.name)) 0 refs
+
+
+members : Classes -> Array String
+members c =
+    if c == num then
+        [ "Int", "Int64", "UInt32", "UInt64", "Int8", "UInt8", "Int16", "UInt16", "BigInt", "Float", "Float32" ]
+
+    else if c == integral then
+        [ "Int", "Int64", "UInt32", "UInt64", "Int8", "UInt8", "Int16", "UInt16", "BigInt" ]
+
+    else if c == fractional then
+        [ "Float", "Float32" ]
+
+    else
+        [ "Int", "Int64", "UInt32", "UInt64", "Int8", "UInt8", "Int16", "UInt16" ]
+
+
+{-| Every member is in `Basics`. -}
+admitsAtom : Classes -> ModuleName -> String -> Bool
+admitsAtom c home name =
+    sameHome home basics && Array.member name (members c)
+
+
+admitsAll : Classes -> ModuleName -> String -> Bool
+admitsAll classes home name =
+    Array.all (\c -> admitsAtom c home name) (classList classes)
+
+
+{-| No class has array obligations, so `all` over them is false but for
+an empty set, which `Classes` never is. -}
+inhabited : Classes -> Bool
+inhabited classes =
+    admitsAll classes basics "Int"
+        || admitsAll classes basics "Float"
+        || admitsAll classes stringHome "String"
+        || admitsAll classes charHome "Char"
+
+
+defaultsTo : Classes -> Maybe { home : ModuleName, name : String }
+defaultsTo classes =
+    if admitsAll classes basics "Int" then
+        Just { home = basics, name = "Int" }
+
+    else if admitsAll classes basics "Float" then
+        Just { home = basics, name = "Float" }
+
+    else
+        Nothing
+
+
+-- NAMES OF TYPE VARIABLES
+
+
+{-| `Data.Name.fromTypeVariable`. -}
+fromTypeVariable : String -> Int -> String
+fromTypeVariable name index =
+    if index <= 0 then
+        name
+
+    else if endsInDigit name then
+        name ++ "_" ++ String.fromInt index
+
+    else
+        name ++ String.fromInt index
+
+
+endsInDigit : String -> Bool
+endsInDigit name =
+    when String.popLast name is
+        Just { last } ->
+            Char.isDigit last
+
+        Nothing ->
+            False
+
+
+{-| `Data.Name.fromTypeVariableScheme`. -}
+fromTypeVariableScheme : Int -> String
+fromTypeVariableScheme scheme =
+    if scheme < 26 then
+        letter scheme
+
+    else
+        letter (modBy 26 scheme) ++ String.fromInt (scheme // 26)
+
+
+letter : Int -> String
+letter i =
+    String.slice i (i + 1) "abcdefghijklmnopqrstuvwxyz"

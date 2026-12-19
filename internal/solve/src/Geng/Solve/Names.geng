@@ -1,0 +1,1408 @@
+module Geng.Solve.Names exposing
+    ( NodeTypes
+    , rigidNames
+    , rowEnd
+    , toAnnotationAvoiding
+    , toErrorType
+    , toErrorTypePair
+    , toNodeTypes
+    )
+
+{-| How solved variables are written out, and named: the half of the Haskell
+compiler's `Type.Type` after the constraint, for P1 of geng-lang
+`m4-self-host.md` (§SH12).
+
+Each walk follows the Haskell's order exactly, since the names a variable is
+given are handed out in the order variables are met, and are written back
+into the store (a fresh name is kept by the variable), and since the marks a
+walk leaves decide what the next walk visits.
+
+A Haskell list that is built by putting things at its front is an `Array`
+here read from its end, so that each addition is a `pushLast`; the functions
+that do that say so.
+
+-}
+
+import Array.Builder as Builder
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Solve.Type as T exposing (Annotation, CanType(..), Classes, Content(..), ErrorType(..), Extension(..), FlatType(..), Type(..), Var)
+import Geng.Solve.UnionFind as UF
+
+
+-- THE NAME STATE
+
+
+type alias NameState =
+    { taken : Dict String {}
+    , normals : Int
+    , numbers : Int
+    , constrained : Dict String Classes
+    , flexible : Dict String (Maybe Classes)
+    }
+
+
+makeNameState : Dict String Var -> NameState
+makeNameState taken =
+    { taken = Dict.map (\_ _ -> {}) taken
+    , normals = 0
+    , numbers = 0
+    , constrained = Dict.empty
+    , flexible = Dict.empty
+    }
+
+
+{-| The store and the name state, which every naming walk changes. -}
+type alias N =
+    { store : UF.Store
+    , ns : NameState
+    }
+
+
+noteFlexible : String -> Classes -> NameState -> NameState
+noteFlexible name classes ns =
+    { ns
+        | flexible =
+            Dict.set name
+                (when Dict.get name ns.flexible is
+                    Just old ->
+                        if old == Just classes then
+                            old
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Just classes
+                )
+                ns.flexible
+    }
+
+
+noteClasses : String -> Classes -> NameState -> NameState
+noteClasses name classes ns =
+    { ns
+        | constrained =
+            Dict.set name
+                (when Dict.get name ns.constrained is
+                    Just old ->
+                        T.union classes old
+
+                    Nothing ->
+                        classes
+                )
+                ns.constrained
+    }
+
+
+freshVarName : NameState -> { ns : NameState, name : String }
+freshVarName ns =
+    let
+        name =
+            T.fromTypeVariableScheme ns.normals
+    in
+    if Dict.member name ns.taken then
+        freshVarName { ns | normals = ns.normals + 1 }
+
+    else
+        { ns = { ns | normals = ns.normals + 1, taken = Dict.set name {} ns.taken }, name = name }
+
+
+freshSuperName : NameState -> { ns : NameState, name : String }
+freshSuperName ns =
+    let
+        name =
+            T.fromTypeVariable "number" ns.numbers
+    in
+    if Dict.member name ns.taken then
+        freshSuperName { ns | numbers = ns.numbers + 1 }
+
+    else
+        { ns = { ns | numbers = ns.numbers + 1, taken = Dict.set name {} ns.taken }, name = name }
+
+
+-- FINDING NAMES
+
+
+{-| What content a found name is written back into its variable as: the
+Haskell's `Name.Name -> Content`. -}
+type Maker
+    = MakeFlex
+    | MakeFlexSuper Classes
+    | MakeRigid
+    | MakeRigidSuper Classes
+
+
+makeContent : Maker -> String -> Content
+makeContent maker name =
+    when maker is
+        MakeFlex ->
+            FlexVar (Just name)
+
+        MakeFlexSuper classes ->
+            FlexSuper { classes = classes, name = Just name }
+
+        MakeRigid ->
+            RigidVar name
+
+        MakeRigidSuper classes ->
+            RigidSuper { classes = classes, name = name }
+
+
+type alias Found =
+    { fixed : Bool
+    , name : String
+    , var : Var
+    , maker : Maker
+    }
+
+
+{-| What `varNames` does with a name: `addName 0` into `names`, `foundName`
+onto `found` (read from its end), or nothing. -}
+type Register
+    = AddName
+    | FoundName Bool
+    | Ignore
+
+
+type alias Acc =
+    { names : Dict String Var
+    , found : Array Found
+    }
+
+
+register : Register -> String -> Var -> Maker -> Acc -> (taken store : UF.Store) -> { store : UF.Store, acc : Acc }
+register how name var maker acc store =
+    when how is
+        AddName ->
+            let
+                added =
+                    addName 0 name var maker acc.names store
+            in
+            { store = added.store, acc = { acc | names = added.names } }
+
+        FoundName annotated ->
+            let
+                rigid =
+                    when (UF.get var store).content is
+                        RigidVar _ ->
+                            True
+
+                        RigidSuper _ ->
+                            True
+
+                        _ ->
+                            False
+            in
+            { store = store, acc = { acc | found = Array.pushLast { fixed = annotated || rigid, name = name, var = var, maker = maker } acc.found } }
+
+        Ignore ->
+            { store = store, acc = acc }
+
+
+{-| `Type.Type.varNames`: each variable once a walk, as `visited` marks it. -}
+varNames : Int -> Register -> Var -> Acc -> (taken store : UF.Store) -> { store : UF.Store, acc : Acc }
+varNames visited how var acc store =
+    let
+        desc =
+            UF.get var store
+    in
+    if desc.mark == visited then
+        { store = store, acc = acc }
+
+    else
+        let
+            marked =
+                UF.set var { desc | mark = visited } store
+        in
+        when desc.content is
+            Error ->
+                { store = marked, acc = acc }
+
+            FlexVar maybeName ->
+                when maybeName is
+                    Nothing ->
+                        { store = marked, acc = acc }
+
+                    Just name ->
+                        register how name var MakeFlex acc marked
+
+            FlexSuper { classes, name } ->
+                when name is
+                    Nothing ->
+                        { store = marked, acc = acc }
+
+                    Just n ->
+                        register how n var (MakeFlexSuper classes) acc marked
+
+            RigidVar name ->
+                register how name var MakeRigid acc marked
+
+            RigidSuper { classes, name } ->
+                register how name var (MakeRigidSuper classes) acc marked
+
+            Alias { args } ->
+                varNamesR visited how (Array.map .var args) (Array.length args - 1) acc marked
+
+            Structure flatType ->
+                when flatType is
+                    App1 { args } ->
+                        varNamesR visited how args (Array.length args - 1) acc marked
+
+                    Fun1 { arg, result } ->
+                        let
+                            body =
+                                varNames visited how result acc marked
+                        in
+                        varNames visited how arg body.acc body.store
+
+                    EmptyRecord1 _ ->
+                        { store = marked, acc = acc }
+
+                    Record1 { fields, ext } ->
+                        let
+                            values =
+                                Dict.values fields
+
+                            done =
+                                varNamesR visited how values (Array.length values - 1) acc marked
+                        in
+                        varNames visited how ext done.acc done.store
+
+
+{-| `foldrM (varNames …)`: from the `i`th variable back to the first. -}
+varNamesR : Int -> Register -> Array Var -> Int -> Acc -> (taken store : UF.Store) -> { store : UF.Store, acc : Acc }
+varNamesR visited how vars i acc store =
+    when Array.get i vars is
+        Nothing ->
+            { store = store, acc = acc }
+
+        Just var ->
+            let
+                one =
+                    varNames visited how var acc store
+            in
+            if i <= 0 then
+                one
+
+            else
+                varNamesR visited how vars (i - 1) one.acc one.store
+
+
+{-| `Type.Type.addName`: the name, or the first of `name1`, `name2`, …
+that no other variable has taken, written back into the variable. -}
+addName : Int -> String -> Var -> Maker -> Dict String Var -> (taken store : UF.Store) -> { store : UF.Store, names : Dict String Var }
+addName index givenName var maker taken store =
+    let
+        indexedName =
+            T.fromTypeVariable givenName index
+    in
+    when Dict.get indexedName taken is
+        Nothing ->
+            { store =
+                if indexedName == givenName then
+                    store
+
+                else
+                    UF.setContent var (makeContent maker indexedName) store
+            , names = Dict.set indexedName var taken
+            }
+
+        Just otherVar ->
+            if UF.equivalent var otherVar store then
+                { store = store, names = taken }
+
+            else
+                addName (index + 1) givenName var maker taken store
+
+
+getVarNames : Var -> Dict String Var -> (taken store : UF.Store) -> { store : UF.Store, names : Dict String Var }
+getVarNames var names store =
+    let
+        done =
+            varNames T.getVarNamesMark AddName var { names = names, found = [] } store
+    in
+    { store = done.store, names = done.acc.names }
+
+
+-- ERROR TYPES
+
+
+toErrorType : Var -> (taken store : UF.Store) -> { store : UF.Store, tipe : ErrorType }
+toErrorType var store =
+    let
+        named =
+            getVarNames var Dict.empty store
+
+        done =
+            variableToErrorType var { store = named.store, ns = makeNameState named.names }
+    in
+    { store = done.n.store, tipe = done.tipe }
+
+
+toErrorTypePair : Var -> Var -> (taken store : UF.Store) -> { store : UF.Store, first : ErrorType, second : ErrorType }
+toErrorTypePair v1 v2 store =
+    let
+        named1 =
+            getVarNames v1 Dict.empty store
+
+        named2 =
+            getVarNames v2 named1.names named1.store
+
+        one =
+            variableToErrorType v1 { store = named2.store, ns = makeNameState named2.names }
+
+        two =
+            variableToErrorType v2 one.n
+    in
+    { store = two.n.store, first = one.tipe, second = two.tipe }
+
+
+variableToErrorType : Var -> (taken n : N) -> { n : N, tipe : ErrorType }
+variableToErrorType var n =
+    let
+        mark =
+            (UF.get var n.store).mark
+    in
+    if mark == T.occursMark then
+        { n = n, tipe = EInfinite }
+
+    else
+        let
+            content =
+                (UF.get var n.store).content
+
+            inside =
+                contentToErrorType var content { n | store = UF.setMark var T.occursMark n.store }
+
+            after =
+                inside.n
+        in
+        { n = { after | store = UF.setMark var mark after.store }, tipe = inside.tipe }
+
+
+contentToErrorType : Var -> Content -> (taken n : N) -> { n : N, tipe : ErrorType }
+contentToErrorType var content n =
+    when content is
+        Structure term ->
+            termToErrorType term n
+
+        FlexVar maybeName ->
+            when maybeName is
+                Just name ->
+                    { n = n, tipe = EFlexVar name }
+
+                Nothing ->
+                    let
+                        fresh =
+                            freshVarName n.ns
+                    in
+                    { n = { store = UF.setContent var (FlexVar (Just fresh.name)) n.store, ns = fresh.ns }, tipe = EFlexVar fresh.name }
+
+        FlexSuper { classes, name } ->
+            when name is
+                Just nm ->
+                    { n = n, tipe = EFlexSuper { classes = classes, name = nm } }
+
+                Nothing ->
+                    let
+                        fresh =
+                            freshSuperName n.ns
+                    in
+                    { n = { store = UF.setContent var (FlexSuper { classes = classes, name = Just fresh.name }) n.store, ns = fresh.ns }
+                    , tipe = EFlexSuper { classes = classes, name = fresh.name }
+                    }
+
+        RigidVar name ->
+            { n = n, tipe = ERigidVar name }
+
+        RigidSuper { classes, name } ->
+            { n = n, tipe = ERigidSuper { classes = classes, name = name } }
+
+        Alias { home, name, args, real } ->
+            let
+                errArgs =
+                    errorArgs args 0 [] n
+
+                errReal =
+                    variableToErrorType real errArgs.n
+            in
+            { n = errReal.n, tipe = EAlias { home = home, name = name, args = errArgs.args, real = errReal.tipe } }
+
+        Error ->
+            { n = n, tipe = EError }
+
+
+errorArgs : Array T.VarArg -> Int -> Array T.ErrorArg -> (taken n : N) -> { n : N, args : Array T.ErrorArg }
+errorArgs args i acc n =
+    when Array.get i args is
+        Nothing ->
+            { n = n, args = acc }
+
+        Just arg ->
+            let
+                one =
+                    variableToErrorType arg.var n
+            in
+            errorArgs args (i + 1) (Array.pushLast { name = arg.name, tipe = one.tipe } acc) one.n
+
+
+errorTypes : Array Var -> Int -> Array ErrorType -> (taken n : N) -> { n : N, types : Array ErrorType }
+errorTypes vars i acc n =
+    when Array.get i vars is
+        Nothing ->
+            { n = n, types = acc }
+
+        Just var ->
+            let
+                one =
+                    variableToErrorType var n
+            in
+            errorTypes vars (i + 1) (Array.pushLast one.tipe acc) one.n
+
+
+termToErrorType : FlatType -> (taken n : N) -> { n : N, tipe : ErrorType }
+termToErrorType term n =
+    when term is
+        App1 { home, name, args } ->
+            let
+                done =
+                    errorTypes args 0 [] n
+            in
+            { n = done.n, tipe = EType { home = home, name = name, args = done.types } }
+
+        Fun1 { arg, result } ->
+            let
+                a =
+                    variableToErrorType arg n
+
+                r =
+                    variableToErrorType result a.n
+            in
+            { n = r.n
+            , tipe =
+                when r.tipe is
+                    ELambda lambda ->
+                        ELambda { arg = a.tipe, result = lambda.arg, more = Array.pushFirst lambda.result lambda.more }
+
+                    _ ->
+                        ELambda { arg = a.tipe, result = r.tipe, more = [] }
+            }
+
+        EmptyRecord1 _ ->
+            { n = n, tipe = ERecord { fields = Dict.empty, ext = Closed } }
+
+        Record1 { fields, ext } ->
+            let
+                names =
+                    Dict.keys fields
+
+                done =
+                    errorTypes (Dict.values fields) 0 [] n
+
+                errFields =
+                    Array.foldl (\pair acc -> Dict.set pair.name pair.tipe acc) Dict.empty (Array.map2 (\name tipe -> { name = name, tipe = tipe }) names done.types)
+
+                extDone =
+                    variableToErrorType ext done.n
+
+                record =
+                    when T.iteratedDealiasError extDone.tipe is
+                        ERecord sub ->
+                            ERecord { fields = Dict.union sub.fields errFields, ext = sub.ext }
+
+                        EFlexVar e ->
+                            ERecord { fields = errFields, ext = FlexOpen e }
+
+                        ERigidVar e ->
+                            ERecord { fields = errFields, ext = RigidOpen e }
+
+                        EFlexSuper { name } ->
+                            ERecord { fields = errFields, ext = FlexOpen name }
+
+                        ERigidSuper { name } ->
+                            ERecord { fields = errFields, ext = RigidOpen name }
+
+                        _ ->
+                            ERecord { fields = errFields, ext = Closed }
+
+                end =
+                    rowEnd ext extDone.n.store
+            in
+            { n = extDone.n
+            , tipe =
+                when end is
+                    Just (T.Refined refined) ->
+                        EAlias { home = refined.home, name = refined.name, args = [], real = record }
+
+                    _ ->
+                        record
+            }
+
+
+rowEnd : Var -> UF.Store -> Maybe T.Closure
+rowEnd var store =
+    when (UF.get var store).content is
+        Structure (EmptyRecord1 closure) ->
+            Just closure
+
+        Structure (Record1 { ext }) ->
+            rowEnd ext store
+
+        Alias { real } ->
+            rowEnd real store
+
+        _ ->
+            Nothing
+
+
+isRefined : Maybe T.Closure -> Bool
+isRefined end =
+    when end is
+        Just (T.Refined _) ->
+            True
+
+        _ ->
+            False
+
+
+-- ANNOTATIONS
+
+
+{-| `Type.Type.toAnnotationAvoiding`: the variable's type, its names avoiding
+`avoid` but for a rigid variable's, which are its author's. -}
+toAnnotationAvoiding : Dict String {} -> Var -> (taken store : UF.Store) -> { store : UF.Store, annotation : Annotation }
+toAnnotationAvoiding avoid var store =
+    let
+        found =
+            getVarNames var Dict.empty store
+
+        clashing =
+            Dict.foldl
+                (\name v acc ->
+                    if Dict.member name avoid then
+                        Array.pushLast { name = name, var = v } acc
+
+                    else
+                        acc
+                )
+                []
+                found.names
+
+        renamed =
+            rehintAll avoid clashing 0 (Dict.diff found.names avoid) found.store
+
+        userNames =
+            renamed.names
+
+        others =
+            Dict.diff avoid userNames
+
+        start =
+            makeNameState userNames
+
+        done =
+            variableToCanType var { store = renamed.store, ns = { start | taken = Dict.union (Dict.map (\_ _ -> {}) userNames) others } }
+
+        freeVars =
+            Dict.diff done.n.ns.taken others
+
+        contextOf name =
+            when Dict.get name done.n.ns.constrained is
+                Nothing ->
+                    []
+
+                Just classes ->
+                    Array.map (\c -> T.toDeclared c) (T.classList classes)
+    in
+    { store = done.n.store
+    , annotation =
+        { vars = Dict.foldl (\name _ acc -> Array.pushLast { name = name, classes = contextOf name } acc) [] freeVars
+        , tipe = done.tipe
+        }
+    }
+
+
+rehintAll : Dict String {} -> Array T.VarArg -> Int -> Dict String Var -> (taken store : UF.Store) -> { store : UF.Store, names : Dict String Var }
+rehintAll avoid clashing i taken store =
+    when Array.get i clashing is
+        Nothing ->
+            { store = store, names = taken }
+
+        Just one ->
+            let
+                done =
+                    rehint avoid taken one.name one.var store
+            in
+            rehintAll avoid clashing (i + 1) done.names done.store
+
+
+rehint : Dict String {} -> Dict String Var -> String -> Var -> (taken store : UF.Store) -> { store : UF.Store, names : Dict String Var }
+rehint avoid taken name var store =
+    when (UF.get var store).content is
+        FlexVar _ ->
+            pick avoid taken name var MakeFlex store
+
+        FlexSuper { classes } ->
+            pick avoid taken name var (MakeFlexSuper classes) store
+
+        _ ->
+            { store = store, names = Dict.set name var taken }
+
+
+pick : Dict String {} -> Dict String Var -> String -> Var -> Maker -> (taken store : UF.Store) -> { store : UF.Store, names : Dict String Var }
+pick avoid taken name var maker store =
+    let
+        fresh =
+            freeName avoid taken name 1
+    in
+    { store = UF.setContent var (makeContent maker fresh) store, names = Dict.set fresh var taken }
+
+
+freeName : Dict String {} -> Dict String Var -> String -> Int -> String
+freeName avoid taken name i =
+    let
+        candidate =
+            T.fromTypeVariable name i
+    in
+    if Dict.member candidate avoid || Dict.member candidate taken then
+        freeName avoid taken name (i + 1)
+
+    else
+        candidate
+
+
+variableToCanType : Var -> (taken n : N) -> { n : N, tipe : CanType }
+variableToCanType var n =
+    when (UF.get var n.store).content is
+        Structure term ->
+            termToCanType term n
+
+        FlexVar maybeName ->
+            when maybeName is
+                Just name ->
+                    { n = n, tipe = TVar name }
+
+                Nothing ->
+                    let
+                        fresh =
+                            freshVarName n.ns
+                    in
+                    { n = { store = UF.setContent var (FlexVar (Just fresh.name)) n.store, ns = fresh.ns }, tipe = TVar fresh.name }
+
+        FlexSuper { classes, name } ->
+            when name is
+                Just nm ->
+                    { n = { n | ns = n.ns |> noteClasses nm classes |> noteFlexible nm classes }, tipe = TVar nm }
+
+                Nothing ->
+                    let
+                        fresh =
+                            freshSuperName n.ns
+                    in
+                    { n =
+                        { store = UF.setContent var (FlexSuper { classes = classes, name = Just fresh.name }) n.store
+                        , ns = fresh.ns |> noteClasses fresh.name classes |> noteFlexible fresh.name classes
+                        }
+                    , tipe = TVar fresh.name
+                    }
+
+        RigidVar name ->
+            { n = n, tipe = TVar name }
+
+        RigidSuper { classes, name } ->
+            { n = { n | ns = noteClasses name classes n.ns }, tipe = TVar name }
+
+        Alias { home, name, args, real } ->
+            let
+                canArgs =
+                    canTypeArgs args 0 [] n
+
+                canReal =
+                    variableToCanType real canArgs.n
+
+                nominal =
+                    isRefined (rowEnd real canReal.n.store)
+            in
+            { n = canReal.n
+            , tipe =
+                when canReal.tipe is
+                    TAlias inner ->
+                        if T.sameHome inner.home home && inner.name == name then
+                            TAlias { home = home, name = name, args = canArgs.args, aliasType = inner.aliasType }
+
+                        else
+                            TAlias { home = home, name = name, args = canArgs.args, aliasType = T.Filled { nominal = nominal, tipe = canReal.tipe } }
+
+                    _ ->
+                        TAlias { home = home, name = name, args = canArgs.args, aliasType = T.Filled { nominal = nominal, tipe = canReal.tipe } }
+            }
+
+        Error ->
+            -- The Haskell stops here: `variableToCanType` is never asked
+            -- about an error.
+            { n = n, tipe = TVar "?error" }
+
+
+canTypeArgs : Array T.VarArg -> Int -> Array T.CanArg -> (taken n : N) -> { n : N, args : Array T.CanArg }
+canTypeArgs args i acc n =
+    when Array.get i args is
+        Nothing ->
+            { n = n, args = acc }
+
+        Just arg ->
+            let
+                one =
+                    variableToCanType arg.var n
+            in
+            canTypeArgs args (i + 1) (Array.pushLast { name = arg.name, tipe = one.tipe } acc) one.n
+
+
+canTypes : Array Var -> Int -> Array CanType -> (taken n : N) -> { n : N, types : Array CanType }
+canTypes vars i acc n =
+    when Array.get i vars is
+        Nothing ->
+            { n = n, types = acc }
+
+        Just var ->
+            let
+                one =
+                    variableToCanType var n
+            in
+            canTypes vars (i + 1) (Array.pushLast one.tipe acc) one.n
+
+
+termToCanType : FlatType -> (taken n : N) -> { n : N, tipe : CanType }
+termToCanType term n =
+    when term is
+        App1 { home, name, args } ->
+            let
+                done =
+                    canTypes args 0 [] n
+            in
+            { n = done.n, tipe = TType { home = home, name = name, args = done.types } }
+
+        Fun1 { arg, result } ->
+            let
+                a =
+                    variableToCanType arg n
+
+                r =
+                    variableToCanType result a.n
+            in
+            { n = r.n, tipe = TLambda { arg = a.tipe, result = r.tipe } }
+
+        EmptyRecord1 _ ->
+            { n = n, tipe = TRecord { fields = Dict.empty, ext = Nothing } }
+
+        Record1 { fields, ext } ->
+            let
+                done =
+                    canTypes (Dict.values fields) 0 [] n
+
+                canFields =
+                    Array.foldl (\pair acc -> Dict.set pair.name { order = 0, tipe = pair.tipe } acc) Dict.empty (Array.map2 (\name tipe -> { name = name, tipe = tipe }) (Dict.keys fields) done.types)
+
+                extDone =
+                    variableToCanType ext done.n
+
+                record =
+                    when T.iteratedDealiasCan extDone.tipe is
+                        TRecord sub ->
+                            TRecord { fields = Dict.union sub.fields canFields, ext = sub.ext }
+
+                        TVar name ->
+                            TRecord { fields = canFields, ext = Just name }
+
+                        _ ->
+                            -- The Haskell stops: a record that is not well-formed.
+                            TRecord { fields = canFields, ext = Just "?malformed" }
+
+                end =
+                    rowEnd ext extDone.n.store
+            in
+            { n = extDone.n
+            , tipe =
+                when end is
+                    Just (T.Refined refined) ->
+                        TAlias { home = refined.home, name = refined.name, args = [], aliasType = T.Filled { nominal = True, tipe = record } }
+
+                    _ ->
+                        record
+            }
+
+
+-- RIGID NAMES
+
+
+{-| `Type.Type.rigidNames`: the names of rigid variables in the node types,
+after the top-level variables are marked visited. -}
+rigidNames : Int -> Array Var -> Array Type -> (taken store : UF.Store) -> { store : UF.Store, names : Dict String {} }
+rigidNames visited tops types store =
+    let
+        marked =
+            varNamesR visited Ignore tops (Array.length tops - 1) { names = Dict.empty, found = [] } store
+
+        collected =
+            collectR visited types (Array.length types - 1) { names = Dict.empty, found = [] } marked.store
+
+        names =
+            rigidOnly collected.acc.found 0 Dict.empty collected.store
+    in
+    { store = collected.store, names = names }
+
+
+rigidOnly : Array Found -> Int -> Dict String {} -> UF.Store -> Dict String {}
+rigidOnly found i acc store =
+    when Array.get i found is
+        Nothing ->
+            acc
+
+        Just f ->
+            let
+                rigid =
+                    when (UF.get f.var store).content is
+                        RigidVar _ ->
+                            True
+
+                        RigidSuper _ ->
+                            True
+
+                        _ ->
+                            False
+            in
+            rigidOnly found
+                (i + 1)
+                (if rigid then
+                    Dict.set f.name {} acc
+
+                 else
+                    acc
+                )
+                store
+
+
+{-| `Type.Type.collectTypeVarNames`, registering with `foundName False`. -}
+collectTypeVarNames : Int -> Type -> Acc -> (taken store : UF.Store) -> { store : UF.Store, acc : Acc }
+collectTypeVarNames visited tipe acc store =
+    when tipe is
+        PlaceHolder _ ->
+            { store = store, acc = acc }
+
+        VarN var ->
+            varNames visited (FoundName False) var acc store
+
+        AliasN { args, real } ->
+            let
+                types =
+                    Array.map .tipe args
+
+                done =
+                    collectR visited types (Array.length types - 1) acc store
+            in
+            collectTypeVarNames visited real done.acc done.store
+
+        AppN { args } ->
+            collectR visited args (Array.length args - 1) acc store
+
+        FunN { arg, result } ->
+            let
+                a =
+                    collectTypeVarNames visited arg acc store
+            in
+            collectTypeVarNames visited result a.acc a.store
+
+        EmptyRecordN _ ->
+            { store = store, acc = acc }
+
+        RecordN { fields, ext } ->
+            let
+                values =
+                    Dict.values fields
+
+                done =
+                    collectR visited values (Array.length values - 1) acc store
+            in
+            collectTypeVarNames visited ext done.acc done.store
+
+
+collectR : Int -> Array Type -> Int -> Acc -> (taken store : UF.Store) -> { store : UF.Store, acc : Acc }
+collectR visited types i acc store =
+    when Array.get i types is
+        Nothing ->
+            { store = store, acc = acc }
+
+        Just tipe ->
+            let
+                one =
+                    collectTypeVarNames visited tipe acc store
+            in
+            if i <= 0 then
+                one
+
+            else
+                collectR visited types (i - 1) one.acc one.store
+
+
+-- NODE TYPES
+
+
+type alias NodeTypes =
+    { can : Dict Int CanType
+    , core : Dict Int Core.Type
+    , classes : Dict String Classes
+    }
+
+
+{-| `Type.Type.toNodeTypes`. The found names are an array read from its end,
+which is the Haskell list's order from its front. -}
+toNodeTypes : Int -> Array Var -> Dict Int Type -> (taken store : UF.Store) -> { store : UF.Store, nodes : NodeTypes }
+toNodeTypes visited annotated types store =
+    let
+        fromAnnotations =
+            varNamesR visited (FoundName True) annotated (Array.length annotated - 1) { names = Dict.empty, found = [] } store
+
+        typeList =
+            Dict.values types
+
+        collected =
+            collectR visited typeList (Array.length typeList - 1) fromAnnotations.acc fromAnnotations.store
+
+        -- The Haskell list, front first.
+        found =
+            Array.reverse collected.acc.found
+
+        fixed =
+            Array.keepIf .fixed found
+
+        flexible =
+            Array.keepIf (\f -> not f.fixed) found
+
+        kept =
+            Array.foldl
+                (\f acc ->
+                    if Dict.member f.name acc then
+                        acc
+
+                    else
+                        Dict.set f.name f.var acc
+                )
+                Dict.empty
+                fixed
+
+        renamed =
+            renameAll flexible 0 kept collected.store
+
+        start =
+            { store = renamed.store, ns = makeNameState renamed.names }
+
+        both =
+            bothAll (Dict.keys types) typeList 0 { can = Dict.empty, core = Dict.empty } { n = start, memo = Dict.empty }
+    in
+    { store = both.w.n.store
+    , nodes =
+        { can = both.acc.can
+        , core = both.acc.core
+        , classes =
+            Dict.foldl
+                (\name c acc ->
+                    when c is
+                        Just classes ->
+                            Dict.set name classes acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                both.w.n.ns.flexible
+        }
+    }
+
+
+renameAll : Array Found -> Int -> Dict String Var -> (taken store : UF.Store) -> { store : UF.Store, names : Dict String Var }
+renameAll flexible i taken store =
+    when Array.get i flexible is
+        Nothing ->
+            { store = store, names = taken }
+
+        Just f ->
+            let
+                added =
+                    addName 0 f.name f.var f.maker taken store
+            in
+            renameAll flexible (i + 1) added.names added.store
+
+
+{-| A node type as both of what it is written as, with what `funOf` and
+`recordOf` need of it: a function's arguments and result, and a record's
+fields and row, each gathered through the variables they end in. -}
+type alias Both =
+    { can : CanType
+    , core : Core.Type
+    , row : Maybe { fields : Array Core.FieldType, row : Maybe String }
+    , fun : Maybe { args : Array Core.Type, result : Core.Type }
+    }
+
+
+{-| The name state and the store, and what each variable has been written as,
+by point id. -}
+type alias W =
+    { n : N
+    , memo : Dict Int Both
+    }
+
+
+bothAll : Array Int -> Array Type -> Int -> { can : Dict Int CanType, core : Dict Int Core.Type } -> (taken w : W) -> { w : W, acc : { can : Dict Int CanType, core : Dict Int Core.Type } }
+bothAll ids types i acc w =
+    when { id = Array.get i ids, tipe = Array.get i types } is
+        { id = Just id, tipe = Just tipe } ->
+            let
+                one =
+                    typeToBoth tipe w
+            in
+            bothAll ids types (i + 1) { can = Dict.set id one.both.can acc.can, core = Dict.set id one.both.core acc.core } one.w
+
+        _ ->
+            { w = w, acc = acc }
+
+
+typeToBoth : Type -> (taken w : W) -> { w : W, both : Both }
+typeToBoth tipe w =
+    when tipe is
+        PlaceHolder name ->
+            { w = w, both = leaf name }
+
+        VarN var ->
+            variableToBoth var w
+
+        AliasN { home, name, args, real } ->
+            let
+                canArgs =
+                    typeArgsToCan args 0 [] w
+
+                r =
+                    typeToBoth real canArgs.w
+            in
+            { w = r.w, both = aliasOf home name canArgs.args r.both }
+
+        AppN { home, name, args } ->
+            let
+                done =
+                    typesToBoth args 0 [] w
+            in
+            { w = done.w, both = appOf home name done.boths }
+
+        FunN { arg, result } ->
+            let
+                a =
+                    typeToBoth arg w
+
+                r =
+                    typeToBoth result a.w
+            in
+            { w = r.w, both = funOf a.both r.both }
+
+        EmptyRecordN closure ->
+            { w = w, both = emptyRecordOf closure }
+
+        RecordN { fields, ext } ->
+            let
+                done =
+                    typesToBoth (Dict.values fields) 0 [] w
+
+                e =
+                    typeToBoth ext done.w
+            in
+            { w = e.w, both = recordOf (Dict.keys fields) done.boths e.both }
+
+
+typeArgsToCan : Array T.AliasArg -> Int -> Array T.CanArg -> (taken w : W) -> { w : W, args : Array T.CanArg }
+typeArgsToCan args i acc w =
+    when Array.get i args is
+        Nothing ->
+            { w = w, args = acc }
+
+        Just arg ->
+            let
+                one =
+                    typeToBoth arg.tipe w
+            in
+            typeArgsToCan args (i + 1) (Array.pushLast { name = arg.name, tipe = one.both.can } acc) one.w
+
+
+typesToBoth : Array Type -> Int -> Array Both -> (taken w : W) -> { w : W, boths : Array Both }
+typesToBoth types i acc w =
+    when Array.get i types is
+        Nothing ->
+            { w = w, boths = acc }
+
+        Just tipe ->
+            let
+                one =
+                    typeToBoth tipe w
+            in
+            typesToBoth types (i + 1) (Array.pushLast one.both acc) one.w
+
+
+variableToBoth : Var -> (taken w : W) -> { w : W, both : Both }
+variableToBoth var w =
+    let
+        key =
+            UF.pointId var w.n.store
+    in
+    when Dict.get key w.memo is
+        Just both ->
+            { w = w, both = both }
+
+        Nothing ->
+            let
+                once =
+                    variableToBothOnce var w
+
+                after =
+                    once.w
+            in
+            { w = { after | memo = Dict.set key once.both after.memo }, both = once.both }
+
+
+varsToBoth : Array Var -> Int -> Array Both -> (taken w : W) -> { w : W, boths : Array Both }
+varsToBoth vars i acc w =
+    when Array.get i vars is
+        Nothing ->
+            { w = w, boths = acc }
+
+        Just var ->
+            let
+                one =
+                    variableToBoth var w
+            in
+            varsToBoth vars (i + 1) (Array.pushLast one.both acc) one.w
+
+
+variableToBothOnce : Var -> (taken w : W) -> { w : W, both : Both }
+variableToBothOnce var w =
+    when (UF.get var w.n.store).content is
+        Structure term ->
+            when term is
+                App1 { home, name, args } ->
+                    let
+                        done =
+                            varsToBoth args 0 [] w
+                    in
+                    { w = done.w, both = appOf home name done.boths }
+
+                Fun1 { arg, result } ->
+                    let
+                        a =
+                            variableToBoth arg w
+
+                        r =
+                            variableToBoth result a.w
+                    in
+                    { w = r.w, both = funOf a.both r.both }
+
+                EmptyRecord1 closure ->
+                    { w = w, both = emptyRecordOf closure }
+
+                Record1 { fields, ext } ->
+                    let
+                        done =
+                            varsToBoth (Dict.values fields) 0 [] w
+
+                        e =
+                            variableToBoth ext done.w
+                    in
+                    { w = e.w, both = recordOf (Dict.keys fields) done.boths e.both }
+
+        Alias { home, name, args, real } ->
+            let
+                done =
+                    varsToBoth (Array.map .var args) 0 [] w
+
+                canArgs =
+                    Array.map2 (\arg both -> { name = arg.name, tipe = both.can }) args done.boths
+
+                r =
+                    variableToBoth real done.w
+            in
+            { w = r.w, both = aliasOf home name canArgs r.both }
+
+        _ ->
+            let
+                named =
+                    variableToCanType var w.n
+            in
+            { w = { w | n = named.n }
+            , both =
+                when named.tipe is
+                    TVar name ->
+                        leaf name
+
+                    _ ->
+                        -- The Haskell stops: a variable that is not a TVar.
+                        leaf "?notvar"
+            }
+
+
+leaf : String -> Both
+leaf name =
+    { can = TVar name, core = Core.TVar name, row = Nothing, fun = Nothing }
+
+
+qual : T.ModuleName -> String -> Core.QualName
+qual home name =
+    { home = home, name = name }
+
+
+recordAlias : Core.Type -> Maybe Core.QualName
+recordAlias t =
+    when t is
+        Core.TRecord { alias } ->
+            alias
+
+        _ ->
+            Nothing
+
+
+sameQual : Maybe Core.QualName -> T.ModuleName -> String -> Bool
+sameQual maybeQual home name =
+    when maybeQual is
+        Just q ->
+            T.sameHome q.home home && q.name == name
+
+        Nothing ->
+            False
+
+
+aliasOf : T.ModuleName -> String -> Array T.CanArg -> Both -> Both
+aliasOf home name canArgs real =
+    { real
+        | can = TAlias { home = home, name = name, args = canArgs, aliasType = T.Filled { nominal = sameQual (recordAlias real.core) home name, tipe = real.can } }
+        , core =
+            when real.core is
+                Core.TRecord { fields, row = Nothing, alias = Nothing } ->
+                    Core.TRecord { fields = fields, row = Nothing, alias = Just (qual home name) }
+
+                other ->
+                    other
+    }
+
+
+appOf : T.ModuleName -> String -> Array Both -> Both
+appOf home name args =
+    { can = TType { home = home, name = name, args = Array.map .can args }
+    , core = Core.TCon { name = qual home name, args = Array.map .core args }
+    , row = Nothing
+    , fun = Nothing
+    }
+
+
+funOf : Both -> Both -> Both
+funOf a b =
+    let
+        sig =
+            when b.fun is
+                Just f ->
+                    { args = Array.pushFirst a.core f.args, result = f.result }
+
+                Nothing ->
+                    { args = [ a.core ], result = b.core }
+    in
+    { can = TLambda { arg = a.can, result = b.can }
+    , core = Core.TFun sig
+    , row = Nothing
+    , fun = Just sig
+    }
+
+
+emptyRecord : Both
+emptyRecord =
+    { can = TRecord { fields = Dict.empty, ext = Nothing }
+    , core = Core.TRecord { fields = [], row = Nothing, alias = Nothing }
+    , row = Just { fields = [], row = Nothing }
+    , fun = Nothing
+    }
+
+
+emptyRecordOf : T.Closure -> Both
+emptyRecordOf closure =
+    when closure is
+        T.Refined { home, name } ->
+            { emptyRecord | core = Core.TRecord { fields = [], row = Nothing, alias = Just (qual home name) } }
+
+        _ ->
+            emptyRecord
+
+
+recordOf : Array String -> Array Both -> Both -> Both
+recordOf names fields ext =
+    let
+        canFields =
+            Array.foldl (\pair acc -> Dict.set pair.name { order = 0, tipe = pair.both.can } acc) Dict.empty (Array.map2 (\name both -> { name = name, both = both }) names fields)
+
+        own =
+            Array.map2 (\name both -> { field = name, type_ = both.core }) names fields
+
+        merged =
+            when ext.row is
+                Just sub ->
+                    { fields = mergeFields sub.fields own, row = sub.row }
+
+                Nothing ->
+                    when ext.core is
+                        Core.TVar name ->
+                            { fields = own, row = Just name }
+
+                        _ ->
+                            -- The Haskell stops: a record that is not well-formed.
+                            { fields = own, row = Just "?malformed" }
+    in
+    { can =
+        when T.iteratedDealiasCan ext.can is
+            TRecord sub ->
+                TRecord { fields = Dict.union sub.fields canFields, ext = sub.ext }
+
+            TVar name ->
+                TRecord { fields = canFields, ext = Just name }
+
+            _ ->
+                TRecord { fields = canFields, ext = Just "?malformed" }
+    , core =
+        when { row = merged.row, alias = recordAlias ext.core } is
+            { row = Nothing, alias = Just alias } ->
+                Core.TRecord { fields = merged.fields, row = Nothing, alias = Just alias }
+
+            _ ->
+                Core.TRecord { fields = merged.fields, row = merged.row, alias = Nothing }
+    , row = Just merged
+    , fun = Nothing
+    }
+
+
+{-| Two field lists in name order, merged; on a name in both, the first's. -}
+mergeFields : Array Core.FieldType -> Array Core.FieldType -> Array Core.FieldType
+mergeFields xs ys =
+    mergeHelp xs 0 ys 0 (Builder.empty (Array.length xs + Array.length ys))
+
+
+mergeHelp : Array Core.FieldType -> Int -> Array Core.FieldType -> Int -> (taken out : Builder.Builder Core.FieldType) -> Array Core.FieldType
+mergeHelp xs i ys j out =
+    when { x = Array.get i xs, y = Array.get j ys } is
+        { x = Just x, y = Just y } ->
+            if x.field < y.field then
+                mergeHelp xs (i + 1) ys j (Builder.pushLast x out)
+
+            else if x.field > y.field then
+                mergeHelp xs i ys (j + 1) (Builder.pushLast y out)
+
+            else
+                mergeHelp xs (i + 1) ys (j + 1) (Builder.pushLast x out)
+
+        { x = Just x, y = Nothing } ->
+            mergeHelp xs (i + 1) ys j (Builder.pushLast x out)
+
+        { x = Nothing, y = Just y } ->
+            mergeHelp xs i ys (j + 1) (Builder.pushLast y out)
+
+        { x = Nothing, y = Nothing } ->
+            Builder.toArray out

@@ -1,0 +1,1853 @@
+module Geng.Solve exposing (Result(..), Solved, run)
+
+{-| The Haskell compiler's `Type.Solve`, for P1 of geng-lang
+`m4-self-host.md` (§SH12, Dgmk101): a module's constraint solved into the
+annotations of its top-level definitions and the types of its nodes, or into
+type errors.
+
+It is a port line for line, and what each step leaves in the store is the
+Haskell's: the variables made, in the order made, which slot each class keeps,
+the ranks and marks, and the names handed out. Two things the Haskell keeps
+in mutable cells are values here, threaded with the store:
+
+  - **The pools** (`Pools`). The Haskell's are an `IOVector` of lists, one a
+    rank, and `solveLet` grows it by `MVector.grow`, which copies it: the let
+    goes on with the copy, and whoever called it with the vector it had. A
+    push after that into one is not seen through the other. So here a pool
+    vector is named by a number, growing makes a new one, and each write goes
+    to the vector the Haskell would have written to.
+  - **The closed-alias cache** (Dgmk41): a `Dict` keyed by the alias and its
+    arguments written out as a string.
+
+A Haskell list built by putting things at its front, a pool, the errors and
+the literals, is a builder or an array read from its end.
+
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Solve.Names as Names
+import Geng.Solve.Occurs as Occurs
+import Geng.Solve.Type as T exposing (Annotation, CanType(..), Constraint(..), Content(..), Error(..), Expected(..), FlatType(..), PExpected(..), Region, Type(..), Var)
+import Geng.Solve.Unify as Unify
+import Geng.Solve.UnionFind as UF
+
+
+type alias Solved =
+    { annotations : Dict String Annotation
+    , nodeTypes : Dict Int CanType
+    , coreNodeTypes : Dict Int Core.Type
+    , defaults : Dict String CanType
+    , literalWidths : Array T.Width
+    }
+
+
+type Result
+    = Solved Solved
+    | Errors (Array Error)
+
+
+-- THE STATE
+
+
+type alias Pools =
+    { slots : Builder (Builder Var)
+    , bases : Builder Int
+    , lengths : Builder Int
+    }
+
+
+type alias State =
+    { env : Dict String Var
+    , mark : Int
+    -- read from the end
+    , errors : Array Error
+    , nodes : Dict Int { region : Region, tipe : Type }
+    -- read from the end
+    , literals : Array T.Literal
+    }
+
+
+type alias W =
+    { store : UF.Store
+    , pools : Pools
+    , closed : Dict String Int
+    , st : State
+    }
+
+
+at : Int -> Builder Int -> Int
+at i b =
+    Builder.get i b |> Maybe.withDefault 0
+
+
+poolLength : Int -> Pools -> Int
+poolLength v pools =
+    at v pools.lengths
+
+
+{-| A new vector of `n` empty pools: its number. -}
+newPools : Int -> (taken pools : Pools) -> { pools : Pools, id : Int }
+newPools n pools =
+    let
+        base =
+            Builder.length pools.slots
+
+        id =
+            Builder.length pools.bases
+    in
+    { pools =
+        { slots = pushEmpty n pools.slots
+        , bases = Builder.pushLast base pools.bases
+        , lengths = Builder.pushLast n pools.lengths
+        }
+    , id = id
+    }
+
+
+pushEmpty : Int -> (taken slots : Builder (Builder Var)) -> Builder (Builder Var)
+pushEmpty n slots =
+    if n <= 0 then
+        slots
+
+    else
+        pushEmpty (n - 1) (Builder.pushLast (Builder.empty 0) slots)
+
+
+{-| `MVector.grow v len`: a copy twice as long. -}
+grow : Int -> (taken pools : Pools) -> { pools : Pools, id : Int }
+grow v pools =
+    let
+        len =
+            poolLength v pools
+
+        base =
+            at v pools.bases
+
+        made =
+            newPools (len * 2) pools
+
+        to =
+            at made.id made.pools.bases
+    in
+    { pools = copySlots base to 0 len made.pools, id = made.id }
+
+
+copySlots : Int -> Int -> Int -> Int -> (taken pools : Pools) -> Pools
+copySlots from to i len pools =
+    if i >= len then
+        pools
+
+    else
+        let
+            taken =
+                Builder.swap (from + i) (Builder.empty 0) pools.slots
+
+            old =
+                taken.old |> Maybe.withDefault (Builder.empty 0)
+
+            copied =
+                Builder.copy old
+
+            restored =
+                Builder.set (from + i) old taken.builder
+        in
+        copySlots from to (i + 1) len { pools | slots = Builder.set (to + i) copied restored }
+
+
+slotOf : Int -> Int -> Pools -> Int
+slotOf v rank pools =
+    at v pools.bases + rank
+
+
+{-| `MVector.modify pools (var :) rank`. -}
+push : Int -> Int -> Var -> (taken pools : Pools) -> Pools
+push v rank var pools =
+    let
+        i =
+            slotOf v rank pools
+
+        taken =
+            Builder.swap i (Builder.empty 0) pools.slots
+
+        old =
+            taken.old |> Maybe.withDefault (Builder.empty 0)
+    in
+    { pools | slots = Builder.set i (Builder.pushLast var old) taken.builder }
+
+
+{-| `MVector.modify pools (vars ++) rank`, `vars` given as the Haskell list,
+front first. -}
+prependList : Int -> Int -> Array Var -> (taken pools : Pools) -> Pools
+prependList v rank vars pools =
+    Array.foldr (\var p -> push v rank var p) pools vars
+
+
+{-| `MVector.read pools rank`: the Haskell list, front first. -}
+readPool : Int -> Int -> (taken pools : Pools) -> { pools : Pools, vars : Array Var }
+readPool v rank pools =
+    let
+        i =
+            slotOf v rank pools
+
+        taken =
+            Builder.swap i (Builder.empty 0) pools.slots
+
+        old =
+            taken.old |> Maybe.withDefault (Builder.empty 0)
+
+        vars =
+            Array.reverse (Builder.slice 0 (Builder.length old) old)
+    in
+    { pools = { pools | slots = Builder.set i old taken.builder }, vars = vars }
+
+
+{-| `MVector.write pools rank vars`, the Haskell list front first. -}
+writePool : Int -> Int -> Array Var -> (taken pools : Pools) -> Pools
+writePool v rank vars pools =
+    { pools | slots = Builder.set (slotOf v rank pools) (Builder.fromArray (Array.reverse vars)) pools.slots }
+
+
+-- RUN
+
+
+{-| The constraint solved, its variables those the dump lists, each made in
+order so that the `n`th is variable `n`. -}
+run : Array Content -> Constraint -> Result
+run variables constraint =
+    let
+        made =
+            newPools 8 { slots = Builder.empty 64, bases = Builder.empty 4, lengths = Builder.empty 4 }
+
+        start =
+            { store = makeVariables variables 0 (UF.empty (Array.length variables * 4 + 1024))
+            , pools = made.pools
+            , closed = Dict.empty
+            , st = { env = Dict.empty, mark = T.noMark + 1, errors = [], nodes = Dict.empty, literals = [] }
+            }
+
+        solved =
+            solve Dict.empty T.outermostRank made.id constraint start
+
+        st =
+            solved.st
+
+        nodes =
+            Dict.map (\_ n -> n.tipe) st.nodes
+
+        infinite =
+            if Array.isEmpty st.errors then
+                firstCyclic (Dict.values st.nodes) 0 Dict.empty solved.store
+
+            else
+                { store = solved.store, error = Nothing }
+
+        errors =
+            when infinite.error is
+                Just e ->
+                    Array.pushLast e st.errors
+
+                Nothing ->
+                    st.errors
+    in
+    if not (Array.isEmpty errors) then
+        Errors (Array.reverse errors)
+
+    else
+        let
+            mark =
+                st.mark
+
+            envVars =
+                Dict.values st.env
+
+            nodeTypes =
+                Dict.values nodes
+
+            swept =
+                defaultStuck (mark + 1) envVars nodeTypes infinite.store
+
+            rigids =
+                Names.rigidNames (mark + 3) envVars nodeTypes swept
+
+            annotated =
+                annotate rigids.names (Dict.keys st.env) envVars 0 Dict.empty rigids.store
+
+            typed =
+                Names.toNodeTypes (mark + 2) envVars nodes annotated.store
+
+            defaults =
+                Dict.foldl
+                    (\name classes acc ->
+                        when T.defaultsTo classes is
+                            Just atom ->
+                                Dict.set name (TType { home = atom.home, name = atom.name, args = [] }) acc
+
+                            Nothing ->
+                                acc
+                    )
+                    Dict.empty
+                    typed.nodes.classes
+
+            widths =
+                Array.map (\l -> { site = l.site, region = l.region, value = l.value, width = numericName l.tipe typed.store }) st.literals
+        in
+        Solved
+            { annotations = annotated.annotations
+            , nodeTypes = typed.nodes.can
+            , coreNodeTypes = typed.nodes.core
+            , defaults = defaults
+            , literalWidths = widths
+            }
+
+
+makeVariables : Array Content -> Int -> (taken store : UF.Store) -> UF.Store
+makeVariables contents i store =
+    when Array.get i contents is
+        Nothing ->
+            store
+
+        Just content ->
+            makeVariables contents (i + 1) (UF.fresh { content = content, rank = T.noRank, mark = T.noMark, copy = -1 } store).store
+
+
+annotate : Dict String {} -> Array String -> Array Var -> Int -> Dict String Annotation -> (taken store : UF.Store) -> { store : UF.Store, annotations : Dict String Annotation }
+annotate rigids names vars i acc store =
+    when { name = Array.get i names, var = Array.get i vars } is
+        { name = Just name, var = Just var } ->
+            let
+                one =
+                    Names.toAnnotationAvoiding rigids var store
+            in
+            annotate rigids names vars (i + 1) (Dict.set name one.annotation acc) one.store
+
+        _ ->
+            { store = store, annotations = acc }
+
+
+{-| `Type.Type.numericName`. -}
+numericName : Type -> UF.Store -> Maybe String
+numericName tipe store =
+    when tipe is
+        AppN { home, name, args } ->
+            if Array.isEmpty args && T.sameHome home T.basics then
+                Just name
+
+            else
+                Nothing
+
+        AliasN { real } ->
+            numericName real store
+
+        VarN var ->
+            when (UF.get var store).content is
+                Structure (App1 { home, name, args }) ->
+                    if Array.isEmpty args && T.sameHome home T.basics then
+                        Just name
+
+                    else
+                        Nothing
+
+                Alias { real } ->
+                    numericName (VarN real) store
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+firstCyclic : Array { region : Region, tipe : Type } -> Int -> Dict Int Int -> (taken store : UF.Store) -> { store : UF.Store, error : Maybe Error }
+firstCyclic regioned i table store =
+    when Array.get i regioned is
+        Nothing ->
+            { store = store, error = Nothing }
+
+        Just node ->
+            let
+                found =
+                    firstCyclicVar (typeVariables node.tipe) 0 table store
+            in
+            when found.var is
+                Just var ->
+                    let
+                        errorType =
+                            Names.toErrorType var store
+                    in
+                    { store = errorType.store, error = Just (InfiniteType { region = node.region, name = "this expression", tipe = errorType.tipe }) }
+
+                Nothing ->
+                    firstCyclic regioned (i + 1) found.table store
+
+
+firstCyclicVar : Array Var -> Int -> Dict Int Int -> UF.Store -> { table : Dict Int Int, var : Maybe Var }
+firstCyclicVar vars i table store =
+    when Array.get i vars is
+        Nothing ->
+            { table = table, var = Nothing }
+
+        Just var ->
+            let
+                one =
+                    Occurs.cyclic table var store
+            in
+            if one.found then
+                { table = one.table, var = Just var }
+
+            else
+                firstCyclicVar vars (i + 1) one.table store
+
+
+typeVariables : Type -> Array Var
+typeVariables tipe =
+    when tipe is
+        PlaceHolder _ ->
+            []
+
+        VarN var ->
+            [ var ]
+
+        AliasN { args, real } ->
+            Array.prepend (Array.flatten (Array.map (\a -> typeVariables a.tipe) args)) (typeVariables real)
+
+        AppN { args } ->
+            Array.flatten (Array.map typeVariables args)
+
+        FunN { arg, result } ->
+            Array.prepend (typeVariables arg) (typeVariables result)
+
+        EmptyRecordN _ ->
+            []
+
+        RecordN { fields, ext } ->
+            Array.prepend (Array.flatten (Array.map typeVariables (Dict.values fields))) (typeVariables ext)
+
+
+-- SOLVE
+
+
+addError : Error -> (taken w : W) -> W
+addError err w =
+    let
+        st =
+            w.st
+    in
+    { w | st = { st | errors = Array.pushLast err st.errors } }
+
+
+expectedType : Expected Type -> Type
+expectedType expected =
+    when expected is
+        NoExpectation t ->
+            t
+
+        FromContext { tipe } ->
+            tipe
+
+        FromAnnotation { tipe } ->
+            tipe
+
+
+typeReplace : Expected Type -> T.ErrorType -> Expected T.ErrorType
+typeReplace expected tipe =
+    when expected is
+        NoExpectation _ ->
+            NoExpectation tipe
+
+        FromContext { region, context } ->
+            FromContext { region = region, context = context, tipe = tipe }
+
+        FromAnnotation { name, arity, sub } ->
+            FromAnnotation { name = name, arity = arity, sub = sub, tipe = tipe }
+
+
+pTypeReplace : PExpected Type -> T.ErrorType -> PExpected T.ErrorType
+pTypeReplace expected tipe =
+    when expected is
+        PNoExpectation _ ->
+            PNoExpectation tipe
+
+        PFromContext { region, context } ->
+            PFromContext { region = region, context = context, tipe = tipe }
+
+
+{-| Unify `actual` with `expected`, introduce what the unifier made, and say
+what went wrong, if anything did. -}
+unifyIntroduce : Int -> Int -> Var -> Var -> (taken w : W) -> { w : W, error : Maybe { actual : T.ErrorType, expected : T.ErrorType } }
+unifyIntroduce rank pools actual expected w =
+    let
+        answer =
+            Unify.unify actual expected w.store
+    in
+    { w = introduceUnified rank pools answer.vars { w | store = answer.store }, error = answer.error }
+
+
+solve : Dict String Var -> Int -> Int -> Constraint -> (taken w : W) -> W
+solve env rank pools constraint w =
+    when constraint is
+        CTrue ->
+            w
+
+        CSaveTheEnvironment ->
+            let
+                st =
+                    w.st
+            in
+            { w | st = { st | env = env } }
+
+        CEqual { region, category, tipe, expected } ->
+            let
+                actual =
+                    typeToVariable rank pools tipe w
+
+                wanted =
+                    typeToVariable rank pools (expectedType expected) actual.w
+
+                done =
+                    unifyIntroduce rank pools actual.var wanted.var wanted.w
+            in
+            when done.error is
+                Nothing ->
+                    done.w
+
+                Just e ->
+                    addError (BadExpr { region = region, category = category, tipe = e.actual, expected = typeReplace expected e.expected }) done.w
+
+        CLocal { region, name, expected } ->
+            let
+                actual =
+                    makeCopy rank pools (Dict.get name env |> Maybe.withDefault 0) w
+
+                wanted =
+                    typeToVariable rank pools (expectedType expected) actual.w
+
+                done =
+                    unifyIntroduce rank pools actual.var wanted.var wanted.w
+            in
+            when done.error is
+                Nothing ->
+                    done.w
+
+                Just e ->
+                    addError (BadExpr { region = region, category = T.Local name, tipe = e.actual, expected = typeReplace expected e.expected }) done.w
+
+        CForeign { region, name, annotation, expected } ->
+            let
+                actual =
+                    srcTypeToVariable rank pools annotation w
+
+                wanted =
+                    typeToVariable rank pools (expectedType expected) actual.w
+
+                done =
+                    unifyIntroduce rank pools actual.var wanted.var wanted.w
+            in
+            when done.error is
+                Nothing ->
+                    done.w
+
+                Just e ->
+                    addError (BadExpr { region = region, category = T.Foreign name, tipe = e.actual, expected = typeReplace expected e.expected }) done.w
+
+        CPattern { region, category, tipe, expected } ->
+            let
+                actual =
+                    typeToVariable rank pools tipe w
+
+                wantedType =
+                    when expected is
+                        PNoExpectation t ->
+                            t
+
+                        PFromContext c ->
+                            c.tipe
+
+                wanted =
+                    typeToVariable rank pools wantedType actual.w
+
+                done =
+                    unifyIntroduce rank pools actual.var wanted.var wanted.w
+            in
+            when done.error is
+                Nothing ->
+                    done.w
+
+                Just e ->
+                    addError (BadPattern { region = region, category = category, tipe = e.actual, expected = pTypeReplace expected e.expected }) done.w
+
+        CLiteral literal ->
+            let
+                st =
+                    w.st
+            in
+            { w | st = { st | literals = Array.pushLast literal st.literals } }
+
+        CNode { id, region, tipe } ->
+            let
+                st =
+                    w.st
+            in
+            { w | st = { st | nodes = Dict.set id { region = region, tipe = tipe } st.nodes } }
+
+        CAnd constraints ->
+            solveAll env rank pools constraints 0 w
+
+        CRestrict inner ->
+            when inner is
+                CLet l ->
+                    solveLet True env rank pools l w
+
+                other ->
+                    solve env rank pools other w
+
+        CLet l ->
+            if Array.isEmpty l.rigids && isTrue l.bodyCon then
+                solve env rank pools l.headerCon (introduce rank pools l.flexes w)
+
+            else if Array.isEmpty l.rigids && Array.isEmpty l.flexes then
+                let
+                    state1 =
+                        solve env rank pools l.headerCon w
+
+                    locals =
+                        headerVars rank pools l.header 0 Dict.empty state1
+
+                    newEnv =
+                        Dict.union env locals.vars
+
+                    state2 =
+                        solve newEnv rank pools l.bodyCon locals.w
+                in
+                occursAll l.header locals.vars 0 state2
+
+            else
+                solveLet False env rank pools l w
+
+
+isTrue : Constraint -> Bool
+isTrue c =
+    when c is
+        CTrue ->
+            True
+
+        _ ->
+            False
+
+
+solveAll : Dict String Var -> Int -> Int -> Array Constraint -> Int -> (taken w : W) -> W
+solveAll env rank pools constraints i w =
+    when Array.get i constraints is
+        Nothing ->
+            w
+
+        Just c ->
+            solveAll env rank pools constraints (i + 1) (solve env rank pools c w)
+
+
+headerVars : Int -> Int -> Array T.HeaderEntry -> Int -> Dict String Var -> (taken w : W) -> { w : W, vars : Dict String Var }
+headerVars rank pools header i acc w =
+    when Array.get i header is
+        Nothing ->
+            { w = w, vars = acc }
+
+        Just entry ->
+            let
+                one =
+                    typeToVariable rank pools entry.tipe w
+            in
+            headerVars rank pools header (i + 1) (Dict.set entry.name one.var acc) one.w
+
+
+occursAll : Array T.HeaderEntry -> Dict String Var -> Int -> (taken w : W) -> W
+occursAll header vars i w =
+    when Array.get i header is
+        Nothing ->
+            w
+
+        Just entry ->
+            occursAll header vars (i + 1) (occurs entry.name entry.region (Dict.get entry.name vars |> Maybe.withDefault 0) w)
+
+
+occurs : String -> Region -> Var -> (taken w : W) -> W
+occurs name region var w =
+    if Occurs.occurs var w.store then
+        let
+            errorType =
+                Names.toErrorType var w.store
+
+            desc =
+                UF.get var errorType.store
+        in
+        addError (InfiniteType { region = region, name = name, tipe = errorType.tipe }) { w | store = UF.set var { desc | content = Error } errorType.store }
+
+    else
+        w
+
+
+type alias Let =
+    { rigids : Array Var, flexes : Array Var, header : Array T.HeaderEntry, headerCon : Constraint, bodyCon : Constraint }
+
+
+solveLet : Bool -> Dict String Var -> Int -> Int -> Let -> (taken w : W) -> W
+solveLet restricted env rank pools l w =
+    let
+        nextRank =
+            rank + 1
+
+        grown =
+            if nextRank < poolLength pools w.pools then
+                { pools = w.pools, id = pools }
+
+            else
+                grow pools w.pools
+
+        nextPools =
+            grown.id
+
+        vars =
+            Array.prepend l.rigids l.flexes
+
+        ranked =
+            setRanks vars nextRank 0 w.store
+
+        written =
+            writePool nextPools nextRank vars grown.pools
+
+        locals =
+            headerVars nextRank nextPools l.header 0 Dict.empty { w | store = ranked, pools = written }
+
+        headed =
+            solve env nextRank nextPools l.headerCon locals.w
+
+        youngMark =
+            headed.st.mark
+
+        visitMark =
+            youngMark + 1
+
+        headerMark =
+            visitMark + 1
+
+        finalMark =
+            headerMark + 1
+
+        generalized =
+            generalize restricted youngMark visitMark nextRank nextPools headed
+
+        emptied =
+            { generalized | w = { generalized.w | pools = writePool nextPools nextRank [] generalized.w.pools } }
+
+        defaulted =
+            defaultAmbiguous headerMark (Dict.values locals.vars) emptied.vars emptied.w.store
+
+        tooGeneral =
+            notGeneric l.rigids 0 [] defaulted
+
+        reported =
+            when Array.first l.header is
+                Just first ->
+                    Array.map (\v -> AnnotationTooGeneral { region = first.region, name = first.name, var = v }) tooGeneral.names
+
+                Nothing ->
+                    []
+
+        before =
+            emptied.w.st
+
+        tempState =
+            { before | mark = finalMark, errors = Array.prepend before.errors reported }
+
+        newEnv =
+            Dict.union env locals.vars
+
+        bodied =
+            solve newEnv rank nextPools l.bodyCon { emptied.w | store = tooGeneral.store, st = tempState }
+    in
+    occursAll l.header locals.vars 0 bodied
+
+
+setRanks : Array Var -> Int -> Int -> (taken store : UF.Store) -> UF.Store
+setRanks vars rank i store =
+    when Array.get i vars is
+        Nothing ->
+            store
+
+        Just var ->
+            setRanks vars rank (i + 1) (UF.setRank var rank store)
+
+
+{-| The rigid variables that did not generalize, each made an error, by name
+(`a` for one whose name is gone). -}
+notGeneric : Array Var -> Int -> Array String -> (taken store : UF.Store) -> { store : UF.Store, names : Array String }
+notGeneric rigids i acc store =
+    when Array.get i rigids is
+        Nothing ->
+            { store = store, names = acc }
+
+        Just var ->
+            let
+                desc =
+                    UF.get var store
+            in
+            if desc.rank == T.noRank then
+                notGeneric rigids (i + 1) acc store
+
+            else
+                let
+                    name =
+                        when desc.content is
+                            RigidVar n ->
+                                n
+
+                            RigidSuper { name = n } ->
+                                n
+
+                            _ ->
+                                "a"
+                in
+                notGeneric rigids (i + 1) (Array.pushLast name acc) (UF.set var { content = Error, rank = T.noRank, mark = T.noMark, copy = -1 } store)
+
+
+-- GENERALIZE
+
+
+generalize : Bool -> Int -> Int -> Int -> Int -> (taken w : W) -> { w : W, vars : Array Var }
+generalize restricted youngMark visitMark youngRank pools w =
+    let
+        young =
+            readPool pools youngRank w.pools
+
+        table =
+            poolToRankTable youngMark youngRank young.vars 0 (Array.repeat (youngRank + 1) []) w.store
+
+        -- Each rank's list, front first: built by pushing, so reversed.
+        rankTable =
+            Array.map Array.reverse table.table
+
+        adjusted =
+            adjustAll youngMark visitMark rankTable 0 table.store
+
+        lower =
+            pushLower (Array.dropLast 1 rankTable) 0 pools adjusted young.pools
+
+        last =
+            Array.last rankTable |> Maybe.withDefault []
+
+        done =
+            lastRank restricted youngRank pools last 0 [] adjusted lower
+    in
+    { w = { w | store = done.store, pools = done.pools }, vars = done.vars }
+
+
+poolToRankTable : Int -> Int -> Array Var -> Int -> Array (Array Var) -> (taken store : UF.Store) -> { store : UF.Store, table : Array (Array Var) }
+poolToRankTable youngMark youngRank vars i table store =
+    when Array.get i vars is
+        Nothing ->
+            { store = store, table = table }
+
+        Just var ->
+            let
+                desc =
+                    UF.get var store
+            in
+            poolToRankTable youngMark
+                youngRank
+                vars
+                (i + 1)
+                (Array.update desc.rank (Array.pushLast var) table)
+                (UF.setMark var youngMark store)
+
+
+adjustAll : Int -> Int -> Array (Array Var) -> Int -> (taken store : UF.Store) -> UF.Store
+adjustAll youngMark visitMark rankTable rank store =
+    when Array.get rank rankTable is
+        Nothing ->
+            store
+
+        Just vars ->
+            adjustAll youngMark visitMark rankTable (rank + 1) (adjustEach youngMark visitMark rank vars 0 store)
+
+
+adjustEach : Int -> Int -> Int -> Array Var -> Int -> (taken store : UF.Store) -> UF.Store
+adjustEach youngMark visitMark rank vars i store =
+    when Array.get i vars is
+        Nothing ->
+            store
+
+        Just var ->
+            adjustEach youngMark visitMark rank vars (i + 1) (adjustRank youngMark visitMark rank var store).store
+
+
+{-| Every variable of a rank below the young one, not redundant, back into the
+pool of its rank now. -}
+pushLower : Array (Array Var) -> Int -> Int -> UF.Store -> (taken pools : Pools) -> Pools
+pushLower rankTable rank v store pools =
+    when Array.get rank rankTable is
+        Nothing ->
+            pools
+
+        Just vars ->
+            pushLower rankTable (rank + 1) v store (pushEach vars 0 v store pools)
+
+
+pushEach : Array Var -> Int -> Int -> UF.Store -> (taken pools : Pools) -> Pools
+pushEach vars i v store pools =
+    when Array.get i vars is
+        Nothing ->
+            pools
+
+        Just var ->
+            if UF.redundant var store then
+                pushEach vars (i + 1) v store pools
+
+            else
+                pushEach vars (i + 1) v store (push v (UF.get var store).rank var pools)
+
+
+lastRank : Bool -> Int -> Int -> Array Var -> Int -> Array Var -> (taken store : UF.Store) -> (taken pools : Pools) -> { store : UF.Store, pools : Pools, vars : Array Var }
+lastRank restricted youngRank v vars i acc store pools =
+    when Array.get i vars is
+        Nothing ->
+            { store = store, pools = pools, vars = acc }
+
+        Just var ->
+            if UF.redundant var store then
+                lastRank restricted youngRank v vars (i + 1) acc store pools
+
+            else
+                let
+                    desc =
+                        UF.get var store
+                in
+                if desc.rank < youngRank then
+                    lastRank restricted youngRank v vars (i + 1) acc store (push v desc.rank var pools)
+
+                else if restricted && isConstrained desc.content then
+                    lastRank restricted youngRank v vars (i + 1) acc (UF.setRank var (youngRank - 1) store) (push v (youngRank - 1) var pools)
+
+                else
+                    lastRank restricted youngRank v vars (i + 1) (Array.pushLast var acc) (UF.setRank var T.noRank store) pools
+
+
+isConstrained : Content -> Bool
+isConstrained content =
+    when content is
+        FlexSuper _ ->
+            True
+
+        _ ->
+            False
+
+
+adjustRank : Int -> Int -> Int -> Var -> (taken store : UF.Store) -> { store : UF.Store, rank : Int }
+adjustRank youngMark visitMark groupRank var store =
+    let
+        desc =
+            UF.get var store
+    in
+    if desc.mark == youngMark then
+        let
+            inside =
+                adjustRankContent youngMark visitMark groupRank desc.content (UF.set var { desc | mark = visitMark } store)
+        in
+        { store = UF.set var { desc | rank = inside.rank, mark = visitMark } inside.store, rank = inside.rank }
+
+    else if desc.mark == visitMark then
+        { store = store, rank = desc.rank }
+
+    else
+        let
+            minRank =
+                min groupRank desc.rank
+        in
+        { store = UF.set var { desc | rank = minRank, mark = visitMark } store, rank = minRank }
+
+
+adjustRankContent : Int -> Int -> Int -> Content -> (taken store : UF.Store) -> { store : UF.Store, rank : Int }
+adjustRankContent youngMark visitMark groupRank content store =
+    when content is
+        Structure flatType ->
+            when flatType is
+                App1 { args } ->
+                    maxRanks youngMark visitMark groupRank args 0 T.outermostRank store
+
+                Fun1 { arg, result } ->
+                    let
+                        a =
+                            adjustRank youngMark visitMark groupRank arg store
+
+                        r =
+                            adjustRank youngMark visitMark groupRank result a.store
+                    in
+                    { store = r.store, rank = max a.rank r.rank }
+
+                EmptyRecord1 _ ->
+                    { store = store, rank = T.outermostRank }
+
+                Record1 { fields, ext } ->
+                    let
+                        e =
+                            adjustRank youngMark visitMark groupRank ext store
+                    in
+                    maxRanks youngMark visitMark groupRank (Dict.values fields) 0 e.rank e.store
+
+        Alias { args } ->
+            maxRanks youngMark visitMark groupRank (Array.map .var args) 0 T.outermostRank store
+
+        _ ->
+            { store = store, rank = groupRank }
+
+
+maxRanks : Int -> Int -> Int -> Array Var -> Int -> Int -> (taken store : UF.Store) -> { store : UF.Store, rank : Int }
+maxRanks youngMark visitMark groupRank vars i rank store =
+    when Array.get i vars is
+        Nothing ->
+            { store = store, rank = rank }
+
+        Just var ->
+            let
+                one =
+                    adjustRank youngMark visitMark groupRank var store
+            in
+            maxRanks youngMark visitMark groupRank vars (i + 1) (max rank one.rank) one.store
+
+
+-- DEFAULTING
+
+
+defaultAmbiguous : Int -> Array Var -> Array Var -> (taken store : UF.Store) -> UF.Store
+defaultAmbiguous headerMark localVars generalized store =
+    defaultEach headerMark generalized 0 (markAll headerMark localVars 0 store)
+
+
+markAll : Int -> Array Var -> Int -> (taken store : UF.Store) -> UF.Store
+markAll mark vars i store =
+    when Array.get i vars is
+        Nothing ->
+            store
+
+        Just var ->
+            markAll mark vars (i + 1) (markReachable mark var store)
+
+
+defaultEach : Int -> Array Var -> Int -> (taken store : UF.Store) -> UF.Store
+defaultEach headerMark vars i store =
+    when Array.get i vars is
+        Nothing ->
+            store
+
+        Just var ->
+            let
+                desc =
+                    UF.get var store
+
+                next =
+                    when desc.content is
+                        FlexSuper { classes } ->
+                            if desc.mark /= headerMark then
+                                when T.defaultsTo classes is
+                                    Just atom ->
+                                        UF.set var { desc | content = atomOf atom, rank = T.outermostRank } store
+
+                                    Nothing ->
+                                        store
+
+                            else
+                                store
+
+                        _ ->
+                            store
+            in
+            defaultEach headerMark vars (i + 1) next
+
+
+atomOf : { home : T.ModuleName, name : String } -> Content
+atomOf atom =
+    Structure (App1 { home = atom.home, name = atom.name, args = [] })
+
+
+{-| The children of a structure or an alias, in the order `traverseFlatType`
+and the Haskell's alias cases visit them. -}
+childrenInOrder : Content -> Array Var
+childrenInOrder content =
+    when content is
+        Structure flatType ->
+            when flatType is
+                App1 { args } ->
+                    args
+
+                Fun1 { arg, result } ->
+                    [ arg, result ]
+
+                EmptyRecord1 _ ->
+                    []
+
+                Record1 { fields, ext } ->
+                    Array.pushLast ext (Dict.values fields)
+
+        Alias { args, real } ->
+            Array.pushLast real (Array.map .var args)
+
+        _ ->
+            []
+
+
+markReachable : Int -> Var -> (taken store : UF.Store) -> UF.Store
+markReachable headerMark var store =
+    let
+        desc =
+            UF.get var store
+    in
+    if desc.mark == headerMark then
+        store
+
+    else
+        markAll headerMark (childrenInOrder desc.content) 0 (UF.setMark var headerMark store)
+
+
+defaultStuck : Int -> Array Var -> Array Type -> (taken store : UF.Store) -> UF.Store
+defaultStuck mark envVars nodeTypes store =
+    sweepTypes mark nodeTypes 0 (sweepVars mark envVars 0 store)
+
+
+sweepTypes : Int -> Array Type -> Int -> (taken store : UF.Store) -> UF.Store
+sweepTypes mark types i store =
+    when Array.get i types is
+        Nothing ->
+            store
+
+        Just tipe ->
+            sweepTypes mark types (i + 1) (sweepType mark tipe store)
+
+
+sweepType : Int -> Type -> (taken store : UF.Store) -> UF.Store
+sweepType mark tipe store =
+    when tipe is
+        PlaceHolder _ ->
+            store
+
+        AliasN { args, real } ->
+            sweepType mark real (sweepTypes mark (Array.map .tipe args) 0 store)
+
+        VarN var ->
+            sweepVar mark var store
+
+        AppN { args } ->
+            sweepTypes mark args 0 store
+
+        FunN { arg, result } ->
+            sweepType mark result (sweepType mark arg store)
+
+        EmptyRecordN _ ->
+            store
+
+        RecordN { fields, ext } ->
+            sweepType mark ext (sweepTypes mark (Dict.values fields) 0 store)
+
+
+sweepVars : Int -> Array Var -> Int -> (taken store : UF.Store) -> UF.Store
+sweepVars mark vars i store =
+    when Array.get i vars is
+        Nothing ->
+            store
+
+        Just var ->
+            sweepVars mark vars (i + 1) (sweepVar mark var store)
+
+
+sweepVar : Int -> Var -> (taken store : UF.Store) -> UF.Store
+sweepVar mark var store =
+    let
+        desc =
+            UF.get var store
+    in
+    if desc.mark == mark then
+        store
+
+    else
+        let
+            marked =
+                UF.setMark var mark store
+        in
+        when desc.content is
+            FlexSuper { classes } ->
+                if desc.rank /= T.noRank then
+                    when T.defaultsTo classes is
+                        Just atom ->
+                            UF.set var { desc | content = atomOf atom, rank = T.outermostRank, mark = mark } marked
+
+                        Nothing ->
+                            marked
+
+                else
+                    marked
+
+            Structure _ ->
+                sweepVars mark (childrenInOrder desc.content) 0 marked
+
+            Alias _ ->
+                sweepVars mark (childrenInOrder desc.content) 0 marked
+
+            _ ->
+                marked
+
+
+-- INTRODUCING
+
+
+{-| `introduceUnified`: the unifier's variables, in the order it made them,
+put in front of the pool, the last made first. -}
+introduceUnified : Int -> Int -> Array Var -> (taken w : W) -> W
+introduceUnified rank pools vars w =
+    { w
+        | pools = Array.foldl (\var p -> push pools rank var p) w.pools vars
+        , store = rankUnified rank vars 0 w.store
+    }
+
+
+rankUnified : Int -> Array Var -> Int -> (taken store : UF.Store) -> UF.Store
+rankUnified rank vars i store =
+    when Array.get i vars is
+        Nothing ->
+            store
+
+        Just var ->
+            let
+                old =
+                    (UF.get var store).rank
+            in
+            rankUnified rank
+                vars
+                (i + 1)
+                (UF.setRank var
+                    (if old == T.noRank then
+                        rank
+
+                     else
+                        min old rank
+                    )
+                    store
+                )
+
+
+introduce : Int -> Int -> Array Var -> (taken w : W) -> W
+introduce rank pools vars w =
+    { w | pools = prependList pools rank vars w.pools, store = setRanks vars rank 0 w.store }
+
+
+register : Int -> Int -> Content -> (taken w : W) -> { w : W, var : Var }
+register rank pools content w =
+    let
+        made =
+            UF.fresh { content = content, rank = rank, mark = T.noMark, copy = -1 } w.store
+    in
+    { w = { w | store = made.store, pools = push pools rank made.var w.pools }, var = made.var }
+
+
+-- TYPES TO VARIABLES
+
+
+typeToVariable : Int -> Int -> Type -> (taken w : W) -> { w : W, var : Var }
+typeToVariable rank pools tipe w =
+    typeToVar rank pools Dict.empty tipe w
+
+
+typeToVar : Int -> Int -> Dict String Var -> Type -> (taken w : W) -> { w : W, var : Var }
+typeToVar rank pools aliasDict tipe w =
+    when tipe is
+        VarN v ->
+            { w = w, var = v }
+
+        AppN { home, name, args } ->
+            let
+                done =
+                    typesToVars rank pools aliasDict args 0 [] w
+            in
+            register rank pools (Structure (App1 { home = home, name = name, args = done.vars })) done.w
+
+        FunN { arg, result } ->
+            let
+                a =
+                    typeToVar rank pools aliasDict arg w
+
+                r =
+                    typeToVar rank pools aliasDict result a.w
+            in
+            register rank pools (Structure (Fun1 { arg = a.var, result = r.var })) r.w
+
+        AliasN alias ->
+            when closedKeyOf alias is
+                Just key ->
+                    sharedAlias key tipe (PerMention { rank = rank, pools = pools, aliasDict = aliasDict }) w
+
+                Nothing ->
+                    perMention rank pools aliasDict alias w
+
+        PlaceHolder name ->
+            { w = w, var = Dict.get name aliasDict |> Maybe.withDefault 0 }
+
+        RecordN { fields, ext } ->
+            let
+                done =
+                    typesToVars rank pools aliasDict (Dict.values fields) 0 [] w
+
+                e =
+                    typeToVar rank pools aliasDict ext done.w
+            in
+            register rank pools (Structure (Record1 { fields = zipDict (Dict.keys fields) done.vars, ext = e.var })) e.w
+
+        EmptyRecordN closure ->
+            register rank pools (Structure (EmptyRecord1 closure)) w
+
+
+zipDict : Array String -> Array Var -> Dict String Var
+zipDict names vars =
+    Array.foldl (\pair acc -> Dict.set pair.name pair.var acc) Dict.empty (Array.map2 (\name var -> { name = name, var = var }) names vars)
+
+
+typesToVars : Int -> Int -> Dict String Var -> Array Type -> Int -> Array Var -> (taken w : W) -> { w : W, vars : Array Var }
+typesToVars rank pools aliasDict types i acc w =
+    when Array.get i types is
+        Nothing ->
+            { w = w, vars = acc }
+
+        Just tipe ->
+            let
+                one =
+                    typeToVar rank pools aliasDict tipe w
+            in
+            typesToVars rank pools aliasDict types (i + 1) (Array.pushLast one.var acc) one.w
+
+
+type alias AliasN =
+    { home : T.ModuleName, name : String, args : Array T.AliasArg, real : Type }
+
+
+perMention : Int -> Int -> Dict String Var -> AliasN -> (taken w : W) -> { w : W, var : Var }
+perMention rank pools aliasDict alias w =
+    let
+        done =
+            typesToVars rank pools aliasDict (Array.map .tipe alias.args) 0 [] w
+
+        argVars =
+            Array.map2 (\arg var -> { name = arg.name, var = var }) alias.args done.vars
+
+        aliasVar =
+            typeToVar rank pools (Array.foldl (\a d -> Dict.set a.name a.var d) Dict.empty argVars) alias.real done.w
+    in
+    register rank pools (Alias { home = alias.home, name = alias.name, args = argVars, real = aliasVar.var }) aliasVar.w
+
+
+-- THE CLOSED-ALIAS CACHE
+
+
+{-| What `sharedAlias` falls back to: a variable for this mention, made in
+the pools or as a shared one. -}
+type Fallback
+    = PerMention { rank : Int, pools : Int, aliasDict : Dict String Var }
+    | Build (Dict String Var)
+
+
+closedKeyOf : AliasN -> Maybe String
+closedKeyOf alias =
+    allKeys (Array.map .tipe alias.args) 0 ""
+        |> Maybe.map (\args -> "A" ++ homeKey alias.home alias.name ++ "(" ++ args ++ ")")
+
+
+homeKey : T.ModuleName -> String -> String
+homeKey home name =
+    home.package ++ ":" ++ home.module_ ++ "." ++ name
+
+
+allKeys : Array Type -> Int -> String -> Maybe String
+allKeys types i acc =
+    when Array.get i types is
+        Nothing ->
+            Just acc
+
+        Just tipe ->
+            when closedKey tipe is
+                Just key ->
+                    allKeys types (i + 1) (acc ++ key ++ ",")
+
+                Nothing ->
+                    Nothing
+
+
+closedKey : Type -> Maybe String
+closedKey tipe =
+    when tipe is
+        AliasN { home, name, args } ->
+            allKeys (Array.map .tipe args) 0 "" |> Maybe.map (\a -> "A" ++ homeKey home name ++ "(" ++ a ++ ")")
+
+        AppN { home, name, args } ->
+            allKeys args 0 "" |> Maybe.map (\a -> "P" ++ homeKey home name ++ "(" ++ a ++ ")")
+
+        FunN { arg, result } ->
+            when { a = closedKey arg, r = closedKey result } is
+                { a = Just a, r = Just r } ->
+                    Just ("F(" ++ a ++ "," ++ r ++ ")")
+
+                _ ->
+                    Nothing
+
+        RecordN { fields, ext } ->
+            when ext is
+                EmptyRecordN T.Written ->
+                    allKeys (Dict.values fields) 0 ""
+                        |> Maybe.map (\a -> "R(" ++ String.join "," (Dict.keys fields) ++ ";" ++ a ++ ")")
+
+                _ ->
+                    Nothing
+
+        EmptyRecordN T.Written ->
+            Just "R(;)"
+
+        _ ->
+            Nothing
+
+
+closedType : Type -> Bool
+closedType tipe =
+    when tipe is
+        AliasN { args, real } ->
+            Array.all (\a -> closedType a.tipe) args && closedType real
+
+        AppN { args } ->
+            Array.all closedType args
+
+        FunN { arg, result } ->
+            closedType arg && closedType result
+
+        RecordN { fields, ext } ->
+            Array.all closedType (Dict.values fields) && closedType ext
+
+        EmptyRecordN _ ->
+            True
+
+        PlaceHolder _ ->
+            True
+
+        VarN _ ->
+            False
+
+
+sharedAlias : String -> Type -> Fallback -> (taken w : W) -> { w : W, var : Var }
+sharedAlias key tipe fallback w =
+    when Dict.get key w.closed is
+        Just var ->
+            if var >= 0 then
+                { w = w, var = var }
+
+            else
+                fallBack fallback tipe w
+
+        Nothing ->
+            if closedType tipe then
+                let
+                    made =
+                        closedAlias tipe w
+
+                    after =
+                        made.w
+                in
+                { w = { after | closed = Dict.set key made.var after.closed }, var = made.var }
+
+            else
+                fallBack fallback tipe { w | closed = Dict.set key -1 w.closed }
+
+
+fallBack : Fallback -> Type -> (taken w : W) -> { w : W, var : Var }
+fallBack fallback tipe w =
+    when tipe is
+        AliasN alias ->
+            when fallback is
+                PerMention m ->
+                    perMention m.rank m.pools m.aliasDict alias w
+
+                Build aliasDict ->
+                    buildShared aliasDict alias w
+
+        _ ->
+            { w = w, var = 0 }
+
+
+closedAlias : Type -> (taken w : W) -> { w : W, var : Var }
+closedAlias tipe w =
+    when tipe is
+        AliasN alias ->
+            let
+                done =
+                    closedToVars Dict.empty (Array.map .tipe alias.args) 0 [] w
+
+                argVars =
+                    Array.map2 (\arg var -> { name = arg.name, var = var }) alias.args done.vars
+
+                aliasVar =
+                    closedToVar (Array.foldl (\a d -> Dict.set a.name a.var d) Dict.empty argVars) alias.real done.w
+            in
+            shared (Alias { home = alias.home, name = alias.name, args = argVars, real = aliasVar.var }) aliasVar.w
+
+        _ ->
+            closedToVar Dict.empty tipe w
+
+
+shared : Content -> (taken w : W) -> { w : W, var : Var }
+shared content w =
+    let
+        made =
+            UF.freshShared { content = content, rank = T.outermostRank, mark = T.noMark, copy = -1 } w.store
+    in
+    { w = { w | store = made.store }, var = made.var }
+
+
+buildShared : Dict String Var -> AliasN -> (taken w : W) -> { w : W, var : Var }
+buildShared aliasDict alias w =
+    let
+        done =
+            closedToVars aliasDict (Array.map .tipe alias.args) 0 [] w
+
+        argVars =
+            Array.map2 (\arg var -> { name = arg.name, var = var }) alias.args done.vars
+
+        aliasVar =
+            closedToVar (Array.foldl (\a d -> Dict.set a.name a.var d) Dict.empty argVars) alias.real done.w
+    in
+    shared (Alias { home = alias.home, name = alias.name, args = argVars, real = aliasVar.var }) aliasVar.w
+
+
+closedToVars : Dict String Var -> Array Type -> Int -> Array Var -> (taken w : W) -> { w : W, vars : Array Var }
+closedToVars aliasDict types i acc w =
+    when Array.get i types is
+        Nothing ->
+            { w = w, vars = acc }
+
+        Just tipe ->
+            let
+                one =
+                    closedToVar aliasDict tipe w
+            in
+            closedToVars aliasDict types (i + 1) (Array.pushLast one.var acc) one.w
+
+
+closedToVar : Dict String Var -> Type -> (taken w : W) -> { w : W, var : Var }
+closedToVar aliasDict tipe w =
+    when tipe is
+        AliasN alias ->
+            when closedKeyOf alias is
+                Just key ->
+                    sharedAlias key tipe (Build aliasDict) w
+
+                Nothing ->
+                    buildShared aliasDict alias w
+
+        AppN { home, name, args } ->
+            let
+                done =
+                    closedToVars aliasDict args 0 [] w
+            in
+            shared (Structure (App1 { home = home, name = name, args = done.vars })) done.w
+
+        FunN { arg, result } ->
+            let
+                a =
+                    closedToVar aliasDict arg w
+
+                r =
+                    closedToVar aliasDict result a.w
+            in
+            shared (Structure (Fun1 { arg = a.var, result = r.var })) r.w
+
+        RecordN { fields, ext } ->
+            let
+                done =
+                    closedToVars aliasDict (Dict.values fields) 0 [] w
+
+                e =
+                    closedToVar aliasDict ext done.w
+            in
+            shared (Structure (Record1 { fields = zipDict (Dict.keys fields) done.vars, ext = e.var })) e.w
+
+        EmptyRecordN closure ->
+            shared (Structure (EmptyRecord1 closure)) w
+
+        PlaceHolder name ->
+            { w = w, var = Dict.get name aliasDict |> Maybe.withDefault 0 }
+
+        VarN var ->
+            { w = w, var = var }
+
+
+-- ANNOTATIONS TO VARIABLES
+
+
+srcTypeToVariable : Int -> Int -> Annotation -> (taken w : W) -> { w : W, var : Var }
+srcTypeToVariable rank pools annotation w =
+    let
+        made =
+            makeFlexVars rank annotation.vars 0 Dict.empty [] w.store
+
+        flexVars =
+            made.vars
+    in
+    srcTypeToVar rank pools flexVars annotation.tipe { w | store = made.store, pools = prependList pools rank made.order w.pools }
+
+
+makeFlexVars : Int -> Array T.FreeVar -> Int -> Dict String Var -> Array Var -> (taken store : UF.Store) -> { store : UF.Store, vars : Dict String Var, order : Array Var }
+makeFlexVars rank freeVars i acc order store =
+    when Array.get i freeVars is
+        Nothing ->
+            { store = store, vars = acc, order = order }
+
+        Just fv ->
+            let
+                classes =
+                    T.classesOf fv.classes
+
+                content =
+                    if classes == 0 then
+                        FlexVar (Just fv.name)
+
+                    else
+                        FlexSuper { classes = classes, name = Just fv.name }
+
+                made =
+                    UF.fresh { content = content, rank = rank, mark = T.noMark, copy = -1 } store
+            in
+            makeFlexVars rank freeVars (i + 1) (Dict.set fv.name made.var acc) (Array.pushLast made.var order) made.store
+
+
+srcTypeToVar : Int -> Int -> Dict String Var -> CanType -> (taken w : W) -> { w : W, var : Var }
+srcTypeToVar rank pools flexVars srcType w =
+    when srcType is
+        TLambda { arg, result } ->
+            let
+                a =
+                    srcTypeToVar rank pools flexVars arg w
+
+                r =
+                    srcTypeToVar rank pools flexVars result a.w
+            in
+            register rank pools (Structure (Fun1 { arg = a.var, result = r.var })) r.w
+
+        TVar name ->
+            { w = w, var = Dict.get name flexVars |> Maybe.withDefault 0 }
+
+        TType { home, name, args } ->
+            let
+                done =
+                    srcTypesToVars rank pools flexVars args 0 [] w
+            in
+            register rank pools (Structure (App1 { home = home, name = name, args = done.vars })) done.w
+
+        TRecord { fields, ext } ->
+            let
+                done =
+                    srcTypesToVars rank pools flexVars (Array.map .tipe (Dict.values fields)) 0 [] w
+
+                e =
+                    when ext is
+                        Nothing ->
+                            register rank pools (Structure (EmptyRecord1 T.Written)) done.w
+
+                        Just name ->
+                            { w = done.w, var = Dict.get name flexVars |> Maybe.withDefault 0 }
+            in
+            register rank pools (Structure (Record1 { fields = zipDict (Dict.keys fields) done.vars, ext = e.var })) e.w
+
+        TAlias { home, name, args, aliasType } ->
+            let
+                done =
+                    srcTypesToVars rank pools flexVars (Array.map .tipe args) 0 [] w
+
+                argVars =
+                    Array.map2 (\arg var -> { name = arg.name, var = var }) args done.vars
+
+                argDict =
+                    Array.foldl (\a d -> Dict.set a.name a.var d) Dict.empty argVars
+
+                aliasVar =
+                    when aliasType is
+                        T.Holey { nominal, tipe } ->
+                            aliasBody rank pools home name nominal argDict tipe done.w
+
+                        T.Filled { nominal, tipe } ->
+                            aliasBody rank pools home name nominal flexVars tipe done.w
+            in
+            register rank pools (Alias { home = home, name = name, args = argVars, real = aliasVar.var }) aliasVar.w
+
+
+aliasBody : Int -> Int -> T.ModuleName -> String -> Bool -> Dict String Var -> CanType -> (taken w : W) -> { w : W, var : Var }
+aliasBody rank pools home name nominal vars tipe w =
+    when tipe is
+        TRecord { fields, ext = Nothing } ->
+            if nominal then
+                let
+                    done =
+                        srcTypesToVars rank pools vars (Array.map .tipe (Dict.values fields)) 0 [] w
+
+                    e =
+                        register rank pools (Structure (EmptyRecord1 (T.Refined { home = home, name = name }))) done.w
+                in
+                register rank pools (Structure (Record1 { fields = zipDict (Dict.keys fields) done.vars, ext = e.var })) e.w
+
+            else
+                srcTypeToVar rank pools vars tipe w
+
+        _ ->
+            srcTypeToVar rank pools vars tipe w
+
+
+srcTypesToVars : Int -> Int -> Dict String Var -> Array CanType -> Int -> Array Var -> (taken w : W) -> { w : W, vars : Array Var }
+srcTypesToVars rank pools flexVars types i acc w =
+    when Array.get i types is
+        Nothing ->
+            { w = w, vars = acc }
+
+        Just tipe ->
+            let
+                one =
+                    srcTypeToVar rank pools flexVars tipe w
+            in
+            srcTypesToVars rank pools flexVars types (i + 1) (Array.pushLast one.var acc) one.w
+
+
+-- COPIES
+
+
+makeCopy : Int -> Int -> Var -> (taken w : W) -> { w : W, var : Var }
+makeCopy rank pools var w =
+    let
+        copy =
+            makeCopyHelp rank pools var w
+
+        after =
+            copy.w
+    in
+    { w = { after | store = restore var after.store }, var = copy.var }
+
+
+makeCopyHelp : Int -> Int -> Var -> (taken w : W) -> { w : W, var : Var }
+makeCopyHelp maxRank pools variable w =
+    let
+        desc =
+            UF.get variable w.store
+    in
+    if desc.copy >= 0 then
+        { w = w, var = desc.copy }
+
+    else if desc.rank /= T.noRank then
+        { w = w, var = variable }
+
+    else
+        let
+            made =
+                UF.fresh { content = desc.content, rank = maxRank, mark = T.noMark, copy = -1 } w.store
+
+            copy =
+                made.var
+
+            noted =
+                { w
+                    | store = UF.set variable { desc | mark = T.noMark, copy = copy } made.store
+                    , pools = push pools maxRank copy w.pools
+                }
+
+            described c =
+                { content = c, rank = maxRank, mark = T.noMark, copy = -1 }
+        in
+        when desc.content is
+            Structure term ->
+                when term is
+                    App1 { home, name, args } ->
+                        let
+                            done =
+                                copyAll maxRank pools args 0 [] noted
+                        in
+                        setCopy copy (described (Structure (App1 { home = home, name = name, args = done.vars }))) done.w
+
+                    Fun1 { arg, result } ->
+                        let
+                            a =
+                                makeCopyHelp maxRank pools arg noted
+
+                            r =
+                                makeCopyHelp maxRank pools result a.w
+                        in
+                        setCopy copy (described (Structure (Fun1 { arg = a.var, result = r.var }))) r.w
+
+                    EmptyRecord1 closure ->
+                        setCopy copy (described (Structure (EmptyRecord1 closure))) noted
+
+                    Record1 { fields, ext } ->
+                        let
+                            done =
+                                copyAll maxRank pools (Dict.values fields) 0 [] noted
+
+                            e =
+                                makeCopyHelp maxRank pools ext done.w
+                        in
+                        setCopy copy (described (Structure (Record1 { fields = zipDict (Dict.keys fields) done.vars, ext = e.var }))) e.w
+
+            RigidVar name ->
+                setCopy copy (described (FlexVar (Just name))) noted
+
+            RigidSuper { classes, name } ->
+                setCopy copy (described (FlexSuper { classes = classes, name = Just name })) noted
+
+            Alias { home, name, args, real } ->
+                let
+                    done =
+                        copyAll maxRank pools (Array.map .var args) 0 [] noted
+
+                    r =
+                        makeCopyHelp maxRank pools real done.w
+                in
+                setCopy copy (described (Alias { home = home, name = name, args = Array.map2 (\arg var -> { name = arg.name, var = var }) args done.vars, real = r.var })) r.w
+
+            _ ->
+                { w = noted, var = copy }
+
+
+setCopy : Var -> UF.Descriptor -> (taken w : W) -> { w : W, var : Var }
+setCopy copy desc w =
+    { w = { w | store = UF.set copy desc w.store }, var = copy }
+
+
+copyAll : Int -> Int -> Array Var -> Int -> Array Var -> (taken w : W) -> { w : W, vars : Array Var }
+copyAll maxRank pools vars i acc w =
+    when Array.get i vars is
+        Nothing ->
+            { w = w, vars = acc }
+
+        Just var ->
+            let
+                one =
+                    makeCopyHelp maxRank pools var w
+            in
+            copyAll maxRank pools vars (i + 1) (Array.pushLast one.var acc) one.w
+
+
+restore : Var -> (taken store : UF.Store) -> UF.Store
+restore variable store =
+    let
+        desc =
+            UF.get variable store
+    in
+    if desc.copy < 0 then
+        store
+
+    else
+        restoreAll (childrenInOrder desc.content) 0 (UF.set variable { desc | rank = T.noRank, mark = T.noMark, copy = -1 } store)
+
+
+restoreAll : Array Var -> Int -> (taken store : UF.Store) -> UF.Store
+restoreAll vars i store =
+    when Array.get i vars is
+        Nothing ->
+            store
+
+        Just var ->
+            restoreAll vars (i + 1) (restore var store)

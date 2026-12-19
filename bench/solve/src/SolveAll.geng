@@ -1,0 +1,68 @@
+module SolveAll exposing (Decoded, decode, isDump, render, report, solve)
+
+{-| What both drivers run: a package's dumped constraints (`GENG_DUMP_SOLVE`,
+geng-lang `m4-self-host.md` §SH12) decoded, solved by `Geng.Solve`, and
+written as the Haskell writes its `.solved.txt`. Each phase is its own
+function so a driver can read the clock between them.
+-}
+
+import Bytes exposing (Bytes)
+import Geng.Solve as Solve
+import Geng.Solve.Read as Read
+import Geng.Solve.Render as Render
+import Geng.Solve.V1 as V1
+import Int64
+import Protobuf.Decode as Decode
+import Time
+
+
+type alias Decoded =
+    { name : String
+    , input : Read.Input
+    }
+
+
+isDump : String -> Bool
+isDump name =
+    String.endsWith ".solve.pb" name
+
+
+{-| Each file's module name and its constraint. -}
+decode : Array { name : String, data : Bytes } -> Result String (Array Decoded)
+decode files =
+    Result.sequenceMap decodeOne files
+
+
+decodeOne : { name : String, data : Bytes } -> Result String Decoded
+decodeOne file =
+    when Decode.decode V1.decodeDump file.data is
+        Err _ ->
+            Err (file.name ++ ": not a geng.solve.v1.Dump")
+
+        Ok dump ->
+            when Read.fromDump dump is
+                Err problem ->
+                    Err (file.name ++ ": " ++ problem)
+
+                Ok input ->
+                    Ok { name = String.dropLast (String.count ".solve.pb") file.name, input = input }
+
+
+solve : Array Decoded -> Array { name : String, result : Solve.Result }
+solve decoded =
+    Array.map (\d -> { name = d.name, result = Solve.run d.input.variables d.input.constraint }) decoded
+
+
+{-| Each module's `<Module>.solved.txt` and its text. -}
+render : Bool -> Array { name : String, result : Solve.Result } -> Array { name : String, text : String }
+render brief solved =
+    Array.map (\s -> { name = s.name ++ ".solved.txt", text = Render.result brief s.result }) solved
+
+
+report : Int -> Time.Posix -> Time.Posix -> Time.Posix -> Time.Posix -> String
+report modules start decoded solved rendered =
+    let
+        ms a b =
+            String.fromInt (Int64.toInt (Time.inMilliseconds (Time.diff a b)))
+    in
+    "solve " ++ ms decoded solved ++ " ms, decode " ++ ms start decoded ++ " ms, render " ++ ms solved rendered ++ " ms, " ++ String.fromInt modules ++ " modules\n"

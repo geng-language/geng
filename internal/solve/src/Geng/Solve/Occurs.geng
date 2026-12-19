@@ -1,0 +1,134 @@
+module Geng.Solve.Occurs exposing (children, cyclic, occurs)
+
+{-| The Haskell compiler's `Type.Occurs`: whether a variable's type holds
+itself. -}
+
+import Dict exposing (Dict)
+import Geng.Solve.Type exposing (Content(..), FlatType(..), Var)
+import Geng.Solve.UnionFind as UF
+
+
+{-| `Occurs.occurs`: a variable met again on the way down. The variables seen
+are compared as points, not as classes, as the Haskell compares them. -}
+occurs : Var -> UF.Store -> Bool
+occurs var store =
+    occursHelp [] var False store
+
+
+occursHelp : Array Var -> Var -> Bool -> UF.Store -> Bool
+occursHelp seen var foundCycle store =
+    if Array.member var seen then
+        True
+
+    else
+        let
+            newSeen =
+                Array.pushLast var seen
+
+            content =
+                (UF.get var store).content
+        in
+        when content is
+            Structure term ->
+                when term is
+                    App1 { args } ->
+                        occursR newSeen args (Array.length args - 1) foundCycle store
+
+                    Fun1 { arg, result } ->
+                        occursHelp newSeen arg (occursHelp newSeen result foundCycle store) store
+
+                    EmptyRecord1 _ ->
+                        foundCycle
+
+                    Record1 { fields, ext } ->
+                        let
+                            values =
+                                Dict.values fields
+                        in
+                        occursHelp newSeen ext (occursR newSeen values (Array.length values - 1) foundCycle store) store
+
+            Alias { args } ->
+                occursR newSeen (Array.map .var args) (Array.length args - 1) foundCycle store
+
+            _ ->
+                foundCycle
+
+
+{-| `foldrM (occursHelp seen)`: from the `i`th variable back to the first. -}
+occursR : Array Var -> Array Var -> Int -> Bool -> UF.Store -> Bool
+occursR seen vars i found store =
+    when Array.get i vars is
+        Nothing ->
+            found
+
+        Just var ->
+            if i <= 0 then
+                occursHelp seen var found store
+
+            else
+                occursR seen vars (i - 1) (occursHelp seen var found store) store
+
+
+{-| `Occurs.cyclic`: a walk that keeps, by point id, the variables it is
+inside (1) and those it has left (2), so each class is walked once. -}
+cyclic : Dict Int Int -> Var -> UF.Store -> { table : Dict Int Int, found : Bool }
+cyclic table var store =
+    let
+        key =
+            UF.pointId var store
+    in
+    when Dict.get key table is
+        Just 1 ->
+            { table = table, found = True }
+
+        Just _ ->
+            { table = table, found = False }
+
+        Nothing ->
+            let
+                inside =
+                    anyCyclic (Dict.set key 1 table) (children (UF.get var store).content) 0 store
+            in
+            { table = Dict.set key 2 inside.table, found = inside.found }
+
+
+anyCyclic : Dict Int Int -> Array Var -> Int -> UF.Store -> { table : Dict Int Int, found : Bool }
+anyCyclic table vars i store =
+    when Array.get i vars is
+        Nothing ->
+            { table = table, found = False }
+
+        Just var ->
+            let
+                one =
+                    cyclic table var store
+            in
+            if one.found then
+                one
+
+            else
+                anyCyclic one.table vars (i + 1) store
+
+
+children : Content -> Array Var
+children content =
+    when content is
+        Structure term ->
+            when term is
+                App1 { args } ->
+                    args
+
+                Fun1 { arg, result } ->
+                    [ arg, result ]
+
+                EmptyRecord1 _ ->
+                    []
+
+                Record1 { fields, ext } ->
+                    Array.pushFirst ext (Dict.values fields)
+
+        Alias { args, real } ->
+            Array.pushFirst real (Array.map .var args)
+
+        _ ->
+            []

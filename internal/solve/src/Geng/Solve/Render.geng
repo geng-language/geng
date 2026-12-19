@@ -1,0 +1,471 @@
+module Geng.Solve.Render exposing (result)
+
+{-| A solve's result as the Haskell compiler's `Type.SolveDump.renderResult`
+writes it, byte for byte, so that the two can be compared with `cmp`: P1 of
+geng-lang `m4-self-host.md` (§SH12).
+
+One line an entry, each map in key order:
+
+    annotation <name> : <annotation>
+    node <id> <canonical type>
+    core <id> <Core type>
+    default <name> <canonical type>
+    literal <expression|pattern> <region> <value> <Basics type, or ->
+
+or, when the solve failed, `error <error>` for each error in order. Brief,
+as `GENG_DUMP_SOLVE_BRIEF` makes the Haskell's, a filled alias is written
+without its body and a Core record an alias names as the alias alone.
+
+-}
+
+import Dict
+import Geng.Core as Core
+import Geng.Solve as Solve
+import Geng.Solve.Type as T exposing (CanType(..), ErrorType(..))
+
+
+result : Bool -> Solve.Result -> String
+result brief solved =
+    when solved is
+        Solve.Errors errors ->
+            String.join "" (Array.map (\e -> "error " ++ error e ++ "\n") errors)
+
+        Solve.Solved s ->
+            String.join ""
+                [ String.join "" (Dict.foldl (\n a acc -> Array.pushLast ("annotation " ++ n ++ " : " ++ annotation brief a ++ "\n") acc) [] s.annotations)
+                , String.join "" (Dict.foldl (\i t acc -> Array.pushLast ("node " ++ String.fromInt i ++ " " ++ can brief t ++ "\n") acc) [] s.nodeTypes)
+                , String.join "" (Dict.foldl (\i t acc -> Array.pushLast ("core " ++ String.fromInt i ++ " " ++ core brief t ++ "\n") acc) [] s.coreNodeTypes)
+                , String.join "" (Dict.foldl (\n t acc -> Array.pushLast ("default " ++ n ++ " " ++ can brief t ++ "\n") acc) [] s.defaults)
+                , String.join "" (Array.map width s.literalWidths)
+                ]
+
+
+width : T.Width -> String
+width w =
+    "literal "
+        ++ (when w.site is
+                T.InPattern ->
+                    "pattern "
+
+                T.InExpression ->
+                    "expression "
+           )
+        ++ region w.region
+        ++ " "
+        ++ w.value
+        ++ " "
+        ++ Maybe.withDefault "-" w.width
+        ++ "\n"
+
+
+home : T.ModuleName -> String
+home h =
+    h.package ++ ":" ++ h.module_
+
+
+qual : T.ModuleName -> String -> String
+qual h n =
+    home h ++ "." ++ n
+
+
+region : T.Region -> String
+region r =
+    String.fromInt r.startRow ++ ":" ++ String.fromInt r.startCol ++ "-" ++ String.fromInt r.endRow ++ ":" ++ String.fromInt r.endCol
+
+
+spaced : Array String -> String
+spaced =
+    String.join " "
+
+
+className : T.Classes -> String
+className c =
+    if c == T.num then
+        "Num"
+
+    else if c == T.integral then
+        "Integral"
+
+    else if c == T.fractional then
+        "Fractional"
+
+    else
+        "Bits"
+
+
+annotation : Bool -> T.Annotation -> String
+annotation brief a =
+    "forall"
+        ++ String.join "" (Array.map (\v -> " " ++ v.name ++ " [" ++ String.join ", " (Array.map (\c -> qual c.home c.name) v.classes) ++ "]") a.vars)
+        ++ " . "
+        ++ can brief a.tipe
+
+
+can : Bool -> CanType -> String
+can brief t =
+    when t is
+        TLambda { arg, result = r } ->
+            "(-> " ++ can brief arg ++ " " ++ can brief r ++ ")"
+
+        TVar n ->
+            n
+
+        TType { home = h, name, args } ->
+            "(" ++ spaced (Array.pushFirst (qual h name) (Array.map (can brief) args)) ++ ")"
+
+        TRecord { fields, ext } ->
+            "{"
+                ++ String.join ", " (Dict.foldl (\f field acc -> Array.pushLast (f ++ "@" ++ String.fromInt field.order ++ ": " ++ can brief field.tipe) acc) [] fields)
+                ++ (when ext is
+                        Just e ->
+                            " | " ++ e
+
+                        Nothing ->
+                            ""
+                   )
+                ++ "}"
+
+        TAlias { home = h, name, args, aliasType } ->
+            let
+                parts =
+                    when aliasType is
+                        T.Holey { nominal, tipe } ->
+                            { kind = "holey", nominal = nominal, body = tipe }
+
+                        T.Filled { nominal, tipe } ->
+                            { kind = "filled", nominal = nominal, body = tipe }
+            in
+            "(alias "
+                ++ qual h name
+                ++ " ["
+                ++ String.join ", " (Array.map (\a -> a.name ++ " = " ++ can brief a.tipe) args)
+                ++ "] "
+                ++ parts.kind
+                ++ (if parts.nominal then
+                        " nominal"
+
+                    else
+                        " plain"
+                   )
+                ++ (if brief then
+                        ""
+
+                    else
+                        " " ++ can brief parts.body
+                   )
+                ++ ")"
+
+
+core : Bool -> Core.Type -> String
+core brief t =
+    when t is
+        Core.TVar n ->
+            n
+
+        Core.TCon { name, args } ->
+            "(" ++ spaced (Array.pushFirst (qual name.home name.name) (Array.map (core brief) args)) ++ ")"
+
+        Core.TFun { args, result = r } ->
+            "(fn " ++ spaced (Array.map (core brief) args) ++ " -> " ++ core brief r ++ ")"
+
+        Core.TRecord { fields, row, alias } ->
+            if brief && alias /= Nothing then
+                "@" ++ Maybe.withDefault "" (Maybe.map (\a -> qual a.home a.name) alias)
+
+            else
+                coreRecord brief fields row alias
+
+        Core.TForall { vars, constraints, body } ->
+            "(forall ["
+                ++ spaced vars
+                ++ "] ["
+                ++ String.join ", " (Array.map (\c -> qual c.className.home c.className.name ++ " " ++ core brief c.type_) constraints)
+                ++ "] "
+                ++ core brief body
+                ++ ")"
+
+
+coreRecord : Bool -> Array Core.FieldType -> Maybe String -> Maybe Core.QualName -> String
+coreRecord brief fields row alias =
+    "{"
+        ++ String.join ", " (Array.map (\f -> f.field ++ ": " ++ core brief f.type_) fields)
+        ++ (when row is
+                Just r ->
+                    " | " ++ r
+
+                Nothing ->
+                    ""
+           )
+        ++ "}"
+        ++ (when alias is
+                Just a ->
+                    "@" ++ qual a.home a.name
+
+                Nothing ->
+                    ""
+           )
+
+
+error : T.Error -> String
+error err =
+    when err is
+        T.BadExpr { region = r, category, tipe, expected } ->
+            "bad-expr " ++ region r ++ " " ++ categoryOf category ++ " " ++ errorType tipe ++ " " ++ expectedOf expected
+
+        T.BadPattern { region = r, category, tipe, expected } ->
+            "bad-pattern " ++ region r ++ " " ++ pCategory category ++ " " ++ errorType tipe ++ " " ++ pExpected expected
+
+        T.InfiniteType { region = r, name, tipe } ->
+            "infinite " ++ region r ++ " " ++ name ++ " " ++ errorType tipe
+
+        T.AnnotationTooGeneral { region = r, name, var } ->
+            "too-general " ++ region r ++ " " ++ name ++ " " ++ var
+
+
+errorType : ErrorType -> String
+errorType t =
+    when t is
+        ELambda { arg, result = r, more } ->
+            "(-> " ++ spaced (Array.map errorType (Array.prepend [ arg, r ] more)) ++ ")"
+
+        EInfinite ->
+            "infinite"
+
+        EError ->
+            "error"
+
+        EFlexVar n ->
+            "?" ++ n
+
+        EFlexSuper { classes, name } ->
+            "?" ++ name ++ supers classes
+
+        ERigidVar n ->
+            "!" ++ n
+
+        ERigidSuper { classes, name } ->
+            "!" ++ name ++ supers classes
+
+        EType { home = h, name, args } ->
+            "(" ++ spaced (Array.pushFirst (qual h name) (Array.map errorType args)) ++ ")"
+
+        ERecord { fields, ext } ->
+            "{"
+                ++ String.join ", " (Dict.foldl (\f ft acc -> Array.pushLast (f ++ ": " ++ errorType ft) acc) [] fields)
+                ++ (when ext is
+                        T.Closed ->
+                            ""
+
+                        T.FlexOpen e ->
+                            " | ?" ++ e
+
+                        T.RigidOpen e ->
+                            " | !" ++ e
+                   )
+                ++ "}"
+
+        EAlias { home = h, name, args, real } ->
+            "(alias " ++ qual h name ++ " [" ++ String.join ", " (Array.map (\a -> a.name ++ " = " ++ errorType a.tipe) args) ++ "] " ++ errorType real ++ ")"
+
+
+supers : T.Classes -> String
+supers classes =
+    "[" ++ String.join ", " (Array.map className (T.classList classes)) ++ "]"
+
+
+expectedOf : T.Expected ErrorType -> String
+expectedOf expected =
+    when expected is
+        T.NoExpectation t ->
+            "(no-expectation " ++ errorType t ++ ")"
+
+        T.FromContext { region = r, context, tipe } ->
+            "(from-context " ++ region r ++ " " ++ contextOf context ++ " " ++ errorType tipe ++ ")"
+
+        T.FromAnnotation { name, arity, sub, tipe } ->
+            "(from-annotation "
+                ++ name
+                ++ " "
+                ++ String.fromInt arity
+                ++ " "
+                ++ (when sub is
+                        T.TypedIfBranch i ->
+                            "if-branch " ++ String.fromInt i
+
+                        T.TypedCaseBranch i ->
+                            "case-branch " ++ String.fromInt i
+
+                        T.TypedBody ->
+                            "body"
+                   )
+                ++ " "
+                ++ errorType tipe
+                ++ ")"
+
+
+contextOf : T.Context -> String
+contextOf context =
+    when context is
+        T.ArrayEntry i ->
+            "(array-entry " ++ String.fromInt i ++ ")"
+
+        T.Negate ->
+            "negate"
+
+        T.OpLeft n ->
+            "(op-left " ++ n ++ ")"
+
+        T.OpRight n ->
+            "(op-right " ++ n ++ ")"
+
+        T.IfCondition ->
+            "if-condition"
+
+        T.IfBranch i ->
+            "(if-branch " ++ String.fromInt i ++ ")"
+
+        T.CaseBranch i ->
+            "(case-branch " ++ String.fromInt i ++ ")"
+
+        T.CallArity { callee, arity } ->
+            "(call-arity " ++ maybeName callee ++ " " ++ String.fromInt arity ++ ")"
+
+        T.CallArg { callee, index } ->
+            "(call-arg " ++ maybeName callee ++ " " ++ String.fromInt index ++ ")"
+
+        T.RecordAccess { recordRegion, record, fieldRegion, field } ->
+            "(record-access " ++ region recordRegion ++ " " ++ Maybe.withDefault "-" record ++ " " ++ region fieldRegion ++ " " ++ field ++ ")"
+
+        T.RecordUpdateKeys keys ->
+            "(record-update-keys" ++ String.join "" (Array.map (\k -> " " ++ k.name ++ "@" ++ region k.region) keys) ++ ")"
+
+        T.RecordUpdateValue n ->
+            "(record-update-value " ++ n ++ ")"
+
+        T.Destructure ->
+            "destructure"
+
+        T.AnnotationContext ->
+            "annotation"
+
+        T.Refinement n ->
+            "(refinement " ++ n ++ ")"
+
+
+maybeName : T.MaybeName -> String
+maybeName m =
+    when m is
+        T.FuncName n ->
+            "func:" ++ n
+
+        T.CtorName n ->
+            "ctor:" ++ n
+
+        T.OpName n ->
+            "op:" ++ n
+
+        T.NoName ->
+            "-"
+
+
+categoryOf : T.Category -> String
+categoryOf category =
+    when category is
+        T.CatArray ->
+            "array"
+
+        T.CatNumber ->
+            "number"
+
+        T.CatFloat ->
+            "float"
+
+        T.CatString ->
+            "string"
+
+        T.CatChar ->
+            "char"
+
+        T.CatIf ->
+            "if"
+
+        T.CatCase ->
+            "case"
+
+        T.CallResult m ->
+            "(call-result " ++ maybeName m ++ ")"
+
+        T.CatLambda ->
+            "lambda"
+
+        T.Accessor n ->
+            "(accessor " ++ n ++ ")"
+
+        T.Access n ->
+            "(access " ++ n ++ ")"
+
+        T.CatRecord ->
+            "record"
+
+        T.Effects ->
+            "effects"
+
+        T.Local n ->
+            "(local " ++ n ++ ")"
+
+        T.Foreign n ->
+            "(foreign " ++ n ++ ")"
+
+        T.Annotated ->
+            "annotated"
+
+
+pExpected : T.PExpected ErrorType -> String
+pExpected expected =
+    when expected is
+        T.PNoExpectation t ->
+            "(no-expectation " ++ errorType t ++ ")"
+
+        T.PFromContext { region = r, context, tipe } ->
+            "(from-context " ++ region r ++ " " ++ pContext context ++ " " ++ errorType tipe ++ ")"
+
+
+pContext : T.PContext -> String
+pContext context =
+    when context is
+        T.PTypedArg { name, index } ->
+            "(typed-arg " ++ name ++ " " ++ String.fromInt index ++ ")"
+
+        T.PCaseMatch i ->
+            "(case-match " ++ String.fromInt i ++ ")"
+
+        T.PCtorArg { name, index } ->
+            "(ctor-arg " ++ name ++ " " ++ String.fromInt index ++ ")"
+
+        T.PArrayEntry i ->
+            "(array-entry " ++ String.fromInt i ++ ")"
+
+
+pCategory : T.PCategory -> String
+pCategory category =
+    when category is
+        T.PRecord ->
+            "record"
+
+        T.PArray ->
+            "array"
+
+        T.PCtor n ->
+            "(ctor " ++ n ++ ")"
+
+        T.PInt ->
+            "int"
+
+        T.PStr ->
+            "str"
+
+        T.PChr ->
+            "chr"
+
+        T.PBool ->
+            "bool"
