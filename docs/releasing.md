@@ -5619,5 +5619,13 @@ there or is not the tree's.
 | warm `geng make`, two-module application, nene | 1.85 s | 0.50 s |
 
 On the NFS hosts of §DC28 the same build took 3.4 s (physical) and 5.7 s (a
-VM), about twice and three times nene's, so about 1 s and 1.5 s are what to
-expect there once the record ships.
+VM). With a tarball that ships the record, `geng-nfs-measure.sh` there:
+
+| warm `geng make` | before | after |
+|---|---|---|
+| nene, local disk | 1.8 s | 0.52 s |
+| NFS, a physical host | 3.4 s | 1.00–1.05 s |
+| NFS, a VM | 5.7 s | 1.41–1.58 s |
+
+`geng doc` in the same application, which has a dependency and so asks the
+binary (§DC28), did not move: 1.65–1.75 s and 1.98–2.13 s there, 0.8 s here.
