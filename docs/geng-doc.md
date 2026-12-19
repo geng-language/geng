@@ -2074,6 +2074,14 @@ standard library with the binary before and after:
 | puritty's `app/linux`, 33 packages | 1.19 s | 0.51 s |
 | of that, the binary | | 0.13 s |
 
+On the NFS hosts of §DC28, `geng-nfs-measure.sh` with a tarball of this
+change, the same two-module application:
+
+| warm `geng doc` | before | after |
+|---|---|---|
+| NFS, a physical host | 1.65–1.75 s | 0.60–0.69 s |
+| NFS, a VM | 1.98–2.13 s | 0.94–0.99 s |
+
 What is left of puritty's is the front end reading and showing the lookup,
 and the binary's 0.13 s is mostly hashing the sources that name each
 dependency's artifacts. Every answer was compared byte for byte with the
