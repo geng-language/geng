@@ -1,0 +1,317 @@
+# M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
+
+Status: **survey, measured on gmktec7; six questions for Gilbert in §SH9.**
+The work is on the branch `compiler`, in this repository and in any sibling
+that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
+2026-12-18).
+
+This is the item D797 deferred ("the self-hosted front end is ported after
+both"). Both are done: refinement types (`m4-refine.md`) and the difficult
+native application (puritty, `m4-puritty.md`), followed by the Story Point
+Saloon on the BEAM and in the browser. DESIGN §5's M4 is "self-host the
+frontend, incrementally, gated on byte-identical Core against the Haskell
+frontend per phase." This survey works out what that takes, against the
+tree as it is after 0.1.0.
+
+**Gilbert's constraint (2026-12-18): the bootstrap is a released compiler.**
+An installed 0.1.0 compiles the Geng compiler in this workspace. The Haskell
+in this tree is never the bootstrap: it stays only as the oracle until it is
+removed. §SH7 works out what follows from that.
+
+A word on names. In this tree the "front end" is the Geng command-line
+program (`compiler/src`, built as `compiler/app`), and the "backend" is the
+Haskell binary (`compiler/geng`), which does the parsing, the type checking,
+the lowering, the passes and the JavaScript. That is the opposite of the
+usual sense. DESIGN §5's "self-host the frontend" means porting the Haskell
+binary. In this document, **the port** means that, and **the compiler in Geng**
+means the result: one Geng program that does everything `geng` does today.
+
+## SH1 · What is Geng already
+
+Line counts by `wc -l`, sources only, tests left out.
+
+| piece | where | lines | what the port gets from it |
+|---|---|---:|---|
+| the command line | `compiler/src`, `compiler/cli` | 37,218 | everything outside the binary: packages, resolution, git, `geng doc`, `help`, `test`, `profile`, protobuf generation. It builds the binary's JSON command (`Compiler/Backend.geng:273`) |
+| the parser and the Source AST | `std/compiler` | 13,405 (5,748 of them generated letter tables) | a full parser with positions, literal text as written, and doc comments. It is held to the Haskell parser by `harness/fmt.py` (D86), which requires byte-identical Core after formatting |
+| the formatter | `std/format/src` | 29,819 | not on the compile path |
+| Core: model, codec, writer, linker | `internal/core-wire` | 9,716 | `Geng.Core`, a reader and a writer byte-identical with the Haskell writer (D381, the `wire` gate), and `Link` (899 lines, a port of part of `Core/Program.hs`) |
+| BEAM backend | `internal/beam-backend` | 7,421 | reads Core after the passes |
+| C backend | `internal/c-backend` | 10,930 | reads Core after the passes |
+| refinement checker | `internal/refine`, `internal/sat` | 26,535 | reads Core as lowered (D797, D798) |
+| ownership checker | `internal/own` | 7,138 | reads Core as lowered |
+
+`compiler/app` already compiles about 140,000 lines of Geng: the command
+line, the formatter's library, both backends, the checkers and `core`. It is
+the largest Geng program there is, and the binary builds it in 31 s (§SH5).
+
+The two backends and the checkers run on node, in a worker thread with a
+1 GiB stack (`Terminal/BackendWorker.geng`). No part of the compiler runs
+natively in a release. Native builds of it exist only as benchmarks
+(`bench/native-self`, `bench/native-fmt`).
+
+## SH2 · What is left in Haskell
+
+`compiler/compiler/src` is 78,749 lines, `compiler/builder/src` 8,407 and
+`compiler/terminal` 1,591. Here is what is left, grouped by the phase of §SH8
+that would port it:
+
+| phase | Haskell | lines | notes |
+|---|---|---:|---|
+| P2 · JavaScript | `Generate/` (CoreJS, Prim, Extern, Simulation, JavaScript builder, source maps, Html, Node), `Gren/Kernel.hs` | 6,437 + 293 | reads Core after the passes, as the BEAM and C backends do |
+| P3 · Core passes | `Core/Pass/*` (Specialize, FoldSpec, Transient, ArrayTransient, Mono, Inline, Float, FloatIn, Mutual, Case, TailCall, InPlace, Quad), `Core/Pass.hs`, `Erase`, `Lint`, `Prim`, `Program` (the rest of `link`), `Target`, `Order`, `Writes`, `Refs`, `Affine`, `Whole` | about 15,500 | `Core/Pass/*` alone is 12,339. Pass order is `Core/Pass.hs:219` |
+| P4 · the front | Canonicalize (7,867), Type (6,540), `Type/Resolve` (1,227, in Type's count), Nitpick (779), `Core/Lower` (2,517), `Optimize/DecisionTree` (476), `Gren/` interfaces, docs, modules, packages (3,296 besides Kernel), Reporting (14,110), Json (1,175), `Compile.hs` (473), the builder (8,407), the terminal (1,591) | about 46,000 | Reporting is the largest single piece: `Error/Syntax` 6,720, `Error/Canonicalize` 2,324, `Error/Type` 2,113, and the builder's `Exit` 1,873 more |
+| nothing to port | `Parse/` (10,667), `Core/Wire*` (3,001), `AST/` (1,730, rewritten as each phase needs it), `Core/Pretty`, `Dump`, `Stage` (debug output and the stage cut) | | already Geng, or scaffolding that goes away |
+
+**The size of the result, estimated.** The pieces already ported came out at
+1.1 to 1.35 times their Haskell: the parser without its tables is 4,921 lines
+of Haskell and 5,308 of Geng, the Core codec 2,610 and 3,512, and `link` 687
+and 899. So about 68,000 lines of Haskell to port becomes about 75,000 to
+90,000 lines of Geng. The compiler in Geng would then be about 230,000 lines
+with what it already holds: one and a half times what the binary compiles
+in 31 s today.
+
+## SH3 · The oracles that already exist
+
+Every phase is held to output the Haskell already produces and the harness
+already compares.
+
+| oracle | what it pins | where |
+|---|---|---|
+| `core-golden` | Core for 264 accept cases at four stages: lowered (`accept/`), after the JavaScript passes (`passed/`), after the native passes (`mono/`), and linked (`link/`) | `harness/core-golden/` |
+| `geng-hs-staged` | one build as four processes exchanging Core files, one of them Geng: the stage cut from `m2-seam.md` §DS3 | `harness/README.md`, `Core/Stage.hs` |
+| `run` | every corpus case's output on every target, JavaScript among them | `harness/run.py` |
+| reject cases | 170 cases, each refused with exactly the text in its `expected.txt` | `corpus/reject/` |
+| `docs` | `docs.json` for every standard package, and `geng doc` | `harness/docs.py` |
+| `cache` | every case built twice gives the same bytes | `harness/cache.py` |
+| `refine`, `own` | the checkers' reports, from Core as lowered | already Geng |
+
+What no oracle covers yet:
+
+- **Syntax errors.** Of the 170 reject cases, about a dozen are refused by
+  the parser (`UNEXPECTED SYMBOL` 2, `MISPLACED ATTRIBUTE` 5,
+  `UNFINISHED PARENTHESES` 1, `WEIRD NUMBER` 1, `UNEXPECTED NAME` 1,
+  `DIRECTION CONTROL CHARACTER` 2). `Reporting/Error/Syntax.hs` is 6,720
+  lines. The Geng parser reports dead ends (`Compiler/Parse/Module.geng:646`)
+  and has none of those messages.
+- **Interfaces.** `.greni` and the dependency cache's `.dat` are
+  `Data.Binary` (the builder, `Build.hs:805`, `Details.hs:560`). A Geng
+  compiler cannot write those bytes and should not try. No gate compares them.
+- **The JavaScript as text.** `run` compares what a program does, not the
+  bytes `CoreJS` writes. `cache` checks that the same compiler writes the
+  same bytes twice, not that two compilers agree.
+
+## SH4 · What the Haskell leans on that Geng does not have
+
+**Mutable state in the type checker.** The checker is impure in every part:
+
+- `Type/UnionFind.hs:42` is a `Point` holding an `IORef`, with weight,
+  descriptor and a global counter.
+- `Type/Solve.hs` keeps its rank pools in an `IOVector` and its
+  closed-alias cache (Dgmk41) in an `IORef`.
+- `Unify` is a CPS monad over `IO`.
+- `Compile.hs:156` hides all of it behind `unsafePerformIO`.
+
+`ffi.md` §F6 already answered how Geng does this: union-find on `core`'s
+transient (`Array.Builder`), threaded linearly. That is O(1) `get` and `set`
+on JavaScript and natively, with path compression, and with no new
+mechanism. The fallback is a mutable array from the FFI, used only if a
+measurement calls for it. §F6 also rules out a compiler hosted on the BEAM,
+where the transient is O(log n). What §F6 did not have is a measurement.
+`m4-compiler-ram.md` §CR2 has the size it must hold: before Dgmk41, puritty's
+`Main` had about 12 million unification variables live. Dgmk41 cut the live
+data to about a third, and §CR8 has the build's peak at 2.2 to 3.2 GB.
+
+**Global interning.** `Core/AST.hs:313` hash-conses every Core type into a
+global `IORef` table (`intern`), and the passes compare types by its ids.
+`Erase` and `Specialize` keep global memo tables of the same kind. In Geng,
+the table is a value the passes thread through, or ids are replaced by
+structural keys. `core-wire`'s writer already rebuilds the wire's interned
+tables from content (D381), so the bytes do not depend on which is chosen.
+
+**Parallelism.** The builder starts one thread per module and per package,
+which wait on each other's `MVar`s (`Build.hs:110`, `Details.hs:978`), and the
+binary runs with `-N`. A Geng program has one thread on node and one natively
+(`concurrency-native.md`). Measured in §SH5: the build loses 25% on one core.
+
+**Compact strings.** `Data.Name` and `Data.Utf8` are `ByteArray#` (imported
+in 103 and 25 files). In Geng these are `String`, whose comparisons and
+hashing cost what they cost on the host.
+
+**Pretty printing.** Reporting is written over `prettyprinter` and
+`ansi-wl-pprint` (`Reporting/Doc.hs`). The command line already has a
+printer of its own (`compiler/cli`), and the formatter has one.
+
+## SH5 · Measured: the bar the compiler in Geng has to meet
+
+These are `compiler/app`'s sources built cold, in a copy of the tree, with
+their own `GENG_HOME` and `.geng`, under `systemd-run MemoryMax=24G`,
+`/usr/bin/time -v`, node 22.22.3 from the devbox, and the binary and `app`
+as built on 2026-12-17.
+
+| build | wall | user CPU | peak RSS |
+|---|---:|---:|---:|
+| cold, 16 cores (two runs) | 31.0, 30.8 s | 51.0, 51.1 s | 1.35, 1.38 GB |
+| cold, one core (`taskset -c 3`, two runs) | 41.5, 38.4 s | 39.4 s | 1.32, 1.29 GB |
+| nothing changed | 12.0 s | | 1.41 GB |
+
+- **The Haskell binary's share:** 31.2 s of CPU out of 51.1 (a `GENG_BIN`
+  wrapper timed it). Its wall time is the whole build's, since it waits
+  through the refinement handshake. The other 20 s of CPU is node: the
+  command line, and the refinement and ownership checkers on Core.
+- **The binary's peak RSS is the build's** (1.37 GB).
+- **What `-N` buys:** 25% on this program. One core, which is what the
+  compiler in Geng would have, costs 7 to 10 s on a 31 s build.
+- **Geng on node against Geng natively, on compiler code**
+  (`bench/native-self`, the C backend compiling its own 91-file stage to
+  18.3 MB of C, best of three, run today): 655 ms natively under clang,
+  689 ms under gcc, 2,446 ms on node. That is 3.7 times faster natively.
+  `m3-memory.md` records `geng fmt --check` at 1.30 s natively against 4.19
+  on node.
+- **puritty's `Main`, the largest module there is:** 2.2 to 3.2 GB peak and
+  120 to 150 s for the build (`m4-compiler-ram.md` §CR8). Most of that is
+  the type checker on one module.
+
+Each output was compared: the two 16-core builds, the two one-core builds and
+the warm build all agree byte for byte. `compiler/app` itself differs from
+them, since it was built before the ten commits to the front end since
+2026-12-17 20:02.
+
+What is **not** measured, since it needs code that does not exist: how fast a
+solver written in Geng is. That is the main risk named in DESIGN §5, and P1
+in §SH8 exists to measure it first.
+
+## SH6 · Which runtime the compiler in Geng runs on
+
+The command line is `runtime = "node"`. It reads files, starts git, `erlc`
+and the C compiler, and serves `geng package preview` through `node`'s APIs.
+The compiler in Geng could:
+
+- **Stay on node.** This is how everything Geng in the compiler runs today.
+  It is one process, the backends' worker thread with its large stack stays,
+  and nothing new is needed. The cost is §SH5's factor of 3.7.
+- **Run natively.** That is 3.7 times faster on compiler code by today's
+  measurement, enough to beat what the binary's 16 cores buy. Natively is
+  also where `native-faster-than-node` (Gilbert's goal) is measured. The
+  cost: the command line moves from `node`'s APIs to `os`'s, every
+  release's binary is built by the C backend for each platform it ships
+  for, and the deep recursion the worker's 1 GiB stack was made for has to
+  fit native stacks.
+
+The code that compiles is portable either way: the parser, the checkers,
+`core-wire` and the backends are `runtime = "any"`, and the port would be
+too. Only the command line is tied to a host. So the choice can wait until
+the port is done, as long as every phase is benchmarked on both, as
+`bench/native-self` does for the C backend.
+
+## SH7 · Bootstrapping with 0.1.0
+
+**The stages.** These are the usual three, with a fixed point at the end:
+
+1. **Stage 0** is an installed 0.1.0: its `geng`, its standard library and its
+   Haskell binary, as the binary tarball installs them. It is pinned by
+   version and by the tarball's SHA-256, and kept outside the tree.
+2. **Stage 1** is the compiler in Geng, built by stage 0.
+3. **Stage 2** is the same sources, built by stage 1.
+4. **Stage 3** is built by stage 2, and must be stage 2 byte for byte. The
+   front end's build already does this (`build_front_end.sh`'s second build,
+   Dgmk100); here it becomes the gate's.
+
+While the port is partway, stage 1 is the command line plus whichever phases
+are Geng, and it still runs the in-tree Haskell binary for the rest
+(`GENG_BIN`). That binary is then the oracle and the unported part, and never
+what compiles the compiler.
+
+**What follows:**
+
+- **The compiler's sources are written in 0.1.0's language.** A feature added
+  on the branch cannot be used by the compiler until a stage 0 that has it is
+  pinned. This is the register's "pinned bootstrap compiler" item
+  (`open-items.md`, Dnene64): "a bootstrap release the compiler's and `core`'s
+  sources are held to by a gate, moved past a feature before the compiler
+  uses it." 0.1.0 is that release.
+- **Which standard library stage 1 is built against** is open (§SH9 Q3). If
+  it is stage 0's own, stage 1 needs nothing the branch adds to `std/`, and
+  `std/` can change freely. If it is the workspace's, every `core` change on
+  the branch has to compile under 0.1.0's binary: no new primitive, no new
+  wire field. That is Dnene64's problem again, which the front end's
+  bootstrap build already works around with `GENG_BOOTSTRAP`.
+- **`main` keeps moving.** 0.1.x fixes land on `main` and are merged into
+  `compiler`. A fix to the Haskell then has to be ported too, so every such
+  fix should arrive with a corpus case, which the oracle then holds the port
+  to.
+- **Stage 0 before the tag.** `v0.1.0` is not tagged yet (§RL21.9: "nothing
+  is tagged yet"), and no 0.1.0 is installed on gmktec7. Until nene publishes
+  it, a binary tarball built from `main` by `release/bin-tarball.sh` can stand
+  in, pinned by its hash and replaced by the release's tarball when there is
+  one (§SH9 Q5).
+- **The end.** When the last phase lands, the Haskell, `gren.cabal`, GHC in
+  the devbox and the source tarball's build of the binary all go. The next
+  release is the first built by a Geng compiler, and the release after it
+  pins that one as its stage 0.
+
+## SH8 · The phases
+
+Each phase replaces one piece of the Haskell with Geng and is done when that
+piece's oracle agrees. Throughout, the corpus passes on every target, since
+the Haskell runs the rest.
+
+| phase | what moves to Geng | its oracle | done when |
+|---|---|---|---|
+| **P0 · stage 0** | nothing. `compiler/app` is built by an installed 0.1.0 instead of the in-tree binary, and the stage 1 → 2 → 3 fixed point becomes a gate | byte-identical stage 2 and 3 | the gates pass with `app` built this way |
+| **P1 · the solver, measured** | `Type/UnionFind`, `Unify`, `Solve`, `Occurs`, `Instantiate`, on the transient | the annotations and node types the Haskell writes (`GENG_DUMP_TYPES`), from the same constraints. The constraints come from a dump the Haskell writes for this phase only | it agrees on the corpus and `core`, and puritty's `Main` has been timed and its memory measured, on node and natively. **This is a decision point:** if it is far behind, §F6's fallback is taken, or the plan is looked at again, before anything else is ported |
+| **P2 · JavaScript** | `Generate/` and the kernel's chunks, reading Core after the passes as the BEAM and C backends do | `run` on every JavaScript target, and the generated JavaScript compared byte for byte with the Haskell's over the corpus (a new check) | node and browser builds stop the binary at `passed`, as native and BEAM builds do |
+| **P3 · the passes** | `Core/Pass/*`, `Erase`, the rest of `link`, the type table | `core-golden`'s `passed/`, `mono/` and `link/` | every build stops the binary at Core as lowered, where the refinement cut already stops it |
+| **P4 · the front** | canonicalize, constraints, instance resolution, nitpick, lowering, interfaces, `docs.json`, the builder, Reporting, the JSON command | `core-golden`'s `accept/`, the reject cases' text, `docs`, `cache` | the binary is no longer started |
+| **P5 · the Haskell goes** | nothing is left | everything, with no binary in the tree | `compiler/compiler`, `builder`, `terminal` and GHC are removed |
+
+**Why this order.** P1 puts the risk DESIGN §5 named ("the performance floor
+of the whole compiler") ahead of the work that depends on it. P1 costs about
+6,500 lines, plus a dump that is thrown away. After that, the order runs from
+the back to the front, and each phase moves the binary's last stage one cut
+earlier, along cuts it already has (`GENG_STAGE_WRITE=passed`, the
+refinement cut). That way the Haskell runs only one contiguous prefix at
+every step, and no intermediate AST other than Core has to be written for
+another process. The alternative, from the front to the back, would need
+`Can.Module` and the solved types serialized to cross from Geng back into
+Haskell. P4 is the largest phase, and it can be broken up internally by
+module type (as P1 stands alone), but it lands as one cut, since the first
+thing it can be checked against is Core as lowered.
+
+**Things P4 has to decide when it gets there:**
+
+- **The interface format.** `Data.Binary` cannot be kept. The candidate is a
+  `.proto` schema compiled by `geng generate protobuf`, as Core's is.
+- **Parallel builds.** With one thread, the 25% from §SH5 either goes, or
+  comes back by running modules or packages in separate processes, as
+  `Terminal/BackendWorker` already runs workers.
+- **Syntax errors** (§SH9 Q2).
+
+## SH9 · Questions for Gilbert
+
+1. **Is P1, the solver measured first, worth its throwaway dump?** Leaning:
+   yes. It is the one place DESIGN §5 and §F6 both expect trouble, and
+   finding it after P2 and P3 would mean 22,000 lines ported before the
+   answer.
+2. **Do errors have to match the Haskell's text byte for byte?** The reject
+   cases make that the bar, and it is what makes P4 checkable. But
+   `Error/Syntax.hs`'s 6,720 lines of messages are covered by about a dozen
+   cases, and the Geng parser has none of them. Leaning: byte for byte
+   everywhere, with corpus cases added first to pin the Haskell's syntax
+   messages, so the port has something to agree with. Improving messages
+   waits until the Haskell is gone.
+3. **Is stage 1 built against stage 0's standard library or the
+   workspace's?** Leaning: stage 0's. Then the branch's `std/` is free to
+   change, and only stage 2 onward reads it. The cost is that the compiler
+   cannot use a new `core` function until stage 0 moves past it.
+4. **Which host, node or native, and when is that decided?** Leaning: keep
+   node through P4, measure every phase both ways as `bench/native-self`
+   does, and decide at P5 on those numbers. The 3.7 times measured today
+   argues for native. The move of the command line to `os` is a piece of
+   work of its own.
+5. **Stage 0 before `v0.1.0` is published:** a binary tarball from `main`
+   built here and pinned by hash, swapped for the release's when nene
+   publishes it? Leaning: yes, so P0 need not wait.
+6. **Byte-identical JavaScript in P2,** a comparison no gate makes today?
+   Leaning: yes. `run` alone would let a difference through that no case
+   happens to observe. A text diff over the corpus's JavaScript is cheap.

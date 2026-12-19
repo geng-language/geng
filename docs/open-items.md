@@ -8974,6 +8974,12 @@ every milestone piece starts (a survey that is meant to find things):
       end's first build needs no earlier `app` now, `compiler/bootstrap.js`
       writing the backend's command; a compiler in Geng alone still needs a
       first stage, which is this item.*
+      *2026-12-18, on gmktec7 (`m4-self-host.md`): Gilbert, the port starts,
+      on a branch `compiler`, and an installed 0.1.0 is the first stage:
+      it compiles the compiler in Geng, and the in-tree Haskell is only
+      the oracle. §SH7 works out the stages and what the compiler's
+      sources may then use; §SH8 proposes six phases, the solver measured
+      first; six questions in §SH9.*
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted
