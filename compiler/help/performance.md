@@ -351,7 +351,10 @@ runningTotals numbers =
             , built = Builder.pushLast (acc.total + n) acc.built
             }
     in
-    Array.foldl step { total = 0, built = Builder.empty (Array.length numbers) } numbers
+    Array.foldl
+        step
+        { total = 0, built = Builder.empty (Array.length numbers) }
+        numbers
         |> .built
         |> Builder.toArray
 ```
@@ -631,10 +634,16 @@ flattenBinop expr =
 flattenBinopHelp expr rightOperands rightOps =
     when expr.value is
         Binops { left, operator, right } ->
-            flattenBinopHelp left (Builder.pushLast right rightOperands) (Builder.pushLast operator rightOps)
+            flattenBinopHelp
+                left
+                (Builder.pushLast right rightOperands)
+                (Builder.pushLast operator rightOps)
 
         _ ->
-            { operands = Array.pushFirst expr (Array.reverse (Builder.toArray rightOperands))
+            { operands =
+                Builder.toArray rightOperands
+                    |> Array.reverse
+                    |> Array.pushFirst expr
             , ops = Array.reverse (Builder.toArray rightOps)
             }
 ```

@@ -1,4 +1,4 @@
-# Simulation
+# Simulating a program: `geng simulate`
 
 `geng simulate` runs a program's tasks on a simulated clock, file system and
 child processes, through every order their events can complete in, and
@@ -32,9 +32,17 @@ counter =
 bump : FileSystem.Permission -> Task FileSystem.Error {}
 bump fs =
     FileSystem.readFile fs counter
-        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
-        |> Task.andThen (\n -> FileSystem.writeFile fs (Bytes.fromString (String.fromInt (n + 1))) counter)
+        |> Task.map (\bytes -> String.fromInt (countIn bytes + 1))
+        |> Task.andThen
+            (\text -> FileSystem.writeFile fs (Bytes.fromString text) counter)
         |> Task.map (\_ -> {})
+
+
+countIn : Bytes.Bytes -> Int
+countIn bytes =
+    Bytes.toString bytes
+        |> Maybe.andThen String.toInt
+        |> Maybe.withDefault 0
 
 
 {-| Two bumps at once, from a count of zero. -}
@@ -51,7 +59,11 @@ twoBumps fs =
                         Task.succeed {}
 
                     other ->
-                        Task.fail ("the count is " ++ Maybe.withDefault "not text" other ++ ", not 2")
+                        Task.fail
+                            ("the count is "
+                                ++ Maybe.withDefault "not text" other
+                                ++ ", not 2"
+                            )
             )
 
 
@@ -162,10 +174,18 @@ compiler =
     Simulation.program "cc"
         (\arguments ->
             if Array.member "bad.c" arguments then
-                { exitCode = 1, output = Bytes.empty, errors = Bytes.fromString "bad.c:3: error\n", milliseconds = 40 }
+                { exitCode = 1
+                , output = Bytes.empty
+                , errors = Bytes.fromString "bad.c:3: error\n"
+                , milliseconds = 40
+                }
 
             else
-                { exitCode = 0, output = Bytes.empty, errors = Bytes.empty, milliseconds = 40 }
+                { exitCode = 0
+                , output = Bytes.empty
+                , errors = Bytes.empty
+                , milliseconds = 40
+                }
         )
 ```
 

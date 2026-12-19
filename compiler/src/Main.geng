@@ -143,6 +143,8 @@ type alias Context =
     , stdin : WebStream.Readable Bytes
     , useColor : Bool
     , interactive : Bool
+    -- the terminal's width, when there is one
+    , columns : Maybe Int
     , cacheRoot : Compiler.Paths.CacheRoot
     , corePath : Path
     , backendPath : Path
@@ -225,6 +227,7 @@ start env =
                 , stderr = env.stderr
                 , stdin = env.stdin
                 , interactive = interactiveTerminal
+                , columns = Maybe.map (\config -> config.columns) terminalConfig
                 , useColor = useColor
                 , cacheRoot = cacheRoot
                 , corePath = corePath
@@ -1915,7 +1918,7 @@ commandHelp context compilerPath opts =
                 else
                     let
                         answered =
-                            Terminal.Guide.answer style pages opts.topic
+                            Terminal.Guide.answer style context.columns pages opts.topic
                     in
                     WebStream.Log.string context.stdout answered.output
                         |> Task.map (\_ -> answered.status)

@@ -1897,3 +1897,54 @@ save".
 **Measured** on nene: the first build of `std/argparse`'s copy, from start
 to the URL, 0.8 s with the cache warm. From a save to the new pages being
 served, debounce included, 0.74 s.
+
+## DC27 · Dnene179 · `geng help` fits in 80 columns (2026-12-18, on nene)
+
+`geng help` printed each page as its file holds it, and a person reading it
+in a terminal saw paragraphs and list items as single lines of 200 columns
+and more: of the index's 22 lines, 16 passed 80, each topic a list item of
+its whole summary. A language model reads a long line as well as a short
+one; a person does not.
+
+**What it does now.**
+
+- **The index is a menu**: each topic's name, padded to the widest, then
+  its page's title, two spaces in. `hint NAME` ends it, and `geng help hint`
+  lists the hints the same way. A page's title says what it holds where it
+  did not (`testing`, `simulation`, `ownership`).
+- **Prose is filled at print time** (`Terminal.Guide.wrap`) to 80 columns,
+  or to the terminal's width when that is less; a terminal that reports no
+  width (a pty never sized reports 0) is taken as 80. A list item's later
+  lines go under its first word. A backquoted span is never broken, so
+  `geng help hint optimize` stays something to copy; a span longer than the
+  line is left as its words.
+- **A table that fits is left as it is.** One that does not is shown a row
+  at a time: its first cell as a list item, each other cell under it after
+  its column's heading. The performance page's table of loop shapes reads
+  as eleven short entries instead of rows of 150 columns.
+- **Code is left as it is, and no longer indented** by four spaces on a
+  terminal, so a code line has the 80 columns a prose line has. The
+  examples that passed 80 were rewritten in the formatter's layout: a
+  signature broken before each arrow, a call's arguments one a line.
+- **`--llm` is not wrapped**, nor the Markdown a pipe gets beyond the
+  filling: what a model reads is unchanged.
+
+**What stays wide.** The formatter keeps a refinement on one line, and a
+TOML inline table cannot span lines: four refinements (`Array.get`'s result,
+`Move`, `Machine`'s `pc`, `Path`) and one `[sources]` row, listed in the
+docs gate's `WIDE_SOURCE`. Tool output shown in a page (`geng report
+proofs`, `geng profile`, the quadratic report, a compiler error, a
+simulation's failure) is as wide as the tool makes it: 14 lines, up to 148
+columns.
+
+**Measured**, every page as a pipe shows it (the index, every topic, every
+hint): prose lines over 80, before 16 in the index alone, now 0; tables over
+80, 28 rows before, now 0; lines in a code fence over 80, 48 before the
+examples were rewritten, now 19, the 14 of tool output and the 5 above.
+
+**The gate.** The docs gate's `help/width` runs `geng help` on every page
+and fails on a line over 80 columns outside a bare or `text` fence that
+`WIDE_SOURCE` does not name, and on a `WIDE_SOURCE` entry no page still has.
+`help/examples` still compiles every example in the gated pages, rewritten
+ones included. The doc corpus's four `help-*` cases were re-recorded for the
+menu and the filling; no other case moved.

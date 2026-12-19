@@ -6,8 +6,16 @@ pages of the guide, read from a `help` directory when they are asked for.
 
 `geng help` lists the topics, `geng help TOPIC` prints one, and
 `geng help hint NAME` prints a page an error message names. A page is
-markdown; on a terminal its headings and code are coloured and its fences
+markdown; on a terminal its headings and code are colored and its fences
 dropped. A topic that does not exist lists the topics and exits 1.
+
+**A page is wrapped for a person** (geng-lang `geng-doc.md` §DC27, Dnene179):
+its paragraphs and list items are filled to 80 columns, or to the terminal's
+width when that is less, whatever the lines of its file are. A table that
+fits is left as it is, and one that does not is shown a row at a time, its
+first cell as a list item and each other cell under it with its column's
+heading. A heading and code are left as they are. `--llm` is not wrapped,
+since a language model reads a long line as well as a short one.
 
 `geng help --llm` is the syntax summary (`help/llm.md`) with the index of
 the packages the project can reach put where it says `{{index}}`, as
@@ -26,11 +34,11 @@ import Task exposing (Task)
 import Terminal.Doc as Doc exposing (Answer, Style(..))
 
 
-{-| A page: its file's name without `.md`, the paragraph after its
-`# Title` line, which the lists show beside the name, and its text. -}
+{-| A page: its file's name without `.md`, its `# Title`, which the lists
+show beside the name, and its text. -}
 type alias Page =
     { name : String
-    , summary : String
+    , title : String
     , text : String
     }
 
@@ -135,56 +143,52 @@ readText fs path =
 
 page : String -> String -> Page
 page name text =
-    { name = name, summary = summaryOf text, text = text }
+    { name = name, title = titleOf text, text = text }
 
 
-{-| The first paragraph after the title line, its lines joined. -}
-summaryOf : String -> String
-summaryOf text =
+{-| The first line, without its `#`. -}
+titleOf : String -> String
+titleOf text =
     String.lines text
-        |> Array.dropFirst 1
-        |> Array.foldl
-            (\line acc ->
-                if acc.done then
-                    acc
-
-                else if String.trim line == "" then
-                    { done = not (Array.isEmpty acc.words), words = acc.words }
-
-                else
-                    { done = False, words = Array.pushLast (String.trim line) acc.words }
-            )
-            { done = False, words = [] }
-        |> (\r -> String.join " " r.words)
+        |> Array.first
+        |> Maybe.withDefault ""
+        |> (\line -> String.trim (String.dropFirst (headingDepth line) line))
 
 
-answer : Style -> Pages -> Array String -> Answer
-answer style pages topic =
+{-| A page, or a list of them, for a person: `columns` is the terminal's
+width, when standard output is one; a terminal that reports no width (0)
+is taken as 80 columns. -}
+answer : Style -> Maybe Int -> Pages -> Array String -> Answer
+answer style columns pages topic =
+    let
+        shown text =
+            render style (Just (columns |> Maybe.keepIf (\c -> c > 0) |> Maybe.withDefault 80 |> min 80)) text
+    in
     when topic is
         [] ->
-            { output = render style (topicList pages), status = 0 }
+            { output = shown (topicList pages), status = 0 }
 
         [ "hint" ] ->
-            { output = render style (hintList pages), status = 0 }
+            { output = shown (hintList pages), status = 0 }
 
         [ "hint", name ] ->
             when Array.findFirst (\p -> p.name == name) pages.hints is
                 Just found ->
-                    { output = render style found.value.text, status = 0 }
+                    { output = shown found.value.text, status = 0 }
 
                 Nothing ->
-                    { output = render style ("There is no hint named `" ++ name ++ "`.\n\n" ++ hintList pages), status = 1 }
+                    { output = shown ("There is no hint named `" ++ name ++ "`.\n\n" ++ hintList pages), status = 1 }
 
         [ name ] ->
             when Array.findFirst (\p -> p.name == name) pages.topics is
                 Just found ->
-                    { output = render style found.value.text, status = 0 }
+                    { output = shown found.value.text, status = 0 }
 
                 Nothing ->
-                    { output = render style ("There is no help topic `" ++ name ++ "`.\n\n" ++ topicList pages), status = 1 }
+                    { output = shown ("There is no help topic `" ++ name ++ "`.\n\n" ++ topicList pages), status = 1 }
 
         _ ->
-            { output = render style ("geng help takes one topic, or `hint` and a hint's name.\n\n" ++ topicList pages), status = 1 }
+            { output = shown ("geng help takes one topic, or `hint` and a hint's name.\n\n" ++ topicList pages), status = 1 }
 
 
 topicList : Pages -> String
@@ -192,10 +196,8 @@ topicList pages =
     String.join ""
         [ "# Geng help\n\n"
         , "`geng help TOPIC` prints one of these:\n\n"
-        , String.join "" (Array.map item pages.topics)
-        , "- `hint NAME`: a page an error message names: "
-        , String.join ", " (Array.map (\p -> p.name) pages.hints)
-        , ".\n\n"
+        , menu (Array.map (\p -> { name = p.name, title = p.title }) pages.topics ++ [ { name = "hint NAME", title = "A page an error message names; `geng help hint` lists them" } ])
+        , "\n"
         , "`geng help --llm` prints what a language model should read first: the syntax in brief, every package the project can reach and its modules, and how to find more.\n\n"
         , "`geng doc NAME` shows a package's, a module's or a name's documentation, and `geng doc --search WORD` finds a name. Every command takes `--help`.\n"
         ]
@@ -206,13 +208,21 @@ hintList pages =
     String.join ""
         [ "# Hints\n\n"
         , "`geng help hint NAME` prints one of these:\n\n"
-        , String.join "" (Array.map item pages.hints)
+        , menu (Array.map (\p -> { name = p.name, title = p.title }) pages.hints)
         ]
 
 
-item : Page -> String
-item p =
-    "- `" ++ p.name ++ "`: " ++ p.summary ++ "\n"
+{-| Names and titles in two columns, each line indented by two spaces, which
+'wrap' leaves as it is. -}
+menu : Array { name : String, title : String } -> String
+menu rows =
+    let
+        widest =
+            Array.foldl (\row most -> max most (String.count row.name)) 0 rows
+    in
+    rows
+        |> Array.map (\row -> "  " ++ String.padRight (widest + 2) ' ' row.name ++ row.title ++ "\n")
+        |> String.join ""
 
 
 {-| `geng help --llm`, from the lookup `geng doc` reads: `scope` and `text` are
@@ -250,13 +260,23 @@ llm style pages scope text =
         whole =
             String.replace "{{index}}" (String.trimRight index.output ++ "\n" ++ rest) pages.llm
     in
-    { output = render style whole, status = index.status }
+    { output = render style Nothing whole, status = index.status }
 
 
 {-| A page of markdown as `style` shows it: as it is, or on a terminal with
-headings and code coloured and the code fences left out. -}
-render : Style -> String -> String
-render style text =
+headings and code colored and the code fences left out; and with `width`,
+its prose filled to that many columns first ('wrap'). -}
+render : Style -> Maybe Int -> String -> String
+render style width page_ =
+    let
+        text =
+            when width is
+                Just columns ->
+                    wrap columns page_
+
+                Nothing ->
+                    page_
+    in
     when style is
         Terminal ->
             String.lines text
@@ -266,7 +286,9 @@ render style text =
                             { lines = acc.lines, inCode = not acc.inCode }
 
                         else if acc.inCode then
-                            { lines = Array.pushLast ("    \u{001B}[36m" ++ line ++ "\u{001B}[0m") acc.lines, inCode = True }
+                            -- colored, and not indented, so that code has
+                            -- the columns prose has
+                            { lines = Array.pushLast ("\u{001B}[36m" ++ line ++ "\u{001B}[0m") acc.lines, inCode = True }
 
                         else if String.startsWith "#" line then
                             { lines = Array.pushLast ("\u{001B}[1;32m" ++ String.trimLeft (String.dropFirst (headingDepth line) line) ++ "\u{001B}[0m") acc.lines, inCode = False }
@@ -295,3 +317,305 @@ headingDepth line =
         { n = 0, counting = True }
         line
         |> (\r -> r.n)
+
+
+-- WRAPPING
+
+
+{-| A paragraph or a list item being filled: what its first line starts
+with, what each line after starts with, and its words. -}
+type alias Block =
+    { first : String
+    , hang : String
+    , words : Array String
+    }
+
+
+{-| The page with its paragraphs and list items filled to `width` columns,
+a list item's later lines under its first word, and a table too wide for
+them shown a row at a time ('table'). Code (between fences), a heading and a
+line indented by two or more spaces that does not continue a paragraph are
+kept as they are; a word longer than the width has a line of its own. -}
+wrap : Int -> String -> String
+wrap width text =
+    String.lines text
+        |> Array.foldl (wrapLine width) { out = [], block = Nothing, rows = [], inCode = False }
+        |> flush width
+        |> (\done -> String.join "\n" done.out)
+
+
+type alias Wrapping =
+    { out : Array String
+    , block : Maybe Block
+    , rows : Array String
+    , inCode : Bool
+    }
+
+
+wrapLine : Int -> String -> Wrapping -> Wrapping
+wrapLine width line acc =
+    let
+        kept wrapping =
+            { wrapping | out = Array.pushLast line wrapping.out }
+
+        trimmed =
+            String.trimLeft line
+    in
+    if String.startsWith "```" trimmed then
+        flush width acc |> kept |> (\w -> { w | inCode = not acc.inCode })
+
+    else if acc.inCode then
+        kept acc
+
+    else if String.startsWith "|" trimmed then
+        let
+            flushed =
+                flushBlock width acc
+        in
+        { flushed | rows = Array.pushLast line flushed.rows }
+
+    else if String.trim line == "" || String.startsWith "#" line then
+        flush width acc |> kept
+
+    else
+        when listItem line is
+            Just item ->
+                let
+                    flushed =
+                        flush width acc
+                in
+                { flushed | block = Just { first = item.marker, hang = String.repeat (String.count item.marker) " ", words = String.words item.rest } }
+
+            Nothing ->
+                when acc.block is
+                    Just block ->
+                        { acc | block = Just { block | words = block.words ++ String.words line } }
+
+                    Nothing ->
+                        if String.startsWith "  " line then
+                            kept acc
+
+                        else
+                            { acc | block = Just { first = "", hang = "", words = String.words line } }
+
+
+{-| A line that starts a list item, `- `, `* ` or `1. ` after any spaces: the
+marker with its spaces, and the rest. -}
+listItem : String -> Maybe { marker : String, rest : String }
+listItem line =
+    let
+        trimmed =
+            String.trimLeft line
+
+        lead =
+            String.count line - String.count trimmed
+
+        digits =
+            String.foldl
+                (\c acc ->
+                    if acc.counting && Char.isDigit c then
+                        { n = acc.n + 1, counting = True }
+
+                    else
+                        { n = acc.n, counting = False }
+                )
+                { n = 0, counting = True }
+                trimmed
+                |> (\r -> r.n)
+
+        markerLength =
+            if String.startsWith "- " trimmed || String.startsWith "* " trimmed then
+                2
+
+            else if digits > 0 && String.startsWith ". " (String.dropFirst digits trimmed) then
+                digits + 2
+
+            else
+                0
+    in
+    if markerLength == 0 then
+        Nothing
+
+    else
+        Just { marker = String.takeFirst (lead + markerLength) line, rest = String.dropFirst (lead + markerLength) line }
+
+
+flush : Int -> Wrapping -> Wrapping
+flush width acc =
+    flushBlock width acc |> flushTable width
+
+
+flushBlock : Int -> Wrapping -> Wrapping
+flushBlock width acc =
+    when acc.block is
+        Just block ->
+            { acc | out = acc.out ++ fill width block, block = Nothing }
+
+        Nothing ->
+            acc
+
+
+flushTable : Int -> Wrapping -> Wrapping
+flushTable width acc =
+    if Array.isEmpty acc.rows then
+        acc
+
+    else
+        { acc | out = acc.out ++ table width acc.rows, rows = [] }
+
+
+{-| A table's rows as they are when every one fits in `width` columns.
+Otherwise each row after the heading is a list item of its first cell, with
+each other cell under it after its column's heading, and a blank line
+between rows. -}
+table : Int -> Array String -> Array String
+table width rows =
+    if Array.all (\row -> String.count row <= width) rows then
+        rows
+
+    else
+        let
+            headings =
+                Array.first rows |> Maybe.map cells |> Maybe.withDefault []
+
+            body =
+                rows
+                    |> Array.dropFirst 1
+                    |> Array.keepIf (\row -> not (String.all (\c -> c == '|' || c == '-' || c == ':' || c == ' ') row))
+                    |> Array.map cells
+
+            shown row =
+                fill width { first = "- ", hang = "  ", words = String.words (Array.get 0 row |> Maybe.withDefault "") }
+                    ++ (row
+                            |> Array.dropFirst 1
+                            |> Array.indexedMap
+                                (\i cell ->
+                                    let
+                                        heading =
+                                            Array.get (i + 1) headings |> Maybe.withDefault ""
+
+                                        first =
+                                            if heading == "" then
+                                                "  "
+
+                                            else
+                                                "  " ++ heading ++ ": "
+                                    in
+                                    fill width { first = first, hang = "    ", words = String.words cell }
+                                )
+                            |> Array.flatten
+                       )
+        in
+        body
+            |> Array.map shown
+            |> Array.intersperse [ "" ]
+            |> Array.flatten
+
+
+{-| A table row's cells, trimmed: split at each `|` outside backquotes. -}
+cells : String -> Array String
+cells row =
+    String.foldl
+        (\c acc ->
+            if c == '`' then
+                { acc | current = acc.current ++ "`", quoted = not acc.quoted }
+
+            else if c == '|' && not acc.quoted then
+                { acc | done = Array.pushLast (String.trim acc.current) acc.done, current = "" }
+
+            else
+                { acc | current = acc.current ++ String.fromChar c }
+        )
+        { done = [], current = "", quoted = False }
+        (String.trim row)
+        -- a row may leave out its last `|`
+        |> (\r ->
+                if String.trim r.current == "" then
+                    r.done
+
+                else
+                    Array.pushLast (String.trim r.current) r.done
+           )
+        -- the text before the first `|`
+        |> Array.dropFirst 1
+
+
+{-| The words with each backquoted span joined into one, so that a line is
+never broken inside code someone may copy: `geng help hint optimize` stays
+on one line. A span longer than `width` is left as its words, since it
+cannot fit on a line anyway. -}
+spans : Int -> Array String -> Array String
+spans width words =
+    words
+        |> Array.foldl
+            (\word acc ->
+                if acc.open then
+                    { done = acc.done, current = acc.current ++ " " ++ word, open = odd (acc.current ++ " " ++ word) }
+
+                else
+                    { done =
+                        (if acc.current == "" then
+                            acc.done
+
+                         else
+                            Array.pushLast acc.current acc.done
+                        )
+                    , current = word
+                    , open = odd word
+                    }
+            )
+            { done = [], current = "", open = False }
+        |> (\r ->
+                if r.current == "" then
+                    r.done
+
+                else
+                    Array.pushLast r.current r.done
+           )
+        |> Array.map
+            (\span ->
+                if String.count span > width then
+                    String.words span
+
+                else
+                    [ span ]
+            )
+        |> Array.flatten
+
+
+{-| Whether a text has an odd number of backquotes: a span is still open. -}
+odd : String -> Bool
+odd text =
+    String.foldl
+        (\c n ->
+            if c == '`' then
+                n + 1
+
+            else
+                n
+        )
+        0
+        text
+        |> (\n -> modBy 2 n == 1)
+
+
+fill : Int -> Block -> Array String
+fill width block =
+    if Array.isEmpty block.words then
+        [ String.trimRight block.first ]
+
+    else
+        spans (width - String.count block.hang) block.words
+            |> Array.foldl
+                (\word acc ->
+                    if acc.current == "" then
+                        { acc | current = word }
+
+                    else if String.count acc.lead + String.count acc.current + 1 + String.count word <= width then
+                        { acc | current = acc.current ++ " " ++ word }
+
+                    else
+                        { lines = Array.pushLast (acc.lead ++ acc.current) acc.lines, lead = block.hang, current = word }
+                )
+                { lines = [], lead = block.first, current = "" }
+            |> (\done -> Array.pushLast (done.lead ++ done.current) done.lines)

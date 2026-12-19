@@ -393,7 +393,12 @@ nothing is left undefined:
 ```toml
 [native]
 include-directories = ["${SDK_DIR}/include"]
-link-flags = ["-Wl,--start-group", "${SDK_DIR}/lib/libsdk_core.a", "${SDK_DIR}/lib/libsdk_util.a", "-Wl,--end-group"]
+link-flags = [
+    "-Wl,--start-group",
+    "${SDK_DIR}/lib/libsdk_core.a",
+    "${SDK_DIR}/lib/libsdk_util.a",
+    "-Wl,--end-group",
+]
 ```
 
 *A Windows program with a window* is built for the GUI subsystem, so that
@@ -447,7 +452,9 @@ area : Point -> Int
 #include "geng.h"
 #include "geng_rows.h"
 
-int32_t shapes_area(void *p) { return geng_Shapes_Point_x(p) * geng_Shapes_Point_y(p); }
+int32_t shapes_area(void *p) {
+    return geng_Shapes_Point_x(p) * geng_Shapes_Point_y(p);
+}
 /* and geng_Shapes_Point_new(x, y) makes one */
 ```
 
@@ -549,11 +556,13 @@ row is `extern "C"`, and three rules are C++'s own:
 
 extern "C" geng_cancel catalog_parse_count(void *text, geng_wait *wait) {
     try {
-        std::string s(reinterpret_cast<const char *>(geng_bytes_data(text)), geng_bytes_length(text));
+        std::string s(reinterpret_cast<const char *>(geng_bytes_data(text)),
+                      geng_bytes_length(text));
         geng_succeed(wait, geng_slot_I4(std::stoi(s)));
     } catch (const std::exception &) {
         const char why[] = "not a count";
-        geng_fail(wait, geng_slot_P(geng_string_from_utf8(why, sizeof why - 1)));
+        geng_fail(wait,
+                  geng_slot_P(geng_string_from_utf8(why, sizeof why - 1)));
     }
     return geng_cancel{};
 }

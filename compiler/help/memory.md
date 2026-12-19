@@ -107,7 +107,12 @@ these is invisible to the program; each is a speed.
 ```geng
 countWords : Array String -> Dict String Int
 countWords words =
-    Array.foldl (\w counts -> Dict.update w (\n -> Just (Maybe.withDefault 0 n + 1)) counts) Dict.empty words
+    Array.foldl
+        (\w counts ->
+            Dict.update w (\n -> Just (Maybe.withDefault 0 n + 1)) counts
+        )
+        Dict.empty
+        words
 ```
 
 Each step hands the next only the `Dict` it just made, and nothing keeps an
@@ -158,7 +163,10 @@ the write", and you hand that on.
 ```geng
 squares : Int -> Array Int
 squares n =
-    Array.foldl (\i acc -> Builder.pushLast (i * i) acc) (Builder.empty n) (Array.range 0 (n - 1))
+    Array.foldl
+        (\i acc -> Builder.pushLast (i * i) acc)
+        (Builder.empty n)
+        (Array.range 0 (n - 1))
         |> Builder.toArray
 ```
 

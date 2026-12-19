@@ -1,4 +1,4 @@
-# Testing
+# Testing: `geng test` and the `test` package
 
 Tests are written with the `test` package and run with `geng test`, which
 finds every module in the project that exposes `suites : Array Suite`,
@@ -130,7 +130,9 @@ main =
                         , tearDownSuite = Test.noTearDown
                         , setUp = Test.noFixture
                         , tearDown = Test.noTearDown
-                        , tests = [ Test.pure "adds" <| \_ -> Expect.equal 4 (2 + 2) ]
+                        , tests =
+                            [ Test.pure "adds" <| \_ -> Expect.equal 4 (2 + 2)
+                            ]
                         }
                     ]
             )

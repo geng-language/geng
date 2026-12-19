@@ -64,10 +64,16 @@ would look as if it meant something.
 getProven : (i : Int where 0 <= i && i < Array.length a) -> (a : Array x) -> x
 
 -- The result, naming the arguments.
-pushLast : x -> (a : Array x) -> (r : Array x where Array.length r == Array.length a + 1)
+pushLast :
+    x
+    -> (a : Array x)
+    -> (r : Array x where Array.length r == Array.length a + 1)
 
 -- A callback's argument: `initialize` promises its function an index in range.
-initialize : (n : Int where 0 <= n) -> ((i : Int where 0 <= i && i < n) -> x) -> Array x
+initialize :
+    (n : Int where 0 <= n)
+    -> ((i : Int where 0 <= i && i < n) -> x)
+    -> Array x
 
 -- An array that is never empty, so its first element always exists.
 firstOf : (a : Array x where Array.length a > 0) -> x
@@ -212,8 +218,15 @@ names `Array.length`, `Shape.isEmpty s`, or bare when the import exposes it.
 `core`'s functions that answer a `Maybe` say when it is a `Just`:
 
 ```geng
-Array.first : (array : Array a) -> (r : Maybe a where Maybe.isJust r == (Array.length array > 0))
-Array.get : (index : Int) -> (array : Array a) -> (r : Maybe a where Maybe.isJust r == (index < Array.length array && 0 <= index + Array.length array))
+Array.first :
+    (array : Array a)
+    -> (r : Maybe a where Maybe.isJust r == (Array.length array > 0))
+
+
+Array.get :
+    (index : Int)
+    -> (array : Array a)
+    -> (r : Maybe a where Maybe.isJust r == (index < Array.length array && 0 <= index + Array.length array))
 ```
 
 and `last`, `popFirst`, `popLast`, `minimum` and `maximum` as `first` does,
@@ -477,7 +490,9 @@ A record's field may name its elements where the record is a signature's
 argument or result, as a record alias's field does:
 
 ```geng
-firstCell : { width : Int, cells : Array (c : Int where 0 <= c && c < 256) } -> (r : Int where 0 <= r && r < 256)
+firstCell :
+    { width : Int, cells : Array (c : Int where 0 <= c && c < 256) }
+    -> (r : Int where 0 <= r && r < 256)
 ```
 
 There it is a contract of the call, asked of the record a caller gives and
@@ -516,7 +531,10 @@ A function of your own may promise its callback only elements of one of
 its containers, by refining the callback's argument with `member`:
 
 ```geng
-anyOf : ((x : a where Array.member x items) -> Bool) -> (items : Array a) -> Bool
+anyOf :
+    ((x : a where Array.member x items) -> Bool)
+    -> (items : Array a)
+    -> Bool
 anyOf keep items =
     Array.any (\x -> keep x) items
 ```
@@ -831,7 +849,10 @@ order with another at the same base, twice `2 ^ (k - 1)`, and within
 `2 ^ 64` exactly when `k <= 64`. A width can be an argument:
 
 ```geng
-masked : (k : Int where 1 <= k && k <= 1024) -> BigInt -> (r : BigInt where 0 <= r && r < 2 ^ k)
+masked :
+    (k : Int where 1 <= k && k <= 1024)
+    -> BigInt
+    -> (r : BigInt where 0 <= r && r < 2 ^ k)
 masked k a =
     BigInt.maskTo k a
 ```
@@ -1012,8 +1033,16 @@ for its caller, known where a match finds `Just`.
 `core` has two reads with a refined index and no test of it:
 
 ```geng
-Array.getProven : (i : Int where 0 <= i && i < Array.length array) -> (array : Array a) -> a
-Bytes.getProven : (index : Int where 0 <= index && index < Bytes.length bytes) -> (bytes : Bytes) -> UInt8
+Array.getProven :
+    (i : Int where 0 <= i && i < Array.length array)
+    -> (array : Array a)
+    -> a
+
+
+Bytes.getProven :
+    (index : Int where 0 <= index && index < Bytes.length bytes)
+    -> (bytes : Bytes)
+    -> UInt8
 ```
 
 Use them where a test you write anyway keeps the index in range, as a loop
@@ -1088,7 +1117,10 @@ carries through a field taken from what it read:
 ```geng
 -- the default is never used: `i` is inside `cells`, so the `get` is a
 -- `Just`, and so is the `map` of it
-valueAt : (i : Int where 0 <= i && i < Array.length cells) -> (cells : Array { value : Int }) -> Int
+valueAt :
+    (i : Int where 0 <= i && i < Array.length cells)
+    -> (cells : Array { value : Int })
+    -> Int
 valueAt i cells =
     Maybe.withDefault 0 (Maybe.map .value (Array.get i cells))
 ```

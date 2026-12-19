@@ -242,7 +242,10 @@ import Array.Builder as Builder
 
 squares : Int -> Array Int
 squares n =
-    Array.foldl (\i acc -> Builder.pushLast (i * i) acc) (Builder.empty n) (Array.range 0 (n - 1))
+    Array.foldl
+        (\i acc -> Builder.pushLast (i * i) acc)
+        (Builder.empty n)
+        (Array.range 0 (n - 1))
         |> Builder.toArray
 ```
 

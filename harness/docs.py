@@ -645,7 +645,7 @@ def help_found() -> list[str]:
         shutil.copytree(FORK / "help", copy)
         (copy / "added.md").write_text("# Added\n\nA page added to the copy.\n")
         p = run(FORK / "app", {"GENG_HELP": str(copy)})
-        if p.returncode != 0 or "- `added`: A page added to the copy." not in p.stdout:
+        if p.returncode != 0 or not re.search(r"^  added +Added$", p.stdout, re.M):
             problems.append(f"GENG_HELP naming a copy with a page added: exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
         missing = tmp / "not-there"
         p = run(FORK / "app", {"GENG_HELP": str(missing)})
@@ -653,6 +653,51 @@ def help_found() -> list[str]:
             problems.append(f"GENG_HELP naming nothing: exit {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    return problems
+
+
+# Source in a help page that may pass 80 columns, by the start of its line
+# (geng-doc.md §DC27, Dnene179): the formatter keeps a refinement on one line,
+# and a TOML inline table cannot span lines. A page's tool output, in a bare
+# or `text` fence, is as wide as the tool makes it and is not held.
+WIDE_SOURCE = [
+    "-> (r : Maybe a where Maybe.isJust r == (index < Array.length array",  # refinements: Array.get
+    "(m : { items : Array Item, index : Int } where",  # refinements: Move
+    ", pc : Int where 0 <= pc && pc < Builder.length memory",  # refinements: Machine
+    "= Path { bytes : Bytes, sep : Int where",  # refinements: Path
+    '"codeberg.org/someone/toml" = { git =',  # packages: an inline table
+]
+
+
+def help_width() -> list[str]:
+    """Every page `geng help` prints fits in 80 columns, as a person reads it
+    (geng-doc.md §DC27, Dnene179): its prose and tables, which the printer
+    fills, and its source, but for `WIDE_SOURCE`. Read as a pipe shows it,
+    which is wrapped as a terminal is."""
+    pages = [p.stem for p in sorted(HELP.glob("*.md")) if p.name != "llm.md"]
+    hints = [p.stem for p in sorted((HELP / "hint").glob("*.md"))]
+    problems = []
+    used = set()
+    for args in [[], ["hint"]] + [[p] for p in pages] + [["hint", h] for h in hints]:
+        p = subprocess.run(["node", str(FORK / "app"), "help", *args], env={**env(), "NO_COLOR": "1"},
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+        where = " ".join(["geng help", *args])
+        if p.returncode != 0:
+            problems.append(f"{where}: exit {p.returncode}: {p.stderr[-300:]}")
+            continue
+        fence = None
+        for line in p.stdout.splitlines():
+            if line.lstrip().startswith("```"):
+                fence = None if fence is not None else (line.strip()[3:] or "output")
+                continue
+            if len(line) <= 80 or fence in ("output", "text"):
+                continue
+            allowed = [w for w in WIDE_SOURCE if fence is not None and line.strip().startswith(w)]
+            if allowed:
+                used.update(allowed)
+            else:
+                problems.append(f"{where}: {len(line)} columns{' of ' + fence if fence else ''}: {line[:90]}")
+    problems += [f"WIDE_SOURCE names a line no page has: {w}" for w in WIDE_SOURCE if w not in used]
     return problems
 
 
@@ -1111,7 +1156,7 @@ def main() -> None:
 
     if not a.filter or "help" in a.filter:
         known = packages_by_name()
-        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/llm", lambda: help_budget(known))):
+        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("help/llm", lambda: help_budget(known))):
             problems = check()
             if problems:
                 failed += 1

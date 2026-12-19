@@ -1,4 +1,4 @@
-# Ownership
+# Ownership: values used only once, written in place
 
 A value of an affine type, such as `Array.Builder`, can be used only once,
 so that Geng can always write it in place.
@@ -11,7 +11,10 @@ not compile:
 ```geng
 squares : Int -> Array Int
 squares n =
-    Array.foldl (\i acc -> Builder.pushLast (i * i) acc) (Builder.empty n) (Array.range 0 (n - 1))
+    Array.foldl
+        (\i acc -> Builder.pushLast (i * i) acc)
+        (Builder.empty n)
+        (Array.range 0 (n - 1))
         |> Builder.toArray
 ```
 
@@ -123,7 +126,11 @@ still talk about the parameter after it is taken, since refinements are
 checked and erased:
 
 ```geng
-setLine : (i : Int where 0 <= i && i < Builder.length b) -> Line -> (taken b : Builder Line) -> (r : Builder Line where Builder.length r == Builder.length b)
+setLine :
+    (i : Int where 0 <= i && i < Builder.length b)
+    -> Line
+    -> (taken b : Builder Line)
+    -> (r : Builder Line where Builder.length r == Builder.length b)
 ```
 
 `taken` is written on an argument of a function's own signature, top-level
@@ -157,7 +164,10 @@ still be read afterwards. Below, `r.title` is read after `r.lines` was
 taken:
 
 ```geng
-finish : Array Line -> (taken r : Report) -> { title : String, lines : Array Line }
+finish :
+    Array Line
+    -> (taken r : Report)
+    -> { title : String, lines : Array Line }
 finish more r =
     let
         lines =
@@ -307,7 +317,10 @@ builder of builders without taking it out. They are *borrows*, and allowed:
 ```geng
 checksum : Screen -> Int
 checksum s =
-    Array.foldl (\y sum -> sum * 31 + Builder.length (rowAt y s)) 0 (Array.range 0 23)
+    Array.foldl
+        (\y sum -> sum * 31 + Builder.length (rowAt y s))
+        0
+        (Array.range 0 23)
 
 
 rowAt : Int -> Screen -> Builder Int
