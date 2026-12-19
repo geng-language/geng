@@ -33,6 +33,7 @@ import Terminal.Checks
 import Terminal.Color
 import Terminal.Decisions
 import Terminal.Doc
+import Terminal.DocCache
 import Terminal.DocsHtml
 import Terminal.Ending as Ending
 import Terminal.Environment
@@ -2065,7 +2066,77 @@ withLookup context compilerPath json respond =
                 |> Task.map (\_ -> {})
                 |> Task.onError (\_ -> Task.succeed {})
 
-        lookup found =
+        answer scope text =
+            let
+                answered =
+                    respond scope text
+            in
+            WebStream.Log.string context.stdout answered.output
+                |> Task.map (\_ -> answered.status)
+                |> Task.mapError (\_ -> Report.create "CANNOT WRITE THE ANSWER" Nothing (PP.words "stdout closed."))
+
+        -- What can be answered from a kept lookup (geng-doc.md §DC28,
+        -- Dnene180): outside a project, every standard package; in an
+        -- application that depends on nothing but the standard library and
+        -- accepts this compiler, those of its runtime. Anything else asks the
+        -- binary, and keeps nothing.
+        keptLabel =
+            Terminal.PackageInstall.readProjectOutline context.fsPermission
+                |> Task.map
+                    (\options ->
+                        when options.outline is
+                            Outline.App app ->
+                                if Dict.isEmpty app.dependencies && Dict.isEmpty app.sources && Array.isEmpty app.fromWorkspace && SemanticVersionRange.contains Meta.version app.gengVersion then
+                                    Just { label = Terminal.DocCache.labelFor app.runtime, inProject = True }
+
+                                else
+                                    Nothing
+
+                            Outline.Pkg _ ->
+                                Nothing
+                    )
+                |> Task.onError
+                    (\e ->
+                        when e is
+                            Terminal.PackageInstall.ReadProjectOutlineNoProject _ ->
+                                Task.succeed (Just { label = Terminal.DocCache.outside, inProject = False })
+
+                            _ ->
+                                Task.succeed Nothing
+                    )
+
+        fromKept outputStream =
+            Task.await (Terminal.DocCache.key context.fsPermission { corePath = context.corePath, backendPath = context.backendPath }) <| \maybeKey ->
+            Task.await
+                (when maybeKey is
+                    Just _ ->
+                        keptLabel
+
+                    Nothing ->
+                        Task.succeed Nothing
+                ) <|
+                \maybeLabel ->
+                    when { k = maybeKey, l = maybeLabel } is
+                        { k = Just keyText, l = Just { label, inProject } } ->
+                            Terminal.DocCache.read context.fsPermission context.cacheRoot label keyText
+                                |> Task.andThen
+                                    (\kept ->
+                                        when kept is
+                                            Just text ->
+                                                answer { direct = [], inProject = inProject } text
+
+                                            Nothing ->
+                                                asked (Just { label = label, keyText = keyText }) outputStream
+                                    )
+
+                        _ ->
+                            asked Nothing outputStream
+
+        asked keep outputStream =
+            resolveOrCore outputStream
+                |> Task.andThen (lookup keep)
+
+        lookup keep found =
             FileSystem.makeTempDirectory context.fsPermission "geng-doc-"
                 |> Task.mapError (\e -> Report.create "CANNOT MAKE A TEMPORARY DIRECTORY" Nothing (PP.words (FileSystem.errorToString e)))
                 |> Task.andThen
@@ -2105,14 +2176,17 @@ withLookup context compilerPath json respond =
                                             |> Task.andThen
                                                 (\bytes ->
                                                     let
-                                                        answered =
-                                                            respond
-                                                                { direct = directOf found.resolution.outline, inProject = found.inProject }
-                                                                (Bytes.toString bytes |> Maybe.withDefault "")
+                                                        text =
+                                                            Bytes.toString bytes |> Maybe.withDefault ""
                                                     in
-                                                    WebStream.Log.string context.stdout answered.output
-                                                        |> Task.map (\_ -> answered.status)
-                                                        |> Task.mapError (\_ -> Report.create "CANNOT WRITE THE ANSWER" Nothing (PP.words "stdout closed."))
+                                                    (when keep is
+                                                        Just { label, keyText } ->
+                                                            Terminal.DocCache.write context.fsPermission context.cacheRoot label keyText text
+
+                                                        Nothing ->
+                                                            Task.succeed {}
+                                                    )
+                                                        |> Task.andThen (\_ -> answer { direct = directOf found.resolution.outline, inProject = found.inProject } text)
                                                 )
                                 )
                             |> Task.andThen (\code -> cleanUp |> Task.map (\_ -> code))
@@ -2120,8 +2194,7 @@ withLookup context compilerPath json respond =
                     )
     in
     quiet
-        |> Task.andThen resolveOrCore
-        |> Task.andThen lookup
+        |> Task.andThen fromKept
         |> Task.onError (endWithErrorReportIn context reportType)
 
 

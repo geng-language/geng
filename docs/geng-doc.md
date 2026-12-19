@@ -1948,3 +1948,72 @@ and fails on a line over 80 columns outside a bare or `text` fence that
 `help/examples` still compiles every example in the gated pages, rewritten
 ones included. The doc corpus's four `help-*` cases were re-recorded for the
 menu and the filling; no other case moved.
+
+## DC28 · Dnene180 · `geng doc` keeps the standard library's lookup (2026-12-18, on nene)
+
+`geng doc Array` from the rhel8 tarball took about 2.5 s every time on a
+host whose home directory is on NFS, cached in memory or not. Here, on local
+disk, it took 0.9 s warm and 2.3 s the first time after an install; `geng
+help` took 0.13 s.
+
+**Where the time went.** Each lookup (§DC15) resolves a project, outside one
+a scratch application of every standard package (Dnene173), and has the
+binary write every package's documentation, which the front end reads back.
+The written file is 1.3 MB and costs tens of milliseconds. The rest:
+- the front end reads every source file of every package it hands the
+  binary: about 400 opens in the standard library, from node's four I/O
+  threads, and about 150 stats of the install's directories;
+- the binary finds each package's cached build by those sources and loads
+  all of it, Core included, as `geng make` does: about 14 MB for 26
+  packages, 650 ms of its 930 here.
+
+About 1,600 file operations in all, 750 of them on the install and the
+cache. On NFS each open and stat is a round trip to the server even when the
+data is cached, which is the 2.5 s. Fewer cores is not it: on 2 cores it is
+1.05 s, on 4 0.86 s.
+
+**What it does now** (`Terminal.DocCache`). An installed standard library
+does not change, so the binary's answer for it is kept in the cache,
+`doc/standard-LABEL.json`, and read back instead:
+- **outside a project**, every standard package (`all`);
+- **in an application** with no `[dependencies]`, no `[sources]`, no
+  workspace dependencies and a `geng` range this compiler is in, the
+  standard packages of its runtime (`node`, `beam`, `os`, `browser`, ...).
+  A manifest names no standard package (§RL15), so its lookup holds the
+  standard library alone, and an application's own modules are not in it.
+
+The first line of the kept file is its key: the install's directory, its
+`SOURCES` and `VERSION`, and the backend's path, size and modification time.
+A file with another key is not used, and the next answer replaces it,
+written whole beside it and renamed over it. A standard library that is not
+an install's, such as a checkout's (no `SOURCES` beside `std/`), keeps
+nothing, since it can change under the cache. A package project, or an
+application with any other dependency, asks the binary as before.
+
+**Measured**, on nene, with the rhel8 tarball's backend and this front end:
+
+| | before | after, first run | after, then |
+|---|---|---|---|
+| outside a project | 0.9 s (2.3 s first) | 2.2 s | 0.14 s |
+| application of no dependencies, any runtime | 0.9 s | about 1 s | 0.11–0.14 s |
+| file operations on the install and the cache | about 750 | | about 30 |
+| application with a dependency, or a package | 0.8 s | 0.8 s | 0.8 s, unchanged |
+
+What is left of a hit is node starting and the launcher's search of `PATH`,
+as `geng help` has. Every answer, outside a project, in an application of
+each runtime, with a path dependency and in a package, was compared byte for
+byte with the front end before this change, for a name, a module, a search,
+`--json` and a name that is not there: all the same, on the first run and
+the second.
+
+**Left.** A project with dependencies still reads every standard source file
+and loads every package's build. That cost is every command's, `geng make`'s
+too, and on NFS it is seconds: the install's standard library could be named
+to the binary by its install key instead of by its sources. It is the larger
+change, and waits for a measurement on the host where it hurts.
+
+**The gate.** The docs gate's `doc/kept` lays out an install around this
+tree's standard library: outside a project and in an application, the first
+run keeps a file and both runs answer as the tree does; a backend whose time
+changed is asked again; and the tree's own standard library keeps nothing.
+With the backend left unchanged, it fails.

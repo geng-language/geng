@@ -69,6 +69,7 @@ version decided. And `ast/standard` runs it over every standard package's
 from __future__ import annotations
 
 import argparse
+import os
 import difflib
 import json
 import re
@@ -701,6 +702,67 @@ def help_width() -> list[str]:
     return problems
 
 
+def doc_kept() -> list[str]:
+    """`geng doc` keeps the standard library's lookup for an install and
+    answers from it (geng-doc.md §DC28, Dnene180): in a copy of an install's
+    layout around this tree's standard library, outside a project and in an
+    application of no dependencies, the first run asks the binary and keeps
+    its answer, and the second gives the same answer from it; a backend that
+    changed is asked again; and the tree's own standard library, which is
+    not an install's, keeps nothing."""
+    import tempfile
+
+    problems = []
+    tmp = Path(tempfile.mkdtemp(prefix="geng-doc-kept-"))
+    try:
+        lib = tmp / "lib" / "geng"
+        (lib / "bin").mkdir(parents=True)
+        (lib / "std").symlink_to(REPO / "std")
+        shutil.copy2(env()["GENG_BIN"], lib / "bin" / "geng-backend")
+        (lib / "SOURCES").write_text(".\tthe tree\n")
+        (lib / "VERSION").write_text(toolchain_version() + "\n")
+        home = tmp / "home"
+        app = tmp / "app"
+        (app / "src").mkdir(parents=True)
+        (app / "geng.toml").write_text('[application]\ngeng = "0.1.0 <= v"\nruntime = "node"\nsource-directories = ["src"]\n')
+        outside = tmp / "outside"
+        outside.mkdir()
+        installed = {**env(), "NO_COLOR": "1", "GENG_HOME": str(home), "GENG_BIN": str(lib / "bin" / "geng-backend"), "GENG_STD": str(lib / "std")}
+
+        def doc(cwd: Path, e: dict[str, str], *args: str) -> str:
+            p = subprocess.run(["node", str(FORK / "app"), "doc", *args], cwd=cwd, env=e, capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=300)
+            return f"exit {p.returncode}\n{p.stdout}{p.stderr}"
+
+        def kept() -> list[str]:
+            return sorted(f.name for f in home.rglob("standard-*.json"))
+
+        for where, label in ((outside, "all"), (app, "node")):
+            want = doc(where, {**env(), "NO_COLOR": "1", "GENG_HOME": str(tmp / "plain")}, "Array.get")
+            first = doc(where, installed, "Array.get")
+            files = kept()
+            second = doc(where, installed, "Array.get")
+            if not want.startswith("exit 0"):
+                problems.append(f"{where.name}: the tree's answer: {want[:300]}")
+            if f"standard-{label}.json" not in files:
+                problems.append(f"{where.name}: nothing kept as standard-{label}.json: {files}")
+            if first != want or second != want:
+                problems.append(f"{where.name}: an installed answer differs from the tree's:\n{second[:300]}")
+        if list((tmp / "plain").rglob("standard-*.json")):
+            problems.append("the tree's own standard library kept a lookup")
+        backend = lib / "bin" / "geng-backend"
+        changed = backend.stat().st_mtime + 10
+        os.utime(backend, (changed, changed))
+        stamp = next(home.rglob("standard-all.json")).read_bytes().split(b"\n", 1)[0]
+        doc(outside, installed, "Array.get")
+        after = next(home.rglob("standard-all.json")).read_bytes().split(b"\n", 1)[0]
+        if after == stamp:
+            problems.append("a backend that changed was not asked again")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return problems
+
+
 def help_pages_current() -> list[str]:
     """Every hint an error message names has its page in `help/hint/`, and
     `src/Help/Standard.geng` is what the standard packages' manifests make."""
@@ -1156,7 +1218,7 @@ def main() -> None:
 
     if not a.filter or "help" in a.filter:
         known = packages_by_name()
-        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("help/llm", lambda: help_budget(known))):
+        for name, check in (("help/pages", help_pages_current), ("help/found", help_found), ("help/examples", help_examples), ("help/width", help_width), ("doc/kept", doc_kept), ("help/llm", lambda: help_budget(known))):
             problems = check()
             if problems:
                 failed += 1
