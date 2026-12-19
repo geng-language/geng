@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -624,3 +624,35 @@ for when the cut lands.
    bench as a gate.
 4. **Measured** on the front end's build and the corpus, on node and
    natively, beside the Haskell's 3.7 s.
+
+## SH14 · P2 step 1: the link order in Geng (2026-12-19, on nene)
+
+`Geng.Core.Link.linkOrder` is `Core.Program.link`'s `_progLinked` ported:
+C14's `groups` (`Geng.Core.Order`, from `Core/Order.hs`) over what each
+reached binding refers to, then `settle`'s order inside each group of more
+than one, over what a member reads when it is made, through the functions it
+calls with all their arguments (`strictIn`, `calledIn`, `arityOf`). A
+JavaScript link has no kernel modules and no backend edges (§SH13), so the
+items are bindings and externs only.
+
+**The order on names is the compiler's**, `QualName`'s derived `Ord`:
+module, then package, then name, each by UTF-8 bytes. `Link.compareQual` said
+package first, which is not that order; it is fixed, and the only thing it
+ordered was the `missing` list, which differed only between same-named
+modules of two packages. Geng compares strings by UTF-16 units on node, so a
+name holding a character past U+FFFF would sort apart from the Haskell's;
+no name in the corpus or the front end does.
+
+**Checked.** The Haskell writes its order under `GENG_DUMP_LINK_ORDER` (one
+`package:Module.name` a line, `environment-variables.md` EV7);
+`bench/js/run.py` stages every accept case that builds for node
+(`GENG_STAGE_WRITE=passed:`), emits each from its stage with the order
+dumped, and has `bench/js/node` link the same stage and write `linkOrder`.
+
+| program | items | the same |
+|---|---:|---|
+| the corpus, 263 cases | 14,994 | 263 of 263 |
+| the front end (`compiler/app`) | 6,523 | yes |
+
+A swapped pair of lines in the Haskell's file was reported as the line it
+moved, so the comparison can fail.

@@ -487,6 +487,7 @@ javaScript =
       dumpLink whole kernels cores
       dumpPrimJs
       program <- linkCore whole kernels (_coresPassed cores)
+      dumpLinkOrder program
       exts <- (if simulate then simulatedExternFiles else externFiles) target sources program
       let jsMode =
             case mode of
@@ -1069,6 +1070,23 @@ dumpPrimJs =
 --
 -- @GENG_LINK_ROOTS=exports@ links every export instead of the program's roots,
 -- which is a measurement rather than a mode ('Dump.linkEveryExport').
+-- | @GENG_DUMP_LINK_ORDER@: the link's items in emission order, a name a
+-- line, as @package:Module.name@ (@m4-self-host.md@ §SH14).
+dumpLinkOrder :: Program.Program -> Task ()
+dumpLinkOrder program =
+  case Dump.linkOrderFile of
+    Nothing -> return ()
+    Just file ->
+      Task.io $
+        writeFile file $
+          unlines
+            [ case item of
+                Program.LBind q _ -> Program.qualToChars q
+                Program.LExtern home e -> Program.qualToChars (Core.QualName home (Core._binderName (Core._externBinder e)))
+                Program.LKernel short -> "kernel " ++ N.toChars short
+            | item <- Program._progLinked program
+            ]
+
 dumpLink :: Whole.Program -> Map.Map N.Name [K.Chunk] -> Cores -> Task ()
 dumpLink whole kernels cores =
   case (Dump.linkFile, Dump.primsFile) of

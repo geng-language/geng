@@ -29,6 +29,7 @@ module Core.Dump
     moduleDir,
     programDir,
     linkFile,
+    linkOrderFile,
     primsFile,
     primJsFile,
     wireRoundTrip,
@@ -124,6 +125,14 @@ linkFile :: Maybe FilePath
 linkFile =
   unsafePerformIO (Environment.lookup "GENG_DUMP_LINK")
 {-# NOINLINE linkFile #-}
+
+-- | @GENG_DUMP_LINK_ORDER@: a file, where the JavaScript backend writes its
+-- link's items, one name a line, in the order it emits them: what the
+-- linker in Geng is checked against (@m4-self-host.md@ §SH14).
+linkOrderFile :: Maybe FilePath
+linkOrderFile =
+  unsafePerformIO (Environment.lookup "GENG_DUMP_LINK_ORDER")
+{-# NOINLINE linkOrderFile #-}
 
 -- | @GENG_DUMP_PRIMS@: a file, like @GENG_DUMP_LINK@'s, listing which of the
 -- live primitives the linked program reaches and which it does not (D337).

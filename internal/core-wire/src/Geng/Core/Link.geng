@@ -1,14 +1,18 @@
 module Geng.Core.Link exposing
-    ( Key
+    ( Item(..)
+    , Key
     , Missing
     , MissingKind(..)
     , Program
     , chooseExterns
+    , compareQual
     , complete
     , homeKey
     , key
     , link
+    , linkOrder
     , render
+    , renderOrder
     )
 
 {-| The link, in Geng: what a program is, out of the modules a stage directory
@@ -53,6 +57,7 @@ module name and before it as a suffix.
 
 import Dict exposing (Dict)
 import Geng.Core as Core
+import Geng.Core.Order as Order
 import Set exposing (Set)
 
 
@@ -803,14 +808,21 @@ unkey k =
             Nothing
 
 
-{-| Package, then module, then name, which is the compiler's order on a
-`QualName` and is not the order the joined strings have.
+{-| The compiler's order on a `QualName`: module, then package, then name.
+`ModuleName.Canonical`'s `Ord` puts the module first, which is not the order
+the joined key has, nor the one this said until `m4-self-host.md` §SH14 found
+it (package first), which differed only between same-named modules of two
+packages.
+
+Each part is compared as Geng compares strings, which is the compiler's
+UTF-8 byte order for every name but one holding a character past U+FFFF on
+node, where strings are UTF-16.
 -}
 compareQual : Core.QualName -> Core.QualName -> Order
 compareQual a b =
-    when compare a.home.package b.home.package is
+    when compare a.home.module_ b.home.module_ is
         EQ ->
-            when compare a.home.module_ b.home.module_ is
+            when compare a.home.package b.home.package is
                 EQ ->
                     compare a.name b.name
 
@@ -897,3 +909,437 @@ missingKind kind =
 
         MissingValue ->
             "value "
+
+
+-- EMISSION ORDER
+
+
+{-| One thing a backend emits, in `linkOrder`'s order: a binding or an extern,
+since both define names the others use (`Core.Program.Linked`; there are no
+kernel modules, `m4-self-host.md` §SH13).
+-}
+type Item
+    = Bound { name : Core.QualName, bind : Core.Bind }
+    | External { home : Core.ModuleName, extern : Core.Extern }
+
+
+{-| The link order `Core.Program.link` gives `_progLinked` (C14, and
+`settle`'s order inside a group), which only JavaScript needs: a `var` is
+assigned before it is read (`m4-self-host.md` §SH14).
+
+The groups are C14's over what each reached binding refers to; within a
+group of more than one, C14 again over what each member reads when it is
+made, which follows through the functions it calls with all their arguments
+(`settle`).
+-}
+linkOrder : Program -> Array Item
+linkOrder program =
+    let
+        items =
+            Array.map (\b -> { q = b.name, item = Bound b }) program.bindings
+                ++ Array.map (\e -> { q = qual e.home e.extern.binder.name, item = External e }) program.externs
+
+        sorted =
+            Array.sortWith (\a b -> compareQual a.q b.q) items
+
+        names =
+            Array.map (\i -> key i.q) sorted
+
+        table =
+            Array.foldl (\i d -> Dict.set (key i.q) i.item d) Dict.empty sorted
+
+        defined =
+            Set.fromArray names
+
+        deps =
+            Array.foldl
+                (\b d -> Dict.set (key b.name) (Set.keepIf (\g -> Set.member g defined) (refsIn b.bind.value).globals) d)
+                Dict.empty
+                program.bindings
+
+        strict =
+            Array.foldl (\b d -> Dict.set (key b.name) (strictIn b.bind.value) d) Dict.empty program.bindings
+
+        arities =
+            Array.foldl (\b d -> Dict.set (key b.name) (arityOf b.bind.value) d) Dict.empty program.bindings
+
+        calling e =
+            calledIn 0 e
+                |> Array.keepIf
+                    (\c ->
+                        let
+                            arity =
+                                withDefault 0 (Dict.get c.name arities)
+                        in
+                        arity > 0 && c.given >= arity
+                    )
+                |> Array.map .name
+                |> Set.fromArray
+
+        calls =
+            Array.foldl
+                (\b d ->
+                    let
+                        v =
+                            b.bind.value
+                    in
+                    Dict.set (key b.name)
+                        (when lambdaBody v is
+                            Just body ->
+                                { now = calling v, bodyReads = strictIn body, byBody = calling body }
+
+                            Nothing ->
+                                { now = calling v, bodyReads = Set.empty, byBody = Set.empty }
+                        )
+                        d
+                )
+                Dict.empty
+                program.bindings
+    in
+    Order.groups names deps
+        |> Array.mapAndFlatten (settle strict calls)
+        |> Array.mapAndKeepJust (\k -> Dict.get k table)
+
+
+{-| `linkOrder` as `GENG_DUMP_LINK_ORDER` writes it: a key a line. -}
+renderOrder : Array Item -> String
+renderOrder items =
+    items
+        |> Array.map
+            (\i ->
+                when i is
+                    Bound b ->
+                        key b.name ++ "\n"
+
+                    External e ->
+                        keyOf e.home e.extern.binder.name ++ "\n"
+            )
+        |> String.join ""
+
+
+type alias Called =
+    { now : Set Key
+    , bodyReads : Set Key
+    , byBody : Set Key
+    }
+
+
+{-| The order within one group, as `Core.Program.settle` has it: a member
+follows what it reads when it is made, and what the group's functions it
+calls with all their arguments read when they run, through the calls their
+bodies make.
+-}
+settle : Dict Key (Set Key) -> Dict Key Called -> Array Key -> Array Key
+settle strict calls group =
+    if Array.length group < 2 then
+        group
+
+    else
+        let
+            members =
+                Set.fromArray group
+
+            readBy q =
+                let
+                    direct =
+                        withDefault Set.empty (Dict.get q strict)
+
+                    first =
+                        when Dict.get q calls is
+                            Just c ->
+                                Set.intersect members c.now
+
+                            Nothing ->
+                                Set.empty
+
+                    reached =
+                        through members calls first (Set.toArray first)
+                in
+                Set.foldl
+                    (\f acc ->
+                        when Dict.get f calls is
+                            Just c ->
+                                Set.union c.bodyReads acc
+
+                            Nothing ->
+                                acc
+                    )
+                    direct
+                    reached
+        in
+        Order.groups group (Array.foldl (\q d -> Dict.set q (readBy q) d) Dict.empty group)
+            |> Array.flatten
+
+
+{-| The group's functions a call of these reaches, through the calls their
+bodies make.
+-}
+through : Set Key -> Dict Key Called -> Set Key -> Array Key -> Set Key
+through members calls seen frontier =
+    when Array.popFirst frontier is
+        Nothing ->
+            seen
+
+        Just popped ->
+            let
+                more =
+                    when Dict.get popped.first calls is
+                        Just c ->
+                            Set.diff (Set.intersect members c.byBody) seen
+
+                        Nothing ->
+                            Set.empty
+            in
+            through members calls (Set.union seen more) (Set.toArray more ++ popped.rest)
+
+
+{-| What an expression names outside a lambda (`Core.Refs.strictIn`): what is
+read when it is evaluated.
+-}
+strictIn : Core.Expr -> Set Key
+strictIn expr =
+    when expr.node is
+        Core.ELam _ ->
+            Set.empty
+
+        Core.EGlobal q ->
+            Set.singleton (key q)
+
+        Core.EVar _ ->
+            Set.empty
+
+        Core.ELit _ ->
+            Set.empty
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    strictIn todo.message
+
+                _ ->
+                    Set.empty
+
+        Core.EApp app ->
+            strictAll (Array.pushFirst app.fn app.args)
+
+        Core.ELet let_ ->
+            Set.union (strictAll (Array.map .value let_.binds)) (strictIn let_.body)
+
+        Core.ELetRec let_ ->
+            Set.union (strictAll (Array.map .value let_.binds)) (strictIn let_.body)
+
+        Core.EJoin join ->
+            Set.union (strictAll (Array.map .value join.binds)) (strictIn join.body)
+
+        Core.EJump jump ->
+            strictAll jump.args
+
+        Core.ECase case_ ->
+            Set.union
+                (Set.union (strictIn case_.scrutinee) (strictAll (Array.map .body case_.alts)))
+                (when case_.fallback is
+                    Just e ->
+                        strictIn e
+
+                    Nothing ->
+                        Set.empty
+                )
+
+        Core.ECtor ctor ->
+            strictAll ctor.args
+
+        Core.ERecord record ->
+            strictAll (Array.map .value record.fields)
+
+        Core.EUpdate update ->
+            Set.union (strictIn update.base) (strictAll (Array.map .value update.fields))
+
+        Core.EAccess access ->
+            strictIn access.base
+
+        Core.EArray array ->
+            strictAll array.items
+
+        Core.EPrim prim ->
+            strictAll prim.args
+
+        Core.ETyLam lam ->
+            strictIn lam.body
+
+        Core.ETyApp app ->
+            strictIn app.fn
+
+        Core.EWitLam _ ->
+            Set.empty
+
+        Core.EWitApp app ->
+            strictAll (Array.pushFirst app.fn app.args)
+
+
+strictAll : Array Core.Expr -> Set Key
+strictAll exprs =
+    Array.foldl (\e acc -> Set.union (strictIn e) acc) Set.empty exprs
+
+
+{-| A function's parameters, under its type and witness lambdas. -}
+arityOf : Core.Expr -> Int
+arityOf expr =
+    when expr.node is
+        Core.ETyLam lam ->
+            arityOf lam.body
+
+        Core.EWitLam lam ->
+            arityOf lam.body
+
+        Core.ELam lam ->
+            Array.length lam.binders
+
+        _ ->
+            0
+
+
+lambdaBody : Core.Expr -> Maybe Core.Expr
+lambdaBody expr =
+    when expr.node is
+        Core.ETyLam lam ->
+            lambdaBody lam.body
+
+        Core.EWitLam lam ->
+            lambdaBody lam.body
+
+        Core.ELam lam ->
+            Just lam.body
+
+        _ ->
+            Nothing
+
+
+{-| The globals an expression calls outside a lambda, each with how many
+arguments it is given there; `given` is how many the expression itself is
+applied to (`Core.Program.calledIn`). Type and witness application are looked
+through, and `|>` and `<|` count as the call they are.
+-}
+calledIn : Int -> Core.Expr -> Array { name : Key, given : Int }
+calledIn given expr =
+    when expr.node is
+        Core.EGlobal q ->
+            if given > 0 then
+                [ { name = key q, given = given } ]
+
+            else
+                []
+
+        Core.EApp app ->
+            let
+                pipe =
+                    when app.fn.node is
+                        Core.EGlobal q ->
+                            if q.home.package == "core" && q.home.module_ == "Basics" && Array.length app.args == 2 then
+                                q.name
+
+                            else
+                                ""
+
+                        _ ->
+                            ""
+            in
+            when { pipe = pipe, x = Array.get 0 app.args, y = Array.get 1 app.args } is
+                { pipe = "apR", x = Just x, y = Just y } ->
+                    calledIn 0 x ++ calledIn (given + 1) y
+
+                { pipe = "apL", x = Just x, y = Just y } ->
+                    calledIn (given + 1) x ++ calledIn 0 y
+
+                _ ->
+                    calledIn (given + Array.length app.args) app.fn ++ Array.mapAndFlatten (calledIn 0) app.args
+
+        Core.ELam lam ->
+            if given >= Array.length lam.binders then
+                calledIn 0 lam.body
+
+            else
+                []
+
+        Core.ETyLam lam ->
+            calledIn given lam.body
+
+        Core.ETyApp app ->
+            calledIn given app.fn
+
+        Core.EWitLam lam ->
+            calledIn given lam.body
+
+        Core.EWitApp app ->
+            calledIn given app.fn ++ Array.mapAndFlatten (calledIn 0) app.args
+
+        Core.ELet let_ ->
+            Array.mapAndFlatten madeNow let_.binds ++ calledIn given let_.body
+
+        Core.ELetRec let_ ->
+            Array.mapAndFlatten madeNow let_.binds ++ calledIn given let_.body
+
+        Core.EJoin join ->
+            Array.mapAndFlatten
+                (\b ->
+                    when lambdaBody b.value is
+                        Just body ->
+                            calledIn 0 body
+
+                        Nothing ->
+                            []
+                )
+                join.binds
+                ++ calledIn given join.body
+
+        Core.EJump jump ->
+            Array.mapAndFlatten (calledIn 0) jump.args
+
+        Core.ECase case_ ->
+            calledIn 0 case_.scrutinee
+                ++ Array.mapAndFlatten (\alt -> calledIn given alt.body) case_.alts
+                ++ (when case_.fallback is
+                        Just e ->
+                            calledIn given e
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.ECtor ctor ->
+            Array.mapAndFlatten (calledIn 0) ctor.args
+
+        Core.ERecord record ->
+            Array.mapAndFlatten (\f -> calledIn 0 f.value) record.fields
+
+        Core.EUpdate update ->
+            calledIn 0 update.base ++ Array.mapAndFlatten (\f -> calledIn 0 f.value) update.fields
+
+        Core.EAccess access ->
+            calledIn 0 access.base
+
+        Core.EArray array ->
+            Array.mapAndFlatten (calledIn 0) array.items
+
+        Core.EPrim prim ->
+            Array.mapAndFlatten (calledIn 0) prim.args
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    calledIn 0 todo.message
+
+                _ ->
+                    []
+
+        _ ->
+            []
+
+
+{-| A local function's body runs only when it is called. -}
+madeNow : Core.Bind -> Array { name : Key, given : Int }
+madeNow b =
+    if arityOf b.value > 0 then
+        []
+
+    else
+        calledIn 0 b.value

@@ -1,0 +1,58 @@
+module Main exposing (main)
+
+{-| `bench/js` on node (`docs/m4-self-host.md` §SH14).
+
+    JS_IN=<stage directory> JS_ORDER=<file> node app
+
+reads a `passed` stage, links it as a JavaScript build does, and writes the
+link order to `JS_ORDER` a name a line, as `GENG_DUMP_LINK_ORDER` does.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path
+import Geng.Core.Link as Link
+import JsAll
+import Node
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironmentVariables
+        |> Task.andThen (\vars -> Task.await FileSystem.initialize (run vars))
+        |> Task.onError
+            (\problem ->
+                Console.writeErr (problem ++ "\n")
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+            )
+
+
+run : Dict String String -> FileSystem.Permission -> Task String {}
+run vars fs =
+    let
+        from =
+            Dict.get "JS_IN" vars |> Maybe.withDefault ""
+
+        orderFile =
+            Dict.get "JS_ORDER" vars |> Maybe.withDefault ""
+    in
+    Task.await (FileSystem.listDirectory fs (Path.fromPosixString from) |> Task.mapError FileSystem.errorToString) <| \entries ->
+    Task.await (entries |> Array.map (\entry -> Path.filenameWithExtension entry.path) |> Array.keepIf JsAll.isCore |> Array.sort |> Array.map (read fs from) |> Task.sequence) <| \files ->
+        when JsAll.link files is
+            Err problem ->
+                Task.fail problem
+
+            Ok program ->
+                FileSystem.writeFile fs (Bytes.fromString (Link.renderOrder (Link.linkOrder program))) (Path.fromPosixString orderFile)
+                    |> Task.mapError FileSystem.errorToString
+                    |> Task.map (\_ -> {})
+
+
+read : FileSystem.Permission -> String -> String -> Task String JsAll.File
+read fs directory name =
+    FileSystem.readFile fs (Path.append (Path.fromPosixString name) (Path.fromPosixString directory))
+        |> Task.mapError (\e -> name ++ ": " ++ FileSystem.errorToString e)
+        |> Task.map (\data -> { name = name, data = data })
