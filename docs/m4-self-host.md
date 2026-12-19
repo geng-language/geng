@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 is next.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -550,3 +550,77 @@ end already is, with no C build in the loop. Every phase is still measured
 natively too, and P5 is the switch to the native host, not a choice of one.
 What node needs meanwhile is written above: `--max-old-space-size` for a
 module the size of puritty's `Main`, and the 1 GiB stack of D645's worker.
+
+## SH13 · P2 surveyed: JavaScript (2026-12-19, on nene)
+
+**What moves.** The JavaScript backend is `compiler/src/Generate/`, 6,437
+lines of Haskell, and the JavaScript half of `builder/src/Generate.hs`:
+
+| module | lines | what |
+|---|---:|---|
+| `CoreJS/Prim` | 2,153 | each primitive's JavaScript, and the helpers it reaches |
+| `CoreJS/Expression` | 1,511 | Core expressions as JavaScript statements and expressions |
+| `JavaScript/Builder` | 791 | the JavaScript AST, printed with line and column, and the mappings |
+| `CoreJS` | 485 | the program: helpers, constructors, then the link order folded |
+| `CoreJS/Extern` | 391 | the externs' files, spliced |
+| `JavaScript/Name` | 306 | names, short and readable |
+| `CoreJS/Simulation` | 216 | the simulation engine (`geng simulate`) |
+| `SourceMap`, `VLQ` | 252 | the source map |
+| `Functions`, `Literal`, `Node`, `Html`, `Mode` | 332 | `F2`…`F9`, literals, the three wrappers |
+
+and `Core/Program.hs`'s link, 687 lines, of which the Geng linker
+(`internal/core-wire`'s `Geng.Core.Link`, the BEAM and C backends') has the
+reachable set and not the rest: **the emission order** (C14), which only
+JavaScript needs, since a `var` is read after it is assigned, and
+`Program.Backend`'s extra edges.
+
+**What does not.** Kernel chunks: `Details.loadKernels` still threads them,
+but no package has one since `node`'s last kernel files went
+(`open-items.md`), so the map is always empty (`GENG_DUMP_LINK` on the front end's build:
+`kernels 0`). The Geng backend will have none, and will refuse a program
+whose link names a kernel rather than emit it wrongly.
+
+**Measured.** The front end's own build is the largest JavaScript program
+there is: 85 modules, a `passed` stage of 285 files and 13 MB, 8.4 MB of
+JavaScript. Resumed from that stage (`GENG_STAGE_READ=passed:`), the Haskell
+emits it in 3.7 s and 0.9 GB, starting node and reading the stage included,
+and the output is `compiler/app` byte for byte, which is what makes the
+check below possible.
+
+**The risks are bytes, not time.** The backend is text in, text out, and
+fast; what is hard is writing exactly the Haskell's text:
+
+- **Floats.** `Literal.float` is Haskell's `show :: Double`: `0.1`, `1.0e-2`,
+  `1.0e7`, `-0.0`. Geng's `String.fromFloat` writes JavaScript's forms. The
+  digits are the shortest that round-trip in both, so the port keeps
+  Geng's digits and lays them out as Haskell does.
+- **Strings.** `Literal.string` escapes by the specification (§J4), which
+  ports as it stands; the bytes are UTF-8, and Geng's strings are UTF-16 on
+  node, so a character past U+FFFF is written from its code point, not its
+  units.
+- **The link order** has to be the Haskell's exactly, since it is the order
+  of the output.
+- **2,153 lines of primitives' JavaScript** are text, and every one is
+  reached by some corpus case or by none: the check tells which is which.
+
+**Dnene188 · P2's check is the backend alone: one `passed` stage, emitted by
+the Haskell (`GENG_STAGE_READ`) and by the Geng backend, compared byte for
+byte.** Both read the same files, so a difference is the backend's and
+nothing before it can cause one. `bench/js/run.py` does it over every
+corpus case that builds for JavaScript, dev and `--optimize`, Node scripts,
+browser scripts and pages, and simulations; it becomes the gate Dgmk106 asks
+for when the cut lands.
+
+**The steps.**
+
+1. **The link order** in `Geng.Core.Link`, against the order
+   `GENG_DUMP_LINK` writes, over the corpus.
+2. **`internal/js-backend`**: the builder and names, literals, primitives,
+   expressions, externs, the program, then the wrappers, the source map and
+   the simulation engine, each checked by the bench as it lands.
+3. **The cut.** The front end runs a JavaScript build as it runs a BEAM one:
+   the binary to `passed`, then the backend in `Terminal.BackendWorker`'s
+   worker. `run` on every JavaScript target, `browser`, `simulation`, and the
+   bench as a gate.
+4. **Measured** on the front end's build and the corpus, on node and
+   natively, beside the Haskell's 3.7 s.
