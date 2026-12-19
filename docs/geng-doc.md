@@ -2006,11 +2006,28 @@ byte with the front end before this change, for a name, a module, a search,
 `--json` and a name that is not there: all the same, on the first run and
 the second.
 
-**Left.** A project with dependencies still reads every standard source file
-and loads every package's build. That cost is every command's, `geng make`'s
-too, and on NFS it is seconds: the install's standard library could be named
-to the binary by its install key instead of by its sources. It is the larger
-change, and waits for a measurement on the host where it hurts.
+**Left, and measured on the host where it hurt.** A project with
+dependencies still reads every standard source file and loads every
+package's build. Naming the install's standard library to the binary by its
+key instead of by its sources would save the reading. A script run on two
+hosts whose home directory is on NFS, a VM and a physical machine, in an
+application with one path dependency, measured what that is worth: warm
+timings, and the time `strace -T` saw in opens and stats, by where the file
+is.
+
+| | `geng help` | `geng doc` | `geng make` | file operations in `doc` | of them, `std/` | file operations in `make` | of them, the cache |
+|---|---|---|---|---|---|---|---|
+| nene, local disk | 0.10 s | 0.8 s | 1.8 s | 0.006 s | 0.001 s | 0.007 s | 0.001 s |
+| NFS, a VM | 0.35 s | 2.0 s | 5.7 s | 0.067 s | 0.035 s | 0.113 s | 0.031 s |
+| NFS, a physical host | 0.21 s | 1.68 s | 3.4 s | 0.074 s | 0.027 s | 0.268 s | 0.163 s |
+
+The file operations are 4% of `doc` and 8% of `make` on the physical host,
+and every command, `geng help` too, which does little but start node, is
+about twice nene's time there and three times on the VM. The cost is CPU,
+not NFS (reads were not timed, only opens and stats). So the larger change
+is not worth making: it would save about 30 ms. What is worth it is less
+work: a warm `geng make` of a two-module application takes 1.8 s on nene,
+which an unchanged project should not need.
 
 **The gate.** The docs gate's `doc/kept` lays out an install around this
 tree's standard library: outside a project and in an application, the first
