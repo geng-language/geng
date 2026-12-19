@@ -7,8 +7,8 @@
 // at once: two tasks that read and write one file interleave as they could on
 // a real disk. Failures carry node's codes and messages, so a program's error
 // handling sees what it would. Paths, file handles, links, modes, times and
-// streams of a file are here (§SM15, §SM18); ownership and watching are not,
-// and a program that reaches one is refused when it is built. While a run may
+// streams of a file are here (§SM15, §SM18), and watching (§SM27); ownership
+// is not, and a program that reaches it is refused when it is built. While a run may
 // have a fault, an operation may fail as the real one can, leaving what the
 // real one leaves (§SM21).
 
@@ -201,6 +201,8 @@ var simFaultCalls = {
   read: ["EIO", "read"],
   write: ["ENOSPC", "write"],
   sync: ["EIO", "fsync"],
+  // Linux's limit on inotify watches, which node reports with its own text
+  watch: ["ENOSPC", "watch", "System limit for number of file watchers reached"],
 };
 
 // The error a fault in `label` answers; a call on a handle names no path, as
@@ -209,7 +211,7 @@ var simFaultCalls = {
 function simFaultError(label, pathString) {
   var call = simFaultCalls[label];
   var named = !pathString.startsWith("fd ") && label !== "readFile" && label !== "writeFile" && label !== "appendFile";
-  return new SimError(call[0], simTexts[call[0]], call[1], named ? pathString : null);
+  return new SimError(call[0], call[2] || simTexts[call[0]], call[1], named ? pathString : null);
 }
 
 function simFail(code, syscall, pathString, second) {
@@ -317,10 +319,12 @@ function simOpenForWrite(pathString, append) {
     node = simNode("file");
     found.parent.entries.set(found.name, node);
     simTouch(found.parent);
+    simChanged(pathString, false);
   }
   if (!append) {
     node.bytes = new Uint8Array(0);
     simTouch(node);
+    simChanged(pathString, true);
   }
   return node;
 }
@@ -339,6 +343,7 @@ function simWrite(label, pathString, data, append, succeed, fail, makeError) {
       node.bytes = bytes;
     }
     simTouch(node);
+    simChanged(pathString, true);
   }, succeed, fail, makeError, function () {
     // A fault comes in the write, after the open: the file is there, and a
     // writeFile has emptied it.
@@ -374,6 +379,7 @@ function remove(makeError, recursive, pathString, succeed, fail) {
     if (found.parent === null) simFail("EINVAL", "rm", pathString);
     found.parent.entries.delete(found.name);
     simTouch(found.parent);
+    simChanged(pathString, false);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -383,6 +389,7 @@ function unlink(makeError, pathString, succeed, fail) {
     if (found.node.kind === "dir") simFail("EISDIR", "unlink", pathString);
     found.parent.entries.delete(found.name);
     simTouch(found.parent);
+    simChanged(pathString, false);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -398,6 +405,7 @@ function makeDirectory(makeError, recursive, pathString, succeed, fail) {
         next = simNode("dir");
         node.entries.set(parts[i], next);
         simTouch(node);
+        simChanged(simJoin(parts.slice(0, i + 1)), false);
       } else if (next.kind !== "dir") {
         simFail(last ? "EEXIST" : "ENOTDIR", "mkdir", pathString);
       } else if (last && !recursive) {
@@ -439,6 +447,7 @@ function mkdtemp(makeError, prefix, succeed, fail) {
     var found = simLookup(made, "mkdtemp");
     if (found.parent === null || found.parent.kind !== "dir") simFail("ENOENT", "mkdtemp", template + "XXXXXX");
     found.parent.entries.set(found.name, simNode("dir"));
+    simChanged(made, false);
     return made;
   }, succeed, fail, function (code, message) { return makeError(template, code, message); });
 }
@@ -461,6 +470,8 @@ function rename(makeError, oldPath, newPath, succeed, fail) {
     to.parent.entries.set(to.name, from.node);
     simTouch(from.parent);
     simTouch(to.parent);
+    simChanged(oldPath, false);
+    simChanged(newPath, false);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -477,6 +488,8 @@ function copyFile(makeError, src, dest, succeed, fail) {
     node.bytes = new Uint8Array(from.node.bytes);
     to.parent.entries.set(to.name, node);
     simTouch(to.parent);
+    if (to.node === null) simChanged(dest, false);
+    simChanged(dest, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -488,6 +501,7 @@ function truncate(makeError, length, pathString, succeed, fail) {
     bytes.set(node.bytes.subarray(0, Math.min(node.bytes.length, bytes.length)));
     node.bytes = bytes;
     simTouch(node);
+    simChanged(pathString, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -531,6 +545,7 @@ function chmod(makeError, mode, pathString, succeed, fail) {
     var node = simExisting(pathString, "chmod").node;
     node.mode = parseInt(mode, 8) & 0o7777;
     node.ctime = _GengSim.start + _GengSim.now();
+    simChanged(pathString, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -544,12 +559,14 @@ function simSetTimes(node, atime, mtime) {
 function utimes(makeError, atime, mtime, pathString, succeed, fail) {
   return simOperation("changeTimes", pathString, function () {
     simSetTimes(simExisting(pathString, "utime").node, atime, mtime);
+    simChanged(pathString, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
 function lutimes(makeError, atime, mtime, pathString, succeed, fail) {
   return simOperation("changeTimes", pathString, function () {
     simSetTimes(simExisting(pathString, "lutime", false).node, atime, mtime);
+    simChanged(pathString, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -566,6 +583,7 @@ function link(makeError, src, dest, succeed, fail) {
     if (to.node !== null) simFail("EEXIST", "link", src, dest);
     to.parent.entries.set(to.name, from.node);
     simTouch(to.parent);
+    simChanged(dest, false);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -579,6 +597,7 @@ function symlink(makeError, src, dest, succeed, fail) {
     node.target = src;
     to.parent.entries.set(to.name, node);
     simTouch(to.parent);
+    simChanged(dest, false);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -618,16 +637,18 @@ function open(makeError, access, pathString, succeed, fail) {
       node = simNode("file");
       found.parent.entries.set(found.name, node);
       simTouch(found.parent);
+      simChanged(pathString, false);
     } else {
       if (exclusive) simFail("EEXIST", "open", pathString);
       if (node.kind === "dir" && writable) simFail("EISDIR", "open", pathString);
       if (creates) {
         node.bytes = new Uint8Array(0);
         simTouch(node);
+        simChanged(pathString, true);
       }
     }
     var fd = simNextHandle++;
-    simHandles.set(fd, { node: node, readable: readable, writable: writable });
+    simHandles.set(fd, { node: node, readable: readable, writable: writable, pathString: pathString });
     return fd;
   }, succeed, fail, makeError);
 }
@@ -675,6 +696,7 @@ function writeFromOffset(makeError, fd, offset, bytes, succeed, fail) {
     var handle = simHandle(fd, "write");
     if (!handle.writable) simFail("EBADF", "write", null);
     simWriteAt(handle.node, Math.max(0, Number(offset)), simCopy(bytes));
+    simChanged(handle.pathString, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -686,6 +708,7 @@ function ftruncate(makeError, len, fd, succeed, fail) {
     bytes.set(handle.node.bytes.subarray(0, Math.min(handle.node.bytes.length, bytes.length)));
     handle.node.bytes = bytes;
     simTouch(handle.node);
+    simChanged(handle.pathString, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -697,15 +720,18 @@ function fstat(makeMetadata, makeError, fd, succeed, fail) {
 
 function fchmod(makeError, mode, fd, succeed, fail) {
   return simOperation("changeAccess", "fd " + fd, function () {
-    var node = simHandle(fd, "fchmod").node;
-    node.mode = parseInt(mode, 8) & 0o7777;
-    node.ctime = _GengSim.start + _GengSim.now();
+    var handle = simHandle(fd, "fchmod");
+    handle.node.mode = parseInt(mode, 8) & 0o7777;
+    handle.node.ctime = _GengSim.start + _GengSim.now();
+    simChanged(handle.pathString, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
 function futimes(makeError, atime, mtime, fd, succeed, fail) {
   return simOperation("changeTimes", "fd " + fd, function () {
-    simSetTimes(simHandle(fd, "futime").node, atime, mtime);
+    var handle = simHandle(fd, "futime");
+    simSetTimes(handle.node, atime, mtime);
+    simChanged(handle.pathString, true);
   }, function () { succeed(); }, fail, makeError);
 }
 
@@ -775,6 +801,7 @@ function writeFileStream(makeError, pos, pathString, succeed, fail) {
       }
       var bytes = simCopy(chunk);
       simWriteAt(node, pos === -1 ? node.bytes.length : at, bytes);
+      simChanged(pathString, true);
       at += bytes.length;
       written += bytes.length;
       ok();
@@ -796,10 +823,12 @@ function writeFileStream(makeError, pos, pathString, succeed, fail) {
       node = simNode("file");
       found.parent.entries.set(found.name, node);
       simTouch(found.parent);
+      simChanged(pathString, false);
     } else if (node.kind === "dir") {
       simFail("EISDIR", "open", pathString);
     } else if (pos === 0) {
       node.bytes = new Uint8Array(0);
+      simChanged(pathString, true);
     }
     at = pos > 0 ? pos : 0;
   } catch (e) {
@@ -807,4 +836,74 @@ function writeFileStream(makeError, pos, pathString, succeed, fail) {
     writable.error(e);
   }
   succeed(writable);
+}
+
+// WATCHING (§SM27)
+
+// A watch is what node's reports, from the changes made in the simulated
+// file system: a name made, removed or renamed is a "rename" (`build(false,
+// [name])`), and a file's bytes, mode or times changed a "change"
+// (`build(true, [name])`). The name is relative to the watched directory,
+// with "/", for a recursive watch any depth down and otherwise only its own
+// entries; a watched file reports its own name. Each event is delivered as an
+// event of the engine's, so that the order of a change's report against the
+// program's other work is a choice the search takes. A removed directory is
+// one event, its own name, where Linux reports each name under it as well.
+// A run with no watch has no extra event.
+var simWatchers = [];
+
+// The parts a path names with the last name not followed, as the change was
+// made to it; null when the path cannot be resolved.
+function simChangedParts(pathString) {
+  try {
+    return simLookup(pathString, "watch", false).parts;
+  } catch (e) {
+    if (e && e.simulated) return null;
+    throw e;
+  }
+}
+
+function simChanged(pathString, contents) {
+  if (simWatchers.length === 0 || pathString === undefined) return;
+  var parts = simChangedParts(pathString);
+  if (parts === null) return;
+  simWatchers.forEach(function (w) {
+    if (w.stopped) return;
+    var name;
+    if (w.file) {
+      if (parts.length !== w.parts.length || !w.parts.every(function (p, i) { return parts[i] === p; })) return;
+      name = parts[parts.length - 1];
+    } else {
+      if (parts.length <= w.parts.length || !w.parts.every(function (p, i) { return parts[i] === p; })) return;
+      var rel = parts.slice(w.parts.length);
+      if (!w.recursive && rel.length !== 1) return;
+      name = rel.join("/");
+    }
+    _GengSim.at(
+      0,
+      function () {
+        if (!w.stopped) w.events.emit(w.build(contents, [name]));
+      },
+      "FileSystem.watch " + JSON.stringify(w.pathString) + " " + (contents ? "change " : "rename ") + JSON.stringify(name),
+    );
+  });
+}
+
+// A path that is not there fails as node's does; a recursive watch of a file
+// fails as the Linux walk of its directories does, at `scandir`.
+function watch(makeError, events, build, recursive, pathString, succeed, fail) {
+  return simOperation("watch", pathString, function () {
+    var found = simExisting(pathString, "watch");
+    var file = found.node.kind !== "dir";
+    if (file && recursive) simFail("ENOTDIR", "scandir", pathString);
+    var w = { parts: found.parts, file: file, recursive: recursive, events: events, build: build, pathString: pathString, stopped: false };
+    simWatchers.push(w);
+    return w;
+  }, succeed, fail, makeError);
+}
+
+function unwatch(watcher, succeed, fail) {
+  watcher.stopped = true;
+  simWatchers = simWatchers.filter(function (w) { return w !== watcher; });
+  succeed();
 }

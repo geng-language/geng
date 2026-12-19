@@ -1,0 +1,30 @@
+module Main exposing (main)
+
+{-| A simulated server (geng-lang m4-simulation.md §SM27), for `check.sh`:
+the first to listen on an address is listening, and a second on the same
+address fails as node's does, with `EADDRINUSE` and node's message. A
+simulation has no client, so the run ends once both have answered.
+-}
+
+import Console
+import HttpServer
+import Task exposing (Task)
+
+
+listen : HttpServer.Permission -> String -> Task x String
+listen http label =
+    HttpServer.createServer http { host = "127.0.0.1", port = 8000 }
+        |> Task.map (\_ -> label ++ ": listening")
+        |> Task.onError (\(HttpServer.ServerError e) -> Task.succeed (label ++ ": " ++ e.code ++ " | " ++ e.message))
+
+
+main : Task Never {}
+main =
+    HttpServer.initialize
+        |> Task.andThen
+            (\http ->
+                listen http "first"
+                    |> Task.andThen (\line -> Console.write (line ++ "\n"))
+                    |> Task.andThen (\_ -> listen http "second")
+                    |> Task.andThen (\line -> Console.write (line ++ "\n"))
+            )

@@ -46,6 +46,8 @@ packages and writing its lock, alone, twice, and two at once (§SM19), and
 a hosted package through a `git` stand-in that is a task and clones into
 the simulated file system (§SM20). `faults/` saves files under faults
 (§SM21). `seeded/` starts runs with a host directory's files (§SM23).
+`serve/` listens twice on one address, and the second is refused as node
+refuses it (§SM27).
 `backend/` runs `geng make` from its command line with a recording of the
 real backend as its stand-in: `record.sh` makes a recording from one of its
 `projects/`, and check.sh records them again and compares (§SM23). BEAM and
