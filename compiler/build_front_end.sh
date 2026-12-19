@@ -2,15 +2,16 @@
 # Build the front-end bundle `app` — the Gren half of the compiler, which is
 # where `geng fmt` lives and what `harness/fmt.py` drives.
 #
-# It is built by the fork's OWN backend (D134), with the `app` the checkout
-# already has, which makes this step a bootstrap: it needs an `app` to build the
-# next `app`. A checkout has none, since `app` is built and not kept, so the
-# first one comes from `bootstrap.js` (geng-lang releasing.md §RL22.26,
-# Dgmk100): a few hundred lines of node that read the manifests, the standard
-# library and the sources and hand the backend the command `app make Main`
-# would. `harness/bootstrap.py`, in the resolve gate, holds the two commands
-# equal. Either way the new bundle then builds itself, with every check, and has
-# to agree byte for byte before it is kept.
+# It is a bootstrap: a compiler is needed to build the compiler. On the
+# `compiler` branch the first build is a released one, stage 0, installed
+# outside the tree and pinned by `stage0.env` (geng-lang `m4-self-host.md`
+# §SH7, Dnene185); see below. A source tarball has no stage 0, and its first
+# build is the previous `app`, or `bootstrap.js` (geng-lang releasing.md
+# §RL22.26, Dgmk100): a few hundred lines of node that read the manifests, the
+# standard library and the sources and hand the backend the command `app make
+# Main` would. `harness/bootstrap.py`, in the resolve gate, holds the two
+# commands equal. Either way the new bundle then builds itself, with every
+# check, and has to agree byte for byte before it is kept.
 set -e
 
 cd "$(dirname "$(realpath "$0")")"
@@ -30,22 +31,42 @@ node scripts/help-pages.js
 # (geng-lang releasing.md §RL15).
 export GENG_STD="${GENG_STD:-$(realpath ../std)}"
 
-# The first build is the previous `app`'s, and its checkers read Core in the
-# format it was built to read, which the new `geng` may have grown past: a new
-# field it refuses, a new primitive it does not know (geng-lang
-# `m4-refine-wrap.md` §WR14, Dnene64). So it builds with `GENG_BOOTSTRAP`, which
-# the binary takes as checked and stages nothing for, when its value is the
-# directory the binary is in and the build is run from there (review R13). The
-# second build, below, is the new bundle's own, with every check, and must agree
-# byte for byte.
+# The first build is stage 0's: the released compiler that `stage0.env` pins,
+# with its own backend and its own standard library, so `GENG_BIN`, `GENG_STD`
+# and `GENG_HELP` are cleared for it (geng-lang `m4-self-host.md` §SH7, §SH11,
+# Dnene185). What it builds is stage 1, the branch's sources compiled by a
+# released compiler, and stage 1 builds stage 2, `app.new`, with this tree's
+# backend and standard library and every check. Stage 1's checkers are the
+# branch's, so they read the Core this tree's backend writes, and the build
+# needs no `GENG_BOOTSTRAP`. Stage 2 then builds stage 3, below, and the two
+# must agree byte for byte.
 #
-# With no `app`, `bootstrap.js` makes that first build, as unchecked as the
-# other's.
-if [ -f app ]; then
-  GENG_BOOTSTRAP="$PWD" GENG_BIN="$PWD/geng" node app make Main --output=app.new
+# `GENG_STAGE0=none` is the build of a source tarball, which has no stage 0
+# (`release/tree/build.sh`): the first build is the previous `app`'s, or
+# `bootstrap.js`'s when there is none, and builds `app.new` itself. Its
+# checkers read Core in the format it was built to read, which the new `geng`
+# may have grown past (geng-lang `m4-refine-wrap.md` §WR14, Dnene64), so it
+# builds with `GENG_BOOTSTRAP`, which the binary takes as checked and stages
+# nothing for, when its value is the directory the binary is in and the build
+# is run from there (review R13).
+if [ "${GENG_STAGE0:-}" = none ]; then
+  if [ -f app ]; then
+    GENG_BOOTSTRAP="$PWD" GENG_BIN="$PWD/geng" node app make Main --output=app.new
+  else
+    echo "build_front_end.sh: no ./app; building the first one with bootstrap.js" >&2
+    node bootstrap.js app.new
+  fi
 else
-  echo "build_front_end.sh: no ./app; building the first one with bootstrap.js" >&2
-  node bootstrap.js app.new
+  stage0=$(../scripts/stage0.sh dir)
+  ../scripts/stage0.sh check "$stage0"
+  env -u GENG_BIN -u GENG_STD -u GENG_HELP -u GENG_BOOTSTRAP \
+    "$stage0/bin/geng" make Main --output=app.stage1
+  if ! GENG_BIN="$PWD/geng" node app.stage1 make Main --output=app.new; then
+    rm -f app.stage1 app.new
+    echo "build_front_end.sh: stage 1, built by Geng $(cat "$stage0/lib/geng/VERSION"), cannot build Main; app is unchanged" >&2
+    exit 1
+  fi
+  rm app.stage1
 fi
 
 # A bootstrap is one bad bundle away from having nothing to build with: an `app`

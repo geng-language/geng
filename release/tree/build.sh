@@ -53,7 +53,9 @@ build() {
     say "the backend, with GHC $(ghc --numeric-version)"
     ./build_bin.sh
     say "the front end, with Node $(node --version)"
-    ./build_front_end.sh
+    # A source tarball holds no stage 0, so the front end's first build is
+    # bootstrap.js's (geng-lang m4-self-host.md §SH11, Dnene185).
+    GENG_STAGE0=none ./build_front_end.sh
     say "the front end built itself, and agrees with its first build byte for byte"
 }
 

@@ -13,9 +13,23 @@ The compiler has two halves, both in `compiler/`:
 - the **front end**, `compiler/app`, written in Geng (`compiler/src`) and run
   on Node.js. It is the `geng` command you type, and it runs the backend.
 
-A checkout has no `app`. The first one is built by `compiler/bootstrap.js`, a
-short Node script. The new `app` then builds itself again, and the build stops
-unless the two agree byte for byte.
+A checkout has no `app`. On the `compiler` branch, where the compiler is
+being ported to Geng, the first one is built by a released Geng, **stage 0**,
+which `compiler/stage0.env` pins by version and hash. Install it once, from
+the release's binary tarball, outside the checkout:
+
+```sh
+scripts/stage0.sh install geng-0.1.0-linux-x64.tar.xz /opt/geng-0.1.0
+```
+
+`build_front_end.sh` looks for it at `/opt/geng-<version>`, or at
+`$GENG_STAGE0`, and refuses to build if it is missing or is not the pinned
+release. Stage 0 builds stage 1, stage 1 builds the new `app`, and that `app`
+builds itself again; the build stops unless the last two agree byte for byte
+(`docs/m4-self-host.md` §SH11).
+
+On `main`, and in a source tarball, the first `app` is built instead by
+`compiler/bootstrap.js`, a short Node script (`GENG_STAGE0=none`).
 
 ## With devbox
 

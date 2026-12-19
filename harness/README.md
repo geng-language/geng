@@ -1064,6 +1064,35 @@ harness/simulation/backend/record.sh harness/simulation/backend/projects/hello \
     harness/simulation/backend/recordings/hello out.js   # a recording made again
 ```
 
+## The bootstrap from a released compiler: `stage0.py`
+
+On the `compiler` branch the compiler is built by a released one, stage 0,
+which `compiler/stage0.env` pins by version, by the release tarball's
+SHA-256 and by a hash of the tree it unpacks to (`docs/m4-self-host.md`
+§SH7, §SH11, Dnene185). `scripts/stage0.sh` installs and checks it; it is
+looked for at `$GENG_STAGE0`, or `/opt/geng-<version>`.
+
+`stage0.py` copies the compiler's sources, `std/` and `internal/` into
+`.harness-work/stage0/tree/` and makes three builds there, each cold, with an
+empty `.geng/` and a `GENG_HOME` of its own:
+
+| stage | built by | backend and standard library |
+|---|---|---|
+| 1 | stage 0 | stage 0's own (`GENG_BIN`, `GENG_STD`, `GENG_HELP` cleared) |
+| 2 | stage 1 | this tree's `compiler/geng` and `std/` |
+| 3 | stage 2 | the same |
+
+It passes when stage 3 is stage 2 byte for byte. It prints whether stage 1
+is stage 2 too, without holding it: the two agree only while this tree's
+backend and `std/` compile the compiler as the release's do, which the port
+will change. `compiler/build_front_end.sh` makes the same three builds, warm,
+in the tree; this gate is the cold one, kept apart from `compiler/.geng` and
+`compiler/app`, so it can run beside the others. A machine without stage 0
+fails the gate with how to install it.
+
+On nene, 2026-12-19, each stage took about 21 s and 1.4 GiB, and all three
+were the same bytes as the `compiler/app` of `v0.1.0`.
+
 ## What the tests run: `coverage.py`
 
 `./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It
@@ -1088,7 +1117,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (twenty since `simulation.py` joined on 2026-12-15 (`docs/releasing.md` §RL22.12), nineteen since `docs.py` joined on 2026-12-04 (`docs/geng-doc.md` §DC11), eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (twenty-one since `stage0.py` joined on 2026-12-19 (`docs/m4-self-host.md` §SH11), twenty since `simulation.py` joined on 2026-12-15 (`docs/releasing.md` §RL22.12), nineteen since `docs.py` joined on 2026-12-04 (`docs/geng-doc.md` §DC11), eighteen since `browser.py` joined on 2026-11-05 (`docs/browser.md` §BR8), seventeen since `quad.py` joined on 2026-11-04 (`docs/m4-quadratic.md` §QD12), sixteen since `own.py` joined on 2026-10-26 (`docs/m4-own.md` §OW27), fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to

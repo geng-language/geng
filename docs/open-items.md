@@ -8960,7 +8960,7 @@ every milestone piece starts (a survey that is meant to find things):
         into plain values: `Array.getProven`, the first element of an array
         known not to be empty, a `Dict` lookup of a key known to be present
         (a membership fact, which needs sets in the solver).
-- [ ] **A pinned bootstrap compiler for the self-hosted compiler**
+- [x] **A pinned bootstrap compiler for the self-hosted compiler**
       (`m4-refine-wrap.md` Dnene64). The front end's first build is now
       unchecked and its second checked and reproducing itself, which got
       past an old `app` that could not read a newer Core. A compiler written
@@ -8980,6 +8980,12 @@ every milestone piece starts (a survey that is meant to find things):
       the oracle. §SH7 works out the stages and what the compiler's
       sources may then use; §SH8 proposes six phases, the solver measured
       first; six questions in §SH9.*
+      *Done, Dnene185, 2026-12-19, on nene (`m4-self-host.md` §SH11): the
+      published `v0.1.0` is stage 0, pinned in `compiler/stage0.env`;
+      `build_front_end.sh` builds with it, and the gate `stage0` holds a
+      cold stage 3 to stage 2 byte for byte. The compiler's sources are held
+      to 0.1.0 and its standard library; `std/` on the branch is not
+      (Dgmk103).*
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted

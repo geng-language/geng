@@ -235,7 +235,13 @@ with no tests says so and passes (Dnene124). It is missing from the first
 version of this survey.
 
 - **`compiler/build_front_end.sh`** sets `GENG_STD` (keeping one already
-  set), `GENG_BIN` and `GENG_BOOTSTRAP`.
+  set), `GENG_BIN` and `GENG_BOOTSTRAP`, and reads `GENG_STAGE0`: where the
+  pinned stage 0 is unpacked, `/opt/geng-<version>` when it is unset, or
+  `none` for a source tarball's build, which has no stage 0 and keeps the
+  build by the previous `app` or `bootstrap.js` (`m4-self-host.md` §SH11,
+  Dnene185). It clears `GENG_BIN`, `GENG_STD`, `GENG_HELP` and
+  `GENG_BOOTSTRAP` for stage 0's build. `scripts/stage0.sh` and
+  `harness/stage0.py` read `GENG_STAGE0` too.
 - **`compiler/bootstrap.js`** reads `GENG_STD`, and sets `GENG_BOOTSTRAP` and
   `NO_COLOR`.
 - **`release/tree/build.sh`** writes the launcher, which keeps any

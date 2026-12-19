@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 is next.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185). P1 is next.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -335,7 +335,8 @@ Gilbert took all six leanings of §SH9:
   chosen at P5 on those numbers.
 - **Dgmk105 · Stage 0, until `v0.1.0` is published, is a binary tarball built
   here from `main`**, pinned by its SHA-256, and replaced by the release's
-  tarball when nene publishes it.
+  tarball when nene publishes it. *Spent before it was used: `v0.1.0` was
+  published before P0 began, and stage 0 is the release's tarball (§SH11).*
 - **Dgmk106 · P2 compares the generated JavaScript byte for byte** with the
   Haskell's over the corpus, beside `run`.
 
@@ -352,3 +353,77 @@ bootstrap holds no Haskell at all. The wrapper takes `GENG_BIN` and
 `GENG_STD` from the environment, and the gates set both. So P0 runs stage 0
 with them cleared, or the workspace's binary and `std/` would be doing the
 compiling.
+
+## SH11 · P0: stage 0 builds the compiler (2026-12-19, on nene)
+
+**Dnene185 · Stage 0 is the published `v0.1.0` binary tarball, pinned in
+`compiler/stage0.env` by the tarball's SHA-256 and by a hash of the tree it
+unpacks to; `build_front_end.sh` builds stage 1 with it, and the gate
+`stage0` holds the cold build's stage 3 to stage 2 byte for byte.**
+
+**The pin.** `geng-0.1.0-linux-x64.tar.xz` hashes to
+`636d2deace6e75271945f36734cf4e2e3349683adde75f5d22a87a7bd3aa8128`, which is
+the line for it in the release's own `SHA256SUMS` (read with `gh release
+download`). An install keeps the tree and not the tarball, so the pin also
+holds a hash of the tree, `scripts/stage0.sh tree-hash`: every file's path and
+mode, then every file's contents, each in a fixed order. The tarball unpacked
+afresh and the `/opt/geng-0.1.0` Gilbert unpacked give the same
+`b1c2bee2a404259e…`. Stage 0 lives outside the tree, at `$GENG_STAGE0` or
+`/opt/geng-<version>`, and `scripts/stage0.sh install TARBALL DIR` puts it
+there after checking the tarball's hash.
+
+**The build.** `compiler/build_front_end.sh` had made its first build with
+the previous `app`, unchecked under `GENG_BOOTSTRAP`, or with `bootstrap.js`.
+On this branch the first build is stage 0's, with `GENG_BIN`, `GENG_STD`,
+`GENG_HELP` and `GENG_BOOTSTRAP` cleared so that 0.1.0's own backend and
+standard library compile it (Dgmk103). That is stage 1, and stage 1 builds
+stage 2, `app.new`, with the tree's backend and `std/` and every check;
+stage 2 builds stage 3 as before, and the two must agree before `app` is
+replaced. Stage 1 is compiled from the branch's own checkers, so it reads the
+Core the tree's backend writes, and the `GENG_BOOTSTRAP` that Dnene64 needed
+for an old `app` reading newer Core is not needed here. The build refuses
+when stage 0 is missing or is not the pinned tree, and says how to install
+it. `GENG_STAGE0=none` keeps the old first build, and `release/tree/build.sh`
+sets it: a source tarball has no stage 0.
+
+**The cache.** Stage 0's builds and the tree's share no compiled artifacts:
+the backend keys its cache by its own executable's path, size and
+modification time (`Directories.artifactKey`), and stage 0's binary is not
+the tree's.
+
+**The gate.** `harness/stage0.py` (`harness/README.md`) copies the
+compiler's sources, `std/` and `internal/` into a work directory, and makes
+stages 1, 2 and 3 there, each with an empty `.geng/` and an empty
+`GENG_HOME`, so that no stage reads what another cached and the tree's
+`compiler/.geng` and `compiler/app` are never touched. It holds stage 3 to
+stage 2 byte for byte, and prints, without holding it, whether stage 1 is
+stage 2 too. It fails with a stage 0 that is not the pinned tree (checked
+against an unpacked copy with `VERSION` edited).
+
+**Measured** on nene, node 22.22.3, each build cold:
+
+| stage | built by | wall | peak RSS |
+|---|---|---|---|
+| 1 | Geng 0.1.0 | 21.4 s | 1.38 GiB |
+| 2 | stage 1 | 20.8 s | 1.40 GiB |
+| 3 | stage 2 | 21.0 s | 1.39 GiB |
+
+All three are the same bytes,
+`2b34326e148314629718303723a9fb8d13059e9ffd76a8ba7cfbc4070198babc`, which is
+also the `compiler/app` the tree had before P0. That is expected: nothing in
+`compiler/`, `std/` or `internal/` has changed since `v0.1.0`, so the branch's
+backend and standard library compile the compiler as the release's do. Stage
+1 will stop being stage 2 when the branch's backend or `std/` changes what
+they generate; stage 2 must still be stage 3.
+
+**What this fixes for the port.** The compiler's sources are now held, by
+every build and by the gate, to what Geng 0.1.0 compiles with its own
+standard library: the sources cannot use a language feature, a `core`
+function or a standard package added on the branch until a later release is
+pinned as stage 0 (§SH7, Dgmk103). The register's pinned-bootstrap item is
+this, and is closed.
+
+**Not done in P0.** gmktec7 has no stage 0 installed, so its `stage0` gate,
+and its `devbox run build`, fail until `scripts/stage0.sh install` is run
+there. Stage 0 is a Linux x64 tarball; other platforms need their own pin
+when the compiler is built on them.
