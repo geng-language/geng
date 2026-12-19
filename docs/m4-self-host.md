@@ -656,3 +656,54 @@ dumped, and has `bench/js/node` link the same stage and write `linkOrder`.
 
 A swapped pair of lines in the Haskell's file was reported as the line it
 moved, so the comparison can fail.
+
+## SH15 · P2 step 2: the program's JavaScript in Geng (2026-12-19, on nene)
+
+`internal/js-backend` (`github.com/geng-language/js-backend`, 7,770 lines,
+on core-wire) is `Generate/CoreJS*` and its printer ported, a module to a
+Haskell module:
+
+| module | is | lines |
+|---|---|---:|
+| `Geng.Js.Builder` | `Generate/JavaScript/Builder.hs`: the AST and its printer, mappings kept | 900 |
+| `Geng.Js.Name` | `Generate/JavaScript/Name.hs` | 277 |
+| `Geng.Js.Literal` | strings' escapes, and `show :: Double` | 226 |
+| `Geng.Js.Prim` | `Generate/CoreJS/Prim.hs`, a primitive by its name | 1,056 |
+| `Geng.Js.Expression` | `Generate/CoreJS/Expression.hs` | 2,421 |
+| `Geng.Js.Extern` | `Generate/CoreJS/Extern.hs` and `Core/Extern.hs`'s `classify` | 633 |
+| `Geng.Js.Program` | `Generate/CoreJS.hs`, and `Generate/Node.hs`'s wrapper | 544 |
+| `Geng.Js.Text` | the runtime's fixed text, generated from the Haskell's | 1,713 |
+
+**What the Haskell holds that Geng's `Int` cannot.** A `UInt32` literal is a
+64-bit `Int` in the Haskell and prints as `4294967295`; `UInt32.toInt`
+saturates at 2,147,483,647 on node, which the bench showed in 13 cases. The
+Builder has an unsigned literal of its own (`UIntLit`, `TrackedUInt`),
+never negative, and a `UInt32` zero still counts as the Haskell's `JS.Int 0`
+to `strictEq`.
+
+**The extern files** are not in a stage directory, so the Haskell writes the
+ones a build used under `GENG_DUMP_EXTERN_FILES` (`environment-variables.md`
+EV7), and `bench/js/node` reads them from there.
+
+**Checked**, by `bench/js/run.py`: each stage emitted by the Haskell and by
+`Geng.Js.Program`, the bare `.js` a build to a `.js` file writes, compared
+byte for byte.
+
+| program | the same |
+|---|---|
+| the corpus, dev, 263 cases | 263 of 263 |
+| the corpus, `--optimize`, 253 cases (10 use `Debug`, which it refuses) | 253 of 253 |
+| the front end (`compiler/app`), 8,428,101 bytes | yes |
+
+One changed byte in a Haskell `out.js` was reported as its offset and line.
+
+**Measured** on the front end's stage, three runs each, on nene: the Geng
+backend on node, reading the 285 files, linking and emitting, 3.6 s and
+0.84 GB; the Haskell from the same stage, node starting the front end
+included, 3.7 s and 0.93 GB.
+
+**Left in step 2**: the browser script and page wrappers (`Generate/Html.hs`),
+the source map (`Generate/SourceMap.hs`, VLQ; the Builder keeps the mappings
+already), and the simulation engine and its extern files
+(`Generate/CoreJS/Simulation.hs`). The bench checks Node's bare shape only so
+far; Dnene188's shapes come with those.

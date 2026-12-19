@@ -1,4 +1,4 @@
-module JsAll exposing (File, isCore, link, programFile)
+module JsAll exposing (File, emit, isCore, link, programFile)
 
 {-| A stage directory's files, linked as a JavaScript build links them
 (`docs/m4-self-host.md` §SH14): every module read with `Geng.Core.Wire`, the
@@ -6,9 +6,12 @@ externs resolved for `js`, and the roots the program file names linked.
 -}
 
 import Bytes exposing (Bytes)
+import Dict exposing (Dict)
 import Geng.Core as Core
 import Geng.Core.Link as Link
 import Geng.Core.Wire as Wire
+import Geng.Js.Expression as Expression
+import Geng.Js.Program as Program
 
 
 type alias File =
@@ -28,7 +31,7 @@ isCore name =
     String.endsWith ".corepb" name
 
 
-link : Array File -> Result String Link.Program
+link : Array File -> Result String { program : Link.Program, mode : Core.Mode }
 link files =
     let
         modules =
@@ -47,10 +50,31 @@ link files =
                     Err (programFile ++ ": a stage directory has one and this has none")
     in
     Result.map2
-        (\ms p -> Link.link (Link.chooseExterns Core.ExternJs False ms) (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots))
+        (\ms p ->
+            Link.link (Link.chooseExterns Core.ExternJs False ms) (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots)
+                |> Link.complete
+                |> Result.map (\linked -> { program = linked, mode = p.mode })
+        )
         modules
         program
-        |> Result.andThen Link.complete
+        |> Result.andThen identity
+
+
+{-| The program's JavaScript, bare, as a build to a `.js` file writes it;
+`sources` is each extern file by package and module, a tab between them.
+-}
+emit : { program : Link.Program, mode : Core.Mode } -> Dict String String -> String
+emit linked sources =
+    let
+        mode =
+            when linked.mode is
+                Core.ModeDev ->
+                    Expression.Dev
+
+                Core.ModeProd ->
+                    Expression.Prod (Program.shortenFieldNames (Program.fieldNames linked.program))
+    in
+    Program.generate mode linked.program sources
 
 
 collect : Array a -> Array (Result String a) -> Result String (Array a)

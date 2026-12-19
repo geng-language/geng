@@ -1,0 +1,1244 @@
+module Geng.Js.Prim exposing
+    ( arity
+    , inlines
+    , isBits
+    , isBytes
+    , isDict
+    , isSource
+    , isStr
+    , isTask
+    , known
+    , prim
+    )
+
+{-| Each primitive's JavaScript, as `Generate/CoreJS/Prim.hs` writes it
+(`docs/m4-self-host.md` §SH15).
+
+A primitive is its name here, `Geng.Core.Prim`'s, where the Haskell has a
+structured `PrimOp`; the cases are the Haskell's, in its order, under the
+names `Core.Prim.primName` gives them. **A name or an arity the Haskell has no
+JavaScript for** is answered by `known`, which the program checks before it
+emits anything, so `prim` is total over what reaches it and its last case is
+never taken.
+
+-}
+
+import Geng.Js.Builder as JS exposing (Expr(..), InfixOp(..), PrefixOp(..))
+
+
+{-| Whether a primitive is applied inline at a saturated call of a binding
+whose body it is. The two float tests are not: each reads its argument twice.
+-}
+inlines : String -> Bool
+inlines name =
+    not (String.endsWith "_isnan" name || String.endsWith "_isinf" name)
+
+
+{-| Whether `prim` has JavaScript for this name and this many arguments. -}
+known : String -> Int -> Bool
+known name count =
+    when arity name is
+        Just n ->
+            n == count && not (Array.member name noJavaScript)
+
+        Nothing ->
+            False
+
+
+{-| Names in the table the Haskell writes no JavaScript for. -}
+noJavaScript : Array String
+noJavaScript =
+    [ "u32_shr", "u32_clz", "u64_clz", "i64_clz", "bytes_append", "bytes_cmp", "bytes_to_array", "task_finally", "str_to_codepoints", "str_index_of" ]
+
+
+prim : String -> Array Expr -> Expr
+prim name args =
+    let
+        a =
+            at 0 args
+
+        b =
+            at 1 args
+
+        c =
+            at 2 args
+    in
+    if String.startsWith "i32_" name && Array.member (String.dropFirst 4 name) intPrims then
+        int32 (String.dropFirst 4 name) a b
+
+    else if String.startsWith "u32_" name && Array.member (String.dropFirst 4 name) intPrims then
+        uint32 (String.dropFirst 4 name) a b
+
+    else if String.startsWith "i64_" name && Array.member (String.dropFirst 4 name) intPrims then
+        bigint True (String.dropFirst 4 name) a b
+
+    else if String.startsWith "u64_" name && Array.member (String.dropFirst 4 name) intPrims then
+        bigint False (String.dropFirst 4 name) a b
+
+    else if String.startsWith "f64_" name && Array.member (String.dropFirst 4 name) floatPrims then
+        float False (String.dropFirst 4 name) a b
+
+    else if String.startsWith "f32_" name && Array.member (String.dropFirst 4 name) floatPrims then
+        float True (String.dropFirst 4 name) a b
+
+    else if name == "f64_from_words" then
+        helper "_Float_fromWords" args
+
+    else if String.startsWith "str_" name then
+        string (String.dropFirst 4 name) args a b c
+
+    else if String.startsWith "bytes_" name || String.startsWith "bt_" name || String.startsWith "bo_" name then
+        bytes name args a b
+
+    else if String.startsWith "arr_" name then
+        array (String.dropFirst 4 name) args a b c
+
+    else if String.startsWith "tr_" name then
+        transient (String.dropFirst 3 name) args b
+
+    else if String.startsWith "dict_" name then
+        dict (String.dropFirst 5 name) args
+
+    else if String.startsWith "task_" name || String.startsWith "source_" name then
+        task name args
+
+    else if name == "debug_log" then
+        helper "_Debug_log" args
+
+    else
+        when bigPrim name a b is
+            Just e ->
+                e
+
+            Nothing ->
+                conversion name a
+
+
+at : Int -> Array Expr -> Expr
+at i args =
+    Array.get i args |> Maybe.withDefault Null
+
+
+helper : String -> Array Expr -> Expr
+helper name args =
+    Call { fn = Ref name, args = args }
+
+
+global : String -> String -> Expr
+global object field =
+    Access { target = Ref object, field = field }
+
+
+method : Expr -> String -> Array Expr -> Expr
+method target name args =
+    Call { fn = Access { target = target, field = name }, args = args }
+
+
+infix : InfixOp -> Expr -> Expr -> Expr
+infix op left right =
+    Infix { op = op, left = left, right = right }
+
+
+prefix : PrefixOp -> Expr -> Expr
+prefix op operand =
+    Prefix { op = op, operand = operand }
+
+
+coerce : Expr -> Expr
+coerce e =
+    infix OpBitwiseOr e (IntLit 0)
+
+
+unsign : Expr -> Expr
+unsign e =
+    infix OpZfRShift e (IntLit 0)
+
+
+fround : Expr -> Expr
+fround e =
+    Call { fn = global "Math" "fround", args = [ e ] }
+
+
+toBigInt : Expr -> Expr
+toBigInt e =
+    helper "BigInt" [ e ]
+
+
+fromBigInt : Expr -> Expr
+fromBigInt e =
+    helper "Number" [ e ]
+
+
+asIntN : Int -> Expr -> Expr
+asIntN w e =
+    Call { fn = global "BigInt" "asIntN", args = [ IntLit w, e ] }
+
+
+asUintN : Int -> Expr -> Expr
+asUintN w e =
+    Call { fn = global "BigInt" "asUintN", args = [ IntLit w, e ] }
+
+
+infinity : Expr
+infinity =
+    FloatLit "Infinity"
+
+
+-- INTEGERS
+
+
+intPrims : Array String
+intPrims =
+    [ "add", "sub", "mul", "neg", "div", "rem", "eq", "lt", "and", "or", "xor", "not", "shl", "shr", "ushr", "clz", "popcnt" ]
+
+
+int32 : String -> Expr -> Expr -> Expr
+int32 p a b =
+    when p is
+        "add" ->
+            coerce (infix OpAdd a b)
+
+        "sub" ->
+            coerce (infix OpSub a b)
+
+        "mul" ->
+            Call { fn = global "Math" "imul", args = [ a, b ] }
+
+        "neg" ->
+            coerce (prefix PrefixNegate a)
+
+        "div" ->
+            coerce (infix OpDiv a b)
+
+        "rem" ->
+            coerce (infix OpMod a b)
+
+        "eq" ->
+            infix OpEq a b
+
+        "lt" ->
+            infix OpLt a b
+
+        "and" ->
+            infix OpBitwiseAnd a b
+
+        "or" ->
+            infix OpBitwiseOr a b
+
+        "xor" ->
+            infix OpBitwiseXor a b
+
+        "not" ->
+            prefix PrefixComplement a
+
+        "shl" ->
+            infix OpLShift a b
+
+        "shr" ->
+            infix OpSpRShift a b
+
+        "ushr" ->
+            coerce (infix OpZfRShift a b)
+
+        "clz" ->
+            Call { fn = global "Math" "clz32", args = [ a ] }
+
+        _ ->
+            helper "_Bits_popcount32" [ a ]
+
+
+uint32 : String -> Expr -> Expr -> Expr
+uint32 p a b =
+    when p is
+        "add" ->
+            unsign (infix OpAdd a b)
+
+        "sub" ->
+            unsign (infix OpSub a b)
+
+        "mul" ->
+            unsign (Call { fn = global "Math" "imul", args = [ a, b ] })
+
+        "neg" ->
+            unsign (prefix PrefixNegate a)
+
+        "div" ->
+            unsign (infix OpDiv a b)
+
+        "rem" ->
+            infix OpMod a b
+
+        "eq" ->
+            infix OpEq a b
+
+        "lt" ->
+            infix OpLt a b
+
+        "and" ->
+            unsign (infix OpBitwiseAnd a b)
+
+        "or" ->
+            unsign (infix OpBitwiseOr a b)
+
+        "xor" ->
+            unsign (infix OpBitwiseXor a b)
+
+        "not" ->
+            unsign (prefix PrefixComplement a)
+
+        "shl" ->
+            unsign (infix OpLShift a b)
+
+        "ushr" ->
+            infix OpZfRShift a b
+
+        _ ->
+            helper "_Bits_popcount32" [ a ]
+
+
+bigint : Bool -> String -> Expr -> Expr -> Expr
+bigint signed p a b =
+    let
+        wrap e =
+            if signed then
+                asIntN 64 e
+
+            else
+                asUintN 64 e
+    in
+    when p is
+        "add" ->
+            wrap (infix OpAdd a b)
+
+        "sub" ->
+            wrap (infix OpSub a b)
+
+        "mul" ->
+            wrap (infix OpMul a b)
+
+        "neg" ->
+            wrap (prefix PrefixNegate a)
+
+        "div" ->
+            wrap (infix OpDiv a b)
+
+        "rem" ->
+            infix OpMod a b
+
+        "eq" ->
+            infix OpEq a b
+
+        "lt" ->
+            infix OpLt a b
+
+        "and" ->
+            infix OpBitwiseAnd a b
+
+        "or" ->
+            infix OpBitwiseOr a b
+
+        "xor" ->
+            infix OpBitwiseXor a b
+
+        "not" ->
+            if signed then
+                prefix PrefixComplement a
+
+            else
+                wrap (prefix PrefixComplement a)
+
+        "shl" ->
+            wrap (infix OpLShift a (toBigInt b))
+
+        "shr" ->
+            infix OpSpRShift a (toBigInt b)
+
+        "ushr" ->
+            if signed then
+                wrap (infix OpSpRShift (asUintN 64 a) (toBigInt b))
+
+            else
+                infix OpSpRShift a (toBigInt b)
+
+        _ ->
+            helper "_Bits_popcount64" [ a ]
+
+
+bigPrim : String -> Expr -> Expr -> Maybe Expr
+bigPrim name a b =
+    when name is
+        "big_add" ->
+            Just (infix OpAdd a b)
+
+        "big_sub" ->
+            Just (infix OpSub a b)
+
+        "big_mul" ->
+            Just (infix OpMul a b)
+
+        "big_neg" ->
+            Just (prefix PrefixNegate a)
+
+        "big_quot" ->
+            Just (infix OpDiv a b)
+
+        "big_rem" ->
+            Just (infix OpMod a b)
+
+        "big_eq" ->
+            Just (infix OpEq a b)
+
+        "big_lt" ->
+            Just (infix OpLt a b)
+
+        "big_and" ->
+            Just (infix OpBitwiseAnd a b)
+
+        "big_or" ->
+            Just (infix OpBitwiseOr a b)
+
+        "big_xor" ->
+            Just (infix OpBitwiseXor a b)
+
+        "big_shl" ->
+            Just (infix OpLShift a (toBigInt b))
+
+        "big_shr" ->
+            Just (infix OpSpRShift a (toBigInt b))
+
+        "i32_to_big" ->
+            Just (toBigInt a)
+
+        "i64_to_big" ->
+            Just a
+
+        "big_to_i64" ->
+            Just (asIntN 64 a)
+
+        _ ->
+            Nothing
+
+
+-- FLOATS
+
+
+floatPrims : Array String
+floatPrims =
+    [ "add", "sub", "mul", "div", "neg", "abs", "sqrt", "floor", "ceil", "trunc", "eq", "lt", "isnan", "isinf" ]
+
+
+float : Bool -> String -> Expr -> Expr -> Expr
+float narrow32 p a b =
+    let
+        narrow e =
+            if narrow32 then
+                fround e
+
+            else
+                e
+
+        math name =
+            Call { fn = global "Math" name, args = [ a ] }
+    in
+    when p is
+        "add" ->
+            narrow (infix OpAdd a b)
+
+        "sub" ->
+            narrow (infix OpSub a b)
+
+        "mul" ->
+            narrow (infix OpMul a b)
+
+        "div" ->
+            narrow (infix OpDiv a b)
+
+        "neg" ->
+            prefix PrefixNegate a
+
+        "abs" ->
+            math "abs"
+
+        "sqrt" ->
+            narrow (math "sqrt")
+
+        "floor" ->
+            math "floor"
+
+        "ceil" ->
+            math "ceil"
+
+        "trunc" ->
+            math "trunc"
+
+        "eq" ->
+            infix OpEq a b
+
+        "lt" ->
+            infix OpLt a b
+
+        "isnan" ->
+            infix OpNe a a
+
+        _ ->
+            infix OpOr (infix OpEq a infinity) (infix OpEq a (prefix PrefixNegate infinity))
+
+
+-- CONVERSIONS
+
+
+conversion : String -> Expr -> Expr
+conversion name a =
+    when name is
+        "i32_to_i64" ->
+            toBigInt a
+
+        "u32_to_i64" ->
+            toBigInt a
+
+        "u32_to_u64" ->
+            toBigInt a
+
+        "i64_to_i32" ->
+            fromBigInt (asIntN 32 a)
+
+        "u64_to_u32" ->
+            fromBigInt (asUintN 32 a)
+
+        "i32_as_u32" ->
+            unsign a
+
+        "u32_as_i32" ->
+            coerce a
+
+        "i64_as_u64" ->
+            asUintN 64 a
+
+        "u64_as_i64" ->
+            asIntN 64 a
+
+        "i64_to_f64" ->
+            fromBigInt a
+
+        "u64_to_f64" ->
+            fromBigInt a
+
+        "f64_to_i32_trunc" ->
+            coerce a
+
+        "f64_to_i64_trunc" ->
+            toBigInt (Call { fn = global "Math" "trunc", args = [ a ] })
+
+        "f64_to_f32" ->
+            fround a
+
+        "f64_bits" ->
+            helper "_Float_bits64" [ a ]
+
+        "f64_from_bits" ->
+            helper "_Float_fromBits64" [ a ]
+
+        "f32_bits" ->
+            helper "_Float_bits32" [ a ]
+
+        "f32_from_bits" ->
+            helper "_Float_fromBits32" [ a ]
+
+        "f64_from_decimal" ->
+            helper "Number" [ a ]
+
+        "i32_to_i8" ->
+            infix OpSpRShift (infix OpLShift a (IntLit 24)) (IntLit 24)
+
+        "i32_to_u8" ->
+            infix OpBitwiseAnd a (IntLit 255)
+
+        "i32_to_i16" ->
+            infix OpSpRShift (infix OpLShift a (IntLit 16)) (IntLit 16)
+
+        "i32_to_u16" ->
+            infix OpBitwiseAnd a (IntLit 65535)
+
+        "f64_high_word" ->
+            helper "_Float_highWord" [ a ]
+
+        "f64_low_word" ->
+            helper "_Float_lowWord" [ a ]
+
+        -- i32_to_f64, f32_to_f64, char_to_i32, i32_to_char and the four
+        -- widenings to i32 are the value itself.
+        _ ->
+            a
+
+
+-- STRINGS
+
+
+string : String -> Array Expr -> Expr -> Expr -> Expr -> Expr
+string p args a b c =
+    when p is
+        "append" ->
+            infix OpAdd a b
+
+        "append_u" ->
+            infix OpAdd a b
+
+        "append_uu" ->
+            infix OpAdd a b
+
+        "fresh" ->
+            a
+
+        "eq" ->
+            infix OpEq a b
+
+        "slice" ->
+            method a "slice" [ b, c ]
+
+        "end" ->
+            Access { target = a, field = "length" }
+
+        "char_at" ->
+            method a "codePointAt" [ b ]
+
+        "length" ->
+            helper "_Str_length" args
+
+        "cmp" ->
+            helper "_Str_cmp" args
+
+        "foldl" ->
+            helper "_Str_foldl" args
+
+        "foldr" ->
+            helper "_Str_foldr" args
+
+        "from_codepoints" ->
+            helper "_Str_fromCodepoints" args
+
+        "to_utf8" ->
+            helper "_Str_toUtf8" args
+
+        "from_utf8" ->
+            helper "_Str_fromUtf8" args
+
+        "utf8_valid" ->
+            helper "_Str_utf8Valid" args
+
+        "find" ->
+            helper "_Str_find" args
+
+        "find_last" ->
+            helper "_Str_findLast" args
+
+        "offset_to_index" ->
+            helper "_Str_offsetToIndex" args
+
+        "next" ->
+            helper "_Str_next" args
+
+        "prev" ->
+            helper "_Str_prev" args
+
+        _ ->
+            helper "_Str_join" args
+
+
+-- BYTES
+
+
+bytes : String -> Array Expr -> Expr -> Expr -> Expr
+bytes name args a b =
+    when name is
+        "bytes_length" ->
+            Access { target = a, field = "byteLength" }
+
+        "bytes_get_u8" ->
+            method a "getUint8" [ b ]
+
+        "bytes_slice" ->
+            helper "_BytesPrim_slice" args
+
+        "bytes_eq" ->
+            helper "_BytesPrim_eq" args
+
+        "bt_new" ->
+            helper "_BytesPrim_new" args
+
+        "bt_set_u8" ->
+            helper "_BytesPrim_setU8" args
+
+        "bt_to_bytes" ->
+            a
+
+        "bt_set_bytes" ->
+            helper "_BytesPrim_setBytes" args
+
+        "bt_length" ->
+            Access { target = a, field = "byteLength" }
+
+        "bytes_from_array" ->
+            helper "_BytesPrim_fromArray" args
+
+        "bo_from_builder" ->
+            helper "_BytesPrim_ownedFromBuilder" args
+
+        "bo_length" ->
+            Access { target = a, field = "byteLength" }
+
+        "bo_get_u8" ->
+            method a "getUint8" [ b ]
+
+        "bo_append_to" ->
+            helper "_BytesPrim_ownedAppendTo" args
+
+        "bo_take_first" ->
+            helper "_BytesPrim_slice" [ a, IntLit 0, b ]
+
+        "bo_to_bytes" ->
+            a
+
+        "bo_drop" ->
+            b
+
+        _ ->
+            helper "_BytesPrim_spanWithin" args
+
+
+-- ARRAYS
+
+
+array : String -> Array Expr -> Expr -> Expr -> Expr -> Expr
+array p args a b c =
+    let
+        flat =
+            helper "_Arr_flat" [ a ]
+    in
+    when p is
+        "length" ->
+            helper "_Arr_len" args
+
+        "get" ->
+            helper "_Arr_get" args
+
+        "set" ->
+            helper "_Arr_set" args
+
+        "slice" ->
+            helper "_Arr_slice" args
+
+        "fresh" ->
+            a
+
+        "insert" ->
+            method flat "toSpliced" [ b, IntLit 0, c ]
+
+        "remove" ->
+            method flat "toSpliced" [ b, IntLit 1 ]
+
+        -- append, append_u, append_uu
+        _ ->
+            helper "_Arr_append" args
+
+
+transient : String -> Array Expr -> Expr -> Expr
+transient p args b =
+    when p is
+        "drop" ->
+            b
+
+        _ ->
+            helper ("_ArrayPrim_tr" ++ camel p) args
+
+
+{-| `new_or_crash` as `NewOrCrash`: the helpers' names are the primitive's,
+in camel case. -}
+camel : String -> String
+camel p =
+    String.split "_" p
+        |> Array.map (\part -> String.toUpper (String.takeFirst 1 part) ++ String.dropFirst 1 part)
+        |> String.join ""
+
+
+dict : String -> Array Expr -> Expr
+dict p args =
+    when p is
+        "owner" ->
+            helper "_Dict_owner" []
+
+        "node" ->
+            helper "_Dict_node" args
+
+        "edit" ->
+            helper "_Dict_edit" args
+
+        _ ->
+            helper "_Dict_editValue" args
+
+
+-- TASKS
+
+
+task : String -> Array Expr -> Expr
+task name args =
+    when name is
+        "task_succeed" ->
+            helper "_TaskPrim_succeed" args
+
+        "task_fail" ->
+            helper "_TaskPrim_fail" args
+
+        "task_and_then" ->
+            helper "_TaskPrim_andThen" args
+
+        "task_on_error" ->
+            helper "_TaskPrim_onError" args
+
+        "task_concurrent" ->
+            helper "_TaskPrim_concurrent" args
+
+        "task_race" ->
+            helper "_TaskPrim_race" args
+
+        "task_bracket" ->
+            helper "_TaskPrim_bracket" args
+
+        "task_map2" ->
+            helper "_TaskPrim_map2" args
+
+        "task_spawn" ->
+            helper "_TaskPrim_spawn" args
+
+        "task_kill" ->
+            helper "_TaskPrim_kill" args
+
+        "task_parallel" ->
+            helper "_TaskPrim_concurrent" args
+
+        "task_context" ->
+            Ref "_TaskPrim_context"
+
+        "task_with_context" ->
+            helper "_TaskPrim_withContext" args
+
+        "task_map" ->
+            helper "_TaskPrim_map" args
+
+        "source_new" ->
+            Ref "_SourcePrim_new"
+
+        "source_next" ->
+            helper "_SourcePrim_next" args
+
+        "source_close" ->
+            helper "_SourcePrim_close" args
+
+        "source_emit" ->
+            helper "_SourcePrim_emitTask" args
+
+        _ ->
+            helper "_SourcePrim_deliver" args
+
+
+-- GROUPS
+
+
+isTask : String -> Bool
+isTask name =
+    String.startsWith "task_" name || String.startsWith "source_" name
+
+
+isSource : String -> Bool
+isSource name =
+    String.startsWith "source_" name
+
+
+isStr : String -> Bool
+isStr name =
+    String.startsWith "str_" name
+
+
+isBytes : String -> Bool
+isBytes name =
+    String.startsWith "bytes_" name || String.startsWith "bt_" name || String.startsWith "bo_" name
+
+
+isDict : String -> Bool
+isDict name =
+    String.startsWith "dict_" name
+
+
+isBits : String -> Bool
+isBits name =
+    String.endsWith "_popcnt" name
+        || Array.member name [ "f64_bits", "f64_from_bits", "f32_bits", "f32_from_bits", "f64_high_word", "f64_low_word", "f64_from_words" ]
+
+
+-- ARITY
+
+
+{-| `Core.Prim.primArity`, by name. -}
+arity : String -> Maybe Int
+arity name =
+    let
+        suffix =
+            when String.firstIndexOf "_" name is
+                Just i ->
+                    String.dropFirst (i + 1) name
+
+                Nothing ->
+                    name
+
+        typed =
+            String.startsWith "i32_" name || String.startsWith "u32_" name || String.startsWith "i64_" name || String.startsWith "u64_" name
+    in
+    if typed && Array.member suffix intPrims then
+        Just
+            (if Array.member suffix [ "neg", "not", "clz", "popcnt" ] then
+                1
+
+             else
+                2
+            )
+
+    else if (String.startsWith "f64_" name || String.startsWith "f32_" name) && Array.member suffix floatPrims then
+        Just
+            (if Array.member suffix [ "add", "sub", "mul", "div", "eq", "lt" ] then
+                2
+
+             else
+                1
+            )
+
+    else
+        tableArity name
+
+
+tableArity : String -> Maybe Int
+tableArity name =
+    if name == "f64_from_words" then
+        Just 2
+
+    else if Array.member name conversions then
+        Just 1
+
+    else if String.startsWith "big_" name || Array.member name [ "i32_to_big", "i64_to_big" ] then
+        Just
+            (if Array.member name [ "big_neg", "i32_to_big", "i64_to_big", "big_to_i64" ] then
+                1
+
+             else
+                2
+            )
+
+    else if name == "debug_log" then
+        Just 2
+
+    else
+        named name
+
+
+conversions : Array String
+conversions =
+    [ "i32_to_i64", "u32_to_i64", "u32_to_u64", "i64_to_i32", "u64_to_u32", "i32_as_u32", "u32_as_i32", "i64_as_u64", "u64_as_i64", "i32_to_f64", "i64_to_f64", "u64_to_f64", "f64_to_i32_trunc", "f64_to_i64_trunc", "f32_to_f64", "f64_to_f32", "f64_bits", "f64_from_bits", "f32_bits", "f32_from_bits", "char_to_i32", "i32_to_char", "f64_from_decimal", "i8_to_i32", "u8_to_i32", "i16_to_i32", "u16_to_i32", "i32_to_i8", "i32_to_u8", "i32_to_i16", "i32_to_u16", "f64_high_word", "f64_low_word" ]
+
+
+named : String -> Maybe Int
+named name =
+    when name is
+        "str_length" ->
+            Just 1
+
+        "str_to_codepoints" ->
+            Just 1
+
+        "str_from_codepoints" ->
+            Just 1
+
+        "str_to_utf8" ->
+            Just 1
+
+        "str_from_utf8" ->
+            Just 1
+
+        "str_utf8_valid" ->
+            Just 1
+
+        "str_end" ->
+            Just 1
+
+        "str_append" ->
+            Just 2
+
+        "str_offset_to_index" ->
+            Just 2
+
+        "str_next" ->
+            Just 2
+
+        "str_prev" ->
+            Just 2
+
+        "str_char_at" ->
+            Just 2
+
+        "str_join" ->
+            Just 2
+
+        "str_append_u" ->
+            Just 2
+
+        "str_append_uu" ->
+            Just 2
+
+        "str_fresh" ->
+            Just 1
+
+        "str_find" ->
+            Just 3
+
+        "str_find_last" ->
+            Just 3
+
+        "str_eq" ->
+            Just 2
+
+        "str_cmp" ->
+            Just 2
+
+        "str_index_of" ->
+            Just 3
+
+        "str_slice" ->
+            Just 3
+
+        "str_foldl" ->
+            Just 3
+
+        "str_foldr" ->
+            Just 3
+
+        "bytes_length" ->
+            Just 1
+
+        "bytes_to_array" ->
+            Just 1
+
+        "bytes_from_array" ->
+            Just 1
+
+        "bt_new" ->
+            Just 1
+
+        "bt_to_bytes" ->
+            Just 1
+
+        "bytes_get_u8" ->
+            Just 2
+
+        "bytes_append" ->
+            Just 2
+
+        "bytes_eq" ->
+            Just 2
+
+        "bytes_cmp" ->
+            Just 2
+
+        "bytes_slice" ->
+            Just 3
+
+        "bt_set_u8" ->
+            Just 3
+
+        "bt_set_bytes" ->
+            Just 3
+
+        "bt_length" ->
+            Just 1
+
+        "bo_from_builder" ->
+            Just 1
+
+        "bo_length" ->
+            Just 1
+
+        "bo_get_u8" ->
+            Just 2
+
+        "bo_append_to" ->
+            Just 4
+
+        "bo_take_first" ->
+            Just 2
+
+        "bo_to_bytes" ->
+            Just 1
+
+        "bo_drop" ->
+            Just 2
+
+        "bytes_span_within" ->
+            Just 5
+
+        "arr_length" ->
+            Just 1
+
+        "arr_get" ->
+            Just 2
+
+        "arr_append" ->
+            Just 2
+
+        "arr_append_u" ->
+            Just 2
+
+        "arr_append_uu" ->
+            Just 2
+
+        "arr_fresh" ->
+            Just 1
+
+        "arr_remove" ->
+            Just 2
+
+        "arr_set" ->
+            Just 3
+
+        "arr_slice" ->
+            Just 3
+
+        "arr_insert" ->
+            Just 3
+
+        "tr_new" ->
+            Just 1
+
+        "tr_from_array" ->
+            Just 1
+
+        "tr_length" ->
+            Just 1
+
+        "tr_to_array" ->
+            Just 1
+
+        "tr_get" ->
+            Just 2
+
+        "tr_push" ->
+            Just 2
+
+        "tr_set" ->
+            Just 3
+
+        "tr_set_array" ->
+            Just 3
+
+        "tr_fill" ->
+            Just 4
+
+        "tr_copy_within" ->
+            Just 4
+
+        "tr_generate" ->
+            Just 4
+
+        "tr_slice" ->
+            Just 3
+
+        "tr_rotate" ->
+            Just 4
+
+        "tr_append_slice" ->
+            Just 4
+
+        "tr_drop" ->
+            Just 2
+
+        "tr_new_or_crash" ->
+            Just 1
+
+        "tr_push_utf8" ->
+            Just 2
+
+        "tr_span_masked" ->
+            Just 5
+
+        "tr_append_narrowed" ->
+            Just 4
+
+        "task_succeed" ->
+            Just 1
+
+        "task_fail" ->
+            Just 1
+
+        "source_new" ->
+            Just 0
+
+        "source_next" ->
+            Just 1
+
+        "source_close" ->
+            Just 1
+
+        "task_and_then" ->
+            Just 2
+
+        "task_on_error" ->
+            Just 2
+
+        "task_concurrent" ->
+            Just 1
+
+        "task_race" ->
+            Just 2
+
+        "task_bracket" ->
+            Just 3
+
+        "task_finally" ->
+            Just 2
+
+        "task_map2" ->
+            Just 3
+
+        "task_spawn" ->
+            Just 1
+
+        "task_kill" ->
+            Just 1
+
+        "task_parallel" ->
+            Just 1
+
+        "task_context" ->
+            Just 0
+
+        "task_with_context" ->
+            Just 2
+
+        "task_map" ->
+            Just 2
+
+        "source_emit" ->
+            Just 2
+
+        "source_deliver" ->
+            Just 2
+
+        "dict_owner" ->
+            Just 1
+
+        "dict_node" ->
+            Just 6
+
+        "dict_edit" ->
+            Just 5
+
+        "dict_edit_value" ->
+            Just 3
+
+        _ ->
+            Nothing

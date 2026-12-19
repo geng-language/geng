@@ -1,0 +1,275 @@
+module Geng.Js.Name exposing
+    ( dollar
+    , fromGlobal
+    , fromGlobalDirectFn
+    , fromGlobalHumanReadable
+    , fromIndex
+    , fromInt
+    , fromKernel
+    , fromLocal
+    , fromLocalHumanReadable
+    , makeA
+    , makeF
+    , makeLabel
+    , makeTemp
+    )
+
+{-| JavaScript names, as `Generate/JavaScript/Name.hs` makes them
+(`docs/m4-self-host.md` §SH15).
+
+A global is its package's path elements each escaped and each after a `$`,
+then `$$`, the module with its dots as `$`, a `$` and the name:
+`$argparse$$Argparse$Parser$canonicalKey`. Its direct form, a saturated
+call's target, has one more `$` at the end.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Set exposing (Set)
+
+
+fromLocal : String -> String
+fromLocal name =
+    if Set.member name reserved then
+        "_" ++ name
+
+    else
+        name
+
+
+fromLocalHumanReadable : String -> String
+fromLocalHumanReadable name =
+    name
+
+
+fromGlobal : Core.ModuleName -> String -> String
+fromGlobal home name =
+    homeName home ++ "$" ++ name
+
+
+fromGlobalDirectFn : Core.ModuleName -> String -> String
+fromGlobalDirectFn home name =
+    homeName home ++ "$" ++ name ++ "$"
+
+
+fromGlobalHumanReadable : Core.ModuleName -> String -> String
+fromGlobalHumanReadable home name =
+    home.module_ ++ "." ++ name
+
+
+fromKernel : String -> String -> String
+fromKernel home name =
+    "_" ++ home ++ "_" ++ name
+
+
+homeName : Core.ModuleName -> String
+homeName home =
+    (String.split "/" home.package
+        |> Array.map (\segment -> "$" ++ escapeSegment segment)
+        |> String.join ""
+    )
+        ++ "$$"
+        ++ String.replace "." "$" home.module_
+
+
+{-| `Pkg.escapedSegments`: what is left is letters, digits and underscores
+(D296, Dnene176).
+-}
+escapeSegment : String -> String
+escapeSegment segment =
+    segment
+        |> String.replace "_" "_u"
+        |> String.replace "." "_d"
+        |> String.replace "-" "_h"
+        |> String.replace "~" "_t"
+
+
+makeF : Int -> String
+makeF n =
+    "F" ++ String.fromInt n
+
+
+makeA : Int -> String
+makeA n =
+    "A" ++ String.fromInt n
+
+
+makeLabel : String -> Int -> String
+makeLabel name index =
+    name ++ "$" ++ String.fromInt index
+
+
+makeTemp : String -> String
+makeTemp name =
+    "$temp$" ++ name
+
+
+dollar : String
+dollar =
+    "$"
+
+
+fromIndex : Int -> String
+fromIndex index =
+    fromInt index
+
+
+-- RESERVED
+
+
+reserved : Set String
+reserved =
+    Set.union jsReserved gengReserved
+
+
+jsReservedWords : Array String
+jsReservedWords =
+    [ "do", "if", "in", "NaN", "int", "for", "new", "try", "var", "let", "null", "true", "eval", "byte", "char", "goto", "long", "case", "else", "this", "void", "with", "enum", "false", "final", "float", "short", "break", "catch", "throw", "while", "class", "const", "super", "yield", "double", "native", "throws", "delete", "return", "switch", "typeof", "export", "import", "public", "static", "boolean", "default", "finally", "extends", "package", "private", "Infinity", "abstract", "volatile", "function", "continue", "debugger", "undefined", "arguments", "transient", "interface", "protected", "instanceof", "implements", "synchronized" ]
+
+
+jsReserved : Set String
+jsReserved =
+    Set.fromArray jsReservedWords
+
+
+gengReserved : Set String
+gengReserved =
+    Set.fromArray [ "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9" ]
+
+
+-- SHORT NAMES
+
+
+{-| The `n`th short name: `a`…`Z`, `_`, then two characters and more, the
+first not a digit, skipping every one that is a JavaScript reserved word
+(`intToAscii`).
+
+The skipped names are replaced by the last names of their width, which that
+width then does not otherwise give. The Haskell walks one table of those
+replacements per width that has a reserved word, in order of width, and moves
+to the next table at each wider width whether that width has one or not, so
+there is no table for 11 and the 12s are used at 11. That is copied, since
+it is what the names are; no program has needed a name of ten characters.
+-}
+fromInt : Int -> String
+fromInt n =
+    if n < 53 then
+        String.fromChar (toByte n)
+
+    else
+        helper 2 (numStart * numInner) badFields (n - 53)
+
+
+helper : Int -> Int -> Array (Dict String String) -> Int -> String
+helper width blockSize bad n =
+    when Array.popFirst bad is
+        Nothing ->
+            if n < blockSize then
+                unsafeName width n
+
+            else
+                helper (width + 1) (blockSize * numInner) [] (n - blockSize)
+
+        Just popped ->
+            let
+                available =
+                    blockSize - Dict.count popped.first
+            in
+            if n < available then
+                let
+                    name =
+                        unsafeName width n
+                in
+                Dict.get name popped.first |> Maybe.withDefault name
+
+            else
+                helper (width + 1) (blockSize * numInner) popped.rest (n - available)
+
+
+unsafeName : Int -> Int -> String
+unsafeName width n =
+    unsafeNameHelp width "" n
+
+
+unsafeNameHelp : Int -> String -> Int -> String
+unsafeNameHelp width done n =
+    if width <= 1 then
+        String.fromChar (toByte n) ++ done
+
+    else
+        unsafeNameHelp (width - 1) (String.fromChar (toByte (modBy numInner n)) ++ done) (n // numInner)
+
+
+numStart : Int
+numStart =
+    54
+
+
+numInner : Int
+numInner =
+    64
+
+
+toByte : Int -> Char
+toByte n =
+    if n < 26 then
+        code (97 + n)
+
+    else if n < 52 then
+        code (65 + n - 26)
+
+    else if n == 52 then
+        '_'
+
+    else if n == 53 then
+        '$'
+
+    else
+        code (48 + n - 54)
+
+
+{-| Per width that has a reserved word, in order of width: each such word to
+the name that stands for it. The words are taken from the greatest down, as
+`Set.foldr` hands them to the Haskell's `addRenaming`.
+-}
+badFields : Array (Dict String String)
+badFields =
+    let
+        byWidth =
+            jsReservedWords
+                |> Set.fromArray
+                |> Set.toArray
+                |> Array.reverse
+                |> Array.foldl
+                    (\word acc ->
+                        let
+                            width =
+                                String.count word
+
+                            existing =
+                                Dict.get width acc |> Maybe.withDefault Dict.empty
+
+                            maxName =
+                                numStart * power numInner (width - 1) - 1
+                        in
+                        Dict.set width (Dict.set word (unsafeName width (maxName - Dict.count existing)) existing) acc
+                    )
+                    Dict.empty
+    in
+    Dict.values byWidth
+
+
+power : Int -> Int -> Int
+power base n =
+    if n <= 0 then
+        1
+
+    else
+        base * power base (n - 1)
+
+
+{-| A character from a code this module only ever makes valid. -}
+code : Int -> Char
+code n =
+    Char.fromCode n |> Maybe.withDefault '?'

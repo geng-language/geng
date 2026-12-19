@@ -2,7 +2,7 @@
 """docs/m4-self-host.md §SH14: the JavaScript backend ported to Geng, against
 the Haskell's, over the corpus (Dnene188).
 
-    ./run.py [--jobs N] [--keep] [--only KIND/NAME ...] [--stage DIR ...]
+    ./run.py [--jobs N] [--keep] [--optimize] [--only KIND/NAME ...] [--stage DIR ...]
 
 1. **Stage.** Every accept case is built by the tree's compiler for node with
    `GENG_STAGE_WRITE=passed:` naming a directory of the case's own, then
@@ -14,7 +14,14 @@ the Haskell's, over the corpus (Dnene188).
    Haskell's, byte for byte; a difference is printed as the case and the
    first line that differs, and the run exits 1.
 
-`--keep` reuses the stages of an earlier run, for work on the Geng side only.
+3. **JavaScript.** With the extern files the Haskell used beside each stage
+   (`GENG_DUMP_EXTERN_FILES`), the driver also writes the program's
+   JavaScript with `Geng.Js.Program`, which has to be the Haskell's `out.js`
+   byte for byte (§SH15); the first byte that differs is printed.
+
+`--optimize` stages and checks `--optimize` builds, in a directory of their
+own, so both modes' stages can be kept. `--keep` reuses the stages of an
+earlier run, for work on the Geng side only.
 `--stage DIR` checks only the given stage directories, each with an
 `order.txt` the Haskell wrote beside it. Every build and run is in an 8 GB
 scope.
@@ -38,6 +45,7 @@ STAGES = WORK / "stages"
 OUT = WORK / "out"
 PACKAGES = {
     "github.com/geng-language/core-wire": run.WIRE_PKG,
+    "github.com/geng-language/js-backend": REPO / "internal" / "js-backend",
 }
 
 
@@ -88,7 +96,12 @@ def stage(jobs: int, only: list[str]) -> None:
                     case.entry_module,
                     str(where / "out.js"),
                     600,
-                    {**base, "GENG_STAGE_READ": f"passed:{where}", "GENG_DUMP_LINK_ORDER": str(where / "order.txt")},
+                    {
+                        **base,
+                        "GENG_STAGE_READ": f"passed:{where}",
+                        "GENG_DUMP_LINK_ORDER": str(where / "order.txt"),
+                        "GENG_DUMP_EXTERN_FILES": str(where / "externs"),
+                    },
                 )
                 if built.proc.returncode != 0:
                     return f"{case.id}: built to the stage and not from it:\n{built.proc.stdout}{built.proc.stderr}"
@@ -147,20 +160,39 @@ def first_difference(a: Path, b: Path) -> str:
     return f"haskell has {len(left)} lines, geng {len(right)}"
 
 
-def order(cmd: list[str], dirs: list[Path]) -> list[str]:
-    def one(source: Path) -> str:
+def first_byte_difference(a: bytes, b: bytes) -> str:
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            line = a.count(b"\n", 0, i) + 1
+            lo = max(0, i - 60)
+            return f"byte {i} (line {line}): haskell {a[lo:i + 60]!r}, geng {b[lo:i + 60]!r}"
+    return f"haskell has {len(a)} bytes, geng {len(b)}"
+
+
+def check(cmd: list[str], dirs: list[Path]) -> tuple[list[str], list[str]]:
+    def one(source: Path) -> tuple[str, str]:
         out = OUT / source.relative_to(STAGES) if source.is_relative_to(STAGES) else OUT / source.name
         out.mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "JS_IN": str(source), "JS_ORDER": str(out / "order.txt")}
+        if (source / "externs").is_dir():
+            env["JS_OUT"] = str(out / "out.js")
+            env["JS_EXTERNS"] = str(source / "externs")
         done = subprocess.run(capped(cmd), env=env, capture_output=True, text=True)
         if done.returncode != 0:
-            return f"{source}: the driver failed:\n{done.stdout}{done.stderr}"
+            failed = f"{source}: the driver failed:\n{done.stdout}{done.stderr}"
+            return failed, failed
+        ordered = ""
         if (source / "order.txt").read_bytes() != (out / "order.txt").read_bytes():
-            return f"{source}: {first_difference(source / 'order.txt', out / 'order.txt')}"
-        return ""
+            ordered = f"{source}: {first_difference(source / 'order.txt', out / 'order.txt')}"
+        if "JS_OUT" not in env:
+            return ordered, f"{source}: no externs/ beside it, so no JavaScript to compare"
+        haskell = (source / "out.js").read_bytes()
+        geng = (out / "out.js").read_bytes()
+        return ordered, "" if haskell == geng else f"{source}: {first_byte_difference(haskell, geng)}"
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-        return [p for p in ex.map(one, dirs) if p]
+        results = list(ex.map(one, dirs))
+    return [o for o, _ in results if o], [j for _, j in results if j]
 
 
 def main() -> None:
@@ -169,7 +201,13 @@ def main() -> None:
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--only", nargs="*", default=[])
     parser.add_argument("--stage", nargs="*", default=[])
+    parser.add_argument("--optimize", action="store_true")
     args = parser.parse_args()
+    if args.optimize:
+        global STAGES, OUT
+        run.OPTIMIZE = True
+        STAGES = WORK / "stages-optimize"
+        OUT = WORK / "out-optimize"
 
     if args.stage:
         dirs = [Path(d).resolve() for d in args.stage]
@@ -178,11 +216,14 @@ def main() -> None:
             stage(args.jobs, args.only)
         dirs = stage_dirs()
     cmd = build()
-    differ = order(cmd, dirs)
-    for d in differ:
-        print(f"!! {d}")
-    print(f"order: {len(dirs) - len(differ)} of {len(dirs)} the same")
-    sys.exit(1 if differ else 0)
+    ordered, emitted = check(cmd, dirs)
+    for d in ordered:
+        print(f"!! order: {d}")
+    for d in emitted:
+        print(f"!! js: {d}")
+    print(f"order: {len(dirs) - len(ordered)} of {len(dirs)} the same")
+    print(f"js: {len(dirs) - len(emitted)} of {len(dirs)} the same")
+    sys.exit(1 if ordered or emitted else 0)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,539 @@
+module Geng.Js.Program exposing
+    ( fieldNames
+    , generate
+    , node
+    , shortenFieldNames
+    )
+
+{-| A linked program as JavaScript, as `Generate/CoreJS.hs` writes it
+(`docs/m4-self-host.md` §SH15): the prelude, the constructors, the runtime's
+helpers the program reaches, every binding and extern in `Link.linkOrder`,
+and the exports.
+
+There are no kernel chunks: the JavaScript link never has any (§SH13).
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Core.Prim as CorePrim
+import Geng.Js.Builder as JS exposing (Expr(..), Stmt(..))
+import Geng.Js.Expression as Expression
+import Geng.Js.Extern as Extern
+import Geng.Js.Name as JsName
+import Geng.Js.Prim as Prim
+import Geng.Js.Text as Text
+import Set exposing (Set)
+import UInt32
+
+
+{-| The program, without a wrapper. -}
+generate : Expression.Mode -> Link.Program -> Extern.Sources -> String
+generate mode program sources =
+    let
+        env =
+            envFor mode program
+
+        reached =
+            reachedPrims program
+
+        helpers =
+            taskHelpers reached program
+                ++ Text.recordHelpers
+                ++ Text.crashHelpers
+                ++ Text.exportHelpers
+                ++ (if Array.any Prim.isStr reached then
+                        Text.stringHelpers
+
+                    else
+                        ""
+                   )
+                ++ (if Array.any Prim.isBits reached then
+                        Text.bitsHelpers
+
+                    else
+                        ""
+                   )
+                ++ (if Array.any Prim.isBytes reached then
+                        Text.bytesHelpers
+
+                    else
+                        ""
+                   )
+                ++ Text.arrayHelpers
+                ++ (if Array.any Prim.isSource reached then
+                        Text.sourceHelpers
+
+                    else
+                        ""
+                   )
+                ++ Extern.files sources program.externs
+
+        first =
+            constructors env program
+                ++ (if Array.any Prim.isDict reached then
+                        Expression.dictHelpers env
+
+                    else
+                        []
+                   )
+
+        started =
+            Array.foldl JS.stmt (JS.empty firstGeneratedLineNumber) first
+                |> JS.addRaw helpers
+
+        built =
+            Array.foldl (item env) started (Link.linkOrder program)
+    in
+    prelude
+        ++ JS.code built
+        ++ exports program.mains
+        ++ "}(this.module ? this.module.exports : this));"
+
+
+{-| `Generate/Node.hs`'s wrapper, for the module `name`. -}
+node : String -> String -> String
+node name javascript =
+    "#!/usr/bin/env node\n\ntry {\n" ++ javascript ++ "\nthis.Geng." ++ name ++ ".init({});\n}\ncatch (e)\n{\nconsole.error(e);\nprocess.exitCode = 1;\n}\n"
+
+
+prelude : String
+prelude =
+    "(function(scope){\n'use strict';\n" ++ runtimeFloor ++ Text.functions
+
+
+runtimeFloor : String
+runtimeFloor =
+    "if (typeof String.prototype.isWellFormed !== 'function') throw new Error('This program was built with Geng and needs Node.js 20 or later, or Chrome 111, Firefox 119, Safari 16.4 or later. This JavaScript runtime is older: it has no String.prototype.isWellFormed.');\n"
+
+
+firstGeneratedLineNumber : Int
+firstGeneratedLineNumber =
+    (JS.measure prelude).lines + 1
+
+
+-- ITEMS
+
+
+constructors : Expression.Env -> Link.Program -> Array Stmt
+constructors env program =
+    program.data
+        |> Array.sortWith (\a b -> Link.compareQual a.name b.name)
+        |> Array.mapAndFlatten (\d -> Array.mapAndFlatten (\c -> maybeToArray (Expression.ctorDefinition env c.name)) d.ctors)
+
+
+maybeToArray : Maybe a -> Array a
+maybeToArray m =
+    when m is
+        Just a ->
+            [ a ]
+
+        Nothing ->
+            []
+
+
+item : Expression.Env -> Link.Item -> JS.Builder -> JS.Builder
+item env linked builder =
+    when linked is
+        Link.Bound b ->
+            JS.stmt (definition env b.name b.bind) builder
+
+        Link.External x ->
+            JS.addRaw (Extern.wrapper x.home x.extern) builder
+
+
+definition : Expression.Env -> Core.QualName -> Core.Bind -> Stmt
+definition env q bind =
+    let
+        pos =
+            Expression.start bind.binder.span
+
+        readable =
+            JsName.fromGlobalHumanReadable q.home q.name
+
+        global =
+            JsName.fromGlobal q.home q.name
+
+        inside =
+            { env | home = q.home }
+
+        whole _ =
+            TrackedVar { home = q.home, pos = pos, name = readable, generated = global, value = Expression.codeToExpr (Expression.generate inside bind.value) }
+    in
+    when bind.value.node is
+        Core.ELam lam ->
+            if Array.length lam.binders > 1 then
+                let
+                    argNames =
+                        Array.map (\b -> JsName.fromLocal b.name) lam.binders
+
+                    direct =
+                        JsName.fromGlobalDirectFn q.home q.name
+                in
+                Block
+                    [ TrackedVar
+                        { home = q.home
+                        , pos = pos
+                        , name = readable
+                        , generated = direct
+                        , value =
+                            TrackedFunction
+                                { home = q.home
+                                , pos = pos
+                                , params = Array.map (\n -> { region = { start = pos, end = pos }, name = n }) argNames
+                                , body = Expression.codeToStmtList (Expression.generate inside lam.body)
+                                }
+                        }
+                    , Var { name = global, value = curried argNames direct }
+                    ]
+
+            else
+                whole {}
+
+        _ ->
+            whole {}
+
+
+curried : Array String -> String -> Expr
+curried argNames direct =
+    let
+        n =
+            Array.length argNames
+    in
+    if n >= 2 && n <= 9 then
+        Call { fn = Ref (JsName.makeF n), args = [ Ref direct ] }
+
+    else
+        Array.foldr
+            (\arg body -> Function { name = Nothing, params = [ arg ], body = [ Return body ] })
+            (Call { fn = Ref direct, args = Array.map Ref argNames })
+            argNames
+
+
+-- EXPORTS
+
+
+type Trie
+    = Trie { main : Maybe { home : Core.ModuleName, main : Core.Main }, subs : Dict String Trie }
+
+
+emptyTrie : Trie
+emptyTrie =
+    Trie { main = Nothing, subs = Dict.empty }
+
+
+exports : Array { home : Core.ModuleName, main : Core.Main } -> String
+exports mains =
+    "_Program_export(" ++ trieToString (Array.foldr addToTrie emptyTrie mains) ++ ");"
+
+
+addToTrie : { home : Core.ModuleName, main : Core.Main } -> Trie -> Trie
+addToTrie m trie =
+    merge trie (segments m (String.split "." m.home.module_))
+
+
+segments : { home : Core.ModuleName, main : Core.Main } -> Array String -> Trie
+segments m parts =
+    when Array.popFirst parts is
+        Nothing ->
+            Trie { main = Just m, subs = Dict.empty }
+
+        Just popped ->
+            Trie { main = Nothing, subs = Dict.singleton popped.first (segments m popped.rest) }
+
+
+merge : Trie -> Trie -> Trie
+merge (Trie a) (Trie b) =
+    Trie
+        { main =
+            when a.main is
+                Nothing ->
+                    b.main
+
+                Just _ ->
+                    a.main
+        , subs =
+            Dict.foldl
+                (\k t acc ->
+                    when Dict.get k acc is
+                        Just there ->
+                            Dict.set k (merge there t) acc
+
+                        Nothing ->
+                            Dict.set k t acc
+                )
+                a.subs
+                b.subs
+        }
+
+
+trieToString : Trie -> String
+trieToString (Trie t) =
+    let
+        starter end =
+            when t.main is
+                Nothing ->
+                    "{"
+
+                Just m ->
+                    "{'init':" ++ JS.code (JS.expr (entry m.home) (JS.empty 0)) ++ end
+    in
+    when Array.popFirst (Dict.foldl (\k v acc -> Array.pushLast { name = k, trie = v } acc) [] t.subs) is
+        Nothing ->
+            starter "" ++ "}"
+
+        Just popped ->
+            starter ","
+                ++ "'"
+                ++ popped.first.name
+                ++ "':"
+                ++ trieToString popped.first.trie
+                ++ Array.foldl (\s end -> ",'" ++ s.name ++ "':" ++ trieToString s.trie ++ end) "}" popped.rest
+
+
+entry : Core.ModuleName -> Expr
+entry home =
+    Call { fn = Ref (JsName.fromLocalHumanReadable "_TaskPrim_runMain"), args = [ Ref (JsName.fromGlobal home "main") ] }
+
+
+-- THE ENVIRONMENT
+
+
+envFor : Expression.Mode -> Link.Program -> Expression.Env
+envFor mode program =
+    let
+        direct =
+            Array.foldl
+                (\b acc ->
+                    when primBody b.bind.value is
+                        Just op ->
+                            Dict.set (Link.key b.name) op acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                program.bindings
+
+        forwards =
+            Array.foldl
+                (\b acc ->
+                    when forwardBody b.bind.value is
+                        Just g ->
+                            when Dict.get (Link.key g) direct is
+                                Just op ->
+                                    Dict.set (Link.key b.name) op acc
+
+                                Nothing ->
+                                    acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                program.bindings
+
+        bindArities =
+            Array.foldl
+                (\b acc ->
+                    when b.bind.value.node is
+                        Core.ELam lam ->
+                            Dict.set (Link.key b.name) (Array.length lam.binders) acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                program.bindings
+    in
+    { mode = mode
+    , ctors = Array.foldl (\d acc -> Array.foldl (\e inner -> Dict.set e.key e.ctor inner) acc (ctorEntries d)) Dict.empty program.data
+    , arities =
+        Array.foldl
+            (\x acc -> Dict.set (Link.key { home = x.home, name = x.extern.binder.name }) (Extern.arity x.extern) acc)
+            bindArities
+            program.externs
+    , prims = Dict.foldl Dict.set forwards direct
+    , tails = Dict.empty
+    , home = { package = "core", module_ = "Basics" }
+    , depth = 0
+    , makers = Set.empty
+    }
+
+
+{-| Every primitive the program's bindings apply, by name, each once. -}
+reachedPrims : Link.Program -> Array String
+reachedPrims program =
+    program.bindings
+        |> Array.foldl (\b acc -> primsIn b.bind.value acc) Set.empty
+        |> Set.toArray
+        |> Array.mapAndFlatten (\op -> maybeToArray (CorePrim.name op))
+
+
+primsIn : Core.Expr -> Set UInt32 -> Set UInt32
+primsIn e acc =
+    let
+        here =
+            when e.node is
+                Core.EPrim p ->
+                    Set.set p.op acc
+
+                _ ->
+                    acc
+    in
+    Array.foldl primsIn here (Expression.children e)
+
+
+taskHelpers : Array String -> Link.Program -> String
+taskHelpers reached program =
+    if not (Array.isEmpty program.mains) || Array.any Prim.isTask reached || Array.any (\x -> not x.extern.pure) program.externs then
+        Text.taskHelpers
+
+    else
+        ""
+
+
+sameArgs : Array Core.Binder -> Array Core.Expr -> Bool
+sameArgs binders args =
+    let
+        vars =
+            Array.mapAndFlatten
+                (\a ->
+                    when a.node is
+                        Core.EVar n ->
+                            [ n ]
+
+                        _ ->
+                            []
+                )
+                args
+    in
+    Array.map .name binders == vars && Array.length args == Array.length binders
+
+
+primBody : Core.Expr -> Maybe String
+primBody body =
+    when body.node is
+        Core.ELam lam ->
+            when lam.body.node is
+                Core.EPrim p ->
+                    if sameArgs lam.binders p.args then
+                        CorePrim.name p.op
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+forwardBody : Core.Expr -> Maybe Core.QualName
+forwardBody body =
+    when body.node is
+        Core.ELam lam ->
+            when lam.body.node is
+                Core.EApp app ->
+                    when app.fn.node is
+                        Core.EGlobal g ->
+                            if sameArgs lam.binders app.args then
+                                Just g
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+ctorEntries : Core.DataDecl -> Array { key : String, ctor : Expression.Ctor }
+ctorEntries d =
+    Array.map
+        (\c ->
+            { key = Link.key c.name
+            , ctor =
+                { shape = shapeOf d
+                , tag = UInt32.toInt c.tag
+                , fields = Array.length c.fields
+                , alts = Array.length d.ctors
+                , home = c.name.home
+                , short = c.name.name
+                , flat = flatOf d c
+                }
+            }
+        )
+        d.ctors
+
+
+flatOf : Core.DataDecl -> Core.Ctor -> Maybe (Array String)
+flatOf d c =
+    when { shape = shapeOf d, fields = c.fields } is
+        { shape = Expression.Normal, fields = [ Core.TRecord r ] } ->
+            if not (Array.isEmpty r.fields) && r.row == Nothing && not (runtimeBuilt d.name) then
+                Just (Array.map .field r.fields)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+runtimeBuilt : Core.QualName -> Bool
+runtimeBuilt q =
+    q.home.package == "core"
+        && Array.member (q.home.module_ ++ "." ++ q.name)
+            [ "Task.Internal.Task"
+            , "Source.Source"
+            , "Process.Id"
+            , "Extern.Handle"
+            , "Array.Transient.Transient"
+            , "Bytes.Transient.Transient"
+            ]
+
+
+shapeOf : Core.DataDecl -> Expression.Shape
+shapeOf d =
+    when d.ctors is
+        [ c ] ->
+            if Array.length c.fields == 1 then
+                Expression.Unbox
+
+            else if Array.isEmpty c.fields then
+                Expression.Enum
+
+            else
+                Expression.Normal
+
+        cs ->
+            if Array.all (\c -> Array.isEmpty c.fields) cs then
+                Expression.Enum
+
+            else
+                Expression.Normal
+
+
+-- FIELD NAMES
+
+
+fieldNames : Link.Program -> Set String
+fieldNames program =
+    Array.foldl
+        (\d acc -> Array.foldl (\c inner -> Array.foldl Set.set inner (flatOf d c |> Maybe.withDefault [])) acc d.ctors)
+        program.fields
+        program.data
+
+
+shortenFieldNames : Set String -> Dict String String
+shortenFieldNames fields =
+    Set.toArray fields
+        |> Array.indexedFoldl (\i f acc -> Dict.set f (JsName.fromInt i) acc) Dict.empty

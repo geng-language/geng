@@ -2,10 +2,12 @@ module Main exposing (main)
 
 {-| `bench/js` on node (`docs/m4-self-host.md` §SH14).
 
-    JS_IN=<stage directory> JS_ORDER=<file> node app
+    JS_IN=<stage directory> JS_ORDER=<file> [JS_OUT=<file> JS_EXTERNS=<directory>] node app
 
 reads a `passed` stage, links it as a JavaScript build does, and writes the
-link order to `JS_ORDER` a name a line, as `GENG_DUMP_LINK_ORDER` does.
+link order to `JS_ORDER` a name a line, as `GENG_DUMP_LINK_ORDER` does. With
+`JS_OUT`, it writes the program's JavaScript there too (§SH15), reading the
+extern files from `JS_EXTERNS`, which `GENG_DUMP_EXTERN_FILES` wrote.
 -}
 
 import Bytes exposing (Bytes)
@@ -45,10 +47,56 @@ run vars fs =
             Err problem ->
                 Task.fail problem
 
-            Ok program ->
-                FileSystem.writeFile fs (Bytes.fromString (Link.renderOrder (Link.linkOrder program))) (Path.fromPosixString orderFile)
-                    |> Task.mapError FileSystem.errorToString
-                    |> Task.map (\_ -> {})
+            Ok linked ->
+                Task.await (write fs orderFile (Link.renderOrder (Link.linkOrder linked.program))) <| \_ ->
+                    when Dict.get "JS_OUT" vars is
+                        Nothing ->
+                            Task.succeed {}
+
+                        Just outFile ->
+                            Task.await (externs fs (Dict.get "JS_EXTERNS" vars |> Maybe.withDefault "")) <| \sources ->
+                                write fs outFile (JsAll.emit linked sources)
+
+
+write : FileSystem.Permission -> String -> String -> Task String {}
+write fs file text =
+    FileSystem.writeFile fs (Bytes.fromString text) (Path.fromPosixString file)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\_ -> {})
+
+
+readText : FileSystem.Permission -> String -> Task String String
+readText fs file =
+    FileSystem.readFile fs (Path.fromPosixString file)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\bytes ->
+                when Bytes.toString bytes is
+                    Just text ->
+                        Task.succeed text
+
+                    Nothing ->
+                        Task.fail (file ++ ": not UTF-8")
+            )
+
+
+externs : FileSystem.Permission -> String -> Task String (Dict String String)
+externs fs dir =
+    Task.await (readText fs (dir ++ "/index.tsv")) <| \index ->
+        index
+            |> String.split "\n"
+            |> Array.keepIf (\row -> row /= "")
+            |> Array.map
+                (\row ->
+                    when String.split "\t" row is
+                        [ package, modul, file ] ->
+                            readText fs (dir ++ "/" ++ file) |> Task.map (\text -> { key = package ++ "\t" ++ modul, text = text })
+
+                        _ ->
+                            Task.fail (dir ++ "/index.tsv: a row is not three columns")
+                )
+            |> Task.sequence
+            |> Task.map (Array.foldl (\x acc -> Dict.set x.key x.text acc) Dict.empty)
 
 
 read : FileSystem.Permission -> String -> String -> Task String JsAll.File

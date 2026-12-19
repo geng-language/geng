@@ -1,0 +1,2418 @@
+module Geng.Js.Expression exposing
+    ( Code(..)
+    , Ctor
+    , Env
+    , Mode(..)
+    , Shape(..)
+    , children
+    , codeToExpr
+    , codeToStmtList
+    , ctorDefinition
+    , dictHelpers
+    , generate
+    , generateField
+    , isBool
+    , start
+    )
+
+{-| Core expressions as JavaScript, as `Generate/CoreJS/Expression.hs` makes
+them (`docs/m4-self-host.md` §SH15). The cases, their order and every
+special case are the Haskell's; what differs is only that a name is a
+`Geng.Core.Link.Key` and a primitive is its name.
+
+A fault the Haskell stops on (a constructor no datatype declares, a jump to a
+join not in scope) cannot happen in a program the front end let through; here
+it emits something rather than stopping, and the comparison with the Haskell's
+output is what would show it.
+
+-}
+
+import Dict exposing (Dict)
+import Float32
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Core.Prim as CorePrim
+import Geng.Js.Builder as JS exposing (Expr(..), InfixOp(..), PrefixOp(..), Stmt(..))
+import Geng.Js.Literal as Literal
+import Geng.Js.Name as JsName
+import Geng.Js.Prim as Prim
+import Set exposing (Set)
+import UInt32
+
+
+type Mode
+    = Dev
+    | Prod (Dict String String)
+
+
+type alias Env =
+    { mode : Mode
+    , ctors : Dict String Ctor
+    , arities : Dict String Int
+    , prims : Dict String String
+    , tails : Dict String Join
+    , home : Core.ModuleName
+    , depth : Int
+    , makers : Set String
+    }
+
+
+type alias Ctor =
+    { shape : Shape
+    , tag : Int
+    , fields : Int
+    , alts : Int
+    , home : Core.ModuleName
+    , short : String
+    , flat : Maybe (Array String)
+    }
+
+
+type Shape
+    = Normal
+    | Enum
+    | Unbox
+
+
+type alias Join =
+    { label : String
+    , params : Array String
+    , kind : JumpKind
+    }
+
+
+type JumpKind
+    = JumpBreak
+    | JumpContinue
+
+
+-- CODE
+
+
+type Code
+    = JsExpr Expr
+    | JsBlock (Array Stmt)
+
+
+codeToExpr : Code -> Expr
+codeToExpr code =
+    when code is
+        JsExpr e ->
+            e
+
+        JsBlock stmts ->
+            when conditional stmts is
+                Just e ->
+                    e
+
+                Nothing ->
+                    Call { fn = Function { name = Nothing, params = [], body = stmts }, args = [] }
+
+
+conditional : Array Stmt -> Maybe Expr
+conditional stmts =
+    let
+        arm s =
+            when s is
+                Block inner ->
+                    conditional inner
+
+                _ ->
+                    conditional [ s ]
+    in
+    when Array.popFirst stmts is
+        Nothing ->
+            Nothing
+
+        Just popped ->
+            if Array.isEmpty popped.rest then
+                when popped.first is
+                    Return e ->
+                        Just e
+
+                    Block inner ->
+                        conditional inner
+
+                    IfStmt i ->
+                        Maybe.map2 (\yes no -> If { cond = i.cond, yes = yes, no = no }) (arm i.yes) (arm i.no)
+
+                    _ ->
+                        Nothing
+
+            else
+                when popped.first is
+                    IfStmt i ->
+                        when i.no is
+                            EmptyStmt ->
+                                Maybe.map2 (\yes no -> If { cond = i.cond, yes = yes, no = no }) (arm i.yes) (conditional popped.rest)
+
+                            _ ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+
+
+codeToStmtList : Code -> Array Stmt
+codeToStmtList code =
+    when code is
+        JsExpr e ->
+            when e is
+                Call c ->
+                    when { fn = c.fn, args = c.args } is
+                        { fn = Function f, args = [] } ->
+                            when f.name is
+                                Nothing ->
+                                    if Array.isEmpty f.params then
+                                        f.body
+
+                                    else
+                                        [ Return e ]
+
+                                Just _ ->
+                                    [ Return e ]
+
+                        _ ->
+                            [ Return e ]
+
+                _ ->
+                    [ Return e ]
+
+        JsBlock stmts ->
+            stmts
+
+
+-- EXPRESSIONS
+
+
+jsExpr : Env -> Core.Expr -> Expr
+jsExpr env e =
+    codeToExpr (generate env e)
+
+
+generate : Env -> Core.Expr -> Code
+generate env whole =
+    let
+        pos =
+            start whole.span
+    in
+    when stringAppend env whole is
+        Just pair ->
+            JsExpr (appendChain env pair.a pair.b)
+
+        Nothing ->
+            when whole.node is
+                Core.EVar name ->
+                    JsExpr (TrackedRef { home = env.home, pos = pos, name = name, generated = JsName.fromLocal name })
+
+                Core.EGlobal q ->
+                    if isInboundCheck q then
+                        JsExpr (inboundCheck env pos (inboundHoles whole.type_))
+
+                    else if isMigrateCheck q then
+                        JsExpr (checkRef env pos q (inboundHoles whole.type_))
+
+                    else if isOutboundOut q then
+                        JsExpr (outboundOut env pos (outboundHoles whole.type_))
+
+                    else
+                        JsExpr (globalRef env pos q)
+
+                Core.ELit lit ->
+                    JsExpr (literal env pos lit)
+
+                Core.ELam lam ->
+                    function env pos (Array.map .name lam.binders) (generate env lam.body)
+
+                Core.EApp app ->
+                    JsExpr (call env pos app.fn app.args)
+
+                Core.ELet let_ ->
+                    JsBlock (Array.map (localBind env) let_.binds ++ codeToStmtList (generate env let_.body))
+
+                Core.ELetRec let_ ->
+                    JsBlock (Array.map (localBind env) let_.binds ++ codeToStmtList (generate env let_.body))
+
+                Core.EJoin join ->
+                    JsBlock (joins env join.binds join.body)
+
+                Core.EJump j ->
+                    JsBlock (jump env j.join j.args)
+
+                Core.ECase c ->
+                    JsBlock (caseOf env c.scrutinee c.alts c.fallback)
+
+                Core.ECtor c ->
+                    JsExpr (ctor env pos c.name c.args)
+
+                Core.ERecord r ->
+                    JsExpr (record env whole.span r.fields)
+
+                Core.EUpdate u ->
+                    JsExpr
+                        (if u.inPlace then
+                            Call { fn = Ref "_Record_assign", args = [ jsExpr env u.base, record env whole.span u.fields ] }
+
+                         else
+                            TrackedUpdate
+                                { home = env.home
+                                , region = region whole.span
+                                , base = jsExpr env u.base
+                                , fields =
+                                    Array.map
+                                        (\f -> { name = { region = region whole.span, name = generateField env.mode f.field }, value = jsExpr env f.value })
+                                        u.fields
+                                }
+                        )
+
+                Core.EAccess a ->
+                    JsExpr (TrackedAccess { target = jsExpr env a.base, home = env.home, pos = pos, field = generateField env.mode a.field })
+
+                Core.EArray a ->
+                    JsExpr (TrackedArray { home = env.home, region = region whole.span, items = Array.map (jsExpr env) a.items })
+
+                Core.EPrim p ->
+                    JsExpr (Prim.prim (primName p.op) (Array.map (jsExpr env) p.args))
+
+                Core.ECrash crash ->
+                    when crash is
+                        Core.Todo todo ->
+                            JsExpr (Call { fn = Ref "_Crash_todo", args = [ StringLit (Literal.string todo.todo), jsExpr env todo.message ] })
+
+                        _ ->
+                            JsExpr Null
+
+                Core.ETyLam _ ->
+                    JsExpr Null
+
+                Core.ETyApp _ ->
+                    JsExpr Null
+
+                Core.EWitLam lam ->
+                    function env pos (Array.map .name lam.binders) (generate env lam.body)
+
+                Core.EWitApp app ->
+                    JsExpr (call env pos app.fn app.args)
+
+
+primName : UInt32 -> String
+primName op =
+    CorePrim.name op |> Maybe.withDefault ""
+
+
+globalRef : Env -> JS.Position -> Core.QualName -> Expr
+globalRef env pos q =
+    if q.home.package == "kernel" then
+        Ref (JsName.fromKernel q.home.module_ q.name)
+
+    else
+        TrackedRef { home = env.home, pos = pos, name = JsName.fromGlobalHumanReadable q.home q.name, generated = JsName.fromGlobal q.home q.name }
+
+
+localBind : Env -> Core.Bind -> Stmt
+localBind env bind =
+    let
+        name =
+            bind.binder.name
+
+        var e =
+            TrackedVar { home = env.home, pos = start bind.binder.span, name = name, generated = JsName.fromLocal name, value = e }
+    in
+    when generate env bind.value is
+        JsBlock stmts ->
+            if conditional stmts == Nothing && hoistable bind.value then
+                let
+                    label =
+                        JsName.makeLabel name 9
+                in
+                LabelledBlock { label = label, body = Array.map (assignReturns (\e -> Block [ var e, Break (Just label) ])) stmts }
+
+            else
+                var (codeToExpr (JsBlock stmts))
+
+        code ->
+            var (codeToExpr code)
+
+
+{-| Whether a block can be written in place as a labelled block that assigns
+the variable: only when nothing in it makes a closure that could capture a
+variable the block declares, which a `$`-named binding the passes made cannot
+be.
+-}
+hoistable : Core.Expr -> Bool
+hoistable e =
+    let
+        made n =
+            String.startsWith "$" n
+
+        ok =
+            when e.node is
+                Core.ELam _ ->
+                    False
+
+                Core.ELetRec _ ->
+                    False
+
+                Core.ETyLam _ ->
+                    False
+
+                Core.EWitLam _ ->
+                    False
+
+                Core.ELet let_ ->
+                    Array.all (\b -> made b.binder.name) let_.binds
+
+                Core.ECase c ->
+                    Array.all (\alt -> Set.foldl (\n acc -> acc && made n) True (patternBinders alt.pattern)) c.alts
+
+                Core.EJoin _ ->
+                    False
+
+                _ ->
+                    True
+    in
+    ok && Array.all hoistable (children e)
+
+
+assignReturns : (Expr -> Stmt) -> Stmt -> Stmt
+assignReturns f s =
+    when s is
+        Return e ->
+            f e
+
+        Block ss ->
+            Block (Array.map (assignReturns f) ss)
+
+        IfStmt i ->
+            IfStmt { cond = i.cond, yes = assignReturns f i.yes, no = assignReturns f i.no }
+
+        Labelled l ->
+            Labelled { label = l.label, body = assignReturns f l.body }
+
+        LabelledBlock l ->
+            LabelledBlock { label = l.label, body = Array.map (assignReturns f) l.body }
+
+        While w ->
+            While { cond = w.cond, body = assignReturns f w.body }
+
+        Switch sw ->
+            Switch
+                { scrutinee = sw.scrutinee
+                , cases =
+                    Array.map
+                        (\k ->
+                            when k is
+                                JS.Case c ->
+                                    JS.Case { test = c.test, body = Array.map (assignReturns f) c.body }
+
+                                JS.Default body ->
+                                    JS.Default (Array.map (assignReturns f) body)
+                        )
+                        sw.cases
+                }
+
+        other ->
+            other
+
+
+-- LITERALS
+
+
+literal : Env -> JS.Position -> Core.Literal -> Expr
+literal env pos lit =
+    when lit is
+        Core.LInt n ->
+            TrackedInt { home = env.home, pos = pos, value = n }
+
+        Core.LInt64 n ->
+            TrackedFloat { home = env.home, pos = pos, text = String.fromInt64 n ++ "n" }
+
+        Core.LUInt64 n ->
+            TrackedFloat { home = env.home, pos = pos, text = String.fromUInt64 n ++ "n" }
+
+        Core.LBigInt digits ->
+            TrackedFloat { home = env.home, pos = pos, text = digits ++ "n" }
+
+        Core.LUInt32 n ->
+            TrackedUInt { home = env.home, pos = pos, value = n }
+
+        Core.LFloat d ->
+            TrackedFloat { home = env.home, pos = pos, text = Literal.float d }
+
+        Core.LFloat32 f ->
+            TrackedFloat { home = env.home, pos = pos, text = Literal.float (Float32.toFloat f) }
+
+        Core.LString text ->
+            TrackedString { home = env.home, pos = pos, text = Literal.string text }
+
+        Core.LChar code ->
+            TrackedInt { home = env.home, pos = pos, value = code }
+
+
+-- RECORDS
+
+
+record : Env -> Core.Span -> Array Core.FieldExpr -> Expr
+record env sp fields =
+    TrackedObject
+        { home = env.home
+        , region = region sp
+        , fields = Array.map (\f -> { name = { region = region sp, name = generateField env.mode f.field }, value = jsExpr env f.value }) fields
+        }
+
+
+generateField : Mode -> String -> String
+generateField mode name =
+    when mode is
+        Dev ->
+            JsName.fromLocal name
+
+        Prod table ->
+            Dict.get name table |> Maybe.withDefault name
+
+
+-- CONSTRUCTORS
+
+
+ctor : Env -> JS.Position -> Core.QualName -> Array Core.Expr -> Expr
+ctor env pos name args =
+    if isBool name then
+        TrackedBool { home = env.home, pos = pos, value = name.name == "True" }
+
+    else
+        let
+            c =
+                lookupCtor env name
+        in
+        when c.shape is
+            Enum ->
+                ctorRef c
+
+            _ ->
+                if Array.isEmpty args then
+                    ctorRef c
+
+                else
+                    let
+                        built =
+                            Array.map (jsExpr env) args
+
+                        isProd =
+                            when env.mode is
+                                Prod _ ->
+                                    True
+
+                                Dev ->
+                                    False
+                    in
+                    when { shape = c.shape, one = Array.get 0 built, count = Array.length args } is
+                        { shape = Unbox, one = Just one, count = 1 } ->
+                            if isProd then
+                                one
+
+                            else
+                                notUnboxed env c args built
+
+                        _ ->
+                            notUnboxed env c args built
+
+
+notUnboxed : Env -> Ctor -> Array Core.Expr -> Array Expr -> Expr
+notUnboxed env c args built =
+    when c.flat is
+        Just names ->
+            if Array.length args == 1 then
+                when Array.get 0 args is
+                    Just arg ->
+                        when arg.node is
+                            Core.ERecord r ->
+                                ObjectLit
+                                    (Array.pushFirst { name = JsName.dollar, value = tagValue env c }
+                                        (Array.map (\f -> { name = generateField env.mode f.field, value = jsExpr env f.value }) r.fields)
+                                    )
+
+                            _ ->
+                                Call { fn = flatFrom env c names, args = built }
+
+                    Nothing ->
+                        object env c built
+
+            else
+                object env c built
+
+        Nothing ->
+            object env c built
+
+
+ctorRef : Ctor -> Expr
+ctorRef c =
+    Ref (JsName.fromGlobal c.home c.short)
+
+
+flatFrom : Env -> Ctor -> Array String -> Expr
+flatFrom env c names =
+    let
+        r =
+            JsName.fromLocal "record"
+    in
+    Function { name = Nothing, params = [ r ], body = [ Return (flatObject env c (Ref r) names) ] }
+
+
+flatObject : Env -> Ctor -> Expr -> Array String -> Expr
+flatObject env c r names =
+    ObjectLit
+        (Array.pushFirst { name = JsName.dollar, value = tagValue env c }
+            (Array.map
+                (\f ->
+                    let
+                        field =
+                            generateField env.mode f
+                    in
+                    { name = field, value = Access { target = r, field = field } }
+                )
+                names
+            )
+        )
+
+
+flatRecord : Env -> Expr -> Array String -> Expr
+flatRecord env value names =
+    ObjectLit
+        (Array.map
+            (\f ->
+                let
+                    field =
+                        generateField env.mode f
+                in
+                { name = field, value = Access { target = value, field = field } }
+            )
+            names
+        )
+
+
+object : Env -> Ctor -> Array Expr -> Expr
+object env c built =
+    ObjectLit
+        (Array.pushFirst { name = JsName.dollar, value = tagValue env c }
+            (Array.indexedMap (\i value -> { name = JsName.fromIndex i, value = value }) built)
+        )
+
+
+tagValue : Env -> Ctor -> Expr
+tagValue env c =
+    when env.mode is
+        Dev ->
+            StringLit c.short
+
+        Prod _ ->
+            IntLit c.tag
+
+
+enumValue : Env -> Ctor -> Expr
+enumValue env c =
+    when env.mode is
+        Dev ->
+            ObjectLit [ { name = JsName.dollar, value = StringLit c.short } ]
+
+        Prod _ ->
+            IntLit c.tag
+
+
+ctorDefinition : Env -> Core.QualName -> Maybe Stmt
+ctorDefinition env name =
+    if isBool name then
+        Nothing
+
+    else
+        let
+            c =
+                lookupCtor env name
+
+            argNames =
+                Array.initialize c.fields 0 JsName.fromIndex
+
+            global =
+                JsName.fromGlobal c.home c.short
+
+            direct =
+                JsName.fromGlobalDirectFn c.home c.short
+
+            body =
+                ObjectLit (Array.pushFirst { name = JsName.dollar, value = tagValue env c } (Array.map (\n -> { name = n, value = Ref n }) argNames))
+
+            fn params stmts =
+                Function { name = Nothing, params = params, body = stmts }
+        in
+        when c.shape is
+            Enum ->
+                Just (Var { name = global, value = enumValue env c })
+
+            _ ->
+                if c.fields == 0 then
+                    Just (Var { name = global, value = body })
+
+                else
+                    when c.shape is
+                        Unbox ->
+                            Just
+                                (Var
+                                    { name = global
+                                    , value =
+                                        when env.mode is
+                                            Prod _ ->
+                                                fn [ JsName.dollar ] [ Return (Ref JsName.dollar) ]
+
+                                            Dev ->
+                                                fn argNames [ Return body ]
+                                    }
+                                )
+
+                        _ ->
+                            if c.fields == 1 then
+                                when c.flat is
+                                    Just names ->
+                                        Just (Var { name = global, value = flatFrom env c names })
+
+                                    Nothing ->
+                                        Just (Var { name = global, value = fn argNames [ Return body ] })
+
+                            else
+                                Just
+                                    (Block
+                                        [ Var { name = direct, value = fn argNames [ Return body ] }
+                                        , Var { name = global, value = codeToExpr (curriedRef argNames direct) }
+                                        ]
+                                    )
+
+
+{-| D396's owned-node helpers for `Dict`, when the program reaches a `dict_`
+primitive.
+-}
+dictHelpers : Env -> Array Stmt
+dictHelpers env =
+    let
+        c =
+            lookupCtor env { home = { package = "core", module_ = "Dict" }, name = "RBNode_gren_builtin" }
+
+        field =
+            generateField env.mode
+
+        color =
+            field "color"
+
+        key =
+            field "key"
+
+        left =
+            field "left"
+
+        right =
+            field "right"
+
+        value =
+            field "value"
+
+        owner =
+            "$o"
+
+        o =
+            Ref "o"
+
+        n =
+            Ref "n"
+
+        cv =
+            Ref "c"
+
+        k =
+            Ref "k"
+
+        v =
+            Ref "v"
+
+        l =
+            Ref "l"
+
+        r =
+            Ref "r"
+
+        at e f =
+            Access { target = e, field = f }
+
+        set e f x =
+            ExprStmt (Assign { target = JS.LDot { target = e, field = f }, value = x })
+
+        setIfMoved e f x =
+            IfStmt { cond = Infix { op = OpNe, left = at e f, right = x }, yes = set e f x, no = EmptyStmt }
+
+        owned =
+            Infix { op = OpEq, left = at n owner, right = o }
+
+        node args =
+            Call { fn = Ref "_Dict_node", args = args }
+
+        counter =
+            "_Dict_owners"
+
+        both a b =
+            Infix { op = OpAnd, left = a, right = b }
+
+        same a b =
+            Infix { op = OpEq, left = a, right = b }
+    in
+    [ Var { name = counter, value = IntLit 0 }
+    , FunctionStmt
+        { name = "_Dict_owner"
+        , params = []
+        , body = [ Return (Assign { target = JS.LRef counter, value = Infix { op = OpAdd, left = Ref counter, right = IntLit 1 } }) ]
+        }
+    , FunctionStmt
+        { name = "_Dict_node"
+        , params = [ "o", "c", "k", "v", "l", "r" ]
+        , body =
+            [ Return
+                (ObjectLit
+                    [ { name = JsName.dollar, value = tagValue env c }
+                    , { name = color, value = cv }
+                    , { name = key, value = k }
+                    , { name = left, value = l }
+                    , { name = right, value = r }
+                    , { name = value, value = v }
+                    , { name = owner, value = o }
+                    ]
+                )
+            ]
+        }
+    , FunctionStmt
+        { name = "_Dict_edit"
+        , params = [ "o", "n", "c", "l", "r" ]
+        , body =
+            [ IfStmt { cond = owned, yes = Block [ set n color cv, setIfMoved n left l, setIfMoved n right r, Return n ], no = EmptyStmt }
+            , IfStmt
+                { cond = both (same (at n color) cv) (both (same (at n left) l) (same (at n right) r))
+                , yes = Return n
+                , no = EmptyStmt
+                }
+            , Return (node [ o, cv, at n key, at n value, l, r ])
+            ]
+        }
+    , FunctionStmt
+        { name = "_Dict_editValue"
+        , params = [ "o", "n", "v" ]
+        , body =
+            [ IfStmt { cond = owned, yes = Block [ set n value v, Return n ], no = EmptyStmt }
+            , Return (node [ o, at n color, at n key, v, at n left, at n right ])
+            ]
+        }
+    ]
+
+
+lookupCtor : Env -> Core.QualName -> Ctor
+lookupCtor env name =
+    when Dict.get (Link.key name) env.ctors is
+        Just c ->
+            c
+
+        Nothing ->
+            { shape = Normal, tag = 0, fields = 0, alts = 0, home = name.home, short = name.name, flat = Nothing }
+
+
+isBool : Core.QualName -> Bool
+isBool q =
+    q.home.package == "core" && q.home.module_ == "Basics" && (q.name == "True" || q.name == "False")
+
+
+-- FUNCTIONS
+
+
+function : Env -> JS.Position -> Array String -> Code -> Code
+function env pos params body =
+    let
+        args =
+            Array.map (\p -> { region = { start = pos, end = pos }, name = JsName.fromLocal p }) params
+
+        n =
+            Array.length params
+    in
+    if n >= 2 && n <= 9 then
+        JsExpr (Call { fn = Ref (JsName.makeF n), args = [ TrackedFunction { home = env.home, pos = pos, params = args, body = codeToStmtList body } ] })
+
+    else if n == 1 then
+        JsExpr (TrackedFunction { home = env.home, pos = pos, params = args, body = codeToStmtList body })
+
+    else
+        Array.foldr (\arg code -> JsExpr (Function { name = Nothing, params = [ arg.name ], body = codeToStmtList code })) body args
+
+
+curriedRef : Array String -> String -> Code
+curriedRef args ref =
+    let
+        n =
+            Array.length args
+    in
+    if n >= 2 && n <= 9 then
+        JsExpr (Call { fn = Ref (JsName.makeF n), args = [ Ref ref ] })
+
+    else
+        Array.foldr
+            (\arg code -> JsExpr (Function { name = Nothing, params = [ arg ], body = codeToStmtList code }))
+            (JsExpr (Call { fn = Ref ref, args = Array.map Ref args }))
+            args
+
+
+-- CALLS
+
+
+call : Env -> JS.Position -> Core.Expr -> Array Core.Expr -> Expr
+call env pos fn args =
+    when fn.node is
+        Core.EGlobal q ->
+            if isInboundCheck q || isMigrateCheck q || isOutboundOut q then
+                let
+                    holes =
+                        if isOutboundOut q then
+                            outboundHoles fn.type_
+
+                        else
+                            inboundHoles fn.type_
+
+                    kept =
+                        Array.dropFirst holes args
+                in
+                if Array.isEmpty kept then
+                    let
+                        checked =
+                            if isInboundCheck q then
+                                inboundCheck env pos holes
+
+                            else if isMigrateCheck q then
+                                checkRef env pos q holes
+
+                            else
+                                outboundOut env pos holes
+                    in
+                    normalCall env pos checked (Array.map (jsExpr env) args)
+
+                else
+                    globalCall env pos q (Array.map (jsExpr env) kept)
+
+            else
+                when primAt env q args is
+                    Just op ->
+                        Prim.prim op (Array.map (jsExpr env) args)
+
+                    Nothing ->
+                        if q.home.package == "core" && q.home.module_ == "Basics" then
+                            basicsCall env pos q q.name args
+
+                        else
+                            globalCall env pos q (Array.map (jsExpr env) args)
+
+        Core.EVar n ->
+            if Set.member n env.makers then
+                let
+                    arity =
+                        when fn.type_ is
+                            Core.TFun f ->
+                                Array.length f.args
+
+                            _ ->
+                                Array.length args
+
+                    built =
+                        Array.map (jsExpr env) args
+
+                    made =
+                        Call { fn = Ref (JsName.fromLocal n), args = Array.takeFirst arity built }
+
+                    later =
+                        Array.dropFirst arity built
+                in
+                if Array.isEmpty later then
+                    made
+
+                else
+                    normalCall env pos made later
+
+            else
+                normalCall env pos (jsExpr env fn) (Array.map (jsExpr env) args)
+
+        _ ->
+            normalCall env pos (jsExpr env fn) (Array.map (jsExpr env) args)
+
+
+isAppend : String -> Bool
+isAppend name =
+    name == "str_append" || name == "str_append_u" || name == "str_append_uu"
+
+
+stringAppend : Env -> Core.Expr -> Maybe { a : Core.Expr, b : Core.Expr }
+stringAppend env e =
+    when e.node is
+        Core.EPrim p ->
+            when { a = Array.get 0 p.args, b = Array.get 1 p.args, count = Array.length p.args } is
+                { a = Just a, b = Just b, count = 2 } ->
+                    if isAppend (primName p.op) then
+                        Just { a = a, b = b }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        Core.EApp app ->
+            when app.fn.node is
+                Core.EGlobal q ->
+                    when { a = Array.get 0 app.args, b = Array.get 1 app.args, count = Array.length app.args } is
+                        { a = Just a, b = Just b, count = 2 } ->
+                            when primAt env q app.args is
+                                Just op ->
+                                    if isAppend op then
+                                        Just { a = a, b = b }
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+appendChain : Env -> Core.Expr -> Core.Expr -> Expr
+appendChain env a b =
+    let
+        all =
+            Array.map (jsExpr env) (operands env a (operands env b []))
+    in
+    when Array.popFirst all is
+        Just popped ->
+            Array.foldl (\x acc -> Infix { op = OpAdd, left = acc, right = x }) popped.first popped.rest
+
+        Nothing ->
+            Null
+
+
+operands : Env -> Core.Expr -> Array Core.Expr -> Array Core.Expr
+operands env e later =
+    when stringAppend env e is
+        Just pair ->
+            operands env pair.a (operands env pair.b later)
+
+        Nothing ->
+            Array.pushFirst e later
+
+
+primAt : Env -> Core.QualName -> Array Core.Expr -> Maybe String
+primAt env q args =
+    when Dict.get (Link.key q) env.prims is
+        Just op ->
+            if Prim.inlines op && Prim.arity op == Just (Array.length args) then
+                Just op
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+-- THE BOUNDARY'S CHECKS
+
+
+isInboundCheck : Core.QualName -> Bool
+isInboundCheck q =
+    q.home.package == "core" && q.home.module_ == "Inbound" && q.name == "check"
+
+
+isMigrateCheck : Core.QualName -> Bool
+isMigrateCheck q =
+    q.home.package == "core" && q.home.module_ == "Migrate" && q.name == "check"
+
+
+isOutboundOut : Core.QualName -> Bool
+isOutboundOut q =
+    q.home.package == "core" && q.home.module_ == "Outbound" && q.name == "out"
+
+
+inboundCheck : Env -> JS.Position -> Int -> Expr
+inboundCheck env pos holes =
+    checkRef env pos { home = { package = "core", module_ = "Inbound" }, name = "check" } holes
+
+
+outboundOut : Env -> JS.Position -> Int -> Expr
+outboundOut env pos holes =
+    checkRef env pos { home = { package = "core", module_ = "Outbound" }, name = "out" } holes
+
+
+checkRef : Env -> JS.Position -> Core.QualName -> Int -> Expr
+checkRef env pos checkName holes =
+    wrapHoles holes (globalRef env pos checkName)
+
+
+wrapHoles : Int -> Expr -> Expr
+wrapHoles holes inner =
+    if holes <= 0 then
+        inner
+
+    else
+        wrapHoles (holes - 1) (Function { name = Nothing, params = [ JsName.fromLocal "_" ], body = [ Return inner ] })
+
+
+arrows : Core.Type -> Array Core.Type
+arrows t =
+    when t is
+        Core.TForall f ->
+            arrows f.body
+
+        Core.TFun f ->
+            f.args ++ arrows f.result
+
+        _ ->
+            []
+
+
+inboundHoles : Core.Type -> Int
+inboundHoles t =
+    countWhile isHole (arrows t) 0
+
+
+countWhile : (a -> Bool) -> Array a -> Int -> Int
+countWhile test items n =
+    when Array.popFirst items is
+        Just popped ->
+            if test popped.first then
+                countWhile test popped.rest (n + 1)
+
+            else
+                n
+
+        Nothing ->
+            n
+
+
+isHole : Core.Type -> Bool
+isHole t =
+    let
+        named home name ty =
+            when ty is
+                Core.TCon c ->
+                    Array.isEmpty c.args && c.name.home.package == "core" && c.name.home.module_ == home && c.name.name == name
+
+                _ ->
+                    False
+
+        as_ =
+            arrows t
+    in
+    when { first = Array.get 0 as_, second = Array.get 1 as_ } is
+        { first = Just a, second = Just b } ->
+            named "String" "String" a && named "Extern" "Handle" b
+
+        _ ->
+            False
+
+
+outboundHoles : Core.Type -> Int
+outboundHoles t =
+    max 0 (Array.length (arrows t) - 1)
+
+
+globalCall : Env -> JS.Position -> Core.QualName -> Array Expr -> Expr
+globalCall env pos q args =
+    when Dict.get (Link.key q) env.arities is
+        Just n ->
+            if n > 1 && n == Array.length args then
+                Call
+                    { fn = TrackedRef { home = env.home, pos = pos, name = JsName.fromGlobalHumanReadable q.home q.name, generated = JsName.fromGlobalDirectFn q.home q.name }
+                    , args = args
+                    }
+
+            else
+                normalCall env pos (globalRef env pos q) args
+
+        Nothing ->
+            normalCall env pos (globalRef env pos q) args
+
+
+normalCall : Env -> JS.Position -> Expr -> Array Expr -> Expr
+normalCall env pos fn args =
+    let
+        n =
+            Array.length args
+    in
+    if n >= 2 && n <= 9 then
+        TrackedNormalCall { home = env.home, pos = pos, helper = Ref (JsName.makeA n), fn = fn, args = args }
+
+    else
+        Array.foldl (\a f -> Call { fn = f, args = [ a ] }) fn args
+
+
+basicsCall : Env -> JS.Position -> Core.QualName -> String -> Array Core.Expr -> Expr
+basicsCall env pos q name args =
+    when { a = Array.get 0 args, b = Array.get 1 args, count = Array.length args } is
+        { a = Just one, count = 1 } ->
+            let
+                arg =
+                    jsExpr env one
+            in
+            when name is
+                "not" ->
+                    Prefix { op = PrefixNot, operand = arg }
+
+                "toFloat" ->
+                    arg
+
+                _ ->
+                    globalCall env pos q [ arg ]
+
+        { a = Just leftE, b = Just rightE, count = 2 } ->
+            when name is
+                "apL" ->
+                    jsExpr env (apply leftE rightE)
+
+                "apR" ->
+                    if pipeFlat rightE leftE then
+                        jsExpr env (apply rightE leftE)
+
+                    else
+                        globalCall env pos q [ jsExpr env leftE, jsExpr env rightE ]
+
+                _ ->
+                    let
+                        left =
+                            jsExpr env leftE
+
+                        right =
+                            jsExpr env rightE
+                    in
+                    when name is
+                        "xor" ->
+                            Infix { op = OpNe, left = left, right = right }
+
+                        _ ->
+                            globalCall env pos q [ left, right ]
+
+        _ ->
+            globalCall env pos q (Array.map (jsExpr env) args)
+
+
+pipeFlat : Core.Expr -> Core.Expr -> Bool
+pipeFlat fn x =
+    isValue x
+        || (when fn.node is
+                Core.EApp app ->
+                    isValue app.fn && Array.all isValue app.args
+
+                _ ->
+                    isValue fn
+           )
+
+
+isValue : Core.Expr -> Bool
+isValue a =
+    when a.node is
+        Core.EVar _ ->
+            True
+
+        Core.ELit _ ->
+            True
+
+        Core.EGlobal _ ->
+            True
+
+        Core.ELam _ ->
+            True
+
+        _ ->
+            False
+
+
+apply : Core.Expr -> Core.Expr -> Core.Expr
+apply fn value =
+    when fn.node is
+        Core.EApp app ->
+            { fn | node = Core.EApp { fn = app.fn, args = Array.pushLast value app.args } }
+
+        _ ->
+            { fn | node = Core.EApp { fn = fn, args = [ value ] } }
+
+
+strictEq : Expr -> Expr -> Expr
+strictEq left right =
+    let
+        negated e =
+            Prefix { op = PrefixNot, operand = e }
+    in
+    if isZero left then
+        negated right
+
+    else
+        when left is
+            BoolLit b ->
+                if b then
+                    right
+
+                else
+                    negated right
+
+            _ ->
+                if isZero right then
+                    negated left
+
+                else
+                    when right is
+                        BoolLit b ->
+                            if b then
+                                left
+
+                            else
+                                negated left
+
+                        _ ->
+                            Infix { op = OpEq, left = left, right = right }
+
+
+{-| The Haskell's `JS.Int 0`, which a `UInt32` zero is too. -}
+isZero : Expr -> Bool
+isZero e =
+    when e is
+        IntLit 0 ->
+            True
+
+        UIntLit n ->
+            UInt32.toInt n == 0
+
+        _ ->
+            False
+
+
+-- JOINS
+
+
+joins : Env -> Array Core.Bind -> Core.Expr -> Array Stmt
+joins env binds body =
+    when Array.popFirst binds is
+        Nothing ->
+            codeToStmtList (generate env body)
+
+        Just popped ->
+            let
+                bind =
+                    popped.first
+
+                rest =
+                    popped.rest
+
+                name =
+                    bind.binder.name
+
+                split =
+                    when bind.value.node is
+                        Core.ELam lam ->
+                            { params = Array.map .name lam.binders, body = lam.body }
+
+                        _ ->
+                            { params = [], body = bind.value }
+
+                params =
+                    split.params
+
+                enterLabel =
+                    JsName.fromLocal name
+
+                loopLabel =
+                    JsName.makeLabel name 0
+
+                selfJumps =
+                    jumpsTo name split.body
+
+                liftedBody =
+                    if selfJumps then
+                        lifted name params split.body
+
+                    else
+                        { body = split.body, makers = [] }
+
+                makerEnv =
+                    { env | makers = Array.foldr (\m acc -> Set.set m.name acc) env.makers liftedBody.makers }
+
+                bodyEnv =
+                    withJoin name { label = enterLabel, params = params, kind = JumpBreak } env
+
+                joinEnv =
+                    withJoin name { label = loopLabel, params = params, kind = JumpContinue } makerEnv
+
+                joinStmts =
+                    codeToStmtList (generate joinEnv liftedBody.body)
+
+                makerStmts =
+                    Array.map
+                        (\m ->
+                            Vars
+                                [ { name = JsName.fromLocal m.name
+                                  , value = Function { name = Nothing, params = Array.map JsName.fromLocal m.captures, body = maker env m.made }
+                                  }
+                                ]
+                        )
+                        liftedBody.makers
+
+                loop =
+                    if selfJumps then
+                        JS.Labelled { label = loopLabel, body = While { cond = BoolLit True, body = Block joinStmts } }
+
+                    else
+                        Block joinStmts
+            in
+            when entryJump name rest body is
+                Just args ->
+                    assign bodyEnv params args ++ makerStmts ++ [ loop ]
+
+                Nothing ->
+                    declare params
+                        ++ [ JS.Labelled { label = enterLabel, body = While { cond = BoolLit True, body = Block (joins bodyEnv rest body) } } ]
+                        ++ makerStmts
+                        ++ [ loop ]
+
+
+type Made
+    = MadeLam Core.Expr
+    | MadeRec { binds : Array Core.Bind, member : String }
+
+
+type alias Maker =
+    { name : String
+    , captures : Array String
+    , made : Made
+    }
+
+
+maker : Env -> Made -> Array Stmt
+maker env made =
+    when made is
+        MadeLam lam ->
+            [ Return (jsExpr env lam) ]
+
+        MadeRec r ->
+            Array.map (localBind env) r.binds ++ [ Return (Ref (JsName.fromLocal r.member)) ]
+
+
+type alias Lifting =
+    { join : String
+    , scoped : Set String
+    }
+
+
+type alias Lifted =
+    { expr : Core.Expr
+    , k : Int
+    , makers : Array Maker
+    }
+
+
+{-| A self-jumping join's closures that capture a variable the loop rebinds,
+each made by a function of what it captures, so that a closure keeps the
+value of its own iteration (`Expression.hs`'s `lifted`).
+-}
+lifted : String -> Array String -> Core.Expr -> { body : Core.Expr, makers : Array Maker }
+lifted join params body =
+    let
+        l =
+            { join = join, scoped = Set.union (Set.fromArray params) (boundIn body) }
+
+        done =
+            liftGo l 0 body
+    in
+    { body = done.expr, makers = done.makers }
+
+
+needs : Lifting -> Core.Expr -> Bool
+needs l e =
+    not (Set.isEmpty (Set.intersect l.scoped (freeIn e)))
+
+
+fresh : Lifting -> Int -> String
+fresh l k =
+    l.join ++ "$mk" ++ String.fromInt k
+
+
+typed : Core.Expr -> Array { name : String, type_ : Core.Type }
+typed e =
+    let
+        types =
+            varTypes e
+    in
+    freeIn e
+        |> Set.toArray
+        |> Array.map (\v -> { name = v, type_ = Dict.get v types |> Maybe.withDefault e.type_ })
+
+
+callMaker : String -> Array { name : String, type_ : Core.Type } -> Core.Expr -> Core.Expr
+callMaker mk fvs e =
+    { node =
+        Core.EApp
+            { fn = { node = Core.EVar mk, type_ = Core.TFun { args = Array.map .type_ fvs, result = e.type_ }, span = e.span }
+            , args = Array.map (\v -> { node = Core.EVar v.name, type_ = v.type_, span = e.span }) fvs
+            }
+    , type_ = e.type_
+    , span = e.span
+    }
+
+
+arityOfLam : Core.Expr -> Maybe Int
+arityOfLam e =
+    when e.node is
+        Core.ELam lam ->
+            Just (Array.length lam.binders)
+
+        Core.EWitLam lam ->
+            Just (Array.length lam.binders)
+
+        _ ->
+            Nothing
+
+
+inPlace : Lifting -> Int -> Int -> Core.Expr -> Lifted
+inPlace l n k lam =
+    when lam.node is
+        Core.ELam inner ->
+            if Array.length inner.binders <= n then
+                let
+                    r =
+                        liftGo l k inner.body
+                in
+                { expr = { lam | node = Core.ELam { binders = inner.binders, body = r.expr } }, k = r.k, makers = r.makers }
+
+            else
+                liftGo l k lam
+
+        Core.EWitLam inner ->
+            if Array.length inner.binders <= n then
+                let
+                    r =
+                        liftGo l k inner.body
+                in
+                { expr = { lam | node = Core.EWitLam { binders = inner.binders, body = r.expr } }, k = r.k, makers = r.makers }
+
+            else
+                liftGo l k lam
+
+        _ ->
+            liftGo l k lam
+
+
+liftAll : Lifting -> Int -> Array Core.Expr -> { exprs : Array Core.Expr, k : Int, makers : Array Maker }
+liftAll l k es =
+    Array.foldl
+        (\x acc ->
+            let
+                r =
+                    liftGo l acc.k x
+            in
+            { exprs = Array.pushLast r.expr acc.exprs, k = r.k, makers = acc.makers ++ r.makers }
+        )
+        { exprs = [], k = k, makers = [] }
+        es
+
+
+pipeOf : Core.QualName -> Maybe String
+pipeOf q =
+    if q.home.package == "core" && q.home.module_ == "Basics" && (q.name == "apR" || q.name == "apL") then
+        Just q.name
+
+    else
+        Nothing
+
+
+liftGo : Lifting -> Int -> Core.Expr -> Lifted
+liftGo l k e =
+    let
+        fallthrough _ =
+            when arityOfLam e is
+                Just _ ->
+                    if needs l e then
+                        let
+                            mk =
+                                fresh l k
+
+                            fvs =
+                                typed e
+                        in
+                        { expr = callMaker mk fvs e, k = k + 1, makers = [ { name = mk, captures = Array.map .name fvs, made = MadeLam e } ] }
+
+                    else
+                        { expr = e, k = k, makers = [] }
+
+                Nothing ->
+                    afterLambdas l k e
+    in
+    when e.node is
+        Core.EApp app ->
+            when arityOfLam app.fn is
+                Just _ ->
+                    let
+                        f =
+                            inPlace l (Array.length app.args) k app.fn
+
+                        rest =
+                            liftAll l f.k app.args
+                    in
+                    { expr = { e | node = Core.EApp { fn = f.expr, args = rest.exprs } }, k = rest.k, makers = f.makers ++ rest.makers }
+
+                Nothing ->
+                    let
+                        piped =
+                            when app.fn.node is
+                                Core.EGlobal q ->
+                                    if Array.length app.args == 2 then
+                                        pipeOf q
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+                    in
+                    when { pipe = piped, x = Array.get 0 app.args, y = Array.get 1 app.args } is
+                        { pipe = Just pipe, x = Just x, y = Just y } ->
+                            let
+                                rx =
+                                    if pipe == "apL" then
+                                        inPlace l 1 k x
+
+                                    else
+                                        liftGo l k x
+
+                                ry =
+                                    if pipe == "apR" then
+                                        inPlace l 1 rx.k y
+
+                                    else
+                                        liftGo l rx.k y
+                            in
+                            { expr = { e | node = Core.EApp { fn = app.fn, args = [ rx.expr, ry.expr ] } }, k = ry.k, makers = rx.makers ++ ry.makers }
+
+                        _ ->
+                            fallthrough {}
+
+        Core.EJoin join ->
+            let
+                bound =
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                r =
+                                    inPlace l (arityOfLam b.value |> Maybe.withDefault 0) acc.k b.value
+                            in
+                            { binds = Array.pushLast { binder = b.binder, value = r.expr } acc.binds, k = r.k, makers = acc.makers ++ r.makers }
+                        )
+                        { binds = [], k = k, makers = [] }
+                        join.binds
+
+                inner =
+                    liftGo l bound.k join.body
+            in
+            { expr = { e | node = Core.EJoin { binds = bound.binds, body = inner.expr } }, k = inner.k, makers = bound.makers ++ inner.makers }
+
+        _ ->
+            fallthrough {}
+
+
+afterLambdas : Lifting -> Int -> Core.Expr -> Lifted
+afterLambdas l k e =
+    when e.node is
+        Core.ELetRec letRec ->
+            let
+                empty =
+                    { node = Core.ERecord { fields = [] }, type_ = letRec.body.type_, span = letRec.body.span }
+
+                group =
+                    { node = Core.ELetRec { binds = letRec.binds, body = empty }, type_ = e.type_, span = e.span }
+            in
+            if needs l group then
+                let
+                    fvs =
+                        typed group
+
+                    members =
+                        Array.map .binder letRec.binds
+
+                    made =
+                        Array.indexedMap
+                            (\i m -> { name = fresh l (k + i), captures = Array.map .name fvs, made = MadeRec { binds = letRec.binds, member = m.name } })
+                            members
+
+                    binds =
+                        Array.indexedMap
+                            (\i m ->
+                                { binder = m
+                                , value = callMaker (fresh l (k + i)) fvs { node = Core.EVar m.name, type_ = m.type_, span = m.span }
+                                }
+                            )
+                            members
+
+                    inner =
+                        liftGo l (k + Array.length members) letRec.body
+                in
+                { expr = { e | node = Core.ELet { binds = binds, body = inner.expr } }, k = inner.k, makers = made ++ inner.makers }
+
+            else
+                liftChildren l k e
+
+        _ ->
+            liftChildren l k e
+
+
+liftChildren : Lifting -> Int -> Core.Expr -> Lifted
+liftChildren l k e =
+    let
+        r =
+            mapChildren
+                (\c acc ->
+                    let
+                        x =
+                            liftGo l acc.k c
+                    in
+                    { expr = x.expr, state = { k = x.k, makers = acc.makers ++ x.makers } }
+                )
+                e
+                { k = k, makers = [] }
+    in
+    { expr = r.expr, k = r.state.k, makers = r.state.makers }
+
+
+-- WALKS
+
+
+{-| Each child of an expression, rebuilt from what `f` makes of it, in the
+order `Core.Pass.Specialize.childrenA` visits them.
+-}
+mapChildren : (Core.Expr -> s -> { expr : Core.Expr, state : s }) -> Core.Expr -> s -> { expr : Core.Expr, state : s }
+mapChildren visit e s0 =
+    let
+        one x s =
+            visit x s
+
+        many xs s =
+            Array.foldl
+                (\x acc ->
+                    let
+                        r =
+                            visit x acc.state
+                    in
+                    { exprs = Array.pushLast r.expr acc.exprs, state = r.state }
+                )
+                { exprs = [], state = s }
+                xs
+
+        binds bs s =
+            let
+                r =
+                    many (Array.map .value bs) s
+            in
+            { binds = zipWith (\b v -> { binder = b.binder, value = v }) bs r.exprs, state = r.state }
+
+        rebuilt node s =
+            { expr = { e | node = node }, state = s }
+    in
+    when e.node is
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    let
+                        r =
+                            one todo.message s0
+                    in
+                    rebuilt (Core.ECrash (Core.Todo { todo = todo.todo, message = r.expr })) r.state
+
+                _ ->
+                    rebuilt e.node s0
+
+        Core.ELam lam ->
+            let
+                r =
+                    one lam.body s0
+            in
+            rebuilt (Core.ELam { binders = lam.binders, body = r.expr }) r.state
+
+        Core.EApp app ->
+            let
+                rf =
+                    one app.fn s0
+
+                ra =
+                    many app.args rf.state
+            in
+            rebuilt (Core.EApp { fn = rf.expr, args = ra.exprs }) ra.state
+
+        Core.ELet let_ ->
+            let
+                rb =
+                    binds let_.binds s0
+
+                r =
+                    one let_.body rb.state
+            in
+            rebuilt (Core.ELet { binds = rb.binds, body = r.expr }) r.state
+
+        Core.ELetRec let_ ->
+            let
+                rb =
+                    binds let_.binds s0
+
+                r =
+                    one let_.body rb.state
+            in
+            rebuilt (Core.ELetRec { binds = rb.binds, body = r.expr }) r.state
+
+        Core.EJoin join ->
+            let
+                rb =
+                    binds join.binds s0
+
+                r =
+                    one join.body rb.state
+            in
+            rebuilt (Core.EJoin { binds = rb.binds, body = r.expr }) r.state
+
+        Core.EJump jump_ ->
+            let
+                r =
+                    many jump_.args s0
+            in
+            rebuilt (Core.EJump { join = jump_.join, args = r.exprs }) r.state
+
+        Core.ECase c ->
+            let
+                rs =
+                    one c.scrutinee s0
+
+                ra =
+                    many (Array.map .body c.alts) rs.state
+
+                rf =
+                    when c.fallback is
+                        Just fb ->
+                            let
+                                x =
+                                    one fb ra.state
+                            in
+                            { fallback = Just x.expr, state = x.state }
+
+                        Nothing ->
+                            { fallback = Nothing, state = ra.state }
+            in
+            rebuilt
+                (Core.ECase
+                    { scrutinee = rs.expr
+                    , alts = zipWith (\alt b -> { pattern = alt.pattern, body = b }) c.alts ra.exprs
+                    , fallback = rf.fallback
+                    }
+                )
+                rf.state
+
+        Core.ECtor c ->
+            let
+                r =
+                    many c.args s0
+            in
+            rebuilt (Core.ECtor { name = c.name, tag = c.tag, args = r.exprs }) r.state
+
+        Core.ERecord rec ->
+            let
+                r =
+                    many (Array.map .value rec.fields) s0
+            in
+            rebuilt (Core.ERecord { fields = zipWith (\f v -> { field = f.field, value = v }) rec.fields r.exprs }) r.state
+
+        Core.EUpdate u ->
+            let
+                rb =
+                    one u.base s0
+
+                r =
+                    many (Array.map .value u.fields) rb.state
+            in
+            rebuilt (Core.EUpdate { base = rb.expr, fields = zipWith (\f v -> { field = f.field, value = v }) u.fields r.exprs, inPlace = u.inPlace }) r.state
+
+        Core.EAccess a ->
+            let
+                r =
+                    one a.base s0
+            in
+            rebuilt (Core.EAccess { base = r.expr, field = a.field }) r.state
+
+        Core.EArray a ->
+            let
+                r =
+                    many a.items s0
+            in
+            rebuilt (Core.EArray { items = r.exprs }) r.state
+
+        Core.EPrim p ->
+            let
+                r =
+                    many p.args s0
+            in
+            rebuilt (Core.EPrim { op = p.op, args = r.exprs }) r.state
+
+        Core.ETyLam lam ->
+            let
+                r =
+                    one lam.body s0
+            in
+            rebuilt (Core.ETyLam { vars = lam.vars, body = r.expr }) r.state
+
+        Core.ETyApp app ->
+            let
+                r =
+                    one app.fn s0
+            in
+            rebuilt (Core.ETyApp { fn = r.expr, args = app.args }) r.state
+
+        Core.EWitLam lam ->
+            let
+                r =
+                    one lam.body s0
+            in
+            rebuilt (Core.EWitLam { binders = lam.binders, body = r.expr }) r.state
+
+        Core.EWitApp app ->
+            let
+                rf =
+                    one app.fn s0
+
+                ra =
+                    many app.args rf.state
+            in
+            rebuilt (Core.EWitApp { fn = rf.expr, args = ra.exprs }) ra.state
+
+        _ ->
+            rebuilt e.node s0
+
+
+children : Core.Expr -> Array Core.Expr
+children e =
+    (mapChildren (\c acc -> { expr = c, state = Array.pushLast c acc }) e []).state
+
+
+freeIn : Core.Expr -> Set String
+freeIn e =
+    let
+        names bs =
+            Set.fromArray (Array.map .name bs)
+
+        unionAll es =
+            Array.foldl (\x acc -> Set.union acc (freeIn x)) Set.empty es
+    in
+    when e.node is
+        Core.EVar n ->
+            Set.singleton n
+
+        Core.ELam lam ->
+            Set.diff (freeIn lam.body) (names lam.binders)
+
+        Core.EWitLam lam ->
+            Set.diff (freeIn lam.body) (names lam.binders)
+
+        Core.ELet let_ ->
+            Array.foldr (\b rest -> Set.union (freeIn b.value) (Set.remove b.binder.name rest)) (freeIn let_.body) let_.binds
+
+        Core.ELetRec let_ ->
+            Set.diff (Set.union (freeIn let_.body) (unionAll (Array.map .value let_.binds))) (names (Array.map .binder let_.binds))
+
+        Core.EJoin join ->
+            Set.diff (Set.union (freeIn join.body) (unionAll (Array.map .value join.binds))) (names (Array.map .binder join.binds))
+
+        Core.ECase c ->
+            Array.foldl
+                (\alt acc -> Set.union acc (Set.diff (freeIn alt.body) (patternBinders alt.pattern)))
+                (Set.union (freeIn c.scrutinee)
+                    (when c.fallback is
+                        Just fb ->
+                            freeIn fb
+
+                        Nothing ->
+                            Set.empty
+                    )
+                )
+                c.alts
+
+        _ ->
+            unionAll (children e)
+
+
+boundIn : Core.Expr -> Set String
+boundIn e =
+    when e.node is
+        Core.ELam _ ->
+            Set.empty
+
+        node ->
+            let
+                here =
+                    when node is
+                        Core.ELet let_ ->
+                            Set.fromArray (Array.map (\b -> b.binder.name) let_.binds)
+
+                        Core.ELetRec let_ ->
+                            Set.fromArray (Array.map (\b -> b.binder.name) let_.binds)
+
+                        Core.EJoin join ->
+                            join.binds
+                                |> Array.mapAndFlatten
+                                    (\b ->
+                                        Array.pushFirst b.binder.name
+                                            (when b.value.node is
+                                                Core.ELam lam ->
+                                                    Array.map .name lam.binders
+
+                                                _ ->
+                                                    []
+                                            )
+                                    )
+                                |> Set.fromArray
+
+                        Core.ECase c ->
+                            Array.foldl (\alt acc -> Set.union acc (patternBinders alt.pattern)) Set.empty c.alts
+
+                        _ ->
+                            Set.empty
+            in
+            Array.foldl (\c acc -> Set.union acc (boundIn c)) here (children e)
+
+
+varTypes : Core.Expr -> Dict String Core.Type
+varTypes e =
+    when e.node is
+        Core.EVar n ->
+            Dict.singleton n e.type_
+
+        _ ->
+            Array.foldl (\c acc -> Dict.union acc (varTypes c)) Dict.empty (children e)
+
+
+patternBinders : Core.Pattern -> Set String
+patternBinders pattern =
+    when pattern is
+        Core.PVar b ->
+            Set.singleton b.name
+
+        Core.PWild ->
+            Set.empty
+
+        Core.PLit _ ->
+            Set.empty
+
+        Core.PCtor c ->
+            Array.foldl (\p acc -> Set.union acc (patternBinders p)) Set.empty c.args
+
+        Core.PRecord r ->
+            Array.foldl (\f acc -> Set.union acc (patternBinders f.pattern)) Set.empty r.fields
+
+        Core.PArray a ->
+            Array.foldl (\p acc -> Set.union acc (patternBinders p))
+                (when a.tail is
+                    Just t ->
+                        Set.singleton t.name
+
+                    Nothing ->
+                        Set.empty
+                )
+                a.items
+
+        Core.PAs a ->
+            Set.set a.binder.name (patternBinders a.pattern)
+
+
+withJoin : String -> Join -> Env -> Env
+withJoin name join env =
+    { env | tails = Dict.set name join env.tails }
+
+
+entryJump : String -> Array Core.Bind -> Core.Expr -> Maybe (Array Core.Expr)
+entryJump name rest body =
+    if Array.isEmpty rest then
+        when body.node is
+            Core.EJump j ->
+                if j.join == name then
+                    Just j.args
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+declare : Array String -> Array Stmt
+declare params =
+    if Array.isEmpty params then
+        []
+
+    else
+        [ Vars (Array.map (\p -> { name = JsName.fromLocal p, value = Null }) params) ]
+
+
+assign : Env -> Array String -> Array Core.Expr -> Array Stmt
+assign env params args =
+    let
+        same =
+            Array.length params == Array.length args
+                && Array.all identity
+                    (zipWith
+                        (\p a ->
+                            when a.node is
+                                Core.EVar n ->
+                                    n == p
+
+                                _ ->
+                                    False
+                        )
+                        params
+                        args
+                    )
+    in
+    if same then
+        []
+
+    else
+        [ Vars (zipWith (\p a -> { name = JsName.fromLocal p, value = jsExpr env a }) params args) ]
+
+
+jumpsTo : String -> Core.Expr -> Bool
+jumpsTo name e =
+    when e.node is
+        Core.EJump j ->
+            j.join == name || Array.any (jumpsTo name) j.args
+
+        _ ->
+            Array.any (jumpsTo name) (children e)
+
+
+jump : Env -> String -> Array Core.Expr -> Array Stmt
+jump env name args =
+    when Dict.get name env.tails is
+        Nothing ->
+            []
+
+        Just join ->
+            let
+                pairs =
+                    zipWith (\p a -> { param = p, value = jsExpr env a }) join.params args
+
+                transfer =
+                    when join.kind is
+                        JumpBreak ->
+                            Break (Just join.label)
+
+                        JumpContinue ->
+                            Continue (Just join.label)
+            in
+            if Array.isEmpty pairs then
+                [ transfer ]
+
+            else
+                Array.pushFirst (Vars (Array.map (\p -> { name = JsName.makeTemp p.param, value = p.value }) pairs))
+                    (Array.map (\p -> ExprStmt (Assign { target = JS.LRef (JsName.fromLocal p.param), value = Ref (JsName.makeTemp p.param) })) pairs)
+                    |> Array.pushLast transfer
+
+
+-- CASES
+
+
+caseOf : Env -> Core.Expr -> Array Core.Alt -> Maybe Core.Expr -> Array Stmt
+caseOf env scrutinee alts fallback =
+    when scrutinee.node is
+        Core.EVar name ->
+            chain env (Ref (JsName.fromLocal name)) alts fallback
+
+        _ ->
+            let
+                root =
+                    JsName.makeTemp ("_v" ++ String.fromInt env.depth)
+
+                inner =
+                    { env | depth = env.depth + 1 }
+            in
+            Array.pushFirst (Var { name = root, value = jsExpr env scrutinee }) (chain inner (Ref root) alts fallback)
+
+
+chain : Env -> Expr -> Array Core.Alt -> Maybe Core.Expr -> Array Stmt
+chain env root alts fallback =
+    when Array.popFirst alts is
+        Nothing ->
+            when fallback is
+                Just f ->
+                    codeToStmtList (generate env f)
+
+                Nothing ->
+                    []
+
+        Just popped ->
+            if Array.isEmpty popped.rest && fallback == Nothing then
+                branch env root popped.first
+
+            else
+                let
+                    tests =
+                        (match env root popped.first.pattern).tests
+
+                    taken =
+                        branch env root popped.first
+                in
+                when Array.popFirst tests is
+                    Nothing ->
+                        taken
+
+                    Just t ->
+                        let
+                            test =
+                                Array.foldl (\x acc -> Infix { op = OpAnd, left = acc, right = x }) t.first t.rest
+                        in
+                        if ends taken then
+                            Array.pushFirst (IfStmt { cond = test, yes = Block taken, no = EmptyStmt }) (chain env root popped.rest fallback)
+
+                        else
+                            [ IfStmt { cond = test, yes = Block taken, no = Block (chain env root popped.rest fallback) } ]
+
+
+ends : Array Stmt -> Bool
+ends stmts =
+    when Array.last stmts is
+        Nothing ->
+            False
+
+        Just final ->
+            endsStmt final
+
+
+endsStmt : Stmt -> Bool
+endsStmt s =
+    when s is
+        Return _ ->
+            True
+
+        Throw _ ->
+            True
+
+        Break (Just _) ->
+            True
+
+        Continue (Just _) ->
+            True
+
+        Block inner ->
+            ends inner
+
+        IfStmt i ->
+            endsStmt i.yes && endsStmt i.no
+
+        _ ->
+            False
+
+
+branch : Env -> Expr -> Core.Alt -> Array Stmt
+branch env root alt =
+    (match env root alt.pattern).binds ++ codeToStmtList (generate env alt.body)
+
+
+type alias Matched =
+    { tests : Array Expr
+    , binds : Array Stmt
+    }
+
+
+collect : Array Matched -> Matched
+collect subs =
+    { tests = Array.mapAndFlatten .tests subs, binds = Array.mapAndFlatten .binds subs }
+
+
+match : Env -> Expr -> Core.Pattern -> Matched
+match env value pattern =
+    when pattern is
+        Core.PWild ->
+            { tests = [], binds = [] }
+
+        Core.PVar b ->
+            { tests = [], binds = [ Var { name = JsName.fromLocal b.name, value = value } ] }
+
+        Core.PAs a ->
+            let
+                inner =
+                    match env value a.pattern
+            in
+            { tests = inner.tests, binds = Array.pushFirst (Var { name = JsName.fromLocal a.binder.name, value = value }) inner.binds }
+
+        Core.PLit lit ->
+            { tests = [ strictEq value (patternLiteral lit) ], binds = [] }
+
+        Core.PRecord r ->
+            collect (Array.map (\f -> match env (Access { target = value, field = generateField env.mode f.field }) f.pattern) r.fields)
+
+        Core.PArray a ->
+            let
+                arr name args =
+                    Call { fn = Ref name, args = args }
+
+                subs =
+                    collect (Array.indexedMap (\i p -> match env (arr "_Arr_get" [ value, IntLit i ]) p) a.items)
+            in
+            { tests = Array.pushFirst (Infix { op = OpEq, left = arr "_Arr_len" [ value ], right = IntLit (Array.length a.items) }) subs.tests
+            , binds = subs.binds
+            }
+
+        Core.PCtor c ->
+            if isBool c.name then
+                { tests =
+                    [ if c.name.name == "True" then
+                        value
+
+                      else
+                        Prefix { op = PrefixNot, operand = value }
+                    ]
+                , binds = []
+                }
+
+            else
+                let
+                    info =
+                        lookupCtor env c.name
+
+                    subs =
+                        when info.shape is
+                            Unbox ->
+                                Array.map (match env (unboxed env value)) c.args
+
+                            _ ->
+                                when { flat = info.flat, one = Array.get 0 c.args, count = Array.length c.args } is
+                                    { flat = Just names, one = Just p, count = 1 } ->
+                                        [ flatMatch env value names p ]
+
+                                    _ ->
+                                        Array.indexedMap (\i p -> match env (Access { target = value, field = JsName.fromIndex i }) p) c.args
+
+                    all =
+                        collect subs
+                in
+                { tests = ctorTest env info value ++ all.tests, binds = all.binds }
+
+
+flatMatch : Env -> Expr -> Array String -> Core.Pattern -> Matched
+flatMatch env value names p =
+    when p is
+        Core.PAs a ->
+            let
+                inner =
+                    flatMatch env value names a.pattern
+            in
+            { tests = inner.tests, binds = Array.pushFirst (Var { name = JsName.fromLocal a.binder.name, value = flatRecord env value names }) inner.binds }
+
+        Core.PVar _ ->
+            match env (flatRecord env value names) p
+
+        _ ->
+            match env value p
+
+
+ctorTest : Env -> Ctor -> Expr -> Array Expr
+ctorTest env c value =
+    if c.alts <= 1 then
+        []
+
+    else
+        let
+            seen =
+                when env.mode is
+                    Prod _ ->
+                        when c.shape is
+                            Enum ->
+                                value
+
+                            Unbox ->
+                                value
+
+                            Normal ->
+                                Access { target = value, field = JsName.dollar }
+
+                    Dev ->
+                        Access { target = value, field = JsName.dollar }
+        in
+        [ strictEq seen (tagValue env c) ]
+
+
+unboxed : Env -> Expr -> Expr
+unboxed env value =
+    when env.mode is
+        Dev ->
+            Access { target = value, field = JsName.fromIndex 0 }
+
+        Prod _ ->
+            value
+
+
+patternLiteral : Core.Literal -> Expr
+patternLiteral lit =
+    when lit is
+        Core.LInt n ->
+            IntLit n
+
+        Core.LInt64 n ->
+            FloatLit (String.fromInt64 n ++ "n")
+
+        Core.LUInt32 n ->
+            UIntLit n
+
+        Core.LUInt64 n ->
+            FloatLit (String.fromUInt64 n ++ "n")
+
+        Core.LBigInt digits ->
+            FloatLit (digits ++ "n")
+
+        Core.LString text ->
+            StringLit (Literal.string text)
+
+        Core.LChar code ->
+            IntLit code
+
+        _ ->
+            Null
+
+
+-- SPANS
+
+
+start : Core.Span -> JS.Position
+start sp =
+    { line = JS.word16 (UInt32.toInt sp.startRow), col = JS.word16 (UInt32.toInt sp.startCol) }
+
+
+region : Core.Span -> JS.Region
+region sp =
+    { start = start sp, end = { line = JS.word16 (UInt32.toInt sp.endRow), col = JS.word16 (UInt32.toInt sp.endCol) } }
+
+
+zipWith : (a -> b -> c) -> Array a -> Array b -> Array c
+zipWith f xs ys =
+    Array.indexedFoldl
+        (\i x acc ->
+            when Array.get i ys is
+                Just y ->
+                    Array.pushLast (f x y) acc
+
+                Nothing ->
+                    acc
+        )
+        []
+        xs

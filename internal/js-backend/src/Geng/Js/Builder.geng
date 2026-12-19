@@ -1,0 +1,896 @@
+module Geng.Js.Builder exposing
+    ( Builder
+    , Case(..)
+    , Expr(..)
+    , Grouping(..)
+    , InfixOp(..)
+    , LValue(..)
+    , Located
+    , Mapping
+    , Position
+    , PrefixOp(..)
+    , Region
+    , Stmt(..)
+    , addRaw
+    , code
+    , empty
+    , expr
+    , measure
+    , stmt
+    , word16
+    , zeroPosition
+    )
+
+{-| JavaScript as a tree, and the printer that writes it with the line and
+column of every mapping a source map needs: `Generate/JavaScript/Builder.hs`
+ported, byte for byte (`docs/m4-self-host.md` §SH15).
+
+**What is copied on purpose.** The Haskell's quirks are the output's, so they
+are here too:
+
+  - a line and a column are `Word16`s, in the mappings and in the positions
+    they come from, so both wrap at 65,536 (`word16`);
+  - a column counts UTF-8 bytes, not characters;
+  - a chunk with a newline in it leaves the column at 1, wherever its last
+    line ended;
+  - `throw` ends with no newline.
+
+Only the constructors the emitter uses are ported: the Haskell's `Json`,
+`Index`, `New`, `Try` and untracked `Array` are not.
+
+-}
+
+import Geng.Core as Core
+
+
+{-| A source position, as the Haskell's `A.Position`: both parts `Word16`s. -}
+type alias Position =
+    { line : Int
+    , col : Int
+    }
+
+
+type alias Region =
+    { start : Position
+    , end : Position
+    }
+
+
+{-| A name with where it was written (`A.Located Name`). -}
+type alias Located =
+    { region : Region
+    , name : String
+    }
+
+
+zeroPosition : Position
+zeroPosition =
+    { line = 0, col = 0 }
+
+
+{-| A number as a `Word16` holds it. -}
+word16 : Int -> Int
+word16 n =
+    modBy 65536 n
+
+
+-- THE TREE
+
+
+type Expr
+    = StringLit String
+    | TrackedString { home : Core.ModuleName, pos : Position, text : String }
+    | FloatLit String
+    | TrackedFloat { home : Core.ModuleName, pos : Position, text : String }
+    | IntLit Int
+    | TrackedInt { home : Core.ModuleName, pos : Position, value : Int }
+    -- a `UInt32`, which the Haskell holds in a 64-bit Int and Geng's Int
+    -- cannot: never negative
+    | UIntLit UInt32
+    | TrackedUInt { home : Core.ModuleName, pos : Position, value : UInt32 }
+    | BoolLit Bool
+    | TrackedBool { home : Core.ModuleName, pos : Position, value : Bool }
+    | Null
+    | TrackedArray { home : Core.ModuleName, region : Region, items : Array Expr }
+    | ObjectLit (Array { name : String, value : Expr })
+    | TrackedObject { home : Core.ModuleName, region : Region, fields : Array { name : Located, value : Expr } }
+    | TrackedUpdate { home : Core.ModuleName, region : Region, base : Expr, fields : Array { name : Located, value : Expr } }
+    | Ref String
+    | TrackedRef { home : Core.ModuleName, pos : Position, name : String, generated : String }
+    | Access { target : Expr, field : String }
+    | TrackedAccess { target : Expr, home : Core.ModuleName, pos : Position, field : String }
+    | Prefix { op : PrefixOp, operand : Expr }
+    | Infix { op : InfixOp, left : Expr, right : Expr }
+    | If { cond : Expr, yes : Expr, no : Expr }
+    | Assign { target : LValue, value : Expr }
+    | Call { fn : Expr, args : Array Expr }
+    | TrackedNormalCall { home : Core.ModuleName, pos : Position, helper : Expr, fn : Expr, args : Array Expr }
+    | Function { name : Maybe String, params : Array String, body : Array Stmt }
+    | TrackedFunction { home : Core.ModuleName, pos : Position, params : Array Located, body : Array Stmt }
+
+
+type LValue
+    = LRef String
+    | LDot { target : Expr, field : String }
+
+
+type Stmt
+    = Block (Array Stmt)
+    | EmptyStmt
+    | ExprStmt Expr
+    | IfStmt { cond : Expr, yes : Stmt, no : Stmt }
+    | Switch { scrutinee : Expr, cases : Array Case }
+    | While { cond : Expr, body : Stmt }
+    | Break (Maybe String)
+    | Continue (Maybe String)
+    | Labelled { label : String, body : Stmt }
+    | LabelledBlock { label : String, body : Array Stmt }
+    | Throw Expr
+    | Return Expr
+    | Var { name : String, value : Expr }
+    | TrackedVar { home : Core.ModuleName, pos : Position, name : String, generated : String, value : Expr }
+    | Vars (Array { name : String, value : Expr })
+    | FunctionStmt { name : String, params : Array String, body : Array Stmt }
+
+
+type Case
+    = Case { test : Expr, body : Array Stmt }
+    | Default (Array Stmt)
+
+
+type InfixOp
+    = OpAdd
+    | OpSub
+    | OpMul
+    | OpDiv
+    | OpMod
+    | OpEq
+    | OpNe
+    | OpLt
+    | OpLe
+    | OpGt
+    | OpGe
+    | OpAnd
+    | OpOr
+    | OpBitwiseAnd
+    | OpBitwiseXor
+    | OpBitwiseOr
+    | OpLShift
+    | OpSpRShift
+    | OpZfRShift
+
+
+type PrefixOp
+    = PrefixNot
+    | PrefixNegate
+    | PrefixComplement
+
+
+-- THE BUILDER
+
+
+{-| One source-map mapping, as the Haskell records it. `genLine` and
+`genCol` are already `Word16`s. In the order they were made, where the
+Haskell's list is the other way round.
+-}
+type alias Mapping =
+    { srcLine : Int
+    , srcCol : Int
+    , home : Core.ModuleName
+    , name : Maybe String
+    , genLine : Int
+    , genCol : Int
+    }
+
+
+type alias Builder =
+    { chunks : Array String
+    , line : Int
+    , col : Int
+    , mappings : Array Mapping
+    }
+
+
+{-| A builder whose first line is `line`. -}
+empty : Int -> Builder
+empty line =
+    { chunks = [], line = line, col = 1, mappings = [] }
+
+
+{-| What has been written. -}
+code : Builder -> String
+code b =
+    String.join "" b.chunks
+
+
+{-| A chunk's size in UTF-8 bytes and the newlines in it. -}
+measure : String -> { bytes : Int, lines : Int }
+measure s =
+    String.foldl
+        (\c acc ->
+            let
+                n =
+                    Char.toCode c
+            in
+            if n == 10 then
+                { bytes = acc.bytes + 1, lines = acc.lines + 1 }
+
+            else if n < 128 then
+                { bytes = acc.bytes + 1, lines = acc.lines }
+
+            else if n < 2048 then
+                { bytes = acc.bytes + 2, lines = acc.lines }
+
+            else if n < 65536 then
+                { bytes = acc.bytes + 3, lines = acc.lines }
+
+            else
+                { bytes = acc.bytes + 4, lines = acc.lines }
+        )
+        { bytes = 0, lines = 0 }
+        s
+
+
+{-| Text with no newline and nothing but ASCII in it. -}
+addAscii : String -> Builder -> Builder
+addAscii s b =
+    { chunks = Array.pushLast s b.chunks, line = b.line, col = b.col + String.count s, mappings = b.mappings }
+
+
+{-| Any text (`addByteString`). -}
+addRaw : String -> Builder -> Builder
+addRaw s b =
+    let
+        m =
+            measure s
+    in
+    if m.lines == 0 then
+        { chunks = Array.pushLast s b.chunks, line = b.line, col = b.col + m.bytes, mappings = b.mappings }
+
+    else
+        { chunks = Array.pushLast s b.chunks, line = b.line + m.lines, col = 1, mappings = b.mappings }
+
+
+mapping : Core.ModuleName -> Position -> Maybe String -> Builder -> Mapping
+mapping home pos name b =
+    { srcLine = pos.line, srcCol = pos.col, home = home, name = name, genLine = word16 b.line, genCol = word16 b.col }
+
+
+addTracked : Core.ModuleName -> Position -> String -> Builder -> Builder
+addTracked home pos s b =
+    addRaw s { b | mappings = Array.pushLast (mapping home pos Nothing b) b.mappings }
+
+
+addName : Core.ModuleName -> Position -> String -> String -> Builder -> Builder
+addName home pos name generated b =
+    { chunks = Array.pushLast generated b.chunks
+    , line = b.line
+    , col = b.col + (measure generated).bytes
+    , mappings = Array.pushLast (mapping home pos (Just name) b) b.mappings
+    }
+
+
+addTrackedDot : Core.ModuleName -> Position -> Builder -> Builder
+addTrackedDot home pos b =
+    { chunks = Array.pushLast "." b.chunks
+    , line = b.line
+    , col = b.col + 1
+    , mappings = Array.pushLast (mapping home pos Nothing b) b.mappings
+    }
+
+
+addLine : Builder -> Builder
+addLine b =
+    { chunks = Array.pushLast "\n" b.chunks, line = b.line + 1, col = 1, mappings = b.mappings }
+
+
+stmt : Stmt -> Builder -> Builder
+stmt s b =
+    fromStmt 0 s b
+
+
+expr : Expr -> Builder -> Builder
+expr e b =
+    fromExpr 0 Whatever e b
+
+
+indent : Int -> String
+indent level =
+    String.repeat level "\t"
+
+
+-- STATEMENTS
+
+
+fromStmtBlock : Int -> Array Stmt -> Builder -> Builder
+fromStmtBlock level stmts b =
+    Array.foldl (\s acc -> fromStmt level s acc) b stmts
+
+
+fromStmt : Int -> Stmt -> Builder -> Builder
+fromStmt level statement b =
+    let
+        tabs =
+            indent level
+
+        next =
+            level + 1
+    in
+    when statement is
+        Block stmts ->
+            fromStmtBlock level stmts b
+
+        EmptyStmt ->
+            b
+
+        ExprStmt e ->
+            b
+                |> addRaw tabs
+                |> fromExpr level Whatever e
+                |> addAscii ";"
+                |> addLine
+
+        IfStmt s ->
+            b
+                |> addRaw tabs
+                |> addAscii "if ("
+                |> fromExpr level Whatever s.cond
+                |> addAscii ") {"
+                |> addLine
+                |> fromStmt next s.yes
+                |> addRaw tabs
+                |> addAscii "} else {"
+                |> addLine
+                |> fromStmt next s.no
+                |> addRaw tabs
+                |> addAscii "}"
+                |> addLine
+
+        Switch s ->
+            b
+                |> addRaw tabs
+                |> addAscii "switch ("
+                |> fromExpr level Whatever s.scrutinee
+                |> addAscii ") {"
+                |> addLine
+                |> (\acc -> Array.foldl (\c inner -> fromClause next c inner) acc s.cases)
+                |> addRaw tabs
+                |> addAscii "}"
+                |> addLine
+
+        While s ->
+            b
+                |> addRaw tabs
+                |> addAscii "while ("
+                |> fromExpr level Whatever s.cond
+                |> addAscii ") {"
+                |> addLine
+                |> fromStmt next s.body
+                |> addRaw tabs
+                |> addAscii "}"
+                |> addLine
+
+        Break Nothing ->
+            b
+                |> addRaw tabs
+                |> addAscii "break;"
+                |> addLine
+
+        Break (Just label) ->
+            b
+                |> addRaw tabs
+                |> addAscii "break "
+                |> addRaw label
+                |> addAscii ";"
+                |> addLine
+
+        Continue Nothing ->
+            b
+                |> addRaw tabs
+                |> addAscii "continue;"
+                |> addLine
+
+        Continue (Just label) ->
+            b
+                |> addRaw tabs
+                |> addAscii "continue "
+                |> addRaw label
+                |> addAscii ";"
+                |> addLine
+
+        Labelled s ->
+            b
+                |> addRaw tabs
+                |> addRaw s.label
+                |> addAscii ":"
+                |> addLine
+                |> fromStmt level s.body
+
+        LabelledBlock s ->
+            b
+                |> addRaw tabs
+                |> addRaw s.label
+                |> addAscii ": {"
+                |> addLine
+                |> fromStmtBlock next s.body
+                |> addRaw tabs
+                |> addAscii "}"
+                |> addLine
+
+        Throw e ->
+            b
+                |> addRaw tabs
+                |> addAscii "throw "
+                |> fromExpr level Whatever e
+                |> addAscii ";"
+
+        Return e ->
+            b
+                |> addRaw tabs
+                |> addAscii "return "
+                |> fromExpr level Whatever e
+                |> addAscii ";"
+                |> addLine
+
+        Var s ->
+            b
+                |> addRaw tabs
+                |> addAscii "var "
+                |> addRaw s.name
+                |> addAscii " = "
+                |> fromExpr level Whatever s.value
+                |> addAscii ";"
+                |> addLine
+
+        TrackedVar s ->
+            b
+                |> addRaw tabs
+                |> addAscii "var "
+                |> addName s.home s.pos s.name s.generated
+                |> addAscii " = "
+                |> fromExpr level Whatever s.value
+                |> addAscii ";"
+                |> addLine
+
+        Vars vars ->
+            if Array.isEmpty vars then
+                b
+
+            else
+                b
+                    |> addRaw tabs
+                    |> addAscii "var "
+                    |> commaNewlineSep level (\v acc -> acc |> addRaw v.name |> addAscii " = " |> fromExpr level Whatever v.value) vars
+                    |> addAscii ";"
+                    |> addLine
+
+        FunctionStmt s ->
+            b
+                |> addRaw tabs
+                |> addAscii "function "
+                |> addRaw s.name
+                |> addAscii "("
+                |> commaSep addRaw s.params
+                |> addAscii ") {"
+                |> addLine
+                |> fromStmtBlock next s.body
+                |> addRaw tabs
+                |> addAscii "}"
+                |> addLine
+
+
+fromClause : Int -> Case -> Builder -> Builder
+fromClause level clause b =
+    when clause is
+        Case c ->
+            b
+                |> addRaw (indent level)
+                |> addAscii "case "
+                |> fromExpr level Whatever c.test
+                |> addAscii ":"
+                |> addLine
+                |> fromStmtBlock (level + 1) c.body
+
+        Default body ->
+            b
+                |> addRaw (indent level)
+                |> addAscii "default:"
+                |> addLine
+                |> fromStmtBlock (level + 1) body
+
+
+commaSep : (a -> Builder -> Builder) -> Array a -> Builder -> Builder
+commaSep fn items b =
+    Array.indexedFoldl
+        (\i item acc ->
+            if i == 0 then
+                fn item acc
+
+            else
+                fn item (addAscii ", " acc)
+        )
+        b
+        items
+
+
+commaNewlineSep : Int -> (a -> Builder -> Builder) -> Array a -> Builder -> Builder
+commaNewlineSep level fn items b =
+    let
+        tabs =
+            indent level
+    in
+    Array.indexedFoldl
+        (\i item acc ->
+            if i == 0 then
+                fn item acc
+
+            else
+                fn item (acc |> addAscii "," |> addLine |> addRaw tabs)
+        )
+        b
+        items
+
+
+-- EXPRESSIONS
+
+
+type Grouping
+    = Atomic
+    | Whatever
+
+
+parensFor : Grouping -> (Builder -> Builder) -> Builder -> Builder
+parensFor grouping fill b =
+    when grouping is
+        Atomic ->
+            b |> addAscii "(" |> fill |> addAscii ")"
+
+        Whatever ->
+            fill b
+
+
+before : Position -> Position
+before pos =
+    { line = pos.line, col = word16 (pos.col - 1) }
+
+
+fromExpr : Int -> Grouping -> Expr -> Builder -> Builder
+fromExpr level grouping expression b =
+    when expression is
+        StringLit s ->
+            addRaw ("'" ++ s ++ "'") b
+
+        TrackedString t ->
+            addTracked t.home t.pos ("'" ++ t.text ++ "'") b
+
+        FloatLit s ->
+            addRaw s b
+
+        TrackedFloat t ->
+            addTracked t.home t.pos t.text b
+
+        IntLit n ->
+            addRaw (String.fromInt n) b
+
+        TrackedInt t ->
+            addTracked t.home t.pos (String.fromInt t.value) b
+
+        UIntLit n ->
+            addRaw (String.fromUInt32 n) b
+
+        TrackedUInt t ->
+            addTracked t.home t.pos (String.fromUInt32 t.value) b
+
+        BoolLit True ->
+            addAscii "true" b
+
+        BoolLit False ->
+            addAscii "false" b
+
+        TrackedBool t ->
+            addTracked t.home
+                t.pos
+                (if t.value then
+                    "true"
+
+                 else
+                    "false"
+                )
+                b
+
+        Null ->
+            addAscii "null" b
+
+        TrackedArray t ->
+            b
+                |> addTracked t.home t.region.start "[ "
+                |> commaSep (fromExpr level Whatever) t.items
+                |> addAscii " "
+                |> addTracked t.home (before t.region.end) "]"
+
+        ObjectLit fields ->
+            b
+                |> addAscii "{ "
+                |> commaSep (\f acc -> acc |> addRaw f.name |> addAscii ": " |> fromExpr level Whatever f.value) fields
+                |> addAscii " }"
+
+        TrackedObject t ->
+            b
+                |> addTracked t.home t.region.start "{ "
+                |> commaSep (trackedField level t.home) t.fields
+                |> addAscii " "
+                |> addTracked t.home (before t.region.end) "}"
+
+        TrackedUpdate t ->
+            b
+                |> addTracked t.home t.region.start "{ ..."
+                |> fromExpr level Whatever t.base
+                |> addAscii ", "
+                |> commaSep (trackedField level t.home) t.fields
+                |> addAscii " "
+                |> addTracked t.home (before t.region.end) "}"
+
+        Ref name ->
+            addRaw name b
+
+        TrackedRef t ->
+            if t.pos == zeroPosition then
+                addRaw t.generated b
+
+            else
+                addName t.home t.pos t.name t.generated b
+
+        Access a ->
+            b
+                |> fromExpr level Atomic a.target
+                |> addAscii "."
+                |> addRaw a.field
+
+        TrackedAccess a ->
+            b
+                |> fromExpr level Atomic a.target
+                |> addTrackedDot a.home (before a.pos)
+                |> addName a.home a.pos a.field a.field
+
+        Prefix p ->
+            parensFor grouping
+                (\acc ->
+                    let
+                        withOp =
+                            addAscii (prefixText p.op) acc
+                    in
+                    if signedLiteral p.op p.operand then
+                        withOp |> addAscii "(" |> fromExpr level Whatever p.operand |> addAscii ")"
+
+                    else
+                        fromExpr level Atomic p.operand withOp
+                )
+                b
+
+        Infix i ->
+            parensFor grouping
+                (\acc ->
+                    acc
+                        |> fromExpr level (leftGrouping i.op i.left) i.left
+                        |> addAscii (infixText i.op)
+                        |> fromExpr level Atomic i.right
+                )
+                b
+
+        If i ->
+            parensFor grouping
+                (\acc ->
+                    acc
+                        |> fromExpr level Atomic i.cond
+                        |> addAscii " ? "
+                        |> fromExpr level Atomic i.yes
+                        |> addAscii " : "
+                        |> fromExpr level Atomic i.no
+                )
+                b
+
+        Assign a ->
+            parensFor grouping
+                (\acc ->
+                    acc
+                        |> fromLValue level a.target
+                        |> addAscii " = "
+                        |> fromExpr level Whatever a.value
+                )
+                b
+
+        Call c ->
+            b
+                |> fromExpr level Atomic c.fn
+                |> addAscii "("
+                |> commaSep (fromExpr (level + 1) Whatever) c.args
+                |> addAscii ")"
+
+        TrackedNormalCall c ->
+            let
+                helper =
+                    when { fn = c.fn, helper = c.helper } is
+                        { fn = TrackedRef f, helper = Ref h } ->
+                            TrackedRef { home = c.home, pos = c.pos, name = f.name, generated = h }
+
+                        _ ->
+                            c.helper
+            in
+            b
+                |> fromExpr level Atomic helper
+                |> addAscii "("
+                |> commaSep (fromExpr (level + 1) Whatever) (Array.pushFirst c.fn c.args)
+                |> addAscii ")"
+
+        Function f ->
+            b
+                |> addAscii "function "
+                |> addRaw (Maybe.withDefault "" f.name)
+                |> addAscii "("
+                |> commaSep addRaw f.params
+                |> addAscii ") {"
+                |> addLine
+                |> fromStmtBlock (level + 1) f.body
+                |> addRaw (indent level)
+                |> addAscii "}"
+
+        TrackedFunction f ->
+            b
+                |> (if f.pos == zeroPosition then
+                        addAscii "function"
+
+                    else
+                        addTracked f.home f.pos "function"
+                   )
+                |> addAscii "("
+                |> commaSep (\p acc -> addName f.home p.region.start p.name p.name acc) f.params
+                |> addAscii ") {"
+                |> addLine
+                |> fromStmtBlock (level + 1) f.body
+                |> addRaw (indent level)
+                |> addAscii "}"
+
+
+trackedField : Int -> Core.ModuleName -> { name : Located, value : Expr } -> Builder -> Builder
+trackedField level home f b =
+    b
+        |> addName home f.name.region.start f.name.name f.name.name
+        |> addTracked home f.name.region.end ": "
+        |> fromExpr level Whatever f.value
+
+
+fromLValue : Int -> LValue -> Builder -> Builder
+fromLValue level target b =
+    when target is
+        LRef name ->
+            addRaw name b
+
+        LDot d ->
+            b
+                |> fromExpr level Atomic d.target
+                |> addAscii "."
+                |> addRaw d.field
+
+
+{-| Whether a prefix operator's operand is a number literal that could print
+with a sign of its own: `-` before `-42` is `--42`, a decrement.
+-}
+signedLiteral : PrefixOp -> Expr -> Bool
+signedLiteral op operand =
+    when op is
+        PrefixNegate ->
+            when operand is
+                IntLit n ->
+                    n < 0
+
+                TrackedInt t ->
+                    t.value < 0
+
+                FloatLit _ ->
+                    True
+
+                TrackedFloat _ ->
+                    True
+
+                _ ->
+                    False
+
+        _ ->
+            False
+
+
+prefixText : PrefixOp -> String
+prefixText op =
+    when op is
+        PrefixNot ->
+            "!"
+
+        PrefixNegate ->
+            "-"
+
+        PrefixComplement ->
+            "~"
+
+
+{-| A `+` on the left of a `+` needs no parentheses, since `+` groups to the
+left; a chain of string appends is emitted so.
+-}
+leftGrouping : InfixOp -> Expr -> Grouping
+leftGrouping op left =
+    when op is
+        OpAdd ->
+            when left is
+                Infix i ->
+                    when i.op is
+                        OpAdd ->
+                            Whatever
+
+                        _ ->
+                            Atomic
+
+                _ ->
+                    Atomic
+
+        _ ->
+            Atomic
+
+
+infixText : InfixOp -> String
+infixText op =
+    when op is
+        OpAdd ->
+            " + "
+
+        OpSub ->
+            " - "
+
+        OpMul ->
+            " * "
+
+        OpDiv ->
+            " / "
+
+        OpMod ->
+            " % "
+
+        OpEq ->
+            " === "
+
+        OpNe ->
+            " !== "
+
+        OpLt ->
+            " < "
+
+        OpLe ->
+            " <= "
+
+        OpGt ->
+            " > "
+
+        OpGe ->
+            " >= "
+
+        OpAnd ->
+            " && "
+
+        OpOr ->
+            " || "
+
+        OpBitwiseAnd ->
+            " & "
+
+        OpBitwiseXor ->
+            " ^ "
+
+        OpBitwiseOr ->
+            " | "
+
+        OpLShift ->
+            " << "
+
+        OpSpRShift ->
+            " >> "
+
+        OpZfRShift ->
+            " >>> "

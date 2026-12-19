@@ -489,6 +489,7 @@ javaScript =
       program <- linkCore whole kernels (_coresPassed cores)
       dumpLinkOrder program
       exts <- (if simulate then simulatedExternFiles else externFiles) target sources program
+      dumpExternFiles exts
       let jsMode =
             case mode of
               Dev -> Mode.Dev
@@ -1086,6 +1087,19 @@ dumpLinkOrder program =
                 Program.LKernel short -> "kernel " ++ N.toChars short
             | item <- Program._progLinked program
             ]
+
+dumpExternFiles :: Map.Map (Pkg.Name, N.Name) BS.ByteString -> Task ()
+dumpExternFiles exts =
+  case Dump.externFilesDir of
+    Nothing -> return ()
+    Just dir ->
+      Task.io $
+        do
+          Dir.createDirectoryIfMissing True dir
+          let rows = zip [0 :: Int ..] (Map.toAscList exts)
+          mapM_ (\(i, (_, bytes)) -> BS.writeFile (dir </> (show i ++ ".js")) bytes) rows
+          writeFile (dir </> "index.tsv") $
+            unlines [Pkg.toChars pkg ++ "\t" ++ N.toChars modul ++ "\t" ++ show i ++ ".js" | (i, ((pkg, modul), _)) <- rows]
 
 dumpLink :: Whole.Program -> Map.Map N.Name [K.Chunk] -> Cores -> Task ()
 dumpLink whole kernels cores =

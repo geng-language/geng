@@ -30,6 +30,7 @@ module Core.Dump
     programDir,
     linkFile,
     linkOrderFile,
+    externFilesDir,
     primsFile,
     primJsFile,
     wireRoundTrip,
@@ -133,6 +134,16 @@ linkOrderFile :: Maybe FilePath
 linkOrderFile =
   unsafePerformIO (Environment.lookup "GENG_DUMP_LINK_ORDER")
 {-# NOINLINE linkOrderFile #-}
+
+-- | @GENG_DUMP_EXTERN_FILES@: a directory, where the JavaScript backend
+-- writes each extern implementation the build used, as @<n>.js@, and
+-- @index.tsv@, a row a file of its package, module and name: what a stage
+-- directory does not hold and the backend in Geng needs (@m4-self-host.md@
+-- §SH15).
+externFilesDir :: Maybe FilePath
+externFilesDir =
+  unsafePerformIO (Environment.lookup "GENG_DUMP_EXTERN_FILES")
+{-# NOINLINE externFilesDir #-}
 
 -- | @GENG_DUMP_PRIMS@: a file, like @GENG_DUMP_LINK@'s, listing which of the
 -- live primitives the linked program reaches and which it does not (D337).
