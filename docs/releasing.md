@@ -5629,3 +5629,24 @@ VM). With a tarball that ships the record, `geng-nfs-measure.sh` there:
 
 `geng doc` in the same application, which has a dependency and so asks the
 binary (§DC28), did not move: 1.65–1.75 s and 1.98–2.13 s there, 0.8 s here.
+
+### RL22.34 · The editor files and a changelog ship (Dnene183; 2026-12-19, on nene)
+
+Gilbert, reading the 0.1.0 notes before the tag: they said there was no
+editor support, though `tools/vim` (Vim and Neovim) and `tools/textmate` (a
+TextMate grammar, which geng-lang.org highlights with) are in the tree; the
+files should be in the binary tarball, where a user can find them; and the
+release needs a `CHANGELOG.md`, though it says only that 0.1.0 is the first.
+
+**Dnene183.**
+
+- The source tarball takes `CHANGELOG.md`, `tools/vim` and `tools/textmate`.
+- `build.sh install` copies the editor files to `PREFIX/share/geng/editors/`,
+  where data files go under a prefix, so `/usr/local` is not given an
+  `editors/` of its own, and `CHANGELOG.md` to `lib/geng/` beside `LICENSE`.
+  `build.sh check` fails when any of them is not there.
+- `tools/vim/README.md`'s install step links the install's directory, found
+  from `geng` on `PATH`, rather than a checkout's; `tools/textmate/README.md`
+  names where the grammar is.
+- The notes list the editor files under the tools, and the known limit is
+  now that there is no language server.
