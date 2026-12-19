@@ -5588,3 +5588,36 @@ reports that list the hosts re-recorded, only that sentence changed),
 backend's `Gren.PackageSpec`. A name without a `~` escapes as before, so no
 golden of any other gate moves.
 
+
+### RL22.33 · The install ships `core-proved` (Dnene181; 2026-12-18, on nene)
+
+**Found by measuring on NFS hosts** (`geng-doc.md` §DC28). A warm `geng make`
+of a two-module application took 1.8 s from the rhel8 tarball's install, and
+0.50 s from the tree, on the same machine with the same front end and the
+same standard library. The backend alone made the difference: 3.35 s of CPU
+on one core against 0.70 s, though both were built from one source with GHC
+9.10.3, the same pinned Hackage versions and `-O2`. An unstripped build from
+the same container profiled with `Core.Wire.Encode` and the binary encoding
+of canonical ASTs, which the tree's never runs.
+
+**The cause.** The backend reads `core-proved` beside itself, the
+fingerprint of the `core` that `harness/refine.py` proved (review-2026-11-21
+R16, `m4-refine-wrap.md` §WR94): a build whose `core` is not named there
+stages `core-unproved`, and the front end checks `core`'s goals itself. The
+record's comment says it "is shipped with the binary", and the source
+tarball has it, but `build.sh install` copied only the backend, so every
+build from every install proved `core` again.
+
+**Dnene181.** `build.sh install` copies `compiler/core-proved` to
+`lib/geng/bin/` beside the backend, and `build.sh check` fails when it is not
+there or is not the tree's.
+
+**Measured**, the same install with the record copied in by hand:
+
+| | without | with |
+|---|---|---|
+| warm `geng make`, two-module application, nene | 1.85 s | 0.50 s |
+
+On the NFS hosts of §DC28 the same build took 3.4 s (physical) and 5.7 s (a
+VM), about twice and three times nene's, so about 1 s and 1.5 s are what to
+expect there once the record ships.

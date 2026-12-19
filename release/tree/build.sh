@@ -81,6 +81,11 @@ install() {
     cp "$C/geng" "$L/bin/geng-backend"
     # the symbols are a quarter of the backend, and no user reads them
     if command -v strip >/dev/null; then strip "$L/bin/geng-backend"; fi
+    # The fingerprint of the core harness/refine.py proved, which the backend
+    # reads beside itself: without it every build checks core's goals again,
+    # 1.85 s for a warm build of a two-module application against 0.50 s
+    # (releasing.md §RL22.33, Dnene181).
+    cp "$C/core-proved" "$L/bin/core-proved"
     cp "$C/app" "$L/bin/geng.js"
     cp "$here/VERSION" "$here/SOURCES" "$here/LICENSE" "$here/THIRD-PARTY-NOTICES.md" "$L/"
     # what Geng is built from, and their licences (releasing.md §RL22.25)
@@ -167,6 +172,15 @@ check() {
         say "ok    the notices: $(find "$L/LICENSES" -name '*.txt' | wc -l) licences"
     else
         say "FAIL  the notices: THIRD-PARTY-NOTICES.md or LICENSES/ is not in $L"
+        failed=1
+    fi
+
+    # core is not proved again in every build: the record of the core the
+    # harness proved is beside the backend (§RL22.33, Dnene181)
+    if [ -f "$L/bin/core-proved" ] && cmp -s "$C/core-proved" "$L/bin/core-proved"; then
+        say "ok    core-proved beside the backend"
+    else
+        say "FAIL  core-proved: $L/bin/core-proved is not the tree's compiler/core-proved"
         failed=1
     fi
 

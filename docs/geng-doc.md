@@ -2027,7 +2027,10 @@ about twice nene's time there and three times on the VM. The cost is CPU,
 not NFS (reads were not timed, only opens and stats). So the larger change
 is not worth making: it would save about 30 ms. What is worth it is less
 work: a warm `geng make` of a two-module application takes 1.8 s on nene,
-which an unchanged project should not need.
+which an unchanged project should not need. Profiled, it was `core` proved
+again in every build, since the install did not ship the record of the
+`core` the harness proved: 0.50 s with it (`releasing.md` §RL22.33,
+Dnene181).
 
 **The gate.** The docs gate's `doc/kept` lays out an install around this
 tree's standard library: outside a project and in an application, the first
