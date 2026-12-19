@@ -31,12 +31,13 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pins="$root/scripts/vendor-pins.tsv"
 backup_remote="gilramir"
 
-# Repositories outside this checkout that a build uses: puritty and the Story
-# Point Saloon, whose apps are built against this repository's compiler, and
+# Repositories outside this checkout that a build uses: puritty, the Story
+# Point Saloon and Oh No! Type!, whose apps are built against this
+# repository's compiler, and
 # the site, geng-language.github.io, whose pages document it, and
 # packages.geng-lang.org, the standard library's documentation. Ordinary clones;
 # their current branch is what is pulled.
-siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
+siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
 
 dry_run=0
 do_siblings=1

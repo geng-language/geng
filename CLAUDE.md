@@ -21,7 +21,7 @@ own read on `main` (`vendor/geng-language/explore`,
 `vendor/gilramir/geng-diff` and `geng-i18next`, releasing.md §RL21.8), and
 reference sources. `scripts/vendor.sh` sets them up,
 `scripts/push.sh` backs them up, and `scripts/pull.sh` brings another
-machine's checkouts, puritty's, the Story Point Saloon's, the site's
+machine's checkouts, puritty's, the Story Point Saloon's, Oh No! Type!'s, the site's
 (`~/prj/geng-language.github.io`) and the standard library documentation's
 (`~/prj/packages.geng-lang.org`) too, up to what was pushed (fast-forward
 only; a dirty or diverged checkout is reported). `scripts/fetch.sh` fetches
