@@ -131,9 +131,9 @@ init _env =
                                 |> Task.map
                                     (\envVars ->
                                         -- Color only when stderr/stdout is an interactive terminal
-                                        -- and the user hasn't set NO_COLOR (https://no-color.org).
+                                        -- and the user hasn't set NO_COLOR to a non-empty value (https://no-color.org).
                                         { fs = fsPermission
-                                        , useColor = terminalConfig /= Nothing && not (Dict.member "NO_COLOR" envVars)
+                                        , useColor = terminalConfig /= Nothing && (Dict.get "NO_COLOR" envVars |> Maybe.withDefault "") == ""
                                         }
                                     )
                         )

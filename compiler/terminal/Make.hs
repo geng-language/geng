@@ -15,6 +15,7 @@ import Data.Map (Map)
 import Data.Map qualified as Map
 import Data.Maybe qualified as Maybe
 import Data.NonEmptyList qualified as NE
+import Environment qualified
 import File qualified
 import Generate qualified
 import Gren.Details qualified as Details
@@ -28,7 +29,6 @@ import Reporting.Exit qualified as Exit
 import Reporting.Task qualified as Task
 import System.Directory qualified as Dir
 import System.FilePath qualified as FP
-import System.Environment qualified as Env
 import System.IO qualified as IO
 
 -- FLAGS
@@ -268,7 +268,7 @@ getStyle optimize maybeOutput report =
         -- The run the refinement checker may stop holds its "Success!"
         -- (D844): the CLI prints the refusal, or the run after it the build.
         -- An optimized build holds it too, until its Debug check passes.
-        stage <- Env.lookupEnv "GENG_REFINE_STAGE"
+        stage <- Environment.lookup "GENG_REFINE_STAGE"
         if optimize || maybe False (/= "") stage then Reporting.heldTerminal else Reporting.terminal
 
 getMode :: Bool -> Task Generate.Mode

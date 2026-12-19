@@ -43,6 +43,7 @@ import Data.Map qualified as Map
 import Data.Name qualified as Name
 import Data.Set qualified as Set
 import Deps.Diff qualified as Diff
+import Environment qualified
 import Generate qualified
 import Gren.Details qualified as Details
 import Gren.Docs qualified as Docs
@@ -50,7 +51,6 @@ import Gren.Magnitude qualified as M
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
 import System.Directory qualified as Dir
-import System.Environment qualified as Env
 import System.FilePath ((</>))
 
 -- | One version: its documentation, its modules' Core, and its details, whose
@@ -110,12 +110,8 @@ withFactsIn facts file details docs =
       return docs
 
 nonEmpty :: String -> IO (Maybe String)
-nonEmpty name =
-  do
-    value <- Env.lookupEnv name
-    return $ case value of
-      Just v | v /= "" -> Just v
-      _ -> Nothing
+nonEmpty =
+  Environment.lookup
 
 -- | The Core of each module in @homes@, as @GENG_DUMP_WIRE@ writes it.
 writeCores :: FilePath -> Set.Set ModuleName.Raw -> [Core.Module] -> IO ()

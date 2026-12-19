@@ -29,7 +29,7 @@ import AST.Canonical qualified as Can
 import AST.Source qualified as Src
 import Compile qualified
 import Control.Concurrent (forkIO)
-import Control.Concurrent.MVar (MVar, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar, withMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar_, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar)
 import Control.Monad (liftM2, liftM4)
 import Core.AST qualified as Core
 import Core.Target qualified as Target
@@ -52,6 +52,7 @@ import Data.OneOrMore qualified as OneOrMore
 import Data.Set qualified as Set
 import Data.Word (Word64)
 import Directories qualified as Dirs
+import Environment qualified
 import File qualified
 import Gren.Docs qualified as Docs
 import Json.Encode qualified as E
@@ -69,13 +70,9 @@ import Gren.Version qualified as V
 import Nitpick.Debug qualified as Nitpick
 import Parse.Module qualified as Parse
 import Reporting.Annotation qualified as A
-import Reporting.Doc qualified as D
 import Reporting.Error qualified as E
 import Reporting.Exit qualified as Exit
 import Reporting.Task qualified as Task
-import System.Environment qualified as Env
-import System.IO qualified as IO
-import System.IO.Unsafe (unsafePerformIO)
 
 -- DETAILS
 
@@ -605,7 +602,7 @@ build cache depsMVar fingerprint pkg (Dependency outline sources local) =
   case outline of
     (Outline.App _) ->
       do
-        return $ Left $ Just $ Exit.BD_BadBuild pkg Nothing (Just "it is an application, and only a package can be a dependency")
+        return $ Left $ Just $ Exit.BD_BadBuild pkg Nothing (Just "it is an application, and only a package can be a dependency") []
     (Outline.Pkg (Outline.PkgOutline _ _ _ version exposed deps _ platform declared)) ->
       do
         let path = Dirs.packageArtifacts cache pkg version fingerprint
@@ -661,27 +658,35 @@ compileDep path depsMVar pkg version sources exposed deps platform declared =
           mapM_ readMVar mvars
           maybeStatuses <- traverse readMVar =<< readMVar mvar
           case sequence maybeStatuses of
+            Left _
+              | syntax@(_ : _) <- [m | Left (CrawlSyntax m) <- Map.elems maybeStatuses] ->
+                  do
+                    pathOf <- depErrorPath pkg
+                    return $ Left $ Just $ Exit.BD_BadBuild pkg (Just version) Nothing (map (withPath pathOf) syntax)
+            Left (CrawlSyntax _) ->
+              error "a module that does not parse, and none listed"
             Left (CrawlCorruption why) ->
               do
-                return $ Left $ Just $ Exit.BD_BadBuild pkg (Just version) (Just why)
+                return $ Left $ Just $ Exit.BD_BadBuild pkg (Just version) (Just why) []
             Left CrawlUnsignedKernelCode ->
               do
                 return $ Left $ Just $ Exit.BD_UnsignedBuild pkg version
             Right statuses ->
               do
                 rmvar <- newEmptyMVar
-                rmvars <- traverse (fork . compile platform pkg rmvar) statuses
+                errors <- newMVar []
+                rmvars <- traverse (fork . compile platform pkg rmvar errors) statuses
                 putMVar rmvar rmvars
                 maybeResults <- traverse readMVar rmvars
                 case sequence maybeResults of
                   Nothing ->
                     do
-                      -- With @GENG_DEP_ERRORS@ set, 'reportDepError' has
-                      -- printed them already, and the report says so rather
-                      -- than asking for the variable that is set.
-                      shown <- depErrorPath pkg
-                      let why = fmap (const "one of its modules does not compile, and its errors are above") shown
-                      return $ Left $ Just $ Exit.BD_BadBuild pkg (Just version) why
+                      -- A dependency's compile errors are always part of the
+                      -- report (geng-lang Dnene178): without them nobody can
+                      -- tell what is wrong, report it or fix it.
+                      pathOf <- depErrorPath pkg
+                      failed <- readMVar errors
+                      return $ Left $ Just $ Exit.BD_BadBuild pkg (Just version) Nothing (map (withPath pathOf) failed)
                   Just results ->
                     let ifaces = gatherInterfaces exposedDict results
                         cores = gatherCores results
@@ -852,7 +857,7 @@ type StatusDict =
 
 data Status
   = -- | The source bytes ride along only so that a compile error in a
-    -- dependency can be /reported/ — see 'reportDepError'. Nothing else reads
+    -- dependency can be /reported/ ('Exit.BD_BadBuild'). Nothing else reads
     -- them.
     SLocal DocsStatus (Map.Map ModuleName.Raw ()) Src.Module ByteString
   | SForeign I.Interface
@@ -867,6 +872,9 @@ data Status
 data CrawlError
   = CrawlUnsignedKernelCode
   | CrawlCorruption String
+  | -- | A module that does not parse, with its error; its path is filled in
+    -- by 'withPath'.
+    CrawlSyntax E.Module
 
 -- | The module a package names, found: its own, a dependency's, or a kernel
 -- module. @importer@ is the module that imports it, or 'Nothing' for a module
@@ -919,13 +927,9 @@ crawlFile foreignDeps sources mvar pkg docsStatus authorizedForKernelCode expect
         return (Right (SLocal docsStatus deps modul bytes))
     Left err ->
       do
-        -- A dependency that does not *parse* is as silent as one that does not
-        -- typecheck, and reaches the user as the same guess about version
-        -- ranges. Same escape hatch, same reason.
-        reportDepError pkg expectedName bytes (E.BadSyntax err)
-        shown <- depErrorPath pkg
-        return $ Left $ CrawlCorruption $
-          "its module " ++ ModuleName.toChars expectedName ++ " does not parse" ++ maybe "" (const ", and the error is above") shown
+        -- A dependency that does not parse is reported with its syntax
+        -- error, as one that does not typecheck is with its errors.
+        return $ Left $ CrawlSyntax (E.Module expectedName "" bytes (E.BadSyntax err))
     Right (Src.Module (Just (A.At _ actualName)) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) ->
       return $ Left $ CrawlCorruption $
         "the file of its module " ++ ModuleName.toChars expectedName ++ " says it is module " ++ ModuleName.toChars actualName
@@ -971,8 +975,8 @@ data Result
   | RKernelLocal [Kernel.Chunk]
   | RKernelForeign
 
-compile :: P.Platform -> Pkg.Name -> MVar (Map.Map ModuleName.Raw (MVar (Maybe Result))) -> Status -> IO (Maybe Result)
-compile platform pkg mvar status =
+compile :: P.Platform -> Pkg.Name -> MVar (Map.Map ModuleName.Raw (MVar (Maybe Result))) -> MVar [E.Module] -> Status -> IO (Maybe Result)
+compile platform pkg mvar errors status =
   case status of
     SLocal docsStatus deps modul bytes ->
       do
@@ -986,7 +990,7 @@ compile platform pkg mvar status =
              in case Compile.compile platform False pkg importedIfaces modul of
                   Left err ->
                     do
-                      reportDepError pkg (maybe (Name.fromChars "?") A.toValue (Src._name modul)) bytes err
+                      modifyMVar_ errors (return . (E.Module (maybe (Name.fromChars "?") A.toValue (Src._name modul)) "" bytes err :))
                       return Nothing
                   Right (Compile.Artifacts canonical annotations _nodeTypes core) ->
                     let ifaces = I.fromModule pkg importedIfaces canonical annotations
@@ -999,66 +1003,24 @@ compile platform pkg mvar status =
     SKernelForeign ->
       return (Just RKernelForeign)
 
--- | Print a dependency's compile error, when @GENG_DEP_ERRORS@ asks for it.
---
--- A dependency that fails to compile is reported as
--- @PROBLEM BUILDING DEPENDENCIES@ and __nothing else__: the error is discarded
--- here, and the message that reaches the user names the package and says it
--- "probably means it has package constraints that are too wide", which is a
--- guess and is wrong every time the package is a vendored working tree.
--- `docs/m1b-classes.md` §G30 cost three separate detours to that message in
--- one day, and D132 was found in spite of it rather than because of it.
---
--- Behind an environment variable rather than always on, because a published
--- package failing to compile really is a packaging problem for the person who
--- is only trying to build their program, and pages of someone else's type
--- errors would bury that. For anyone working on `core` it is the only way to
--- see what is wrong.
---
--- The project's own packages are the exception (geng-lang @workspaces.md@
--- Dnene126): one taken from a path in the project's repository is code the
--- person building wrote, and its errors are printed as the application's
--- are, under its file's path, with no variable set.
-reportDepError :: Pkg.Name -> ModuleName.Raw -> ByteString -> E.Error -> IO ()
-reportDepError pkg name bytes err =
-  do
-    wanted <- depErrorPath pkg
-    case wanted of
-      Nothing ->
-        return ()
-      Just pathOf ->
-        withMVar depErrorLock $ \_ ->
-          do
-            D.toAnsi IO.stderr (E.toDoc "." (E.Module name (pathOf name) bytes err) [])
-            IO.hFlush IO.stderr
-
--- | Whether a dependency's errors are printed, and the path each module's is
--- printed under: its file's, for one of the project's own packages, which
--- the frontend names in @GENG_OWN_PACKAGES@, a line for each with its name,
--- a tab and its directory; the package and module for any other, when
--- @GENG_DEP_ERRORS@ is set.
-depErrorPath :: Pkg.Name -> IO (Maybe (ModuleName.Raw -> FilePath))
+-- | The path a dependency's module's errors are shown under: its file's, for
+-- one of the project's own packages, which the frontend names in
+-- @GENG_OWN_PACKAGES@, a line for each with its name, a tab and its directory
+-- (geng-lang @workspaces.md@ Dnene126); the package and module for any other.
+depErrorPath :: Pkg.Name -> IO (ModuleName.Raw -> FilePath)
 depErrorPath pkg =
   do
-    listed <- Env.lookupEnv "GENG_OWN_PACKAGES"
+    listed <- Environment.lookup "GENG_OWN_PACKAGES"
     let own =
           lookup (Pkg.toChars pkg)
             [ (name, drop 1 dir) | line <- lines (Maybe.fromMaybe "" listed), let (name, dir) = break (== '\t') line ]
-    case own of
-      Just dir ->
-        return $ Just $ \name -> dir ++ "/src/" ++ ModuleName.toFilePath name ++ ".geng"
-      Nothing ->
-        do
-          wanted <- Env.lookupEnv "GENG_DEP_ERRORS"
-          return $ fmap (const (\name -> Pkg.toChars pkg ++ "/" ++ ModuleName.toChars name)) wanted
+    return $ case own of
+      Just dir -> \name -> dir ++ "/src/" ++ ModuleName.toFilePath name ++ ".geng"
+      Nothing -> \name -> Pkg.toChars pkg ++ "/" ++ ModuleName.toChars name
 
--- | One report at a time. A package's modules compile in parallel, and two
--- that failed together printed word by word over each other (geng-lang
--- @releasing.md@ §RL18.5).
-{-# NOINLINE depErrorLock #-}
-depErrorLock :: MVar ()
-depErrorLock =
-  unsafePerformIO (newMVar ())
+withPath :: (ModuleName.Raw -> FilePath) -> E.Module -> E.Module
+withPath pathOf (E.Module name _ bytes err) =
+  E.Module name (pathOf name) bytes err
 
 getInterface :: Result -> Maybe I.Interface
 getInterface result =

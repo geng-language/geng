@@ -220,8 +220,9 @@ another.
 the same repository, are your code: a module of one that does not compile
 prints its errors in full, under the file's path, and a refinement it
 fails does not say "its author can fix it". A package in a repository of
-its own, even one checked out inside yours, is still someone else's: it
-says only that it does not compile, until `GENG_DEP_ERRORS=1` is set.
+its own, even one checked out inside yours, is still someone else's: its
+errors name the package and module rather than a file of yours, and are
+followed by a report that names the package and its version.
 `geng report proofs` draws the same line.
 
 **Paths are relative.** Write `path = "../i18n"`, not an absolute path.

@@ -11,6 +11,7 @@ import Build qualified
 import Data.ByteString.Builder qualified as B
 import Data.Map (Map)
 import Data.NonEmptyList qualified as NE
+import Environment qualified
 import Generate qualified
 import Gren.Details qualified as Details
 import Gren.Docs qualified as Docs
@@ -27,7 +28,6 @@ import Reporting qualified
 import Reporting.Exit qualified as Exit
 import Reporting.Task qualified as Task
 import System.Directory qualified as Dir
-import System.Environment qualified as Env
 import System.FilePath ((</>))
 import System.IO qualified as IO
 
@@ -166,12 +166,8 @@ lookupDocs target root outline sources dependencies details =
           ++ [k Json.==> v | (k, v) <- rest]
 
 nonEmpty :: String -> IO (Maybe String)
-nonEmpty name =
-  do
-    value <- Env.lookupEnv name
-    return $ case value of
-      Just v | v /= "" -> Just v
-      _ -> Nothing
+nonEmpty =
+  Environment.lookup
 
 factsFrom :: Maybe FilePath -> Details.Details -> Docs.Documentation -> IO Docs.Documentation
 factsFrom facts details docs =

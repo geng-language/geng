@@ -828,10 +828,9 @@ data Details
 
 data DetailsBadDep
   = -- | A dependency that did not build: its version, when it is a package,
-    -- and why, when the reason is one line. A module that does not typecheck
-    -- has none here: its errors are pages of someone else's code, and
-    -- @GENG_DEP_ERRORS@ prints them ('Gren.Details.reportDepError').
-    BD_BadBuild Pkg.Name (Maybe V.Version) (Maybe String)
+    -- why, when the reason is one line, and the errors of its modules that do
+    -- not parse or typecheck, which are always shown (geng-lang Dnene178).
+    BD_BadBuild Pkg.Name (Maybe V.Version) (Maybe String) [Error.Module]
   | BD_UnsignedBuild Pkg.Name V.Version
   | BD_TargetDrift TargetDrift
   | -- | A package reached by a version whose modules call @Debug@ (geng-lang
@@ -869,20 +868,24 @@ toDetailsReport details =
             ]
         d : _ ->
           case d of
-            BD_BadBuild pkg vsn why ->
-              Help.report
-                "PROBLEM BUILDING DEPENDENCIES"
-                Nothing
-                "I could not build this package, which the project depends on:"
-                [ D.indent 4 $ D.red $ D.fromChars $ Pkg.toChars pkg ++ maybe "" (\v -> " " ++ V.toChars v) vsn,
-                  case why of
-                    Just reason ->
-                      D.reflow ("The reason: " ++ reason ++ ".")
-                    Nothing ->
-                      D.reflow
-                        "One of its modules does not compile. Set GENG_DEP_ERRORS=1 and build again to see\
-                        \ its errors, or build the package on its own."
-                ]
+            BD_BadBuild pkg vsn why errors ->
+              let summary =
+                    Help.report
+                      "PROBLEM BUILDING DEPENDENCIES"
+                      Nothing
+                      "I could not build this package, which the project depends on:"
+                      [ D.indent 4 $ D.red $ D.fromChars $ Pkg.toChars pkg ++ maybe "" (\v -> " " ++ V.toChars v) vsn,
+                        D.reflow ("The reason: " ++ reason ++ ".")
+                      ]
+                  reason =
+                    case (why, errors) of
+                      (Just given, _) -> given
+                      (Nothing, [_]) -> "one of its modules does not compile, and its errors are above"
+                      (Nothing, _ : _) -> "some of its modules do not compile, and their errors are above"
+                      (Nothing, []) -> "one of its modules does not compile"
+               in case errors of
+                    e : es -> Help.dependencyReport "." e es summary
+                    [] -> summary
             BD_TargetDrift drift ->
               targetDriftReport drift
             BD_DebugUses pkg vsn modules ->

@@ -73,7 +73,7 @@ renderTextCommand =
             |> AP.flag (AP.LongOnly "module") AP.stringParser "Print the full annotated source of one module"
             |> AP.flag (AP.LongOnly "top") AP.intParser "Show only the N worst modules"
             |> AP.toggle (AP.LongOnly "all") "Show every module, not just the worst"
-    , commonDescription = Just "Human-readable four-state coverage report (colorized on a TTY, honours NO_COLOR)."
+    , commonDescription = Just "Human-readable four-state coverage report (colorized on a TTY, honors a non-empty NO_COLOR)."
     , summary = "Render coverage.json as a terminal report."
     , example = PP.words "gren-coverage-node render text coverage.json --module Formatter.Render.Box"
     , builder =
@@ -168,7 +168,7 @@ main =
                                     (\terminal envVars ->
                                         when terminal is
                                             Just _ ->
-                                                not (Dict.member "NO_COLOR" envVars)
+                                                (Dict.get "NO_COLOR" envVars |> Maybe.withDefault "") == ""
 
                                             Nothing ->
                                                 False

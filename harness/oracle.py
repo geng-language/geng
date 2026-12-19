@@ -168,7 +168,6 @@ def env(work: Path, program: Program) -> dict[str, str]:
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["GENG_HOME"] = str(WORK / "home")
-    e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
     e["GENG_REFINE_QUERIES"] = str(work / "queries.smt2")

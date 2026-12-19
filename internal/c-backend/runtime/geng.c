@@ -60,10 +60,12 @@
  * N4). Windows has no such programs. */
 static const char *runtime_env(const char *name) {
 #if defined(__GLIBC__)
-    return secure_getenv(name);
+    const char *value = secure_getenv(name);
 #else
-    return getenv(name);
+    const char *value = getenv(name);
 #endif
+    /* An empty value is not set, as everywhere in the toolchain (Dnene178). */
+    return value != NULL && value[0] != '\0' ? value : NULL;
 }
 
 /* A report file, written fresh: a link at the path is not followed, so the

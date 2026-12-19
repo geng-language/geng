@@ -88,8 +88,8 @@ import Data.Monoid (All (..), Any (..))
 import Data.Name (Name)
 import Data.Name qualified as Name
 import Data.Set qualified as Set
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
-import System.Environment qualified as Env
 import System.IO.Unsafe (unsafePerformIO)
 
 -- | The pass; with 'True', @arraypop@, it takes only a loop that writes an
@@ -150,7 +150,7 @@ module_ popsOnly home modul =
 -- THE CENSUS
 
 census :: Maybe FilePath
-census = unsafePerformIO (Env.lookupEnv "GENG_ARRAYTR_CENSUS")
+census = unsafePerformIO (Environment.lookup "GENG_ARRAYTR_CENSUS")
 {-# NOINLINE census #-}
 
 -- | With @GENG_ARRAYTR_CENSUS=<file>@, what the step-4 warning would see

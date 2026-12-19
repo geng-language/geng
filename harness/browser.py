@@ -75,7 +75,6 @@ def env() -> dict[str, str]:
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(FORK_STD)
     e["GENG_HOME"] = str(WORK / "home")
-    e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     # Playwright checks a browser's libraries with the `ldd` on PATH before it
     # launches one, and devbox's is Nix's, which does not search the system's

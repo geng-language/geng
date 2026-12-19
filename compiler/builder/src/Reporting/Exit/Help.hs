@@ -6,6 +6,7 @@ module Reporting.Exit.Help
     docReport,
     jsonReport,
     compilerReport,
+    dependencyReport,
     reportToDoc,
     reportToJson,
     syntaxErrorToDoc,
@@ -16,6 +17,7 @@ module Reporting.Exit.Help
 where
 
 import Data.Maybe qualified as Maybe
+import Environment qualified
 import GHC.IO.Handle (hIsTerminalDevice)
 import Json.Encode ((==>))
 import Json.Encode qualified as E
@@ -25,13 +27,15 @@ import Reporting.Error qualified as Error
 import Reporting.Error.Syntax qualified as Error.Syntax
 import Reporting.Render.Code qualified as Code
 import Reporting.Report qualified as Report
-import System.Environment qualified
 import System.IO (Handle, hPutStr, stderr, stdout)
 
 -- REPORT
 
 data Report
   = CompilerReport FilePath Error.Module [Error.Module]
+  | -- | A dependency's modules' errors, then the report that names the
+    -- dependency (geng-lang Dnene178).
+    DependencyReport FilePath Error.Module [Error.Module] Report
   | Report
       { _title :: String,
         _path :: Maybe FilePath,
@@ -54,6 +58,10 @@ compilerReport :: FilePath -> Error.Module -> [Error.Module] -> Report
 compilerReport =
   CompilerReport
 
+dependencyReport :: FilePath -> Error.Module -> [Error.Module] -> Report -> Report
+dependencyReport =
+  DependencyReport
+
 syntaxErrorToDoc :: Code.Source -> Maybe FilePath -> Error.Syntax.Error -> D.Doc
 syntaxErrorToDoc source path moduleError =
   let syntaxReport = Error.Syntax.toReport source moduleError
@@ -66,6 +74,10 @@ reportToDoc report_ =
   case report_ of
     CompilerReport root e es ->
       Error.toDoc root e es
+    DependencyReport root e es summary ->
+      -- the errors end in an empty line, which the summary starts on, as
+      -- when they were printed before it (geng-lang Dnene178)
+      Error.toDoc root e es <> reportToDoc summary
     Report title maybePath message ->
       let makeDashes n =
             replicate (max 1 (80 - n)) '-'
@@ -91,6 +103,12 @@ reportToJson report_ =
       E.object
         [ "type" ==> E.chars "compile-errors",
           "errors" ==> E.list Error.toJson (e : es)
+        ]
+    DependencyReport _ e es summary ->
+      E.object
+        [ "type" ==> E.chars "compile-errors",
+          "errors" ==> E.list Error.toJson (e : es),
+          "dependency" ==> reportToJson summary
         ]
     Report title maybePath message ->
       E.object
@@ -118,8 +136,9 @@ toHandle :: Handle -> D.Doc -> IO ()
 toHandle handle doc =
   do
     isTerminal <- hIsTerminalDevice handle
-    forceColorEnv <- System.Environment.lookupEnv "FORCE_COLOR"
-    let forceColor = Maybe.isJust forceColorEnv
+    forceColorEnv <- Environment.lookup "FORCE_COLOR"
+    -- the front end's rule ('Terminal.Color'): set, and not @0@
+    let forceColor = Maybe.isJust forceColorEnv && forceColorEnv /= Just "0"
     if isTerminal || forceColor
       then D.toAnsi handle doc
       else hPutStr handle (toString doc)

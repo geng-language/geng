@@ -82,7 +82,6 @@ def build(run) -> Path:
     (WORK / "src" / "Harness" / "Runner.geng").write_text(run.JS_RUNNER)
 
     env = target.env()
-    env["GENG_DEP_ERRORS"] = "1"
     proc = subprocess.run(
         target.compile_cmd("Harness.Runner", "app"),
         cwd=WORK,

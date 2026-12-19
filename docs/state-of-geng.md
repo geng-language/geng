@@ -1123,10 +1123,8 @@ Environment switches that matter: `GENG_BIN`, `GENG_HOME`, `GENG_CORE`,
 `GENG_CORE_PASSES`, `GENG_WIRE=1`, `GENG_EXTERN_BODIES=1`,
 `GENG_SPECIALIZE_STRICT=1`, `GENG_MONO_STRICT=1`, `GENG_STAGE_WRITE` (the
 driver seam a backend reads, D382), `GENG_CC` and `GENG_CFLAGS` (the C
-compiler and what it is given, D496), `GENG_ERLC` and `GENG_ESCRIPT`, and
-`GENG_DEP_ERRORS=1`, which is what to set when a vendored
-dependency will not build, since without it the failure is reported as
-`PROBLEM BUILDING DEPENDENCIES` and a guess about the cause. The dump hooks
+compiler and what it is given, D496), `GENG_ERLC` and `GENG_ESCRIPT`. (`GENG_DEP_ERRORS=1` was here too; since
+Dnene178 a dependency's errors are always shown, and the variable is gone.) The dump hooks
 (`GENG_DUMP_CORE`, `GENG_DUMP_LINK`, `GENG_DUMP_WIRE` and others) are for
 debugging.
 

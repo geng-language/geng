@@ -10,6 +10,7 @@ import Data.ByteString qualified
 import Data.ByteString.Builder qualified as B
 import Data.ByteString.Char8 qualified
 import Docs qualified
+import Environment qualified
 import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import Json.Decode qualified as Json
 import Make qualified
@@ -68,7 +69,7 @@ main =
 readWireFile :: IO ()
 readWireFile =
   do
-    maybePath <- Env.lookupEnv "GENG_WIRE_READ"
+    maybePath <- Environment.lookup "GENG_WIRE_READ"
     case maybePath of
       Nothing -> return ()
       Just path ->

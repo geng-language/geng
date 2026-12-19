@@ -54,8 +54,8 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
-import System.Environment qualified as Env
 import System.IO.Unsafe (unsafePerformIO)
 
 -- | The program's violations, each as one line naming the module and the
@@ -84,7 +84,7 @@ checked pass modules
 
 linting :: Bool
 linting =
-  unsafePerformIO (maybe False (not . null) <$> Env.lookupEnv "GENG_CORE_LINT")
+  unsafePerformIO (maybe False (not . null) <$> Environment.lookup "GENG_CORE_LINT")
 {-# NOINLINE linting #-}
 
 data Program = Program

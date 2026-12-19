@@ -2157,9 +2157,6 @@ class PackagesWorkspace(Workspace):
     entries its `dependencies` names (`reject/core-in-dependencies`, K7), or
     the `[application]` keys its `application` sets
     (`reject/application-target-mismatch`, §MF9).
-
-    A dependency's compile error is printed only under `GENG_DEP_ERRORS`, and
-    for such a case that error is the expectation, so it is set.
     """
 
     def __init__(self, target: Target, case: "Case") -> None:
@@ -2183,7 +2180,6 @@ class PackagesWorkspace(Workspace):
         stdin: bytes | None = None,
     ) -> subprocess.CompletedProcess:
         env = self.target.env()
-        env["GENG_DEP_ERRORS"] = "1"
         env.update(extra_env or {})
         proc = subprocess.run(cmd, cwd=self.dir, env=env, capture_output=True, timeout=timeout, input=stdin)
         return decoded(proc)

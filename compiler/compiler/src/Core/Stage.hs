@@ -50,9 +50,9 @@ import Data.ByteString.Builder qualified as B
 import Data.List qualified as List
 import Data.Map (Map)
 import Data.Map qualified as Map
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
 import System.Directory qualified as Dir
-import System.Environment qualified as Env
 import System.FilePath ((</>))
 import System.FilePath qualified as FilePath
 import System.IO.Unsafe (unsafePerformIO)
@@ -100,7 +100,7 @@ writeTo = unsafePerformIO (fromEnv "GENG_STAGE_WRITE")
 fromEnv :: String -> IO (Maybe (Stage, FilePath))
 fromEnv name =
   do
-    value <- Env.lookupEnv name
+    value <- Environment.lookup name
     case value of
       Nothing -> return Nothing
       Just text ->

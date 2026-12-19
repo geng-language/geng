@@ -9,7 +9,7 @@ A library's own suite is its check, and none of them is a corpus case
 (`m1b-test.md` §TS5). What this gate adds is that they are run at all: `core`'s
 suite had not built since D131 and nothing said so (`open-items.md`), which is
 the failure a suite nobody runs has. Each suite is built from its checkout under
-`vendor/` with `GENG_DEP_ERRORS=1`, run on node, and must report exactly the
+`vendor/`, run on node, and must report exactly the
 count recorded here, with nothing failing, so a suite that loses tests is
 noticed as surely as one that fails them. The counts and where they came from
 are `m1b-test.md` §TS6.1 and §TS7.
@@ -699,7 +699,6 @@ def env(report: Path | None = None) -> dict[str, str]:
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
-    e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     if report is not None:
         e["GENG_SPECIALIZE_REPORT"] = str(report)

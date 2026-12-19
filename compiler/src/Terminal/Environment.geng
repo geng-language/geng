@@ -1,0 +1,22 @@
+module Terminal.Environment exposing (read)
+
+{-| The environment, as the compiler reads it (geng-lang Dnene178,
+`environment-variables.md`). **A variable whose value is empty is not set**:
+`NO_COLOR=`, `GENG_REFINE_CORE=` or `GENG_CC=` reads as though the variable
+were not there at all. That is no-color.org's rule, and the backend's, and
+having one rule means a variable cannot be on in one half of the compiler and
+off in the other.
+
+Only the reading is changed: a child is started with the environment the
+compiler was, empty values included.
+-}
+
+import Dict exposing (Dict)
+import Node
+import Task exposing (Task)
+
+
+read : Task x (Dict String String)
+read =
+    Node.getEnvironmentVariables
+        |> Task.map (Dict.keepIf (\_ value -> value /= ""))

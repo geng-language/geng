@@ -112,7 +112,6 @@ def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str,
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["GENG_HOME"] = str(WORK / "home")
-    e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
     e["GENG_REFINE_REPORT"] = str(work / "report.txt")
@@ -255,7 +254,6 @@ def semver_env(work: Path) -> dict[str, str]:
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
-    e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     e["XDG_CACHE_HOME"] = str(work / "cache")
     e["GIT_CONFIG_GLOBAL"] = str(work / "gitconfig")
@@ -456,11 +454,11 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
         subprocess.run(["git", *git], cwd=repo, env=e, check=True, capture_output=True)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(work / "published.git")], env=e, check=True, capture_output=True)
 
-    def geng(where: Path, *command: str, extra: dict[str, str] | None = None, without: tuple[str, ...] = ()) -> str:
+    def geng(where: Path, *command: str, extra: dict[str, str] | None = None) -> str:
         proc = subprocess.run(
             ["node", str(FORK / "app"), *command],
             cwd=where,
-            env={name: value for name, value in {**e, **(extra or {})}.items() if name not in without},
+            env={**e, **(extra or {})},
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=600,
@@ -497,9 +495,7 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
         (own / "src").mkdir(parents=True)
         (own / "geng.toml").write_text(APPLICATION.replace('path = "../repo"', 'path = ".."'))
         shutil.copy(case / "Main.geng", own / "src" / "Main.geng")
-        # without GENG_DEP_ERRORS, which a dependency's compile errors are
-        # printed for, since an own package's are printed with none
-        owned = geng(own, "make", "Main", "--output=/dev/null", without=("GENG_DEP_ERRORS",))
+        owned = geng(own, "make", "Main", "--output=/dev/null")
     except (subprocess.SubprocessError, OSError) as failed:
         return None, str(failed)
     return (

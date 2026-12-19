@@ -47,12 +47,11 @@ Since §RL22.27, the standard package `compiler-common` (`std/compiler-common`)
 is `compiler` (`std/compiler`); `gren-lang/compiler-common` and its issue
 numbers are still upstream's.
 
-**When a dependency will not build, set `GENG_DEP_ERRORS=1`.** A dependency
-whose modules cannot be found (an import nothing provides, a header naming
-another module) is reported with the module and its version; one whose module
-does not compile is reported as `PROBLEM BUILDING DEPENDENCIES` and "one of its
-modules does not compile", and only the variable prints the errors
-(`m2-beam-toptier.md` §TT37).
+**A dependency that will not build says why.** One whose modules cannot be
+found (an import nothing provides, a header naming another module) is reported
+with the module and its version; one whose module does not parse or typecheck
+is reported with its errors, then `PROBLEM BUILDING DEPENDENCIES` naming it
+(`environment-variables.md` §EV10, Dnene178; `GENG_DEP_ERRORS` is gone).
 
 ## Committing
 

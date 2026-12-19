@@ -83,13 +83,13 @@ import Data.Name (Name)
 import Data.Name qualified as Name
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
-import System.Environment qualified as Env
 import System.IO.Unsafe (unsafePerformIO)
 
 census :: Maybe FilePath
-census = unsafePerformIO (Env.lookupEnv "GENG_TRANSIENT_CENSUS")
+census = unsafePerformIO (Environment.lookup "GENG_TRANSIENT_CENSUS")
 {-# NOINLINE census #-}
 
 -- | The updates that have twins, with how many arguments each takes and which

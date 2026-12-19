@@ -58,11 +58,11 @@ import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Git
 import Meta
-import Node
 import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange exposing (SemanticVersionRange)
 import Set
 import Task exposing (Task)
+import Terminal.Environment
 import Terminal.Help as Help
 import Terminal.StandardLibrary as StandardLibrary
 import Terminal.Workspace as Workspace exposing (Workspace)
@@ -190,7 +190,7 @@ type alias Env =
 
 setup : Config -> Options -> Task PackageInstallError Env
 setup config { projectPath, outline } =
-    Task.await Node.getEnvironmentVariables <| \envVars ->
+    Task.await Terminal.Environment.read <| \envVars ->
     Task.await (FileSystem.homeDirectory config.fsPermission) <| \homeDir ->
     Task.await (Workspace.find config.fsPermission projectPath |> Task.mapError (\bad -> PackageInstallInvalidWorkspace bad)) <| \workspace ->
         let
@@ -356,7 +356,7 @@ userGitContext :
     { fsPermission : FileSystem.Permission, cpPermission : ChildProcess.Permission, cacheRoot : Compiler.Paths.CacheRoot }
     -> Task PackageInstallError Git.Context
 userGitContext config =
-    Task.await Node.getEnvironmentVariables <| \envVars ->
+    Task.await Terminal.Environment.read <| \envVars ->
     Task.await (FileSystem.homeDirectory config.fsPermission) <| \homeDir ->
         let
             userConfigPath =

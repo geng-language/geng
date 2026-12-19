@@ -41,13 +41,13 @@ import Data.Name (Name)
 import Data.Name qualified as Name
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
-import System.Environment qualified as Env
 import System.IO.Unsafe (unsafePerformIO)
 
 reportPath :: Maybe FilePath
-reportPath = unsafePerformIO (Env.lookupEnv "GENG_QUAD_REPORT")
+reportPath = unsafePerformIO (Environment.lookup "GENG_QUAD_REPORT")
 {-# NOINLINE reportPath #-}
 
 -- | The program as it was, the report written on the way when it is asked for.

@@ -39,6 +39,7 @@ import Data.Set qualified as Set
 import Data.Utf8 qualified as Utf8
 import Core.Erase qualified as Erase
 import Canonicalize.Prim qualified as PrimType
+import Environment qualified
 import Generate.CoreJS qualified as CoreJS
 import Generate.CoreJS.Prim qualified as JsPrim
 import Generate.CoreJS.Simulation qualified as Simulation
@@ -242,7 +243,7 @@ refinementCut details artifacts@(Build.Artifacts pkg _ _ _) =
 bootstrapping :: IO Bool
 bootstrapping =
   do
-    value <- Env.lookupEnv "GENG_BOOTSTRAP"
+    value <- Environment.lookup "GENG_BOOTSTRAP"
     case value of
       Just dir | dir /= "" -> do
         named <- Dir.canonicalizePath dir
@@ -263,7 +264,7 @@ refinementCutChecked details artifacts pkg =
     if held then return () else Task.throw Exit.GenerateOwnershipUnchecked
     cutAt "" (Details._fingerprint details) (Details._coreFingerprint details) own cores
   where
-    isSet name = maybe False (/= "") <$> Env.lookupEnv name
+    isSet name = maybe False (/= "") <$> Environment.lookup name
 
 -- | The same cut for a package built as the project, from its exposed modules
 -- rather than from a program's roots (geng-lang @m4-refine.md@ §RF30, D858,
@@ -299,12 +300,12 @@ packageOwnStage details own dir =
 cutAt :: FilePath -> FP.Fingerprint -> Maybe FP.Fingerprint -> Set.Set ModuleName.Canonical -> Map.Map ModuleName.Canonical Core.Module -> Task Bool
 cutAt sub depsPrint corePrint own cores =
   do
-    printTo <- Task.io (Env.lookupEnv "GENG_CORE_FINGERPRINT")
+    printTo <- Task.io (Environment.lookup "GENG_CORE_FINGERPRINT")
     case (printTo, corePrint) of
       (Just path, Just printed) | path /= "" -> Task.io (writeFile path (FP.toHex printed ++ "\n"))
       _ -> return ()
     proved <- Task.io (coreProved corePrint)
-    stage <- Task.io (Env.lookupEnv "GENG_REFINE_STAGE")
+    stage <- Task.io (Environment.lookup "GENG_REFINE_STAGE")
     -- The ownership checker (geng-lang @m4-own.md@ §OW27, D963) checks every
     -- build: with @GENG_OWN_CHECKER@, which the CLI sets on every build it
     -- holds, or @GENG_OWN_REPORT@, a stage cuts every build and stages what
@@ -316,7 +317,7 @@ cutAt sub depsPrint corePrint own cores =
       then return True
       else cutStaged sub depsPrint own cores stage ownReport (not proved)
   where
-    isSet name = maybe False (/= "") <$> Env.lookupEnv name
+    isSet name = maybe False (/= "") <$> Environment.lookup name
 
 cutStaged :: FilePath -> FP.Fingerprint -> Set.Set ModuleName.Canonical -> Map.Map ModuleName.Canonical Core.Module -> Maybe FilePath -> Bool -> Bool -> Task Bool
 cutStaged sub depsPrint own cores stage ownReport unprovedCore =
@@ -350,7 +351,7 @@ cutStaged sub depsPrint own cores stage ownReport unprovedCore =
               return True
         | otherwise -> Task.throw Exit.GenerateRefinementsUnchecked
   where
-    isSet name = maybe False (/= "") <$> Env.lookupEnv name
+    isSet name = maybe False (/= "") <$> Environment.lookup name
 
 -- | The line a held first run writes when its stage is complete (D876): NUL
 -- on each side, which no build's progress or report contains, and the CLI

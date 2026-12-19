@@ -27,6 +27,7 @@ import Data.Map qualified as Map
 import Data.Maybe qualified as Maybe
 import Data.Set qualified as Set
 import Directories qualified as Dirs
+import Environment qualified
 import Gren.Fingerprint qualified as FP
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
@@ -287,7 +288,7 @@ ownStage depsPrint own cores dir =
   do
     let target = dir </> "ownership"
     Dir.createDirectoryIfMissing True target
-    checker <- Env.lookupEnv "GENG_OWN_CHECKER"
+    checker <- Environment.lookup "GENG_OWN_CHECKER"
     records <-
       case checker of
         Just path

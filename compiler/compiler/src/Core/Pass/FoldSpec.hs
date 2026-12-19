@@ -82,12 +82,12 @@ import Data.Name (Name)
 import Data.Name qualified as Name
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
-import System.Environment qualified as Env
 import System.IO.Unsafe (unsafePerformIO)
 
 census :: Maybe FilePath
-census = unsafePerformIO (Env.lookupEnv "GENG_FOLDSPEC_CENSUS")
+census = unsafePerformIO (Environment.lookup "GENG_FOLDSPEC_CENSUS")
 {-# NOINLINE census #-}
 
 -- | D579's six: the loops @Array.foldl@, @foldr@, @indexedFoldl@ and

@@ -66,13 +66,13 @@ import Data.List qualified as List
 import Data.Name qualified as Name
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Environment qualified
 import Gren.Package qualified as Pkg
 import Gren.Version qualified as V
 import Json.Encode ((==>))
 import Json.Encode qualified as E
 import Json.String qualified as Json
 import Prettyprinter qualified as PP
-import System.Environment qualified
 import System.IO (Handle)
 import System.Info qualified as Info
 import Text.PrettyPrint.ANSI.Leijen qualified as P
@@ -109,7 +109,7 @@ toAnsi handle doc = do
 
 maybeRemoveDocColors :: P.Doc -> IO P.Doc
 maybeRemoveDocColors doc = do
-  noColorEnv <- System.Environment.lookupEnv "NO_COLOR"
+  noColorEnv <- Environment.lookup "NO_COLOR"
   pure $ case noColorEnv of
     Just noColor | noColor /= "" -> P.plain doc
     _ -> doc

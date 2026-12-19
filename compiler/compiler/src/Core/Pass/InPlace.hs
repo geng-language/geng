@@ -154,8 +154,8 @@ import Data.Name qualified as Name
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
-import System.Environment qualified as Env
 import System.IO.Unsafe (unsafePerformIO)
 
 -- THE PROGRAM
@@ -950,7 +950,7 @@ replaceChildren e cs =
 -- record, module, definition, where, and @in place@ or why it copies.
 -- Appended, so that a suite that builds more than once writes each build's.
 reportPath :: Maybe FilePath
-reportPath = unsafePerformIO (Env.lookupEnv "GENG_INPLACE_REPORT")
+reportPath = unsafePerformIO (Environment.lookup "GENG_INPLACE_REPORT")
 {-# NOINLINE reportPath #-}
 
 -- | Whether a report is asked for.
@@ -2711,7 +2711,7 @@ withChildren e kids =
         [] -> error "Core.Pass.InPlace.withChildren: a binding form with no body"
 
 dropReportPath :: Maybe FilePath
-dropReportPath = unsafePerformIO (Env.lookupEnv "GENG_DROP_REPORT")
+dropReportPath = unsafePerformIO (Environment.lookup "GENG_DROP_REPORT")
 {-# NOINLINE dropReportPath #-}
 
 dropReporting :: Bool
@@ -2764,7 +2764,7 @@ runDrops roots cores =
 -- follows, module, definition, where, and the @_u@ form it made or why it
 -- left the append (D1056, D917). Appended, as the drops' report is.
 appendReportPath :: Maybe FilePath
-appendReportPath = unsafePerformIO (Env.lookupEnv "GENG_APPEND_REPORT")
+appendReportPath = unsafePerformIO (Environment.lookup "GENG_APPEND_REPORT")
 {-# NOINLINE appendReportPath #-}
 
 appendReporting :: Bool

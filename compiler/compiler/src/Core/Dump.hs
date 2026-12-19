@@ -48,10 +48,10 @@ import Core.Pretty qualified as Pretty
 import Data.ByteString.Builder qualified as B
 import Data.List qualified as List
 import Data.Name qualified as Name
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
 import System.Directory qualified as Dir
-import System.Environment qualified as Env
 import System.FilePath ((<.>), (</>))
 import System.IO.Unsafe (unsafePerformIO)
 
@@ -103,7 +103,7 @@ options home =
 
 typedModules :: [ModuleName.Raw]
 typedModules =
-  unsafePerformIO (maybe [] (map Name.fromChars . splitOn ',') <$> Env.lookupEnv "GENG_DUMP_TYPES")
+  unsafePerformIO (maybe [] (map Name.fromChars . splitOn ',') <$> Environment.lookup "GENG_DUMP_TYPES")
 {-# NOINLINE typedModules #-}
 
 -- | @GENG_DUMP_IR@: where "Compile" writes each module as it is compiled.
@@ -122,14 +122,14 @@ programDir =
 -- @Core.Program.render@ writes a summary rather than the program itself.
 linkFile :: Maybe FilePath
 linkFile =
-  unsafePerformIO (Env.lookupEnv "GENG_DUMP_LINK")
+  unsafePerformIO (Environment.lookup "GENG_DUMP_LINK")
 {-# NOINLINE linkFile #-}
 
 -- | @GENG_DUMP_PRIMS@: a file, like @GENG_DUMP_LINK@'s, listing which of the
 -- live primitives the linked program reaches and which it does not (D337).
 primsFile :: Maybe FilePath
 primsFile =
-  unsafePerformIO (Env.lookupEnv "GENG_DUMP_PRIMS")
+  unsafePerformIO (Environment.lookup "GENG_DUMP_PRIMS")
 {-# NOINLINE primsFile #-}
 
 -- | @GENG_DUMP_PRIM_JS@: a file the JavaScript backend writes each numeric
@@ -138,7 +138,7 @@ primsFile =
 -- @harness/beam-prim-diff/gen.js@ to evaluate.
 primJsFile :: Maybe FilePath
 primJsFile =
-  unsafePerformIO (Env.lookupEnv "GENG_DUMP_PRIM_JS")
+  unsafePerformIO (Environment.lookup "GENG_DUMP_PRIM_JS")
 {-# NOINLINE primJsFile #-}
 
 -- | @GENG_LINK_ROOTS=exports@: link from every module's exports rather than from
@@ -150,7 +150,7 @@ primJsFile =
 -- (@docs/m1a-js-on-core.md@ §J3 item 3). Nothing but a dump reads it.
 linkEveryExport :: Bool
 linkEveryExport =
-  unsafePerformIO ((== Just "exports") <$> Env.lookupEnv "GENG_LINK_ROOTS")
+  unsafePerformIO ((== Just "exports") <$> Environment.lookup "GENG_LINK_ROOTS")
 {-# NOINLINE linkEveryExport #-}
 
 -- | @GENG_SPECIALIZE_STRICT=1@: refuse to emit a program that still carries a
@@ -163,7 +163,7 @@ linkEveryExport =
 -- goes red when it stops being true, and names the binding when it does.
 specializeStrict :: Bool
 specializeStrict =
-  unsafePerformIO ((== Just "1") <$> Env.lookupEnv "GENG_SPECIALIZE_STRICT")
+  unsafePerformIO ((== Just "1") <$> Environment.lookup "GENG_SPECIALIZE_STRICT")
 {-# NOINLINE specializeStrict #-}
 
 -- | @GENG_MONO_STRICT=1@: refuse to emit a program in which a binding it
@@ -177,7 +177,7 @@ specializeStrict =
 -- native backend will need it true of every program it is handed.
 monoStrict :: Bool
 monoStrict =
-  unsafePerformIO ((== Just "1") <$> Env.lookupEnv "GENG_MONO_STRICT")
+  unsafePerformIO ((== Just "1") <$> Environment.lookup "GENG_MONO_STRICT")
 {-# NOINLINE monoStrict #-}
 
 -- | @GENG_SPECIALIZE_REPORT@: a file, like @GENG_DUMP_LINK@'s, where @Generate@
@@ -190,7 +190,7 @@ monoStrict =
 -- mode would refuse a suite the pass gives up on for a registered reason.
 specializeReport :: Maybe FilePath
 specializeReport =
-  unsafePerformIO (Env.lookupEnv "GENG_SPECIALIZE_REPORT")
+  unsafePerformIO (Environment.lookup "GENG_SPECIALIZE_REPORT")
 {-# NOINLINE specializeReport #-}
 
 -- | @GENG_INLINE_REPORT@: a file where @Generate@ writes the Inline pass's
@@ -200,7 +200,7 @@ specializeReport =
 -- profile's; the build goes on as usual.
 inlineReport :: Maybe FilePath
 inlineReport =
-  unsafePerformIO (Env.lookupEnv "GENG_INLINE_REPORT")
+  unsafePerformIO (Environment.lookup "GENG_INLINE_REPORT")
 {-# NOINLINE inlineReport #-}
 
 -- | @GENG_EXTERN_BODIES=1@: every extern with a Geng body is compiled as its
@@ -212,7 +212,7 @@ inlineReport =
 -- implementation and its body to the same answers.
 externBodies :: Bool
 externBodies =
-  unsafePerformIO ((== Just "1") <$> Env.lookupEnv "GENG_EXTERN_BODIES")
+  unsafePerformIO ((== Just "1") <$> Environment.lookup "GENG_EXTERN_BODIES")
 {-# NOINLINE externBodies #-}
 
 -- | @GENG_CORE_PASSES@: which Core→Core passes run before the backend reads
@@ -235,7 +235,7 @@ externBodies =
 -- > GENG_CORE_PASSES=case,tailcall -- any list
 corePasses :: Maybe [String]
 corePasses =
-  unsafePerformIO (fmap fromSetting <$> Env.lookupEnv "GENG_CORE_PASSES")
+  unsafePerformIO (fmap fromSetting <$> Environment.lookup "GENG_CORE_PASSES")
   where
     fromSetting setting =
       case setting of
@@ -259,7 +259,7 @@ corePasses =
 -- bytes too.
 wireRoundTrip :: Bool
 wireRoundTrip =
-  unsafePerformIO ((== Just "1") <$> Env.lookupEnv "GENG_WIRE")
+  unsafePerformIO ((== Just "1") <$> Environment.lookup "GENG_WIRE")
 {-# NOINLINE wireRoundTrip #-}
 
 -- | @GENG_DUMP_WIRE@: where the encoded modules are written, if anywhere.
@@ -293,8 +293,8 @@ splitOn sep s =
     (word, []) -> [word | not (null word)]
     (word, _ : rest) -> [word | not (null word)] ++ splitOn sep rest
 
--- | An empty value means the current directory, so that @VAR=@ is not silently
--- the same as unset.
+-- | A directory, as 'Environment.lookup' reads it: an empty value is unset,
+-- as every variable's is (geng-lang Dnene178). It was the current directory.
 dirFromEnv :: String -> IO (Maybe FilePath)
-dirFromEnv name =
-  fmap (\dir -> if null dir then "." else dir) <$> Env.lookupEnv name
+dirFromEnv =
+  Environment.lookup

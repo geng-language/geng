@@ -35,6 +35,7 @@ import Terminal.Decisions
 import Terminal.Doc
 import Terminal.DocsHtml
 import Terminal.Ending as Ending
+import Terminal.Environment
 import Terminal.Format
 import Terminal.Guide
 import Terminal.Help
@@ -177,7 +178,7 @@ start env =
     Task.await FileSystem.initialize <| \fsPermission ->
     Task.await ChildProcess.initialize <| \cpPermission ->
     Task.await Terminal.initialize <| \terminalConfig ->
-    Task.await Node.getEnvironmentVariables <| \envVars ->
+    Task.await Terminal.Environment.read <| \envVars ->
     Task.await (FileSystem.homeDirectory fsPermission) <| \homeDir ->
     Task.await (findCore fsPermission env envVars) <| \corePath ->
     Task.await (Terminal.Color.useColor envVars) <| \useColor ->

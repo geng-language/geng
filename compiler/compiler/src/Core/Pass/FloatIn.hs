@@ -87,8 +87,8 @@ import Data.Name (Name)
 import Data.Name qualified as Name
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Environment qualified
 import Gren.ModuleName qualified as ModuleName
-import System.Environment qualified as Env
 import System.IO.Unsafe (unsafePerformIO)
 
 -- THE PROGRAM
@@ -450,7 +450,7 @@ once v =
 -- THE CENSUS
 
 census :: Maybe FilePath
-census = unsafePerformIO (Env.lookupEnv "GENG_FLOATIN_CENSUS")
+census = unsafePerformIO (Environment.lookup "GENG_FLOATIN_CENSUS")
 {-# NOINLINE census #-}
 
 report :: [Line] -> a -> a

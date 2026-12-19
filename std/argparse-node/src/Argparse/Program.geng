@@ -130,8 +130,8 @@ minMaxColumns =
 
 {-| Render a Document for the terminal we are talking to: wrapped to
 `maxColumns`, and with ANSI color stripped unless stdout/stderr is an
-interactive terminal and the user hasn't set NO_COLOR
-(https://no-color.org). -}
+interactive terminal and the user hasn't set NO_COLOR to a non-empty
+value (https://no-color.org). -}
 renderDoc : { useColor : Bool, maxColumns : Int } -> PP.Document -> String
 renderDoc { useColor, maxColumns } doc =
     PP.toStringWithOptions
@@ -162,8 +162,8 @@ applyFailure failure =
                 |> Task.andThen (\_ -> Node.setExitCode value)
 
 
-{-| How to render help and errors for the terminal the program runs in: colour
-only on an interactive terminal and when `NO_COLOR` is not set
+{-| How to render help and errors for the terminal the program runs in: color
+only on an interactive terminal and when `NO_COLOR` is unset or empty
 (https://no-color.org), and wrapped to its width. `Terminal.describe` answers
 without a permission, which a package may not mint.
 
@@ -179,7 +179,7 @@ renderOptions =
         (\terminal envVars ->
             { useColor =
                 terminal /= Nothing
-                    && not (Dict.member "NO_COLOR" envVars)
+                    && (Dict.get "NO_COLOR" envVars |> Maybe.withDefault "") == ""
             , maxColumns = maxColumnsFor terminal
             }
         )

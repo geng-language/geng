@@ -16,6 +16,7 @@ import Control.Monad (forM_, when)
 import Data.Char qualified as Char
 import Data.List qualified as List
 import Data.Time.Clock qualified as Clock
+import Environment qualified
 import Gren.Fingerprint qualified as Fingerprint
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
@@ -43,7 +44,7 @@ projectCache root =
 {-# NOINLINE projectCacheOverride #-}
 projectCacheOverride :: Maybe FilePath
 projectCacheOverride =
-  unsafePerformIO (Env.lookupEnv "GENG_PROJECT_CACHE")
+  unsafePerformIO (Environment.lookup "GENG_PROJECT_CACHE")
 
 -- | What the last build of __this project__ knew: its module list, each
 -- module's imports and fingerprint, and the build numbers (D99).
@@ -231,7 +232,7 @@ pruneCache home =
 keepDays :: IO Integer
 keepDays =
   do
-    given <- Env.lookupEnv "GENG_CACHE_KEEP_DAYS"
+    given <- Environment.lookup "GENG_CACHE_KEEP_DAYS"
     return $
       case given of
         Just text | not (null text) && all Char.isDigit text -> read text
@@ -258,7 +259,7 @@ packageArtifacts (ArtifactCache dir) name version fingerprint =
 getGengHome :: IO FilePath
 getGengHome =
   do
-    maybeCustomHome <- Env.lookupEnv "GENG_HOME"
+    maybeCustomHome <- Environment.lookup "GENG_HOME"
     case maybeCustomHome of
       Just customHome -> return customHome
       Nothing -> Dir.getXdgDirectory Dir.XdgCache "geng"

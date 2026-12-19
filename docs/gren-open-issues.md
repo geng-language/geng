@@ -108,7 +108,7 @@ elm/compiler were ported as well.
 | 235 | a `let` indented too little gives "UNFINISHED DEFINITION" with the wrong advice | reproduces | present, the same text | after |
 | 244 | the formatter drops or moves comments over a declaration | no formatter in 0.6.6 | fixed; a `{- -}` block's indented line goes from 2 to 3 spaces, then is stable | — |
 | 252 | `validate` calls an older-compiler previous version "corrupted" | not tried | different: "CANNOT INSTALL PREVIOUS VERSION", but every failure is mapped to that with `\_ ->`, so the reason is dropped, where an error should keep its reason | after |
-| 261 | a local dependency's compile error is not shown | reproduces | mostly fixed: names the package; `GENG_DEP_ERRORS=1` prints it (§TT37) | after: print it by default for a `[sources]` path |
+| 261 | a local dependency's compile error is not shown | reproduces | fixed: every dependency's errors are printed, then the package is named (Dnene178) | — |
 | 268 | a redundant branch in `when Array.popFirst` crashes (`Map.!`) | reproduces | fixed: REDUNDANT PATTERN | — |
 | 271, 390 | `--optimize` crashes (`Map.!`) destructuring a field never constructed | reproduces | fixed: builds, prints `0` | — |
 | 272 | a dependency's own path dependencies resolve against the application | not tried | different by design: a dependency's `[sources]` is ignored (packaging K9). But see §GI6 on the silent hang | — |

@@ -21,6 +21,7 @@ import Data.Name qualified as Name
 import Data.NonEmptyList qualified as NE
 import Data.OneOrMore qualified as OneOrMore
 import Data.Word (Word16)
+import Environment qualified
 import Gren.Interface qualified as I
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
@@ -34,7 +35,6 @@ import Reporting.Error.Literal qualified as Literal
 import Reporting.Error.Type qualified as TypeError
 import Reporting.Render.Type.Localizer qualified as Localizer
 import Reporting.Result qualified as R
-import System.Environment qualified as Env
 import System.IO.Unsafe (unsafePerformIO)
 import Type.Constrain.Module qualified as Type
 import Type.Resolve qualified as Resolve
@@ -348,7 +348,7 @@ arrowCount tipe =
 
 nodeTypeCheckEnabled :: Bool
 nodeTypeCheckEnabled =
-  unsafePerformIO (maybe False (/= "") <$> Env.lookupEnv "GENG_CHECK_NODE_TYPES")
+  unsafePerformIO (maybe False (/= "") <$> Environment.lookup "GENG_CHECK_NODE_TYPES")
 {-# NOINLINE nodeTypeCheckEnabled #-}
 
 -- | Write every module's Core to a directory, if @GENG_DUMP_IR@ names one.

@@ -83,7 +83,6 @@ def env(work: Path, build: str) -> dict[str, str]:
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
     e["GENG_HOME"] = str(WORK / "home")
-    e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     e["GENG_OWN_REPORT"] = str(work / f"report-{build}.tsv")
     e["GENG_OWN_ERRORS"] = str(work / f"errors-{build}.txt")

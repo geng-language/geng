@@ -47,4 +47,5 @@ its own code (`workspaces.md` Dnene126). `unproved` owes two goals it cannot
 prove and one it can, and every command refuses it: the application beside
 the repository's errors say whose they are, and the one inside's read as its
 own. `proved` passes all four. `does-not-compile` has a type error, which the
-application inside the repository is shown with no `GENG_DEP_ERRORS`.
+application inside the repository shows under its file's path, and the one
+outside under the package and module.

@@ -2,7 +2,8 @@
 
 A survey, written 2026-12-18 at geng-lang `31ee8aefd`, of every environment
 variable that the compiler, the programs it builds, the standard library and
-the scripts beside them read. It is the list to decide from, not a user
+the scripts beside them read. It has been brought up to date since then with
+§EV10 (Dnene178): one rule for an empty value, and `GENG_DEP_ERRORS` is gone. It is the list to decide from, not a user
 page: which variables a user should be told about, which stay developer
 switches, and what to change before they are presented.
 
@@ -29,14 +30,13 @@ variables, and are not listed.
 child with its own environment plus what it adds. *Program* is a program Geng
 built, at run time.
 
-**Set or empty.** Three conventions are in use, and the tables say which
-applies:
+**Set or empty.** Since Dnene178 (§EV10), **an empty value is unset**, for
+every variable the compiler, its runtimes and its tools read. A few
+switches count only one value, such as `1` or `exports`, and the tables
+say so. The exceptions are the platform's own variables in §EV5 (`TZ`,
+`PATH` and the rest), which mean what the platform says they mean.
 
-- *non-empty*: an empty value counts as unset;
-- *present*: any value counts, an empty one too;
-- *exact*: only the value named, such as `1`.
-
-## 1. Installing and running `geng`
+## EV1 · Installing and running `geng`
 
 | variable | read by | value | what it does |
 |---|---|---|---|
@@ -49,13 +49,13 @@ applies:
 | `GENG_CACHE_KEEP_DAYS` | BE | digits | How many days an unused cache directory is kept before pruning. The default is 30, and a value that is not all digits gives 30. The site's docs mention it. |
 | `XDG_CONFIG_HOME` | FE | directory | Where the user's `geng/config.toml` (`[sources]`) is; `~/.config` otherwise. Help mentions it. |
 | `HOME` / `USERPROFILE` | FE (via node's `os.homedir`) | directory | The fallback for the three above. |
-| `NO_COLOR` | FE, BE | non-empty | No color. The front end decides once and hands the backend `NO_COLOR=1` or `FORCE_COLOR=1`. |
-| `FORCE_COLOR` | FE, BE | FE: non-empty and not `0`; BE: present | Color even when the output is not a terminal. |
-| `GENG_DEP_ERRORS` | BE | present | Prints a dependency's compile errors, instead of the one-line "one of its modules does not compile" (§TT37). The site and CLAUDE.md mention it. |
+| `NO_COLOR` | FE, BE | set | No color. The front end decides once and hands the backend `NO_COLOR=1` or `FORCE_COLOR=1`. |
+| `FORCE_COLOR` | FE, BE | set, and not `0` | Color even when the output is not a terminal. |
 
 **Git, when `geng` fetches packages.** The front end runs git with the user's
-environment plus three variables, each added only if the user hasn't set it.
-Setting one yourself replaces Geng's default:
+environment plus three variables, each added only if the user hasn't set it
+(an empty one counts as not set). Setting one yourself replaces Geng's
+default:
 
 | variable | Geng's default | why |
 |---|---|---|
@@ -63,7 +63,7 @@ Setting one yourself replaces Geng's default:
 | `GIT_SSH_COMMAND` | `ssh -o BatchMode=yes -o ConnectTimeout=15` | ssh doesn't prompt either, and gives up on a host that doesn't answer. |
 | `GIT_ALLOW_PROTOCOL` | `file:git:http:https:ssh` | No `ext::` or other transports run commands. |
 
-## 2. Building native programs
+## EV2 · Building native programs
 
 All of these are read by the front end. The table under `geng help native`
 documents the first six.
@@ -84,7 +84,7 @@ documents the first six.
 `GENG_VALGRIND`, `GENG_ADDR2LINE` and `GENG_PERF`. Each names the tool to run
 in place of the one on `PATH`.
 
-## 3. Building for the BEAM
+## EV3 · Building for the BEAM
 
 All of these are read by the front end. The order is D390's: the flag, then
 the variable, then the bare name on `PATH`.
@@ -96,7 +96,7 @@ the variable, then the bare name on `PATH`.
 | `GENG_ERL` | program | The `erl` that `geng test` starts an application's tests with. When it is unset, the `erl` beside the resolved `escript` is used, or `erl` on `PATH`. |
 | `ERL_LIBS` | path list | Read to extend it: the build puts its library directories in front and keeps the user's value after them. |
 
-## 4. The checkers' reports and switches
+## EV4 · The checkers' reports and switches
 
 These are user-facing, and `geng help refinements` and `geng help quadratic`
 document the first five. The front end runs the checkers, so most of them are
@@ -107,19 +107,19 @@ environment on.
 |---|---|---|---|
 | `GENG_REFINE_JSON` | FE | file | Writes every goal checked, as JSON. |
 | `GENG_REFINE_SUMMARY` | FE | file | Writes the goals grouped by what was asked. |
-| `GENG_REFINE_PROFILE` | FE | file (present) | Writes the checker's work, by goal. Present also turns profiling on. |
-| `GENG_REFINE_EXPLAIN` | FE | present | Each refinement error names the values in its counterexample. |
+| `GENG_REFINE_PROFILE` | FE | file | Writes the checker's work, by goal. Setting it also turns profiling on. |
+| `GENG_REFINE_EXPLAIN` | FE | set | Each refinement error names the values in its counterexample. |
 | `GENG_QUAD_REPORT` | BE | file | Lists the quadratic shapes (`geng help quadratic`). |
 | `GENG_REFINE_REPORT` | FE | file | The refinement report as text. Not in help. |
-| `GENG_REFINE_QUERIES` | FE | file (present) | Writes the solver queries. Present also asks the worker to keep them. Not in help. |
+| `GENG_REFINE_QUERIES` | FE | file | Writes the solver queries. Setting it also asks the worker to keep them. Not in help. |
 | `GENG_REFINE_ERRORS` | FE | file | Writes the refinement errors as laid out. Not in help. |
 | `GENG_OWN_ERRORS` | FE | file | Writes the ownership errors. Not in help. |
-| `GENG_OWN_REPORT` | FE, BE | file (FE), non-empty (BE) | Appends the ownership checker's lines. In the backend, it also stages every build for the check. Not in help. |
-| `GENG_REFINE_CORE` | FE: present; BE: non-empty | flag | Checks `core`'s goals too, and stages all of `core`. |
-| `GENG_REFINE_EVERY_MODULE` | FE: present; BE: non-empty | flag | Checks every module, not only those that owe a check. |
-| `GENG_UNCHECKED_REFINEMENTS` | FE: present; BE: non-empty | flag | A goal the checker didn't prove no longer stops the build, and stderr says so on every build. It never lets an ownership refusal through (D977). |
+| `GENG_OWN_REPORT` | FE, BE | file | Appends the ownership checker's lines. In the backend, it also stages every build for the check. Not in help. |
+| `GENG_REFINE_CORE` | FE, BE | set | Checks `core`'s goals too, and stages all of `core`. |
+| `GENG_REFINE_EVERY_MODULE` | FE, BE | set | Checks every module, not only those that owe a check. |
+| `GENG_UNCHECKED_REFINEMENTS` | FE, BE | set | A goal the checker didn't prove no longer stops the build, and stderr says so on every build. It never lets an ownership refusal through (D977). |
 
-## 5. What a built program reads at run time
+## EV5 · What a built program reads at run time
 
 ### Geng's own
 
@@ -133,7 +133,7 @@ environment on.
 | `GENG_SIMULATION_SEED`, `GENG_SIMULATION_LATE`, `GENG_SIMULATION_START` | JS built with `--simulate` | numbers | Seed (1), how late a timer fires in ms (0), and `Time.now` at time 0 (2030-01-01). The simulation's own config, `globalThis.__gengSimulation`, wins over these. |
 
 The four native runtime variables are read with `secure_getenv` on glibc, so
-a setuid or setcap program ignores them (security review N4: the report files
+a setuid or setcap program ignores them, and an empty one is unset (security review N4: the report files
 would be written with that privilege to a path the caller chose).
 
 ### Boehm's, in every native program
@@ -154,7 +154,7 @@ environment reads on, so every native program honors its 33 variables:
 > `GC_UNMAP_THRESHOLD`, `GC_USE_ENTIRE_HEAP`, `GC_USE_GETWRITEWATCH`
 
 None of these is documented, and some of them (`GC_DONT_GC`, `GC_ENABLE_INCREMENTAL`,
-`GC_FIND_LEAK`) change how a Geng program behaves. See §9 item 4.
+`GC_FIND_LEAK`) change how a Geng program behaves. See §EV9 item 4.
 
 ### The standard library's, which follow the platform
 
@@ -165,18 +165,18 @@ None of these is documented, and some of them (`GC_DONT_GC`, `GC_ENABLE_INCREMEN
 | `HOME` (Linux), `USERPROFILE` (Windows) | `os` | The home directory. |
 | `PATH` | `os` and `node` `ChildProcess` | Resolving a program to spawn. |
 | `PATHEXT`, `comspec` | `node` `ChildProcess` (Windows) | Which extensions run, and the shell. |
-| `NO_COLOR` | `argparse-node/-os/-beam`, `test-runner-node/-os`, `tools/format`, `tools/coverage` | No color (*present*: any value). |
+| `NO_COLOR` | `argparse-node/-os/-beam`, `test-runner-node/-os`, `tools/format`, `tools/coverage` | No color, when set and not empty (no-color.org's rule, and the compiler's). |
 
 A program's own reads through `Node.getEnvironmentVariables`,
 `Os.Env.getEnvironmentVariables` and `Beam.getEnvironmentVariables` are its
 own business, and are not listed.
 
-## 6. Between the front end and the backend
+## EV6 · Between the front end and the backend
 
 The front end sets these for the backend; the user isn't meant to. Since
-`startBackend` (`Main.geng:3183`), the first nine are *scrubbed*: each one
-the front end didn't set for this run is passed as empty, so a value in the
-user's shell never reaches the backend.
+`startBackend` (`Main.geng`), the first nine are *scrubbed*: each one
+the front end didn't set for this run is passed as empty, which the backend
+reads as unset, so a value in the user's shell never reaches the backend.
 
 | variable | set by | what it tells the backend |
 |---|---|---|
@@ -189,17 +189,17 @@ user's shell never reaches the backend.
 | `GENG_OWN_FACTS` | the same, and refine | The facts file to put into docs. |
 | `GENG_OWN_PACKAGES` | workspace builds | Lines of package name, a tab, and directory: errors in those packages are printed with their file paths. |
 | `GENG_PROJECT_CACHE` | `geng test` | The cache directory for a build that isn't the project's own (`.geng/test/<runtime>/`, Dnene123). |
-| `GENG_HOME` | always | See §1. Set, not scrubbed. |
+| `GENG_HOME` | always | See §EV1. Set, not scrubbed. |
 | `GENG_STAGE_WRITE` | BEAM and native builds | `passed:<dir>`: stop after the passes and write the Core there, since the BEAM and C backends are Geng code. These builds **refuse to start** when `GENG_STAGE_WRITE` or `GENG_STAGE_READ` is already set, rather than override a developer's setting. |
 
-## 7. Compiler developers' switches (backend)
+## EV7 · Compiler developers' switches (backend)
 
 All of these are read once per process. A user is never told about them; the
 harness and `geng profile` set some.
 
 | variable | value | what it does |
 |---|---|---|
-| `GENG_DUMP_IR` | directory (empty = `.`) | Writes each module's Core as it is compiled. |
+| `GENG_DUMP_IR` | directory | Writes each module's Core as it is compiled. |
 | `GENG_DUMP_PROGRAM_IR` | directory | The whole program's Core, before the passes. |
 | `GENG_DUMP_PASSED` | directory | The program's Core after the passes, as text and wire. |
 | `GENG_DUMP_WIRE` | directory | The encoded modules. |
@@ -225,9 +225,14 @@ harness and `geng profile` set some.
 | `GENG_CORE_FINGERPRINT` | file | Writes `core`'s fingerprint, for `harness/refine.py`. |
 | `GENG_BOOTSTRAP` | directory | The front end's first build in `build_front_end.sh`, which is neither refinement- nor ownership-checked. It counts only when it names the binary's own directory and the build runs from there. It says so on stderr. |
 
-## 8. Scripts beside the toolchain
+## EV8 · Scripts beside the toolchain
 
 These aren't the toolchain, and are listed so that the list is complete.
+
+The front end also hands one variable to itself: `GENG_EVERY_MEMBER`, `1`
+when `geng test` at a workspace's root runs each member, so that a member
+with no tests says so and passes (Dnene124). It is missing from the first
+version of this survey.
 
 - **`compiler/build_front_end.sh`** sets `GENG_STD` (keeping one already
   set), `GENG_BIN` and `GENG_BOOTSTRAP`.
@@ -248,31 +253,30 @@ These aren't the toolchain, and are listed so that the list is complete.
 - **`std/format/tests`** reads `GREN_FORMAT_NODE`.
 - **`tools/coverage/run-coverage.sh`** sets `GENG_BIN` and `GENG_STD`.
 
-## 9. Things found, for the decision
+## EV9 · Things found, for the decision
 
-1. **`NO_COLOR` has two rules.** The front end and the backend count it only
-   when it is non-empty, which is what no-color.org asks. `argparse`, the test
-   runners, `tools/format` and `tools/coverage` count it when it is present
-   (`Dict.member`), so `NO_COLOR=` turns color off there and not in `geng`.
-   `FORCE_COLOR=0` is "off" in the front end and "on" in the backend. That
-   difference never shows, since the backend only ever sees the front end's
-   `1`.
-2. **Present versus non-empty in the refinement switches.**
-   `GENG_REFINE_CORE`, `GENG_REFINE_EVERY_MODULE` and
-   `GENG_UNCHECKED_REFINEMENTS` are *present* in the front end and
-   *non-empty* in the backend. With `GENG_REFINE_CORE=` (empty), the front end
-   asks for `core`'s goals while the backend stages only what owes a check. I
-   haven't run this; it is what the code says.
+1. **`NO_COLOR` had two rules.** *Fixed by Dnene178 (§EV10).* The front end
+   and the backend counted it only when it was non-empty, which is what
+   no-color.org asks. `argparse`, the test runners, `tools/format` and
+   `tools/coverage` counted it whenever it was present (`Dict.member`), so
+   `NO_COLOR=` turned color off there and not in `geng`. `FORCE_COLOR=0` was
+   "off" in the front end and "on" in the backend.
+2. **Present versus non-empty in the refinement switches.** *Fixed by
+   Dnene178.* `GENG_REFINE_CORE`, `GENG_REFINE_EVERY_MODULE` and
+   `GENG_UNCHECKED_REFINEMENTS` counted when present in the front end and
+   when non-empty in the backend. With `GENG_REFINE_CORE=` (empty), the
+   front end would ask for `core`'s goals while the backend staged only what
+   owes a check.
 3. **About half the user-facing ones are undocumented for users.** `geng help`
-   names most of §2, the first five of §4, and `GENG_GC_PAUSES` from §5. The
-   site names `GENG_HOME`, `GENG_CACHE_KEEP_DAYS` and `GENG_DEP_ERRORS`, and
+   names most of §EV2, the first five of §EV4, and `GENG_GC_PAUSES` from
+   §EV5. The site names `GENG_HOME` and `GENG_CACHE_KEEP_DAYS`, and
    INSTALL.md names `GENG_BIN`, `GENG_STD` and `GENG_HELP`. Nothing names:
-   - from §3: `GENG_ERLC`, `GENG_ESCRIPT`, `GENG_ERL`;
-   - from §4: `GENG_REFINE_REPORT`, `GENG_REFINE_QUERIES`,
+   - from §EV3: `GENG_ERLC`, `GENG_ESCRIPT`, `GENG_ERL`;
+   - from §EV4: `GENG_REFINE_REPORT`, `GENG_REFINE_QUERIES`,
      `GENG_REFINE_ERRORS`, `GENG_OWN_ERRORS`, `GENG_OWN_REPORT`,
      `GENG_REFINE_CORE`, `GENG_REFINE_EVERY_MODULE`,
      `GENG_UNCHECKED_REFINEMENTS`;
-   - from §5: `GENG_LOG_LEVEL` (the `Log` module's docs do mention it),
+   - from §EV5: `GENG_LOG_LEVEL` (the `Log` module's docs do mention it),
      `GENG_NURSERY`, `GENG_NURSERY_STATS`, and the simulation's three;
    - `XDG_CACHE_HOME` and `LOCALAPPDATA`.
 
@@ -287,8 +291,8 @@ These aren't the toolchain, and are listed so that the list is complete.
    Building Boehm with `-DNO_GETENV` would turn all of them off. That would
    also drop `GC_MARKERS`/`GC_NPROCS`, which someone might want, so it is a
    decision, not a fix.
-5. **The scrubbing in §6 covers nine of the hand-off variables, not all of
-   them.** `GENG_OWN_REPORT`, `GENG_QUAD_REPORT` and every §7 switch pass from
+5. **The scrubbing in §EV6 covers nine of the hand-off variables, not all of
+   them.** `GENG_OWN_REPORT`, `GENG_QUAD_REPORT` and every §EV7 switch pass from
    the user's shell to the backend. That is how the harness drives them. It
    also means a stray `GENG_CORE_PASSES=none` or `GENG_WIRE=1` left in a shell
    quietly changes every build, and nothing says so. The two exceptions are
@@ -297,10 +301,110 @@ These aren't the toolchain, and are listed so that the list is complete.
 6. **`GENG_LOG_LEVEL` is JS and native only**, by design: on the BEAM,
    `logger`'s own configuration decides. A user page would have to say so.
 7. **Spelling of the values.**
-   - §2's flag variables are split on spaces with no quoting, so a path with
-     a space can't be given.
+   - §EV2's flag variables are split on spaces with no quoting, so a path
+     with a space can't be given.
    - `GENG_CACHE_KEEP_DAYS` falls back to 30 on a bad value and says nothing.
    - `GENG_STAGE_*` is fatal on a bad value.
-   - The dump directories treat empty as `.`.
 
-   That makes three policies for a malformed value.
+   That makes two policies for a malformed value. (The dump directories
+   treated an empty value as `.`, a third; since Dnene178 it is unset.)
+8. **`docs/state-of-geng.md` names two variables nothing reads:**
+   `GENG_CORE` and `GENG_DUMP_CORE`. They are older names, left in that
+   document.
+
+## EV10 · Dnene178 · One rule for an empty value, and a dependency's errors always shown (2026-12-18, on nene)
+
+**Dnene178 · An environment variable whose value is empty is not set,
+everywhere the toolchain reads one; and a dependency that does not compile
+is always reported with its errors.** Decided by Gilbert after reading this
+survey, for §EV9's items 1 and 2 and for `GENG_DEP_ERRORS`.
+
+*One rule.*
+- The front end reads its environment once, through
+  `Terminal.Environment.read`, which drops every empty value. `Main.start`
+  reads it that way, and so do `PackageInstall`'s two reads.
+- The backend reads every variable through `Environment.lookup`
+  (`compiler/compiler/src/Environment.hs`), which answers `Nothing` for an
+  empty one.
+- The native runtime's `runtime_env` does the same.
+- `argparse-node/-os/-beam`, `test-runner-node/-os`, `tools/format` and
+  `tools/coverage` count `NO_COLOR` only when it is non-empty.
+- The backend's `FORCE_COLOR` follows the front end's rule: set, and not `0`.
+
+The front end's scrubbing of hand-off variables (§EV6) passes an empty value
+for each one it didn't set, so the rule is also what makes the scrubbing
+work. Children are still started with the environment as it was, empty values
+included: only the reading changed.
+
+Two behaviors moved:
+- A dump directory (`GENG_DUMP_IR=` and the rest) given as empty used to be
+  the current directory. It is now unset.
+- `GENG_STAGE_READ=` or `GENG_STAGE_WRITE=` given as empty used to be
+  fatal. It is now unset too.
+
+Checked by hand: `NO_COLOR= FORCE_COLOR=1 geng make` writes color (14
+escape sequences in a failing build's report), and `NO_COLOR=1 FORCE_COLOR=1`
+writes none.
+
+*A dependency's errors.* `GENG_DEP_ERRORS` is removed. Without it, a
+dependency whose module didn't typecheck was reported only as "One of its
+modules does not compile. Set GENG_DEP_ERRORS=1…". That gives the person
+building nothing to act on, to report, or to fix. The reason it was opt-in
+was that "pages of someone else's type errors would bury" a packaging problem
+(the old comment on `reportDepError`). It doesn't hold up: the errors are
+the problem, and the report after them still names the package and its
+version.
+
+`Gren.Details` used to print the errors to stderr as they happened. It now
+collects them, from every module of the package that fails to parse or
+typecheck, and `Exit.BD_BadBuild` carries them. Collecting them, instead of
+printing them unconditionally, is what keeps `--report=json` well-formed: the
+JSON report and stray text would both have been on stderr.
+
+The report has two forms:
+- **In the terminal** (`Help.DependencyReport`): each module's errors,
+  sorted by module, and then `PROBLEM BUILDING DEPENDENCIES` with the
+  reason. The reason is "one of its modules does not compile, and its errors
+  are above", or "some of its modules do not compile, and their errors are
+  above".
+- **In JSON**: `{"type":"compile-errors","errors":[…],"dependency":{the
+  error report naming the package}}`. A reader of `compile-errors` that
+  ignores the new key reads it as before.
+
+A module's path is its file's for one of the project's own packages
+(`GENG_OWN_PACKAGES`, Dnene126), as before. For any other package it is the
+package and module, such as `example.com/lib/Lib`, because the backend is
+given a dependency's sources and not where they are. A module that doesn't
+parse used to be reported as a one-line reason. It now comes with its syntax
+error, and every module that doesn't parse is shown, not only the first.
+
+Checked by hand on an application whose path dependency had a syntax error
+in one module, and later type errors in two:
+- the syntax error was shown under `example.com/lib/Other`;
+- the two type errors were shown in module order;
+- the reason was in the plural;
+- `--report=json` gave the JSON above.
+
+The harness no longer sets the variable in `browser.py`, `oracle.py`,
+`own.py`, `quad.py`, `refine.py`, `run.py`, `suites.py` or the two
+`scripts/ryu-*-sweep.py`. Scripts under `bench/` still set it. They are
+records of past measurements, and the variable is now ignored.
+`corpus/reject/capability-in-a-dependency` and
+`corpus/refine/package/does-not-compile` expected the errors before, under
+the variable, and they expect the same now without it.
+
+**The gates**, every one but `fmt-fuzz` (no syntax changed), on nene. They
+pass but for `simulation`, and three that moved for reasons older than this
+work, each fixed here:
+- **`core-golden`, `fmt` and `beam`** failed on
+  `corpus/accept/node-filesystem-watch`, whose rows changed in the commit
+  before this one (§DC26's `watchRecursive`) without its goldens. They are
+  re-recorded and pass.
+- **`scaling`**: the `fmt-wide` canary's probe still pinned
+  `compiler-common`, renamed `compiler` by §RL22.27. Its pin is renamed, and
+  the probe gives its 2 series with no failure.
+- **`simulation`'s `hello-native`** recording holds the native binary, which
+  `runtime_env` changed; it is re-recorded. The gate's 6 other failures
+  are older: since §DC26 the front end imports `FileSystem.watch` and the
+  `HttpServer` externs, which have no simulation, so `geng simulate`
+  cannot build the front end. They are not fixed here.
