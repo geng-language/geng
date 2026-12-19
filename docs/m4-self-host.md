@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; six questions for Gilbert in §SH9.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 is next.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -315,3 +315,40 @@ thing it can be checked against is Core as lowered.
 6. **Byte-identical JavaScript in P2,** a comparison no gate makes today?
    Leaning: yes. `run` alone would let a difference through that no case
    happens to observe. A text diff over the corpus's JavaScript is cheap.
+
+## SH10 · Decided (Gilbert, 2026-12-18)
+
+Gilbert took all six leanings of §SH9:
+
+- **Dgmk101 · The solver is ported and measured first (P1)**, with a
+  constraint dump the Haskell writes for that phase only. The measurement on
+  puritty's `Main`, on node and natively, is a decision point before P2.
+- **Dgmk102 · Errors match the Haskell's text byte for byte** through P4.
+  Before the front is ported, corpus cases pin the Haskell's syntax messages,
+  which about a dozen reject cases cover today. Better messages wait until the
+  Haskell is gone.
+- **Dgmk103 · Stage 1 is built against stage 0's own standard library.** The
+  branch's `std/` is read from stage 2 on, so the compiler uses a new `core`
+  function only after a stage 0 that has it is pinned.
+- **Dgmk104 · The compiler in Geng runs on node through P4**, every phase is
+  benchmarked on node and natively as `bench/native-self` is, and the host is
+  chosen at P5 on those numbers.
+- **Dgmk105 · Stage 0, until `v0.1.0` is published, is a binary tarball built
+  here from `main`**, pinned by its SHA-256, and replaced by the release's
+  tarball when nene publishes it.
+- **Dgmk106 · P2 compares the generated JavaScript byte for byte** with the
+  Haskell's over the corpus, beside `run`.
+
+**What stage 0 is.** It is the binary tarball unpacked, as
+`release/tree/build.sh install` lays it out: `bin/geng` (a shell wrapper
+running node on `lib/geng/bin/geng.js`), `geng.js` (the 0.1.0 command line,
+`compiler/app`), `geng-backend` (the 0.1.0 Haskell binary, stripped),
+`lib/geng/std/` (0.1.0's standard library), and `help/`, `VERSION`,
+`SOURCES` and the licences. Node, `erlc` and the C compiler are the
+machine's. Stage 0 holds a Haskell binary, but a released, frozen one:
+building with it needs no GHC and none of this tree's Haskell. After P5,
+the first release built by the compiler in Geng becomes stage 0, and the
+bootstrap holds no Haskell at all. The wrapper takes `GENG_BIN` and
+`GENG_STD` from the environment, and the gates set both. So P0 runs stage 0
+with them cleared, or the workspace's binary and `std/` would be doing the
+compiling.
