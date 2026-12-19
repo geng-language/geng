@@ -5650,3 +5650,46 @@ release needs a `CHANGELOG.md`, though it says only that 0.1.0 is the first.
   names where the grammar is.
 - The notes list the editor files under the tools, and the known limit is
   now that there is no language server.
+
+### RL22.35 · A missing git is reported as one (Dnene184; 2026-12-19, on nene)
+
+**Found by the release gate.** `release.sh` on 53434a93b failed one check in
+all three images: `geng package validate` in a package with no repository
+expected `FAILED TO FETCH VERSIONS`, and said instead:
+
+    -- NOT IN A GIT REPOSITORY ---------------------------------------------
+    A package is published from a git repository, so I asked git where this
+    one is in its repository, so I tried to execute:
+        git rev-parse --show-prefix
+    But it returned the following error message:
+        Exit code: ENOENT
+
+Since Dnene172 (§RL22.29) `validate` asks git where the package is before it
+lists the tags, so the first git it runs is a different command. The images
+have no git, by design, and the spawn's `ENOENT` was reported as a failure
+of the command, under the title of what the command was for: a user
+without git was told the package is not in a repository.
+
+**Dnene184.** A git that cannot be started for `ENOENT` is `Git.NoGit`,
+reported under its own title whatever command asked:
+
+    -- GIT NOT FOUND --------------------------------------------------------
+    A package is published from a git repository, so I asked git where this
+    one is in its repository, but I could not find git on your PATH.
+
+    Geng fetches packages, and reads a package's versions, with git. Install
+    it from your system's packages, then run this again.
+
+Where a resolver lists what it tried for an identifier, the attempt's
+reason is `git is not on the PATH`. The release session's check is now
+`geng package validate, no git`, expecting `GIT NOT FOUND`. With git on the
+`PATH` and no repository, the report is still `NOT IN A GIT REPOSITORY`,
+with git's own message.
+
+**The same run's other failure** was a race in a test:
+`corpus/accept/os-process-terminal` asks what is in a terminal's foreground
+while `sh` runs `sleep` with job control, and polled until anything was.
+The shell's child takes the foreground before it runs `sleep`, so on
+`geng-c-gcc` it once answered `sh` (10 runs again: all passed). It now polls
+until the foreground is not `sh`, so a program that does report the shell
+still fails, at the last of its 40 tries.

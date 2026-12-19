@@ -329,14 +329,16 @@ whereItIs cp =
             )
 
 
-{-| The foreground asked every 50 ms until something is in it, `tries`
-times at most. -}
+{-| The foreground asked every 50 ms until something other than the shell
+is in it, `tries` times at most. The shell's child takes the foreground
+before it runs `sleep`, so for a moment it is `sh`; one that stays `sh`
+still answers it, at the last try. -}
 untilInFront : Int -> Process.Terminal -> Task Error (Maybe String)
 untilInFront tries term =
     Process.foreground term
         |> Task.andThen
             (\got ->
-                if got /= Nothing || tries <= 1 then
+                if (got /= Nothing && got /= Just "sh") || tries <= 1 then
                     Task.succeed got
 
                 else
