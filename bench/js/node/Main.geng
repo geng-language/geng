@@ -16,7 +16,7 @@ import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path
 import Geng.Core.Link as Link
-import JsAll
+import Geng.Js.Build as Build
 import Node
 import Task exposing (Task)
 
@@ -42,8 +42,9 @@ run vars fs =
             Dict.get "JS_ORDER" vars |> Maybe.withDefault ""
     in
     Task.await (FileSystem.listDirectory fs (Path.fromPosixString from) |> Task.mapError FileSystem.errorToString) <| \entries ->
-    Task.await (entries |> Array.map (\entry -> Path.filenameWithExtension entry.path) |> Array.keepIf JsAll.isCore |> Array.sort |> Array.map (read fs from) |> Task.sequence) <| \files ->
-        when JsAll.link files is
+    Task.await (entries |> Array.map (\entry -> Path.filenameWithExtension entry.path) |> Array.keepIf Build.isCore |> Array.sort |> Array.map (read fs from) |> Task.sequence) <| \files ->
+        -- the bench never sets GENG_EXTERN_BODIES
+        when Build.link { bodies = False } files is
             Err problem ->
                 Task.fail problem
 
@@ -61,7 +62,7 @@ run vars fs =
                             Task.await (readText fs (dir ++ "/request.txt")) <| \request ->
                             Task.await (table fs (dir ++ "/externs")) <| \externs ->
                             Task.await (optionalTable fs (dir ++ "/sources")) <| \sources ->
-                                when JsAll.emit linked { request = String.split "\n" request |> Array.takeFirst 3, externs = externs, sources = sources } is
+                                when Build.emit linked { request = String.split "\n" request |> Array.takeFirst 3, externs = externs, sources = sources } is
                                     Ok text ->
                                         write fs outFile text
 
@@ -125,7 +126,7 @@ table fs dir =
             |> Task.map (Array.foldl (\x acc -> Dict.set x.key x.text acc) Dict.empty)
 
 
-read : FileSystem.Permission -> String -> String -> Task String JsAll.File
+read : FileSystem.Permission -> String -> String -> Task String Build.File
 read fs directory name =
     FileSystem.readFile fs (Path.append (Path.fromPosixString name) (Path.fromPosixString directory))
         |> Task.mapError (\e -> name ++ ": " ++ FileSystem.errorToString e)

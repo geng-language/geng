@@ -1095,6 +1095,25 @@ fails the gate with how to install it.
 On nene, 2026-12-19, each stage took about 21 s and 1.4 GiB, and all three
 were the same bytes as the `compiler/app` of `v0.1.0`.
 
+## The JavaScript backend in Geng against the binary's: `js.py`
+
+Since the cut (`docs/m4-self-host.md` §SH17, Dnene190) every JavaScript
+build's file is written by the backend in Geng (`internal/js-backend`), on
+the front end's backend worker, from the `passed` stage and the request the
+compiler binary leaves in `GENG_JS_HANDOFF`; the other gates hold it there.
+`js.py` holds it to the binary's own JavaScript backend, which still writes
+the file under `GENG_JS_BACKEND=binary`: it runs `bench/js/run.py` in dev and
+under `--optimize`, which stages every accept case and every `corpus/browser`
+case, emits each variant from the stage with the binary (a bare `.js`, a
+Node script with a source map, a simulation where every extern has one, a
+page with a source map and a script a page loads), has the backend in Geng
+write the same request, and compares the files byte for byte (Dgmk106,
+Dnene188). It is the gate until the binary's backend is retired.
+
+```bash
+./harness/js.py -j 8
+```
+
 ## What the tests run: `coverage.py`
 
 `./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It

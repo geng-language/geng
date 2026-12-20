@@ -41,6 +41,7 @@ import Terminal.Format
 import Terminal.Guide
 import Terminal.Help
 import Terminal.Init
+import Terminal.Js
 import Terminal.Native
 import Terminal.Own
 import Terminal.PackageBump
@@ -120,6 +121,9 @@ serveBackend request =
 
             Ok { target = "beam", value = value } ->
                 Terminal.Beam.serve fsPermission fromString value
+
+            Ok { target = "js", value = value } ->
+                Terminal.Js.serve fsPermission fromString value
 
             Ok { target = "fmt", value = value } ->
                 Terminal.Format.serve fsPermission toString fromString value
@@ -2961,8 +2965,32 @@ checkedBackend context compilerPath given resolution talk =
                 Nothing ->
                     given
     in
-    ownPackagesOf context resolution
-        |> Task.andThen (\found -> checkedBackendWith context compilerPath environment (Terminal.Refine.sourcesOf resolution) found.own talk)
+    -- A JavaScript build's file is written here, by the backend in Geng:
+    -- the binary leaves the stage and the request in the hand-off (geng-lang
+    -- `m4-self-host.md` §SH17, Dnene190). Any other build leaves it empty.
+    -- `GENG_JS_BACKEND=binary` keeps the binary's own JavaScript, which
+    -- `bench/js` holds the backend in Geng to.
+    if Dict.get "GENG_JS_BACKEND" context.envVars == Just "binary" then
+        ownPackagesOf context resolution
+            |> Task.andThen (\found -> checkedBackendWith context compilerPath environment (Terminal.Refine.sourcesOf resolution) found.own talk)
+
+    else
+        Terminal.Js.prepare context.fsPermission
+            |> Task.andThen
+                (\handoff ->
+                    ownPackagesOf context resolution
+                        |> Task.andThen
+                            (\found ->
+                                checkedBackendWith context
+                                    compilerPath
+                                    (Dict.set "GENG_JS_HANDOFF" (context.pathToString handoff) environment)
+                                    (Terminal.Refine.sourcesOf resolution)
+                                    found.own
+                                    talk
+                            )
+                        |> Task.onError (\report -> Terminal.Js.abandon context.fsPermission handoff |> Task.andThen (\_ -> Task.fail report))
+                        |> Task.andThen (Terminal.Js.finish { fs = context.fsPermission, stdout = context.stdout, toString = context.pathToString, report = Basics.not talk.headless } handoff)
+                )
 
 
 {-| `checkedBackend` with the project's own packages found: the checker reads

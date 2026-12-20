@@ -88,7 +88,7 @@ def variants(where: Path, emit, table) -> str:
     for i, (name, output, flags) in enumerate(table):
         d = where / name
         d.mkdir()
-        env = {"GENG_STAGE_READ": f"passed:{where}", "GENG_DUMP_JS_REQUEST": str(d / "request")}
+        env = {"GENG_STAGE_READ": f"passed:{where}", "GENG_DUMP_JS_REQUEST": str(d / "request"), "GENG_JS_BACKEND": "binary"}
         if i == 0:
             env["GENG_DUMP_LINK_ORDER"] = str(where / "order.txt")
         proc = emit(str(d / output), flags, env)
@@ -199,7 +199,7 @@ def stage_dirs() -> list[Path]:
 def project(name: str, driver: str, target: run.Target) -> Path:
     where = WORK / name
     shutil.rmtree(where, ignore_errors=True)
-    shutil.copytree(HERE / "src", where / "src")
+    (where / "src").mkdir(parents=True)
     shutil.copyfile(HERE / driver / "Main.geng", where / "src" / "Main.geng")
     target.write_manifest(where, PACKAGES)
     return where

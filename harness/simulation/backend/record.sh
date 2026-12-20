@@ -9,9 +9,10 @@
 # ../record-backend.py, with a cache of its own, and writes to OUT what the
 # stand-in replays: the command it was given, the answer it was given after
 # its stage line, its output before and after that line, its errors, its exit
-# status, its stage, and the files it wrote in the project. The paths that
-# name where it was made are written as @PROJECT@, @CORE@, @CACHE@ and
-# @STAGE@, which the stand-in puts back as the simulation's own, and the
+# status, its stage, the files it wrote in the project, and for a JavaScript
+# build what it left in GENG_JS_HANDOFF (handoff/, §SH17). The paths that
+# name where it was made are written as @PROJECT@, @CORE@, @CACHE@,
+# @STAGE@ and @HANDOFF@, which the stand-in puts back as the simulation's own, and the
 # backend's build, in its cache directory's name and the project's
 # .geng/<build>/, as @BACKEND@.
 # A BEAM build's erlc and escript runs, and a native build's clang runs, are
@@ -50,6 +51,8 @@ env = json.load(open(run + "/env.json"))
 names = [(work + "/project", "@PROJECT@"), (core, "@CORE@"), (work + "/cache", "@CACHE@")]
 if env.get("GENG_REFINE_STAGE"):
     names.append((env["GENG_REFINE_STAGE"], "@STAGE@"))
+if env.get("GENG_JS_HANDOFF"):
+    names.append((env["GENG_JS_HANDOFF"], "@HANDOFF@"))
 def normal(data):
     for path, name in names:
         data = data.replace(path.encode(), name.encode())
@@ -100,7 +103,7 @@ def copy_tree(src, name):
             rel = re.sub(r"^\.geng/[0-9]+\.[0-9]+\.[0-9]+-geng\.[0-9a-f]+/", ".geng/@BACKEND@/", rel)
             os.makedirs(os.path.dirname(os.path.join(out, name, rel)), exist_ok=True)
             put(os.path.join(name, rel), steady(open(os.path.join(base, f), "rb").read()))
-for tree, name in (("tree-GENG_REFINE_STAGE", "stage"), ("written-held", "written-held"), ("written", "written")):
+for tree, name in (("tree-GENG_REFINE_STAGE", "stage"), ("tree-GENG_JS_HANDOFF", "handoff"), ("written-held", "written-held"), ("written", "written")):
     copy_tree(os.path.join(run, tree), name)
 for n, r in enumerate(runs[1:]):
     tool = os.path.join(work, "rec", r)

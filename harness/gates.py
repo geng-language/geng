@@ -109,9 +109,12 @@ GATES = {
     # stages 1, 2 and 3 cold, and stage 3 is stage 2 byte for byte
     # (m4-self-host.md §SH11, Dnene185).
     "stage0": ["stage0.py"],
+    # The JavaScript backend in Geng against the binary's own, every file
+    # byte for byte, dev and --optimize (m4-self-host.md §SH17, Dnene190).
+    "js": ["js.py"],
     "fmt-fuzz": ["fmt-fuzz.py"],
 }
-TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "fmt-fuzz"}
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "js", "fmt-fuzz"}
 
 
 # Gates that measure wall-clock time, and so run alone before the rest.
@@ -130,7 +133,7 @@ FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
-    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "stage0": 70, "fmt-fuzz": 2100,
+    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "stage0": 70, "js": 1500, "fmt-fuzz": 2100,
 }  # fmt: skip
 
 # The two gates split into a job per target: `run.py` runs its targets one

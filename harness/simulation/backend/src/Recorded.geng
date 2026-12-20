@@ -73,14 +73,15 @@ loadAll places =
 
 
 {-| The recording's names for the simulation's paths, both ways. -}
-placeholders : Places -> String -> { toRecorded : String -> String, fromRecorded : String -> String }
-placeholders places stage =
+placeholders : Places -> { stage : String, handoff : String } -> { toRecorded : String -> String, fromRecorded : String -> String }
+placeholders places dirs =
     let
         names =
             [ { name = "@PROJECT@", value = places.project }
             , { name = "@CORE@", value = places.core }
             , { name = "@CACHE@", value = places.cache }
-            , { name = "@STAGE@", value = stage }
+            , { name = "@STAGE@", value = dirs.stage }
+            , { name = "@HANDOFF@", value = dirs.handoff }
             , { name = "@BACKEND@", value = "0.0.0-geng.simulated" }
             ]
                 |> Array.keepIf (\n -> n.value /= "")
@@ -106,7 +107,7 @@ tool fs places name =
                     (\recordings ->
                         let
                             names =
-                                placeholders places ""
+                                placeholders places { stage = "", handoff = "" }
 
                             given =
                                 Array.map names.toRecorded started.arguments
@@ -177,11 +178,16 @@ replay fs places talking recordings =
         stage =
             Dict.get "GENG_REFINE_STAGE" talking.environment |> Maybe.withDefault ""
 
+        -- where a JavaScript build's binary leaves the stage and the
+        -- request for the front end (geng-lang m4-self-host.md §SH17)
+        handoff =
+            Dict.get "GENG_JS_HANDOFF" talking.environment |> Maybe.withDefault ""
+
         toRecorded =
-            (placeholders places stage).toRecorded
+            (placeholders places { stage = stage, handoff = handoff }).toRecorded
 
         fromRecorded =
-            (placeholders places stage).fromRecorded
+            (placeholders places { stage = stage, handoff = handoff }).fromRecorded
 
         recordedIn recording name =
             Dict.get name recording |> Maybe.map text |> Maybe.withDefault ""
@@ -197,12 +203,12 @@ replay fs places talking recordings =
                         same "the command" (Array.first recordings |> Maybe.map (\r -> recordedIn r "command") |> Maybe.withDefault "") (toRecorded command)
                             |> Task.map (\_ -> Dict.empty)
             )
-        |> Task.andThen (\recording -> replayOne fs fromRecorded talking stage places (recordedIn recording) recording)
+        |> Task.andThen (\recording -> replayOne fs fromRecorded talking { stage = stage, handoff = handoff } places (recordedIn recording) recording)
 
 
 {-| The run of one recording, whose command was the one given. -}
-replayOne : FileSystem.Permission -> (String -> String) -> Simulation.Talking -> String -> Places -> (String -> String) -> Dict String Bytes -> Task String Simulation.Ran
-replayOne fs fromRecorded talking stage places recorded recording =
+replayOne : FileSystem.Permission -> (String -> String) -> Simulation.Talking -> { stage : String, handoff : String } -> Places -> (String -> String) -> Dict String Bytes -> Task String Simulation.Ran
+replayOne fs fromRecorded talking dirs places recorded recording =
     let
         say stream given =
             if given == "" then
@@ -229,7 +235,7 @@ replayOne fs fromRecorded talking stage places recorded recording =
 
      else
         writeTree fs fromRecorded "written-held/" places.project recording
-            |> Task.andThen (andThenWrite (writeTree fs fromRecorded "stage/" stage recording))
+            |> Task.andThen (andThenWrite (writeTree fs fromRecorded "stage/" dirs.stage recording))
     )
         |> Task.andThen
             (\wrote ->
@@ -245,6 +251,7 @@ replayOne fs fromRecorded talking stage places recorded recording =
                                 (\_ ->
                                     if recorded "answer" == "go\n" then
                                         writeTree fs fromRecorded "written/" places.project recording
+                                            |> Task.andThen (andThenWrite (writeTree fs fromRecorded "handoff/" dirs.handoff recording))
 
                                     else
                                         Task.succeed (Ok {})

@@ -23,6 +23,8 @@ module Reporting
     --
     reportGenerate,
     reportNote,
+    generateText,
+    noteText,
     --
     putStrFlush,
   )
@@ -276,6 +278,21 @@ reportGenerate style names output =
         readMVar mvar
         let cnames = fmap ModuleName.toChars names
         putStrLn ('\n' : toGenDiagram cnames output)
+
+-- | What 'reportGenerate' prints, as text, for a build whose file the front
+-- end writes and reports (geng-lang @m4-self-host.md@ §SH17).
+generateText :: Style -> NE.List ModuleName.Raw -> FilePath -> String
+generateText style names output =
+  case style of
+    Terminal _ _ -> '\n' : toGenDiagram (fmap ModuleName.toChars names) output ++ "\n"
+    _ -> ""
+
+-- | What 'reportNote' prints, as text.
+noteText :: Style -> [Char] -> String
+noteText style note =
+  case style of
+    Terminal _ _ -> note ++ "\n"
+    _ -> ""
 
 -- | A line after what was generated, on a terminal alone: what to do with
 -- it, where that is not what the user may expect.

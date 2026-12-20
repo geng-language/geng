@@ -76,7 +76,9 @@ o = threading.Thread(target=pump, args=(p.stdout, sys.stdout.buffer, d + "/stdou
 e = threading.Thread(target=pump, args=(p.stderr, sys.stderr.buffer, d + "/stderr")); e.start()
 status = p.wait(); o.join(); e.join()
 open(d + "/status", "w").write(str(status))
-for v in ("GENG_REFINE_STAGE", "GENG_STAGE_WRITE", "GENG_OWN_STAGE"):
+# GENG_JS_HANDOFF: what a JavaScript build's binary leaves for the front
+# end, the stage and the request (geng-lang m4-self-host.md §SH17)
+for v in ("GENG_REFINE_STAGE", "GENG_STAGE_WRITE", "GENG_OWN_STAGE", "GENG_JS_HANDOFF"):
     path = os.environ.get(v, "")
     if ":" in path: path = path.split(":", 1)[1]
     if path and os.path.isdir(path):

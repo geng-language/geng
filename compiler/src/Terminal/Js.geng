@@ -1,0 +1,335 @@
+module Terminal.Js exposing
+    ( abandon
+    , finish
+    , prepare
+    , serve
+    )
+
+{-| A JavaScript build's backend, in this program (geng-lang
+`m4-self-host.md` §SH17, Dnene190).
+
+The compiler binary builds as it did, decides the file's shape and path,
+chooses the extern files, and refuses what it refuses; given `GENG_JS_HANDOFF`,
+it leaves in that directory the `passed` stage, the request
+(`Generate.writeRequest`), the path (`target.txt`) and what it would have
+printed after writing the file (`report.txt`), and writes no JavaScript. Here
+`Geng.Js.Build` writes the file on the backend's worker
+(`Terminal.BackendWorker`), as a BEAM build's backend runs, and the report is
+printed once it is written.
+
+A build that is not a JavaScript one, or that stops before its backend, leaves
+no request, and there is nothing to finish.
+
+-}
+
+import Bytes exposing (Bytes)
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Js.Build as Build
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Task exposing (Task)
+import Terminal.BackendWorker as BackendWorker
+import WebStream
+import WebStream.Log
+
+
+{-| The directory a build hands its JavaScript over in, made afresh. -}
+prepare : FileSystem.Permission -> Task Report Path
+prepare fs =
+    FileSystem.makeTempDirectory fs "geng-js-"
+        |> Task.mapError (failure "I cannot make a directory for the build")
+
+
+{-| The hand-off removed, for a build that failed before the binary ended:
+one the checker refused, say.
+-}
+abandon : FileSystem.Permission -> Path -> Task x {}
+abandon fs dir =
+    FileSystem.remove fs { recursive = True } dir
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+{-| The build's file written, after the binary ended with `code`, and the
+report it left printed, unless `report` is false: a headless build (`geng
+run`'s, `geng test`'s) shows none of the binary's output, so none of what it
+would have printed; the directory goes either way.
+-}
+finish :
+    { fs : FileSystem.Permission
+    , stdout : WebStream.Writable Bytes
+    , toString : Path -> String
+    , report : Bool
+    }
+    -> Path
+    -> Int
+    -> Task Report Int
+finish config dir code =
+    let
+        cleared result =
+            abandon config.fs dir
+                |> Task.andThen (\_ -> result)
+    in
+    if code /= 0 then
+        cleared (Task.succeed code)
+
+    else
+        FileSystem.checkAccess config.fs [] (file "request.txt" dir)
+            |> Task.map (\_ -> True)
+            |> Task.onError (\_ -> Task.succeed False)
+            |> Task.andThen
+                (\handed ->
+                    if handed then
+                        emitted config dir
+                            |> Task.map (\_ -> 0)
+                            |> Task.onError (\report -> cleared (Task.fail report))
+                            |> Task.andThen (\c -> cleared (Task.succeed c))
+
+                    else
+                        cleared (Task.succeed 0)
+                )
+
+
+emitted : { fs : FileSystem.Permission, stdout : WebStream.Writable Bytes, toString : Path -> String, report : Bool } -> Path -> Task Report {}
+emitted config dir =
+    BackendWorker.call "backend"
+        (Encode.object
+            [ { key = "target", value = Encode.string "js" }
+            , { key = "handoff", value = Encode.string (config.toString dir) }
+            ]
+        )
+        answerDecoder
+        |> Task.andThen
+            (\answered ->
+                when answered is
+                    Written ->
+                        Task.succeed {}
+
+                    Printed text ->
+                        if config.report then
+                            WebStream.Log.string config.stdout text
+
+                        else
+                            Task.succeed {}
+
+                    Trouble t ->
+                        Task.fail (failureText t.what t.why)
+            )
+        |> Task.andThen (\_ -> readText config.fs (file "report.txt" dir) |> Task.onError (\_ -> Task.succeed ""))
+        |> Task.andThen
+            (\report ->
+                if report == "" || Basics.not config.report then
+                    Task.succeed {}
+
+                else
+                    WebStream.Log.string config.stdout report
+            )
+
+
+type Answer
+    = Written
+    | Printed String
+    | Trouble { what : String, why : String }
+
+
+answerDecoder : Decode.Decoder Answer
+answerDecoder =
+    Decode.oneOf
+        [ Decode.field "written" Decode.string |> Decode.map (\_ -> Written)
+        , Decode.field "stdout" Decode.string |> Decode.map Printed
+        , Decode.map2 (\what why -> Trouble { what = what, why = why }) (Decode.field "cannot" Decode.string) (Decode.field "because" Decode.string)
+        ]
+
+
+-- THE WORKER
+
+
+{-| The backend's part, on the worker's thread: the hand-off read, the
+program linked and emitted, and the file written, or its text answered when
+it goes to standard output.
+-}
+serve : FileSystem.Permission -> (String -> Path) -> Decode.Value -> Task Never String
+serve fs fromString request =
+    when Decode.decodeValue (Decode.field "handoff" Decode.string) request is
+        Err e ->
+            Task.succeed (trouble "I cannot read the backend's request" (Decode.errorToString e))
+
+        Ok handoff ->
+            let
+                dir =
+                    fromString handoff
+            in
+            build fs fromString dir
+                |> Task.onError (\t -> Task.succeed (trouble t.what t.why))
+
+
+type alias Trouble =
+    { what : String
+    , why : String
+    }
+
+
+build : FileSystem.Permission -> (String -> Path) -> Path -> Task Trouble String
+build fs fromString dir =
+    Task.await (readStage fs (Path.append (Path.fromPosixString "stage") dir)) <| \files ->
+    Task.await (readText fs (file "request.txt" dir) |> Task.mapError (cannot "I cannot read the build's request")) <| \request ->
+    Task.await (readText fs (file "target.txt" dir) |> Task.mapError (cannot "I cannot read where the build writes")) <| \target ->
+    Task.await (table fs (Path.append (Path.fromPosixString "externs") dir)) <| \externs ->
+    Task.await (optionalTable fs (Path.append (Path.fromPosixString "sources") dir)) <| \sources ->
+        when
+            Build.link { bodies = Array.get 3 (String.split "\n" request) == Just "bodies" } files
+                |> Result.andThen
+                    (\linked ->
+                        Build.emit linked
+                            { request = String.split "\n" request |> Array.takeFirst 3
+                            , externs = externs
+                            , sources = sources
+                            }
+                    )
+        is
+            Err why ->
+                Task.fail { what = "The JavaScript backend refused the program", why = why }
+
+            Ok text ->
+                when String.split "\n" target is
+                    [ "-", _, _ ] ->
+                        Task.succeed (Encode.encode 0 (Encode.object [ { key = "stdout", value = Encode.string text } ]))
+
+                    [ path, _, _ ] ->
+                        write fs dir (fromString path) text
+                            |> Task.map (\_ -> Encode.encode 0 (Encode.object [ { key = "written", value = Encode.string path } ]))
+
+                    _ ->
+                        Task.fail { what = "I cannot read where the build writes", why = "target.txt is not a path and a mode" }
+
+
+{-| The file, its directory made first. The program is written into the
+hand-off's `file`, which the binary made with the mode `terminal/Make.hs`'s
+`writeToDisk` and `makeExecutable` give a new file, and copied to the target,
+which takes that mode.
+-}
+write : FileSystem.Permission -> Path -> Path -> String -> Task Trouble {}
+write fs dir path text =
+    let
+        parent =
+            Path.parentPath path |> Maybe.withDefault Path.empty
+
+        probe =
+            file "file" dir
+    in
+    FileSystem.makeDirectory fs { recursive = True } parent
+        |> Task.onError (\_ -> Task.succeed parent)
+        |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString text) probe)
+        |> Task.andThen (\_ -> FileSystem.copyFile fs path probe)
+        |> Task.mapError (cannot "I cannot write the JavaScript")
+        |> Task.map (\_ -> {})
+
+
+-- READING
+
+
+readStage : FileSystem.Permission -> Path -> Task Trouble (Array Build.File)
+readStage fs directory =
+    FileSystem.listDirectory fs directory
+        |> Task.mapError (cannot "I cannot read the stage directory")
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf Build.isCore
+                    |> Array.sort
+                    |> Array.map
+                        (\name ->
+                            FileSystem.readFile fs (Path.append (Path.fromPosixString name) directory)
+                                |> Task.mapError (cannot "I cannot read the stage directory")
+                                |> Task.map (\data -> { name = name, data = data })
+                        )
+                    |> Task.sequence
+            )
+
+
+table : FileSystem.Permission -> Path -> Task Trouble (Dict String String)
+table fs directory =
+    Task.await (readText fs (file "index.tsv" directory) |> Task.mapError (cannot "I cannot read the build's files")) <| \text ->
+        when Build.index text is
+            Err why ->
+                Task.fail { what = "I cannot read the build's files", why = why }
+
+            Ok rows ->
+                rows
+                    |> Array.map
+                        (\row ->
+                            FileSystem.readFile fs (file row.file directory)
+                                |> Task.mapError (cannot "I cannot read the build's files")
+                                |> Task.andThen
+                                    (\bytes ->
+                                        when Bytes.toString bytes is
+                                            Just text_ ->
+                                                Task.succeed { key = row.key, text = text_ }
+
+                                            Nothing ->
+                                                Task.fail { what = "I cannot read the build's files", why = row.file ++ " is not UTF-8" }
+                                    )
+                        )
+                    |> Task.sequence
+                    |> Task.map (Array.foldl (\x acc -> Dict.set x.key x.text acc) Dict.empty)
+
+
+optionalTable : FileSystem.Permission -> Path -> Task Trouble (Maybe (Dict String String))
+optionalTable fs directory =
+    FileSystem.checkAccess fs [] directory
+        |> Task.map (\_ -> True)
+        |> Task.onError (\_ -> Task.succeed False)
+        |> Task.andThen
+            (\there ->
+                if there then
+                    table fs directory |> Task.map Just
+
+                else
+                    Task.succeed Nothing
+            )
+
+
+readText : FileSystem.Permission -> Path -> Task FileSystem.Error String
+readText fs path =
+    FileSystem.readFile fs path
+        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "")
+
+
+file : String -> Path -> Path
+file name directory =
+    Path.append (Path.fromPosixString name) directory
+
+
+cannot : String -> FileSystem.Error -> Trouble
+cannot what error =
+    { what = what, why = FileSystem.errorToString error }
+
+
+trouble : String -> String -> String
+trouble what why =
+    Encode.encode 0 (Encode.object [ { key = "cannot", value = Encode.string what }, { key = "because", value = Encode.string why } ])
+
+
+failure : String -> FileSystem.Error -> Report
+failure what error =
+    failureText what (FileSystem.errorToString error)
+
+
+failureText : String -> String -> Report
+failureText what why =
+    Report.create
+        "CANNOT BUILD THE JAVASCRIPT"
+        Nothing
+        (PP.verticalBlock
+            [ PP.words (what ++ ":")
+            , PP.empty
+            , PP.indent (PP.words why)
+            , PP.empty
+            , PP.words "The program got past every check before the backend, so this is the backend, or the disk it writes to: a defect in the compiler, or a file it cannot write."
+            ]
+        )

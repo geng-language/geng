@@ -208,7 +208,9 @@ harness and `geng profile` set some.
 | `GENG_DUMP_PRIMS` | file | Which primitives the program reaches (D337). |
 | `GENG_DUMP_PRIM_JS` | file | Each numeric primitive's JavaScript, for `beam-prim-diff`. |
 | `GENG_DUMP_LINK_ORDER` | file | The JavaScript link's items in emission order, a name a line (`m4-self-host.md` §SH14). |
-| `GENG_DUMP_JS_REQUEST` | directory | What a JavaScript build asked the backend for besides the program: `request.txt` (shape, root module, simulate or real), `externs/` (each extern file it used, as `<n>.js`, with `index.tsv` naming its package and module) and, with `--sourcemaps`, `sources/` (each module's text, the same way) (`m4-self-host.md` §SH15, §SH16). |
+| `GENG_DUMP_JS_REQUEST` | directory | What a JavaScript build asked the backend for besides the program: `request.txt` (shape, root module, simulate or real, and `bodies` or `externs` as `GENG_EXTERN_BODIES` says), `externs/` (each extern file it used, as `<n>.js`, with `index.tsv` naming its package and module) and, with `--sourcemaps`, `sources/` (each module's text, the same way) (`m4-self-host.md` §SH15, §SH16). |
+| `GENG_JS_HANDOFF` | directory | Set by the front end on every build, not by hand: where the binary's JavaScript backend leaves the `passed` stage, the request, the target path and the report, and writes no JavaScript; the front end's backend in Geng writes the file (`m4-self-host.md` §SH17, Dnene190). |
+| `GENG_JS_BACKEND` | `binary` | Read by the front end: set no `GENG_JS_HANDOFF`, so the binary writes the JavaScript itself, as before the cut. `bench/js` sets it for the side it holds the backend in Geng to (§SH17). |
 | `GENG_DUMP_SOLVE` | directory | Each module's constraint before the solve, and the result as text, for the solver in Geng (`m4-self-host.md` §SH12; goes with P4). |
 | `GENG_DUMP_SOLVE_BRIEF` | set | With `GENG_DUMP_SOLVE`: the text without alias bodies or aliased records' fields. |
 | `GENG_DUMP_SOLVE_TIMES` | set | With `GENG_DUMP_SOLVE`: only each module's solve time, `.solve.ns`. |

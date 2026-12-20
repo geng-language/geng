@@ -9,6 +9,8 @@ module Generate
     packageOwnStage,
     ExtSources,
     extSources,
+    jsHandoff,
+    handedOff,
   )
 where
 
@@ -62,6 +64,7 @@ import Reporting.Task qualified as Task
 import System.Directory qualified as Dir
 import System.Environment qualified as Env
 import System.FilePath ((</>))
+import System.IO.Unsafe (unsafePerformIO)
 import System.FilePath qualified as FilePath
 import System.IO qualified as IO
 import Prelude hiding (cycle, print)
@@ -491,6 +494,20 @@ javaScript =
       dumpLinkOrder program
       exts <- (if simulate then simulatedExternFiles else externFiles) target sources program
       dumpRequest shape maybeSources simulate exts
+      case jsHandoff of
+        Just dir ->
+          do
+            Task.io (Stage.write (dir </> "stage") whole (_coresPassed cores))
+            Task.io (writeRequest dir shape maybeSources simulate exts)
+            return mempty
+        Nothing ->
+          generateJs mode shape maybeSources simulate program kernels exts
+
+-- | The JavaScript the binary writes itself, when the front end has not
+-- taken the backend's part (§SH17).
+generateJs :: Mode -> Shape -> Maybe (Map.Map ModuleName.Canonical String) -> Bool -> Program.Program -> Map.Map N.Name [K.Chunk] -> Map.Map (Pkg.Name, N.Name) BS.ByteString -> Task B.Builder
+generateJs mode shape maybeSources simulate program kernels exts =
+    do
       let jsMode =
             case mode of
               Dev -> Mode.Dev
@@ -1093,29 +1110,60 @@ dumpRequest :: Shape -> Maybe (Map.Map ModuleName.Canonical String) -> Bool -> M
 dumpRequest shape maybeSources simulate exts =
   case Dump.jsRequestDir of
     Nothing -> return ()
+    Just dir -> Task.io (writeRequest dir shape maybeSources simulate exts)
+
+-- | What a JavaScript build asks of the backend besides the program
+-- (@m4-self-host.md@ §SH16): @request.txt@ (the shape, the module it names,
+-- whether it simulates, and whether externs are linked as their Geng bodies,
+-- @GENG_EXTERN_BODIES@), @externs/@ and, with source maps, @sources/@,
+-- each a file a row of @index.tsv@ names by package and module. The backend
+-- in Geng reads it, from @GENG_DUMP_JS_REQUEST@ in @bench/js@ and from
+-- 'jsHandoff' in a build (§SH17).
+writeRequest :: FilePath -> Shape -> Maybe (Map.Map ModuleName.Canonical String) -> Bool -> Map.Map (Pkg.Name, N.Name) BS.ByteString -> IO ()
+writeRequest dir shape maybeSources simulate exts =
+  do
+    let (shapeName, root) =
+          case shape of
+            Bare -> ("bare", "")
+            NodeScript name -> ("node", N.toChars name)
+            BrowserScript name -> ("browser", N.toChars name)
+            HtmlPage name -> ("html", N.toChars name)
+        table sub suffix rows =
+          do
+            Dir.createDirectoryIfMissing True (dir </> sub)
+            mapM_ (\(i, (_, _, bytes)) -> BS.writeFile (dir </> sub </> (show i ++ suffix)) bytes) (zip [0 :: Int ..] rows)
+            writeFile (dir </> sub </> "index.tsv") $
+              unlines [pkg ++ "\t" ++ modul ++ "\t" ++ show i ++ suffix | (i, (pkg, modul, _)) <- zip [0 :: Int ..] rows]
+    Dir.createDirectoryIfMissing True dir
+    table "externs" ".js" [(Pkg.toChars pkg, N.toChars modul, bytes) | ((pkg, modul), bytes) <- Map.toAscList exts]
+    case maybeSources of
+      Nothing -> return ()
+      Just sources ->
+        table "sources" ".geng" [(Pkg.toChars pkg, N.toChars modul, BS_UTF8.fromString text) | (ModuleName.Canonical pkg modul, text) <- Map.toAscList sources]
+    -- last, so that a request.txt is a request whole
+    writeFile (dir </> "request.txt") $
+      unlines [shapeName, root, if simulate then "simulate" else "real", if Dump.externBodies then "bodies" else "externs"]
+
+-- | @GENG_JS_HANDOFF@: a directory the front end gives a build, where the
+-- JavaScript backend leaves the passed stage and the request instead of
+-- writing JavaScript, and @terminal/Make.hs@ the file's path and its report;
+-- the front end's backend in Geng writes the file (@m4-self-host.md@ §SH17,
+-- Dnene190).
+jsHandoff :: Maybe FilePath
+jsHandoff =
+  unsafePerformIO (Env.lookupEnv "GENG_JS_HANDOFF")
+{-# NOINLINE jsHandoff #-}
+
+-- | Whether this build handed its JavaScript to the front end: the hand-off is
+-- set and the backend wrote a request into it.
+handedOff :: IO (Maybe FilePath)
+handedOff =
+  case jsHandoff of
+    Nothing -> return Nothing
     Just dir ->
-      Task.io $
-        do
-          let (shapeName, root) =
-                case shape of
-                  Bare -> ("bare", "")
-                  NodeScript name -> ("node", N.toChars name)
-                  BrowserScript name -> ("browser", N.toChars name)
-                  HtmlPage name -> ("html", N.toChars name)
-              table sub suffix rows =
-                do
-                  Dir.createDirectoryIfMissing True (dir </> sub)
-                  mapM_ (\(i, (_, _, bytes)) -> BS.writeFile (dir </> sub </> (show i ++ suffix)) bytes) (zip [0 :: Int ..] rows)
-                  writeFile (dir </> sub </> "index.tsv") $
-                    unlines [pkg ++ "\t" ++ modul ++ "\t" ++ show i ++ suffix | (i, (pkg, modul, _)) <- zip [0 :: Int ..] rows]
-          Dir.createDirectoryIfMissing True dir
-          writeFile (dir </> "request.txt") $
-            unlines [shapeName, root, if simulate then "simulate" else "real"]
-          table "externs" ".js" [(Pkg.toChars pkg, N.toChars modul, bytes) | ((pkg, modul), bytes) <- Map.toAscList exts]
-          case maybeSources of
-            Nothing -> return ()
-            Just sources ->
-              table "sources" ".geng" [(Pkg.toChars pkg, N.toChars modul, BS_UTF8.fromString text) | (ModuleName.Canonical pkg modul, text) <- Map.toAscList sources]
+      do
+        there <- Dir.doesFileExist (dir </> "request.txt")
+        return (if there then Just dir else Nothing)
 
 dumpLink :: Whole.Program -> Map.Map N.Name [K.Chunk] -> Cores -> Task ()
 dumpLink whole kernels cores =

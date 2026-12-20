@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -768,3 +768,75 @@ Step 2 is done. Next is step 3, the cut (§SH13): the front end chooses the
 extern files, with `Simulation.combined` and `gatherSources` ported, and
 runs a JavaScript build's backend on `Terminal.BackendWorker`'s worker, as a
 BEAM build's.
+
+## SH17 · P2 step 3: the cut (2026-12-19, on nene)
+
+A JavaScript build's file is written by the backend in Geng. The front end
+gives every build a hand-off directory (`GENG_JS_HANDOFF`); the binary's
+JavaScript backend leaves there the `passed` stage (`Core.Stage.write`) and
+the request (`Generate.writeRequest`, which `GENG_DUMP_JS_REQUEST` writes
+too), and `terminal/Make.hs` the file's absolute path, a file made with the
+mode the target gets, and the text it would have printed after writing it
+(`Reporting.generateText`, `noteText`): the diagram, and a node module's
+note. Then the front end has `Terminal.Js.serve` on the backend's worker
+(`Terminal.BackendWorker`, as a BEAM build's) link the stage, emit the
+request with `Geng.Js.Build` (moved from `bench/js`'s `JsAll`) and write the
+file, or answer its text for `--output=/dev/stdout`; the report is printed
+after, on the main thread, and the directory is removed either way, a build
+the checker refuses before the binary ends included. A headless build
+(`geng run`'s, `geng test`'s) prints none of it, as it showed none of the
+binary's output. A build that is not a JavaScript one leaves the directory
+empty and nothing is done.
+
+**Dnene190 · At the cut the binary keeps every decision a JavaScript build
+makes; the front end only emits.** The shape, the path, the extern files
+(real or simulated, `Simulation.combined` included), the module texts for a
+source map, whether externs are linked as their Geng bodies
+(`GENG_EXTERN_BODIES`, `request.txt`'s fourth line, which `run`'s
+`geng-hs-bodies` target found missing), every refusal and the report's
+text stay in `Generate.hs` and `Make.hs`, and reach the front end as files. §SH13 and §SH16 planned to
+port the choice of extern files and `gatherSources` with the cut; that is
+the front end's part of P3, which ports what feeds them, and porting it now
+would put a second copy of the choice beside the binary's until then. What
+the cut moves is what P2 ported and the bench holds, nothing else.
+Two details follow from it:
+
+- *The file's mode is the binary's.* `Make.hs` writes a file into the
+  hand-off and makes it executable for a Node script, as `writeToDisk` and
+  `makeExecutable` leave a new file under the build's umask; the front end
+  writes the program into it and copies it to the target, which takes its
+  mode (node's `copyFile` does, over an existing file too).
+- *`GENG_JS_BACKEND=binary`* sets no hand-off, so the binary writes the
+  JavaScript itself. `bench/js` sets it for the binary's side of the
+  comparison, which would otherwise be the Geng backend on both sides.
+
+**The simulation's recorded backend records the hand-off.** The front end
+in `harness/simulation/backend` is the program simulated, with a recording
+of the binary as the stand-in (`m4-simulation.md` §SM23): the recorder
+copies the hand-off directory as it copies the stage (`handoff/`, its path
+`@HANDOFF@`), and the stand-in writes it back where the simulation's front
+end made its own, so the simulated build runs the backend in Geng on its
+worker. `hello`'s recording was made again: what the binary printed after
+its stage line and its `out.js` are now in `handoff/`. The check that
+nothing is left in `/tmp` is what found that a refused build left the
+directory.
+
+**Checked.** `compiler/app` built by the cut front end is the one
+`bootstrap.js` builds through the binary's own backend, byte for byte
+(8,977,123 bytes, mode `rwxrw-r--` under umask 002); a `.js` node module's
+build prints the diagram and then the note, as before; no hand-off
+directory is left behind. The bench is the `js` gate (`harness/js.py`,
+dev and `--optimize`), the gate Dgmk106 asked for.
+
+**Gates**, on nene, every one but `fmt-fuzz` (no syntax changed), 5,504 s:
+all 22 pass. `run` is 11,109 case-runs, 9,402 pass, 66 diverge as before
+the cut; `browser` 280 of 280; `simulation` 74 of 74; `js` 851 of 851
+files the same in dev and 823 of 823 under `--optimize`; `stage0` stage 3
+is stage 2 byte for byte. Three things the first runs found, fixed before
+this one: `geng test`'s headless build printed the report, the hand-off
+of a refused build was left in `/tmp`, and `geng-hs-bodies`'s externs were
+linked as externs (223 cases).
+
+Step 3 is done. Next is step 4 (§SH13): measured, on the front end's build
+and the corpus, on node and natively, beside the Haskell's 3.7 s.
+

@@ -110,10 +110,16 @@ runHelp style flags@(Flags optimize withSourceMaps maybeOutput _ modules root ou
                       Nothing -> return ()
                       Just bundle ->
                         do
-                          writeToDisk style path bundle names
-                          case shape of
-                            Generate.NodeScript _ -> Task.io (makeExecutable path)
-                            _ -> return ()
+                          handed <- Task.io Generate.handedOff
+                          let executable = case shape of
+                                Generate.NodeScript _ -> True
+                                _ -> False
+                          case handed of
+                            Just dir -> Task.io (handOff dir style path executable names)
+                            Nothing ->
+                              do
+                                writeToDisk style path bundle names
+                                when executable (Task.io (makeExecutable path))
             case maybeOutput of
               _ | not goesOn -> return ()
               _ | Target.Beam <- targetOf outline -> beamBuild artifacts mains maybeOutput (generate Generate.Bare)
@@ -137,7 +143,12 @@ runHelp style flags@(Flags optimize withSourceMaps maybeOutput _ modules root ou
                       result <- generate Generate.Bare
                       case result of
                         Nothing -> return ()
-                        Just bundle -> Task.io $ B.hPutBuilder IO.stdout bundle
+                        Just bundle ->
+                          do
+                            handed <- Task.io Generate.handedOff
+                            case handed of
+                              Just dir -> Task.io (writeFile (dir FP.</> "target.txt") (unlines ["-", "plain"]))
+                              Nothing -> Task.io $ B.hPutBuilder IO.stdout bundle
               Just DevNull ->
                 return ()
               Just (Exe target) ->
@@ -156,7 +167,7 @@ runHelp style flags@(Flags optimize withSourceMaps maybeOutput _ modules root ou
                       build Generate.Bare target (Build.getRootNames artifacts)
                       case (platform, mains) of
                         (Platform.Node, [name]) ->
-                          Task.io (Reporting.reportNote style (nodeModuleNote target name))
+                          Task.io (noteOrHand style (nodeModuleNote target name))
                         _ ->
                           return ()
                   name : names ->
@@ -418,6 +429,32 @@ writeToDisk style target builder names =
       Dir.createDirectoryIfMissing True (FP.takeDirectory target)
       File.writeBuilder target builder
       Reporting.reportGenerate style names target
+
+-- | Under a hand-off (geng-lang @m4-self-host.md@ §SH17, Dnene190), the
+-- front end writes the file and prints its report: the path, absolute,
+-- whether it is made executable, and the text 'writeToDisk' would print.
+handOff :: FilePath -> Reporting.Style -> FilePath -> Bool -> NE.List ModuleName.Raw -> IO ()
+handOff dir style target executable names =
+  do
+    absolute <- Dir.makeAbsolute target
+    writeFile (dir FP.</> "target.txt") (unlines [absolute, if executable then "executable" else "plain"])
+    -- the file's mode, made here where the umask is the one this build runs
+    -- under: the front end writes the program into it and copies it to the
+    -- target, which takes its mode
+    let probe = dir FP.</> "file"
+    writeFile probe ""
+    when executable (makeExecutable probe)
+    appendFile (dir FP.</> "report.txt") (Reporting.generateText style names target)
+
+-- | A note printed after the file is written, or, under a hand-off, after
+-- the front end has written it.
+noteOrHand :: Reporting.Style -> String -> IO ()
+noteOrHand style note =
+  do
+    handed <- Generate.handedOff
+    case handed of
+      Just dir -> appendFile (dir FP.</> "report.txt") (Reporting.noteText style note)
+      Nothing -> Reporting.reportNote style note
 
 -- | What a node program written to a @.js@ file is: a module, as Elm's and
 -- Gren's are, which another script starts, and not a program @node@ runs

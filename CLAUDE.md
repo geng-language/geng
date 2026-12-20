@@ -126,7 +126,7 @@ rule). The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. Twenty-two gates in all, each with its section in
+observable output. Twenty-three gates in all, each with its section in
 `harness/README.md` (which says what it holds and why):
 
 | gate | holds |
@@ -150,6 +150,7 @@ observable output. Twenty-two gates in all, each with its section in
 | `scaling` | how instructions and bytes grow over three sizes (D726) |
 | `simulation` | `harness/simulation/check.sh`: seeds, faults, `geng simulate`'s search and replay, the front end against a recorded backend |
 | `stage0` | the compiler built cold from the pinned release, stage 0, and stage 3 is stage 2 byte for byte |
+| `js` | the JavaScript backend in Geng writes the binary's JavaScript byte for byte, every shape, dev and `--optimize` |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
 
 `./harness/gates.py` runs them all (`suites` alone first, since some suites
