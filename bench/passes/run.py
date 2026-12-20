@@ -63,7 +63,7 @@ SIDES = {"geng-hs": [("arraytr", "transient")]}
 # Written in a step of the chain once the binary has written it whole.
 DONE = "done"
 # The passes in Geng so far.
-PORTED = ["none", "specialize", "foldspec", "transient", "arraytr", "arraypop", "mono", "inline", "inlinematch", "float", "floatin", "mutual", "tailcall", "case"]
+PORTED = ["none", "specialize", "foldspec", "transient", "arraytr", "arraypop", "mono", "inline", "inlinematch", "float", "floatin", "mutual", "tailcall", "case", "inplace", "drop", "appends"]
 
 
 def capped(cmd: list[str]) -> list[str]:

@@ -1174,3 +1174,80 @@ with the standard library in it, the bench's totals for Geng are
 `inline` 177 s (the BEAM) and 221 s (native). `inline` is the slowest
 pass in Geng there, as on the front end. A case's pass takes from 0.07 s
 (`arraypop`) to 0.8 s (`inline` natively), against the erase's 0.06 s.
+
+## SH22 · P3 step 4: `inplace`, `drop` and `appends` (2026-12-20, on nene)
+
+`internal/passes` now has `Geng.Pass.InPlace`, the port of
+`Core/Pass/InPlace.hs`: 6,123 lines for the Haskell's 3,211. One module
+runs the three passes, as the Haskell's does, in three modes: `inplace`
+marks the updates it may make in place (JavaScript and native), `drop`
+writes the drops of the transients and owned values a definition is done
+with, and `appends` makes the appends that can write in place (both
+natively). The rules are the Haskell's, rule for rule, and its comments
+point back at the Haskell's for the design.
+
+**Byte for byte, every stage.** On every corpus case of each target that
+runs them, and on the front end's program: node's 263 cases (`inplace`),
+native's 275 (all three, 825 stages) and the front end's `inplace`. The
+BEAM runs none of the three.
+
+**What the port found.**
+
+- *The Haskell's walk is a knot.* A node's walk needs what is read after
+  it, and what is read after it depends on what its siblings hold, which
+  needs their walks; the Haskell ties this with lazy zips and `scanr`.
+  The Geng walks in three stages. A first pass over each definition, done
+  once and kept for every round of the facts, numbers the roots and finds
+  what each node reads (`mentionsOf`). The walk then works out what each
+  value holds, which never depends on what holds it afterwards, and
+  finishes each node once it knows that. Each node is walked once.
+- *An eager `let` doubles a walk.* A call's fallback for an unknown
+  function was a `let` value, so every known call walked its arguments
+  twice: the walks of a lambda doubled at each level it was nested, and
+  `accept/node-filesystem`'s `run`, a chain of tasks about twenty deep,
+  did not finish in 30 minutes. The answers' fallback had the same shape. Both are
+  functions now.
+- *What the Haskell never forces costs the Geng.* The check that a field
+  does not put the record into itself (`embeds`, through `mayContain`
+  over the data types' declarations) is the last of the reasons to copy,
+  and the Haskell asks it only for an affine record whose other checks
+  passed. Computed for every update, it was 49% of the run's profile on
+  the front end. It is a function now, asked where the Haskell asks it, and
+  it stops at the first field that holds the record. So is `coRead`.
+  `Maybe.withDefault` evaluates its default, so a stored answer used
+  through it still worked the predicate out.
+- *The type predicates are asked at every node of every round.* The
+  Haskell keeps them in a memo by type, and the Geng worked each one out
+  again. Now a node's `tracks` is kept in the first pass's tree, so it is
+  asked once per definition. A type's name is tried by its last part
+  before its whole key, since most types are in no set. A field is
+  walked once for "holds an affine record or is one", not once for each.
+  `answersBy` asks no type for a value that holds nothing.
+
+On the front end these took `inplace` from 195 s to 15.4 s, with the
+output the binary's at each step.
+
+**Not here yet**, as §SH19 planned: the reports (step 5),
+`GENG_INPLACE_REPORT` and the drops' and appends' among them. The walk
+keeps no reasons, and `rootWhat`, which only the report reads, is a set
+of the roots a join binds.
+
+**Measured on node** on the front end's program, best of three, each from
+the stage before it (`drop` and `appends` from `inplace`'s, since the
+front end's chain is JavaScript's):
+
+| pass | binary | Geng on node | ratio |
+|---|---:|---:|---:|
+| `inplace` | 3.21 s | 15.36 s | 4.8 |
+| `drop` | 3.04 s | 21.29 s | 7.0 |
+| `appends` | 14.23 s | 101.88 s | 7.2 |
+
+Step 3's six take 3.6 times the binary's time; these three take 4.8 to
+7.2. `appends` is the slowest pass in the binary as in Geng: it walks the
+program twice, and once more for each loop entry a copy may help
+(D1059). Over the corpus the bench's totals for Geng are `inplace` 369 s
+(node) and 464 s (native), `drop` 438 s and `appends` 1,436 s, about
+5.2 s a case: every case is a whole program with the standard library in
+it, and the profile is the walk, with no one function in front. Whether
+`appends` needs more before the cut is step 7's question, measured on
+the whole chain.

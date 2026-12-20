@@ -9049,6 +9049,10 @@ every milestone piece starts (a survey that is meant to find things):
       binary's bytes on every corpus case of each target that runs them and
       on the front end; on node the front end's six take 3.6 times the
       binary's time.*
+      *2026-12-20, on nene (`m4-self-host.md` §SH22): P3 step 4, `inplace`,
+      `drop` and `appends` in Geng, write the binary's bytes on every
+      corpus case of node and native and on the front end; on node they
+      take 4.8, 7.0 and 7.2 times the binary's time there.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

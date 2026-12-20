@@ -1,0 +1,6123 @@
+module Geng.Pass.InPlace exposing (Mode(..), run)
+
+{-| The last three passes, natively the last three, JavaScript's the first:
+`Core/Pass/InPlace.hs` (geng-lang `m4-puritty.md` §VA17, D984–D987;
+`m4-free.md` D1026; `m4-memory-proofs.md` §MP12, D1056–D1059;
+`m4-self-host.md` §SH22). `Marks` writes an update of an affine record into
+the record when nothing reads it again (`inplace`); `Drops` gives a builder's
+buffer back where it is read for the last time (`drop`); `Appends` makes an
+accumulator's append its `_u` form (`appends`). The Haskell's comments give
+the design: places, mentions, links, taints, exclusiveness by place, the
+facts to a fixed point over the program, and the copies at a loop's entry.
+This is them, rule for rule.
+
+**What laziness did, and what does it here.** The Haskell walks a node's
+children through a lazy knot: each sibling is walked with what the later ones
+read and hold, and a `let`'s value with what its body reads, before those
+walks are done. It ends because what a walk reads (`_ms`) depends on nothing
+but the names in scope, and what its value holds (`_flow`, `_co`) on nothing
+but what is read after it, never on what holds it once it is handed on. Here
+that is an order of work, in three stages:
+
+  - `mentionsOf` walks a definition once for what each node reads and the
+    joins it jumps to, numbering roots as the walk does, into a tree (`MT`)
+    the walk reads; it does not change between rounds of the facts.
+  - `walkS` walks a node with what is read after it, and answers what its
+    value holds (`Staged`) with the rest of the walk waiting for what will
+    hold the value (`finish`).
+  - A sibling's walk is finished only once every sibling's holds are known.
+
+The report (`GENG_INPLACE_REPORT`, `GENG_DROP_REPORT`, `GENG_APPEND_REPORT`)
+and the strings that only it reads are not here (§SH19 step 5). The roots'
+descriptions are not either, but the one the appends decide by: whether a
+root is a join's parameter.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Alt, Bind, Binder, Expr, Pattern, QualName, Type)
+import Geng.Core.Prim as Prim
+import Geng.Pass.Affine as Affine
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+import UInt32
+
+
+{-| Which question the walk answers: `run`'s marks, `runDrops`' drops (D1026)
+or `runAppends`' appends (D1056). -}
+type Mode
+    = Marks
+    | Drops
+    | Appends
+
+
+{-| The modules after the pass, the build's roots given: a `main`, or what a
+host library exposes. -}
+run : Mode -> Array QualName -> Array Core.Module -> Result String (Array Core.Module)
+run mode roots modules =
+    Result.map
+        (\cs ->
+            when mode is
+                Marks ->
+                    runMarks cs roots modules
+
+                Drops ->
+                    runDrops cs roots modules
+
+                Appends ->
+                    runAppends cs roots modules
+        )
+        codes
+
+
+-- THE PRIMITIVES
+
+
+type alias Codes =
+    { strAppend : UInt32
+    , strAppendU : UInt32
+    , strAppendUU : UInt32
+    , arrAppend : UInt32
+    , arrAppendU : UInt32
+    , arrAppendUU : UInt32
+    , strFresh : UInt32
+    , arrFresh : UInt32
+    , arrGet : UInt32
+    , arrLength : UInt32
+    , trGet : UInt32
+    , trLength : UInt32
+    , trDrop : UInt32
+    , boDrop : UInt32
+    , boFromBuilder : UInt32
+    , boLength : UInt32
+    , boGetU8 : UInt32
+    , boAppendTo : UInt32
+    , boToBytes : UInt32
+    , i32Add : UInt32
+    , i32Sub : UInt32
+    , i32Lt : UInt32
+    }
+
+
+codes : Result String Codes
+codes =
+    let
+        wanted =
+            [ "str_append", "str_append_u", "str_append_uu", "arr_append", "arr_append_u", "arr_append_uu", "str_fresh", "arr_fresh", "arr_get", "arr_length", "tr_get", "tr_length", "tr_drop", "bo_drop", "bo_from_builder", "bo_length", "bo_get_u8", "bo_append_to", "bo_to_bytes", "i32_add", "i32_sub", "i32_lt" ]
+
+        found =
+            Array.foldl
+                (\n acc ->
+                    Result.andThen
+                        (\d ->
+                            when Array.findFirst (\x -> x == n) Prim.names is
+                                Nothing ->
+                                    Err ("Core.Pass.InPlace: the primitive table has no " ++ n)
+
+                                Just f ->
+                                    Ok (Dict.set n (UInt32.fromIntWrap f.index) d)
+                        )
+                        acc
+                )
+                (Ok Dict.empty)
+                wanted
+    in
+    Result.map
+        (\d ->
+            let
+                at n =
+                    Maybe.withDefault (UInt32.fromIntWrap 0) (Dict.get n d)
+            in
+            { strAppend = at "str_append"
+            , strAppendU = at "str_append_u"
+            , strAppendUU = at "str_append_uu"
+            , arrAppend = at "arr_append"
+            , arrAppendU = at "arr_append_u"
+            , arrAppendUU = at "arr_append_uu"
+            , strFresh = at "str_fresh"
+            , arrFresh = at "arr_fresh"
+            , arrGet = at "arr_get"
+            , arrLength = at "arr_length"
+            , trGet = at "tr_get"
+            , trLength = at "tr_length"
+            , trDrop = at "tr_drop"
+            , boDrop = at "bo_drop"
+            , boFromBuilder = at "bo_from_builder"
+            , boLength = at "bo_length"
+            , boGetU8 = at "bo_get_u8"
+            , boAppendTo = at "bo_append_to"
+            , boToBytes = at "bo_to_bytes"
+            , i32Add = at "i32_add"
+            , i32Sub = at "i32_sub"
+            , i32Lt = at "i32_lt"
+            }
+        )
+        found
+
+
+-- THE PROGRAM
+
+
+{-| The Haskell's `Prog`, without its per-type memos, which are only for
+speed: each type predicate here walks the type. -}
+type alias Prog =
+    { mode : Mode
+    , codes : Codes
+    -- the data types declared `@affine` or holding one (`Affine.declared`)
+    , affine : Set String
+    -- the data types whose values can hold an affine record
+    , holders : Set String
+    -- every top-level function, by its arity
+    , fns : Dict String Int
+    , decls : Dict String Core.DataDecl
+    -- the functions whose callers are not all known
+    , open : Set String
+    , trHolders : Set String
+    , bufHolders : Set String
+    -- for the drops: each function's parameters its signature marks `taken`
+    , takenParams : Dict String (Array String)
+    -- the last part of each name in `affine`, `holders`, `trHolders` and
+    -- `bufHolders`, asked first, since most types are in none of them
+    , affineNames : Set String
+    , holderNames : Set String
+    , trNames : Set String
+    , bufNames : Set String
+    }
+
+
+{-| A top-level definition, by its name and its key. -}
+type alias D =
+    { q : QualName
+    , key : String
+    , value : Expr
+    }
+
+
+defsOf : Array Core.Module -> Array D
+defsOf modules =
+    Array.mapAndFlatten
+        (\m ->
+            Array.map
+                (\b ->
+                    let
+                        q =
+                            { home = m.name, name = b.binder.name }
+                    in
+                    { q = q, key = Walk.qualKey q, value = b.value }
+                )
+                m.defs
+        )
+        modules
+
+
+program : Mode -> Codes -> Array QualName -> Array Core.Module -> Prog
+program mode cs roots modules =
+    let
+        affineSet =
+            Affine.declared modules
+
+        decls =
+            Array.mapAndFlatten .dataDecls modules
+
+        fixedBy holdsField =
+            let
+                step known =
+                    let
+                        next =
+                            Set.fromArray
+                                (Array.mapAndKeepJust
+                                    (\d ->
+                                        if Array.any (\c -> Array.any (holdsField known) c.fields) d.ctors then
+                                            Just (Walk.qualKey d.name)
+
+                                        else
+                                            Nothing
+                                    )
+                                    decls
+                                )
+                    in
+                    if Set.toArray next == Set.toArray known then
+                        known
+
+                    else
+                        step next
+            in
+            step Set.empty
+
+        defs =
+            defsOf modules
+
+        fns =
+            Array.foldl
+                (\d acc ->
+                    when lambdaOf d.value is
+                        Just l ->
+                            Dict.set d.key (Array.length l.params) acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                defs
+
+        named =
+            Array.foldl (\d acc -> Set.union (valueUses fns d.value) acc) Set.empty defs
+
+        holders =
+            fixedBy (declHolds affineSet)
+
+        trHolders =
+            fixedBy declHoldsTransient
+
+        bufHolders =
+            fixedBy declHoldsBuffer
+    in
+    { mode = mode
+    , codes = cs
+    , affine = affineSet
+    , holders = holders
+    , fns = fns
+    , decls = Array.foldl (\d acc -> Dict.set (Walk.qualKey d.name) d acc) Dict.empty decls
+    , open = Array.foldl (\r acc -> Set.set (Walk.qualKey r) acc) named roots
+    , trHolders = trHolders
+    , bufHolders = bufHolders
+    , takenParams = Dict.empty
+    , affineNames = lastNames affineSet
+    , holderNames = lastNames holders
+    , trNames = lastNames trHolders
+    , bufNames = lastNames bufHolders
+    }
+
+
+core : String -> String -> QualName
+core m n =
+    { home = { package = "core", module_ = m }, name = n }
+
+
+isCore : String -> String -> QualName -> Bool
+isCore m n q =
+    q.name == n && q.home.module_ == m && q.home.package == "core"
+
+
+homeIsCore : String -> QualName -> Bool
+homeIsCore m q =
+    q.home.module_ == m && q.home.package == "core"
+
+
+-- TYPES
+
+
+{-| A data type's field that can hold an affine record, its parameters taken
+as holding none. -}
+declHolds : Set String -> Set String -> Type -> Bool
+declHolds affineSet known t =
+    when t is
+        Core.TVar _ ->
+            False
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            Set.member (Walk.qualKey c.name) known || isPointerShape c.name || Array.any (declHolds affineSet known) c.args
+
+        Core.TRecord r ->
+            affineRecordOf affineSet t || Array.any (\f -> declHolds affineSet known f.type_) r.fields
+
+        Core.TForall f ->
+            declHolds affineSet known f.body
+
+
+{-| The last part of each `qualKey`. -}
+lastNames : Set String -> Set String
+lastNames keys =
+    Set.foldl (\k acc -> Set.set (Maybe.withDefault "" (Array.last (String.split "\u{0000}" k))) acc) Set.empty keys
+
+
+{-| Whether the name is in a set of `qualKey`s, its last part asked first. -}
+memberQ : Set String -> Set String -> QualName -> Bool
+memberQ names keys q =
+    Set.member q.name names && Set.member (Walk.qualKey q) keys
+
+
+{-| Whether a value of the type can hold an affine record, or be one. -}
+holdsRec : Prog -> Type -> Bool
+holdsRec p t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            memberQ p.holderNames p.holders c.name || isPointerShape c.name || Array.any (holdsRec p) c.args
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> holdsEither p f.type_) r.fields
+
+        Core.TForall f ->
+            holdsRec p f.body
+
+
+{-| `holdsRec` or `holdsAffine`, in one walk of the type. -}
+holdsEither : Prog -> Type -> Bool
+holdsEither p t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            memberQ p.holderNames p.holders c.name || memberQ p.affineNames p.affine c.name || isPointerShape c.name || Array.any (holdsEither p) c.args
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> holdsEither p f.type_) r.fields
+
+        Core.TForall f ->
+            holdsEither p f.body
+
+
+{-| Whether the type holds an affine value. `Mono`'s pointer shape can hold an
+affine record but is not one. -}
+holdsAffine : Prog -> Type -> Bool
+holdsAffine p t =
+    when t is
+        Core.TVar _ ->
+            False
+
+        Core.TFun _ ->
+            False
+
+        Core.TCon c ->
+            memberQ p.affineNames p.affine c.name || Array.any (holdsAffine p) c.args
+
+        Core.TRecord r ->
+            Array.any (\f -> holdsAffine p f.type_) r.fields
+
+        Core.TForall f ->
+            holdsAffine p f.body
+
+
+isTransient : QualName -> Bool
+isTransient q =
+    isCore "Array.Transient" "Transient" q
+
+
+isOwned : QualName -> Bool
+isOwned q =
+    isCore "Bytes.Owned" "Owned" q
+
+
+isPointerShape : QualName -> Bool
+isPointerShape q =
+    isCore "Basics" "$P" q
+
+
+declHoldsTransient : Set String -> Type -> Bool
+declHoldsTransient known t =
+    when t is
+        Core.TVar _ ->
+            False
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            isTransient c.name || isOwned c.name || isPointerShape c.name || Set.member (Walk.qualKey c.name) known || Array.any (declHoldsTransient known) c.args
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> declHoldsTransient known f.type_) r.fields
+
+        Core.TForall f ->
+            declHoldsTransient known f.body
+
+
+{-| Whether a value of the type can hold an array transient's buffer or an
+owned value's bytes (D1026, D1031, D1032). -}
+canHoldTransient : Prog -> Type -> Bool
+canHoldTransient p t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        Core.TFun _ ->
+            True
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> canHoldTransient p f.type_) r.fields
+
+        Core.TForall f ->
+            canHoldTransient p f.body
+
+        Core.TCon c ->
+            let
+                key =
+                    Walk.qualKey c.name
+            in
+            if isTransient c.name || isOwned c.name || isPointerShape c.name then
+                True
+
+            else if memberQ p.trNames p.trHolders c.name then
+                True
+
+            else if Dict.member key p.decls then
+                Array.any (canHoldTransient p) c.args
+
+            else if Array.any (\m -> homeIsCore m c.name) [ "Basics", "Char", "String", "Bytes", "Array" ] then
+                Array.any (canHoldTransient p) c.args
+
+            else
+                True
+
+
+isBufferType : QualName -> Bool
+isBufferType q =
+    isCore "Array" "Array" q || isCore "String" "String" q || isCore "Bytes" "Bytes" q
+
+
+declHoldsBuffer : Set String -> Type -> Bool
+declHoldsBuffer known t =
+    when t is
+        Core.TVar _ ->
+            False
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            isBufferType c.name || isTransient c.name || isOwned c.name || isPointerShape c.name || Set.member (Walk.qualKey c.name) known || Array.any (declHoldsBuffer known) c.args
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> declHoldsBuffer known f.type_) r.fields
+
+        Core.TForall f ->
+            declHoldsBuffer known f.body
+
+
+{-| Whether a value of the type can hold an `Array`'s, a `String`'s or a
+`Bytes`' buffer: what the appends follow (D1056). -}
+canHoldBuffer : Prog -> Type -> Bool
+canHoldBuffer p t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        Core.TFun _ ->
+            True
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> canHoldBuffer p f.type_) r.fields
+
+        Core.TForall f ->
+            canHoldBuffer p f.body
+
+        Core.TCon c ->
+            let
+                key =
+                    Walk.qualKey c.name
+            in
+            if isBufferType c.name || isTransient c.name || isOwned c.name || isPointerShape c.name then
+                True
+
+            else if memberQ p.bufNames p.bufHolders c.name then
+                True
+
+            else if Dict.member key p.decls then
+                Array.any (canHoldBuffer p) c.args
+
+            else if homeIsCore "Basics" c.name || homeIsCore "Char" c.name then
+                Array.any (canHoldBuffer p) c.args
+
+            else
+                True
+
+
+{-| An append's `_u` and `_uu` forms, when the type it appends is one whose
+buffer holds no pointers. -}
+appendForms : Codes -> UInt32 -> Type -> Maybe { u : UInt32, uu : UInt32 }
+appendForms cs op t =
+    if op == cs.strAppend then
+        Just { u = cs.strAppendU, uu = cs.strAppendUU }
+
+    else if op == cs.arrAppend && plainElements t then
+        Just { u = cs.arrAppendU, uu = cs.arrAppendUU }
+
+    else
+        Nothing
+
+
+plainElements : Type -> Bool
+plainElements t =
+    when t is
+        Core.TCon c ->
+            when c.args is
+                [ Core.TCon e ] ->
+                    isCore "Array" "Array" c.name
+                        && Array.isEmpty e.args
+                        && ((homeIsCore "Basics" e.name && Array.member e.name.name [ "Int", "Float", "Bool", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64" ])
+                                || isCore "Char" "Char" e.name
+                           )
+
+                _ ->
+                    False
+
+        Core.TForall f ->
+            plainElements f.body
+
+        _ ->
+            False
+
+
+isAppend : Codes -> UInt32 -> Bool
+isAppend cs op =
+    op == cs.strAppend || op == cs.arrAppend
+
+
+{-| What dropping a value frees, at a path of fields from it. -}
+type Target
+    = TBuilder
+    | TOwned
+    | TEach { container : Container, element : Type, inner : Array DropTarget }
+
+
+type Container
+    = CArray
+    | CBuilder
+
+
+{-| A target and the fields to it, each with its type. -}
+type alias DropTarget =
+    { path : Array Core.FieldType
+    , target : Target
+    }
+
+
+dropTargets : Type -> Array DropTarget
+dropTargets t =
+    Array.keepIf
+        (\dt ->
+            when dt.target is
+                TBuilder ->
+                    Basics.not (Array.isEmpty dt.path)
+
+                _ ->
+                    True
+        )
+        (targetsIn t)
+
+
+targetsIn : Type -> Array DropTarget
+targetsIn t =
+    let
+        each container args =
+            when args is
+                [ element ] ->
+                    if elementOk element then
+                        let
+                            inner =
+                                dropTargets element
+                        in
+                        if Array.isEmpty inner then
+                            []
+
+                        else
+                            [ { path = [], target = TEach { container = container, element = element, inner = inner } } ]
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        elementOk element =
+            when element is
+                Core.TCon c ->
+                    isOwned c.name
+
+                Core.TRecord r ->
+                    r.row == Nothing
+
+                _ ->
+                    False
+    in
+    when t is
+        Core.TCon c ->
+            if isOwned c.name then
+                [ { path = [], target = TOwned } ]
+
+            else if isTransient c.name then
+                each CBuilder c.args ++ [ { path = [], target = TBuilder } ]
+
+            else if isCore "Array" "Array" c.name then
+                each CArray c.args
+
+            else
+                []
+
+        Core.TRecord r ->
+            if r.row == Nothing then
+                Array.mapAndFlatten (\f -> Array.map (\dt -> { dt | path = Array.pushFirst f dt.path }) (targetsIn f.type_)) r.fields
+
+            else
+                []
+
+        _ ->
+            []
+
+
+{-| A primitive that answers an element of the container it is handed. -}
+readsPart : Codes -> UInt32 -> Bool
+readsPart cs op =
+    op == cs.arrGet || op == cs.trGet
+
+
+{-| Which arguments a primitive's result may hold a part of. -}
+primHolds : Codes -> UInt32 -> Int -> Array Bool
+primHolds cs op n =
+    if op == cs.boFromBuilder || op == cs.boLength || op == cs.boToBytes || op == cs.strFresh || op == cs.arrFresh then
+        [ False ]
+
+    else if op == cs.boGetU8 then
+        [ False, False ]
+
+    else if op == cs.boAppendTo then
+        [ True, False, False, False ]
+
+    else
+        Array.repeat n True
+
+
+{-| Whether a value of the first type can hold a value of the second, at any
+depth. -}
+mayContain : Prog -> Type -> Type -> Bool
+mayContain p a b =
+    let
+        go seen t =
+            if Walk.typeEq t b then
+                True
+
+            else
+                when t is
+                    Core.TVar _ ->
+                        True
+
+                    Core.TFun _ ->
+                        True
+
+                    Core.TRecord r ->
+                        r.row /= Nothing || Array.any (\f -> go seen f.type_) r.fields
+
+                    Core.TForall f ->
+                        go seen f.body
+
+                    Core.TCon c ->
+                        let
+                            key =
+                                Walk.qualKey c.name
+                        in
+                        if Set.member key seen then
+                            Array.any (go seen) c.args
+
+                        else
+                            when Dict.get key p.decls is
+                                Just decl ->
+                                    let
+                                        sub =
+                                            Array.map2 (\v x -> { var = v, type_ = x }) decl.params c.args
+                                    in
+                                    Array.any (go seen) c.args
+                                        || Array.any (\field -> go (Set.set key seen) (substituteT sub field)) (Array.mapAndFlatten .fields decl.ctors)
+
+                                Nothing ->
+                                    Array.any (go seen) c.args
+    in
+    go Set.empty a
+
+
+substituteT : Array { var : String, type_ : Type } -> Type -> Type
+substituteT sub t =
+    when t is
+        Core.TVar v ->
+            when Array.findFirst (\s -> s.var == v) sub is
+                Just found ->
+                    found.value.type_
+
+                Nothing ->
+                    t
+
+        Core.TFun f ->
+            Core.TFun { args = Array.map (substituteT sub) f.args, result = substituteT sub f.result }
+
+        Core.TRecord r ->
+            Core.TRecord { r | fields = Array.map (\f -> { f | type_ = substituteT sub f.type_ }) r.fields }
+
+        Core.TCon c ->
+            Core.TCon { c | args = Array.map (substituteT sub) c.args }
+
+        Core.TForall f ->
+            Core.TForall { f | body = substituteT (Array.keepIf (\s -> Basics.not (Array.member s.var f.vars)) sub) f.body }
+
+
+{-| A closed record with a field that is affine or holds one: what the pass
+marks. -}
+affineRec : Prog -> Type -> Bool
+affineRec p t =
+    when t is
+        Core.TRecord r ->
+            r.row == Nothing && Array.any (\f -> holdsAffine p f.type_) r.fields
+
+        _ ->
+            False
+
+
+affineRecordOf : Set String -> Type -> Bool
+affineRecordOf affineSet t =
+    when t is
+        Core.TRecord r ->
+            r.row == Nothing && Array.any (\f -> Affine.holds affineSet f.type_) r.fields
+
+        _ ->
+            False
+
+
+lambdaOf : Expr -> Maybe { params : Array Binder, body : Expr }
+lambdaOf e =
+    when e.node is
+        Core.ELam l ->
+            Just { params = l.binders, body = l.body }
+
+        Core.ETyLam t ->
+            lambdaOf t.body
+
+        _ ->
+            Nothing
+
+
+{-| The functions an expression names other than at the head of a call of
+their own arity. -}
+valueUses : Dict String Int -> Expr -> Set String
+valueUses fns e =
+    when e.node is
+        Core.EGlobal q ->
+            Set.singleton (Walk.qualKey q)
+
+        Core.EApp a ->
+            when (peelTyApp a.fn).node is
+                Core.EGlobal q ->
+                    if Dict.get (Walk.qualKey q) fns == Just (Array.length a.args) then
+                        Array.foldl (\x acc -> Set.union (valueUses fns x) acc) Set.empty a.args
+
+                    else
+                        Array.foldl (\x acc -> Set.union (valueUses fns x) acc) Set.empty (Walk.children e)
+
+                _ ->
+                    Array.foldl (\x acc -> Set.union (valueUses fns x) acc) Set.empty (Walk.children e)
+
+        _ ->
+            Array.foldl (\x acc -> Set.union (valueUses fns x) acc) Set.empty (Walk.children e)
+
+
+peelTyApp : Expr -> Expr
+peelTyApp e =
+    when e.node is
+        Core.ETyApp t ->
+            peelTyApp t.fn
+
+        _ ->
+            e
+
+
+{-| An expression with its children, in `Walk.children`' order, replaced. -}
+replaceChildren : Expr -> Array Expr -> Expr
+replaceChildren e kids =
+    (Walk.mapChildrenWith
+        (\i child ->
+            { state = i + 1
+            , expr =
+                when Array.get i kids is
+                    Just k ->
+                        k
+
+                    Nothing ->
+                        child
+            }
+        )
+        0
+        e
+    ).expr
+
+
+anyType : (Type -> Bool) -> Expr -> Bool
+anyType pred e =
+    pred e.type_ || Array.any (anyType pred) (Walk.children e)
+
+
+isFunction : Type -> Bool
+isFunction t =
+    when t is
+        Core.TFun _ ->
+            True
+
+        Core.TForall f ->
+            isFunction f.body
+
+        _ ->
+            False
+
+
+-- PLACES
+
+
+type Step
+    = SField String
+    | SCtor { tag : UInt32, index : Int }
+
+
+{-| A root, by its number in the definition's walk, and the steps from it. -}
+type alias Place =
+    { root : Int
+    , path : Array Step
+    }
+
+
+{-| A read of a place: the first `snap` steps were taken when an alias was
+bound; `deep` is a value whose whole is handed to whatever reads it; `except`
+the paths under the place it does not read. -}
+type alias Mention =
+    { place : Place
+    , snap : Int
+    , deep : Bool
+    , except : Array (Array Step)
+    }
+
+
+stepKey : Step -> String
+stepKey s =
+    when s is
+        SField f ->
+            "." ++ f
+
+        SCtor c ->
+            "#" ++ String.fromInt (UInt32.toInt c.tag) ++ "," ++ String.fromInt c.index
+
+
+pathKey : Array Step -> String
+pathKey p =
+    Array.foldl (\s acc -> acc ++ stepKey s) "" p
+
+
+placeKey : Place -> String
+placeKey p =
+    String.fromInt p.root ++ pathKey p.path
+
+
+mentionKey : Mention -> String
+mentionKey m =
+    placeKey m.place
+        ++ "|"
+        ++ String.fromInt m.snap
+        ++ (if m.deep then
+                "d"
+
+            else
+                "s"
+           )
+        ++ exclKey m.except
+
+
+exclKey : Array (Array Step) -> String
+exclKey e =
+    Array.foldl (\p acc -> acc ++ "|" ++ pathKey p) "" e
+
+
+isPrefix : Array Step -> Array Step -> Bool
+isPrefix a b =
+    Array.length a <= Array.length b && Array.takeFirst (Array.length a) b == a
+
+
+mention : Place -> Int -> Bool -> Mention
+mention p snap deep =
+    { place = p, snap = snap, deep = deep, except = [] }
+
+
+excepted : Mention -> Array Step -> Bool
+excepted m r =
+    Array.any (\e -> isPrefix (m.place.path ++ e) r) m.except
+
+
+{-| A set of mentions, by root and then by the mention's key. -}
+type alias Ms =
+    Dict Int (Dict String Mention)
+
+
+msOne : Mention -> Ms
+msOne m =
+    Dict.singleton m.place.root (Dict.singleton (mentionKey m) m)
+
+
+msFrom : Array Mention -> Ms
+msFrom ms =
+    Array.foldl msAdd Dict.empty ms
+
+
+msAdd : Mention -> Ms -> Ms
+msAdd m ms =
+    Dict.update m.place.root
+        (\old ->
+            when old is
+                Nothing ->
+                    Just (Dict.singleton (mentionKey m) m)
+
+                Just d ->
+                    Just (Dict.set (mentionKey m) m d)
+        )
+        ms
+
+
+{-| The union, the first folded into the second: the smaller first is cheaper. -}
+msUnion : Ms -> Ms -> Ms
+msUnion a b =
+    Dict.foldl
+        (\root d acc ->
+            Dict.update root
+                (\old ->
+                    when old is
+                        Nothing ->
+                            Just d
+
+                        Just o ->
+                            Just (Dict.union d o)
+                )
+                acc
+        )
+        b
+        a
+
+
+msUnions : Array Ms -> Ms
+msUnions all =
+    Array.foldl msUnion Dict.empty all
+
+
+msToArray : Ms -> Array Mention
+msToArray ms =
+    Array.mapAndFlatten Dict.values (Dict.values ms)
+
+
+msRoots : Ms -> Array Int
+msRoots ms =
+    Dict.keys ms
+
+
+{-| A write of the fields of the object at the path, in place: whether the
+mention reads it. -}
+shallowHits : Array Step -> Mention -> Bool
+shallowHits p m =
+    let
+        q =
+            m.place.path
+    in
+    (Array.length p >= m.snap && Array.length p < Array.length q && isPrefix p q)
+        || (m.deep && isPrefix q p && Basics.not (excepted m p))
+
+
+{-| The object at the path and everything under it handed to something that
+may write any of it: whether the mention reads it. -}
+deepHits : Array Step -> Mention -> Bool
+deepHits r m =
+    let
+        q =
+            m.place.path
+    in
+    (isPrefix r q && Array.length q - 1 >= Basics.max m.snap (Array.length r))
+        || (m.deep && (isPrefix r q || (isPrefix q r && Basics.not (excepted m r))))
+
+
+hitsIn : (Array Step -> Mention -> Bool) -> Place -> Ms -> Bool
+hitsIn hits p ms =
+    when Dict.get p.root ms is
+        Just d ->
+            Dict.any (\_ m -> hits p.path m) d
+
+        Nothing ->
+            False
+
+
+{-| A set of places, by key. -}
+type alias Places =
+    Dict String Place
+
+
+placesFrom : Array Place -> Places
+placesFrom ps =
+    Array.foldl (\p acc -> Dict.set (placeKey p) p acc) Dict.empty ps
+
+
+placesUnions : Array Places -> Places
+placesUnions all =
+    Array.foldl Dict.union Dict.empty all
+
+
+-- TAINTS
+
+
+{-| The arms of the cases the walk is in (D1059), each case by the root number
+it reserves. -}
+type alias Branch =
+    Dict Int { arm : Int, lo : Int }
+
+
+{-| A shared place, but the parts under it a value handed on held as its alone
+(D1057), with where it was handed on (D1059). -}
+type alias Taint =
+    { at : Place
+    , spared : Excl
+    , branch : Branch
+    , pos : Int
+    , scope : Int
+    }
+
+
+type alias Taints =
+    Dict String Taint
+
+
+taintKey : Taint -> String
+taintKey t =
+    taintGroupKey t
+        ++ "|"
+        ++ String.fromInt t.pos
+        ++ Dict.foldl (\k b acc -> acc ++ "|" ++ String.fromInt k ++ ":" ++ String.fromInt b.arm ++ ":" ++ String.fromInt b.lo) "" t.branch
+
+
+taintGroupKey : Taint -> String
+taintGroupKey t =
+    placeKey t.at ++ "|" ++ String.fromInt t.scope ++ exclKey t.spared
+
+
+taintsFrom : Array Taint -> Taints
+taintsFrom ts =
+    Array.foldl (\t acc -> Dict.set (taintKey t) t acc) Dict.empty ts
+
+
+taintedShallow : Taints -> Place -> Bool
+taintedShallow taint p =
+    Dict.any
+        (\_ t ->
+            t.at.root == p.root && isPrefix t.at.path p.path && Basics.not (covers t.spared (Array.dropFirst (Array.length t.at.path) p.path))
+        )
+        taint
+
+
+taintedDeep : Taints -> Place -> Bool
+taintedDeep taint p =
+    Dict.any
+        (\_ t ->
+            t.at.root == p.root && ((isPrefix t.at.path p.path && Basics.not (covers t.spared (Array.dropFirst (Array.length t.at.path) p.path))) || isPrefix p.path t.at.path)
+        )
+        taint
+
+
+{-| One taint for each place, its spared parts and its scope: the arms the
+taints have in common and the first place one was raised. -}
+mergeTaints : Taints -> Taints
+mergeTaints ts =
+    let
+        groups =
+            Dict.foldl
+                (\_ t acc ->
+                    Dict.update (taintGroupKey t)
+                        (\old ->
+                            when old is
+                                Nothing ->
+                                    Just t
+
+                                Just g ->
+                                    Just { g | branch = commonBranch g.branch t.branch, pos = Basics.min g.pos t.pos }
+                        )
+                        acc
+                )
+                Dict.empty
+                ts
+    in
+    taintsFrom (Dict.values groups)
+
+
+commonBranch : Branch -> Branch -> Branch
+commonBranch a b =
+    Dict.keepIf
+        (\k x ->
+            when Dict.get k b is
+                Just y ->
+                    x.arm == y.arm
+
+                Nothing ->
+                    False
+        )
+        a
+
+
+taintAll : Place -> Taint
+taintAll p =
+    { at = p, spared = none, branch = Dict.empty, pos = 0, scope = -1 }
+
+
+{-| The taints that may hold where the walk is (D1059). -}
+liveTaint : Env -> Taints
+liveTaint env =
+    if Basics.not (byPlace env) then
+        env.taint
+
+    else
+        let
+            lo =
+                Basics.max env.scope env.paramCount
+
+            apart there r =
+                Dict.any
+                    (\k mine ->
+                        when Dict.get k there is
+                            Just other ->
+                                mine.arm /= other.arm && r >= mine.lo
+
+                            Nothing ->
+                                False
+                    )
+                    env.branch
+
+            gone t =
+                apart t.branch t.at.root || (t.scope == env.scope && t.at.root >= lo && env.next < t.pos)
+        in
+        Dict.keepIf (\_ t -> Basics.not (gone t)) env.taint
+
+
+held : Place -> Mention
+held p =
+    mention p (Array.length p.path) True
+
+
+-- EXCLUSIVENESS BY PLACE (D1057)
+
+
+{-| Which parts of a value are its own, by their paths from it: `whole` is the
+whole value, `none` none of it. Kept normal (`normalExcl`), so two are equal
+when they say the same. -}
+type alias Excl =
+    Array (Array Step)
+
+
+whole : Excl
+whole =
+    [ [] ]
+
+
+none : Excl
+none =
+    []
+
+
+exclIf : Bool -> Excl
+exclIf b =
+    if b then
+        whole
+
+    else
+        none
+
+
+covers : Excl -> Array Step -> Bool
+covers e p =
+    Array.any (\q -> isPrefix q p) e
+
+
+maxPartDepth : Int
+maxPartDepth =
+    3
+
+
+normalExcl : Array (Array Step) -> Excl
+normalExcl ps =
+    let
+        sorted =
+            Array.sortBy Array.length (Array.keepIf (\p -> Array.length p <= maxPartDepth) ps)
+
+        kept =
+            Array.foldl
+                (\p acc ->
+                    if covers acc p then
+                        acc
+
+                    else
+                        Array.pushLast p acc
+                )
+                []
+                sorted
+    in
+    Array.sortBy pathKey kept
+
+
+meetExcl : Excl -> Excl -> Excl
+meetExcl a b =
+    normalExcl (Array.keepIf (covers b) a ++ Array.keepIf (covers a) b)
+
+
+exclBelow : Excl -> Array Step -> Excl
+exclBelow e path =
+    normalExcl
+        (Array.mapAndKeepJust
+            (\q ->
+                if isPrefix path q then
+                    Just (Array.dropFirst (Array.length path) q)
+
+                else
+                    Nothing
+            )
+            e
+        )
+
+
+{-| A part of a value its own but for what holds the places in `co`. -}
+type alias Part =
+    { path : Array Step
+    , co : Places
+    }
+
+
+meetParts : Array (Array Part) -> Array Part
+meetParts arms =
+    when Array.popFirst arms is
+        Nothing ->
+            []
+
+        Just { first = head, rest = others } ->
+            let
+                paths =
+                    Array.foldl (\ps acc -> meetExcl (normalExcl (Array.map .path ps)) acc) (normalExcl (Array.map .path head)) others
+            in
+            Array.map
+                (\p ->
+                    { path = p
+                    , co =
+                        placesUnions
+                            (Array.mapAndFlatten
+                                (\ps ->
+                                    Array.mapAndKeepJust
+                                        (\q ->
+                                            if isPrefix q.path p then
+                                                Just q.co
+
+                                            else
+                                                Nothing
+                                        )
+                                        ps
+                                )
+                                arms
+                            )
+                    }
+                )
+                paths
+
+
+partsUnder : Step -> Array Part -> Array Part
+partsUnder s ps =
+    Array.mapAndKeepJust
+        (\pt ->
+            if Array.length pt.path < maxPartDepth then
+                Just { path = Array.pushFirst s pt.path, co = pt.co }
+
+            else
+                Nothing
+        )
+        ps
+
+
+-- THE WALK'S RECORDS
+
+
+{-| A local: the place it names, how many of its steps are a snapshot, and
+whether the walk follows its value. -}
+type alias Ref =
+    { place : Place
+    , snap : Int
+    , tracked : Bool
+    }
+
+
+type alias JoinInfo =
+    { start : Int
+    , end : Int
+    , after : Ms
+    }
+
+
+{-| The object at `mine`, under a root, may be or hold the object at `other`,
+but the parts under `mine` at the paths in `spare`; `otherSpare` the paths
+under `other` it does not share. -}
+type alias CoLink =
+    { mine : Array Step
+    , other : Place
+    , spare : Excl
+    , otherSpare : Excl
+    }
+
+
+linkCovers : CoLink -> Array Step -> Bool
+linkCovers l path =
+    isPrefix l.mine path && Basics.not (covers l.spare (Array.dropFirst (Array.length l.mine) path))
+
+
+type alias Env =
+    { prog : Prog
+    , facts : Facts
+    , names : Dict String Ref
+    , rootExcl : Dict Int Excl
+    , coOf : Dict Int (Array CoLink)
+    -- the roots that are a join's parameters: the one description of a root
+    -- the walk decides by (`loopPlace`)
+    , joinRoots : Set Int
+    , next : Int
+    , joins : Dict String JoinInfo
+    , taint : Taints
+    , joinExcl : Dict String (Array Excl)
+    , scope : Int
+    , binders : Dict Int Binder
+    , branch : Branch
+    , paramCount : Int
+    }
+
+
+type alias Facts =
+    { excl : Dict String (Array Excl)
+    , fresh : Dict String Bool
+    , stash : Dict String (Array Bool)
+    , answers : Dict String (Array Bool)
+    , freshParts : Dict String Excl
+    }
+
+
+type alias Out =
+    { calls : Dict String (Array Excl)
+    , taint : Taints
+    , joins : Dict String (Array Excl)
+    , stash : Set Int
+    , derived : Dict Int (Set Int)
+    , dropped : Set Int
+    }
+
+
+outEmpty : Out
+outEmpty =
+    { calls = Dict.empty, taint = Dict.empty, joins = Dict.empty, stash = Set.empty, derived = Dict.empty, dropped = Set.empty }
+
+
+outAppend : Out -> Out -> Out
+outAppend a b =
+    { calls = unionWith (Array.map2 meetExcl) a.calls b.calls
+    , taint = Dict.union a.taint b.taint
+    , joins = unionWith (Array.map2 meetExcl) a.joins b.joins
+    , stash = Set.union a.stash b.stash
+    , derived = unionWith Set.union a.derived b.derived
+    , dropped = Set.union a.dropped b.dropped
+    }
+
+
+outConcat : Array Out -> Out
+outConcat outs =
+    Array.foldl (\o acc -> outAppend acc o) outEmpty outs
+
+
+unionWith : Ord k => (v -> v -> v) -> Dict k v -> Dict k v -> Dict k v
+unionWith f a b =
+    Dict.foldl
+        (\k v acc ->
+            Dict.update k
+                (\old ->
+                    when old is
+                        Nothing ->
+                            Just v
+
+                        Just o ->
+                            Just (f v o)
+                )
+                acc
+        )
+        b
+        a
+
+
+{-| Whether two dictionaries hold the same, by the values' own equality: two
+trees with the same pairs may differ in shape. -}
+dictEq : (v -> v -> Bool) -> Dict String v -> Dict String v -> Bool
+dictEq same a b =
+    Dict.keys a == Dict.keys b && allSame same (Dict.values a) (Dict.values b)
+
+
+allSame : (v -> v -> Bool) -> Array v -> Array v -> Bool
+allSame same xs ys =
+    Array.length xs == Array.length ys && Array.all (\b -> b) (Array.map2 same xs ys)
+
+
+{-| An expression walked. -}
+type alias R =
+    { expr : Expr
+    , ms : Ms
+    , flow : Array Place
+    , co : Places
+    , ex : Bool
+    , x : Bool
+    , out : Out
+    , parts : Array Part
+    , xparts : Array Part
+    }
+
+
+{-| A node walked as far as what its value holds, the rest waiting for what
+will hold it once it is handed on. -}
+type alias Staged =
+    { flow : Array Place
+    , co : Places
+    , finish : Ms -> R
+    }
+
+
+eager : R -> Staged
+eager r =
+    { flow = r.flow, co = r.co, finish = \_ -> r }
+
+
+type alias Def =
+    { expr : Expr
+    , result : Bool
+    , out : Out
+    , stash : Array Bool
+    , parts : Excl
+    }
+
+
+{-| What a node reads, the joins it jumps to that it does not bind, the roots
+it may number (`rootsIn`), and the same of its children: each in the order and
+the numbering the walk gives them. `extra` is a `let`'s: what each of its
+suffixes reads. -}
+type MT
+    = MT { ms : Ms, jumps : Set String, roots : Int, kids : Array MT, extra : Array Ms, tracked : Maybe Bool }
+
+
+mtMs : MT -> Ms
+mtMs (MT m) =
+    m.ms
+
+
+mtRoots : MT -> Int
+mtRoots (MT m) =
+    m.roots
+
+
+mtJumps : MT -> Set String
+mtJumps (MT m) =
+    m.jumps
+
+
+mtKid : Int -> MT -> MT
+mtKid i (MT m) =
+    when Array.get i m.kids is
+        Just k ->
+            k
+
+        Nothing ->
+            mtLeaf Dict.empty
+
+
+mtTracked : MT -> Maybe Bool
+mtTracked (MT m) =
+    m.tracked
+
+
+mtKids : MT -> Array MT
+mtKids (MT m) =
+    m.kids
+
+
+mtExtra : Int -> MT -> Ms
+mtExtra i (MT m) =
+    Maybe.withDefault Dict.empty (Array.get i m.extra)
+
+
+mtLeaf : Ms -> MT
+mtLeaf ms =
+    MT { ms = ms, jumps = Set.empty, roots = 0, kids = [], extra = [], tracked = Nothing }
+
+
+-- WHAT A WALK ASKS OF ITS ENVIRONMENT
+
+
+tracks : Env -> Type -> Bool
+tracks env t =
+    tracksIn env.prog t
+
+
+tracksIn : Prog -> Type -> Bool
+tracksIn prog t =
+    when prog.mode is
+        Marks ->
+            holdsRec prog t
+
+        Drops ->
+            canHoldTransient prog t
+
+        Appends ->
+            canHoldBuffer prog t
+
+
+byPlace : Env -> Bool
+byPlace env =
+    env.prog.mode == Appends
+
+
+rootExclOf : Env -> Int -> Excl
+rootExclOf env r =
+    Maybe.withDefault none (Dict.get r env.rootExcl)
+
+
+isExcl : Env -> Int -> Bool
+isExcl env r =
+    covers (rootExclOf env r) []
+
+
+exclOf : Env -> R -> Excl
+exclOf env r =
+    if r.ex then
+        whole
+
+    else if byPlace env then
+        normalExcl (Array.map .path r.parts)
+
+    else
+        none
+
+
+fineParts : R -> Array Part
+fineParts r =
+    if r.ex && Basics.not (Array.isEmpty r.parts) then
+        r.parts
+
+    else
+        ownParts r
+
+
+xExcl : R -> Excl
+xExcl r =
+    if r.x then
+        whole
+
+    else
+        normalExcl (Array.map .path r.xparts)
+
+
+ownParts : R -> Array Part
+ownParts r =
+    if r.ex then
+        [ { path = [], co = Dict.union r.co (placesFrom r.flow) } ]
+
+    else
+        r.parts
+
+
+linksOf : Env -> Int -> Array CoLink
+linksOf env r =
+    Maybe.withDefault [] (Dict.get r env.coOf)
+
+
+shareOf : Env -> Place -> Places
+shareOf env p =
+    placesFrom
+        (Array.mapAndKeepJust
+            (\l ->
+                if linkCovers l p.path || isPrefix p.path l.mine then
+                    Just l.other
+
+                else
+                    Nothing
+            )
+            (linksOf env p.root)
+        )
+
+
+sameAs : Env -> Place -> Array Place
+sameAs env p =
+    Array.mapAndKeepJust
+        (\l ->
+            if linkCovers l p.path then
+                Just l.other
+
+            else
+                Nothing
+        )
+        (linksOf env p.root)
+
+
+sharedBelow : Env -> Place -> Array { mine : Array Step, other : Place }
+sharedBelow env p =
+    Array.mapAndKeepJust
+        (\l ->
+            if isPrefix p.path l.mine && p.path /= l.mine then
+                Just { mine = l.mine, other = l.other }
+
+            else
+                Nothing
+        )
+        (linksOf env p.root)
+
+
+shareOfSpared : Env -> Place -> Array { place : Place, excl : Excl }
+shareOfSpared env p =
+    Array.mapAndKeepJust
+        (\l ->
+            if linkCovers l p.path || isPrefix p.path l.mine then
+                Just { place = l.other, excl = l.otherSpare }
+
+            else
+                Nothing
+        )
+        (linksOf env p.root)
+
+
+{-| What a value holds or shares, each place with the paths under it that it
+does not (D1057); a place reached twice spares only what both spare. -}
+holdsSpared : Env -> Array Place -> Places -> Array { place : Place, excl : Excl }
+holdsSpared env flow co =
+    let
+        mine =
+            Dict.values (Dict.union (placesFrom flow) co)
+
+        add item acc =
+            Dict.update (placeKey item.place)
+                (\old ->
+                    when old is
+                        Nothing ->
+                            Just item
+
+                        Just o ->
+                            Just { place = o.place, excl = meetExcl item.excl o.excl }
+                )
+                acc
+
+        withMine =
+            Array.foldl (\p acc -> add { place = p, excl = none } acc) Dict.empty mine
+    in
+    Dict.values (Array.foldl (\p acc -> Array.foldl add acc (shareOfSpared env p)) withMine mine)
+
+
+heldSpared : Array { place : Place, excl : Excl } -> Ms
+heldSpared ps =
+    msFrom (Array.map (\pe -> { place = pe.place, snap = Array.length pe.place.path, deep = True, except = pe.excl }) ps)
+
+
+holdsOf : Env -> Array Place -> Places -> Ms
+holdsOf env flow co =
+    heldSpared (holdsSpared env flow co)
+
+
+closeCo : Env -> Places -> Places
+closeCo env places =
+    Dict.foldl (\_ p acc -> Dict.union (shareOf env p) acc) places places
+
+
+placeOf : Env -> Expr -> Maybe { ref : Ref, place : Place }
+placeOf env e0 =
+    let
+        go e steps =
+            when e.node is
+                Core.EVar x ->
+                    Maybe.map (\ref -> { ref = ref, place = { root = ref.place.root, path = ref.place.path ++ steps } }) (Dict.get x env.names)
+
+                Core.EAccess a ->
+                    go a.base (Array.pushFirst (SField a.field) steps)
+
+                _ ->
+                    Nothing
+    in
+    go e0 []
+
+
+heldIn : Array Place -> Places -> Ms -> Bool
+heldIn flow co keep =
+    Dict.any (\_ p -> hitsIn deepHits p keep) (Dict.union (placesFrom flow) co)
+
+
+holdsClosed : Env -> Array Place -> Places -> Array Place
+holdsClosed env flow co =
+    Dict.values (closeCo env (Dict.union (placesFrom flow) co))
+
+
+heldAll : Array Place -> Ms
+heldAll ps =
+    msFrom (Array.map held ps)
+
+
+{-| The places whose roots something reads after a binding. -}
+alive : Ms -> Places -> Places
+alive after co =
+    Dict.keepIf (\_ q -> Dict.member q.root after) co
+
+
+linkedParts : Env -> Ms -> R -> Array Part
+linkedParts env after r =
+    if byPlace env then
+        Array.map (\pt -> { path = pt.path, co = alive after (closeCo env pt.co) }) r.parts
+
+    else
+        []
+
+
+{-| What a value handed on while it is not its alone makes shared: the
+places it holds, but those only its parts held by nothing else hold
+(D1057). -}
+escaping : Env -> R -> Array Taint
+escaping env r =
+    let
+        mine =
+            Dict.values (closeCo env (placesUnions (Array.map .co r.xparts)))
+
+        spared p linked =
+            if Array.any (\q -> q.root == p.root && isPrefix q.path p.path) mine then
+                whole
+
+            else
+                normalExcl
+                    (linked ++ Array.mapAndKeepJust
+                                (\q ->
+                                    if q.root == p.root && isPrefix p.path q.path then
+                                        Just (Array.dropFirst (Array.length p.path) q.path)
+
+                                    else
+                                        Nothing
+                                )
+                                mine
+                    )
+    in
+    Array.mapAndKeepJust
+        (\pe ->
+            let
+                sp =
+                    spared pe.place pe.excl
+            in
+            if sp == whole then
+                Nothing
+
+            else
+                Just { at = pe.place, spared = sp, branch = env.branch, pos = env.next, scope = env.scope }
+        )
+        (holdsSpared env r.flow r.co)
+
+
+escapes : Env -> Array R -> Out
+escapes env rs =
+    { outEmpty
+        | taint =
+            taintsFrom
+                (Array.mapAndFlatten
+                    (\r ->
+                        if r.x then
+                            []
+
+                        else
+                            escaping env r
+                    )
+                    rs
+                )
+    }
+
+
+{-| A new root, its value its own or not, sharing with the places given, and
+with the value's own parts (D1057). -}
+bindRootParts : Env -> Bool -> Binder -> Excl -> Places -> Array Part -> { env : Env, i : Int }
+bindRootParts env joinParam b excl co parts =
+    let
+        i =
+            env.next
+
+        spared =
+            normalExcl (Array.map .path parts)
+
+        partOf q =
+            Array.mapAndKeepJust
+                (\pt ->
+                    if Dict.member (placeKey q) pt.co then
+                        Just { root = i, path = pt.path }
+
+                    else
+                        Nothing
+                )
+                parts
+
+        others =
+            Dict.values (Dict.union co (placesUnions (Array.map .co parts)))
+
+        back q =
+            when partOf q is
+                [] ->
+                    [ { place = { root = i, path = [] }, excl = spared } ]
+
+                ps ->
+                    Array.map (\pl -> { place = pl, excl = none }) ps
+
+        own =
+            Array.map (\q -> { mine = [], other = q, spare = spared, otherSpare = none }) (Dict.values co)
+                ++ Array.mapAndFlatten (\pt -> Array.map (\q -> { mine = pt.path, other = q, spare = none, otherSpare = none }) (Dict.values pt.co)) parts
+
+        coOf =
+            Array.foldr
+                (\q m ->
+                    let
+                        links =
+                            Array.map (\t -> { mine = q.path, other = t.place, spare = none, otherSpare = t.excl }) (back q)
+                    in
+                    Dict.update q.root
+                        (\old ->
+                            when old is
+                                Nothing ->
+                                    Just links
+
+                                Just o ->
+                                    Just (links ++ o)
+                        )
+                        m
+                )
+                (Dict.set i own env.coOf)
+                others
+    in
+    { env =
+        { env
+            | names = Dict.set b.name { place = { root = i, path = [] }, snap = 0, tracked = tracks env b.type_ } env.names
+            , rootExcl = Dict.set i excl env.rootExcl
+            , coOf = coOf
+            , joinRoots =
+                if joinParam then
+                    Set.set i env.joinRoots
+
+                else
+                    env.joinRoots
+            , next = i + 1
+        }
+    , i = i
+    }
+
+
+bindRoot : Env -> Bool -> Binder -> Excl -> Places -> { env : Env, i : Int }
+bindRoot env joinParam b excl co =
+    bindRootParts env joinParam b excl co []
+
+
+bindAll : Env -> Bool -> Array Binder -> Env
+bindAll env joinParam bs =
+    Array.foldl (\b en -> (bindRoot en joinParam b none Dict.empty).env) env bs
+
+
+from : Int -> Env -> Env
+from start env =
+    { env | next = start }
+
+
+hiddenName : Int -> String
+hiddenName i =
+    "$scrutinee" ++ String.fromInt i
+
+
+{-| A pattern's binders, each an alias of the place it matched. An array's
+elements are roots of their own that nothing says are exclusive. -}
+bindPattern : Env -> Bool -> Place -> Pattern -> Env
+bindPattern env tracked p pat =
+    let
+        alias b =
+            { env | names = Dict.set b.name { place = p, snap = Array.length p.path, tracked = tracked } env.names }
+
+        extend s =
+            { p | path = Array.pushLast s p.path }
+    in
+    when pat is
+        Core.PVar b ->
+            alias b
+
+        Core.PWild ->
+            env
+
+        Core.PLit _ ->
+            env
+
+        Core.PAs a ->
+            bindPattern (alias a.binder) tracked p a.pattern
+
+        Core.PCtor c ->
+            Array.foldl (\sub acc -> { env = bindPattern acc.env tracked (extend (SCtor { tag = c.tag, index = acc.i })) sub, i = acc.i + 1 }) { env = env, i = 0 } c.args
+                |> .env
+
+        Core.PRecord r ->
+            Array.foldl (\f en -> bindPattern en tracked (extend (SField f.field)) f.pattern) env r.fields
+
+        Core.PArray _ ->
+            Array.foldl (\b en -> (bindRoot en False b none (placesFrom [ p ])).env) env (Walk.patternBinders pat)
+
+
+-- READS A CLOSURE MAKES EARLY (D986)
+
+
+type alias Seen =
+    { root : String
+    , read : Expr
+    }
+
+
+type alias Hoisted =
+    { expr : Expr
+    , n : Int
+    , seen : Array Seen
+    }
+
+
+{-| A lambda's read of a field of an affine record it captures, where the
+field's value holds no affine record, made when the lambda is. -}
+hoist : Prog -> Expr -> Expr
+hoist prog value =
+    when value.node is
+        Core.ELam l ->
+            { value | node = Core.ELam { l | body = (hoistGo prog l.body 0).expr } }
+
+        Core.ETyLam t ->
+            { value | node = Core.ETyLam { t | body = hoist prog t.body } }
+
+        _ ->
+            (hoistGo prog value 0).expr
+
+
+outsideOf : Set String -> Array Seen -> Array Seen
+outsideOf names seen =
+    Array.keepIf (\s -> Basics.not (Set.member s.root names)) seen
+
+
+binderNames : Array Binder -> Set String
+binderNames bs =
+    Set.fromArray (Array.map .name bs)
+
+
+hoistGo : Prog -> Expr -> Int -> Hoisted
+hoistGo prog e n =
+    when e.node is
+        Core.ELam l ->
+            let
+                inside =
+                    binderNames l.binders
+
+                inner =
+                    hoistGo prog l.body n
+
+                found =
+                    Array.foldl
+                        (\s acc ->
+                            if Array.any (\a -> a.read == s.read) acc then
+                                acc
+
+                            else
+                                Array.pushLast s acc
+                        )
+                        []
+                        (outsideOf inside inner.seen)
+
+                names =
+                    Array.indexedMap (\k _ -> "$hoisted" ++ String.fromInt (inner.n + k)) found
+            in
+            if Array.isEmpty found then
+                { expr = { e | node = Core.ELam { l | body = inner.expr } }, n = inner.n, seen = [] }
+
+            else
+                let
+                    pairs =
+                        Array.map2 (\f nm -> { read = f.read, name = nm }) found names
+
+                    lam =
+                        { e | node = Core.ELam { l | body = substituteReads inside pairs inner.expr } }
+
+                    binds =
+                        Array.map2 (\f nm -> { binder = { name = nm, type_ = f.read.type_, span = f.read.span }, value = f.read }) found names
+                in
+                { expr = { e | node = Core.ELet { binds = binds, body = lam } }, n = inner.n + Array.length found, seen = found }
+
+        Core.EJoin j ->
+            let
+                jb =
+                    hoistBinds prog j.binds n
+
+                body =
+                    hoistGo prog j.body jb.n
+            in
+            { expr = { e | node = Core.EJoin { binds = jb.binds, body = body.expr } }, n = body.n, seen = jb.seen ++ body.seen }
+
+        Core.ELetRec l ->
+            let
+                jb =
+                    hoistBinds prog l.binds n
+
+                body =
+                    hoistGo prog l.body jb.n
+            in
+            { expr = { e | node = Core.ELetRec { binds = jb.binds, body = body.expr } }, n = body.n, seen = outsideOf (binderNames (Array.map .binder l.binds)) (jb.seen ++ body.seen) }
+
+        Core.ELet l ->
+            let
+                values =
+                    hoistEach prog (Array.map (\b -> { names = Set.empty, expr = b.value }) l.binds) n
+
+                body =
+                    hoistGo prog l.body values.n
+            in
+            { expr = { e | node = Core.ELet { binds = Array.map2 (\b v -> { b | value = v }) l.binds values.exprs, body = body.expr } }
+            , n = body.n
+            , seen = outsideOf (binderNames (Array.map .binder l.binds)) (values.seen ++ body.seen)
+            }
+
+        Core.ECase c ->
+            let
+                scrut =
+                    hoistGo prog c.scrutinee n
+
+                arms =
+                    hoistEach prog (Array.map (\a -> { names = binderNames (Walk.patternBinders a.pattern), expr = a.body }) c.alts) scrut.n
+
+                fb =
+                    when c.fallback is
+                        Just f ->
+                            let
+                                done =
+                                    hoistGo prog f arms.n
+                            in
+                            { expr = Just done.expr, n = done.n, seen = done.seen }
+
+                        Nothing ->
+                            { expr = Nothing, n = arms.n, seen = [] }
+            in
+            { expr = { e | node = Core.ECase { scrutinee = scrut.expr, alts = Array.map2 (\a b -> { a | body = b }) c.alts arms.exprs, fallback = fb.expr } }
+            , n = fb.n
+            , seen = scrut.seen ++ arms.seen ++ fb.seen
+            }
+
+        Core.EAccess _ ->
+            let
+                unwind x acc =
+                    when x.node is
+                        Core.EAccess a ->
+                            unwind a.base (Array.pushFirst x acc)
+
+                        _ ->
+                            { record = x, levels = acc }
+
+                chain =
+                    unwind e []
+            in
+            when chain.record.node is
+                Core.EVar x ->
+                    if affineRec prog chain.record.type_ then
+                        { expr = e
+                        , n = n
+                        , seen =
+                            when Array.findFirst (\a -> Basics.not (holdsRec prog a.type_)) (Array.reverse chain.levels) is
+                                Just f ->
+                                    [ { root = x, read = f.value } ]
+
+                                Nothing ->
+                                    []
+                        }
+
+                    else
+                        { expr = e, n = n, seen = [] }
+
+                _ ->
+                    let
+                        record =
+                            hoistGo prog chain.record n
+
+                        rewrapLevel level inner =
+                            when level.node is
+                                Core.EAccess a ->
+                                    { level | node = Core.EAccess { a | base = inner } }
+
+                                _ ->
+                                    level
+                    in
+                    { expr = Array.foldl rewrapLevel record.expr chain.levels, n = record.n, seen = record.seen }
+
+        _ ->
+            let
+                kids =
+                    hoistEach prog (Array.map (\c -> { names = Set.empty, expr = c }) (Walk.children e)) n
+            in
+            { expr = replaceChildren e kids.exprs, n = kids.n, seen = kids.seen }
+
+
+{-| Expressions one after another, each under binders, the seen the binders
+bind dropped. -}
+hoistEach : Prog -> Array { names : Set String, expr : Expr } -> Int -> { exprs : Array Expr, n : Int, seen : Array Seen }
+hoistEach prog bodies n =
+    Array.foldl
+        (\b acc ->
+            let
+                done =
+                    hoistGo prog b.expr acc.n
+            in
+            { exprs = Array.pushLast done.expr acc.exprs, n = done.n, seen = acc.seen ++ outsideOf b.names done.seen }
+        )
+        { exprs = [], n = n, seen = [] }
+        bodies
+
+
+{-| A join's or a recursive group's lambdas stay lambdas. -}
+hoistBinds : Prog -> Array Bind -> Int -> { binds : Array Bind, n : Int, seen : Array Seen }
+hoistBinds prog binds n =
+    let
+        parts =
+            Array.map
+                (\b ->
+                    when b.value.node is
+                        Core.ELam l ->
+                            { names = binderNames l.binders, expr = l.body }
+
+                        _ ->
+                            { names = Set.empty, expr = b.value }
+                )
+                binds
+
+        done =
+            hoistEach prog parts n
+
+        rebuild b body =
+            when b.value.node is
+                Core.ELam l ->
+                    { b | value = { node = Core.ELam { l | body = body }, type_ = b.value.type_, span = b.value.span } }
+
+                _ ->
+                    { b | value = body }
+    in
+    { binds = Array.map2 rebuild binds done.exprs, n = done.n, seen = done.seen }
+
+
+{-| Each read replaced by its name, where its root is not shadowed. -}
+substituteReads : Set String -> Array { read : Expr, name : String } -> Expr -> Expr
+substituteReads shadow pairs e =
+    let
+        rootName x =
+            when x.node is
+                Core.EVar nm ->
+                    Just nm
+
+                Core.EAccess a ->
+                    rootName a.base
+
+                _ ->
+                    Nothing
+
+        replaced =
+            when Array.findFirst (\p -> p.read == e) pairs is
+                Just found ->
+                    when rootName e is
+                        Just r ->
+                            if Set.member r shadow then
+                                Nothing
+
+                            else
+                                Just found.value.name
+
+                        Nothing ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        under bs =
+            Set.union shadow (binderNames bs)
+
+        bindsUnder bs =
+            under (Array.map .binder bs)
+    in
+    when replaced is
+        Just nm ->
+            { e | node = Core.EVar nm }
+
+        Nothing ->
+            when e.node is
+                Core.ELam l ->
+                    { e | node = Core.ELam { l | body = substituteReads (under l.binders) pairs l.body } }
+
+                Core.ELet l ->
+                    { e | node = Core.ELet { binds = Array.map (\b -> { b | value = substituteReads shadow pairs b.value }) l.binds, body = substituteReads (bindsUnder l.binds) pairs l.body } }
+
+                Core.ELetRec l ->
+                    { e | node = Core.ELetRec { binds = Array.map (\b -> { b | value = substituteReads (bindsUnder l.binds) pairs b.value }) l.binds, body = substituteReads (bindsUnder l.binds) pairs l.body } }
+
+                Core.ECase c ->
+                    { e
+                        | node =
+                            Core.ECase
+                                { scrutinee = substituteReads shadow pairs c.scrutinee
+                                , alts = Array.map (\a -> { a | body = substituteReads (under (Walk.patternBinders a.pattern)) pairs a.body }) c.alts
+                                , fallback = Maybe.map (substituteReads shadow pairs) c.fallback
+                                }
+                    }
+
+                Core.EJoin j ->
+                    let
+                        joinValue v =
+                            when v.node is
+                                Core.ELam l ->
+                                    { v | node = Core.ELam { l | body = substituteReads (under l.binders) pairs l.body } }
+
+                                _ ->
+                                    substituteReads shadow pairs v
+                    in
+                    { e | node = Core.EJoin { binds = Array.map (\b -> { b | value = joinValue b.value }) j.binds, body = substituteReads shadow pairs j.body } }
+
+                _ ->
+                    replaceChildren e (Array.map (substituteReads shadow pairs) (Walk.children e))
+
+
+-- WHAT EACH NODE READS
+
+
+{-| The tree `walkS` reads: what each node reads, as the Haskell's `_ms`
+says, which depends on nothing but the names in scope, so is the same in
+every round of the facts. -}
+mentionsOf : Env -> Expr -> MT
+mentionsOf env e =
+    let
+        (MT m) =
+            mentionsNode env e
+    in
+    MT { m | tracked = Just (tracks env e.type_) }
+
+
+{-| What `mentionsOf` finds before it asks whether the walk tracks the
+value. -}
+mentionsNode : Env -> Expr -> MT
+mentionsNode env e =
+    when placeOf env e is
+        Just found ->
+            if found.ref.tracked then
+                mtLeaf (msOne (mention found.place found.ref.snap (tracks env e.type_)))
+
+            else
+                mtLeaf Dict.empty
+
+        Nothing ->
+            when e.node is
+                Core.ECrash (Core.Todo t) ->
+                    mtWrap (mentionsOf env t.message)
+
+                Core.ELam l ->
+                    lambdaMT env l.binders l.body
+
+                Core.EWitLam w ->
+                    lambdaMT env w.binders w.body
+
+                Core.ELetRec l ->
+                    letRecMT env l.binds l.body
+
+                Core.ELet l ->
+                    letsMT env l.binds l.body
+
+                Core.ECase c ->
+                    caseMT env c.scrutinee c.alts c.fallback
+
+                Core.EJoin j ->
+                    joinsMT env j.binds j.body
+
+                Core.EAccess a ->
+                    mtWrap (mentionsOf env a.base)
+
+                Core.ETyLam t ->
+                    mtWrap (mentionsOf env t.body)
+
+                Core.ETyApp t ->
+                    mtWrap (mentionsOf env t.fn)
+
+                Core.EUpdate u ->
+                    let
+                        (MT s) =
+                            siblingsMT env (Walk.children e)
+
+                        baseMs =
+                            when placeOf env u.base is
+                                Just _ ->
+                                    let
+                                        replaced =
+                                            Array.sortBy pathKey (Array.map (\f -> [ SField f.field ]) u.fields)
+                                    in
+                                    msFrom (Array.map (\m -> { m | except = replaced }) (msToArray (mtMs (mtKid 0 (MT s)))))
+
+                                Nothing ->
+                                    mtMs (mtKid 0 (MT s))
+                    in
+                    MT { s | ms = msUnions (Array.pushFirst baseMs (Array.map mtMs (Array.dropFirst 1 s.kids))) }
+
+                Core.EJump j ->
+                    let
+                        (MT s) =
+                            siblingsMT env j.args
+                    in
+                    MT { s | jumps = Set.set j.join s.jumps }
+
+                Core.EVar _ ->
+                    mtLeaf Dict.empty
+
+                Core.EGlobal _ ->
+                    mtLeaf Dict.empty
+
+                Core.ELit _ ->
+                    mtLeaf Dict.empty
+
+                Core.ECrash _ ->
+                    mtLeaf Dict.empty
+
+                _ ->
+                    siblingsMT env (Walk.children e)
+
+
+mtWrap : MT -> MT
+mtWrap k =
+    MT { ms = mtMs k, jumps = mtJumps k, roots = mtRoots k, kids = [ k ], extra = [], tracked = Nothing }
+
+
+{-| Expressions walked one after another, each numbering after those before
+it. -}
+siblingsMT : Env -> Array Expr -> MT
+siblingsMT env kids =
+    let
+        done =
+            Array.foldl
+                (\k acc ->
+                    let
+                        mt =
+                            mentionsOf (from acc.start env) k
+                    in
+                    { start = acc.start + mtRoots mt, mts = Array.pushLast mt acc.mts }
+                )
+                { start = env.next, mts = [] }
+                kids
+    in
+    mtOfKids 0 done.mts []
+
+
+mtOfKids : Int -> Array MT -> Array Ms -> MT
+mtOfKids own kids extra =
+    MT
+        { ms = msUnions (Array.map mtMs kids)
+        , jumps = Array.foldl (\k acc -> Set.union (mtJumps k) acc) Set.empty kids
+        , roots = own + Array.foldl (\k acc -> acc + mtRoots k) 0 kids
+        , kids = kids
+        , extra = extra
+        , tracked = Nothing
+        }
+
+
+lambdaMT : Env -> Array Binder -> Expr -> MT
+lambdaMT env binders body =
+    let
+        start =
+            env.next
+
+        inner =
+            bindAll { env | joins = Dict.empty, scope = start, branch = Dict.empty } False binders
+
+        k =
+            mentionsOf inner body
+    in
+    MT { ms = Dict.keepIf (\r _ -> r < start) (mtMs k), jumps = Set.empty, roots = Array.length binders + mtRoots k, kids = [ k ], extra = [], tracked = Nothing }
+
+
+letRecMT : Env -> Array Bind -> Expr -> MT
+letRecMT env binds body =
+    let
+        inner =
+            bindAll env False (Array.map .binder binds)
+
+        done =
+            Array.foldl
+                (\x acc ->
+                    let
+                        mt =
+                            mentionsOf (from acc.start inner) x
+                    in
+                    { start = acc.start + mtRoots mt, mts = Array.pushLast mt acc.mts }
+                )
+                { start = inner.next, mts = [] }
+                (Array.pushLast body (Array.map .value binds))
+    in
+    mtOfKids (Array.length binds) done.mts []
+
+
+type LetLevel
+    = AliasLevel (Array Mention)
+    | RootLevel { i : Int, ms : Ms }
+
+
+letsMT : Env -> Array Bind -> Expr -> MT
+letsMT env binds body =
+    let
+        forward =
+            Array.foldl
+                (\b acc ->
+                    let
+                        en =
+                            acc.env
+                    in
+                    when aliasOf en b.value is
+                        Just found ->
+                            { env = { en | names = Dict.set b.binder.name { place = found.place, snap = Array.length found.place.path, tracked = found.ref.tracked } en.names }
+                            , kids = Array.pushLast (mtLeaf Dict.empty) acc.kids
+                            , levels =
+                                Array.pushLast
+                                    (AliasLevel
+                                        (if found.ref.tracked then
+                                            [ mention found.place found.ref.snap False ]
+
+                                         else
+                                            []
+                                        )
+                                    )
+                                    acc.levels
+                            }
+
+                        Nothing ->
+                            let
+                                i =
+                                    en.next
+
+                                vMt =
+                                    mentionsOf (from (i + 1) en) b.value
+
+                                bound =
+                                    bindRoot en False b.binder none Dict.empty
+                            in
+                            { env = from (i + 1 + mtRoots vMt) bound.env
+                            , kids = Array.pushLast vMt acc.kids
+                            , levels = Array.pushLast (RootLevel { i = i, ms = mtMs vMt }) acc.levels
+                            }
+                )
+                { env = env, kids = [], levels = [] }
+                binds
+
+        bodyMt =
+            mentionsOf forward.env body
+
+        suffixes =
+            Array.foldr
+                (\level acc ->
+                    let
+                        inner =
+                            Maybe.withDefault (mtMs bodyMt) (Array.first acc)
+                    in
+                    Array.pushFirst
+                        (when level is
+                            AliasLevel readNow ->
+                                msUnion (msFrom readNow) inner
+
+                            RootLevel r ->
+                                msUnion r.ms (Dict.remove r.i inner)
+                        )
+                        acc
+                )
+                []
+                forward.levels
+
+        (MT all) =
+            mtOfKids (Array.length binds) (Array.pushLast bodyMt forward.kids) suffixes
+    in
+    MT { all | ms = Maybe.withDefault (mtMs bodyMt) (Array.first suffixes) }
+
+
+{-| The place a `let` binds its name to as an alias, when it does: the Haskell's
+`lets` asks it, and so the walk and `mentionsOf` both. -}
+aliasOf : Env -> Expr -> Maybe { ref : Ref, place : Place }
+aliasOf env v =
+    when placeOf env v is
+        Just found ->
+            if env.prog.mode == Marks || tracks env v.type_ then
+                Just found
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+caseMT : Env -> Expr -> Array Alt -> Maybe Expr -> MT
+caseMT env scrut alts fallback =
+    let
+        head =
+            when placeOf env scrut is
+                Just found ->
+                    { kid =
+                        if found.ref.tracked then
+                            mtLeaf (msOne (mention found.place found.ref.snap True))
+
+                        else
+                            mtLeaf Dict.empty
+                    , armEnv = env
+                    , place = found.place
+                    , tracked = found.ref.tracked
+                    }
+
+                Nothing ->
+                    let
+                        i =
+                            env.next
+                    in
+                    { kid = mentionsOf (from (i + 1) env) scrut
+                    , armEnv = (bindRoot env False { name = hiddenName i, type_ = scrut.type_, span = scrut.span } none Dict.empty).env
+                    , place = { root = i, path = [] }
+                    , tracked = True
+                    }
+
+        arms =
+            Array.foldl
+                (\a acc ->
+                    let
+                        mt =
+                            mentionsOf (bindPattern (from acc.start head.armEnv) head.tracked head.place a.pattern) a.body
+                    in
+                    { start = acc.start + Array.length (Walk.patternBinders a.pattern) + mtRoots mt, mts = Array.pushLast mt acc.mts }
+                )
+                { start = env.next + 1 + mtRoots head.kid, mts = [] }
+                alts
+
+        fb =
+            when fallback is
+                Just f ->
+                    [ mentionsOf (from arms.start head.armEnv) f ]
+
+                Nothing ->
+                    []
+
+        binders =
+            Array.foldl (\a acc -> acc + Array.length (Walk.patternBinders a.pattern)) 0 alts
+    in
+    mtOfKids (1 + binders) (Array.pushFirst head.kid arms.mts ++ fb) []
+
+
+joinsMT : Env -> Array Bind -> Expr -> MT
+joinsMT env binds body =
+    let
+        done =
+            Array.foldl
+                (\b acc ->
+                    when b.value.node is
+                        Core.ELam l ->
+                            let
+                                inner =
+                                    bindAll { env | next = acc.start, scope = acc.start } True l.binders
+
+                                mt =
+                                    mentionsOf inner l.body
+
+                                params =
+                                    Array.length l.binders
+                            in
+                            { start = acc.start + params + mtRoots mt, mts = Array.pushLast mt acc.mts, roots = acc.roots + params + params + mtRoots mt }
+
+                        _ ->
+                            let
+                                mt =
+                                    mentionsOf (from acc.start env) b.value
+                            in
+                            { start = acc.start + mtRoots mt, mts = Array.pushLast mt acc.mts, roots = acc.roots + mtRoots mt }
+                )
+                { start = env.next, mts = [], roots = 0 }
+                binds
+
+        bodyMt =
+            mentionsOf (from done.start env) body
+
+        kids =
+            Array.pushLast bodyMt done.mts
+
+        names =
+            Set.fromArray (Array.map (\b -> b.binder.name) binds)
+    in
+    MT
+        { ms = msUnions (Array.map mtMs kids)
+        , jumps = Set.diff (Array.foldl (\k acc -> Set.union (mtJumps k) acc) Set.empty kids) names
+        , roots = done.roots + mtRoots bodyMt
+        , kids = kids
+        , extra = []
+        , tracked = Nothing
+        }
+
+
+-- THE WALK
+
+
+{-| An expression walked. `live` is what is read after it is evaluated;
+`keep` what holds or reads its value once it is handed on. -}
+walk : Env -> Ms -> Ms -> MT -> Expr -> R
+walk env live keep mt e =
+    (walkS env live mt e).finish keep
+
+
+{-| `walk`, staged: what the value holds now, the rest once `keep` is known.
+What `walk` adds to a node's own walk is whether something in `keep` holds
+its value. -}
+walkS : Env -> Ms -> MT -> Expr -> Staged
+walkS env live mt e =
+    let
+        node =
+            walkNodeS env live mt e
+    in
+    let
+        tracked =
+            when mtTracked mt is
+                Just t ->
+                    t
+
+                Nothing ->
+                    tracks env e.type_
+    in
+    if tracked then
+        { flow = node.flow, co = node.co, finish = \keep -> settleTracked env keep (node.finish keep) }
+
+    else
+        { flow = [], co = Dict.empty, finish = \keep -> untracked (node.finish keep) }
+
+
+settleR : Env -> Ms -> Expr -> R -> R
+settleR env keep e r =
+    if tracks env e.type_ then
+        settleTracked env keep r
+
+    else
+        untracked r
+
+
+settleTracked : Env -> Ms -> R -> R
+settleTracked env keep r =
+    { r
+        | x = r.ex && Basics.not (heldIn r.flow (closeCo env r.co) keep)
+        , xparts =
+            if byPlace env then
+                Array.keepIf (\pt -> Basics.not (heldIn [] (closeCo env pt.co) keep)) r.parts
+
+            else
+                []
+    }
+
+
+untracked : R -> R
+untracked r =
+    { r | x = True, ex = True, co = Dict.empty, flow = [], parts = [], xparts = [] }
+
+
+leaf : Expr -> R
+leaf e =
+    { expr = e, ms = Dict.empty, flow = [], co = Dict.empty, ex = False, x = False, out = outEmpty, parts = [], xparts = [] }
+
+
+combine : Array R -> R
+combine rs =
+    { expr = { node = Core.ECrash Core.Unreachable, type_ = Core.TVar "", span = { file = UInt32.fromIntWrap 0, startRow = UInt32.fromIntWrap 0, startCol = UInt32.fromIntWrap 0, endRow = UInt32.fromIntWrap 0, endCol = UInt32.fromIntWrap 0 } }
+    , ms = Dict.empty
+    , flow = Array.mapAndFlatten .flow rs
+    , co = placesUnions (Array.map .co rs)
+    , ex = Array.all .ex rs
+    , x = Array.all .x rs
+    , out = outConcat (Array.map .out rs)
+    , parts = []
+    , xparts = []
+    }
+
+
+walkNodeS : Env -> Ms -> MT -> Expr -> Staged
+walkNodeS env live mt e =
+    when placeOf env e is
+        Just found ->
+            eager (placeR env e found)
+
+        Nothing ->
+            when e.node is
+                Core.EVar _ ->
+                    eager (leaf e)
+
+                Core.EGlobal _ ->
+                    -- for the drops, a global whose type holds no transient
+                    -- holds no buffer, and is as good as its own
+                    let
+                        plain =
+                            env.prog.mode == Drops && Basics.not (canHoldTransient env.prog e.type_)
+
+                        r =
+                            leaf e
+                    in
+                    eager { r | ex = isFunction e.type_ || plain }
+
+                Core.ELit _ ->
+                    let
+                        r =
+                            leaf e
+                    in
+                    eager { r | ex = True }
+
+                Core.ECrash (Core.Todo t) ->
+                    let
+                        r =
+                            walk env live live (mtKid 0 mt) t.message
+                    in
+                    eager { r | expr = { e | node = Core.ECrash (Core.Todo { t | message = r.expr }) }, ex = True, co = Dict.empty, flow = [] }
+
+                Core.ECrash _ ->
+                    let
+                        r =
+                            leaf e
+                    in
+                    eager { r | ex = True }
+
+                Core.ELam l ->
+                    eager (lambdaR env mt e l.binders l.body (\body -> Core.ELam { l | body = body }))
+
+                Core.EWitLam w ->
+                    eager (lambdaR env mt e w.binders w.body (\body -> Core.EWitLam { w | body = body }))
+
+                Core.ELetRec l ->
+                    letRecS env live mt e l.binds l.body
+
+                Core.ELet l ->
+                    if Array.isEmpty l.binds then
+                        walkS env live (mtKid 0 mt) l.body
+
+                    else
+                        letsS env live mt e l.binds l.body
+
+                Core.ECase c ->
+                    caseS env live mt e c.scrutinee c.alts c.fallback
+
+                Core.ECtor c ->
+                    builtS env live (mtKids mt) c.args (stepsIf env (Array.indexedMap (\i _ -> SCtor { tag = c.tag, index = i }) c.args)) (\xs -> Core.ECtor { c | args = xs }) e (mtMs mt)
+
+                Core.ERecord r ->
+                    builtS env live (mtKids mt) (Array.map .value r.fields) (stepsIf env (Array.map (\f -> SField f.field) r.fields)) (\xs -> Core.ERecord { fields = Array.map2 (\f x -> { f | value = x }) r.fields xs }) e (mtMs mt)
+
+                Core.EArray a ->
+                    builtS env live (mtKids mt) a.items Nothing (\xs -> Core.EArray { items = xs }) e (mtMs mt)
+
+                Core.EUpdate u ->
+                    updateS env live mt e u
+
+                Core.EAccess _ ->
+                    eager (accessChain env live mt e)
+
+                Core.EApp a ->
+                    callS env live mt e a
+
+                Core.EWitApp w ->
+                    eager (unknownCall env live mt e (Array.pushFirst w.fn w.args) (\fnE argEs -> Core.EWitApp { fn = fnE, args = argEs }))
+
+                Core.EPrim p ->
+                    eager (primR env live mt e p)
+
+                Core.EJoin j ->
+                    joinsS env live mt e j.binds j.body
+
+                Core.EJump j ->
+                    eager (jumpR env mt e j)
+
+                Core.ETyLam t ->
+                    let
+                        s =
+                            walkS env live (mtKid 0 mt) t.body
+                    in
+                    { flow = s.flow
+                    , co = s.co
+                    , finish =
+                        \keep ->
+                            let
+                                r =
+                                    s.finish keep
+                            in
+                            { r | expr = { e | node = Core.ETyLam { t | body = r.expr } } }
+                    }
+
+                Core.ETyApp t ->
+                    let
+                        s =
+                            walkS env live (mtKid 0 mt) t.fn
+                    in
+                    { flow = s.flow
+                    , co = s.co
+                    , finish =
+                        \keep ->
+                            let
+                                r =
+                                    s.finish keep
+                            in
+                            { r | expr = { e | node = Core.ETyApp { t | fn = r.expr } } }
+                    }
+
+
+{-| A local's place read. -}
+placeR : Env -> Expr -> { ref : Ref, place : Place } -> R
+placeR env e found =
+    let
+        p =
+            found.place
+
+        deep =
+            tracks env e.type_
+
+        excl =
+            rootExclOf env p.root
+
+        lt =
+            liveTaint env
+
+        own =
+            covers excl p.path && Basics.not (taintedDeep lt p)
+
+        -- D1057: the root's own parts under the place, each held by nothing
+        -- but the place it is at
+        parts =
+            if Basics.not own && byPlace env then
+                Array.mapAndKeepJust
+                    (\sub ->
+                        let
+                            q =
+                                { root = p.root, path = p.path ++ sub }
+                        in
+                        if taintedDeep lt q then
+                            Nothing
+
+                        else
+                            Just { path = sub, co = placesFrom [ q ] }
+                    )
+                    (exclBelow excl p.path)
+
+            else
+                []
+    in
+    if found.ref.tracked then
+        { expr = e
+        , ms = msOne (mention p found.ref.snap deep)
+        , flow =
+            if deep then
+                [ p ]
+
+            else
+                []
+        , co = placesFrom [ p ]
+        , ex = own
+        , x = own
+        , out = outEmpty
+        , parts = parts
+        , xparts = []
+        }
+
+    else
+        leaf e
+
+
+{-| An access chain whose record is not a local's, walked from the record
+out, each access's value settled as `walk` would. -}
+accessChain : Env -> Ms -> MT -> Expr -> R
+accessChain env live mt e0 =
+    let
+        unwind x xmt acc =
+            when x.node is
+                Core.EAccess a ->
+                    unwind a.base (mtKid 0 xmt) (Array.pushFirst x acc)
+
+                _ ->
+                    { record = x, mt = xmt, levels = acc }
+
+        chain =
+            unwind e0 mt []
+
+        accessed node r =
+            when node.node is
+                Core.EAccess a ->
+                    { r
+                        | expr = { node | node = Core.EAccess { a | base = r.expr } }
+                        , flow = Array.map (\p -> { p | path = Array.pushLast (SField a.field) p.path }) r.flow
+                        , ex = False
+                        , parts = []
+                    }
+
+                _ ->
+                    r
+
+        done =
+            Array.foldl
+                (\node acc ->
+                    let
+                        raw =
+                            accessed node acc.r
+                    in
+                    { r =
+                        if acc.left == 1 then
+                            raw
+
+                        else
+                            settleR env live node raw
+                    , left = acc.left - 1
+                    }
+                )
+                { r = walk env live live chain.mt chain.record, left = Array.length chain.levels }
+                chain.levels
+    in
+    done.r
+
+
+type alias Pre =
+    { s : Staged
+    , holds : Ms
+    , others : Ms
+    }
+
+
+{-| Expressions evaluated one after another and handed on together, each
+walked as far as its holds: each is evaluated before what the later ones
+read, while the values the earlier ones made are held. -}
+siblingsPre : Env -> Int -> Ms -> Array MT -> Array Expr -> Array Pre
+siblingsPre env start0 live mts kids =
+    let
+        afters =
+            Array.foldr
+                (\mt acc ->
+                    { all = msUnion (mtMs mt) acc.all, out = Array.pushFirst acc.all acc.out }
+                )
+                { all = Dict.empty, out = [] }
+                (Array.takeFirst (Array.length kids) mts)
+                |> .out
+
+        forward =
+            Array.foldl
+                (\k acc ->
+                    let
+                        mt =
+                            mtAt acc.i mts
+
+                        after =
+                            Maybe.withDefault Dict.empty (Array.get acc.i afters)
+
+                        s =
+                            walkS (from acc.start env) (msUnion acc.befores (msUnion after live)) mt k
+
+                        holds =
+                            holdsOf env s.flow s.co
+                    in
+                    { i = acc.i + 1
+                    , start = acc.start + mtRoots mt
+                    , befores = msUnion holds acc.befores
+                    , pres = Array.pushLast { s = s, holds = holds, others = acc.befores } acc.pres
+                    }
+                )
+                { i = 0, start = start0, befores = Dict.empty, pres = [] }
+                kids
+    in
+    Array.foldr
+        (\p acc ->
+            { laters = msUnion p.holds acc.laters
+            , pres = Array.pushFirst { p | others = msUnion acc.laters p.others } acc.pres
+            }
+        )
+        { laters = Dict.empty, pres = [] }
+        forward.pres
+        |> .pres
+
+
+mtAt : Int -> Array MT -> MT
+mtAt i mts =
+    when Array.get i mts is
+        Just mt ->
+            mt
+
+        Nothing ->
+            mtLeaf Dict.empty
+
+
+type alias Sib =
+    { r : R
+    , alone : Bool
+    , partsAlone : Array Part
+    }
+
+
+{-| The siblings finished, each held beside all the others once handed on:
+`keep` and the others hold it, and `extra` beside the others. Each with
+whether it shares nothing with the others, and its own parts that share
+nothing with them (D1057). -}
+siblingsFinish : Env -> Ms -> Ms -> Array Pre -> Array Sib
+siblingsFinish env keep extra pres =
+    Array.map
+        (\p ->
+            let
+                r =
+                    p.s.finish (msUnion p.others keep)
+
+                others =
+                    msUnion extra p.others
+            in
+            { r = r
+            , alone = r.ex && Basics.not (heldIn r.flow r.co others)
+            , partsAlone =
+                if byPlace env then
+                    Array.keepIf (\pt -> Basics.not (heldIn [] pt.co others)) r.parts
+
+                else
+                    []
+            }
+        )
+        pres
+
+
+{-| Siblings whose values are held by what is read after them, as a call's
+arguments and a primitive's are. -}
+siblingsEager : Env -> Ms -> Array MT -> Array Expr -> Array Sib
+siblingsEager env live mts kids =
+    siblingsFinish env live Dict.empty (siblingsPre env env.next live mts kids)
+
+
+preFlow : Array Pre -> Array Place
+preFlow pres =
+    Array.mapAndFlatten (\p -> p.s.flow) pres
+
+
+preCo : Array Pre -> Places
+preCo pres =
+    placesUnions (Array.map (\p -> p.s.co) pres)
+
+
+stepsIf : Env -> Array Step -> Maybe (Array Step)
+stepsIf env ss =
+    if byPlace env then
+        Just ss
+
+    else
+        Nothing
+
+
+{-| A record, constructor or array literal, or a partial application: a new
+value holding its parts, its own when each part shares nothing with another. -}
+builtS : Env -> Ms -> Array MT -> Array Expr -> Maybe (Array Step) -> (Array Expr -> Core.Node) -> Expr -> Ms -> Staged
+builtS env live mts kids steps rebuild e ms =
+    let
+        pres =
+            siblingsPre env env.next live mts kids
+    in
+    { flow = preFlow pres
+    , co = preCo pres
+    , finish =
+        \keep ->
+            let
+                ks =
+                    siblingsFinish env keep Dict.empty pres
+
+                rs =
+                    Array.map .r ks
+
+                parts =
+                    when steps is
+                        Just ss ->
+                            Array.flatten
+                                (Array.map2
+                                    (\k st ->
+                                        if k.alone then
+                                            [ { path = [ st ], co = Dict.union k.r.co (placesFrom k.r.flow) } ]
+
+                                        else
+                                            partsUnder st k.partsAlone
+                                    )
+                                    ks
+                                    ss
+                                )
+
+                        Nothing ->
+                            []
+
+                c =
+                    combine rs
+            in
+            { c | expr = { e | node = rebuild (Array.map .expr rs) }, ms = ms, ex = Array.all .alone ks, parts = parts }
+    }
+
+
+{-| A function: what it captures is shared from now on, since the closure may
+be called at any time, and its parameters are handed values nothing says are
+exclusive. -}
+lambdaR : Env -> MT -> Expr -> Array Binder -> Expr -> (Expr -> Core.Node) -> R
+lambdaR env mt e binders body rebuild =
+    let
+        start =
+            env.next
+
+        inner =
+            bindAll { env | joins = Dict.empty, scope = start, branch = Dict.empty } False binders
+
+        r =
+            walk inner Dict.empty Dict.empty (mtKid 0 mt) body
+
+        outer =
+            mtMs mt
+
+        capturedPlaces =
+            closeCo env
+                (placesFrom
+                    (Array.mapAndKeepJust
+                        (\m ->
+                            if m.deep || m.snap < Array.length m.place.path then
+                                Just { root = m.place.root, path = [] }
+
+                            else
+                                Nothing
+                        )
+                        (msToArray outer)
+                    )
+                )
+
+        capturedRoots =
+            Set.fromArray (Array.map .root (Dict.values capturedPlaces))
+
+        out =
+            r.out
+    in
+    { expr = { e | node = rebuild r.expr }
+    , ms = outer
+    , flow = []
+    , co = Dict.empty
+    , ex = True
+    , x = True
+    , out = { out | taint = Dict.union out.taint (taintsFrom (Array.map taintAll (Dict.values capturedPlaces))), stash = Set.union out.stash capturedRoots }
+    , parts = []
+    , xparts = []
+    }
+
+
+letRecS : Env -> Ms -> MT -> Expr -> Array Bind -> Expr -> Staged
+letRecS env live mt e binds body =
+    let
+        inner =
+            bindAll env False (Array.map .binder binds)
+
+        n =
+            Array.length binds
+
+        values =
+            Array.foldl
+                (\b acc ->
+                    let
+                        kid =
+                            mtKid acc.i mt
+                    in
+                    { i = acc.i + 1, start = acc.start + mtRoots kid, rs = Array.pushLast (walk (from acc.start inner) Dict.empty Dict.empty kid b.value) acc.rs }
+                )
+                { i = 0, start = inner.next, rs = [] }
+                binds
+
+        rbS =
+            walkS (from values.start inner) live (mtKid n mt) body
+    in
+    { flow = rbS.flow
+    , co = rbS.co
+    , finish =
+        \keep ->
+            let
+                rb =
+                    rbS.finish keep
+
+                all =
+                    Array.pushFirst rb values.rs
+            in
+            { expr = { e | node = Core.ELetRec { binds = Array.map2 (\b r -> { b | value = r.expr }) binds values.rs, body = rb.expr } }
+            , ms = mtMs mt
+            , flow = rb.flow
+            , co = rb.co
+            , ex = rb.ex
+            , x = Array.all .x all
+            , out = outConcat (Array.map .out all)
+            , parts = rb.parts
+            , xparts = []
+            }
+    }
+
+
+type Level
+    = LAlias Bind
+    | LRoot { bind : Bind, i : Int, rv : R, env : Env, rest : Ms }
+
+
+{-| A `let`, one binding at a time: a binding of a place names it, and any
+other binding is a root, its value walked with what its body reads. The
+Haskell's walk of a binding's body waits on the binding's root, and the
+binding's value on what the body reads; here what the body reads comes from
+`mentionsOf`, so each binding's value is walked in turn, then the body. -}
+letsS : Env -> Ms -> MT -> Expr -> Array Bind -> Expr -> Staged
+letsS env live mt e binds body =
+    let
+        n =
+            Array.length binds
+
+        forward =
+            Array.foldl
+                (\b acc ->
+                    let
+                        en =
+                            acc.env
+
+                        k =
+                            acc.k
+                    in
+                    when aliasOf en b.value is
+                        Just found ->
+                            { k = k + 1
+                            , env = { en | names = Dict.set b.binder.name { place = found.place, snap = Array.length found.place.path, tracked = found.ref.tracked } en.names }
+                            , levels = Array.pushLast (LAlias b) acc.levels
+                            }
+
+                        Nothing ->
+                            let
+                                vMt =
+                                    mtKid k mt
+
+                                rest =
+                                    if k + 1 < n then
+                                        mtExtra (k + 1) mt
+
+                                    else
+                                        mtMs (mtKid n mt)
+
+                                i =
+                                    en.next
+
+                                after =
+                                    msUnion rest live
+
+                                rv =
+                                    walk (from (i + 1) en) after after vMt b.value
+
+                                bound =
+                                    bindRootParts en False b.binder (exclOf en rv) (alive after (closeCo en rv.co)) (linkedParts en after rv)
+
+                                benv =
+                                    bound.env
+                            in
+                            { k = k + 1
+                            , env = from (i + 1 + mtRoots vMt) { benv | binders = Dict.set i b.binder benv.binders }
+                            , levels = Array.pushLast (LRoot { bind = b, i = i, rv = rv, env = en, rest = rest }) acc.levels
+                            }
+                )
+                { k = 0, env = env, levels = [] }
+                binds
+
+        bodyS =
+            walkS forward.env live (mtKid n mt) body
+
+        outOf i rv co =
+            if Dict.any (\_ q -> q.root == i) co then
+                Dict.union (Dict.keepIf (\_ q -> q.root /= i) co) rv.co
+
+            else
+                co
+
+        flowOut i rv flow =
+            Array.mapAndFlatten
+                (\p ->
+                    if p.root == i then
+                        rv.flow
+
+                    else
+                        [ p ]
+                )
+                flow
+
+        pre =
+            Array.foldr
+                (\level acc ->
+                    when level is
+                        LAlias _ ->
+                            acc
+
+                        LRoot l ->
+                            { flow = flowOut l.i l.rv acc.flow, co = outOf l.i l.rv acc.co }
+                )
+                { flow = bodyS.flow, co = bodyS.co }
+                forward.levels
+    in
+    { flow = pre.flow
+    , co = pre.co
+    , finish =
+        \keep ->
+            let
+                bodyR =
+                    bodyS.finish keep
+
+                done =
+                    Array.foldr
+                        (\level acc ->
+                            when level is
+                                LAlias b ->
+                                    { acc | binds = Array.pushLast b acc.binds }
+
+                                LRoot l ->
+                                    let
+                                        dropped =
+                                            if env.prog.mode == Drops then
+                                                drops l.env (msUnion l.rest (msUnion live keep)) l.rv
+
+                                            else
+                                                []
+
+                                        value =
+                                            Array.foldl (\d v -> wrapDrop env.prog.codes v d) l.rv.expr dropped
+                                    in
+                                    { flow = flowOut l.i l.rv acc.flow
+                                    , co = outOf l.i l.rv acc.co
+                                    , ex = acc.ex
+                                    , x = acc.x
+                                    , out =
+                                        outConcat
+                                            [ l.rv.out
+                                            , acc.out
+                                            , { outEmpty | derived = Dict.singleton l.i (Set.fromArray (msRoots l.rv.ms)), dropped = Set.fromArray (Array.map .c dropped) }
+                                            ]
+                                    , parts = Array.map (\pt -> { pt | co = outOf l.i l.rv pt.co }) acc.parts
+                                    , binds =
+                                        Array.pushLast
+                                            (let
+                                                bd =
+                                                    l.bind
+                                             in
+                                             { bd | value = value }
+                                            )
+                                            acc.binds
+                                    }
+                        )
+                        { flow = bodyR.flow, co = bodyR.co, ex = bodyR.ex, x = bodyR.x, out = bodyR.out, parts = bodyR.parts, binds = [] }
+                        forward.levels
+            in
+            { expr = { e | node = Core.ELet { binds = Array.reverse done.binds, body = bodyR.expr } }
+            , ms = mtMs mt
+            , flow = done.flow
+            , co = done.co
+            , ex = done.ex
+            , x = done.x
+            , out = done.out
+            , parts = done.parts
+            , xparts = []
+            }
+    }
+
+
+caseS : Env -> Ms -> MT -> Expr -> Expr -> Array Alt -> Maybe Expr -> Staged
+caseS env live mt e scrut alts fallback =
+    let
+        n =
+            Array.length alts
+
+        kid0 =
+            mtKid 0 mt
+
+        head =
+            when placeOf env scrut is
+                Just found ->
+                    let
+                        r =
+                            leaf scrut
+                    in
+                    { scrutR = { r | ms = mtMs kid0, ex = True }
+                    , armEnv = env
+                    , place = found.place
+                    , tracked = found.ref.tracked
+                    , extraOut = outEmpty
+                    , hidden = Nothing
+                    }
+
+                Nothing ->
+                    let
+                        i =
+                            env.next
+
+                        armsMs =
+                            msUnions (Array.map mtMs (Array.dropFirst 1 (mtKids mt)))
+
+                        after =
+                            msUnion armsMs live
+
+                        rs =
+                            walk (from (i + 1) env) after after kid0 scrut
+
+                        bound =
+                            bindRootParts env False { name = hiddenName i, type_ = scrut.type_, span = scrut.span } (exclOf env rs) (alive after (closeCo env rs.co)) (linkedParts env after rs)
+                    in
+                    { scrutR = rs
+                    , armEnv = bound.env
+                    , place = { root = i, path = [] }
+                    , tracked = True
+                    , extraOut = { outEmpty | derived = Dict.singleton i (Set.fromArray (msRoots rs.ms)) }
+                    , hidden = Just i
+                    }
+
+        inArm k en =
+            if byPlace env then
+                { en | branch = Dict.set env.next { arm = k, lo = Basics.max env.scope env.paramCount } env.branch }
+
+            else
+                en
+
+        arms =
+            Array.foldl
+                (\a acc ->
+                    let
+                        kid =
+                            mtKid (acc.k + 1) mt
+                    in
+                    { k = acc.k + 1
+                    , start = acc.start + Array.length (Walk.patternBinders a.pattern) + mtRoots kid
+                    , ss = Array.pushLast (walkS (bindPattern (inArm acc.k (from acc.start head.armEnv)) head.tracked head.place a.pattern) live kid a.body) acc.ss
+                    }
+                )
+                { k = 0, start = env.next + 1 + mtRoots kid0, ss = [] }
+                alts
+
+        fbS =
+            Maybe.map (\f -> walkS (inArm n (from arms.start head.armEnv)) live (mtKid (n + 1) mt) f) fallback
+
+        everyS =
+            arms.ss
+                ++ (when fbS is
+                        Just s ->
+                            [ s ]
+
+                        Nothing ->
+                            []
+                   )
+
+        scrubCo co =
+            when head.hidden is
+                Just h ->
+                    if Dict.any (\_ q -> q.root == h) co then
+                        Dict.union (Dict.keepIf (\_ q -> q.root /= h) co) head.scrutR.co
+
+                    else
+                        co
+
+                Nothing ->
+                    co
+    in
+    { flow = Array.mapAndFlatten .flow everyS
+    , co = scrubCo (placesUnions (Array.map .co everyS))
+    , finish =
+        \keep ->
+            let
+                armRs =
+                    Array.map (\s -> s.finish keep) arms.ss
+
+                fbR =
+                    Maybe.map (\s -> s.finish keep) fbS
+
+                every =
+                    armRs
+                        ++ (when fbR is
+                                Just r ->
+                                    [ r ]
+
+                                Nothing ->
+                                    []
+                           )
+            in
+            { expr = { e | node = Core.ECase { scrutinee = head.scrutR.expr, alts = Array.map2 (\a r -> { a | body = r.expr }) alts armRs, fallback = Maybe.map .expr fbR } }
+            , ms = mtMs mt
+            , flow = Array.mapAndFlatten .flow every
+            , co = scrubCo (placesUnions (Array.map .co every))
+            , ex = Array.all .ex every
+            , x = Array.all .x every
+            , out = outConcat (Array.pushFirst head.scrutR.out (Array.pushFirst head.extraOut (Array.map .out every)))
+            , parts =
+                if byPlace env then
+                    Array.map (\pt -> { pt | co = scrubCo pt.co }) (meetParts (Array.map fineParts every))
+
+                else
+                    []
+            , xparts = []
+            }
+    }
+
+
+{-| A record update: written in place when the record is the base's alone and
+nothing reads it after. The base is evaluated first, then the fields. The
+base's walk is finished last, once the fields' holds say what holds it. -}
+updateS : Env -> Ms -> MT -> Expr -> { base : Expr, fields : Array Core.FieldExpr, inPlace : Bool } -> Staged
+updateS env live mt e u =
+    let
+        replaced =
+            Array.map .field u.fields
+
+        basePlace =
+            placeOf env u.base
+
+        anchors =
+            when basePlace is
+                Just bp ->
+                    Array.pushFirst bp.place (sameAs env bp.place)
+
+                Nothing ->
+                    []
+
+        below =
+            when basePlace is
+                Just bp ->
+                    Array.keepIf (\b -> Basics.not (Array.any (\f -> isPrefix (Array.pushLast (SField f) bp.place.path) b.mine) replaced)) (sharedBelow env bp.place)
+
+                Nothing ->
+                    []
+
+        under q =
+            Array.any (\a -> a.root == q.root && Array.any (\f -> isPrefix (Array.pushLast (SField f) a.path) q.path) replaced) anchors
+
+        baseMt =
+            mtKid 0 mt
+
+        fieldMts =
+            Array.dropFirst 1 (mtKids mt)
+
+        baseS =
+            walkS env (msUnion (msUnions (Array.map mtMs fieldMts)) live) baseMt u.base
+
+        kept =
+            when u.base.type_ is
+                Core.TRecord r ->
+                    if Array.isEmpty anchors then
+                        heldAll (holdsClosed env baseS.flow baseS.co)
+
+                    else
+                        heldAll
+                            (Array.mapAndFlatten
+                                (\a ->
+                                    Array.mapAndKeepJust
+                                        (\f ->
+                                            if Array.member f.field replaced then
+                                                Nothing
+
+                                            else
+                                                Just { root = a.root, path = Array.pushLast (SField f.field) a.path }
+                                        )
+                                        r.fields
+                                )
+                                anchors
+                            )
+
+                _ ->
+                    heldAll (holdsClosed env baseS.flow baseS.co)
+
+        pres =
+            siblingsPre env (env.next + mtRoots baseMt) (msUnion kept live) fieldMts (Array.map .value u.fields)
+    in
+    { flow = baseS.flow ++ preFlow pres
+    , co = Dict.union baseS.co (preCo pres)
+    , finish =
+        \keep ->
+            let
+                ks =
+                    siblingsFinish env (msUnion kept keep) kept pres
+
+                fieldRs =
+                    Array.map .r ks
+
+                fieldHolds =
+                    Array.mapAndFlatten (\p -> holdsClosed env p.s.flow p.s.co) pres
+
+                baseHeldBy =
+                    heldAll (Array.keepIf (\q -> Basics.not (under q)) fieldHolds)
+
+                baseR =
+                    baseS.finish (msUnion baseHeldBy keep)
+
+                baseAlone =
+                    baseR.ex && Basics.not (heldIn baseR.flow baseR.co baseHeldBy)
+
+                affine =
+                    affineRec env.prog e.type_
+
+                overlaps a q =
+                    a.root == q.root && (isPrefix a.path q.path || isPrefix q.path a.path)
+
+                canHold f =
+                    mayContain env.prog f.value.type_ e.type_
+
+                pairs =
+                    Array.map2 (\f p -> { f = f, p = p }) u.fields pres
+
+                embeds _ =
+                    when basePlace is
+                        Just _ ->
+                            Array.any
+                                (\fp ->
+                                    canHold fp.f
+                                        && Array.any (\q -> (Basics.not (under q) && Array.any (\a -> overlaps a q) anchors) || Array.any (\b -> overlaps b.other q) below) (holdsClosed env fp.p.s.flow fp.p.s.co)
+                                )
+                                pairs
+
+                        Nothing ->
+                            let
+                                baseHolds =
+                                    holdsClosed env baseR.flow baseR.co
+                            in
+                            Array.any (\fp -> canHold fp.f && Array.any (\q -> Array.any (\b -> overlaps b q) baseHolds) (holdsClosed env fp.p.s.flow fp.p.s.co)) pairs
+
+                coRead _ =
+                    Array.any (\o -> hitsIn deepHits o live) (Array.dropFirst 1 anchors)
+
+                copies _ =
+                    when basePlace is
+                        Just bp ->
+                            Basics.not bp.ref.tracked
+                                || Basics.not (isExcl env bp.place.root)
+                                || taintedShallow (liveTaint env) bp.place
+                                || hitsIn shallowHits bp.place live
+                                || coRead {}
+                                || embeds {}
+
+                        Nothing ->
+                            Basics.not baseR.x || embeds {}
+
+                write =
+                    when env.prog.mode is
+                        Marks ->
+                            affine && Basics.not (copies {})
+
+                        _ ->
+                            u.inPlace
+
+                keptFields =
+                    when u.base.type_ is
+                        Core.TRecord r ->
+                            Array.keepIf (\f -> Basics.not (Array.member f replaced)) (Array.map .field r.fields)
+
+                        _ ->
+                            []
+
+                baseParts =
+                    if baseAlone then
+                        Array.map (\f -> { path = [ SField f ], co = Dict.union baseR.co (placesFrom baseR.flow) }) keptFields
+
+                    else
+                        Array.keepIf
+                            (\pt ->
+                                when Array.first pt.path is
+                                    Just (SField f) ->
+                                        Basics.not (Array.member f replaced) && Basics.not (heldIn [] pt.co baseHeldBy)
+
+                                    _ ->
+                                        False
+                            )
+                            baseR.parts
+
+                newParts =
+                    Array.flatten
+                        (Array.map2
+                            (\f k ->
+                                if k.alone then
+                                    [ { path = [ SField f.field ], co = Dict.union k.r.co (placesFrom k.r.flow) } ]
+
+                                else
+                                    partsUnder (SField f.field) k.partsAlone
+                            )
+                            u.fields
+                            ks
+                        )
+
+                rs =
+                    Array.pushFirst baseR fieldRs
+            in
+            { expr = { e | node = Core.EUpdate { base = baseR.expr, fields = Array.map2 (\f r -> { f | value = r.expr }) u.fields fieldRs, inPlace = write } }
+            , ms = mtMs mt
+            , flow = Array.mapAndFlatten .flow rs
+            , co = placesUnions (Array.map .co rs)
+            , ex = baseAlone && Array.all .alone ks
+            , x = Array.all .x rs
+            , parts =
+                if byPlace env then
+                    baseParts ++ newParts
+
+                else
+                    []
+            , xparts = []
+            , out = outConcat (Array.map .out rs)
+            }
+    }
+
+
+{-| A call: its arguments evaluated in turn, then the function runs. -}
+callS : Env -> Ms -> MT -> Expr -> { fn : Expr, args : Array Expr } -> Staged
+callS env live mt e a =
+    let
+        unknown _ =
+            eager (unknownCall env live mt e (Array.pushFirst a.fn a.args) (\fnE argEs -> Core.EApp { fn = fnE, args = argEs }))
+    in
+    when (peelTyApp a.fn).node is
+        Core.EGlobal q ->
+            let
+                key =
+                    Walk.qualKey q
+            in
+            when Dict.get key env.prog.fns is
+                Just arity ->
+                    if arity == Array.length a.args then
+                        eager (knownCall env live mt e a key arity)
+
+                    else if arity > Array.length a.args then
+                        -- a partial application holds what it is given, as a
+                        -- record does
+                        builtS env live (Array.dropFirst 1 (mtKids mt)) a.args Nothing (\xs -> Core.EApp { a | args = xs }) e (mtMs mt)
+
+                    else
+                        unknown {}
+
+                Nothing ->
+                    unknown {}
+
+        _ ->
+            unknown {}
+
+
+knownCall : Env -> Ms -> MT -> Expr -> { fn : Expr, args : Array Expr } -> String -> Int -> R
+knownCall env live mt e a key arity =
+    let
+        facts =
+            env.facts
+
+        ks =
+            siblingsEager env live (Array.dropFirst 1 (mtKids mt)) a.args
+
+        rs =
+            Array.map .r ks
+
+        stash =
+            Maybe.withDefault (Array.repeat arity True) (Dict.get key facts.stash)
+
+        shared =
+            taintsFrom
+                (Array.flatten
+                    (Array.map2
+                        (\r st ->
+                            if st && Basics.not r.x then
+                                escaping env r
+
+                            else
+                                []
+                        )
+                        rs
+                        stash
+                    )
+                )
+
+        stashed =
+            Set.fromArray
+                (Array.flatten
+                    (Array.map2
+                        (\r st ->
+                            if st then
+                                Array.mapAndKeepJust
+                                    (\m ->
+                                        if m.deep then
+                                            Just m.place.root
+
+                                        else
+                                            Nothing
+                                    )
+                                    (msToArray r.ms)
+
+                            else
+                                []
+                        )
+                        rs
+                        stash
+                    )
+                )
+
+        fresh =
+            Maybe.withDefault False (Dict.get key facts.fresh)
+
+        answersQ =
+            Maybe.withDefault (Array.repeat arity True) (Dict.get key facts.answers)
+
+        answered =
+            Array.flatten
+                (Array.map2
+                    (\r an ->
+                        if an then
+                            [ r ]
+
+                        else
+                            []
+                    )
+                    rs
+                    answersQ
+                )
+
+        ex =
+            fresh && Array.all (\b -> b) (Array.map2 (\k an -> Basics.not an || k.alone) ks answersQ)
+
+        handed r =
+            if r.x then
+                Dict.union r.co (placesFrom r.flow)
+
+            else
+                placesUnions (Array.map .co r.xparts)
+
+        resultParts =
+            if Basics.not ex && byPlace env then
+                let
+                    co =
+                        placesUnions (Array.map handed answered)
+                in
+                Array.map (\pp -> { path = pp, co = co }) (Maybe.withDefault none (Dict.get key facts.freshParts))
+
+            else
+                []
+    in
+    { expr = { e | node = Core.EApp { a | args = Array.map .expr rs } }
+    , ms = mtMs mt
+    , flow = []
+    , co = placesUnions (Array.map .co answered)
+    , ex = ex
+    , x = False
+    , parts = resultParts
+    , xparts = []
+    , out = outAppend (outConcat (Array.map .out rs)) { outEmpty | calls = Dict.singleton key (Array.map xExcl rs), taint = shared, stash = stashed }
+    }
+
+
+{-| A call of something that may keep what it is handed: an extern, a
+function value or a partial application. -}
+unknownCall : Env -> Ms -> MT -> Expr -> Array Expr -> (Expr -> Array Expr -> Core.Node) -> R
+unknownCall env live mt e kids rebuild =
+    let
+        rs =
+            Array.map .r (siblingsEager env live (mtKids mt) kids)
+
+        stashed =
+            Set.fromArray
+                (Array.map .root
+                    (Dict.values
+                        (closeCo env
+                            (placesFrom
+                                (Array.mapAndFlatten
+                                    (\r ->
+                                        Array.mapAndKeepJust
+                                            (\m ->
+                                                if m.deep then
+                                                    Just { root = m.place.root, path = [] }
+
+                                                else
+                                                    Nothing
+                                            )
+                                            (msToArray r.ms)
+                                    )
+                                    rs
+                                )
+                            )
+                        )
+                    )
+                )
+    in
+    when Array.popFirst rs is
+        Just { first = fnR, rest = argRs } ->
+            let
+                c =
+                    combine rs
+            in
+            { c
+                | expr = { e | node = rebuild fnR.expr (Array.map .expr argRs) }
+                , ms = mtMs mt
+                , flow = []
+                , ex = False
+                , out = outConcat [ c.out, escapes env rs, { outEmpty | stash = stashed } ]
+            }
+
+        Nothing ->
+            leaf e
+
+
+{-| A primitive keeps what it is handed only in its result. -}
+primR : Env -> Ms -> MT -> Expr -> { op : UInt32, args : Array Expr } -> R
+primR env live mt e p =
+    let
+        cs =
+            env.prog.codes
+
+        op =
+            p.op
+
+        ks =
+            siblingsEager env live (mtKids mt) p.args
+
+        rs =
+            Array.map .r ks
+
+        keeps =
+            tracks env e.type_ && Basics.not (readsPart cs op)
+
+        asked =
+            env.prog.mode == Appends && isAppend cs op && tracks env e.type_
+
+        forms =
+            appendForms cs op e.type_
+
+        made =
+            when { left = Array.get 0 rs, right = Array.get 1 rs, leftExpr = Array.get 0 p.args, forms = forms } is
+                { left = Just left, right = Just right, leftExpr = Just leftExpr, forms = Just f } ->
+                    if asked && left.x && right.x then
+                        Just f.uu
+
+                    else if asked && left.x && loopPlace env leftExpr then
+                        Just f.u
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        heldArgs =
+            when { made = made, forms = forms } is
+                { made = Just m, forms = Just f } ->
+                    if m == f.u then
+                        Array.takeFirst 1 ks
+
+                    else
+                        Array.flatten
+                            (Array.map2
+                                (\k h ->
+                                    if h then
+                                        [ k ]
+
+                                    else
+                                        []
+                                )
+                                ks
+                                (primHolds cs op (Array.length p.args))
+                            )
+
+                _ ->
+                    Array.flatten
+                        (Array.map2
+                            (\k h ->
+                                if h then
+                                    [ k ]
+
+                                else
+                                    []
+                            )
+                            ks
+                            (primHolds cs op (Array.length p.args))
+                        )
+
+        c =
+            combine rs
+    in
+    { c
+        | expr = { e | node = Core.EPrim { op = Maybe.withDefault op made, args = Array.map .expr rs } }
+        , ms = mtMs mt
+        , flow = []
+        , co = placesUnions (Array.map (\k -> k.r.co) heldArgs)
+        , ex = (env.prog.mode == Drops || Basics.not (readsPart cs op)) && Array.all .alone heldArgs
+        , out =
+            if keeps then
+                outAppend c.out (escapes env (Array.map .r heldArgs))
+
+            else
+                c.out
+    }
+
+
+{-| Whether the expression is a place under a join's parameter: what a loop
+carries round (D1056). -}
+loopPlace : Env -> Expr -> Bool
+loopPlace env e =
+    when placeOf env e is
+        Just found ->
+            Set.member found.place.root env.joinRoots
+
+        Nothing ->
+            False
+
+
+{-| Joins: each one's parameters are roots, exclusive when every jump to it
+hands a value nothing else holds; what may be read once one is entered is
+worked out over the group from what each reads (`mentionsOf`). -}
+joinsS : Env -> Ms -> MT -> Expr -> Array Bind -> Expr -> Staged
+joinsS env live mt e binds body =
+    let
+        start =
+            env.next
+
+        n =
+            Array.length binds
+
+        starts =
+            Array.foldl
+                (\b acc ->
+                    let
+                        params =
+                            when b.value.node is
+                                Core.ELam l ->
+                                    Array.length l.binders
+
+                                _ ->
+                                    0
+
+                        next =
+                            acc.at + params + mtRoots (mtKid acc.k mt)
+                    in
+                    { k = acc.k + 1, at = next, starts = Array.pushLast next acc.starts }
+                )
+                { k = 0, at = start, starts = [ start ] }
+                binds
+                |> .starts
+
+        startAt k =
+            Maybe.withDefault start (Array.get k starts)
+
+        names =
+            Array.map (\b -> b.binder.name) binds
+
+        own =
+            dictFrom (Array.indexedMap (\k nm -> { key = nm, value = Dict.keepIf (\r _ -> r < start) (mtMs (mtKid k mt)) }) names)
+
+        targets =
+            dictFrom (Array.indexedMap (\k nm -> { key = nm, value = mtJumps (mtKid k mt) }) names)
+
+        closure seen =
+            let
+                grown =
+                    Set.foldl (\t acc -> Set.union (Maybe.withDefault Set.empty (Dict.get t targets)) acc) seen seen
+            in
+            if Set.toArray grown == Set.toArray seen then
+                seen
+
+            else
+                closure grown
+
+        outerAfter t =
+            Maybe.withDefault Dict.empty (Maybe.map .after (Dict.get t env.joins))
+
+        reach name =
+            Set.foldl
+                (\t acc ->
+                    msUnion
+                        (when Dict.get t own is
+                            Just ms ->
+                                ms
+
+                            Nothing ->
+                                outerAfter t
+                        )
+                        acc
+                )
+                Dict.empty
+                (closure (Set.singleton name))
+
+        infos =
+            dictFrom (Array.indexedMap (\k nm -> { key = nm, value = { start = startAt k, end = startAt (k + 1), after = msUnion (reach nm) live } }) names)
+
+        env2 =
+            { env | joins = Dict.union infos env.joins }
+
+        outer co =
+            Dict.keepIf (\_ q -> q.root < start) co
+
+        joinSs =
+            Array.indexedMap
+                (\k b ->
+                    let
+                        kid =
+                            mtKid k mt
+                    in
+                    when b.value.node is
+                        Core.ELam l ->
+                            let
+                                excl =
+                                    Maybe.withDefault (Array.map (\_ -> whole) l.binders) (Dict.get b.binder.name env.joinExcl)
+
+                                inner =
+                                    Array.foldl
+                                        (\p acc ->
+                                            { env = (bindRoot acc.env True p (Maybe.withDefault none (Array.get acc.i excl)) Dict.empty).env, i = acc.i + 1 }
+                                        )
+                                        { env = { env2 | next = startAt k, scope = startAt k }, i = 0 }
+                                        l.binders
+                                        |> .env
+
+                                s =
+                                    walkS inner live kid l.body
+
+                                v =
+                                    b.value
+                            in
+                            { flow = s.flow
+                            , co = outer s.co
+                            , finish =
+                                \keep ->
+                                    let
+                                        r =
+                                            s.finish keep
+                                    in
+                                    { r | expr = { v | node = Core.ELam { l | body = r.expr } }, co = outer r.co, parts = Array.map (\pt -> { pt | co = outer pt.co }) r.parts }
+                            }
+
+                        _ ->
+                            walkS (from (startAt k) env2) live kid b.value
+                )
+                binds
+
+        rbS =
+            walkS (from (startAt n) env2) live (mtKid n mt) body
+
+        -- for the drops and the appends, a loop's result may hold anything
+        -- the loop reads
+        loopCo =
+            when env.prog.mode is
+                Marks ->
+                    Dict.empty
+
+                _ ->
+                    closeCo env
+                        (placesFrom
+                            (Array.mapAndKeepJust
+                                (\r ->
+                                    if r < start then
+                                        Just { root = r, path = [] }
+
+                                    else
+                                        Nothing
+                                )
+                                (msRoots (mtMs mt))
+                            )
+                        )
+
+        everyS =
+            Array.pushFirst rbS joinSs
+    in
+    { flow = Array.mapAndFlatten .flow everyS
+    , co = Dict.union loopCo (placesUnions (Array.map .co everyS))
+    , finish =
+        \keep ->
+            let
+                rb =
+                    rbS.finish keep
+
+                joinRs =
+                    Array.map (\s -> s.finish keep) joinSs
+
+                every =
+                    Array.pushFirst rb joinRs
+            in
+            { expr = { e | node = Core.EJoin { binds = Array.map2 (\b r -> { b | value = r.expr }) binds joinRs, body = rb.expr } }
+            , ms = mtMs mt
+            , flow = Array.mapAndFlatten .flow every
+            , co = Dict.union loopCo (placesUnions (Array.map .co every))
+            , ex = Array.all .ex every
+            , x = Array.all .x every
+            , out = outConcat (Array.map .out every)
+            , parts =
+                if byPlace env then
+                    Array.map (\pt -> { pt | co = Dict.union loopCo pt.co }) (meetParts (Array.map fineParts every))
+
+                else
+                    []
+            , xparts = []
+            }
+    }
+
+
+jumpR : Env -> MT -> Expr -> { join : String, args : Array Expr } -> R
+jumpR env mt e j =
+    let
+        info =
+            Dict.get j.join env.joins
+
+        liveJ =
+            Maybe.withDefault Dict.empty (Maybe.map .after info)
+
+        rs =
+            Array.map .r (siblingsEager env liveJ (mtKids mt) j.args)
+
+        start =
+            Maybe.withDefault 0 (Maybe.map .start info)
+
+        -- D1059: what a jump hands on taints no place under a root the join
+        -- binds
+        rebound out =
+            when info is
+                Just ji ->
+                    if byPlace env then
+                        { out | taint = Dict.keepIf (\_ t -> t.at.root < start || t.at.root >= ji.end) out.taint }
+
+                    else
+                        out
+
+                Nothing ->
+                    out
+    in
+    { expr = { e | node = Core.EJump { j | args = Array.map .expr rs } }
+    , ms = mtMs mt
+    , flow = []
+    , co = Dict.empty
+    , ex = True
+    , x = True
+    , out =
+        outConcat
+            [ outConcat (Array.map .out rs)
+            , rebound (escapes env rs)
+            , { outEmpty
+                | joins = Dict.singleton j.join (Array.map xExcl rs)
+                , derived = dictFrom (Array.indexedMap (\i r -> { key = start + i, value = Set.fromArray (msRoots r.ms) }) rs)
+              }
+            ]
+    , parts = []
+    , xparts = []
+    }
+
+
+-- DROPS (D1026)
+
+
+type alias Drop =
+    { c : Int
+    , b : Binder
+    , dt : DropTarget
+    }
+
+
+{-| The builders to drop once a binding's value is made: a root the value
+reads, a let's or a parameter's in the scope being walked, whose every
+transient is read by nothing after and held by nothing else. -}
+drops : Env -> Ms -> R -> Array Drop
+drops env after rv =
+    let
+        already =
+            rv.out.dropped
+
+        valueHolds =
+            Dict.values (Dict.union (closeCo env rv.co) (placesFrom rv.flow))
+
+        related a q =
+            a.root == q.root && (isPrefix a.path q.path || isPrefix q.path a.path)
+
+        lt =
+            liveTaint env
+
+        pathOk q =
+            let
+                shares =
+                    Array.pushFirst q (Dict.values (shareOf env q))
+            in
+            Basics.not
+                (Array.any (taintedDeep lt) shares
+                    || Array.any (\p -> hitsIn deepHits p after) shares
+                    || Array.any (\p -> Basics.not (isExcl env p.root)) shares
+                    || Array.any (\p -> Array.any (\v -> related v p) valueHolds) shares
+                )
+
+        judged c b paths =
+            let
+                nameOk =
+                    when Dict.get b.name env.names is
+                        Just ref ->
+                            ref.place == { root = c, path = [] } && ref.snap == 0
+
+                        Nothing ->
+                            False
+            in
+            nameOk && isExcl env c && Array.all (\dt -> pathOk { root = c, path = Array.map (\f -> SField f.field) dt.path }) paths
+    in
+    Array.mapAndFlatten
+        (\c ->
+            if c >= env.scope && Basics.not (Set.member c already) then
+                when Dict.get c env.binders is
+                    Just b ->
+                        let
+                            paths =
+                                dropTargets b.type_
+                        in
+                        if Basics.not (Array.isEmpty paths) && Basics.not (hitsIn deepHits { root = c, path = [] } after) && judged c b paths then
+                            Array.map (\dt -> { c = c, b = b, dt = dt }) paths
+
+                        else
+                            []
+
+                    Nothing ->
+                        []
+
+            else
+                []
+        )
+        (msRoots rv.ms)
+
+
+{-| The value of a binding, then the drop of what it read last. -}
+wrapDrop : Codes -> Expr -> Drop -> Expr
+wrapDrop cs v d =
+    let
+        sp =
+            v.span
+
+        var =
+            { node = Core.EVar d.b.name, type_ = d.b.type_, span = sp }
+
+        tag =
+            String.fromInt d.c ++ Array.foldl (\f acc -> acc ++ "_" ++ f.field) "" d.dt.path
+    in
+    dropOf cs tag (accessPath sp var d.dt.path) d.dt.target v
+
+
+accessPath : Core.Span -> Expr -> Array Core.FieldType -> Expr
+accessPath sp e path =
+    Array.foldl (\f acc -> { node = Core.EAccess { base = acc, field = f.field }, type_ = f.type_, span = sp }) e path
+
+
+tInt : Type
+tInt =
+    Core.TCon { name = core "Basics" "Int", args = [] }
+
+
+tBool : Type
+tBool =
+    Core.TCon { name = core "Basics" "Bool", args = [] }
+
+
+{-| `v`, then what dropping `x` frees. A container's elements are dropped by a
+loop after `v` is bound (D1032). -}
+dropOf : Codes -> String -> Expr -> Target -> Expr -> Expr
+dropOf cs tag x target v =
+    let
+        sp =
+            v.span
+
+        vt =
+            v.type_
+
+        prim op args t =
+            { node = Core.EPrim { op = op, args = args }, type_ = t, span = sp }
+
+        var nm t =
+            { node = Core.EVar nm, type_ = t, span = sp }
+
+        name s =
+            "$drop" ++ tag ++ s
+    in
+    when target is
+        TBuilder ->
+            prim cs.trDrop [ x, v ] vt
+
+        TOwned ->
+            prim cs.boDrop [ x, v ] vt
+
+        TEach t ->
+            let
+                ops =
+                    when t.container is
+                        CArray ->
+                            { length = cs.arrLength, get = cs.arrGet }
+
+                        CBuilder ->
+                            { length = cs.trLength, get = cs.trGet }
+
+                r =
+                    name "r"
+
+                i =
+                    name "i"
+
+                j =
+                    name "j"
+
+                el =
+                    name "e"
+
+                u =
+                    name "u"
+
+                loop =
+                    name "loop"
+
+                loopType =
+                    Core.TFun { args = [ tInt ], result = vt }
+
+                zero =
+                    { node = Core.ELit (Core.LInt 0), type_ = tInt, span = sp }
+
+                one =
+                    { node = Core.ELit (Core.LInt 1), type_ = tInt, span = sp }
+
+                eVar =
+                    var el t.element
+
+                each =
+                    Array.foldl
+                        (\dt acc -> { k = acc.k + 1, e = dropOf cs (tag ++ "_" ++ String.fromInt acc.k) (accessPath sp eVar dt.path) dt.target acc.e })
+                        { k = 0, e = zero }
+                        t.inner
+                        |> .e
+
+                step =
+                    { node =
+                        Core.ELet
+                            { binds =
+                                [ { binder = { name = j, type_ = tInt, span = sp }, value = prim cs.i32Sub [ var i tInt, one ] tInt }
+                                , { binder = { name = el, type_ = t.element, span = sp }, value = prim ops.get [ x, var j tInt ] t.element }
+                                , { binder = { name = u, type_ = tInt, span = sp }, value = each }
+                                ]
+                            , body = { node = Core.EJump { join = loop, args = [ var j tInt ] }, type_ = vt, span = sp }
+                            }
+                    , type_ = vt
+                    , span = sp
+                    }
+
+                body =
+                    { node = Core.ECase { scrutinee = var i tInt, alts = [ { pattern = Core.PLit (Core.LInt 0), body = var r vt }, { pattern = Core.PWild, body = step } ], fallback = Nothing }, type_ = vt, span = sp }
+
+                lam =
+                    { node = Core.ELam { binders = [ { name = i, type_ = tInt, span = sp } ], body = body }, type_ = loopType, span = sp }
+
+                joined =
+                    { node = Core.EJoin { binds = [ { binder = { name = loop, type_ = loopType, span = sp }, value = lam } ], body = { node = Core.EJump { join = loop, args = [ prim ops.length [ x ] tInt ] }, type_ = vt, span = sp } }, type_ = vt, span = sp }
+            in
+            { node = Core.ELet { binds = [ { binder = { name = r, type_ = vt, span = sp }, value = v } ], body = joined }, type_ = vt, span = sp }
+
+
+-- WHAT A SET WRITES OVER (D1041)
+
+
+{-| Each call of `Array.Builder.set` whose builder's elements hold owned
+bytes, followed by a drop of the element it writes over. -}
+setDrops : Codes -> QualName -> Expr -> Expr
+setDrops cs def e0 =
+    if homeIsCore "Array.Builder" def || Basics.not (Set.any isBuilderSetKey (Walk.globalsIn e0)) then
+        e0
+
+    else
+        (setGo cs 0 e0).expr
+
+
+setGo : Codes -> Int -> Expr -> { state : Int, expr : Expr }
+setGo cs n e =
+    let
+        done =
+            Walk.mapChildrenWith (\st c -> setGo cs st c) n e
+
+        e1 =
+            done.expr
+    in
+    when e1.node is
+        Core.EApp a ->
+            when { head = (peelTyApp a.fn).node, args = a.args } is
+                { head = Core.EGlobal q, args = [ i, v, b ] } ->
+                    if isBuilderSet q then
+                        when Array.findFirst (\dt -> Array.isEmpty dt.path && isEachBuilder dt.target) (targetsIn b.type_) is
+                            Just found ->
+                                when found.value.target is
+                                    TEach t ->
+                                        { state = done.state + 1, expr = overSet cs done.state e1 a.fn i v b t.element t.inner }
+
+                                    _ ->
+                                        done
+
+                            Nothing ->
+                                done
+
+                    else
+                        done
+
+                _ ->
+                    done
+
+        _ ->
+            done
+
+
+isEachBuilder : Target -> Bool
+isEachBuilder t =
+    when t is
+        TEach x ->
+            x.container == CBuilder
+
+        _ ->
+            False
+
+
+isBuilderSet : QualName -> Bool
+isBuilderSet q =
+    homeIsCore "Array.Builder" q && (q.name == "set" || String.startsWith "set$k" q.name)
+
+
+isBuilderSetKey : String -> Bool
+isBuilderSetKey k =
+    let
+        prefix =
+            "core\u{0000}Array.Builder\u{0000}"
+    in
+    String.startsWith prefix k
+        && (let
+                nm =
+                    Maybe.withDefault "" (Array.last (String.split "\u{0000}" k))
+            in
+            nm == "set" || String.startsWith "set$k" nm
+           )
+
+
+overSet : Codes -> Int -> Expr -> Expr -> Expr -> Expr -> Expr -> Type -> Array DropTarget -> Expr
+overSet cs k e fn i v b elt inner =
+    let
+        sp =
+            e.span
+
+        rt =
+            e.type_
+
+        it =
+            i.type_
+
+        vt =
+            v.type_
+
+        bt =
+            b.type_
+
+        tag =
+            "set" ++ String.fromInt k
+
+        name s =
+            "$drop" ++ tag ++ s
+
+        var nm t =
+            { node = Core.EVar nm, type_ = t, span = sp }
+
+        prim op args t =
+            { node = Core.EPrim { op = op, args = args }, type_ = t, span = sp }
+
+        bind nm t x =
+            { binder = { name = nm, type_ = t, span = sp }, value = x }
+
+        lt x y =
+            prim cs.i32Lt [ x, y ] tBool
+
+        zero =
+            { node = Core.ELit (Core.LInt 0), type_ = tInt, span = sp }
+
+        ifThen c yes no t =
+            { node =
+                Core.ECase
+                    { scrutinee = c
+                    , alts =
+                        [ { pattern = Core.PCtor { name = core "Basics" "True", tag = UInt32.fromIntWrap 0, args = [] }, body = yes }
+                        , { pattern = Core.PCtor { name = core "Basics" "False", tag = UInt32.fromIntWrap 1, args = [] }, body = no }
+                        ]
+                    , fallback = Nothing
+                    }
+            , type_ = t
+            , span = sp
+            }
+
+        iN =
+            name "i"
+
+        vN =
+            name "v"
+
+        bN =
+            name "b"
+
+        nN =
+            name "n"
+
+        aN =
+            name "a"
+
+        eN =
+            name "e"
+
+        rN =
+            name "r"
+
+        callSet =
+            { node = Core.EApp { fn = fn, args = [ var iN it, var vN vt, var bN bt ] }, type_ = rt, span = sp }
+
+        eVar =
+            var eN elt
+
+        dropped =
+            Array.foldl
+                (\dt acc -> { j = acc.j + 1, e = dropOf cs (tag ++ "_" ++ String.fromInt acc.j) (accessPath sp eVar dt.path) dt.target acc.e })
+                { j = 0, e = var rN rt }
+                inner
+                |> .e
+
+        withDrop =
+            { node = Core.ELet { binds = [ bind eN elt (prim cs.trGet [ var bN bt, var aN tInt ] elt), bind rN rt callSet ], body = dropped }, type_ = rt, span = sp }
+
+        actual =
+            ifThen (lt (var iN it) zero) (prim cs.i32Add [ var nN tInt, var iN it ] tInt) (var iN it) tInt
+
+        body =
+            ifThen (lt (var aN tInt) zero) callSet (ifThen (lt (var aN tInt) (var nN tInt)) withDrop callSet rt) rt
+    in
+    { node =
+        Core.ELet
+            { binds =
+                [ bind iN it i
+                , bind vN vt v
+                , bind bN bt b
+                , bind nN tInt (prim cs.trLength [ var bN bt ] tInt)
+                , bind aN tInt actual
+                ]
+            , body = body
+            }
+    , type_ = rt
+    , span = sp
+    }
+
+
+dictFrom : Ord k => Array { key : k, value : v } -> Dict k v
+dictFrom pairs =
+    Array.foldl (\p acc -> Dict.set p.key p.value acc) Dict.empty pairs
+
+
+-- A DEFINITION
+
+
+{-| A definition walked, with its own joins' and escapes' facts taken to a
+fixed point. With `allExclusive`, every parameter is taken as handed a value
+nothing else holds, which is what the function's `fresh` asks. -}
+definition : Prog -> Facts -> Bool -> W -> Def
+definition prog facts allExclusive w =
+    let
+        found =
+            Maybe.withDefault { params = [], body = w.value } (lambdaOf w.value)
+
+        params =
+            found.params
+
+        n =
+            Array.length params
+
+        takenNames =
+            Maybe.withDefault [] (Dict.get w.key prog.takenParams)
+
+        paramExcl =
+            if allExclusive then
+                Array.repeat n whole
+
+            else
+                Array.map2
+                    (\ex p ->
+                        if Array.member p.name takenNames then
+                            whole
+
+                        else
+                            ex
+                    )
+                    (Maybe.withDefault (Array.repeat n none) (Dict.get w.key facts.excl))
+                    params
+
+        env0 =
+            { prog = prog
+            , facts = facts
+            , names = dictFrom (Array.indexedMap (\i b -> { key = b.name, value = { place = { root = i, path = [] }, snap = 0, tracked = tracksIn prog b.type_ } }) params)
+            , rootExcl = dictFrom (Array.indexedMap (\i ex -> { key = i, value = ex }) paramExcl)
+            , coOf = Dict.empty
+            , joinRoots = Set.empty
+            , next = n
+            , joins = Dict.empty
+            , taint = Dict.empty
+            , joinExcl = Dict.empty
+            , scope = 0
+            , binders = dictFrom (Array.indexedMap (\i b -> { key = i, value = b }) params)
+            , branch = Dict.empty
+            , paramCount = n
+            }
+
+        go taint joinExcl rounds =
+            let
+                r =
+                    walk { env0 | taint = taint, joinExcl = joinExcl } Dict.empty Dict.empty w.mt found.body
+
+                out =
+                    r.out
+
+                taint2 =
+                    mergeTaints (Dict.union taint out.taint)
+
+                joinExcl2 =
+                    unionWith (Array.map2 meetExcl) joinExcl out.joins
+
+                settled =
+                    Dict.keys taint2 == Dict.keys taint && dictEq (\a b -> a == b) joinExcl2 joinExcl
+            in
+            if rounds >= 100 then
+                { expr = w.value, result = False, out = { out | calls = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls }, stash = Array.repeat n True, parts = none }
+
+            else if settled then
+                let
+                    stashed =
+                        closeStash out.derived out.stash
+
+                    inParams co =
+                        Dict.all (\_ p -> p.root < n) co
+
+                    result =
+                        r.ex && inParams r.co
+                in
+                { expr =
+                    if Array.isEmpty params then
+                        r.expr
+
+                    else
+                        rewrap w.value r.expr
+                , result = result
+                , out = out
+                , stash = Array.initialize n 0 (\i -> Set.member i stashed)
+                , parts =
+                    if result then
+                        whole
+
+                    else if r.ex then
+                        none
+
+                    else
+                        normalExcl
+                            (Array.mapAndKeepJust
+                                (\pt ->
+                                    if inParams pt.co then
+                                        Just pt.path
+
+                                    else
+                                        Nothing
+                                )
+                                r.parts
+                            )
+                }
+
+            else
+                go taint2 joinExcl2 (rounds + 1)
+    in
+    go Dict.empty Dict.empty 0
+
+
+{-| A definition ready to walk: its name, its value, and what each of its
+nodes reads (`mentionsOf`), which no round of the facts changes. -}
+type alias W =
+    { q : QualName
+    , key : String
+    , value : Expr
+    , mt : MT
+    }
+
+
+prepare : Prog -> D -> W
+prepare prog d =
+    let
+        found =
+            Maybe.withDefault { params = [], body = d.value } (lambdaOf d.value)
+
+        n =
+            Array.length found.params
+
+        env0 =
+            { prog = prog
+            , facts = { excl = Dict.empty, fresh = Dict.empty, stash = Dict.empty, answers = Dict.empty, freshParts = Dict.empty }
+            , names = dictFrom (Array.indexedMap (\i b -> { key = b.name, value = { place = { root = i, path = [] }, snap = 0, tracked = tracksIn prog b.type_ } }) found.params)
+            , rootExcl = Dict.empty
+            , coOf = Dict.empty
+            , joinRoots = Set.empty
+            , next = n
+            , joins = Dict.empty
+            , taint = Dict.empty
+            , joinExcl = Dict.empty
+            , scope = 0
+            , binders = Dict.empty
+            , branch = Dict.empty
+            , paramCount = n
+            }
+    in
+    { q = d.q, key = d.key, value = d.value, mt = mentionsOf env0 found.body }
+
+
+rewrap : Expr -> Expr -> Expr
+rewrap e body =
+    when e.node is
+        Core.ELam l ->
+            { e | node = Core.ELam { l | body = body } }
+
+        Core.ETyLam t ->
+            { e | node = Core.ETyLam { t | body = rewrap t.body body } }
+
+        _ ->
+            body
+
+
+closeStash : Dict Int (Set Int) -> Set Int -> Set Int
+closeStash derived seen =
+    let
+        grown =
+            Set.foldl (\r acc -> Set.union (Maybe.withDefault Set.empty (Dict.get r derived)) acc) seen seen
+    in
+    if Set.toArray grown == Set.toArray seen then
+        seen
+
+    else
+        closeStash derived grown
+
+
+-- THE FACTS
+
+
+factsEq : Facts -> Facts -> Bool
+factsEq a b =
+    dictEq (\x y -> x == y) a.excl b.excl
+        && dictEq (\x y -> x == y) a.fresh b.fresh
+        && dictEq (\x y -> x == y) a.stash b.stash
+        && dictEq (\x y -> x == y) a.answers b.answers
+        && dictEq (\x y -> x == y) a.freshParts b.freshParts
+
+
+nothingExclusive : Facts -> Facts
+nothingExclusive facts =
+    { facts
+        | excl = Dict.map (\_ ex -> Array.map (\_ -> none) ex) facts.excl
+        , fresh = Dict.map (\_ _ -> False) facts.fresh
+        , freshParts = Dict.map (\_ _ -> none) facts.freshParts
+        , stash = Dict.map (\_ st -> Array.map (\_ -> True) st) facts.stash
+    }
+
+
+startFacts : Prog -> Dict String (Array Bool) -> Facts
+startFacts prog answers =
+    { excl = Dict.map (\q n -> Array.repeat n (exclIf (Basics.not (Set.member q prog.open)))) prog.fns
+    , fresh = Dict.map (\_ _ -> True) prog.fns
+    , stash = Dict.map (\_ n -> Array.repeat n False) prog.fns
+    , answers = answers
+    , freshParts = Dict.map (\_ _ -> whole) prog.fns
+    }
+
+
+type alias Walked =
+    { def : Def
+    , fresh : Bool
+    }
+
+
+{-| The facts every definition's walk gives, until they stop changing, and
+each definition walked with them. A round walks again only the definitions
+one of its callees' or its own parameters' facts changed for. -}
+fixFacts : Prog -> Array W -> Facts -> { facts : Facts, final : Dict String Def }
+fixFacts prog ws start =
+    let
+        defMap =
+            dictFrom (Array.map (\w -> { key = w.key, value = w }) ws)
+
+        readers =
+            Array.foldl
+                (\w acc -> Set.foldl (\c inner -> Dict.update c (\old -> Just (Set.set w.key (Maybe.withDefault Set.empty old))) inner) acc (Walk.globalsIn w.value))
+                Dict.empty
+                ws
+
+        readersOf qs =
+            Set.foldl (\c acc -> Set.union (Maybe.withDefault Set.empty (Dict.get c readers)) acc) Set.empty qs
+
+        freshOf facts w =
+            if Dict.member w.key prog.fns then
+                (definition prog facts True w).result
+
+            else
+                False
+
+        walkOne facts w =
+            { def = definition prog facts False w, fresh = freshOf facts w }
+
+        walkAll facts =
+            Dict.map (\_ w -> walkOne facts w) defMap
+
+        go facts walked rounds =
+            let
+                calls =
+                    Dict.foldl (\_ d acc -> unionWith (Array.map2 meetExcl) d.def.out.calls acc) Dict.empty walked
+
+                next =
+                    { excl = Dict.map (\q old -> Maybe.withDefault old (Maybe.map (Array.map2 meetExcl old) (Dict.get q calls))) facts.excl
+                    , fresh = Dict.map (\q old -> old && Maybe.withDefault True (Maybe.map .fresh (Dict.get q walked))) facts.fresh
+                    , stash = Dict.map (\q old -> Maybe.withDefault old (Maybe.map (\d -> Array.map2 (\a b -> a || b) old d.def.stash) (Dict.get q walked))) facts.stash
+                    , answers = facts.answers
+                    , freshParts = Dict.map (\q old -> Maybe.withDefault old (Maybe.map (\d -> meetExcl old d.def.parts) (Dict.get q walked))) facts.freshParts
+                    }
+            in
+            if rounds >= 100 then
+                let
+                    f =
+                        nothingExclusive facts
+                in
+                { facts = f, final = Dict.map (\_ d -> d.def) (walkAll f) }
+
+            else if factsEq next facts then
+                { facts = facts, final = Dict.map (\_ d -> d.def) walked }
+
+            else
+                let
+                    changed field same =
+                        Dict.foldl
+                            (\q a acc ->
+                                when Dict.get q (field facts) is
+                                    Just b ->
+                                        if same a b then
+                                            acc
+
+                                        else
+                                            Set.set q acc
+
+                                    Nothing ->
+                                        Set.set q acc
+                            )
+                            Set.empty
+                            (field next)
+
+                    byCallee =
+                        readersOf (Set.union (changed .fresh (\a b -> a == b)) (Set.union (changed .stash (\a b -> a == b)) (changed .freshParts (\a b -> a == b))))
+
+                    -- the walk that asks for the result's freshness takes
+                    -- every parameter as exclusive, so reads no `excl`
+                    byParams =
+                        changed .excl (\a b -> a == b)
+
+                    rewalk q old =
+                        when Dict.get q defMap is
+                            Just w ->
+                                if Set.member q byCallee then
+                                    walkOne next w
+
+                                else if Set.member q byParams then
+                                    { def = definition prog next False w, fresh = old.fresh }
+
+                                else
+                                    old
+
+                            Nothing ->
+                                old
+                in
+                go next (Dict.map rewalk walked) (rounds + 1)
+    in
+    go start (walkAll start) 0
+
+
+rewriteModules : Dict String Expr -> Array Core.Module -> Array Core.Module
+rewriteModules final modules =
+    Array.map
+        (\m ->
+            { m
+                | defs =
+                    Array.map
+                        (\b ->
+                            when Dict.get (Walk.qualKey { home = m.name, name = b.binder.name }) final is
+                                Just v ->
+                                    { b | value = v }
+
+                                Nothing ->
+                                    b
+                        )
+                        m.defs
+            }
+        )
+        modules
+
+
+{-| Whether the expression updates a record the pass may mark. -}
+hasAffineUpdate : Prog -> Expr -> Bool
+hasAffineUpdate prog e =
+    when e.node is
+        Core.EUpdate _ ->
+            affineRec prog e.type_ || Array.any (hasAffineUpdate prog) (Walk.children e)
+
+        _ ->
+            Array.any (hasAffineUpdate prog) (Walk.children e)
+
+
+runMarks : Codes -> Array QualName -> Array Core.Module -> Array Core.Module
+runMarks cs roots modules =
+    let
+        prog =
+            program Marks cs roots modules
+
+        defs0 =
+            defsOf modules
+    in
+    if Array.any (\d -> hasAffineUpdate prog d.value) defs0 then
+        let
+            defs =
+                Array.map (\d -> { d | value = hoist prog d.value }) defs0
+
+            done =
+                fixFacts prog (Array.map (prepare prog) defs) (startFacts prog (answersBy (holdsRec prog) prog defs))
+        in
+        rewriteModules (Dict.map (\_ d -> d.expr) done.final) modules
+
+    else
+        modules
+
+
+runDrops : Codes -> Array QualName -> Array Core.Module -> Array Core.Module
+runDrops cs roots modules =
+    let
+        base =
+            program Drops cs roots modules
+
+        prog =
+            { base | takenParams = takenParamsOf modules }
+
+        defs =
+            defsOf modules
+    in
+    if Array.any (\d -> anyType (\t -> Basics.not (Array.isEmpty (dropTargets t))) d.value) defs then
+        let
+            done =
+                fixFacts prog (Array.map (prepare prog) defs) (startFacts prog (answersBy (canHoldTransient prog) prog defs))
+        in
+        rewriteModules
+            (dictFrom
+                (Array.map
+                    (\d ->
+                        { key = d.key
+                        , value =
+                            setDrops cs
+                                d.q
+                                (when Dict.get d.key done.final is
+                                    Just walked ->
+                                        walked.expr
+
+                                    Nothing ->
+                                        d.value
+                                )
+                        }
+                    )
+                    defs
+                )
+            )
+            modules
+
+    else
+        modules
+
+
+hasAppend : Codes -> Expr -> Bool
+hasAppend cs e =
+    when e.node is
+        Core.EPrim p ->
+            isAppend cs p.op || Array.any (hasAppend cs) p.args
+
+        _ ->
+            Array.any (hasAppend cs) (Walk.children e)
+
+
+runAppends : Codes -> Array QualName -> Array Core.Module -> Array Core.Module
+runAppends cs roots modules =
+    if Basics.not (Array.any (\d -> hasAppend cs d.value) (defsOf modules)) then
+        modules
+
+    else
+        let
+            first =
+                appendFacts cs roots modules
+
+            -- D1059: a loop's accumulator its function's callers hand it
+            -- shared, copied where they call it when that makes an append in
+            -- place; the facts are then worked out again with the copies in
+            -- the program, which is what the rewrite rests on
+            sites =
+                callSites first.ws
+
+            copied =
+                Array.mapAndKeepJust
+                    (\w ->
+                        let
+                            cands =
+                                paramCandidates w.value
+                        in
+                        if Basics.not (Array.isEmpty cands) && copyable first.prog sites w.key then
+                            when Dict.get w.key first.final is
+                                Just d ->
+                                    let
+                                        paths =
+                                            tryParamCopies first.prog first.facts w (inPlaceAppends cs d.expr) cands
+                                    in
+                                    if Array.isEmpty paths then
+                                        Nothing
+
+                                    else
+                                        Just { key = w.key, value = paths }
+
+                                Nothing ->
+                                    Nothing
+
+                        else
+                            Nothing
+                    )
+                    first.ws
+        in
+        if Array.isEmpty copied then
+            rewriteModules (Dict.map (\_ d -> d.expr) first.final) modules
+
+        else
+            let
+                copiedMap =
+                    dictFrom copied
+
+                modules2 =
+                    Array.map (\m -> { m | defs = Array.map (\b -> { b | value = copyAtCalls cs copiedMap b.value }) m.defs }) modules
+
+                second =
+                    appendFacts cs roots modules2
+            in
+            rewriteModules (Dict.map (\_ d -> d.expr) second.final) modules2
+
+
+appendFacts : Codes -> Array QualName -> Array Core.Module -> { prog : Prog, ws : Array W, facts : Facts, final : Dict String Def }
+appendFacts cs roots modules =
+    let
+        prog =
+            program Appends cs roots modules
+
+        defs =
+            defsOf modules
+
+        ws =
+            Array.map (prepare prog) defs
+
+        done =
+            fixFacts prog ws (startFacts prog (answersBy (canHoldBuffer prog) prog defs))
+    in
+    { prog = prog, ws = ws, facts = done.facts, final = done.final }
+
+
+-- COPIES AT A LOOP'S ENTRY (D1059)
+
+
+{-| A function's parameter and a path under it that a loop at the function's
+top hands its join's parameter, from every jump into the loop from outside
+it, where the join appends to that path. -}
+paramCandidates : Expr -> Array { i : Int, path : Array String }
+paramCandidates v =
+    when lambdaOf v is
+        Nothing ->
+            []
+
+        Just l ->
+            let
+                entriesOf j e =
+                    when e.node is
+                        Core.EJoin jn ->
+                            if Array.any (\b -> b.binder.name == j) jn.binds then
+                                Just (jumpsTo j jn.body)
+
+                            else
+                                firstJust j (Walk.children e)
+
+                        _ ->
+                            firstJust j (Walk.children e)
+
+                firstJust j es =
+                    Array.foldl
+                        (\c acc ->
+                            when acc is
+                                Just _ ->
+                                    acc
+
+                                Nothing ->
+                                    entriesOf j c
+                        )
+                        Nothing
+                        es
+
+                jumpsTo j e =
+                    when e.node is
+                        Core.EJump jp ->
+                            if jp.join == j then
+                                [ jp.args ]
+
+                            else
+                                Array.mapAndFlatten (jumpsTo j) jp.args
+
+                        _ ->
+                            Array.mapAndFlatten (jumpsTo j) (Walk.children e)
+
+                found =
+                    Array.mapAndFlatten
+                        (\c ->
+                            when entriesOf c.join l.body is
+                                Just entries ->
+                                    if Array.isEmpty entries then
+                                        []
+
+                                    else
+                                        let
+                                            named =
+                                                Array.mapAndKeepJust
+                                                    (\args ->
+                                                        when Array.get c.k args is
+                                                            Just a ->
+                                                                when a.node is
+                                                                    Core.EVar nm ->
+                                                                        Just nm
+
+                                                                    _ ->
+                                                                        Nothing
+
+                                                            Nothing ->
+                                                                Nothing
+                                                    )
+                                                    entries
+                                        in
+                                        if Array.length named == Array.length entries then
+                                            Array.mapAndKeepJust
+                                                (\ip ->
+                                                    if Array.all (\nm -> nm == ip.value.name) named then
+                                                        Just { i = ip.index, path = c.path }
+
+                                                    else
+                                                        Nothing
+                                                )
+                                                (Array.indexedMap (\i p -> { index = i, value = p }) l.params)
+
+                                        else
+                                            []
+
+                                Nothing ->
+                                    []
+                        )
+                        (entryCandidates l.body)
+            in
+            nubBy (\c -> String.fromInt c.i ++ "|" ++ String.join "." c.path) found
+
+
+{-| Each once, by a key, in the order first met. -}
+nubBy : (a -> String) -> Array a -> Array a
+nubBy key xs =
+    Array.foldl
+        (\x acc ->
+            let
+                k =
+                    key x
+            in
+            if Set.member k acc.seen then
+                acc
+
+            else
+                { seen = Set.set k acc.seen, out = Array.pushLast x acc.out }
+        )
+        { seen = Set.empty, out = [] }
+        xs
+        |> .out
+
+
+{-| A loop's accumulator that the loop's first round is handed shared: a join,
+a parameter and a path of fields under it that an append's left operand
+reads. -}
+entryCandidates : Expr -> Array { join : String, k : Int, path : Array String }
+entryCandidates e =
+    nubBy (\c -> c.join ++ "|" ++ String.fromInt c.k ++ "|" ++ String.join "." c.path) (entryGo e).cands
+
+
+entryGo : Expr -> { cands : Array { join : String, k : Int, path : Array String }, lefts : Array { name : String, path : Array String } }
+entryGo x =
+    let
+        rs =
+            Array.map entryGo (Walk.children x)
+
+        under =
+            Array.mapAndFlatten .lefts rs
+
+        fieldsOf y =
+            when y.node is
+                Core.EVar n ->
+                    Just { name = n, path = [] }
+
+                Core.EAccess a ->
+                    Maybe.map (\np -> { np | path = Array.pushLast a.field np.path }) (fieldsOf a.base)
+
+                _ ->
+                    Nothing
+
+        lefts =
+            when x.node is
+                Core.EPrim p ->
+                    when Array.first p.args is
+                        Just l ->
+                            if isAppendName p.op && appendFormsByName p.op x.type_ then
+                                when fieldsOf l is
+                                    Just np ->
+                                        Array.pushFirst np under
+
+                                    Nothing ->
+                                        under
+
+                            else
+                                under
+
+                        Nothing ->
+                            under
+
+                _ ->
+                    under
+
+        here =
+            when x.node is
+                Core.EJoin j ->
+                    Array.flatten
+                        (Array.map2
+                            (\b r ->
+                                when b.value.node is
+                                    Core.ELam l ->
+                                        Array.mapAndFlatten
+                                            (\np ->
+                                                Array.mapAndKeepJust
+                                                    (\ip ->
+                                                        if ip.value.name == np.name && Array.length np.path <= maxPartDepth then
+                                                            Just { join = b.binder.name, k = ip.index, path = np.path }
+
+                                                        else
+                                                            Nothing
+                                                    )
+                                                    (Array.indexedMap (\i p -> { index = i, value = p }) l.binders)
+                                            )
+                                            r.lefts
+
+                                    _ ->
+                                        []
+                            )
+                            j.binds
+                            rs
+                        )
+
+                _ ->
+                    []
+    in
+    { cands = here ++ Array.mapAndFlatten .cands rs, lefts = lefts }
+
+
+{-| `isAppend` and `appendForms` by the primitive's name, for the walks that
+have no `Codes` to hand. -}
+isAppendName : UInt32 -> Bool
+isAppendName op =
+    let
+        nm =
+            Prim.name op
+    in
+    nm == Just "str_append" || nm == Just "arr_append"
+
+
+appendFormsByName : UInt32 -> Type -> Bool
+appendFormsByName op t =
+    Prim.name op == Just "str_append" || (Prim.name op == Just "arr_append" && plainElements t)
+
+
+{-| Each function's calls by name in the program, and whether any is in a
+loop: in a join that jumps to itself or to its group, or in a lambda. -}
+callSites : Array W -> Dict String (Array { caller : String, inLoop : Bool })
+callSites ws =
+    Array.foldl
+        (\w acc ->
+            let
+                body =
+                    Maybe.withDefault w.value (Maybe.map .body (lambdaOf w.value))
+            in
+            Dict.foldl
+                (\callee inLoop inner ->
+                    Dict.update callee (\old -> Just (Array.pushLast { caller = w.key, inLoop = inLoop } (Maybe.withDefault [] old))) inner
+                )
+                acc
+                (callsGo body).calls
+        )
+        Dict.empty
+        ws
+
+
+{-| The calls under a node, each callee with whether a call of it is in a
+loop under the node, and the joins jumped to under it. A lambda's body and a
+join that cycles are loops, so all their calls are in one. -}
+callsGo : Expr -> { calls : Dict String Bool, jumps : Set String }
+callsGo e =
+    let
+        many es =
+            Array.foldl
+                (\x acc ->
+                    let
+                        r =
+                            callsGo x
+                    in
+                    { calls = unionWith (\a b -> a || b) r.calls acc.calls, jumps = Set.union r.jumps acc.jumps }
+                )
+                { calls = Dict.empty, jumps = Set.empty }
+                es
+
+        looped r =
+            { r | calls = Dict.map (\_ _ -> True) r.calls }
+    in
+    when e.node is
+        Core.EApp a ->
+            when (peelTyApp a.fn).node is
+                Core.EGlobal q ->
+                    let
+                        r =
+                            many a.args
+                    in
+                    { r | calls = Dict.update (Walk.qualKey q) (\old -> Just (Maybe.withDefault False old)) r.calls }
+
+                _ ->
+                    many (Walk.children e)
+
+        Core.ELam l ->
+            looped (callsGo l.body)
+
+        Core.EJoin j ->
+            let
+                bodyR =
+                    callsGo j.body
+
+                bindRs =
+                    Array.map (\b -> { name = b.binder.name, r = callsGo b.value }) j.binds
+
+                names =
+                    Set.fromArray (Array.map .name bindRs)
+
+                edges =
+                    dictFrom (Array.map (\br -> { key = br.name, value = Set.intersect names br.r.jumps }) bindRs)
+
+                reach seen frontier =
+                    let
+                        next =
+                            Set.diff (Set.foldl (\nm acc -> Set.union (Maybe.withDefault Set.empty (Dict.get nm edges)) acc) Set.empty frontier) seen
+                    in
+                    if Set.isEmpty next then
+                        seen
+
+                    else
+                        reach (Set.union seen next) next
+
+                cycles nm =
+                    Set.member nm (reach Set.empty (Set.singleton nm))
+            in
+            Array.foldl
+                (\br acc ->
+                    let
+                        r =
+                            if cycles br.name then
+                                looped br.r
+
+                            else
+                                br.r
+                    in
+                    { calls = unionWith (\a b -> a || b) r.calls acc.calls, jumps = Set.union r.jumps acc.jumps }
+                )
+                bodyR
+                bindRs
+
+        Core.EJump j ->
+            let
+                r =
+                    many j.args
+            in
+            { r | jumps = Set.set j.join r.jumps }
+
+        _ ->
+            many (Walk.children e)
+
+
+{-| Whether a copy at every call of the function costs a copy per call and no
+more: every caller known, none in a loop, and none the function itself. -}
+copyable : Prog -> Dict String (Array { caller : String, inLoop : Bool }) -> String -> Bool
+copyable prog sites q =
+    Basics.not (Set.member q prog.open)
+        && Dict.member q prog.fns
+        && Array.all (\s -> Basics.not s.inLoop && s.caller /= q) (Maybe.withDefault [] (Dict.get q sites))
+
+
+{-| The candidates tried one at a time with the parameter taken as its own at
+the path, each kept when the walk then makes more appends in place. -}
+tryParamCopies : Prog -> Facts -> W -> Int -> Array { i : Int, path : Array String } -> Array { i : Int, path : Array String }
+tryParamCopies prog facts0 w base0 cands =
+    Array.foldl
+        (\c acc ->
+            let
+                facts =
+                    acc.facts
+
+                facts2 =
+                    { facts
+                        | excl =
+                            Dict.update w.key
+                                (Maybe.map
+                                    (Array.indexedMap
+                                        (\k ex ->
+                                            if k == c.i then
+                                                normalExcl (Array.pushLast (Array.map SField c.path) ex)
+
+                                            else
+                                                ex
+                                        )
+                                    )
+                                )
+                                facts.excl
+                    }
+
+                n2 =
+                    inPlaceAppends prog.codes (definition prog facts2 False w).expr
+            in
+            if n2 > acc.base then
+                { facts = facts2, base = n2, kept = Array.pushLast c acc.kept }
+
+            else
+                acc
+        )
+        { facts = facts0, base = base0, kept = [] }
+        cands
+        |> .kept
+
+
+{-| Every call of a function in the map, with each argument's part at each
+path copied. -}
+copyAtCalls : Codes -> Dict String (Array { i : Int, path : Array String }) -> Expr -> Expr
+copyAtCalls cs copies e =
+    let
+        e2 =
+            replaceChildren e (Array.map (copyAtCalls cs copies) (Walk.children e))
+    in
+    when e2.node is
+        Core.EApp a ->
+            when (peelTyApp a.fn).node is
+                Core.EGlobal q ->
+                    when Dict.get (Walk.qualKey q) copies is
+                        Just paths ->
+                            let
+                                copyArg c args =
+                                    Array.indexedMap
+                                        (\k x ->
+                                            if k == c.i then
+                                                Maybe.withDefault x (freshAt cs c.path x)
+
+                                            else
+                                                x
+                                        )
+                                        args
+                            in
+                            { e2 | node = Core.EApp { a | args = Array.foldl copyArg a.args paths } }
+
+                        Nothing ->
+                            e2
+
+                _ ->
+                    e2
+
+        _ ->
+            e2
+
+
+inPlaceAppends : Codes -> Expr -> Int
+inPlaceAppends cs e =
+    when e.node is
+        Core.EPrim p ->
+            if p.op == cs.strAppendU || p.op == cs.strAppendUU || p.op == cs.arrAppendU || p.op == cs.arrAppendUU then
+                1 + Array.foldl (\x acc -> acc + inPlaceAppends cs x) 0 p.args
+
+            else
+                Array.foldl (\x acc -> acc + inPlaceAppends cs x) 0 p.args
+
+        _ ->
+            Array.foldl (\x acc -> acc + inPlaceAppends cs x) 0 (Walk.children e)
+
+
+{-| The value with its part at the path in a buffer of its own: a record
+literal with its field copied, or a record named updated with it, under the
+`let`s that name its fields first. -}
+freshAt : Codes -> Array String -> Expr -> Maybe Expr
+freshAt cs path e =
+    let
+        isString t =
+            when t is
+                Core.TCon c ->
+                    c.name.name == "String" && Array.isEmpty c.args
+
+                Core.TForall f ->
+                    isString f.body
+
+                _ ->
+                    False
+
+        recordFields t =
+            when t is
+                Core.TRecord r ->
+                    Just r.fields
+
+                Core.TForall f ->
+                    recordFields f.body
+
+                _ ->
+                    Nothing
+    in
+    when Array.popFirst path is
+        Nothing ->
+            if isString e.type_ then
+                Just { e | node = Core.EPrim { op = cs.strFresh, args = [ e ] } }
+
+            else if plainElements e.type_ then
+                Just { e | node = Core.EPrim { op = cs.arrFresh, args = [ e ] } }
+
+            else
+                Nothing
+
+        Just { first = f, rest = rest } ->
+            when e.node is
+                Core.ELet l ->
+                    Maybe.map (\body -> { e | node = Core.ELet { l | body = body } }) (freshAt cs path l.body)
+
+                Core.ERecord r ->
+                    when Array.findFirst (\fe -> fe.field == f) r.fields is
+                        Just found ->
+                            Maybe.map
+                                (\v ->
+                                    { e
+                                        | node =
+                                            Core.ERecord
+                                                { fields =
+                                                    Array.map
+                                                        (\fe ->
+                                                            if fe.field == f then
+                                                                { fe | value = v }
+
+                                                            else
+                                                                fe
+                                                        )
+                                                        r.fields
+                                                }
+                                    }
+                                )
+                                (freshAt cs rest found.value.value)
+
+                        Nothing ->
+                            Nothing
+
+                Core.EVar _ ->
+                    when recordFields e.type_ is
+                        Just fields ->
+                            when Array.findFirst (\ft -> ft.field == f) fields is
+                                Just ft ->
+                                    Maybe.map
+                                        (\field -> { node = Core.EUpdate { base = e, fields = [ { field = f, value = field } ], inPlace = False }, type_ = e.type_, span = e.span })
+                                        (freshAt cs rest { node = Core.EAccess { base = e, field = f }, type_ = ft.value.type_, span = e.span })
+
+                                Nothing ->
+                                    Nothing
+
+                        Nothing ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+
+{-| Each top-level function's parameters its written signature marks
+`taken`, by name. -}
+takenParamsOf : Array Core.Module -> Dict String (Array String)
+takenParamsOf modules =
+    Array.foldl
+        (\m acc ->
+            Array.foldl
+                (\b inner ->
+                    Array.foldl
+                        (\sig inner2 ->
+                            if sig.binder.name == b.binder.name && sig.binder.span == b.binder.span then
+                                let
+                                    names =
+                                        Array.mapAndKeepJust
+                                            (\nd ->
+                                                if nd.taken && isArg nd.path then
+                                                    Just nd.binder.name
+
+                                                else
+                                                    Nothing
+                                            )
+                                            sig.named
+                                in
+                                if Array.isEmpty names then
+                                    inner2
+
+                                else
+                                    Dict.set (Walk.qualKey { home = m.name, name = b.binder.name }) names inner2
+
+                            else
+                                inner2
+                        )
+                        inner
+                        m.signatures
+                )
+                acc
+                m.defs
+        )
+        Dict.empty
+        modules
+
+
+isArg : Array Core.Step -> Bool
+isArg path =
+    when path is
+        [ Core.StepArg _ ] ->
+            True
+
+        _ ->
+            False
+
+
+-- WHAT A RESULT MAY HOLD (D1036, D1037)
+
+
+{-| Whether each function's result may hold a part of each parameter the
+walk follows: read off each body, to a fixed point over the program, from
+false. -}
+answersBy : (Type -> Bool) -> Prog -> Array D -> Dict String (Array Bool)
+answersBy follows prog defs =
+    let
+        fnDefs =
+            Array.keepIf (\d -> Dict.member d.key prog.fns) defs
+
+        go known rounds =
+            if rounds >= 100 then
+                Dict.map (\_ bs -> Array.map (\_ -> True) bs) known
+
+            else
+                let
+                    next =
+                        unionWith (Array.map2 (\a b -> a || b)) known (dictFrom (Array.map (\d -> { key = d.key, value = answersOf follows prog known d.value }) fnDefs))
+                in
+                if dictEq (\a b -> a == b) next known then
+                    known
+
+                else
+                    go next (rounds + 1)
+    in
+    go (Dict.map (\_ n -> Array.repeat n False) prog.fns) 0
+
+
+answersOf : (Type -> Bool) -> Prog -> Dict String (Array Bool) -> Expr -> Array Bool
+answersOf follows prog known v =
+    when lambdaOf v is
+        Just l ->
+            let
+                env =
+                    dictFrom (Array.indexedMap (\i b -> { key = b.name, value = prune follows b.type_ (Set.singleton i) }) l.params)
+
+                kept =
+                    (flowJ follows prog known env l.body).holds
+            in
+            Array.indexedMap (\i _ -> Set.member i kept) l.params
+
+        Nothing ->
+            []
+
+
+prune : (Type -> Bool) -> Type -> Set Int -> Set Int
+prune follows t set =
+    if Set.isEmpty set || follows t then
+        set
+
+    else
+        Set.empty
+
+
+type alias Flow =
+    { holds : Set Int
+    , jumps : Dict String (Array (Set Int))
+    }
+
+
+unionJ : Dict String (Array (Set Int)) -> Dict String (Array (Set Int)) -> Dict String (Array (Set Int))
+unionJ a b =
+    unionWith (Array.map2 Set.union) a b
+
+
+captured : Dict String (Set Int) -> Set String -> Set Int
+captured env names =
+    Set.foldl (\x acc -> Set.union (Maybe.withDefault Set.empty (Dict.get x env)) acc) Set.empty names
+
+
+{-| What a value may hold, and what each jump in it to a join bound outside
+it hands that join's parameters (D1037). -}
+flowJ : (Type -> Bool) -> Prog -> Dict String (Array Bool) -> Dict String (Set Int) -> Expr -> Flow
+flowJ follows prog known env e =
+    let
+        raw =
+            flowRaw follows prog known env e
+    in
+    { raw | holds = prune follows e.type_ raw.holds }
+
+
+flowMany : (Type -> Bool) -> Prog -> Dict String (Array Bool) -> Dict String (Set Int) -> Array Expr -> Flow
+flowMany follows prog known env es =
+    Array.foldl
+        (\x acc ->
+            let
+                r =
+                    flowJ follows prog known env x
+            in
+            { holds = Set.union r.holds acc.holds, jumps = unionJ acc.jumps r.jumps }
+        )
+        { holds = Set.empty, jumps = Dict.empty }
+        es
+
+
+flowRaw : (Type -> Bool) -> Prog -> Dict String (Array Bool) -> Dict String (Set Int) -> Expr -> Flow
+flowRaw follows prog known env e =
+    let
+        nothing =
+            { holds = Set.empty, jumps = Dict.empty }
+
+        flow =
+            flowJ follows prog known
+
+        many =
+            flowMany follows prog known env
+    in
+    when e.node is
+        Core.EVar x ->
+            { holds = Maybe.withDefault Set.empty (Dict.get x env), jumps = Dict.empty }
+
+        Core.EGlobal _ ->
+            nothing
+
+        Core.ELit _ ->
+            nothing
+
+        Core.ECrash _ ->
+            nothing
+
+        Core.ELam _ ->
+            { holds = captured env (Walk.freeLocals e), jumps = Dict.empty }
+
+        Core.EWitLam _ ->
+            { holds = captured env (Walk.freeLocals e), jumps = Dict.empty }
+
+        Core.EApp a ->
+            let
+                general _ =
+                    many (Array.pushFirst a.fn a.args)
+            in
+            when (peelTyApp a.fn).node is
+                Core.EGlobal q ->
+                    let
+                        key =
+                            Walk.qualKey q
+                    in
+                    when Dict.get key prog.fns is
+                        Just arity ->
+                            if arity == Array.length a.args then
+                                let
+                                    rs =
+                                        Array.map (flow env) a.args
+
+                                    answersQ =
+                                        Maybe.withDefault (Array.repeat arity True) (Dict.get key known)
+                                in
+                                { holds =
+                                    Array.foldl Set.union
+                                        Set.empty
+                                        (Array.map2
+                                            (\r an ->
+                                                if an then
+                                                    r.holds
+
+                                                else
+                                                    Set.empty
+                                            )
+                                            rs
+                                            answersQ
+                                        )
+                                , jumps = Array.foldl (\r acc -> unionJ acc r.jumps) Dict.empty rs
+                                }
+
+                            else
+                                general {}
+
+                        Nothing ->
+                            general {}
+
+                _ ->
+                    general {}
+
+        Core.EWitApp w ->
+            many (Array.pushFirst w.fn w.args)
+
+        Core.ELet l ->
+            let
+                step b acc =
+                    let
+                        r =
+                            flow acc.env b.value
+                    in
+                    { env = Dict.set b.binder.name (prune follows b.binder.type_ r.holds) acc.env, jumps = unionJ acc.jumps r.jumps }
+
+                bound =
+                    Array.foldl step { env = env, jumps = Dict.empty } l.binds
+
+                r2 =
+                    flow bound.env l.body
+            in
+            { holds = r2.holds, jumps = unionJ bound.jumps r2.jumps }
+
+        Core.ELetRec l ->
+            let
+                names =
+                    Array.foldl (\b acc -> Set.union (Walk.freeLocals b.value) acc) Set.empty l.binds
+
+                closure =
+                    captured env names
+
+                env2 =
+                    Array.foldl (\b acc -> Dict.set b.binder.name closure acc) env l.binds
+            in
+            flow env2 l.body
+
+        Core.ECase c ->
+            let
+                sv =
+                    flow env c.scrutinee
+
+                arm pat body =
+                    flow (Array.foldl (\b acc -> Dict.set b.name (prune follows b.type_ sv.holds) acc) env (Walk.patternBinders pat)) body
+
+                rs =
+                    Array.map (\a -> arm a.pattern a.body) c.alts
+                        ++ (when c.fallback is
+                                Just f ->
+                                    [ flow env f ]
+
+                                Nothing ->
+                                    []
+                           )
+            in
+            { holds = Array.foldl (\r acc -> Set.union r.holds acc) Set.empty rs
+            , jumps = Array.foldl (\r acc -> unionJ acc r.jumps) sv.jumps rs
+            }
+
+        Core.ECtor c ->
+            many c.args
+
+        Core.ERecord r ->
+            many (Array.map .value r.fields)
+
+        Core.EArray a ->
+            many a.items
+
+        Core.EUpdate u ->
+            many (Array.pushFirst u.base (Array.map .value u.fields))
+
+        Core.EAccess a ->
+            flow env a.base
+
+        Core.EPrim p ->
+            let
+                rs =
+                    Array.map (flow env) p.args
+            in
+            { holds =
+                Array.foldl Set.union
+                    Set.empty
+                    (Array.map2
+                        (\r h ->
+                            if h then
+                                r.holds
+
+                            else
+                                Set.empty
+                        )
+                        rs
+                        (primHolds prog.codes p.op (Array.length p.args))
+                    )
+            , jumps = Array.foldl (\r acc -> unionJ acc r.jumps) Dict.empty rs
+            }
+
+        Core.EJoin j ->
+            -- each join's parameters hold what the jumps to it hand them, to
+            -- a fixed point over the group
+            let
+                names =
+                    Set.fromArray (Array.map (\b -> b.binder.name) j.binds)
+
+                lams =
+                    Array.mapAndKeepJust
+                        (\b ->
+                            when b.value.node is
+                                Core.ELam l ->
+                                    Just { name = b.binder.name, params = l.binders, body = l.body }
+
+                                _ ->
+                                    Nothing
+                        )
+                        j.binds
+
+                plain =
+                    Array.mapAndKeepJust
+                        (\b ->
+                            when b.value.node is
+                                Core.ELam _ ->
+                                    Nothing
+
+                                _ ->
+                                    Just b.value
+                        )
+                        j.binds
+
+                at pf jn i =
+                    Maybe.withDefault Set.empty (Maybe.andThen (Array.get i) (Dict.get jn pf))
+
+                envFor pf jn ps =
+                    Array.foldl (\ip acc -> Dict.set ip.value.name (prune follows ip.value.type_ (at pf jn ip.index)) acc) env (Array.indexedMap (\i p -> { index = i, value = p }) ps)
+
+                roundOf pf =
+                    let
+                        rs =
+                            Array.pushFirst (flow env j.body) (Array.map (\lm -> flow (envFor pf lm.name lm.params) lm.body) lams)
+                                ++ Array.map (flow env) plain
+
+                        js =
+                            Array.foldl (\r acc -> unionJ acc r.jumps) Dict.empty rs
+                    in
+                    { pf = unionJ pf (Dict.keepIf (\k _ -> Set.member k names) js)
+                    , holds = Array.foldl (\r acc -> Set.union r.holds acc) Set.empty rs
+                    , out = Dict.keepIf (\k _ -> Basics.not (Set.member k names)) js
+                    }
+
+                toFixed k pf =
+                    let
+                        r =
+                            roundOf pf
+                    in
+                    if dictEq (allSame (\x y -> Set.toArray x == Set.toArray y)) r.pf pf || k >= 100 then
+                        { holds = r.holds, jumps = r.out }
+
+                    else
+                        toFixed (k + 1) r.pf
+            in
+            toFixed 0 Dict.empty
+
+        Core.EJump j ->
+            let
+                rs =
+                    Array.map (flow env) j.args
+            in
+            { holds = Set.empty, jumps = unionJ (Dict.singleton j.join (Array.map .holds rs)) (Array.foldl (\r acc -> unionJ acc r.jumps) Dict.empty rs) }
+
+        Core.ETyLam t ->
+            flow env t.body
+
+        Core.ETyApp t ->
+            flow env t.fn

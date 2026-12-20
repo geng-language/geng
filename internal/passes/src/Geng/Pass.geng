@@ -13,6 +13,7 @@ import Geng.Pass.Erase as Erase
 import Geng.Pass.Float as Float
 import Geng.Pass.FloatIn as FloatIn
 import Geng.Pass.FoldSpec as FoldSpec
+import Geng.Pass.InPlace as InPlace
 import Geng.Pass.Inline as Inline
 import Geng.Pass.Mono as Mono
 import Geng.Pass.Mutual as Mutual
@@ -29,6 +30,9 @@ run names program modules =
     let
         erased =
             Array.map Erase.aliases modules
+
+        roots =
+            Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) program.roots
 
         step name done =
             Result.andThen
@@ -83,6 +87,15 @@ run names program modules =
 
                         "tailcall" ->
                             Ok (Array.map TailCall.run ms)
+
+                        "inplace" ->
+                            InPlace.run InPlace.Marks roots ms
+
+                        "drop" ->
+                            InPlace.run InPlace.Drops roots ms
+
+                        "appends" ->
+                            InPlace.run InPlace.Appends roots ms
 
                         _ ->
                             Err ("the pass " ++ name ++ " is not in Geng yet")
