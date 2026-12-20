@@ -25,10 +25,23 @@ in the map:          Html.text "cafÃ©"
 
 ## Why
 
-`gatherSources` in `terminal/Make.hs` turns each module's bytes into a
-`String` with `Data.ByteString.Char8.unpack`, one `Char` a byte, and
-`Json.Encode.chars` writes that `String` back out as UTF-8. So each byte of
-a multi-byte character becomes a character of its own, encoded again.
+The module's text is read as bytes, turned into a `String` the wrong way,
+and then written out as UTF-8. Take `é`, which UTF-8 stores as two bytes,
+`0xC3 0xA9`:
+
+1. `gatherSources` in `terminal/Make.hs` reads the module's file, so `é`
+   is the two bytes `0xC3 0xA9`.
+2. It turns those bytes into a `String` with
+   `Data.ByteString.Char8.unpack`. That function does not decode UTF-8: it
+   makes one `Char` from each byte. So the `String` holds two characters,
+   U+00C3 (`Ã`) and U+00A9 (`©`), where the file has one.
+3. `Json.Encode.chars` writes the `String` into the map as UTF-8, which is
+   right for a real `String`, but now it encodes `Ã` and `©`, each as two
+   bytes of its own.
+
+The map ends up with `Ã©` where the file has `é`. A character of three or
+four bytes, such as an emoji, turns into three or four characters the same
+way.
 
 ## Fix
 
