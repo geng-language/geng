@@ -12339,6 +12339,82 @@ below, as D439 put it, stays the bar for a release past alpha.
       `app`, the stock-Gren chain the script's comment names, or an `app`
       kept where a clone can fetch it.
 
+### Terminal programs — 2026-12-20
+
+- [ ] **A library for terminal programs and TUIs (`m4-terminal.md`, Gilbert
+      2026-12-20).** The sequences a program writes and reads, asking the
+      terminal what it does, widths, a cell buffer with a diff, the tty in
+      each platform package, and a TEA framework whose view is a tree the
+      runtime lays out, hit-tests and focuses. Surveyed 2026-12-20 on the
+      `terminal` branch (§TU1–§TU10). `os` has no raw mode for the program
+      itself, and no `SIGWINCH`, `SIGTSTP` or `SIGCONT` (§TU2). node puts termios
+      back after a crash but leaves the alternate screen and mouse reporting on
+      (§TU3). tmux 3.4 answers no DECRQM at all, so a probe needs *unknown*
+      as well as *yes* and *no* (§TU5.3). `core`'s Unicode is 17.0.0 and
+      puritty's width table 18.0.0 (§TU6). Five questions for Gilbert in §TU11.
+      Widgets from other packages are closure records (Dgmk107).
+
+### Held for later — existential types (Dgmk107)
+
+Recorded 2026-12-20 at Gilbert's request, from the TUI survey
+(`m4-terminal.md` §TU8.3, §TU12). Not scheduled; Dgmk107 takes the closure
+encoding for now.
+
+- [ ] **Existential types, perhaps.** A value of *some* type together with
+      the class methods for it, so that one `Array` can hold widgets, codecs
+      or sinks of different state types: Go's interface values, Rust's `dyn
+      Trait`, Haskell's `ExistentialQuantification`. The sketch, in Geng:
+
+          type AnyWidget =
+              exists s. (Widget s, Inspect s) => AnyWidget s
+
+      Packing is calling the constructor, `AnyWidget picker`, which is where
+      the dictionary is captured. That is an allocation, made at a named
+      call, as D373 and D375 ask of hidden costs and `classes.md` §4's refusal
+      of implicit widening ask. Unpacking is `when`, and the hidden type may
+      not leave the branch (an escape check, and its own error). There is no
+      way back to the concrete type, unlike Go's type assertion. There is no
+      `Eq` on the box, since two boxes can hide different types. `Inspect`
+      works only when the declaration asks for it.
+
+      **What it needs first:**
+      1. **User-written classes** (D10; `classes.md` §8.3 keeps class and
+         instance declarations first-party). An existential over a class only
+         first-party code can implement buys almost nothing.
+      2. **How the C backend lays out a field whose type is not known at the
+         site.** D9 monomorphizes, and `Core.Pass.Specialize` removes
+         dictionaries where the type is known. An existential's never is, so
+         its dictionary is always kept (D356's give-ups show kept dictionaries
+         already run), and its field needs a uniform, boxed layout natively.
+         Not checked.
+      3. **The rest of the toolchain**: a constructor with a hidden dictionary
+         field in Core (D144 already makes witnesses values, so this is a
+         small step), the wire format and `core-golden`, the formatter,
+         `geng doc`, and the `own` and `refine` checkers, which cannot speak
+         of the hidden type and would treat a boxed value conservatively.
+
+      **Where it would be used**, and where it would not. A *closed* set of
+      types is a sum type, better than an interface: puritty's
+      `SshCrypto.Cipher` is `ChaCha20Poly1305 | Aes128Gcm | Aes256Gcm`, and
+      `when` checks it is covered. An *open* set used once is mapped to a
+      common type early (`Html.map`, `Decoder.map`, argparse's subcommands). What is
+      left is an open set with **long-lived state the consumer calls into
+      repeatedly**: widgets from other packages, stateful stream codecs a
+      user plugs into a library's pipeline, log sinks and middleware with
+      state, fuzzers of different types in one suite, and OTP behaviours, a
+      supervisor holding its children's state.
+
+      **Against Dgmk107's closure records** they add: the state stays a value
+      (`Inspect`, debugging, a simulation's replay), one dictionary per type
+      rather than closures per value, binary methods within one box, and a
+      shape Go and Java programmers read at once. Neither does anything the
+      other cannot.
+
+      **What reopens it:** third-party stateful widgets in the TUI library
+      (`m4-terminal.md`) turning out painful as closure records, measured on
+      a real program, and D10 opening. This is a language-identity question of
+      `classes.md` §5's kind, and Elm and Gren both answer it no.
+
 ### Standing constraint — keeping the JVM reachable (D173)
 
 Not scheduled work either. `docs/jvm.md` §V5 has the reasoning; D173 makes the
