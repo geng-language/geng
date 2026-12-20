@@ -1,0 +1,738 @@
+module Geng.Pass.Mutual exposing (run)
+
+{-| A local group of functions whose calls to one another are all tail calls,
+made one self-recursive function that `Geng.Pass.TailCall` then makes a loop:
+`Core/Pass/Mutual.hs` (D479, `docs/pre-m3-tail.md` §MT4; `m4-self-host.md`
+§SH20). The Haskell's comments give the two forms and why.
+
+The letrec is split into its strongly connected parts in the order
+`Data.Graph.stronglyConnComp` (containers 0.6.8) gives them, which this
+module copies step by step (`components`), since the parts are bound in that
+order and a group's fresh number follows it.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Bind, Binder, Expr, Type)
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+import UInt32
+
+
+{-| A counter for fresh names, and the data types the second form declares,
+in the order they were made. -}
+type alias Made =
+    { next : Int, data : Array Core.DataDecl }
+
+
+type alias Done =
+    { state : Made, expr : Expr }
+
+
+run : Core.Module -> Core.Module
+run m =
+    let
+        walked =
+            Array.foldl
+                (\b acc ->
+                    let
+                        done =
+                            walk m.name acc.state b.value
+                    in
+                    { state = done.state, defs = Array.pushLast { binder = b.binder, value = done.expr } acc.defs }
+                )
+                { state = { next = 0, data = [] }, defs = [] }
+                m.defs
+    in
+    { m | defs = walked.defs, dataDecls = m.dataDecls ++ walked.state.data }
+
+
+-- WALKING
+
+
+{-| Every letrec in the expression, innermost first. -}
+walk : Core.ModuleName -> Made -> Expr -> Done
+walk home made e =
+    when e.node is
+        Core.ELetRec l ->
+            let
+                binds =
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                done =
+                                    walk home acc.state b.value
+                            in
+                            { state = done.state, binds = Array.pushLast { binder = b.binder, value = done.expr } acc.binds }
+                        )
+                        { state = made, binds = [] }
+                        l.binds
+
+                body =
+                    walk home binds.state l.body
+            in
+            letRec home e.type_ e.span binds.binds body.expr body.state
+
+        _ ->
+            Walk.mapChildrenWith (walk home) made e
+
+
+-- LETREC
+
+
+type Part
+    = Acyclic Bind
+    | Cyclic (Array Bind)
+
+
+partBinds : Part -> Array Bind
+partBinds part =
+    when part is
+        Acyclic b ->
+            [ b ]
+
+        Cyclic ms ->
+            ms
+
+
+letRec : Core.ModuleName -> Type -> Core.Span -> Array Bind -> Expr -> Made -> Done
+letRec home ty sp binds body made =
+    let
+        names =
+            bindNames binds
+
+        parts =
+            components (Array.map (\b -> { node = b, key = b.binder.name, edges = Set.toArray (Set.intersect names (Walk.freeLocals b.value)) }) binds)
+
+        isTaken part =
+            when part is
+                Cyclic ms ->
+                    Array.length ms >= 2 && takes ms
+
+                Acyclic _ ->
+                    False
+
+        node n =
+            { node = n, type_ = ty, span = sp }
+    in
+    if Basics.not (Array.any isTaken parts) then
+        { state = made, expr = node (Core.ELetRec { binds = binds, body = body }) }
+
+    else
+        let
+            used =
+                Walk.freeLocals body
+
+            partNames part =
+                Array.map (\b -> b.binder.name) (partBinds part)
+
+            neededOutside part =
+                Array.foldl
+                    (\other acc ->
+                        if partNames other == partNames part then
+                            acc
+
+                        else
+                            Array.foldl (\b inner -> Set.union inner (Walk.freeLocals b.value)) acc (partBinds other)
+                    )
+                    Set.empty
+                    parts
+
+            -- foldr in the Haskell, whose inner part is run first: the last
+            -- part is bound innermost and takes its fresh number first.
+            bindPart part acc =
+                when part is
+                    Acyclic b ->
+                        { state = acc.state, expr = node (Core.ELet { binds = [ b ], body = acc.expr }) }
+
+                    Cyclic ms ->
+                        if isTaken part then
+                            group home ty sp ms (Set.union used (neededOutside part)) acc.expr acc.state
+
+                        else
+                            { state = acc.state, expr = node (Core.ELetRec { binds = ms, body = acc.expr }) }
+        in
+        Array.foldr bindPart { state = made, expr = body } parts
+
+
+{-| Whether the pass takes a strongly connected part. -}
+takes : Array Bind -> Bool
+takes ms =
+    let
+        arities =
+            Array.foldl
+                (\b acc ->
+                    when b.value.node is
+                        Core.ELam l ->
+                            Dict.set b.binder.name (Array.length l.binders) acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                ms
+    in
+    Dict.count arities == Array.length ms
+        && Array.all
+            (\b ->
+                when b.value.node is
+                    Core.ELam l ->
+                        onlyTailCalls arities True Set.empty l.body
+
+                    _ ->
+                        True
+            )
+            ms
+
+
+{-| Every reference to a member is a saturated call in tail position; the set
+is the names bound between the member's body and here. -}
+onlyTailCalls : Dict String Int -> Bool -> Set String -> Expr -> Bool
+onlyTailCalls members inTail hidden e =
+    let
+        member n =
+            Dict.member n members && Basics.not (Set.member n hidden)
+
+        inner =
+            onlyTailCalls members
+    in
+    when e.node is
+        Core.EVar n ->
+            Basics.not (member n)
+
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EVar n ->
+                    if member n then
+                        inTail && Dict.get n members == Just (Array.length a.args) && Array.all (inner False hidden) a.args
+
+                    else
+                        Array.all (inner False hidden) a.args
+
+                _ ->
+                    inner False hidden a.fn && Array.all (inner False hidden) a.args
+
+        Core.ELam l ->
+            inner False (Set.union hidden (binderNames l.binders)) l.body
+
+        Core.ELet l ->
+            Array.all (\b -> inner False hidden b.value) l.binds
+                && inner inTail (Set.union hidden (bindNames l.binds)) l.body
+
+        Core.ELetRec l ->
+            let
+                hidden2 =
+                    Set.union hidden (bindNames l.binds)
+            in
+            Array.all (\b -> inner False hidden2 b.value) l.binds && inner inTail hidden2 l.body
+
+        Core.EJoin j ->
+            let
+                hidden2 =
+                    Set.union hidden (bindNames j.binds)
+
+                joinBody v =
+                    when v.node is
+                        Core.ELam l ->
+                            inner inTail (Set.union hidden2 (binderNames l.binders)) l.body
+
+                        _ ->
+                            inner False hidden2 v
+            in
+            Array.all (\b -> joinBody b.value) j.binds && inner inTail hidden2 j.body
+
+        Core.ECase c ->
+            inner False hidden c.scrutinee
+                && Array.all (\alt -> inner inTail (Set.union hidden (Walk.patternNames alt.pattern)) alt.body) c.alts
+                && (when c.fallback is
+                        Just f ->
+                            inner inTail hidden f
+
+                        Nothing ->
+                            True
+                   )
+
+        _ ->
+            Array.all (inner False hidden) (Walk.children e)
+
+
+-- REWRITING A GROUP
+
+
+type alias Member =
+    { binder : Binder, params : Array Binder, body : Expr }
+
+
+{-| What a form gives: the function's parameters, what it cases on, its
+alternatives, and the arguments a call to the `i`th member passes. -}
+type alias Form =
+    { params : Array Binder
+    , scrutinee : Expr
+    , alts : Array Core.Alt
+    , callOf : Int -> Array Expr -> Array Expr
+    }
+
+
+group : Core.ModuleName -> Type -> Core.Span -> Array Bind -> Set String -> Expr -> Made -> Done
+group home ty sp ms outside inner made0 =
+    let
+        n =
+            made0.next
+
+        made1 =
+            { made0 | next = n + 1 }
+
+        members =
+            Array.mapAndKeepJust
+                (\b ->
+                    when b.value.node is
+                        Core.ELam l ->
+                            Just { binder = b.binder, params = l.binders, body = l.body }
+
+                        _ ->
+                            Nothing
+                )
+                ms
+
+        signatures =
+            Array.map (\m -> Array.map .type_ m.params) members
+
+        result =
+            when Array.first members is
+                Just m ->
+                    m.body.type_
+
+                Nothing ->
+                    ty
+
+        prefix =
+            "$g" ++ String.fromInt n
+
+        fn =
+            prefix
+
+        indexOf =
+            Array.foldl (\m acc -> { i = acc.i + 1, dict = Dict.set m.binder.name acc.i acc.dict }) { i = 0, dict = Dict.empty } members
+                |> .dict
+
+        node v t =
+            { node = v, type_ = t, span = sp }
+
+        sameSignatures =
+            when Array.popFirst signatures is
+                Just { first = first, rest = rest } ->
+                    Array.all (\s -> typesEq s first) rest
+
+                Nothing ->
+                    False
+
+        formAndMade =
+            if sameSignatures then
+                { form = byIndex prefix sp members, made = made1 }
+
+            else
+                bySum home n sp members made1
+
+        form =
+            formAndMade.form
+
+        fnType =
+            Core.TFun { args = Array.map .type_ form.params, result = result }
+
+        call args i =
+            node (Core.EApp { fn = node (Core.EVar fn) fnType, args = form.callOf i args }) result
+
+        alts =
+            Array.map (\alt -> { pattern = alt.pattern, body = retarget indexOf call Set.empty alt.body }) form.alts
+
+        fnValue =
+            node (Core.ELam { binders = form.params, body = node (Core.ECase { scrutinee = form.scrutinee, alts = alts, fallback = Nothing }) result }) fnType
+
+        wrappers =
+            Array.indexedMap
+                (\i m ->
+                    if Set.member m.binder.name outside then
+                        Just
+                            { binder = m.binder
+                            , value = node (Core.ELam { binders = m.params, body = call (Array.map (\p -> node (Core.EVar p.name) p.type_) m.params) i }) m.binder.type_
+                            }
+
+                    else
+                        Nothing
+                )
+                members
+                |> Array.mapAndKeepJust identity
+
+        withWrappers =
+            if Array.isEmpty wrappers then
+                inner
+
+            else
+                node (Core.ELet { binds = wrappers, body = inner }) inner.type_
+    in
+    { state = formAndMade.made
+    , expr = node (Core.ELetRec { binds = [ { binder = { name = fn, type_ = fnType, span = sp }, value = fnValue } ], body = withWrappers }) inner.type_
+    }
+
+
+{-| The first form: a member's index and the parameters every member shares. -}
+byIndex : String -> Core.Span -> Array Member -> Form
+byIndex prefix sp members =
+    let
+        shared =
+            when Array.first members is
+                Just m ->
+                    Array.map .type_ m.params
+
+                Nothing ->
+                    []
+
+        index =
+            { name = prefix ++ "$i", type_ = intT, span = sp }
+
+        slots =
+            Array.indexedMap (\k t -> { name = prefix ++ "$" ++ String.fromInt k, type_ = t, span = sp }) shared
+
+        var b =
+            { node = Core.EVar b.name, type_ = b.type_, span = sp }
+
+        last =
+            Array.length members - 1
+
+        alt i m =
+            { pattern =
+                if i == last then
+                    Core.PWild
+
+                else
+                    Core.PLit (Core.LInt i)
+            , body =
+                { node = Core.ELet { binds = Array.map2 (\p s -> { binder = p, value = var s }) m.params slots, body = m.body }
+                , type_ = m.body.type_
+                , span = sp
+                }
+            }
+    in
+    { params = Array.pushFirst index slots
+    , scrutinee = var index
+    , alts = Array.indexedMap alt members
+    , callOf = \i args -> Array.pushFirst { node = Core.ELit (Core.LInt i), type_ = intT, span = sp } args
+    }
+
+
+{-| The second form: a data type with a constructor per member, carrying that
+member's arguments, and a function of one of them. -}
+bySum : Core.ModuleName -> Int -> Core.Span -> Array Member -> Made -> { form : Form, made : Made }
+bySum home n sp members made =
+    let
+        typeName =
+            "$G" ++ String.fromInt n
+
+        dataName =
+            { home = home, name = typeName }
+
+        vars =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\p inner ->
+                            Array.foldl
+                                (\v vs ->
+                                    if Array.member v vs then
+                                        vs
+
+                                    else
+                                        Array.pushLast v vs
+                                )
+                                inner
+                                (typeVars p.type_)
+                        )
+                        acc
+                        m.params
+                )
+                []
+                members
+
+        dataType =
+            Core.TCon { name = dataName, args = Array.map Core.TVar vars }
+
+        ctors =
+            Array.indexedMap
+                (\i m ->
+                    { name = { home = home, name = typeName ++ "$" ++ m.binder.name }
+                    , tag = UInt32.fromInt i
+                    , fields = Array.map .type_ m.params
+                    , refinement = Nothing
+                    , doc = ""
+                    , elements = []
+                    }
+                )
+                members
+
+        arg =
+            { name = "$g" ++ String.fromInt n ++ "$c", type_ = dataType, span = sp }
+
+        declared =
+            { name = dataName, params = vars, transparency = Core.Transparent, ctors = ctors, classes = [], affine = False }
+    in
+    { form =
+        { params = [ arg ]
+        , scrutinee = { node = Core.EVar arg.name, type_ = dataType, span = sp }
+        , alts = Array.map2 (\c m -> { pattern = Core.PCtor { name = c.name, tag = c.tag, args = Array.map Core.PVar m.params }, body = m.body }) ctors members
+        , callOf =
+            \i args ->
+                when Array.get i ctors is
+                    Just c ->
+                        [ { node = Core.ECtor { name = c.name, tag = c.tag, args = args }, type_ = dataType, span = sp } ]
+
+                    Nothing ->
+                        []
+        }
+    , made = { made | data = Array.pushLast declared made.data }
+    }
+
+
+{-| Every call to a member, found only in tail position by `takes`, made a
+call to the group's function. -}
+retarget : Dict String Int -> (Array Expr -> Int -> Expr) -> Set String -> Expr -> Expr
+retarget members call hidden e =
+    let
+        node v =
+            { node = v, type_ = e.type_, span = e.span }
+
+        member n =
+            if Set.member n hidden then
+                Nothing
+
+            else
+                Dict.get n members
+
+        recur =
+            retarget members call
+    in
+    when e.node is
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EVar n ->
+                    when member n is
+                        Just i ->
+                            call a.args i
+
+                        Nothing ->
+                            e
+
+                _ ->
+                    e
+
+        Core.ELet l ->
+            node (Core.ELet { binds = l.binds, body = recur (Set.union hidden (bindNames l.binds)) l.body })
+
+        Core.ELetRec l ->
+            node (Core.ELetRec { binds = l.binds, body = recur (Set.union hidden (bindNames l.binds)) l.body })
+
+        Core.EJoin j ->
+            let
+                hidden2 =
+                    Set.union hidden (bindNames j.binds)
+
+                joinValue v =
+                    when v.node is
+                        Core.ELam l ->
+                            { v | node = Core.ELam { binders = l.binders, body = recur (Set.union hidden2 (binderNames l.binders)) l.body } }
+
+                        _ ->
+                            v
+            in
+            node (Core.EJoin { binds = Array.map (\b -> { binder = b.binder, value = joinValue b.value }) j.binds, body = recur hidden2 j.body })
+
+        Core.ECase c ->
+            node
+                (Core.ECase
+                    { scrutinee = c.scrutinee
+                    , alts = Array.map (\alt -> { pattern = alt.pattern, body = recur (Set.union hidden (Walk.patternNames alt.pattern)) alt.body }) c.alts
+                    , fallback = Maybe.map (recur hidden) c.fallback
+                    }
+                )
+
+        _ ->
+            e
+
+
+-- STRONGLY CONNECTED COMPONENTS
+
+
+type alias Vertex a =
+    { node : a, key : String, edges : Array String }
+
+
+type Tree
+    = Tree { vertex : Int, children : Array Tree }
+
+
+{-| `Data.Graph.stronglyConnComp`, as containers 0.6.8 computes it: vertices
+numbered in key order (a stable sort), each one's edges the vertices of its
+keys in the order given and known; then `scc g = dfs g (reverse (postOrd
+(transposeG g)))`, where `transposeG` lists each vertex's predecessors last
+edge first, as `accumArray (flip (:))` builds them; and each tree read in
+preorder, a lone vertex cyclic only when it names itself.
+-}
+components : Array (Vertex Bind) -> Array Part
+components given =
+    if Array.isEmpty given then
+        []
+
+    else
+        let
+            sorted =
+                Array.sortBy .key given
+
+            vertexOf =
+                Array.indexedMap (\i v -> { key = v.key, i = i }) sorted
+                    |> Array.foldl (\kv acc -> Dict.set kv.key kv.i acc) Dict.empty
+
+            graph =
+                Array.map (\v -> Array.mapAndKeepJust (\k -> Dict.get k vertexOf) v.edges) sorted
+
+            count =
+                Array.length sorted
+
+            transposed =
+                Array.indexedFoldl
+                    (\v ws acc -> Array.foldl (\w inner -> Array.update w (Array.pushFirst v) inner) acc ws)
+                    (Array.repeat count [])
+                    graph
+
+            post =
+                postorderF (dfs transposed (Array.range 0 (count - 1))) []
+
+            forest =
+                dfs graph (Array.reverse post)
+
+            nodeOf i =
+                when Array.get i sorted is
+                    Just v ->
+                        [ v.node ]
+
+                    Nothing ->
+                        []
+
+            decode tree =
+                when tree is
+                    Tree { vertex = v, children = [] } ->
+                        if Array.member v (Maybe.withDefault [] (Array.get v graph)) then
+                            Cyclic (nodeOf v)
+
+                        else
+                            when Array.first (nodeOf v) is
+                                Just n ->
+                                    Acyclic n
+
+                                Nothing ->
+                                    Cyclic []
+
+                    _ ->
+                        Cyclic (Array.mapAndFlatten nodeOf (preorder tree []))
+        in
+        Array.map decode forest
+
+
+preorder : Tree -> Array Int -> Array Int
+preorder tree acc =
+    when tree is
+        Tree t ->
+            Array.foldl preorder (Array.pushLast t.vertex acc) t.children
+
+
+{-| `postorderF ts []`: each tree's children's postorder, then the tree. -}
+postorderF : Array Tree -> Array Int -> Array Int
+postorderF ts acc =
+    Array.foldl
+        (\tree inner ->
+            when tree is
+                Tree t ->
+                    Array.pushLast t.vertex (postorderF t.children inner)
+        )
+        acc
+        ts
+
+
+{-| `Data.Graph.dfs`: from each vertex in order, unvisited ones only, its
+successors visited depth first in the graph's order. -}
+dfs : Array (Array Int) -> Array Int -> Array Tree
+dfs g roots =
+    (go g roots (Array.repeat (Array.length g) False)).trees
+
+
+go : Array (Array Int) -> Array Int -> Array Bool -> { trees : Array Tree, visited : Array Bool }
+go g vs visited =
+    Array.foldl
+        (\v acc ->
+            if Array.get v acc.visited == Just True then
+                acc
+
+            else
+                let
+                    below =
+                        go g (Maybe.withDefault [] (Array.get v g)) (Array.set v True acc.visited)
+                in
+                { trees = Array.pushLast (Tree { vertex = v, children = below.trees }) acc.trees, visited = below.visited }
+        )
+        { trees = [], visited = visited }
+        vs
+
+
+-- NAMES
+
+
+unions : Array (Set String) -> Set String
+unions sets =
+    Array.foldl Set.union Set.empty sets
+
+
+binderNames : Array Binder -> Set String
+binderNames bs =
+    Set.fromArray (Array.map .name bs)
+
+
+bindNames : Array Bind -> Set String
+bindNames bs =
+    Set.fromArray (Array.map (\b -> b.binder.name) bs)
+
+
+{-| The type variables a type mentions and does not quantify, in the order
+they are first met (duplicates kept, as the Haskell's `concatMap` keeps
+them). -}
+typeVars : Type -> Array String
+typeVars t =
+    when t is
+        Core.TVar n ->
+            [ n ]
+
+        Core.TCon c ->
+            Array.mapAndFlatten typeVars c.args
+
+        Core.TFun f ->
+            Array.mapAndFlatten typeVars f.args ++ typeVars f.result
+
+        Core.TRecord r ->
+            Array.mapAndFlatten (\f -> typeVars f.type_) r.fields
+                ++ (when r.row is
+                        Just row ->
+                            [ row ]
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.TForall f ->
+            Array.keepIf (\v -> Basics.not (Array.member v f.vars)) (typeVars f.body)
+
+
+intT : Type
+intT =
+    Core.TCon { name = { home = { package = "core", module_ = "Basics" }, name = "Int" }, args = [] }
+
+
+typesEq : Array Type -> Array Type -> Bool
+typesEq a b =
+    Array.length a == Array.length b && Array.all identity (Array.map2 Walk.typeEq a b)

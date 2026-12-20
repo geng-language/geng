@@ -1,0 +1,212 @@
+module Geng.Pass.Writes exposing (writing, writtenIn)
+
+{-| What is written in place: `Core/Writes.hs`'s `writing` and `writtenIn`
+(review-2026-11-21 P1; `m4-self-host.md` §SH20). The rest of that module,
+`writtenParams` and `readsAfterWrite`, is step 4's.
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr)
+import Geng.Core.Prim as Prim
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+
+
+isPrim : String -> UInt32 -> Bool
+isPrim name op =
+    Prim.name op == Just name
+
+
+{-| Every global, by `Walk.qualKey`, whose definition writes a `Dict` node in
+place, and every global that names one of those, to a fixed point; a
+definition that makes its own owner (`dict_owner`) seals what it writes and
+passes nothing on. -}
+writing : Array Core.Module -> Set String
+writing modules =
+    let
+        defs =
+            Array.mapAndFlatten (\m -> Array.map (\b -> { q = Walk.qualKey { home = m.name, name = b.binder.name }, value = b.value }) m.defs) modules
+
+        direct =
+            Set.fromArray
+                (Array.mapAndKeepJust
+                    (\d ->
+                        if primWrites d.value then
+                            Just d.q
+
+                        else
+                            Nothing
+                    )
+                    defs
+                )
+
+        sealed =
+            Set.fromArray
+                (Array.mapAndKeepJust
+                    (\d ->
+                        if makesOwner d.value then
+                            Just d.q
+
+                        else
+                            Nothing
+                    )
+                    defs
+                )
+
+        users =
+            Array.foldl
+                (\d acc ->
+                    if Set.member d.q sealed then
+                        acc
+
+                    else
+                        Set.foldl (\g inner -> Dict.update g (\was -> Just (Set.set d.q (Maybe.withDefault Set.empty was))) inner) acc (Walk.globalsIn d.value)
+                )
+                Dict.empty
+                defs
+    in
+    grow users direct (Set.toArray direct)
+
+
+{-| What reaches the seen set from the frontier through `users`. -}
+grow : Dict String (Set String) -> Set String -> Array String -> Set String
+grow users seen frontier =
+    when Array.popFirst frontier is
+        Nothing ->
+            seen
+
+        Just { first = q, rest = rest } ->
+            let
+                new =
+                    Set.toArray (Set.diff (Maybe.withDefault Set.empty (Dict.get q users)) seen)
+            in
+            grow users (Array.foldl Set.set seen new) (new ++ rest)
+
+
+makesOwner : Expr -> Bool
+makesOwner e =
+    when e.node is
+        Core.EPrim p ->
+            isPrim "dict_owner" p.op || Array.any makesOwner p.args
+
+        _ ->
+            Array.any makesOwner (Walk.children e)
+
+
+primWrites : Expr -> Bool
+primWrites e =
+    when e.node is
+        Core.EPrim p ->
+            ((isPrim "dict_edit" p.op || isPrim "dict_edit_value" p.op) && Array.length p.args >= 2)
+                || Array.any primWrites p.args
+
+        _ ->
+            Array.any primWrites (Walk.children e)
+
+
+{-| The locals a definition hands to an in-place write, a call of a global in
+`writers` or a `dict_edit`, and every local one of those renames, to a fixed
+point: a `let` of one to a variable, or a pattern's binder when the case is
+on one. -}
+writtenIn : Set String -> Expr -> Set String
+writtenIn writers e0 =
+    let
+        pairs =
+            renames e0
+
+        step known =
+            Array.foldr
+                (\pair acc ->
+                    if Set.member pair.from acc then
+                        Set.set pair.to acc
+
+                    else
+                        acc
+                )
+                known
+                pairs
+
+        fixed known =
+            let
+                next =
+                    step known
+            in
+            if Set.count next == Set.count known then
+                known
+
+            else
+                fixed next
+    in
+    fixed (Set.fromArray (handed writers e0))
+
+
+handed : Set String -> Expr -> Array String
+handed writers e =
+    let
+        locals args =
+            Array.mapAndKeepJust
+                (\a ->
+                    when a.node is
+                        Core.EVar x ->
+                            Just x
+
+                        _ ->
+                            Nothing
+                )
+                args
+    in
+    when e.node is
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal g ->
+                    if Set.member (Walk.qualKey g) writers then
+                        locals a.args ++ Array.mapAndFlatten (handed writers) a.args
+
+                    else
+                        Array.mapAndFlatten (handed writers) (Walk.children e)
+
+                _ ->
+                    Array.mapAndFlatten (handed writers) (Walk.children e)
+
+        Core.EPrim p ->
+            if isPrim "dict_edit" p.op || isPrim "dict_edit_value" p.op then
+                locals p.args ++ Array.mapAndFlatten (handed writers) p.args
+
+            else
+                Array.mapAndFlatten (handed writers) (Walk.children e)
+
+        _ ->
+            Array.mapAndFlatten (handed writers) (Walk.children e)
+
+
+{-| Each `(from, to)` where `from` renames `to`. -}
+renames : Expr -> Array { from : String, to : String }
+renames e =
+    let
+        below =
+            Array.mapAndFlatten renames (Walk.children e)
+    in
+    when e.node is
+        Core.ELet l ->
+            Array.mapAndKeepJust
+                (\b ->
+                    when b.value.node is
+                        Core.EVar x ->
+                            Just { from = b.binder.name, to = x }
+
+                        _ ->
+                            Nothing
+                )
+                l.binds
+                ++ below
+
+        Core.ECase c ->
+            when c.scrutinee.node is
+                Core.EVar x ->
+                    Array.mapAndFlatten (\alt -> Array.map (\y -> { from = y, to = x }) (Set.toArray (Walk.patternNames alt.pattern))) c.alts ++ below
+
+                _ ->
+                    below
+
+        _ ->
+            below

@@ -1,0 +1,1266 @@
+module Geng.Pass.Case exposing (Table, run, table)
+
+{-| Pattern-match compilation, Core to Core: `Core/Pass/Case.hs` (`docs/core.md`
+C4, `docs/m1a-js-on-core.md` §J3; `m4-self-host.md` §SH20). The Haskell's
+comments give the design: one `ECase` per test on a variable, shallow
+patterns, a leaf that destructures the branch's own pattern against the
+scrutinee, and a join for a body more than one leaf reaches.
+
+**Where the Haskell calls `error`**, this answers `Err` with the same words: a
+constructor no datatype declares and an array pattern with a tail are looked
+for before a case is compiled, and the tree's own invariants (a test on an
+unbound path, a test with no edges and no fallback) come back from `build`
+and `toCore`. None is reachable from a program the front end accepted.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Pattern, Type)
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+import UInt32
+
+
+-- THE DATATYPE TABLE
+
+
+type alias Ctors =
+    { data : Core.DataDecl, ctor : Core.Ctor, alts : Int }
+
+
+type alias Table =
+    Dict String Ctors
+
+
+qualKey : Core.QualName -> String
+qualKey q =
+    q.home.package ++ "\u{0000}" ++ q.home.module_ ++ "\u{0000}" ++ q.name
+
+
+{-| Every constructor of every module in the program, a later declaration of a
+name over an earlier one, as `Map.fromList` keeps it. -}
+table : Array Core.Module -> Table
+table modules =
+    Array.foldl
+        (\m acc ->
+            Array.foldl
+                (\d inner -> Array.foldl (\c most -> Dict.set (qualKey c.name) { data = d, ctor = c, alts = Array.length d.ctors } most) inner d.ctors)
+                acc
+                m.dataDecls
+        )
+        Dict.empty
+        modules
+
+
+-- ENTRY
+
+
+{-| A fresh name's counter, which restarts at every definition and every
+instance method, and the first failure met. -}
+type alias State =
+    { uid : Int, failed : Maybe String }
+
+
+type alias Done =
+    { state : State, expr : Expr }
+
+
+run : Table -> Core.Module -> Result String Core.Module
+run tbl m =
+    let
+        one value =
+            expr tbl { uid = 0, failed = Nothing } value
+
+        defs =
+            Array.map (\b -> { binder = b.binder, done = one b.value }) m.defs
+
+        instances =
+            Array.map (\i -> { inst = i, methods = Array.map (\meth -> { name = meth.name, done = one meth.body }) i.methods }) m.instances
+
+        failures =
+            Array.mapAndKeepJust (\d -> d.done.state.failed) defs
+                ++ Array.mapAndFlatten (\i -> Array.mapAndKeepJust (\meth -> meth.done.state.failed) i.methods) instances
+    in
+    when Array.first failures is
+        Just why ->
+            Err ("Core.Pass.Case: " ++ why)
+
+        Nothing ->
+            Ok
+                { m
+                    | defs = Array.map (\d -> { binder = d.binder, value = d.done.expr }) defs
+                    , instances = Array.map (\i -> { className = i.inst.className, head = i.inst.head, origin = i.inst.origin, methods = Array.map (\meth -> { name = meth.name, body = meth.done.expr }) i.methods }) instances
+                }
+
+
+fresh : String -> State -> { name : String, state : State }
+fresh prefix state =
+    { name = prefix ++ String.fromInt state.uid, state = { state | uid = state.uid + 1 } }
+
+
+fail : String -> State -> State
+fail why state =
+    when state.failed is
+        Just _ ->
+            state
+
+        Nothing ->
+            { state | failed = Just why }
+
+
+-- EXPRESSIONS
+
+
+expr : Table -> State -> Expr -> Done
+expr tbl state e =
+    when e.node is
+        Core.ECase c ->
+            let
+                scrutinee =
+                    expr tbl state c.scrutinee
+
+                alts =
+                    Array.foldl
+                        (\alt acc ->
+                            let
+                                body =
+                                    expr tbl acc.state alt.body
+                            in
+                            { state = body.state, alts = Array.pushLast { pattern = alt.pattern, body = body.expr } acc.alts }
+                        )
+                        { state = scrutinee.state, alts = [] }
+                        c.alts
+
+                fallback =
+                    when c.fallback is
+                        Just f ->
+                            let
+                                done =
+                                    expr tbl alts.state f
+                            in
+                            { state = done.state, expr = Just done.expr }
+
+                        Nothing ->
+                            { state = alts.state, expr = Nothing }
+            in
+            compile tbl e.type_ e.span scrutinee.expr alts.alts fallback.expr fallback.state
+
+        _ ->
+            Walk.mapChildrenWith (expr tbl) state e
+
+
+-- COMPILE ONE CASE
+
+
+compile : Table -> Type -> Core.Span -> Expr -> Array Core.Alt -> Maybe Expr -> State -> Done
+compile tbl ty sp scrutinee alts fallback state0 =
+    let
+        allAlts =
+            when fallback is
+                Just f ->
+                    Array.pushLast { pattern = Core.PWild, body = f } alts
+
+                Nothing ->
+                    alts
+
+        unknown =
+            Array.mapAndFlatten (\alt -> problems tbl alt.pattern) allAlts
+    in
+    when Array.first unknown is
+        Just why ->
+            { state = fail why state0, expr = { node = Core.ECase { scrutinee = scrutinee, alts = alts, fallback = fallback }, type_ = ty, span = sp } }
+
+        Nothing ->
+            when build tbl (Set.singleton (pathKey [])) (Array.indexedMap (\goal alt -> { goal = goal, pats = [ { path = [], pattern = alt.pattern } ] }) allAlts) is
+                Err why ->
+                    { state = fail why state0, expr = { node = Core.ECase { scrutinee = scrutinee, alts = alts, fallback = fallback }, type_ = ty, span = sp } }
+
+                Ok tree ->
+                    compileTree tbl ty sp scrutinee allAlts tree state0
+
+
+compileTree : Table -> Type -> Core.Span -> Expr -> Array Core.Alt -> Tree -> State -> Done
+compileTree tbl ty sp scrutinee allAlts tree state0 =
+    let
+        shared =
+            Dict.foldl
+                (\goal n acc ->
+                    if n > 1 then
+                        Array.pushLast goal acc
+
+                    else
+                        acc
+                )
+                []
+                (targetCounts tree Dict.empty)
+
+        rooted =
+            rootOf ty sp scrutinee state0
+
+        root =
+            rooted.name
+
+        scrutType =
+            scrutinee.type_
+
+        env =
+            Dict.singleton (pathKey []) { name = root, type_ = scrutType }
+
+        leafBody goal =
+            when Array.get goal allAlts is
+                Just alt ->
+                    destructure ty sp root scrutType alt.pattern alt.body
+
+                Nothing ->
+                    scrutinee
+
+        joined =
+            Array.foldl
+                (\goal acc ->
+                    let
+                        j =
+                            fresh "$j" acc.state
+                    in
+                    { state = j.state, joins = Array.pushLast { goal = goal, join = j.name } acc.joins }
+                )
+                { state = rooted.state, joins = [] }
+                shared
+
+        jumps =
+            Array.foldl (\j acc -> Dict.set j.goal j.join acc) Dict.empty joined.joins
+
+        leaf goal =
+            when Dict.get goal jumps is
+                Just j ->
+                    { node = Core.EJump { join = j, args = [] }, type_ = ty, span = (leafBody goal).span }
+
+                Nothing ->
+                    leafBody goal
+
+        body =
+            toCore tbl ty sp leaf env tree joined.state
+
+        withJoins =
+            if Array.isEmpty joined.joins then
+                body.expr
+
+            else
+                { node =
+                    Core.EJoin
+                        { binds = Array.map (\j -> { binder = { name = j.join, type_ = ty, span = (leafBody j.goal).span }, value = leafBody j.goal }) joined.joins
+                        , body = body.expr
+                        }
+                , type_ = ty
+                , span = sp
+                }
+    in
+    { state = body.state, expr = rooted.wrap withJoins }
+
+
+{-| The constructors no datatype declares and the array patterns with a tail,
+which the Haskell meets as `error`s. -}
+problems : Table -> Pattern -> Array String
+problems tbl p =
+    when p is
+        Core.PCtor c ->
+            (if Dict.member (qualKey c.name) tbl then
+                []
+
+             else
+                [ "no datatype declares " ++ c.name.name ]
+            )
+                ++ Array.mapAndFlatten (problems tbl) c.args
+
+        Core.PRecord r ->
+            Array.mapAndFlatten (\f -> problems tbl f.pattern) r.fields
+
+        Core.PArray a ->
+            (when a.tail is
+                Just _ ->
+                    [ "an array pattern with a tail — the frontend has no syntax for one" ]
+
+                Nothing ->
+                    []
+            )
+                ++ Array.mapAndFlatten (problems tbl) a.items
+
+        Core.PAs a ->
+            problems tbl a.pattern
+
+        _ ->
+            []
+
+
+{-| The scrutinee as a variable: itself when it is one, else a `$m` bound
+around the case. -}
+rootOf : Type -> Core.Span -> Expr -> State -> { name : String, wrap : Expr -> Expr, state : State }
+rootOf ty sp scrutinee state =
+    when scrutinee.node is
+        Core.EVar n ->
+            { name = n, wrap = identity, state = state }
+
+        _ ->
+            let
+                m =
+                    fresh "$m" state
+
+                binder =
+                    { name = m.name, type_ = scrutinee.type_, span = scrutinee.span }
+            in
+            { name = m.name
+            , wrap = \inner -> { node = Core.ELet { binds = [ { binder = binder, value = scrutinee } ], body = inner }, type_ = ty, span = sp }
+            , state = m.state
+            }
+
+
+{-| A branch body, with the branch's own variables bound. -}
+destructure : Type -> Core.Span -> String -> Type -> Pattern -> Expr -> Expr
+destructure ty sp root scrutType pattern body =
+    when bindingsOnly pattern is
+        Core.PWild ->
+            body
+
+        p ->
+            { node = Core.ECase { scrutinee = { node = Core.EVar root, type_ = scrutType, span = sp }, alts = [ { pattern = p, body = body } ], fallback = Nothing }
+            , type_ = ty
+            , span = body.span
+            }
+
+
+bindingsOnly : Pattern -> Pattern
+bindingsOnly pattern =
+    let
+        keep p bs =
+            if Array.isEmpty bs then
+                Core.PWild
+
+            else
+                p
+    in
+    when pattern is
+        Core.PWild ->
+            Core.PWild
+
+        Core.PLit _ ->
+            Core.PWild
+
+        Core.PVar b ->
+            Core.PVar b
+
+        Core.PAs a ->
+            Core.PAs { binder = a.binder, pattern = bindingsOnly a.pattern }
+
+        Core.PCtor c ->
+            keep (Core.PCtor { name = c.name, tag = c.tag, args = Array.map bindingsOnly c.args }) (Array.mapAndFlatten Walk.patternBinders c.args)
+
+        Core.PRecord r ->
+            keep
+                (Core.PRecord
+                    { fields =
+                        Array.mapAndKeepJust
+                            (\f ->
+                                if Array.isEmpty (Walk.patternBinders f.pattern) then
+                                    Nothing
+
+                                else
+                                    Just { field = f.field, pattern = bindingsOnly f.pattern }
+                            )
+                            r.fields
+                    }
+                )
+                (Array.mapAndFlatten (\f -> Walk.patternBinders f.pattern) r.fields)
+
+        Core.PArray a ->
+            keep
+                (Core.PArray { items = Array.map bindingsOnly a.items, tail = a.tail })
+                (Array.mapAndFlatten Walk.patternBinders a.items
+                    ++ (when a.tail is
+                            Just t ->
+                                [ t ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+
+
+-- THE TREE, AS CORE
+
+
+type alias Env =
+    Dict String { name : String, type_ : Type }
+
+
+toCore : Table -> Type -> Core.Span -> (Int -> Expr) -> Env -> Tree -> State -> Done
+toCore tbl ty sp leaf env tree state =
+    when tree is
+        Match goal ->
+            { state = state, expr = leaf goal }
+
+        Test t ->
+            when Dict.get (pathKey t.path) env is
+                Nothing ->
+                    { state = fail "a test on a path with no binding. See `build`, which only picks bound paths." state, expr = leaf 0 }
+
+                Just scrut ->
+                    let
+                        alts =
+                            Array.foldl
+                                (\e acc ->
+                                    let
+                                        done =
+                                            edge tbl ty sp leaf env t.path scrut.type_ e acc.state
+                                    in
+                                    { state = done.state, alts = Array.pushLast done.alt acc.alts }
+                                )
+                                { state = state, alts = [] }
+                                t.edges
+
+                        withFallback =
+                            when t.fallback is
+                                Just f ->
+                                    let
+                                        done =
+                                            toCore tbl ty sp leaf env f alts.state
+                                    in
+                                    { state = done.state, alts = Array.pushLast { pattern = Core.PWild, body = done.expr } alts.alts }
+
+                                Nothing ->
+                                    alts
+                    in
+                    { state = withFallback.state
+                    , expr =
+                        { node = Core.ECase { scrutinee = { node = Core.EVar scrut.name, type_ = scrut.type_, span = sp }, alts = withFallback.alts, fallback = Nothing }
+                        , type_ = ty
+                        , span = sp
+                        }
+                    }
+
+
+edge : Table -> Type -> Core.Span -> (Int -> Expr) -> Env -> Path -> Type -> Edge -> State -> { state : State, alt : Core.Alt }
+edge tbl ty sp leaf env path scrutType e state =
+    let
+        bound =
+            Array.foldl
+                (\slot acc ->
+                    let
+                        m =
+                            fresh "$m" acc.state
+                    in
+                    { state = m.state, typed = Array.pushLast { slot = slot, binder = { name = m.name, type_ = slotType tbl scrutType e.test slot, span = sp } } acc.typed }
+                )
+                { state = state, typed = [] }
+                e.slots
+
+        env2 =
+            Array.foldl (\t acc -> Dict.set (pathKey (Array.pushLast t.slot path)) { name = t.binder.name, type_ = t.binder.type_ } acc) env bound.typed
+
+        inner =
+            toCore tbl ty sp leaf env2 e.tree bound.state
+    in
+    { state = inner.state, alt = { pattern = shallow tbl e.test bound.typed, body = inner.expr } }
+
+
+{-| The pattern one edge tests with: one level deep, a binder wherever the
+subtree has a test to make and a wildcard everywhere else. -}
+shallow : Table -> Test -> Array { slot : Slot, binder : Core.Binder } -> Pattern
+shallow tbl test typed =
+    let
+        slotAt slot =
+            when Array.findFirst (\t -> slotEq t.slot slot) typed is
+                Just found ->
+                    Core.PVar found.value.binder
+
+                Nothing ->
+                    Core.PWild
+    in
+    when test is
+        IsLit lit ->
+            Core.PLit lit
+
+        IsRecord ->
+            Core.PRecord
+                { fields =
+                    Array.mapAndKeepJust
+                        (\t ->
+                            when t.slot is
+                                Field f ->
+                                    Just { field = f, pattern = Core.PVar t.binder }
+
+                                _ ->
+                                    Nothing
+                        )
+                        typed
+                }
+
+        IsArray len ->
+            Core.PArray { items = Array.map (\i -> slotAt (Elem i)) (Array.range 0 (len - 1)), tail = Nothing }
+
+        IsCtor c ->
+            Core.PCtor { name = c.name, tag = c.tag, args = Array.map (\i -> slotAt (Arg i)) (Array.range 0 (ctorArity tbl c.name - 1)) }
+
+
+-- PATHS
+
+
+{-| Where a value sits inside the scrutinee: the slots from the root down. -}
+type alias Path =
+    Array Slot
+
+
+type Slot
+    = Arg Int
+    | Elem Int
+    | Field String
+
+
+slotEq : Slot -> Slot -> Bool
+slotEq a b =
+    slotKey a == slotKey b
+
+
+slotKey : Slot -> String
+slotKey slot =
+    when slot is
+        Arg i ->
+            "a" ++ String.fromInt i
+
+        Elem i ->
+            "e" ++ String.fromInt i
+
+        Field f ->
+            "f" ++ f
+
+
+pathKey : Path -> String
+pathKey path =
+    String.join "\u{0000}" (Array.map slotKey path)
+
+
+pathEq : Path -> Path -> Bool
+pathEq a b =
+    Array.length a == Array.length b && pathKey a == pathKey b
+
+
+-- TESTS
+
+
+type Test
+    = IsCtor { name : Core.QualName, tag : UInt32, alts : Int }
+    | IsArray Int
+    | IsRecord
+    | IsLit Core.Literal
+
+
+testKey : Test -> String
+testKey test =
+    when test is
+        IsCtor c ->
+            "c" ++ qualKey c.name ++ "\u{0000}" ++ String.fromInt (UInt32.toInt c.tag) ++ "\u{0000}" ++ String.fromInt c.alts
+
+        IsArray n ->
+            "a" ++ String.fromInt n
+
+        IsRecord ->
+            "r"
+
+        IsLit lit ->
+            "l" ++ litKey lit
+
+
+{-| A literal's key: equal keys for literals the Haskell's derived `Eq` calls
+equal. -}
+litKey : Core.Literal -> String
+litKey lit =
+    when lit is
+        Core.LInt n ->
+            "i" ++ String.fromInt n
+
+        Core.LInt64 n ->
+            "I" ++ String.fromInt64 n
+
+        Core.LUInt32 n ->
+            "u" ++ String.fromInt (UInt32.toIntWrap n)
+
+        Core.LUInt64 n ->
+            "U" ++ String.fromUInt64 n
+
+        Core.LFloat f ->
+            "f" ++ String.fromFloat f
+
+        Core.LFloat32 f ->
+            "F" ++ String.fromFloat32 f
+
+        Core.LChar c ->
+            "c" ++ String.fromInt c
+
+        Core.LString s ->
+            "s" ++ s
+
+        Core.LBigInt digits ->
+            "b" ++ digits
+
+
+isComplete : Array Test -> Bool
+isComplete tests =
+    when Array.first tests is
+        Just (IsCtor c) ->
+            Array.length tests == c.alts
+
+        Just IsRecord ->
+            True
+
+        _ ->
+            False
+
+
+-- BUILDING THE TREE
+
+
+type Tree
+    = Match Int
+    | Test { path : Path, edges : Array Edge, fallback : Maybe Tree }
+
+
+type alias Edge =
+    { test : Test, slots : Array Slot, tree : Tree }
+
+
+type alias Branch =
+    { goal : Int, pats : Array { path : Path, pattern : Pattern } }
+
+
+build : Table -> Set String -> Array Branch -> Result String Tree
+build tbl bound rawBranches =
+    let
+        branches =
+            Array.map flattenAliases rawBranches
+    in
+    when checkForMatch tbl branches is
+        Just goal ->
+            Ok (Match goal)
+
+        Nothing ->
+            when pickPath tbl bound branches is
+                Err why ->
+                    Err why
+
+                Ok path ->
+                    let
+                        gathered =
+                            gather tbl branches path
+
+                        fallbackTree =
+                            if Array.isEmpty gathered.fallback then
+                                Ok Nothing
+
+                            else
+                                Result.map Just (build tbl bound gathered.fallback)
+                    in
+                    if Array.isEmpty gathered.tests then
+                        if Array.isEmpty gathered.fallback then
+                            Err "a test with no edges and no fallback"
+
+                        else
+                            build tbl bound gathered.fallback
+
+                    else
+                        Result.map2 (\edges fb -> Test { path = path, edges = edges, fallback = fb })
+                            (edgesOf tbl bound branches path gathered.tests)
+                            fallbackTree
+
+
+flattenAliases : Branch -> Branch
+flattenAliases b =
+    let
+        strip p =
+            when p is
+                Core.PAs a ->
+                    strip a.pattern
+
+                _ ->
+                    p
+    in
+    { goal = b.goal, pats = Array.map (\pp -> { path = pp.path, pattern = strip pp.pattern }) b.pats }
+
+
+checkForMatch : Table -> Array Branch -> Maybe Int
+checkForMatch tbl branches =
+    when Array.first branches is
+        Just b ->
+            if Array.all (\pp -> Basics.not (needsTests tbl pp.pattern)) b.pats then
+                Just b.goal
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+needsTests : Table -> Pattern -> Bool
+needsTests tbl pattern =
+    when pattern is
+        Core.PWild ->
+            False
+
+        Core.PVar _ ->
+            False
+
+        Core.PAs a ->
+            needsTests tbl a.pattern
+
+        Core.PLit _ ->
+            True
+
+        Core.PArray _ ->
+            True
+
+        Core.PRecord r ->
+            Array.any (\f -> needsTests tbl f.pattern) r.fields
+
+        Core.PCtor c ->
+            alternatives tbl c.name > 1 || Array.any (needsTests tbl) c.args
+
+
+-- EDGES
+
+
+{-| The tests at a path and the branches left for its default: the Haskell's
+`gatherEdges` without the edges' subtrees, which its laziness never built
+when only weighing a path, and which `edgesOf` builds for the path chosen. -}
+gather : Table -> Array Branch -> Path -> { tests : Array Test, fallback : Array Branch }
+gather tbl branches path =
+    let
+        tests =
+            testsAtPath tbl path branches
+    in
+    { tests = tests
+    , fallback =
+        if isComplete tests then
+            []
+
+        else
+            Array.keepIf (isIrrelevantTo tbl path) branches
+    }
+
+
+edgesOf : Table -> Set String -> Array Branch -> Path -> Array Test -> Result String (Array Edge)
+edgesOf tbl bound branches path tests =
+    let
+        relevantTo =
+            relevantBranches path branches
+    in
+    Array.foldl
+        (\test acc ->
+            Result.andThen
+                (\done ->
+                    let
+                        relevant =
+                            relevantTo test
+
+                        slots =
+                            slotsFor tbl relevant path test
+
+                        inner =
+                            Array.foldl (\slot s -> Set.set (pathKey (Array.pushLast slot path)) s) bound slots
+                    in
+                    Result.map (\tree -> Array.pushLast { test = test, slots = slots, tree = tree } done) (build tbl inner relevant)
+                )
+                acc
+        )
+        (Ok [])
+        tests
+
+
+{-| The children an edge has to name, the ones something below it tests, in
+`Slot`'s derived order: arguments and elements by index, fields by name. -}
+slotsFor : Table -> Array Branch -> Path -> Test -> Array Slot
+slotsFor tbl branches path test =
+    let
+        below =
+            Array.mapAndFlatten
+                (\b ->
+                    Array.mapAndKeepJust
+                        (\pp ->
+                            if needsTests tbl pp.pattern then
+                                slotUnder path pp.path
+
+                            else
+                                Nothing
+                        )
+                        b.pats
+                )
+                branches
+
+        ints pick =
+            Array.mapAndKeepJust pick below
+                |> Set.fromArray
+                |> Set.toArray
+    in
+    when test is
+        IsLit _ ->
+            []
+
+        IsCtor _ ->
+            Array.map Arg
+                (ints
+                    (\s ->
+                        when s is
+                            Arg i ->
+                                Just i
+
+                            _ ->
+                                Nothing
+                    )
+                )
+
+        IsArray _ ->
+            Array.map Elem
+                (ints
+                    (\s ->
+                        when s is
+                            Elem i ->
+                                Just i
+
+                            _ ->
+                                Nothing
+                    )
+                )
+
+        IsRecord ->
+            let
+                direct =
+                    Array.mapAndFlatten
+                        (\b ->
+                            Array.mapAndKeepJust
+                                (\pp ->
+                                    when Array.popLast pp.path is
+                                        Just { last = Field f, initial = parent } ->
+                                            if pathEq parent path then
+                                                Just f
+
+                                            else
+                                                Nothing
+
+                                        _ ->
+                                            Nothing
+                                )
+                                b.pats
+                        )
+                        branches
+
+                fromBelow =
+                    Array.mapAndKeepJust
+                        (\s ->
+                            when s is
+                                Field f ->
+                                    Just f
+
+                                _ ->
+                                    Nothing
+                        )
+                        below
+            in
+            Array.map Field (Set.toArray (Set.fromArray (direct ++ fromBelow)))
+
+
+{-| The slot directly under `path` on the way to `candidate`, if `candidate`
+is below it. -}
+slotUnder : Path -> Path -> Maybe Slot
+slotUnder path candidate =
+    if Array.length candidate > Array.length path && pathEq (Array.takeFirst (Array.length path) candidate) path then
+        Array.get (Array.length path) candidate
+
+    else
+        Nothing
+
+
+{-| Each test once, in the order of its last occurrence, as the Haskell's
+`foldr` with a visited set keeps them. -}
+testsAtPath : Table -> Path -> Array Branch -> Array Test
+testsAtPath tbl selected branches =
+    let
+        allTests =
+            Array.mapAndKeepJust (testAtPath tbl selected) branches
+    in
+    Array.foldr
+        (\test acc ->
+            let
+                k =
+                    testKey test
+            in
+            if Set.member k acc.visited then
+                acc
+
+            else
+                { unique = Array.pushFirst test acc.unique, visited = Set.set k acc.visited }
+        )
+        { unique = [], visited = Set.empty }
+        allTests
+        |> .unique
+
+
+lookupPath : Path -> Array { path : Path, pattern : Pattern } -> Maybe Pattern
+lookupPath selected pats =
+    Array.findFirst (\pp -> pathEq pp.path selected) pats
+        |> Maybe.map (\found -> found.value.pattern)
+
+
+testAtPath : Table -> Path -> Branch -> Maybe Test
+testAtPath tbl selected b =
+    when lookupPath selected b.pats is
+        Nothing ->
+            Nothing
+
+        Just pattern ->
+            when pattern is
+                Core.PCtor c ->
+                    Just (IsCtor { name = c.name, tag = c.tag, alts = alternatives tbl c.name })
+
+                Core.PArray a ->
+                    Just (IsArray (Array.length a.items))
+
+                Core.PRecord _ ->
+                    Just IsRecord
+
+                Core.PLit lit ->
+                    Just (IsLit lit)
+
+                _ ->
+                    Nothing
+
+
+{-| For each test, the branches still relevant once it passes, in their
+order: those that test the path the same way, the pattern's children put in
+its place, and those that do not test the path at all. -}
+relevantBranches : Path -> Array Branch -> Test -> Array Branch
+relevantBranches path branches =
+    let
+        sorted =
+            Array.indexedMap (\i b -> { i = i, sorted = sortBranch path b }) branches
+
+        every =
+            Array.mapAndKeepJust
+                (\s ->
+                    when s.sorted is
+                        Every b ->
+                            Just { i = s.i, branch = b }
+
+                        Keyed _ ->
+                            Nothing
+                )
+                sorted
+
+        keyed =
+            Array.foldl
+                (\s acc ->
+                    when s.sorted is
+                        Keyed k ->
+                            Dict.update k.key (\was -> Just (Array.pushLast { i = s.i, branch = k.branch } (Maybe.withDefault [] was))) acc
+
+                        Every _ ->
+                            acc
+                )
+                Dict.empty
+                sorted
+    in
+    \test ->
+        mergeByIndex (Maybe.withDefault [] (Dict.get (keyOfTest test) keyed)) every
+            |> Array.map .branch
+
+
+type Sorted
+    = Every Branch
+    | Keyed { key : String, branch : Branch }
+
+
+sortBranch : Path -> Branch -> Sorted
+sortBranch path b =
+    when Array.findFirst (\pp -> pathEq pp.path path) b.pats is
+        Nothing ->
+            Every b
+
+        Just found ->
+            let
+                start =
+                    Array.takeFirst found.index b.pats
+
+                end =
+                    Array.dropFirst (found.index + 1) b.pats
+
+                narrowed key children =
+                    Keyed { key = key, branch = { goal = b.goal, pats = start ++ children ++ end } }
+            in
+            when found.value.pattern is
+                Core.PCtor c ->
+                    narrowed ("c" ++ qualKey c.name) (Array.indexedMap (\i p -> { path = Array.pushLast (Arg i) path, pattern = p }) c.args)
+
+                Core.PArray a ->
+                    narrowed ("a" ++ String.fromInt (Array.length a.items)) (Array.indexedMap (\i p -> { path = Array.pushLast (Elem i) path, pattern = p }) a.items)
+
+                Core.PRecord r ->
+                    narrowed "r" (Array.map (\f -> { path = Array.pushLast (Field f.field) path, pattern = f.pattern }) r.fields)
+
+                Core.PLit lit ->
+                    narrowed ("l" ++ litKey lit) []
+
+                _ ->
+                    Every b
+
+
+{-| What a test compares a pattern on: a constructor by its name alone. -}
+keyOfTest : Test -> String
+keyOfTest test =
+    when test is
+        IsCtor c ->
+            "c" ++ qualKey c.name
+
+        IsArray n ->
+            "a" ++ String.fromInt n
+
+        IsRecord ->
+            "r"
+
+        IsLit lit ->
+            "l" ++ litKey lit
+
+
+mergeByIndex : Array { i : Int, branch : Branch } -> Array { i : Int, branch : Branch } -> Array { i : Int, branch : Branch }
+mergeByIndex xs ys =
+    Array.sortBy .i (xs ++ ys)
+
+
+isIrrelevantTo : Table -> Path -> Branch -> Bool
+isIrrelevantTo tbl selected b =
+    when lookupPath selected b.pats is
+        Nothing ->
+            True
+
+        Just pattern ->
+            Basics.not (needsTests tbl pattern)
+
+
+-- PICKING A PATH
+
+
+{-| Fewest defaults, then smallest branching factor, over the bound paths;
+`bests` answers its ties last first, as the Haskell's does. -}
+pickPath : Table -> Set String -> Array Branch -> Result String Path
+pickPath tbl bound branches =
+    let
+        offered =
+            Array.mapAndFlatten
+                (\b ->
+                    Array.mapAndKeepJust
+                        (\pp ->
+                            if needsTests tbl pp.pattern && Set.member (pathKey pp.path) bound then
+                                Just pp.path
+
+                            else
+                                Nothing
+                        )
+                        b.pats
+                )
+                branches
+
+        choices =
+            Array.foldl
+                (\p acc ->
+                    let
+                        k =
+                            pathKey p
+                    in
+                    if Set.member k acc.seen then
+                        acc
+
+                    else
+                        { seen = Set.set k acc.seen, paths = Array.pushLast p acc.paths }
+                )
+                { seen = Set.empty, paths = [] }
+                offered
+                |> .paths
+
+        defaults p =
+            Array.length (Array.keepIf (isIrrelevantTo tbl p) branches)
+
+        branching p =
+            let
+                g =
+                    gather tbl branches p
+            in
+            Array.length g.tests
+                + (if Array.isEmpty g.fallback then
+                    0
+
+                   else
+                    1
+                  )
+    in
+    if Array.isEmpty choices then
+        Err "a branch needs a test and no bound path offers one"
+
+    else
+        let
+            first =
+                bests (Array.map (\p -> { path = p, weight = defaults p }) choices)
+        in
+        if Array.length first == 1 then
+            Result.fromMaybe "bests returned nothing from a non-empty list" (Array.first first)
+
+        else
+            Result.fromMaybe "bests returned nothing from a non-empty list" (Array.first (bests (Array.map (\p -> { path = p, weight = branching p }) first)))
+
+
+bests : Array { path : Path, weight : Int } -> Array Path
+bests weighted =
+    when Array.popFirst weighted is
+        Nothing ->
+            []
+
+        Just { first = head, rest = rest } ->
+            Array.foldl
+                (\w acc ->
+                    if w.weight == acc.weight then
+                        { weight = acc.weight, paths = Array.pushFirst w.path acc.paths }
+
+                    else if w.weight < acc.weight then
+                        { weight = w.weight, paths = [ w.path ] }
+
+                    else
+                        acc
+                )
+                { weight = head.weight, paths = [ head.path ] }
+                rest
+                |> .paths
+
+
+-- COUNTING TARGETS
+
+
+targetCounts : Tree -> Dict Int Int -> Dict Int Int
+targetCounts tree acc =
+    when tree is
+        Match goal ->
+            Dict.update goal (\n -> Just (Maybe.withDefault 0 n + 1)) acc
+
+        Test t ->
+            let
+                withFallback =
+                    when t.fallback is
+                        Just f ->
+                            targetCounts f acc
+
+                        Nothing ->
+                            acc
+            in
+            Array.foldl (\e inner -> targetCounts e.tree inner) withFallback t.edges
+
+
+-- TYPES
+
+
+{-| A constructor's datatype's alternatives; `problems` has made sure every
+constructor asked about is in the table. -}
+alternatives : Table -> Core.QualName -> Int
+alternatives tbl q =
+    when Dict.get (qualKey q) tbl is
+        Just c ->
+            c.alts
+
+        Nothing ->
+            0
+
+
+ctorArity : Table -> Core.QualName -> Int
+ctorArity tbl q =
+    when Dict.get (qualKey q) tbl is
+        Just c ->
+            Array.length c.ctor.fields
+
+        Nothing ->
+            0
+
+
+{-| The type of what one slot holds: a constructor's argument instantiated
+with the scrutinee type's arguments, an array's element or a record's field
+read off the scrutinee type, and the scrutinee type itself where its shape is
+not the one the test implies. -}
+slotType : Table -> Type -> Test -> Slot -> Type
+slotType tbl scrutType test slot =
+    when { test = test, slot = slot } is
+        { test = IsCtor c, slot = Arg i } ->
+            when Dict.get (qualKey c.name) tbl is
+                Just found ->
+                    let
+                        args =
+                            when scrutType is
+                                Core.TCon t ->
+                                    t.args
+
+                                _ ->
+                                    []
+
+                        subst =
+                            Array.foldl (\pair acc -> Dict.set pair.param pair.arg acc) Dict.empty (Array.map2 (\param arg -> { param = param, arg = arg }) found.data.params args)
+                    in
+                    when Array.get i found.ctor.fields is
+                        Just field ->
+                            substitute subst field
+
+                        Nothing ->
+                            scrutType
+
+                Nothing ->
+                    scrutType
+
+        { test = IsArray _, slot = Elem _ } ->
+            when scrutType is
+                Core.TCon { args = [ element ] } ->
+                    element
+
+                _ ->
+                    scrutType
+
+        { test = IsRecord, slot = Field f } ->
+            when scrutType is
+                Core.TRecord r ->
+                    when Array.findFirst (\ft -> ft.field == f) r.fields is
+                        Just found ->
+                            found.value.type_
+
+                        Nothing ->
+                            scrutType
+
+                _ ->
+                    scrutType
+
+        _ ->
+            scrutType
+
+
+substitute : Dict String Type -> Type -> Type
+substitute subst tipe =
+    when tipe is
+        Core.TVar n ->
+            Maybe.withDefault tipe (Dict.get n subst)
+
+        Core.TCon c ->
+            Core.TCon { name = c.name, args = Array.map (substitute subst) c.args }
+
+        Core.TFun f ->
+            Core.TFun { args = Array.map (substitute subst) f.args, result = substitute subst f.result }
+
+        Core.TRecord r ->
+            Core.TRecord { fields = Array.map (\ft -> { field = ft.field, type_ = substitute subst ft.type_ }) r.fields, row = r.row, alias = Nothing }
+
+        Core.TForall f ->
+            let
+                inner =
+                    Array.foldl Dict.remove subst f.vars
+            in
+            Core.TForall
+                { vars = f.vars
+                , constraints = Array.map (\c -> { className = c.className, type_ = substitute inner c.type_ }) f.constraints
+                , body = substitute inner f.body
+                }

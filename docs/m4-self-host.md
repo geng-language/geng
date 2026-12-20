@@ -997,3 +997,91 @@ that writes its bytes writes its goldens.
    them, `core-golden` and `quad` among them.
 7. **Measured**, beside the table above.
 
+
+## SH20 · P3 steps 1 and 2: the bench and the passes one module at a time (2026-12-20, on nene)
+
+`internal/passes` is the package (`github.com/geng-language/passes`):
+`Geng.Pass.run names program modules` erases every module (`Erase`) and
+runs the passes named, in the order the binary runs them. The bench is
+`bench/passes/run.py`, with its driver `bench/passes/node/Main.geng`. It
+stages every accept case at `front` for node, natively and for the BEAM,
+and has the binary write `none` and then each pass of the target's list,
+each from the step before it. Then it has each Geng pass read the step
+before its own and compares every module it writes with the binary's step.
+`--front-end` does the same for `compiler/`'s own program on node.
+
+**Byte for byte, every stage.** These are on every case of all three
+targets (263 for node, 275 natively, 237 for the BEAM) and on the front
+end's 297 modules:
+
+| pass | Geng module | what it needed |
+|---|---|---|
+| `none` (the erase) | `Erase` | |
+| `float` | `Float` | `Walk.binders`, `patternBinders` |
+| `floatin` | `FloatIn` | `Affine`, `Writes.writing`, `writtenIn`, and `Walk.freeLocals`, `globalsIn` from `Refs` |
+| `mutual` | `Mutual` | GHC's `Data.Graph.stronglyConnComp` (containers 0.6.8), copied step by step, since the parts are bound in its order and take their fresh numbers from it |
+| `tailcall` | `TailCall` | |
+| `case` | `Case` | the constructor table of every module |
+
+Each wrote the binary's bytes on its first full run. `float`'s first
+front-end run stopped in the binary, not in Geng, at the second item below.
+`mutual` changes three corpus cases on
+each target (`let-rec-groups`, `let-rec-generalize`, `mutual-tail-deep`) and
+the front end's `Argparse.Parser`, and both of its forms are among them. A
+pass that changes nothing would pass this check trivially, so that was
+counted. Every other pass changes every case on every target.
+
+**What the bench found in the Haskell.**
+
+- *The binary runs `tailcall` before `case`*, though `Core/Pass.hs`'s
+  lists, and §SH19 after them, name `case` first: `runAccounted` applies
+  `step "case" … . step "tailcall" …`, and the composition runs `tailcall`
+  first. Likewise `arraytr` runs before `arraypop`, and `inline` before
+  `inlinematch`. The chain and `Geng.Pass`'s order follow what the binary
+  runs. Each pass's check holds either way, but the cut needs the real
+  order.
+- *Lint refuses the binary's own `float` on the front end*: after `float`,
+  `Geng.C.Low.Lower.lowerCase` binds `name` and
+  `Geng.Refine.Check.Walk.Effects.callbackLambda` binds `env0` where a
+  binder of the same name is in scope. `Float` floats a name bound in two
+  sibling scopes on purpose (its comment says so), and Lint's rule
+  forbids it. No corpus case does it. The front end's chain is therefore
+  built without `GENG_CORE_LINT`, and the corpus's with it. It is in the
+  register. The Geng `float` copies the binary, so it writes the same.
+
+**Where the Haskell calls `error`**, the Geng passes answer `Err` with the
+same words, because `Debug.todo` is refused in a package and the reason has
+to reach the caller. Only `Case` has such places: a constructor no datatype
+declares, an array pattern with a tail, and the tree's own invariants. None
+is reachable from a program the front end accepted.
+
+**Not done in step 1.** Lint is not ported. The bench does not need it,
+since the binary lints its own chain, so Lint moves to the cut (step 6),
+where Geng runs the passes and `GENG_CORE_LINT` has to be read by Geng. The
+reports that ride on passes, `FloatIn`'s census (`GENG_FLOATIN_CENSUS`)
+among them, are step 5's.
+
+**The BEAM's stage.** `geng make` for the BEAM refused a build with
+`GENG_STAGE_WRITE` set. It now stops there, as a native build already did
+(§NA20), so the bench can stage BEAM cases. `GENG_STAGE_READ` is still
+refused. The `beam` gate passes (594 s).
+
+**Measured on node** on the front end's program, from each pass's own
+input stage, best of three. The binary's time is its run with the pass
+minus its run with `none` from the same stage; Geng's is the driver's time
+in its passes, minus the same for `none`:
+
+| pass | binary | Geng on node | ratio |
+|---|---:|---:|---:|
+| `float` | 0.15 s | 0.23 s | 1.5 |
+| `floatin` | 0.29 s | 0.97 s | 3.3 |
+| `mutual` | below 0.02 s | 0.12 s | |
+| `tailcall` | below 0.02 s | 0.13 s | |
+| `case` | 0.17 s | 0.41 s | 2.4 |
+
+The five passes take 1.86 s in Geng on node against some 0.6 s in the
+binary: three times, not §SH19's estimate of 4.9 from the solver. The erase
+alone takes Geng 0.9 s on node, which the binary's `none` run hides inside
+its reading. Over the corpus, a case's passes take Geng tens of
+milliseconds; the totals the bench prints (`--times`) are 18 s for the erase
+and 28 to 88 s for a pass over all of a target's cases.

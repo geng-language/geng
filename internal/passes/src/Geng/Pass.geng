@@ -1,0 +1,80 @@
+module Geng.Pass exposing (order, run)
+
+{-| The Core passes in Geng (`docs/m4-self-host.md` §SH19): what
+`Generate.hs`'s `passed` does between the front end's Core and a backend,
+`Erase.aliases` on every module and then the passes `names` lists, in
+`Core/Pass.hs`'s order. A pass not ported yet is refused by name.
+-}
+
+import Geng.Core as Core
+import Geng.Pass.Case as Case
+import Geng.Pass.Erase as Erase
+import Geng.Pass.Float as Float
+import Geng.Pass.FloatIn as FloatIn
+import Geng.Pass.Mutual as Mutual
+import Geng.Pass.TailCall as TailCall
+
+
+{-| The modules after the passes named, or the first name that is not a pass
+this has. `none` is no pass: the modules erased.
+-}
+run : Array String -> Core.Program -> Array Core.Module -> Result String (Array Core.Module)
+run names _ modules =
+    let
+        erased =
+            Array.map Erase.aliases modules
+
+        step name done =
+            Result.andThen
+                (\ms ->
+                    when name is
+                        "none" ->
+                            Ok ms
+
+                        "float" ->
+                            Ok (Array.map Float.run ms)
+
+                        "floatin" ->
+                            let
+                                prog =
+                                    FloatIn.program ms
+                            in
+                            Ok (Array.map (FloatIn.run prog) ms)
+
+                        "mutual" ->
+                            Ok (Array.map Mutual.run ms)
+
+                        "case" ->
+                            let
+                                tbl =
+                                    Case.table ms
+                            in
+                            Array.foldl (\m acc -> Result.andThen (\compiled -> Result.map (\one -> Array.pushLast one compiled) (Case.run tbl m)) acc) (Ok []) ms
+
+                        "tailcall" ->
+                            Ok (Array.map TailCall.run ms)
+
+                        _ ->
+                            Err ("the pass " ++ name ++ " is not in Geng yet")
+                )
+                done
+    in
+    Array.foldl step (Ok erased) (inOrder names)
+
+
+{-| The names given, in the order `Core/Pass.hs`'s `runAccounted` runs them,
+whatever order they are named in. That is not its lists' order: `arraytr` runs
+before `arraypop`, `inline` before `inlinematch`, and `tailcall` before `case`,
+since `step "case" … . step "tailcall" …` applies `tailcall` first. -}
+inOrder : Array String -> Array String
+inOrder names =
+    let
+        known =
+            order ++ Array.keepIf (\n -> Basics.not (Array.member n order)) names
+    in
+    Array.keepIf (\n -> Array.member n names) known
+
+
+order : Array String
+order =
+    [ "none", "specialize", "foldspec", "transient", "arraytr", "arraypop", "mono", "inline", "inlinematch", "float", "floatin", "mutual", "tailcall", "case", "inplace", "drop", "appends" ]

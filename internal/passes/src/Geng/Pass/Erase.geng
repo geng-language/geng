@@ -1,0 +1,174 @@
+module Geng.Pass.Erase exposing
+    ( aliases
+    , eraseType
+    , retype
+    )
+
+{-| Every record named as an alias made a record that names nothing:
+`Core/Erase.hs` (geng-lang `m4-refine-t1.md` TO31, Dnene67;
+`m4-self-host.md` §SH19).
+
+Lowering names a closed record by its alias for the refinement checker, which
+reads Core before any pass runs; the passes compare types by identity, so
+`aliases` runs before them and before any backend reads a module.
+
+The Haskell erases each interned type once a run, by its id, since an update
+of an n-field record names its type at every node (the `scaling` gate's
+`source/records`). Here a type is a tree and is erased where it is met; a type
+with no alias in it is handed back as it is.
+
+-}
+
+import Geng.Core as Core exposing (Expr, Type)
+import Geng.Pass.Walk as Walk
+
+
+{-| A type with every named record in it unnamed. -}
+eraseType : Type -> Type
+eraseType t =
+    if hasAlias t then
+        erase1 t
+
+    else
+        t
+
+
+hasAlias : Type -> Bool
+hasAlias t =
+    when t is
+        Core.TVar _ ->
+            False
+
+        Core.TCon c ->
+            Array.any hasAlias c.args
+
+        Core.TFun f ->
+            Array.any hasAlias f.args || hasAlias f.result
+
+        Core.TRecord r ->
+            r.alias /= Nothing || Array.any (\f -> hasAlias f.type_) r.fields
+
+        Core.TForall f ->
+            Array.any (\c -> hasAlias c.type_) f.constraints || hasAlias f.body
+
+
+erase1 : Type -> Type
+erase1 t =
+    when t is
+        Core.TVar _ ->
+            t
+
+        Core.TCon c ->
+            Core.TCon { name = c.name, args = Array.map eraseType c.args }
+
+        Core.TFun f ->
+            Core.TFun { args = Array.map eraseType f.args, result = eraseType f.result }
+
+        Core.TRecord r ->
+            Core.TRecord { fields = Array.map (\f -> { field = f.field, type_ = eraseType f.type_ }) r.fields, row = r.row, alias = Nothing }
+
+        Core.TForall f ->
+            Core.TForall { vars = f.vars, constraints = Array.map (\c -> { className = c.className, type_ = eraseType c.type_ }) f.constraints, body = eraseType f.body }
+
+
+{-| `Core/Pass/Specialize.hs`'s `retype`: every node's type, and the type of
+every binder a node binds (a function's, a `let`'s, a join's, a witness
+function's, and a pattern's), passed through `f`, children first. A type an
+`ETyApp` applies is not a node's type and is left as it is.
+-}
+retype : (Type -> Type) -> Expr -> Expr
+retype f e =
+    let
+        rebuilt =
+            Walk.mapChildren (retype f) e
+
+        binder b =
+            { name = b.name, type_ = f b.type_, span = b.span }
+
+        bind b =
+            { binder = binder b.binder, value = b.value }
+
+        pattern p =
+            when p is
+                Core.PVar b ->
+                    Core.PVar (binder b)
+
+                Core.PCtor c ->
+                    Core.PCtor { name = c.name, tag = c.tag, args = Array.map pattern c.args }
+
+                Core.PRecord r ->
+                    Core.PRecord { fields = Array.map (\fp -> { field = fp.field, pattern = pattern fp.pattern }) r.fields }
+
+                Core.PArray a ->
+                    Core.PArray { items = Array.map pattern a.items, tail = Maybe.map binder a.tail }
+
+                Core.PAs a ->
+                    Core.PAs { binder = binder a.binder, pattern = pattern a.pattern }
+
+                _ ->
+                    p
+
+        node =
+            when rebuilt.node is
+                Core.ELam l ->
+                    Core.ELam { binders = Array.map binder l.binders, body = l.body }
+
+                Core.ELet l ->
+                    Core.ELet { binds = Array.map bind l.binds, body = l.body }
+
+                Core.ELetRec l ->
+                    Core.ELetRec { binds = Array.map bind l.binds, body = l.body }
+
+                Core.EJoin j ->
+                    Core.EJoin { binds = Array.map bind j.binds, body = j.body }
+
+                Core.EWitLam w ->
+                    Core.EWitLam { binders = Array.map binder w.binders, body = w.body }
+
+                Core.ECase c ->
+                    Core.ECase { scrutinee = c.scrutinee, alts = Array.map (\a -> { pattern = pattern a.pattern, body = a.body }) c.alts, fallback = c.fallback }
+
+                other ->
+                    other
+    in
+    { node = node, type_ = f e.type_, span = e.span }
+
+
+{-| A module with every type in it erased: its definitions, its data's
+fields, its classes and instances, its externs, aliases, signatures,
+contracts and invariants.
+-}
+aliases : Core.Module -> Core.Module
+aliases m =
+    let
+        expr =
+            retype eraseType
+
+        binder b =
+            { name = b.name, type_ = eraseType b.type_, span = b.span }
+
+        named n =
+            { path = n.path, binder = binder n.binder, predicate = Maybe.map expr n.predicate, source = n.source, taken = n.taken }
+
+        ctor c =
+            { name = c.name, tag = c.tag, fields = Array.map eraseType c.fields, refinement = Maybe.map named c.refinement, doc = c.doc, elements = Array.map named c.elements }
+    in
+    { m
+        | dataDecls = Array.map (\d -> { d | ctors = Array.map ctor d.ctors }) m.dataDecls
+        , classes = Array.map (\c -> { c | methods = Array.map (\s -> { name = s.name, type_ = eraseType s.type_ }) c.methods }) m.classes
+        , instances = Array.map (\i -> { i | head = eraseType i.head, methods = Array.map (\mi -> { name = mi.name, body = expr mi.body }) i.methods }) m.instances
+        , defs = Array.map (\b -> { binder = binder b.binder, value = expr b.value }) m.defs
+        , externs = Array.map (\x -> { x | binder = binder x.binder }) m.externs
+        , aliases =
+            Array.map
+                (\a ->
+                    { a
+                        | type_ = eraseType a.type_
+                        , invariant = Maybe.map named a.invariant
+                        , elements = Array.map (\fe -> { field = fe.field, record = fe.record, named = named fe.named }) a.elements
+                    }
+                )
+                m.aliases
+        , signatures = Array.map (\s -> { binder = binder s.binder, named = Array.map named s.named }) m.signatures
+        , typed = Array.map binder m.typed
+    }

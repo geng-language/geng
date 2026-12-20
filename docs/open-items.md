@@ -9009,6 +9009,17 @@ every milestone piece starts (a survey that is meant to find things):
       (§SH8); the worker's work natively is 1.35 s, which a build gets at
       the end, when the host is native (Dnene187). Nothing to do before
       then unless a build's time is held to it.
+- [ ] **Lint refuses what `float` writes for two of the front end's
+      definitions** (`m4-self-host.md` §SH20). With `GENG_CORE_LINT=1`, the
+      binary stops after `float` on `compiler/`'s program: `name` shadows a
+      binder in scope in `Geng.C.Low.Lower.lowerCase`, and `env0` in
+      `Geng.Refine.Check.Walk.Effects.callbackLambda`. `Core/Pass/Float.hs`
+      floats a name bound in two sibling scopes by design, and
+      `Core/Lint.hs`'s rule forbids it, so one of the two is wrong. No corpus
+      case does it, so the gates that lint (`core-golden`) do not see it.
+      Not yet looked into: which is wrong, and whether a backend that does
+      not rename locals is hurt by it. P3's `float` copies the binary, so
+      the decision is made once, after the cut.
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted
@@ -9027,6 +9038,11 @@ every milestone piece starts (a survey that is meant to find things):
       solves puritty's `Main` in 14.6 s against the Haskell's 14.1, on node
       in 69.1 s with a 17 GB heap. The dump hook (`GENG_DUMP_SOLVE`) goes
       with P4.*
+      *2026-12-20, on nene (`m4-self-host.md` §SH20): P3 steps 1 and 2, the
+      passes `float`, `floatin`, `mutual`, `tailcall` and `case` in Geng
+      (`internal/passes`), write the binary's bytes on every corpus case
+      for node, native and the BEAM and on the front end; on node they take
+      about three times the binary's time.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

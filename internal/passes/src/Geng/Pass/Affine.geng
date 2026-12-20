@@ -1,0 +1,85 @@
+module Geng.Pass.Affine exposing (declared, holds, mayHold)
+
+{-| Which types hold an affine value: `Core/Affine.hs` (geng-lang `m4-own.md`
+D976; `m4-self-host.md` §SH20). The sets are of `Walk.qualKey`s.
+-}
+
+import Geng.Core as Core exposing (Type)
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+
+
+{-| The data types that are affine, or one of whose constructors has a field
+holding one, to a fixed point. -}
+declared : Array Core.Module -> Set String
+declared modules =
+    let
+        decls =
+            Array.mapAndFlatten .dataDecls modules
+
+        holdsIn known decl =
+            decl.affine || Array.any (\c -> Array.any (holds known) c.fields) decl.ctors
+
+        fixed known =
+            let
+                next =
+                    Set.fromArray
+                        (Array.mapAndKeepJust
+                            (\d ->
+                                if holdsIn known d then
+                                    Just (Walk.qualKey d.name)
+
+                                else
+                                    Nothing
+                            )
+                            decls
+                        )
+            in
+            if Set.toArray next == Set.toArray known then
+                known
+
+            else
+                fixed next
+    in
+    fixed Set.empty
+
+
+{-| Whether a value of the type holds an affine one, as far as the type says. -}
+holds : Set String -> Type -> Bool
+holds affine t =
+    when t is
+        Core.TVar _ ->
+            False
+
+        Core.TFun _ ->
+            False
+
+        Core.TCon c ->
+            Set.member (Walk.qualKey c.name) affine || Array.any (holds affine) c.args
+
+        Core.TRecord r ->
+            Array.any (\f -> holds affine f.type_) r.fields
+
+        Core.TForall f ->
+            holds affine f.body
+
+
+{-| Whether a value of the type may hold an affine one: a type variable, a
+function and an open record may. -}
+mayHold : Set String -> Type -> Bool
+mayHold affine t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            Set.member (Walk.qualKey c.name) affine || Array.any (mayHold affine) c.args
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> mayHold affine f.type_) r.fields
+
+        Core.TForall f ->
+            mayHold affine f.body

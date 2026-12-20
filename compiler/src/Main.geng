@@ -2474,6 +2474,25 @@ beamMake :
     -> Task Report Int
     -> Task Report Int
 beamMake context compilerPath flags resolved ordinary =
+    -- A stage asked for is a stage given, as for native (§NA20): with
+    -- `GENG_STAGE_WRITE` set the build stops at that stage and nothing is
+    -- compiled. `bench/passes` stages a BEAM build at `front` that way
+    -- (geng-lang `m4-self-host.md` §SH20).
+    if Dict.member "GENG_STAGE_WRITE" context.envVars then
+        ordinary
+
+    else
+        beamMakeBuild context compilerPath flags resolved ordinary
+
+
+beamMakeBuild :
+    Context
+    -> Path
+    -> { encodedCommand : Bytes, headless : Bool, output : Maybe Compiler.Backend.MakeOutput, erlc : Maybe String, escript : Maybe String, debugInfo : Bool }
+    -> Terminal.PackageInstall.PackageResolution
+    -> Task Report Int
+    -> Task Report Int
+beamMakeBuild context compilerPath flags resolved ordinary =
     when Terminal.Beam.plan context.pathFromString flags.output is
         Err report ->
             Task.fail report

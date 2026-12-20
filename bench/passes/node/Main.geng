@@ -1,0 +1,197 @@
+module Main exposing (main)
+
+{-| `bench/passes` on node (`docs/m4-self-host.md` §SH19, Dnene191).
+
+    PASS_JOBS=<file> node app
+
+Each line of `PASS_JOBS` is a job, three fields with a tab between them: the
+passes to run (a comma between them, `none` for none), a stage directory to
+read, and one to write. Each job reads every `.corepb` of its stage with
+`Geng.Core.Wire`, runs `Geng.Pass.run`, and writes the modules and the
+`program.corepb` it read, as `Core.Stage.write` would. With `PASS_TIMES`, it
+prints how long each job's reading, passes and writing took, in milliseconds.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+import Geng.Pass as Pass
+import Node
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Node.getEnvironmentVariables
+        |> Task.andThen (\vars -> Task.await FileSystem.initialize (run vars))
+        |> Task.onError
+            (\problem ->
+                Console.writeErr (problem ++ "\n")
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+            )
+
+
+run : Dict String String -> FileSystem.Permission -> Task String {}
+run vars fs =
+    Task.await (readText fs (Dict.get "PASS_JOBS" vars |> Maybe.withDefault "")) <| \jobs ->
+        jobs
+            |> String.split "\n"
+            |> Array.keepIf (\line -> line /= "")
+            |> Array.map
+                (\line ->
+                    when String.split "\t" line is
+                        [ passes, from, to ] ->
+                            job fs (Dict.member "PASS_TIMES" vars) (String.split "," passes) from to
+
+                        _ ->
+                            Task.fail ("PASS_JOBS: a line is not three fields: " ++ line)
+                )
+            |> Task.sequence
+            |> Task.map (\_ -> {})
+
+
+job : FileSystem.Permission -> Bool -> Array String -> String -> String -> Task String {}
+job fs times passes from to =
+    Task.await Time.now <| \start ->
+    Task.await (FileSystem.listDirectory fs (Path.fromPosixString from) |> Task.mapError FileSystem.errorToString) <| \entries ->
+    Task.await (entries |> Array.map (\entry -> Path.filenameWithExtension entry.path) |> Array.keepIf (String.endsWith ".corepb") |> Array.sort |> Array.map (readFile fs from) |> Task.sequence) <| \files ->
+        when decode files is
+            Err problem ->
+                Task.fail (from ++ ": " ++ problem)
+
+            Ok decoded ->
+                Task.await Time.now <| \afterRead ->
+                    when Pass.run passes decoded.program (Array.map .core decoded.modules) is
+                        Err problem ->
+                            Task.fail (from ++ ": " ++ problem)
+
+                        Ok passed ->
+                            Task.await Time.now <| \afterPasses ->
+                                when encode decoded passed is
+                                    Err problem ->
+                                        Task.fail (from ++ ": " ++ problem)
+
+                                    Ok written ->
+                                        Task.await (FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString to) |> Task.mapError FileSystem.errorToString) <| \_ ->
+                                        Task.await (written |> Array.map (writeFile fs to) |> Task.sequence) <| \_ ->
+                                        Task.await Time.now <| \afterWrite ->
+                                            if times then
+                                                Console.write
+                                                    (from
+                                                        ++ "\tread "
+                                                        ++ millis start afterRead
+                                                        ++ ", passes "
+                                                        ++ millis afterRead afterPasses
+                                                        ++ ", write "
+                                                        ++ millis afterPasses afterWrite
+                                                        ++ "\n"
+                                                    )
+
+                                            else
+                                                Task.succeed {}
+
+
+millis : Time.Posix -> Time.Posix -> String
+millis from to =
+    String.fromInt64 (Time.posixToMillis to - Time.posixToMillis from)
+
+
+type alias Decoded =
+    { program : Core.Program
+    , programBytes : Bytes
+    , modules : Array { name : String, core : Core.Module }
+    }
+
+
+decode : Array { name : String, data : Bytes } -> Result String Decoded
+decode files =
+    let
+        programFile =
+            "program.corepb"
+    in
+    when Array.findFirst (\f -> f.name == programFile) files is
+        Nothing ->
+            Err "no program.corepb"
+
+        Just found ->
+            Wire.readProgram found.value.data
+                |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
+                |> Result.andThen
+                    (\program ->
+                        files
+                            |> Array.keepIf (\f -> f.name /= programFile)
+                            |> Array.foldl
+                                (\f acc ->
+                                    Result.andThen
+                                        (\done ->
+                                            Wire.read f.data
+                                                |> Result.mapError (\e -> f.name ++ ": " ++ Wire.errorToString e)
+                                                |> Result.map (\core -> Array.pushLast { name = f.name, core = core } done)
+                                        )
+                                        acc
+                                )
+                                (Ok [])
+                            |> Result.map (\modules -> { program = program, programBytes = found.value.data, modules = modules })
+                    )
+
+
+{-| Each module under the name it was read from, and `program.corepb` as it
+was read: a pass changes modules, not the program. -}
+encode : Decoded -> Array Core.Module -> Result String (Array { name : String, data : Bytes })
+encode decoded passed =
+    let
+        names =
+            Array.map .name decoded.modules
+    in
+    Array.foldl
+        (\core acc ->
+            Result.andThen
+                (\done ->
+                    when Array.get (Array.length done.files) names is
+                        Just name ->
+                            Wire.write core
+                                |> Result.mapError (\e -> name ++ ": " ++ e)
+                                |> Result.map (\data -> { files = Array.pushLast { name = name, data = data } done.files })
+
+                        Nothing ->
+                            Err "the passes made a module"
+                )
+                acc
+        )
+        (Ok { files = [] })
+        passed
+        |> Result.map (\done -> Array.pushLast { name = "program.corepb", data = decoded.programBytes } done.files)
+
+
+readText : FileSystem.Permission -> String -> Task String String
+readText fs file =
+    FileSystem.readFile fs (Path.fromPosixString file)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\bytes ->
+                when Bytes.toString bytes is
+                    Just text ->
+                        Task.succeed text
+
+                    Nothing ->
+                        Task.fail (file ++ ": not UTF-8")
+            )
+
+
+readFile : FileSystem.Permission -> String -> String -> Task String { name : String, data : Bytes }
+readFile fs directory name =
+    FileSystem.readFile fs (Path.append (Path.fromPosixString name) (Path.fromPosixString directory))
+        |> Task.mapError (\e -> name ++ ": " ++ FileSystem.errorToString e)
+        |> Task.map (\data -> { name = name, data = data })
+
+
+writeFile : FileSystem.Permission -> String -> { name : String, data : Bytes } -> Task String {}
+writeFile fs directory file =
+    FileSystem.writeFile fs file.data (Path.append (Path.fromPosixString file.name) (Path.fromPosixString directory))
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\_ -> {})

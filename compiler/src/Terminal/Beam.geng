@@ -363,10 +363,11 @@ chosen flag fromEnv fallback =
 {-| What the compiler binary is run with, so that it stops after the passes and
 leaves this process the Core.
 
-**A build refuses to start when either switch is already set**, rather than
-overriding it: `GENG_STAGE_WRITE` is a developer's switch as much as this
-build's (`Core.Stage`), and silently taking it over would make a staged run of
-a `beam` project write somewhere the person did not ask for.
+**A build refuses to start when `GENG_STAGE_READ` is already set**, rather
+than overriding it. `Main.beamMake` does not get here when `GENG_STAGE_WRITE`
+is set: a stage asked for stops the build there, as for native (§NA20;
+geng-lang `m4-self-host.md` §SH20), so the refusal of it below is for a caller
+that skips that check.
 -}
 stageEnvironment : (Path -> String) -> Dict String String -> Plan -> Result Report (Dict String String)
 stageEnvironment toString envVars thePlan =

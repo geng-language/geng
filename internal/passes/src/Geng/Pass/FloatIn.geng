@@ -1,0 +1,644 @@
+module Geng.Pass.FloatIn exposing (Program, program, run)
+
+{-| A `let` binding that one alternative of a `case` reads moved into that
+alternative, and one nothing reads dropped: `Core/Pass/FloatIn.hs`
+(`docs/m3-floatin.md`, D878–D884; `m4-self-host.md` §SH20). The Haskell's
+comments give where a binding may move and what may move; this follows them
+step for step. The census `GENG_FLOATIN_CENSUS` writes is a report, and is
+not here.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Bind, Expr, Type)
+import Geng.Core.Prim as Prim
+import Geng.Pass.Affine as Affine
+import Geng.Pass.Walk as Walk
+import Geng.Pass.Writes as Writes
+import Set exposing (Set)
+
+
+-- THE PROGRAM
+
+
+{-| What the pass knows of every module, the sets by `Walk.qualKey`: the
+globals from which a `debug_log` is reachable, the data types that can hold a
+function whatever their arguments, the affine ones, the globals that write in
+place, and the locals the definition being walked hands to such a write. -}
+type alias Program =
+    { logging : Set String
+    , functional : Set String
+    , affine : Set String
+    , writing : Set String
+    , written : Set String
+    }
+
+
+program : Array Core.Module -> Program
+program modules =
+    { logging = logging modules
+    , functional = functional modules
+    , affine = Affine.declared modules
+    , writing = Writes.writing modules
+    , written = Set.empty
+    }
+
+
+logging : Array Core.Module -> Set String
+logging modules =
+    let
+        defs =
+            Array.mapAndFlatten (\m -> Array.map (\b -> { q = Walk.qualKey { home = m.name, name = b.binder.name }, value = b.value }) m.defs) modules
+
+        direct =
+            Set.fromArray
+                (Array.mapAndKeepJust
+                    (\d ->
+                        if hasLog d.value then
+                            Just d.q
+
+                        else
+                            Nothing
+                    )
+                    defs
+                )
+
+        users =
+            Array.foldl
+                (\d acc -> Set.foldl (\g inner -> Dict.update g (\was -> Just (Set.set d.q (Maybe.withDefault Set.empty was))) inner) acc (Walk.globalsIn d.value))
+                Dict.empty
+                defs
+    in
+    grow users direct (Set.toArray direct)
+
+
+grow : Dict String (Set String) -> Set String -> Array String -> Set String
+grow users seen frontier =
+    when Array.popFirst frontier is
+        Nothing ->
+            seen
+
+        Just { first = q, rest = rest } ->
+            let
+                new =
+                    Set.toArray (Set.diff (Maybe.withDefault Set.empty (Dict.get q users)) seen)
+            in
+            grow users (Array.foldl Set.set seen new) (new ++ rest)
+
+
+functional : Array Core.Module -> Set String
+functional modules =
+    let
+        decls =
+            Array.mapAndFlatten .dataDecls modules
+
+        holdsIn known decl =
+            let
+                params =
+                    Set.fromArray decl.params
+            in
+            Array.any (\c -> Array.any (fieldHolds known params) c.fields) decl.ctors
+
+        fixed known =
+            let
+                next =
+                    Set.fromArray
+                        (Array.mapAndKeepJust
+                            (\d ->
+                                if holdsIn known d then
+                                    Just (Walk.qualKey d.name)
+
+                                else
+                                    Nothing
+                            )
+                            decls
+                        )
+            in
+            if Set.toArray next == Set.toArray known then
+                known
+
+            else
+                fixed next
+    in
+    fixed Set.empty
+
+
+fieldHolds : Set String -> Set String -> Type -> Bool
+fieldHolds known params t =
+    when t is
+        Core.TVar n ->
+            Basics.not (Set.member n params)
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            Set.member (Walk.qualKey c.name) known || Array.any (fieldHolds known params) c.args
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> fieldHolds known params f.type_) r.fields
+
+        Core.TForall f ->
+            fieldHolds known params f.body
+
+
+holdsFunction : Program -> Type -> Bool
+holdsFunction p t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            Set.member (Walk.qualKey c.name) p.functional || Array.any (holdsFunction p) c.args
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> holdsFunction p f.type_) r.fields
+
+        Core.TForall f ->
+            holdsFunction p f.body
+
+
+hasLog : Expr -> Bool
+hasLog e =
+    when e.node is
+        Core.EPrim prim ->
+            Prim.name prim.op == Just "debug_log" || Array.any hasLog prim.args
+
+        _ ->
+            Array.any hasLog (Walk.children e)
+
+
+{-| Why a binding's right-hand side may not move, if it may not: dropped
+(`Nothing` for `moving`), or moved past what reads the locals in the set. -}
+refusal : Program -> Aliases -> Maybe (Set String) -> Expr -> Maybe String
+refusal p al moving e =
+    let
+        crossesAffine others =
+            Basics.not (Set.isEmpty (Set.intersect (affineRoots p al e) (Set.foldl (\o acc -> Set.union acc (rootsOf al o)) Set.empty others)))
+
+        crossesWrite others =
+            Basics.not (Set.isEmpty (Set.intersect (Set.intersect (Walk.freeLocals e) p.written) others))
+    in
+    when e.node is
+        Core.ELam _ ->
+            Nothing
+
+        _ ->
+            if hasLog e then
+                Just "log"
+
+            else if Basics.not (Set.isEmpty (Set.intersect p.logging (Walk.globalsIn e))) then
+                Just "logging-global"
+
+            else if Array.any (holdsFunction p) (Array.map .type_ (freeVarsTyped e)) then
+                Just "function-value"
+
+            else
+                when moving is
+                    Just others ->
+                        if crossesAffine others then
+                            Just "affine-value"
+
+                        else if crossesWrite others then
+                            Just "written-in-place"
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+
+
+{-| For each local in scope that can hold an affine value and may share one
+with others, the locals it may share it with, itself among them. -}
+type alias Aliases =
+    Dict String (Set String)
+
+
+rootsOf : Aliases -> String -> Set String
+rootsOf al x =
+    Maybe.withDefault (Set.singleton x) (Dict.get x al)
+
+
+affineRoots : Program -> Aliases -> Expr -> Set String
+affineRoots p al e =
+    Array.foldl
+        (\v acc ->
+            if Affine.mayHold p.affine v.type_ then
+                Set.union acc (rootsOf al v.name)
+
+            else
+                acc
+        )
+        Set.empty
+        (freeVarsTyped e)
+
+
+insertWithUnion : String -> Set String -> Aliases -> Aliases
+insertWithUnion x set al =
+    Dict.update x
+        (\was ->
+            when was is
+                Just old ->
+                    Just (Set.union set old)
+
+                Nothing ->
+                    Just set
+        )
+        al
+
+
+alias : Program -> String -> Type -> Expr -> Aliases -> Aliases
+alias p x t rhs al =
+    if Affine.mayHold p.affine t then
+        insertWithUnion x (Set.set x (affineRoots p al rhs)) al
+
+    else
+        al
+
+
+{-| The locals an expression reads that it does not bind, with their types:
+every `EVar` of a free name, wherever it is. -}
+freeVarsTyped : Expr -> Array { name : String, type_ : Type }
+freeVarsTyped e =
+    let
+        free =
+            Walk.freeLocals e
+
+        go x =
+            when x.node is
+                Core.EVar n ->
+                    if Set.member n free then
+                        [ { name = n, type_ = x.type_ } ]
+
+                    else
+                        []
+
+                _ ->
+                    Array.mapAndFlatten go (Walk.children x)
+    in
+    go e
+
+
+-- THE PASS
+
+
+run : Program -> Core.Module -> Core.Module
+run p m =
+    { m | defs = Array.map (topLevel p) m.defs }
+
+
+topLevel : Program -> Bind -> Bind
+topLevel p0 b =
+    let
+        p =
+            { p0 | written = Writes.writtenIn p0.writing b.value }
+    in
+    { binder = b.binder, value = walk p Dict.empty b.value }
+
+
+type alias Numbered =
+    { k : Int, frame : Int, bind : Bind }
+
+
+{-| Top down: a binding moved into an alternative is looked at again there. -}
+walk : Program -> Aliases -> Expr -> Expr
+walk p al0 e =
+    when e.node is
+        Core.ELet _ ->
+            let
+                chained =
+                    chain e { frames = [], body = e }
+
+                numbered =
+                    Array.indexedMap (\i f -> Array.map (\b -> { frame = i, bind = b }) f.binds) chained.frames
+                        |> Array.flatten
+                        |> Array.indexedMap (\k n -> { k = k, frame = n.frame, bind = n.bind })
+
+                al =
+                    Array.foldl (\n acc -> alias p n.bind.binder.name n.bind.binder.type_ n.bind.value acc) al0 numbered
+
+                sunk =
+                    sinkRun p al numbered chained.body
+
+                walked =
+                    Array.map (\n -> { n | bind = { binder = n.bind.binder, value = walk p al n.bind.value } }) sunk.kept
+
+                inFrame =
+                    Array.foldl (\n acc -> Dict.update n.frame (\was -> Just (Array.pushLast n.bind (Maybe.withDefault [] was))) acc) Dict.empty walked
+
+                body =
+                    walk p al sunk.body
+            in
+            Array.indexedFoldr
+                (\i f inner ->
+                    when Dict.get i inFrame is
+                        Just found ->
+                            { node = Core.ELet { binds = found, body = inner }, type_ = f.expr.type_, span = f.expr.span }
+
+                        Nothing ->
+                            inner
+                )
+                body
+                chained.frames
+
+        Core.ECase c ->
+            let
+                roots =
+                    affineRoots p al0 c.scrutinee
+
+                inAlt alt =
+                    let
+                        al =
+                            if Set.isEmpty roots then
+                                al0
+
+                            else
+                                Set.foldl (\x acc -> insertWithUnion x (Set.set x roots) acc) al0 (Walk.patternNames alt.pattern)
+                    in
+                    { pattern = alt.pattern, body = walk p al alt.body }
+            in
+            { e | node = Core.ECase { scrutinee = walk p al0 c.scrutinee, alts = Array.map inAlt c.alts, fallback = Maybe.map (walk p al0) c.fallback } }
+
+        _ ->
+            Walk.mapChildren (walk p al0) e
+
+
+{-| A chain of non-recursive `let`s, one directly in the next's body, and the
+body under the last: each frame with its bindings, outermost first. -}
+chain : Expr -> { frames : Array { expr : Expr, binds : Array Bind }, body : Expr } -> { frames : Array { expr : Expr, binds : Array Bind }, body : Expr }
+chain e acc =
+    when e.node is
+        Core.ELet l ->
+            chain l.body { frames = Array.pushLast { expr = e, binds = l.binds } acc.frames, body = l.body }
+
+        _ ->
+            { frames = acc.frames, body = e }
+
+
+type alias Sinking =
+    { after : Array Numbered
+    , afterNames : Set String
+    , afterReads : Set String
+    , body : Expr
+    , bodyFree : Set String
+    }
+
+
+{-| A run's bindings, last first, each moved into the body or dropped when it
+may be; the order among those that stay is kept. -}
+sinkRun : Program -> Aliases -> Array Numbered -> Expr -> { kept : Array Numbered, body : Expr }
+sinkRun p al binds body0 =
+    let
+        step n acc =
+            let
+                x =
+                    n.bind.binder.name
+
+                rhs =
+                    n.bind.value
+
+                rhsFree =
+                    Walk.freeLocals rhs
+
+                readAfter =
+                    Set.member x acc.afterReads
+
+                crossesAfter =
+                    Set.member x acc.afterNames || Basics.not (Set.isEmpty (Set.intersect rhsFree acc.afterNames))
+
+                keep =
+                    { acc
+                        | after = Array.pushFirst n acc.after
+                        , afterNames = Set.set x acc.afterNames
+                        , afterReads = Set.union rhsFree acc.afterReads
+                    }
+            in
+            if readAfter then
+                keep
+
+            else if Basics.not (Set.member x acc.bodyFree) then
+                when refusal p al Nothing rhs is
+                    Nothing ->
+                        acc
+
+                    Just _ ->
+                        keep
+
+            else if crossesAfter then
+                keep
+
+            else
+                when sink n.bind rhsFree acc.body is
+                    Nothing ->
+                        keep
+
+                    Just body1 ->
+                        when refusal p al (Just (Set.remove x (Set.union acc.afterReads acc.bodyFree))) rhs is
+                            Just _ ->
+                                keep
+
+                            Nothing ->
+                                { acc | body = body1, bodyFree = Walk.freeLocals body1 }
+
+        done =
+            Array.foldr step { after = [], afterNames = Set.empty, afterReads = Set.empty, body = body0, bodyFree = Walk.freeLocals body0 } binds
+    in
+    { kept = done.after, body = done.body }
+
+
+{-| Whether a local is read, unbound, in an expression, stopping at the first
+read. -}
+occursFree : String -> Expr -> Bool
+occursFree x e =
+    let
+        binds bs =
+            Array.any (\b -> b.name == x) bs
+
+        letrec bs body =
+            Basics.not (binds (Array.map .binder bs))
+                && (occursFree x body || Array.any (\b -> occursFree x b.value) bs)
+    in
+    when e.node is
+        Core.EVar n ->
+            n == x
+
+        Core.ELam l ->
+            Basics.not (binds l.binders) && occursFree x l.body
+
+        Core.EWitLam w ->
+            Basics.not (binds w.binders) && occursFree x w.body
+
+        Core.ELet l ->
+            Array.any (\b -> occursFree x b.value) l.binds
+                || (Basics.not (binds (Array.map .binder l.binds)) && occursFree x l.body)
+
+        Core.ELetRec l ->
+            letrec l.binds l.body
+
+        Core.EJoin j ->
+            letrec j.binds j.body
+
+        Core.ECase c ->
+            occursFree x c.scrutinee
+                || Array.any (\alt -> Basics.not (Set.member x (Walk.patternNames alt.pattern)) && occursFree x alt.body) c.alts
+                || (when c.fallback is
+                        Just f ->
+                            occursFree x f
+
+                        Nothing ->
+                            False
+                   )
+
+        _ ->
+            Array.any (occursFree x) (Walk.children e)
+
+
+{-| The expression with the binding pushed into the one alternative that reads
+it, or `Nothing` when the walk does not end in one. -}
+sink : Bind -> Set String -> Expr -> Maybe Expr
+sink b rhsFree e =
+    let
+        x =
+            b.binder.name
+
+        readsX =
+            occursFree x
+
+        clash n =
+            n == x || Set.member n rhsFree
+
+        fallbackReads fallback =
+            when fallback is
+                Just f ->
+                    readsX f
+
+                Nothing ->
+                    False
+    in
+    when e.node is
+        Core.ELet l ->
+            if Basics.not (Array.any (\bind -> readsX bind.value) l.binds) && Basics.not (Array.any (\bind -> clash bind.binder.name) l.binds) then
+                Maybe.map (\body -> { e | node = Core.ELet { binds = l.binds, body = body } }) (sink b rhsFree l.body)
+
+            else
+                Nothing
+
+        Core.ECase c ->
+            let
+                readers =
+                    Array.indexedMap (\i alt -> { i = i, reads = readsX alt.body }) c.alts
+                        |> Array.keepIf .reads
+            in
+            when readers is
+                [ only ] ->
+                    if Basics.not (readsX c.scrutinee) && Basics.not (fallbackReads c.fallback) then
+                        when Array.get only.i c.alts is
+                            Just alt ->
+                                if Basics.not (Set.any clash (Walk.patternNames alt.pattern)) then
+                                    let
+                                        placed =
+                                            Maybe.withDefault
+                                                { node = Core.ELet { binds = [ b ], body = alt.body }, type_ = alt.body.type_, span = alt.body.span }
+                                                (sink b rhsFree alt.body)
+                                    in
+                                    Just { e | node = Core.ECase { scrutinee = c.scrutinee, alts = Array.set only.i { pattern = alt.pattern, body = placed } c.alts, fallback = c.fallback } }
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                Nothing
+
+                    else
+                        Nothing
+
+                [] ->
+                    if Basics.not (fallbackReads c.fallback) then
+                        Maybe.map (\s -> { e | node = Core.ECase { scrutinee = s, alts = c.alts, fallback = c.fallback } }) (sink b rhsFree c.scrutinee)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            when once e.node is
+                Just o ->
+                    when Array.keepIf (\pair -> readsX pair.expr) (Array.indexedMap (\i c -> { i = i, expr = c }) o.operands) is
+                        [ only ] ->
+                            Maybe.map (\c -> { e | node = o.rebuild (Array.set only.i c o.operands) }) (sink b rhsFree only.expr)
+
+                        _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+
+{-| The operands evaluated exactly once whenever their node is, and the node
+rebuilt from them. -}
+once : Core.Node -> Maybe { operands : Array Expr, rebuild : Array Expr -> Core.Node }
+once node =
+    let
+        withFields fields values =
+            Array.map2 (\f v -> { field = f.field, value = v }) fields values
+    in
+    when node is
+        Core.EApp a ->
+            Just
+                { operands = Array.pushFirst a.fn a.args
+                , rebuild =
+                    \cs ->
+                        when Array.popFirst cs is
+                            Just { first = f, rest = rest } ->
+                                Core.EApp { fn = f, args = rest }
+
+                            Nothing ->
+                                node
+                }
+
+        Core.ECtor c ->
+            Just { operands = c.args, rebuild = \cs -> Core.ECtor { name = c.name, tag = c.tag, args = cs } }
+
+        Core.ERecord r ->
+            Just { operands = Array.map .value r.fields, rebuild = \cs -> Core.ERecord { fields = withFields r.fields cs } }
+
+        Core.EUpdate u ->
+            Just
+                { operands = Array.pushFirst u.base (Array.map .value u.fields)
+                , rebuild =
+                    \cs ->
+                        when Array.popFirst cs is
+                            Just { first = r, rest = fs } ->
+                                Core.EUpdate { base = r, fields = withFields u.fields fs, inPlace = u.inPlace }
+
+                            Nothing ->
+                                node
+                }
+
+        Core.EAccess a ->
+            Just
+                { operands = [ a.base ]
+                , rebuild =
+                    \cs ->
+                        when Array.first cs is
+                            Just r ->
+                                Core.EAccess { base = r, field = a.field }
+
+                            Nothing ->
+                                node
+                }
+
+        Core.EArray a ->
+            Just { operands = a.items, rebuild = \cs -> Core.EArray { items = cs } }
+
+        Core.EPrim prim ->
+            Just { operands = prim.args, rebuild = \cs -> Core.EPrim { op = prim.op, args = cs } }
+
+        _ ->
+            Nothing

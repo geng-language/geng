@@ -1,0 +1,512 @@
+module Geng.Pass.Walk exposing
+    ( binders
+    , children
+    , freeLocals
+    , globalsIn
+    , mapChildren
+    , mapChildrenWith
+    , patternBinders
+    , patternNames
+    , qualKey
+    , typeEq
+    )
+
+{-| An expression's children, in the order `Core/Pass/Specialize.hs`'s
+`childrenA` visits them (`m4-self-host.md` §SH19): a function's body; a call's
+function, then its arguments; a `let`'s or a join's right-hand sides, then its
+body; a `case`'s scrutinee, its alternatives' bodies, then its fallback; a
+record's and an update's fields after the update's base; and a `Debug.todo`'s
+message. Patterns, binders and types are not children. The order is what a
+pass that counts (a fresh name's number) sees, so it is the Haskell's.
+-}
+
+import Geng.Core as Core exposing (Binder, Expr, Pattern, QualName, Type)
+import Set exposing (Set)
+
+
+{-| A global's name as one string, for a set or a dictionary of them. -}
+qualKey : QualName -> String
+qualKey q =
+    q.home.package ++ "\u{0000}" ++ q.home.module_ ++ "\u{0000}" ++ q.name
+
+
+{-| The local names an expression reads and does not bind: `Core/Refs.hs`'s
+`freeLocals`. -}
+freeLocals : Expr -> Set String
+freeLocals e =
+    let
+        names bs =
+            Set.fromArray (Array.map .name bs)
+
+        bindNames bs =
+            Set.fromArray (Array.map (\b -> b.binder.name) bs)
+
+        unions sets =
+            Array.foldl Set.union Set.empty sets
+    in
+    when e.node is
+        Core.EVar n ->
+            Set.singleton n
+
+        Core.ELam l ->
+            Set.diff (freeLocals l.body) (names l.binders)
+
+        Core.EWitLam w ->
+            Set.diff (freeLocals w.body) (names w.binders)
+
+        Core.ELet l ->
+            Set.union (unions (Array.map (\b -> freeLocals b.value) l.binds)) (Set.diff (freeLocals l.body) (bindNames l.binds))
+
+        Core.ELetRec l ->
+            Set.diff (Set.union (freeLocals l.body) (unions (Array.map (\b -> freeLocals b.value) l.binds))) (bindNames l.binds)
+
+        Core.EJoin j ->
+            Set.diff (Set.union (freeLocals j.body) (unions (Array.map (\b -> freeLocals b.value) j.binds))) (bindNames j.binds)
+
+        Core.ECase c ->
+            Set.union (freeLocals c.scrutinee)
+                (Set.union
+                    (Maybe.withDefault Set.empty (Maybe.map freeLocals c.fallback))
+                    (unions (Array.map (\alt -> Set.diff (freeLocals alt.body) (patternNames alt.pattern)) c.alts))
+                )
+
+        _ ->
+            unions (Array.map freeLocals (children e))
+
+
+{-| The names a pattern binds, as a set: `Core/Refs.hs`'s `patternBinders`. -}
+patternNames : Pattern -> Set String
+patternNames p =
+    Set.fromArray (Array.map .name (patternBinders p))
+
+
+{-| Every global an expression names, under a lambda too, by `qualKey`: the
+globals of `Core/Refs.hs`'s `refsIn`. -}
+globalsIn : Expr -> Set String
+globalsIn e =
+    globalsHelp e Set.empty
+
+
+globalsHelp : Expr -> Set String -> Set String
+globalsHelp e acc =
+    when e.node is
+        Core.EGlobal q ->
+            Set.set (qualKey q) acc
+
+        _ ->
+            Array.foldl globalsHelp acc (children e)
+
+
+{-| Whether two types are the same type: the Haskell's `==` on `Type`, which
+compares interned ids, and so structure. -}
+typeEq : Type -> Type -> Bool
+typeEq a b =
+    when { a = a, b = b } is
+        { a = Core.TVar x, b = Core.TVar y } ->
+            x == y
+
+        { a = Core.TCon x, b = Core.TCon y } ->
+            qualEq x.name y.name && allEq typeEq x.args y.args
+
+        { a = Core.TFun x, b = Core.TFun y } ->
+            allEq typeEq x.args y.args && typeEq x.result y.result
+
+        { a = Core.TRecord x, b = Core.TRecord y } ->
+            allEq (\f g -> f.field == g.field && typeEq f.type_ g.type_) x.fields y.fields
+                && x.row == y.row
+                && (when { x = x.alias, y = y.alias } is
+                        { x = Nothing, y = Nothing } ->
+                            True
+
+                        { x = Just p, y = Just q } ->
+                            qualEq p q
+
+                        _ ->
+                            False
+                   )
+
+        { a = Core.TForall x, b = Core.TForall y } ->
+            x.vars == y.vars
+                && allEq (\c d -> qualEq c.className d.className && typeEq c.type_ d.type_) x.constraints y.constraints
+                && typeEq x.body y.body
+
+        _ ->
+            False
+
+
+qualEq : QualName -> QualName -> Bool
+qualEq p q =
+    p.name == q.name && p.home.module_ == q.home.module_ && p.home.package == q.home.package
+
+
+allEq : (a -> a -> Bool) -> Array a -> Array a -> Bool
+allEq eq xs ys =
+    Array.length xs == Array.length ys && Array.all identity (Array.map2 eq xs ys)
+
+
+{-| The binders a node binds for its children (`Core/Pass/Float.hs`'s
+`binders`): a function's and a witness function's, a `let`'s, a group's and
+a join's, and every alternative's pattern's, in order.
+-}
+binders : Core.Node -> Array Binder
+binders node =
+    when node is
+        Core.ELam l ->
+            l.binders
+
+        Core.EWitLam w ->
+            w.binders
+
+        Core.ELet l ->
+            Array.map .binder l.binds
+
+        Core.ELetRec l ->
+            Array.map .binder l.binds
+
+        Core.EJoin j ->
+            Array.map .binder j.binds
+
+        Core.ECase c ->
+            Array.mapAndFlatten (\alt -> patternBinders alt.pattern) c.alts
+
+        _ ->
+            []
+
+
+{-| A pattern's binders, left to right, an `as` before what it names. -}
+patternBinders : Pattern -> Array Binder
+patternBinders p =
+    when p is
+        Core.PVar b ->
+            [ b ]
+
+        Core.PAs a ->
+            Array.pushFirst a.binder (patternBinders a.pattern)
+
+        Core.PCtor c ->
+            Array.mapAndFlatten patternBinders c.args
+
+        Core.PRecord r ->
+            Array.mapAndFlatten (\f -> patternBinders f.pattern) r.fields
+
+        Core.PArray a ->
+            Array.mapAndFlatten patternBinders a.items
+                ++ (when a.tail is
+                        Just t ->
+                            [ t ]
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.PWild ->
+            []
+
+        Core.PLit _ ->
+            []
+
+
+{-| The children, in order. -}
+children : Expr -> Array Expr
+children e =
+    when e.node is
+        Core.EVar _ ->
+            []
+
+        Core.EGlobal _ ->
+            []
+
+        Core.ELit _ ->
+            []
+
+        Core.ECrash (Core.Todo t) ->
+            [ t.message ]
+
+        Core.ECrash _ ->
+            []
+
+        Core.ELam l ->
+            [ l.body ]
+
+        Core.EApp a ->
+            Array.pushFirst a.fn a.args
+
+        Core.ELet l ->
+            Array.pushLast l.body (Array.map .value l.binds)
+
+        Core.ELetRec l ->
+            Array.pushLast l.body (Array.map .value l.binds)
+
+        Core.EJoin j ->
+            Array.pushLast j.body (Array.map .value j.binds)
+
+        Core.EJump j ->
+            j.args
+
+        Core.ECase c ->
+            Array.pushFirst c.scrutinee (Array.map .body c.alts)
+                ++ (when c.fallback is
+                        Just f ->
+                            [ f ]
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.ECtor c ->
+            c.args
+
+        Core.ERecord r ->
+            Array.map .value r.fields
+
+        Core.EUpdate u ->
+            Array.pushFirst u.base (Array.map .value u.fields)
+
+        Core.EAccess a ->
+            [ a.base ]
+
+        Core.EArray a ->
+            a.items
+
+        Core.EPrim p ->
+            p.args
+
+        Core.ETyLam t ->
+            [ t.body ]
+
+        Core.ETyApp t ->
+            [ t.fn ]
+
+        Core.EWitLam w ->
+            [ w.body ]
+
+        Core.EWitApp w ->
+            Array.pushFirst w.fn w.args
+
+
+{-| Each child replaced, the node's type and span kept. -}
+mapChildren : (Expr -> Expr) -> Expr -> Expr
+mapChildren visit e =
+    (mapChildrenWith (\_ child -> { state = {}, expr = visit child }) {} e).expr
+
+
+{-| Each child replaced in order, a state threaded from one to the next. -}
+mapChildrenWith : (s -> Expr -> { state : s, expr : Expr }) -> s -> Expr -> { state : s, expr : Expr }
+mapChildrenWith visit start e =
+    let
+        rebuilt node state =
+            { state = state, expr = { node = node, type_ = e.type_, span = e.span } }
+
+        many state items =
+            Array.foldl
+                (\item acc ->
+                    let
+                        done =
+                            visit acc.state item
+                    in
+                    { state = done.state, items = Array.pushLast done.expr acc.items }
+                )
+                { state = state, items = [] }
+                items
+
+        binds state given =
+            Array.foldl
+                (\b acc ->
+                    let
+                        done =
+                            visit acc.state b.value
+                    in
+                    { state = done.state, items = Array.pushLast { binder = b.binder, value = done.expr } acc.items }
+                )
+                { state = state, items = [] }
+                given
+
+        fields state given =
+            Array.foldl
+                (\f acc ->
+                    let
+                        done =
+                            visit acc.state f.value
+                    in
+                    { state = done.state, items = Array.pushLast { field = f.field, value = done.expr } acc.items }
+                )
+                { state = state, items = [] }
+                given
+    in
+    when e.node is
+        Core.EVar _ ->
+            rebuilt e.node start
+
+        Core.EGlobal _ ->
+            rebuilt e.node start
+
+        Core.ELit _ ->
+            rebuilt e.node start
+
+        Core.ECrash (Core.Todo t) ->
+            let
+                m =
+                    visit start t.message
+            in
+            rebuilt (Core.ECrash (Core.Todo { todo = t.todo, message = m.expr })) m.state
+
+        Core.ECrash _ ->
+            rebuilt e.node start
+
+        Core.ELam l ->
+            let
+                b =
+                    visit start l.body
+            in
+            rebuilt (Core.ELam { binders = l.binders, body = b.expr }) b.state
+
+        Core.EApp a ->
+            let
+                f =
+                    visit start a.fn
+
+                xs =
+                    many f.state a.args
+            in
+            rebuilt (Core.EApp { fn = f.expr, args = xs.items }) xs.state
+
+        Core.ELet l ->
+            let
+                bs =
+                    binds start l.binds
+
+                b =
+                    visit bs.state l.body
+            in
+            rebuilt (Core.ELet { binds = bs.items, body = b.expr }) b.state
+
+        Core.ELetRec l ->
+            let
+                bs =
+                    binds start l.binds
+
+                b =
+                    visit bs.state l.body
+            in
+            rebuilt (Core.ELetRec { binds = bs.items, body = b.expr }) b.state
+
+        Core.EJoin j ->
+            let
+                bs =
+                    binds start j.binds
+
+                b =
+                    visit bs.state j.body
+            in
+            rebuilt (Core.EJoin { binds = bs.items, body = b.expr }) b.state
+
+        Core.EJump j ->
+            let
+                xs =
+                    many start j.args
+            in
+            rebuilt (Core.EJump { join = j.join, args = xs.items }) xs.state
+
+        Core.ECase c ->
+            let
+                s =
+                    visit start c.scrutinee
+
+                alts =
+                    Array.foldl
+                        (\alt acc ->
+                            let
+                                done =
+                                    visit acc.state alt.body
+                            in
+                            { state = done.state, items = Array.pushLast { pattern = alt.pattern, body = done.expr } acc.items }
+                        )
+                        { state = s.state, items = [] }
+                        c.alts
+            in
+            when c.fallback is
+                Just fallback ->
+                    let
+                        fb =
+                            visit alts.state fallback
+                    in
+                    rebuilt (Core.ECase { scrutinee = s.expr, alts = alts.items, fallback = Just fb.expr }) fb.state
+
+                Nothing ->
+                    rebuilt (Core.ECase { scrutinee = s.expr, alts = alts.items, fallback = Nothing }) alts.state
+
+        Core.ECtor c ->
+            let
+                xs =
+                    many start c.args
+            in
+            rebuilt (Core.ECtor { name = c.name, tag = c.tag, args = xs.items }) xs.state
+
+        Core.ERecord r ->
+            let
+                fs =
+                    fields start r.fields
+            in
+            rebuilt (Core.ERecord { fields = fs.items }) fs.state
+
+        Core.EUpdate u ->
+            let
+                b =
+                    visit start u.base
+
+                fs =
+                    fields b.state u.fields
+            in
+            rebuilt (Core.EUpdate { base = b.expr, fields = fs.items, inPlace = u.inPlace }) fs.state
+
+        Core.EAccess a ->
+            let
+                b =
+                    visit start a.base
+            in
+            rebuilt (Core.EAccess { base = b.expr, field = a.field }) b.state
+
+        Core.EArray a ->
+            let
+                xs =
+                    many start a.items
+            in
+            rebuilt (Core.EArray { items = xs.items }) xs.state
+
+        Core.EPrim p ->
+            let
+                xs =
+                    many start p.args
+            in
+            rebuilt (Core.EPrim { op = p.op, args = xs.items }) xs.state
+
+        Core.ETyLam t ->
+            let
+                b =
+                    visit start t.body
+            in
+            rebuilt (Core.ETyLam { vars = t.vars, body = b.expr }) b.state
+
+        Core.ETyApp t ->
+            let
+                b =
+                    visit start t.fn
+            in
+            rebuilt (Core.ETyApp { fn = b.expr, args = t.args }) b.state
+
+        Core.EWitLam w ->
+            let
+                b =
+                    visit start w.body
+            in
+            rebuilt (Core.EWitLam { binders = w.binders, body = b.expr }) b.state
+
+        Core.EWitApp w ->
+            let
+                f =
+                    visit start w.fn
+
+                xs =
+                    many f.state w.args
+            in
+            rebuilt (Core.EWitApp { fn = f.expr, args = xs.items }) xs.state
