@@ -742,8 +742,8 @@ fixed in the fork, and the Geng side was never written to copy them:
 - *`sourcesContent` held each module's text with every non-ASCII character
   encoded twice* (`"café"` as `"cafÃ©"`): `gatherSources` read the bytes as
   one `Char` a byte. It is stock Gren's (`terminal/Make.hs`), written up as
-  `docs/upstream/compiler-sourcemap-sources-double-encoded.md`, not yet
-  filed. `Make.hs` decodes UTF-8 now.
+  `docs/upstream/compiler-sourcemap-sources-double-encoded.md`, filed as
+  compiler#408. `Make.hs` decodes UTF-8 now.
 - *The simulation engine's text had a lone 0xA7 byte*, invalid UTF-8, where
   a comment has `§`: a `ByteString` literal keeps a character's low byte.
   It is built through `B.stringUtf8` now. Geng's own code, not upstream's.

@@ -101,7 +101,7 @@ corpus entry changes colour on its own.
 | `node-httpclient-bad-url-is-unknown-error.md` | `gren-lang/node` | `accept/node-httpclient` | [node#87](https://github.com/gren-lang/node/issues/87); found checking Gren's Windows issues (`releasing.md` RL20, row 16); the fork checks the cause too |
 | `compiler-package-diff-two-versions-reversed.md` | `gren-lang/compiler` | — | [compiler#405](https://github.com/gren-lang/compiler/issues/405); found by the survey of open issues (`gren-open-issues.md`); fixed in the fork (`gren-open-issues.md` §GI16) |
 | `compiler-json-escapes-in-sources.md` | `gren-lang/compiler` | `accept/string-raw-controls` | [compiler#407](https://github.com/gren-lang/compiler/issues/407), filed 2026-12-17; found replaying a build command for the front-end bootstrap; fixed in Geng's backend (`releasing.md` §RL22.26, Dgmk100) |
-| `compiler-sourcemap-sources-double-encoded.md` | `gren-lang/compiler` | — | not yet filed; found porting the source map to Geng (`m4-self-host.md` §SH16); fixed in the fork |
+| `compiler-sourcemap-sources-double-encoded.md` | `gren-lang/compiler` | — | [compiler#408](https://github.com/gren-lang/compiler/issues/408); found porting the source map to Geng (`m4-self-host.md` §SH16); fixed in the fork |
 | — (filed directly, no report file) | `gren-lang/compiler` | — | [compiler#383](https://github.com/gren-lang/compiler/issues/383): `//` inlined as `(a / b) \| 0` truncates its result to 32 bits, where `_Basics_idiv` does not; closed 2026-11-30, fixed by `c3e9d3ad` (PR #400), which drops the inlining. The fork is unaffected: its `Int` is 32 bits (D2), and `//` left `Generate/CoreJS`'s inline table with D145 |
 
 Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with

@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/compiler`
 **Found against:** `gren` 0.6.6 (and `main` at `d225285`)
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-12-19-sourcemap-sources-double-encoded
-**Filed:** not yet.
+**Filed:** [compiler#408](https://github.com/gren-lang/compiler/issues/408), 2026-12-20.
 
 ## Summary
 
