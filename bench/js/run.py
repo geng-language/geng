@@ -2,7 +2,7 @@
 """docs/m4-self-host.md §SH14: the JavaScript backend ported to Geng, against
 the Haskell's, over the corpus (Dnene188).
 
-    ./run.py [--jobs N] [--keep] [--optimize] [--only KIND/NAME ...] [--stage DIR ...]
+    ./run.py [--jobs N] [--keep] [--optimize] [--driver node|native|both] [--only KIND/NAME ...] [--stage DIR ...]
 
 1. **Stage.** Every accept case is built by the tree's compiler for node with
    `GENG_STAGE_WRITE=passed:` naming a directory of the case's own, then
@@ -26,6 +26,9 @@ the Haskell's, over the corpus (Dnene188).
 `--optimize` stages and checks `--optimize` builds, in a directory of their
 own, so both modes' stages can be kept. `--keep` reuses the stages of an
 earlier run, for work on the Geng side only.
+`--driver` picks the Geng side: `node/Main.geng` on node (the default, and
+the `js` gate's), `native/Main.geng` built natively under clang, or both
+(§SH18).
 `--stage DIR` checks only the given stage directories, each with an
 `order.txt` and the variant directories beside it. Every build and run is in an 8 GB
 scope.
@@ -205,18 +208,35 @@ def project(name: str, driver: str, target: run.Target) -> Path:
     return where
 
 
-def build() -> list[str]:
+def native_env(cc: str) -> dict[str, str]:
+    native = run.TARGETS["geng-c"]
+    env = {**native.env(), "GENG_CC": str(run.devbox_bin() / cc), "GENG_CFLAGS": ""}
+    env.pop("GENG_MONO_STRICT", None)
+    return env
+
+
+def build(drivers: list[str]) -> dict[str, list[str]]:
+    """Each driver built: `node/Main.geng` for node, and `native/Main.geng`
+    natively under clang (§SH18)."""
     os.environ.pop("GENG_HOME", None)
-    js = run.TARGETS["geng-hs"]
-    node = project("node", "node", js)
-    sh(js.gren() + ["make", "Main", "--output=js"], node, js.env())
-    # The stack D645's worker gives the compiler's pure work on node: the
-    # backend recurses once for each level of the Core it reads.
-    return [
-        "sh",
-        "-c",
-        f'ulimit -s 1048576 && exec "{run.devbox_bin() / "node"}" --stack-size=1000000 --max-old-space-size=16384 "{node / "js"}"',
-    ]
+    cmds = {}
+    if "node" in drivers:
+        js = run.TARGETS["geng-hs"]
+        node = project("node", "node", js)
+        sh(js.gren() + ["make", "Main", "--output=js"], node, js.env())
+        # The stack D645's worker gives the compiler's pure work on node: the
+        # backend recurses once for each level of the Core it reads.
+        cmds["node"] = [
+            "sh",
+            "-c",
+            f'ulimit -s 1048576 && exec "{run.devbox_bin() / "node"}" --stack-size=1000000 --max-old-space-size=16384 "{node / "js"}"',
+        ]
+    if "native" in drivers:
+        native = run.TARGETS["geng-c"]
+        where = project("native", "native", native)
+        sh(native.gren() + ["make", "Main", "--output=js"], where, native_env("clang"))
+        cmds["native"] = [str(where / "js")]
+    return cmds
 
 
 # COMPARE
@@ -240,12 +260,12 @@ def first_byte_difference(a: bytes, b: bytes) -> str:
     return f"haskell has {len(a)} bytes, geng {len(b)}"
 
 
-def check(cmd: list[str], dirs: list[Path]) -> tuple[list[str], list[str], int]:
+def check(driver: str, cmd: list[str], dirs: list[Path]) -> tuple[list[str], list[str], int]:
     """The order, and each variant's file, from the driver against the
     Haskell's; and how many files were compared."""
 
     def one(source: Path) -> tuple[str, list[str], int]:
-        out = OUT / source.relative_to(STAGES) if source.is_relative_to(STAGES) else OUT / source.name
+        out = OUT / driver / (source.relative_to(STAGES) if source.is_relative_to(STAGES) else Path(source.name))
         out.mkdir(parents=True, exist_ok=True)
         ordered = ""
         emitted = []
@@ -286,6 +306,7 @@ def main() -> None:
     parser.add_argument("--only", nargs="*", default=[])
     parser.add_argument("--stage", nargs="*", default=[])
     parser.add_argument("--optimize", action="store_true")
+    parser.add_argument("--driver", choices=["node", "native", "both"], default="node")
     args = parser.parse_args()
     if args.optimize:
         global STAGES, OUT
@@ -299,15 +320,17 @@ def main() -> None:
         if not args.keep:
             stage(args.jobs, args.only)
         dirs = stage_dirs()
-    cmd = build()
-    ordered, emitted, files = check(cmd, dirs)
-    for d in ordered:
-        print(f"!! order: {d}")
-    for d in emitted:
-        print(f"!! js: {d}")
-    print(f"order: {len(dirs) - len(ordered)} of {len(dirs)} the same")
-    print(f"files: {files - len(emitted)} of {files} the same")
-    sys.exit(1 if ordered or emitted else 0)
+    failed = False
+    for driver, cmd in build(["node", "native"] if args.driver == "both" else [args.driver]).items():
+        ordered, emitted, files = check(driver, cmd, dirs)
+        for d in ordered:
+            print(f"!! {driver} order: {d}")
+        for d in emitted:
+            print(f"!! {driver} js: {d}")
+        print(f"{driver} order: {len(dirs) - len(ordered)} of {len(dirs)} the same")
+        print(f"{driver} files: {files - len(emitted)} of {files} the same")
+        failed = failed or bool(ordered or emitted)
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

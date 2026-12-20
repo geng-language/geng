@@ -7,7 +7,9 @@ module Main exposing (main)
 reads a `passed` stage, links it as a JavaScript build does, and writes the
 link order to `JS_ORDER` a name a line, as `GENG_DUMP_LINK_ORDER` does. With
 `JS_OUT`, it writes there the file the Haskell wrote for the request in
-`JS_REQUEST`, which `GENG_DUMP_JS_REQUEST` dumped (§SH15, §SH16).
+`JS_REQUEST`, which `GENG_DUMP_JS_REQUEST` dumped (§SH15, §SH16). With
+`JS_TIMES`, it prints how long reading, linking, emitting and writing took,
+in milliseconds, as `native/Main.geng` does (§SH18).
 -}
 
 import Bytes exposing (Bytes)
@@ -19,6 +21,7 @@ import Geng.Core.Link as Link
 import Geng.Js.Build as Build
 import Node
 import Task exposing (Task)
+import Time
 
 
 main : Task Never {}
@@ -40,9 +43,14 @@ run vars fs =
 
         orderFile =
             Dict.get "JS_ORDER" vars |> Maybe.withDefault ""
+
+        times =
+            Dict.member "JS_TIMES" vars
     in
+    Task.await Time.now <| \start ->
     Task.await (FileSystem.listDirectory fs (Path.fromPosixString from) |> Task.mapError FileSystem.errorToString) <| \entries ->
     Task.await (entries |> Array.map (\entry -> Path.filenameWithExtension entry.path) |> Array.keepIf Build.isCore |> Array.sort |> Array.map (read fs from) |> Task.sequence) <| \files ->
+    Task.await Time.now <| \afterRead ->
         -- the bench never sets GENG_EXTERN_BODIES
         when Build.link { bodies = False } files is
             Err problem ->
@@ -50,9 +58,10 @@ run vars fs =
 
             Ok linked ->
                 Task.await (write fs orderFile (Link.renderOrder (Link.linkOrder linked.program))) <| \_ ->
+                Task.await Time.now <| \afterLink ->
                     when Dict.get "JS_OUT" vars is
                         Nothing ->
-                            Task.succeed {}
+                            report times [ { what = "read", from = start, to = afterRead }, { what = "link", from = afterRead, to = afterLink } ]
 
                         Just outFile ->
                             let
@@ -62,12 +71,34 @@ run vars fs =
                             Task.await (readText fs (dir ++ "/request.txt")) <| \request ->
                             Task.await (table fs (dir ++ "/externs")) <| \externs ->
                             Task.await (optionalTable fs (dir ++ "/sources")) <| \sources ->
+                            Task.await Time.now <| \afterRequest ->
                                 when Build.emit linked { request = String.split "\n" request |> Array.takeFirst 3, externs = externs, sources = sources } is
                                     Ok text ->
-                                        write fs outFile text
+                                        Task.await Time.now <| \afterEmit ->
+                                        Task.await (write fs outFile text) <| \_ ->
+                                        Task.await Time.now <| \afterWrite ->
+                                            report times
+                                                [ { what = "read", from = start, to = afterRead }
+                                                , { what = "link", from = afterRead, to = afterLink }
+                                                , { what = "request", from = afterLink, to = afterRequest }
+                                                , { what = "emit", from = afterRequest, to = afterEmit }
+                                                , { what = "write", from = afterEmit, to = afterWrite }
+                                                ]
 
                                     Err problem ->
                                         Task.fail problem
+
+
+report : Bool -> Array { what : String, from : Time.Posix, to : Time.Posix } -> Task String {}
+report times phases =
+    if times then
+        phases
+            |> Array.map (\p -> p.what ++ " " ++ String.fromInt64 (Time.posixToMillis p.to - Time.posixToMillis p.from))
+            |> String.join ", "
+            |> (\line -> Console.write (line ++ "\n"))
+
+    else
+        Task.succeed {}
 
 
 write : FileSystem.Permission -> String -> String -> Task String {}

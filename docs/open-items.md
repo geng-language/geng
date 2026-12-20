@@ -8987,19 +8987,28 @@ every milestone piece starts (a survey that is meant to find things):
       to 0.1.0 and its standard library; `std/` on the branch is not
       (Dgmk103).*
 - [ ] **Source maps point a large share of definitions at the wrong
-      place, and the Haskell cannot write the front end's at all**
-      (`m4-self-host.md` §SH16, Dnene189). Read with node's `SourceMap`, the
+      place** (`m4-self-host.md` §SH16, Dnene189). Read with node's `SourceMap`, the
       front end's map puts 267 of 2,045 top-level definitions at their
       name; corpus maps miss the same way (`prim-coverage`'s `q101` points
       past the end of its file), and the Geng backend writes those maps byte
       for byte, so the format is what is off. A likely cause, not yet
       checked: a mapping's file is the definition it is emitted in
       (`_home env`), its position the expression's span, which inlining
-      can bring from another module. The Haskell's map of the front end is
-      OOM-killed at 48 GB; the Geng backend writes it in 5.3 s and 1.3 GB.
-      Fix in the Geng backend after the cut, when nothing has to match the
+      can bring from another module. (§SH16 also said the Haskell could
+      not write the front end's map within 48 GB; §SH18 withdraws that: it
+      writes it in 7.4 s and 1.26 GB.) Fix in the Geng backend after the cut, when nothing has to match the
       Haskell: give a mapping its span's own file, and check the map the
       way §SH16's script does.
+- [ ] **The JavaScript hand-off costs about 4 s a build of `compiler/` on
+      node** (`m4-self-host.md` §SH18). Measured on nene: a warm build is
+      12.1 s against 8.3 s with `GENG_JS_BACKEND=binary`, a cold one 25.8 s
+      against 22.3 s. The binary takes 0.6 s more (writing the stage costs
+      more than the JavaScript did), and the worker 3.6 s, of which 2.35 s
+      links again what the binary linked to choose the extern files. The
+      double link goes at P3, which moves the rest of the link to Geng
+      (§SH8); the worker's work natively is 1.35 s, which a build gets at
+      the end, when the host is native (Dnene187). Nothing to do before
+      then unless a build's time is held to it.
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted

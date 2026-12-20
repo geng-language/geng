@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -839,4 +839,66 @@ linked as externs (223 cases).
 
 Step 3 is done. Next is step 4 (§SH13): measured, on the front end's build
 and the corpus, on node and natively, beside the Haskell's 3.7 s.
+
+## SH18 · P2 step 4: measured (2026-12-20, on nene)
+
+`bench/js/time.py` measures; `bench/js/native/Main.geng` is the driver
+built natively under clang, which `bench/js/run.py --driver native` (or
+`both`) holds to the binary byte for byte like the node driver: 851 of 851
+files in dev and 823 of 823 under `--optimize`. Every run is under
+`systemd-run MemoryMax=8G` (24G for a build), best of three, node 22.22.3
+from the devbox; the drivers print their phases.
+
+**The front end's stage**, 297 files, emitted from `passed`:
+
+| | wall | user CPU | peak RSS | link | emit |
+|---|---:|---:|---:|---:|---:|
+| bare `.js`, the binary alone | 3.50 s | 6.32 s | 0.93 GB | | |
+| bare, the binary with node starting the front end | 3.82 s | 9.12 s | 0.93 GB | | |
+| bare, the Geng backend on node | 3.71 s | 5.95 s | 0.84 GB | 2.35 s | 1.25 s |
+| bare, the Geng backend natively | 1.35 s | 1.27 s | 0.33 GB | 0.90 s | 0.42 s |
+| Node script and source map, the binary alone | 7.39 s | 13.70 s | 1.26 GB | | |
+| map, the binary with the front end | 7.71 s | 16.45 s | 1.26 GB | | |
+| map, the Geng backend on node | 5.32 s | 7.59 s | 1.24 GB | 2.40 s | 2.75 s |
+| map, the Geng backend natively | 1.95 s | 1.82 s | 0.57 GB | 0.90 s | 1.00 s |
+
+Each Geng file is the binary's byte for byte (8,978,495 and 24,807,415
+bytes). Reading the stage takes 4 to 14 ms and writing 6 to 41 ms; the
+link is the larger part, and natively it is 2.6 times faster than on node,
+the emission 3 times.
+
+**§SH16's out-of-memory claim is withdrawn.** It recorded the binary
+killed at 12, 24 and 48 GB writing this map; the binary writes it in 7.4
+s and 1.26 GB. It is not the `gatherSources` fix: a binary built with the
+old `unpack` put back writes it too, in 22.5 s and 1.07 GB (11,412 bytes
+longer, the text encoded twice). What §SH16's run did differently was not
+written down, so the number is dropped rather than explained.
+
+**A build of `compiler/`** through the front end, in a copy of the tree,
+each way writing the same `app`:
+
+| | the hand-off (since §SH17) | `GENG_JS_BACKEND=binary` |
+|---|---:|---:|
+| warm, nothing changed | 12.09 s, 23.61 s user | 8.27 s, 17.98 s user |
+| cold, empty `.geng` and `GENG_HOME` | 25.80 s, 47.36 s user | 22.34 s, 41.94 s user |
+| peak RSS (the binary) | 1.63 GB warm, 1.44 GB cold | the same |
+
+The cut costs about 4 s a build. A `GENG_BIN` wrapper splits it: the
+binary takes 8.6 s in a hand-off build against 8.0 s when it writes the
+JavaScript itself (writing the stage costs more than emitting did), and the
+worker 3.6 s, the Geng backend's own time on node. Of that, 2.35 s links a
+program the binary has already linked, since under Dnene190 the binary
+still chooses the extern files and so still links. Both go at P3, which
+moves the rest of the link to Geng (§SH8), and the worker's 3.6 s is 1.35
+natively, which the build gets when the host is native at the end
+(Dnene187). It goes in the register (`open-items.md`, M4) as that, and
+nothing is done about it now.
+
+**Across the corpus** (`run.py --keep`, 851 files in dev, eight at a time,
+building the driver included): 63.7 s wall and 891 s user CPU on node,
+29.3 s and 86 s natively. A corpus case's program is small, so most of the
+node driver's second per file is node starting and compiling the driver.
+
+P2 is done: the JavaScript backend is in Geng, writes every JavaScript build
+(§SH17), and has been measured. Next is P3, the passes (§SH8).
 

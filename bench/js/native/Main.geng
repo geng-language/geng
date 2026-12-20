@@ -1,0 +1,160 @@
+module Main exposing (main)
+
+{-| `bench/js` as a native executable over `os` (`docs/m4-self-host.md`
+§SH18): what `node/Main.geng` does on node, the same way.
+
+    JS_IN=<stage directory> JS_ORDER=<file> [JS_OUT=<file> JS_REQUEST=<directory>] [JS_TIMES=1] ./js
+
+With `JS_TIMES`, it prints how long reading, linking, emitting and writing
+took, in milliseconds, as `node/Main.geng` does.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict exposing (Dict)
+import Geng.Core.Link as Link
+import Geng.Js.Build as Build
+import Os.Directory as Directory
+import Os.Env
+import Os.Error
+import Os.File as File
+import Os.Path as Path
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Task.await Os.Env.getEnvironmentVariables <| \vars ->
+    Task.await File.initialize <| \fs ->
+        run vars fs
+            |> Task.onError
+                (\problem ->
+                    Console.writeErr (problem ++ "\n")
+                        |> Task.andThen (\_ -> Os.Env.setExitCode 1)
+                )
+
+
+run : Dict String String -> File.Permission -> Task String {}
+run vars fs =
+    let
+        from =
+            Dict.get "JS_IN" vars |> Maybe.withDefault ""
+
+        orderFile =
+            Dict.get "JS_ORDER" vars |> Maybe.withDefault ""
+
+        times =
+            Dict.member "JS_TIMES" vars
+    in
+    Task.await Time.now <| \start ->
+    Task.await (Directory.list fs (Path.fromString from) |> Task.mapError Os.Error.toString) <| \entries ->
+    Task.await (entries |> Array.map (\entry -> Path.filename entry.path) |> Array.keepIf Build.isCore |> Array.sort |> Array.map (read fs from) |> Task.sequence) <| \files ->
+    Task.await Time.now <| \afterRead ->
+        -- the bench never sets GENG_EXTERN_BODIES
+        when Build.link { bodies = False } files is
+            Err problem ->
+                Task.fail problem
+
+            Ok linked ->
+                Task.await (write fs orderFile (Link.renderOrder (Link.linkOrder linked.program))) <| \_ ->
+                Task.await Time.now <| \afterLink ->
+                    when Dict.get "JS_OUT" vars is
+                        Nothing ->
+                            report times [ { what = "read", from = start, to = afterRead }, { what = "link", from = afterRead, to = afterLink } ]
+
+                        Just outFile ->
+                            let
+                                dir =
+                                    Dict.get "JS_REQUEST" vars |> Maybe.withDefault ""
+                            in
+                            Task.await (readText fs (dir ++ "/request.txt")) <| \request ->
+                            Task.await (table fs (dir ++ "/externs")) <| \externs ->
+                            Task.await (optionalTable fs (dir ++ "/sources")) <| \sources ->
+                            Task.await Time.now <| \afterRequest ->
+                                when Build.emit linked { request = String.split "\n" request |> Array.takeFirst 3, externs = externs, sources = sources } is
+                                    Ok text ->
+                                        Task.await Time.now <| \afterEmit ->
+                                        Task.await (write fs outFile text) <| \_ ->
+                                        Task.await Time.now <| \afterWrite ->
+                                            report times
+                                                [ { what = "read", from = start, to = afterRead }
+                                                , { what = "link", from = afterRead, to = afterLink }
+                                                , { what = "request", from = afterLink, to = afterRequest }
+                                                , { what = "emit", from = afterRequest, to = afterEmit }
+                                                , { what = "write", from = afterEmit, to = afterWrite }
+                                                ]
+
+                                    Err problem ->
+                                        Task.fail problem
+
+
+report : Bool -> Array { what : String, from : Time.Posix, to : Time.Posix } -> Task String {}
+report times phases =
+    if times then
+        phases
+            |> Array.map (\p -> p.what ++ " " ++ String.fromInt64 (Time.posixToMillis p.to - Time.posixToMillis p.from))
+            |> String.join ", "
+            |> (\line -> Console.write (line ++ "\n"))
+
+    else
+        Task.succeed {}
+
+
+write : File.Permission -> String -> String -> Task String {}
+write fs file text =
+    File.writeFile fs (Bytes.fromString text) (Path.fromString file)
+        |> Task.mapError Os.Error.toString
+        |> Task.map (\_ -> {})
+
+
+readText : File.Permission -> String -> Task String String
+readText fs file =
+    File.readFile fs (Path.fromString file)
+        |> Task.mapError Os.Error.toString
+        |> Task.andThen
+            (\bytes ->
+                when Bytes.toString bytes is
+                    Just text ->
+                        Task.succeed text
+
+                    Nothing ->
+                        Task.fail (file ++ ": not UTF-8")
+            )
+
+
+{-| `sources/`, which only a build with a source map has. -}
+optionalTable : File.Permission -> String -> Task String (Maybe (Dict String String))
+optionalTable fs dir =
+    File.readFile fs (Path.fromString (dir ++ "/index.tsv"))
+        |> Task.map (\_ -> True)
+        |> Task.onError (\_ -> Task.succeed False)
+        |> Task.andThen
+            (\there ->
+                if there then
+                    table fs dir |> Task.map Just
+
+                else
+                    Task.succeed Nothing
+            )
+
+
+table : File.Permission -> String -> Task String (Dict String String)
+table fs dir =
+    Task.await (readText fs (dir ++ "/index.tsv")) <| \index ->
+        when Build.index index is
+            Err problem ->
+                Task.fail (dir ++ "/" ++ problem)
+
+            Ok rows ->
+                rows
+                    |> Array.map (\row -> readText fs (dir ++ "/" ++ row.file) |> Task.map (\text -> { key = row.key, text = text }))
+                    |> Task.sequence
+                    |> Task.map (Array.foldl (\x acc -> Dict.set x.key x.text acc) Dict.empty)
+
+
+read : File.Permission -> String -> String -> Task String Build.File
+read fs directory name =
+    File.readFile fs (Path.append (Path.fromString name) (Path.fromString directory))
+        |> Task.mapError (\e -> name ++ ": " ++ Os.Error.toString e)
+        |> Task.map (\data -> { name = name, data = data })
