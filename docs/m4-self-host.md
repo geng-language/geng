@@ -1251,3 +1251,65 @@ program twice, and once more for each loop entry a copy may help
 it, and the profile is the walk, with no one function in front. Whether
 `appends` needs more before the cut is step 7's question, measured on
 the whole chain.
+
+## SH23 · P3 step 5: what the passes report (2026-12-20, on nene)
+
+Every report a pass writes is now in Geng, except the specializer's:
+
+- `GENG_DUMP_PASSED`: `Geng.Core.Pretty` (`internal/core-wire`), the port of
+  `Core/Pretty.hs`, 1,064 lines for its 523. A float is written as GHC's
+  `show` writes it (`floatToDigits`, shortest digits), and a string as
+  Haskell's `show`; on 26,032 floats and 3,007 strings checked against
+  GHC's the two agree.
+- `GENG_INLINE_REPORT`: `Inline.account`, the reason for each call the
+  inliner left, asked in the Haskell's order.
+- `GENG_QUAD_REPORT`: `Geng.Pass.Quad`, 1,453 lines for `Core/Pass/Quad.hs`'s
+  616, with `ArrayTransient.writtenAt` for the updates it counts as in place.
+- `GENG_INPLACE_REPORT`, `GENG_DROP_REPORT` and `GENG_APPEND_REPORT`: the
+  reasons are back in `Geng.Pass.InPlace`'s walk, which §SH22 left without
+  them, and `rootWhat` says what each root is.
+- The censuses: `GENG_FOLDSPEC_CENSUS`, `GENG_TRANSIENT_CENSUS`,
+  `GENG_ARRAYTR_CENSUS` (for `arraytr` and `arraypop`) and
+  `GENG_FLOATIN_CENSUS`, each written at its pass from that pass's input.
+
+A report is made only when it is asked for (`Pass.run`'s `asked`): a census
+pass runs as before unless its census is, and `InPlace` describes its roots
+(`rootWhat`) only when one of its three reports is.
+
+**Byte for byte, every report, every stage.** With all ten asked, on every
+corpus case of each target (geng-hs 3,419 stages, geng-c 4,125, geng-beam
+2,133), on the front end's 13 and on the 12 `corpus/quad/` cases' 156,
+which the bench now stages (`--quad`), the reports and the stages are the
+binary's. The bench reruns the binary from each step's input with the
+reports asked and compares each file (`--reports`).
+
+**What the check found.** One difference, in the FoldSpec census on every
+case: an argument that is one of the caller's own static parameters is
+`param-static` in the Haskell's `classify`, and the port, which had no use
+for the set outside the census, called it `var`. `staticNames` is ported.
+
+**Dnene192 · The censuses are checked in a binary run of their own, and
+the specializer's report moves to step 6.** The binary's quad report runs
+`specialize`, `foldspec` and `transient` again over a run's input
+(`Core/Pass.hs`'s `inPlace`), and with a census asked in the same run those
+write it a second time, so the bench asks for the censuses apart
+(`run.py`'s `GROUPS`). `GENG_SPECIALIZE_REPORT` is written in `linkCore`,
+not by a pass, and goes with the cut.
+
+**Measured on node** on the front end's program with no report asked, best
+of three, beside what §SH20, §SH21 and §SH22 measured before the reports
+were in:
+
+| pass | binary | Geng on node | before |
+|---|---:|---:|---:|
+| `foldspec` | 0.66 s | 1.51 s | 1.54 s |
+| `transient` | 0.11 s | 0.32 s | 0.32 s |
+| `arraypop` | under 0.05 s | 0.23 s | 0.23 s |
+| `floatin` | 0.29 s | 0.99 s | 0.97 s |
+| `inplace` | 3.21 s | 14.59 s | 15.36 s |
+| `drop` | 3.10 s | 21.85 s | 21.29 s |
+| `appends` | 14.25 s | 80.41 s | 101.88 s |
+
+The reports cost nothing when they are not asked for. `appends` came in 21%
+under §SH22's time, and nothing here explains it: the step changed no rule
+of the pass, and the binary's time is the same as before.

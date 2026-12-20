@@ -8,7 +8,11 @@ Each line of `PASS_JOBS` is a job, three fields with a tab between them: the
 passes to run (a comma between them, `none` for none), a stage directory to
 read, and one to write. Each job reads every `.corepb` of its stage with
 `Geng.Core.Wire`, runs `Geng.Pass.run`, and writes the modules and the
-`program.corepb` it read, as `Core.Stage.write` would. With `PASS_TIMES`, it
+`program.corepb` it read, as `Core.Stage.write` would. A fourth field names
+the reports to write as well, by the variable that asks the binary for each,
+a comma between them (§SH23): each is written to `reports/<variable>` under
+the stage written, and `GENG_DUMP_PASSED` is a directory there with a
+`.core` for each module, as `Core/Dump.hs` names them. With `PASS_TIMES`, it
 prints how long each job's reading, passes and writing took, in milliseconds.
 -}
 
@@ -18,9 +22,11 @@ import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path
 import Geng.Core as Core
+import Geng.Core.Pretty as Pretty
 import Geng.Core.Wire as Wire
 import Geng.Pass as Pass
 import Node
+import Set
 import Task exposing (Task)
 import Time
 
@@ -46,7 +52,10 @@ run vars fs =
                 (\line ->
                     when String.split "\t" line is
                         [ passes, from, to ] ->
-                            job fs (Dict.member "PASS_TIMES" vars) (String.split "," passes) from to
+                            job fs (Dict.member "PASS_TIMES" vars) (String.split "," passes) from to []
+
+                        [ passes, from, to, reports ] ->
+                            job fs (Dict.member "PASS_TIMES" vars) (String.split "," passes) from to (Array.keepIf (\r -> r /= "") (String.split "," reports))
 
                         _ ->
                             Task.fail ("PASS_JOBS: a line is not three fields: " ++ line)
@@ -55,8 +64,8 @@ run vars fs =
             |> Task.map (\_ -> {})
 
 
-job : FileSystem.Permission -> Bool -> Array String -> String -> String -> Task String {}
-job fs times passes from to =
+job : FileSystem.Permission -> Bool -> Array String -> String -> String -> Array String -> Task String {}
+job fs times passes from to asked =
     Task.await Time.now <| \start ->
     Task.await (FileSystem.listDirectory fs (Path.fromPosixString from) |> Task.mapError FileSystem.errorToString) <| \entries ->
     Task.await (entries |> Array.map (\entry -> Path.filenameWithExtension entry.path) |> Array.keepIf (String.endsWith ".corepb") |> Array.sort |> Array.map (readFile fs from) |> Task.sequence) <| \files ->
@@ -66,11 +75,15 @@ job fs times passes from to =
 
             Ok decoded ->
                 Task.await Time.now <| \afterRead ->
-                    when Pass.run passes decoded.program (Array.map .core decoded.modules) is
+                    when Pass.run passes (Set.fromArray asked) decoded.program (Array.map .core decoded.modules) is
                         Err problem ->
                             Task.fail (from ++ ": " ++ problem)
 
-                        Ok passed ->
+                        Ok result ->
+                            let
+                                passed =
+                                    result.modules
+                            in
                             Task.await Time.now <| \afterPasses ->
                                 when encode decoded passed is
                                     Err problem ->
@@ -79,6 +92,7 @@ job fs times passes from to =
                                     Ok written ->
                                         Task.await (FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString to) |> Task.mapError FileSystem.errorToString) <| \_ ->
                                         Task.await (written |> Array.map (writeFile fs to) |> Task.sequence) <| \_ ->
+                                        Task.await (writeReports fs to decoded passed asked result.reports) <| \_ ->
                                         Task.await Time.now <| \afterWrite ->
                                             if times then
                                                 Console.write
@@ -166,6 +180,45 @@ encode decoded passed =
         (Ok { files = [] })
         passed
         |> Result.map (\done -> Array.pushLast { name = "program.corepb", data = decoded.programBytes } done.files)
+
+
+{-| The reports asked for: each the passes wrote, and the dump of the modules
+after them, each under its stage file's name with `.core` for `.corepb`. -}
+writeReports : FileSystem.Permission -> String -> Decoded -> Array Core.Module -> Array String -> Array { name : String, text : String } -> Task String {}
+writeReports fs to decoded passed asked reports =
+    if Array.isEmpty asked then
+        Task.succeed {}
+
+    else
+        let
+            dir =
+                to ++ "/reports"
+
+            dumped =
+                if Array.member "GENG_DUMP_PASSED" asked then
+                    Array.map2
+                        (\read core ->
+                            { name = String.dropLast (String.count ".corepb") read.name ++ ".core"
+                            , data = Bytes.fromString (Pretty.module_ Pretty.defaultOptions core)
+                            }
+                        )
+                        decoded.modules
+                        passed
+
+                else
+                    []
+
+            mkdir d =
+                FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString d) |> Task.mapError FileSystem.errorToString |> Task.map (\_ -> {})
+        in
+        Task.await (mkdir dir) <| \_ ->
+        Task.await (reports |> Array.map (\r -> writeFile fs dir { name = r.name, data = Bytes.fromString r.text }) |> Task.sequence) <| \_ ->
+            if Array.isEmpty dumped then
+                Task.succeed {}
+
+            else
+                Task.await (mkdir (dir ++ "/GENG_DUMP_PASSED")) <| \_ ->
+                    dumped |> Array.map (writeFile fs (dir ++ "/GENG_DUMP_PASSED")) |> Task.sequence |> Task.map (\_ -> {})
 
 
 readText : FileSystem.Permission -> String -> Task String String

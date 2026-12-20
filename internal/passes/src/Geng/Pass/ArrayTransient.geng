@@ -1,4 +1,4 @@
-module Geng.Pass.ArrayTransient exposing (run)
+module Geng.Pass.ArrayTransient exposing (census, run, writtenAt)
 
 {-| An `Array` a loop only appends to, grown through C7's transient:
 `Core/Pass/ArrayTransient.hs` (D656, D697, D699, D713, Dgmk34;
@@ -10,8 +10,8 @@ False` as `arraytr` and `run True` as `arraypop`.
 A Haskell guard that fails falls to the next alternative; here each guarded
 alternative answers a `Maybe` of its answer, and `orElse` tries the next.
 
-The census `GENG_ARRAYTR_CENSUS` writes and `writtenAt`, which only the
-quadratic shapes report reads, are not here (§SH19 step 5).
+`writtenAt` is for the quadratic shapes report (`Geng.Pass.Quad`), and
+`census` is the census `GENG_ARRAYTR_CENSUS` writes.
 
 -}
 
@@ -74,6 +74,394 @@ run popsOnly given =
     Result.andThen
         (\c -> Array.foldl (\m acc -> Result.andThen (\done -> Result.map (\one -> Array.pushLast one done) (module_ c popsOnly m)) acc) (Ok []) given)
         codes
+
+
+{-| Where a loop `arraypop` takes writes in place by `Array.set` or
+`Array.update` (Dgmk34): each call's span, which carries its file, for the
+quadratic shapes report, whose `accwalk` would name such a call as a copy of
+the accumulator. Read over Core the passes before this one have made, as the
+pass is. -}
+writtenAt : Array Core.Module -> Result String (Array Core.Span)
+writtenAt given =
+    let
+        setCalls e =
+            when e.node is
+                Core.EApp a ->
+                    if Array.length a.args == 3 && (arrayCall "set" a.fn || arrayCall "update" a.fn) then
+                        Array.pushFirst e.span (Array.mapAndFlatten setCalls a.args)
+
+                    else
+                        Array.mapAndFlatten setCalls (Walk.children e)
+
+                _ ->
+                    Array.mapAndFlatten setCalls (Walk.children e)
+    in
+    Result.map
+        (\c ->
+            Array.mapAndFlatten
+                (\m ->
+                    Array.mapAndFlatten
+                        (\b ->
+                            when loop c True { home = m.name, name = b.binder.name } b.value is
+                                Just _ ->
+                                    setCalls b.value
+
+                                Nothing ->
+                                    []
+                        )
+                        m.defs
+                )
+                given
+        )
+        codes
+
+
+{-| `GENG_ARRAYTR_CENSUS` (`m3-pushlast.md` §PL18, D708): a `loop` line for
+each parameter of a loop D583 sees whose type offers an `Array` to the rules,
+`taken`, `refused` while something in the loop grows what is made of it, or
+`reads`; a `step` line for each parameter holding an `Array` of a function
+that does not call itself and grows what is made of it; and a `fork` line for
+each `let` or array literal that grows one name in two of its bindings or
+elements. The modules in `Canonical` order; the pass's own rules asked again. -}
+census : Bool -> Array Core.Module -> Result String String
+census popsOnly given =
+    Result.map
+        (\c ->
+            Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) given
+                |> Array.mapAndFlatten (censusOf c popsOnly)
+                |> Array.map (\l -> l ++ "\n")
+                |> String.join ""
+        )
+        codes
+
+
+censusOf : Codes -> Bool -> Core.Module -> Array String
+censusOf c popsOnly m =
+    let
+        lam b =
+            when b.value.node is
+                Core.ELam l ->
+                    Just { b = b, l = l, q = { home = m.name, name = b.binder.name } }
+
+                _ ->
+                    Nothing
+
+        lams =
+            Array.mapAndKeepJust lam m.defs
+
+        row cols =
+            String.join "\t" cols
+
+        shapeName ws =
+            when Array.first ws is
+                Just w ->
+                    when { wrap = w.wrap, shape = w.shape } is
+                        { wrap = Unwrapped, shape = Bare _ } ->
+                            "bare"
+
+                        { wrap = Unwrapped, shape = Field _ } ->
+                            "field"
+
+                        { wrap = InResult _, shape = _ } ->
+                            "result"
+
+                        _ ->
+                            "maybe"
+
+                Nothing ->
+                    "maybe"
+
+        loops =
+            Array.mapAndFlatten
+                (\x ->
+                    let
+                        key =
+                            Walk.qualKey x.q
+                    in
+                    if Transient.selfOnly key (Array.length x.l.binders) x.l.body && Transient.calls key x.l.body then
+                        let
+                            taken =
+                                loop c popsOnly x.q x.b.value /= Nothing
+                        in
+                        Array.mapAndKeepJust
+                            (\p ->
+                                let
+                                    ws =
+                                        wrappedShapes p.type_
+                                in
+                                if Array.isEmpty ws then
+                                    Nothing
+
+                                else
+                                    Just
+                                        (row
+                                            [ "loop"
+                                            , m.name.module_
+                                            , x.b.binder.name
+                                            , p.name
+                                            , shapeName ws
+                                            , if taken then
+                                                "taken"
+
+                                              else if grownFrom p.name x.l.body then
+                                                "refused"
+
+                                              else
+                                                "reads"
+                                            ]
+                                        )
+                            )
+                            x.l.binders
+
+                    else
+                        []
+                )
+                lams
+
+        steps =
+            Array.mapAndFlatten
+                (\x ->
+                    if Transient.calls (Walk.qualKey x.q) x.l.body then
+                        []
+
+                    else
+                        Array.mapAndKeepJust
+                            (\p ->
+                                let
+                                    ws =
+                                        stepShapes p.type_
+                                in
+                                if Basics.not (Array.isEmpty ws) && grownFrom p.name x.l.body then
+                                    Just (row [ "step", m.name.module_, x.b.binder.name, p.name, shapeName ws ])
+
+                                else
+                                    Nothing
+                            )
+                            x.l.binders
+                )
+                lams
+
+        forked =
+            Array.mapAndFlatten (\b -> Array.map (\f -> row [ "fork", m.name.module_, b.binder.name, f.name, String.fromInt f.n, f.kind ]) (forks b.value)) m.defs
+    in
+    loops ++ steps ++ forked
+
+
+{-| A step's parameter the census follows: what a loop's may be, or an
+`Array` inside any constructor or record. -}
+stepShapes : Type -> Array { wrap : Wrap, shape : Shape }
+stepShapes t =
+    let
+        arraysIn ty =
+            when ty is
+                Core.TCon tc ->
+                    if Walk.qualKey tc.name == Walk.qualKey arrayType && Array.length tc.args == 1 then
+                        tc.args
+
+                    else
+                        Array.takeFirst 1 (Array.mapAndFlatten arraysIn tc.args)
+
+                Core.TRecord r ->
+                    Array.takeFirst 1 (Array.mapAndFlatten (\f -> arraysIn f.type_) r.fields)
+
+                _ ->
+                    []
+    in
+    when wrappedShapes t is
+        [] ->
+            Array.map (\e -> { wrap = Unwrapped, shape = Bare e }) (arraysIn t)
+
+        ws ->
+            ws
+
+
+{-| Whether a growth in the expression grows the name's array itself: the
+name, a name a `let` binds to it or to its field, what a `when` on it binds,
+or the parameter of a lambda handed it. -}
+grownFrom : String -> Expr -> Bool
+grownFrom p body =
+    let
+        isAlias d x =
+            when x.node is
+                Core.EVar n ->
+                    Set.member n d
+
+                Core.EAccess a ->
+                    isAlias d a.base
+
+                _ ->
+                    False
+
+        here d e =
+            when e.node is
+                Core.ELet l ->
+                    Set.fromArray
+                        (Array.mapAndKeepJust
+                            (\b ->
+                                if isAlias d b.value then
+                                    Just b.binder.name
+
+                                else
+                                    Nothing
+                            )
+                            l.binds
+                        )
+
+                Core.ECase cs ->
+                    if isAlias d cs.scrutinee then
+                        Set.fromArray (Array.mapAndFlatten (\a -> Array.map .name (Walk.patternBinders a.pattern)) cs.alts)
+
+                    else
+                        Set.empty
+
+                Core.EApp a ->
+                    if Array.any (isAlias d) a.args then
+                        Set.fromArray
+                            (Array.mapAndFlatten
+                                (\x ->
+                                    when x.node is
+                                        Core.ELam l ->
+                                            Array.map .name l.binders
+
+                                        _ ->
+                                            []
+                                )
+                                a.args
+                            )
+
+                    else
+                        Set.empty
+
+                _ ->
+                    Set.empty
+
+        bindsFrom d e =
+            Array.foldl (\k acc -> Set.union acc (bindsFrom d k)) (here d e) (Walk.children e)
+
+        aliases d =
+            let
+                grown =
+                    Set.union d (bindsFrom d body)
+            in
+            if Set.count grown == Set.count d then
+                d
+
+            else
+                aliases grown
+
+        named fn which =
+            when fn.node is
+                Core.EGlobal q ->
+                    isHome q.home (core "Array") && base q.name == which
+
+                _ ->
+                    False
+
+        hasGrowth d e =
+            let
+                own =
+                    when e.node is
+                        Core.EApp a ->
+                            (when growth a.fn is
+                                Just g ->
+                                    Array.length a.args == 2
+                                        && (when Array.get g.arrayAt a.args is
+                                                Just x ->
+                                                    isAlias d x
+
+                                                Nothing ->
+                                                    False
+                                           )
+
+                                Nothing ->
+                                    False
+                            )
+                                || ((named a.fn "popLast" || named a.fn "pushFirst") && Array.any (isAlias d) a.args)
+
+                        _ ->
+                            False
+            in
+            own || Array.any (hasGrowth d) (Walk.children e)
+    in
+    hasGrowth (aliases (Set.singleton p)) body
+
+
+{-| Each name a `let` grows in two of its bindings, or an array literal in two
+of its elements, and how many. -}
+forks : Expr -> Array { name : String, n : Int, kind : String }
+forks e =
+    let
+        chain x =
+            when x.node is
+                Core.ELet l ->
+                    let
+                        rest =
+                            chain l.body
+                    in
+                    { values = Array.map .value l.binds ++ rest.values, end = rest.end }
+
+                _ ->
+                    { values = [], end = x }
+
+        grownNames v =
+            when v.node is
+                Core.EApp a ->
+                    let
+                        inner _ =
+                            Array.foldl (\x acc -> Set.union acc (grownNames x)) Set.empty a.args
+                    in
+                    when growth a.fn is
+                        Just g ->
+                            when Array.get g.arrayAt a.args is
+                                Just x ->
+                                    when x.node is
+                                        Core.EVar nm ->
+                                            if Array.length a.args == 2 then
+                                                Set.set nm (inner {})
+
+                                            else
+                                                Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+
+                                        _ ->
+                                            Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+
+                                Nothing ->
+                                    Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+
+                        Nothing ->
+                            Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+
+                Core.ELam _ ->
+                    Set.empty
+
+                _ ->
+                    Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+
+        counted kind xs =
+            Array.foldl (\v acc -> Set.foldl (\x inner -> Dict.update x (\old -> Just (Maybe.withDefault 0 old + 1)) inner) acc (grownNames v)) Dict.empty xs
+                |> Dict.foldl
+                    (\x n acc ->
+                        if n > 1 then
+                            Array.pushLast { name = x, n = n, kind = kind } acc
+
+                        else
+                            acc
+                    )
+                    []
+    in
+    when e.node is
+        Core.ELet _ ->
+            let
+                c =
+                    chain e
+            in
+            counted "let" c.values ++ Array.mapAndFlatten forks c.values ++ forks c.end
+
+        Core.EArray a ->
+            counted "list" a.items ++ Array.mapAndFlatten forks a.items
+
+        _ ->
+            Array.mapAndFlatten forks (Walk.children e)
 
 
 module_ : Codes -> Bool -> Core.Module -> Result String Core.Module

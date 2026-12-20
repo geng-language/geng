@@ -27,15 +27,19 @@ that is an order of work, in three stages:
     hold the value (`finish`).
   - A sibling's walk is finished only once every sibling's holds are known.
 
-The report (`GENG_INPLACE_REPORT`, `GENG_DROP_REPORT`, `GENG_APPEND_REPORT`)
-and the strings that only it reads are not here (§SH19 step 5). The roots'
-descriptions are not either, but the one the appends decide by: whether a
-root is a join's parameter.
+The reports, `GENG_INPLACE_REPORT`, `GENG_DROP_REPORT` and
+`GENG_APPEND_REPORT`, are the Haskell's line for line (§SH23). Their strings,
+each result's `why` and each root's description, are made only when one is
+asked for: the Haskell's are lazy, and a strict walk would make them all.
+Which lines are made follows the Haskell's environment, as `say` does: a
+closure's walk keeps its body's lines only when the marks' or the appends'
+report is asked for, whichever pass runs.
 
 -}
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Alt, Bind, Binder, Expr, Pattern, QualName, Type)
+import Geng.Core.Pretty as Pretty
 import Geng.Core.Prim as Prim
 import Geng.Pass.Affine as Affine
 import Geng.Pass.Walk as Walk
@@ -52,22 +56,65 @@ type Mode
 
 
 {-| The modules after the pass, the build's roots given: a `main`, or what a
-host library exposes. -}
-run : Mode -> Array QualName -> Array Core.Module -> Result String (Array Core.Module)
-run mode roots modules =
-    Result.map
-        (\cs ->
+host library exposes; and the pass's report, when `asked` names it. `asked`
+is every report the run is asked for, since which lines the walk makes
+depends on them all (`Rep`). -}
+run : Mode -> Set String -> Array QualName -> Array Core.Module -> Result String { modules : Array Core.Module, report : Maybe { name : String, text : String } }
+run mode asked roots modules =
+    let
+        rep =
+            { say = Set.member "GENG_INPLACE_REPORT" asked || Set.member "GENG_APPEND_REPORT" asked
+            , explain = Set.member "GENG_INPLACE_REPORT" asked || Set.member "GENG_APPEND_REPORT" asked || Set.member "GENG_DROP_REPORT" asked
+            , dropReporting = Set.member "GENG_DROP_REPORT" asked
+            , appendReporting = Set.member "GENG_APPEND_REPORT" asked
+            }
+
+        name =
             when mode is
                 Marks ->
-                    runMarks cs roots modules
+                    "GENG_INPLACE_REPORT"
 
                 Drops ->
-                    runDrops cs roots modules
+                    "GENG_DROP_REPORT"
 
                 Appends ->
-                    runAppends cs roots modules
+                    "GENG_APPEND_REPORT"
+    in
+    Result.map
+        (\cs ->
+            let
+                done =
+                    when mode is
+                        Marks ->
+                            runMarks cs rep roots modules
+
+                        Drops ->
+                            runDrops cs rep roots modules
+
+                        Appends ->
+                            runAppends cs rep roots modules
+            in
+            { modules = done.modules
+            , report =
+                if Set.member name asked then
+                    Just { name = name, text = String.join "" (Array.map (\l -> l ++ "\n") done.lines) }
+
+                else
+                    Nothing
+            }
         )
         codes
+
+
+{-| Which reports the run is asked for, as the Haskell's environment says:
+`say` is its `say`, the marks' or the appends' report; `explain` whether any
+string is made at all. -}
+type alias Rep =
+    { say : Bool
+    , explain : Bool
+    , dropReporting : Bool
+    , appendReporting : Bool
+    }
 
 
 -- THE PRIMITIVES
@@ -182,6 +229,7 @@ type alias Prog =
     , holderNames : Set String
     , trNames : Set String
     , bufNames : Set String
+    , rep : Rep
     }
 
 
@@ -210,8 +258,8 @@ defsOf modules =
         modules
 
 
-program : Mode -> Codes -> Array QualName -> Array Core.Module -> Prog
-program mode cs roots modules =
+program : Mode -> Codes -> Rep -> Array QualName -> Array Core.Module -> Prog
+program mode cs rep roots modules =
     let
         affineSet =
             Affine.declared modules
@@ -286,6 +334,7 @@ program mode cs roots modules =
     , holderNames = lastNames holders
     , trNames = lastNames trHolders
     , bufNames = lastNames bufHolders
+    , rep = rep
     }
 
 
@@ -1372,6 +1421,9 @@ linkCovers l path =
 type alias Env =
     { prog : Prog
     , facts : Facts
+    , def : QualName
+    -- what each root is, for the report; empty when none is asked for
+    , rootWhat : Dict Int String
     , names : Dict String Ref
     , rootExcl : Dict Int Excl
     , coOf : Dict Int (Array CoLink)
@@ -1405,12 +1457,14 @@ type alias Out =
     , stash : Set Int
     , derived : Dict Int (Set Int)
     , dropped : Set Int
+    -- the report's lines, empty when none is asked for
+    , lines : Array String
     }
 
 
 outEmpty : Out
 outEmpty =
-    { calls = Dict.empty, taint = Dict.empty, joins = Dict.empty, stash = Set.empty, derived = Dict.empty, dropped = Set.empty }
+    { calls = Dict.empty, taint = Dict.empty, joins = Dict.empty, stash = Set.empty, derived = Dict.empty, dropped = Set.empty, lines = [] }
 
 
 outAppend : Out -> Out -> Out
@@ -1421,6 +1475,7 @@ outAppend a b =
     , stash = Set.union a.stash b.stash
     , derived = unionWith Set.union a.derived b.derived
     , dropped = Set.union a.dropped b.dropped
+    , lines = a.lines ++ b.lines
     }
 
 
@@ -1471,6 +1526,8 @@ type alias R =
     , out : Out
     , parts : Array Part
     , xparts : Array Part
+    -- for the report: why `x` is false
+    , why : String
     }
 
 
@@ -1491,6 +1548,8 @@ eager r =
 type alias Def =
     { expr : Expr
     , result : Bool
+    -- for the report: why the result is not fresh, when it is not
+    , why : String
     , out : Out
     , stash : Array Bool
     , parts : Excl
@@ -1833,8 +1892,8 @@ escapes env rs =
 
 {-| A new root, its value its own or not, sharing with the places given, and
 with the value's own parts (D1057). -}
-bindRootParts : Env -> Bool -> Binder -> Excl -> Places -> Array Part -> { env : Env, i : Int }
-bindRootParts env joinParam b excl co parts =
+bindRootParts : Env -> String -> Binder -> Excl -> Places -> Array Part -> { env : Env, i : Int }
+bindRootParts env what b excl co parts =
     let
         i =
             env.next
@@ -1895,25 +1954,38 @@ bindRootParts env joinParam b excl co parts =
             , rootExcl = Dict.set i excl env.rootExcl
             , coOf = coOf
             , joinRoots =
-                if joinParam then
+                if what == joinWhat then
                     Set.set i env.joinRoots
 
                 else
                     env.joinRoots
+            , rootWhat =
+                if env.prog.rep.explain then
+                    Dict.set i (what ++ " " ++ b.name) env.rootWhat
+
+                else
+                    env.rootWhat
             , next = i + 1
         }
     , i = i
     }
 
 
-bindRoot : Env -> Bool -> Binder -> Excl -> Places -> { env : Env, i : Int }
-bindRoot env joinParam b excl co =
-    bindRootParts env joinParam b excl co []
+bindRoot : Env -> String -> Binder -> Excl -> Places -> { env : Env, i : Int }
+bindRoot env what b excl co =
+    bindRootParts env what b excl co []
 
 
-bindAll : Env -> Bool -> Array Binder -> Env
-bindAll env joinParam bs =
-    Array.foldl (\b en -> (bindRoot en joinParam b none Dict.empty).env) env bs
+bindAll : Env -> String -> Array Binder -> Env
+bindAll env what bs =
+    Array.foldl (\b en -> (bindRoot en what b none Dict.empty).env) env bs
+
+
+{-| What a join's parameter is called, the one description of a root the
+walk decides by (`loopPlace`). -}
+joinWhat : String
+joinWhat =
+    "a join's parameter"
 
 
 from : Int -> Env -> Env
@@ -1958,7 +2030,7 @@ bindPattern env tracked p pat =
             Array.foldl (\f en -> bindPattern en tracked (extend (SField f.field)) f.pattern) env r.fields
 
         Core.PArray _ ->
-            Array.foldl (\b en -> (bindRoot en False b none (placesFrom [ p ])).env) env (Walk.patternBinders pat)
+            Array.foldl (\b en -> (bindRoot en "an array pattern's" b none (placesFrom [ p ])).env) env (Walk.patternBinders pat)
 
 
 -- READS A CLOSURE MAKES EARLY (D986)
@@ -2425,7 +2497,7 @@ lambdaMT env binders body =
             env.next
 
         inner =
-            bindAll { env | joins = Dict.empty, scope = start, branch = Dict.empty } False binders
+            bindAll { env | joins = Dict.empty, scope = start, branch = Dict.empty } "a lambda's parameter" binders
 
         k =
             mentionsOf inner body
@@ -2437,7 +2509,7 @@ letRecMT : Env -> Array Bind -> Expr -> MT
 letRecMT env binds body =
     let
         inner =
-            bindAll env False (Array.map .binder binds)
+            bindAll env "a recursive function" (Array.map .binder binds)
 
         done =
             Array.foldl
@@ -2495,7 +2567,7 @@ letsMT env binds body =
                                     mentionsOf (from (i + 1) en) b.value
 
                                 bound =
-                                    bindRoot en False b.binder none Dict.empty
+                                    bindRoot en "a let" b.binder none Dict.empty
                             in
                             { env = from (i + 1 + mtRoots vMt) bound.env
                             , kids = Array.pushLast vMt acc.kids
@@ -2573,7 +2645,7 @@ caseMT env scrut alts fallback =
                             env.next
                     in
                     { kid = mentionsOf (from (i + 1) env) scrut
-                    , armEnv = (bindRoot env False { name = hiddenName i, type_ = scrut.type_, span = scrut.span } none Dict.empty).env
+                    , armEnv = (bindRoot env "what a case matched," { name = hiddenName i, type_ = scrut.type_, span = scrut.span } none Dict.empty).env
                     , place = { root = i, path = [] }
                     , tracked = True
                     }
@@ -2614,7 +2686,7 @@ joinsMT env binds body =
                         Core.ELam l ->
                             let
                                 inner =
-                                    bindAll { env | next = acc.start, scope = acc.start } True l.binders
+                                    bindAll { env | next = acc.start, scope = acc.start } joinWhat l.binders
 
                                 mt =
                                     mentionsOf inner l.body
@@ -2699,15 +2771,32 @@ settleR env keep e r =
 
 settleTracked : Env -> Ms -> R -> R
 settleTracked env keep r =
-    { r
-        | x = r.ex && Basics.not (heldIn r.flow (closeCo env r.co) keep)
-        , xparts =
+    let
+        xparts =
             if byPlace env then
                 Array.keepIf (\pt -> Basics.not (heldIn [] (closeCo env pt.co) keep)) r.parts
 
             else
                 []
-    }
+    in
+    if r.ex then
+        let
+            heldAfter =
+                heldIn r.flow (closeCo env r.co) keep
+        in
+        { r
+            | x = Basics.not heldAfter
+            , xparts = xparts
+            , why =
+                if heldAfter && env.prog.rep.explain then
+                    "held by what is read after it: " ++ whoHolds env r keep
+
+                else
+                    ""
+        }
+
+    else
+        { r | x = False, xparts = xparts }
 
 
 untracked : R -> R
@@ -2717,7 +2806,7 @@ untracked r =
 
 leaf : Expr -> R
 leaf e =
-    { expr = e, ms = Dict.empty, flow = [], co = Dict.empty, ex = False, x = False, out = outEmpty, parts = [], xparts = [] }
+    { expr = e, ms = Dict.empty, flow = [], co = Dict.empty, ex = False, x = False, out = outEmpty, parts = [], xparts = [], why = constructorOf e }
 
 
 combine : Array R -> R
@@ -2731,6 +2820,7 @@ combine rs =
     , out = outConcat (Array.map .out rs)
     , parts = []
     , xparts = []
+    , why = firstWhy rs
     }
 
 
@@ -2755,7 +2845,7 @@ walkNodeS env live mt e =
                         r =
                             leaf e
                     in
-                    eager { r | ex = isFunction e.type_ || plain }
+                    eager { r | ex = isFunction e.type_ || plain, why = "a global" }
 
                 Core.ELit _ ->
                     let
@@ -2798,13 +2888,13 @@ walkNodeS env live mt e =
                     caseS env live mt e c.scrutinee c.alts c.fallback
 
                 Core.ECtor c ->
-                    builtS env live (mtKids mt) c.args (stepsIf env (Array.indexedMap (\i _ -> SCtor { tag = c.tag, index = i }) c.args)) (\xs -> Core.ECtor { c | args = xs }) e (mtMs mt)
+                    builtS env "a part is shared: " live (mtKids mt) c.args (stepsIf env (Array.indexedMap (\i _ -> SCtor { tag = c.tag, index = i }) c.args)) (\xs -> Core.ECtor { c | args = xs }) e (mtMs mt)
 
                 Core.ERecord r ->
-                    builtS env live (mtKids mt) (Array.map .value r.fields) (stepsIf env (Array.map (\f -> SField f.field) r.fields)) (\xs -> Core.ERecord { fields = Array.map2 (\f x -> { f | value = x }) r.fields xs }) e (mtMs mt)
+                    builtS env "a part is shared: " live (mtKids mt) (Array.map .value r.fields) (stepsIf env (Array.map (\f -> SField f.field) r.fields)) (\xs -> Core.ERecord { fields = Array.map2 (\f x -> { f | value = x }) r.fields xs }) e (mtMs mt)
 
                 Core.EArray a ->
-                    builtS env live (mtKids mt) a.items Nothing (\xs -> Core.EArray { items = xs }) e (mtMs mt)
+                    builtS env "a part is shared: " live (mtKids mt) a.items Nothing (\xs -> Core.EArray { items = xs }) e (mtMs mt)
 
                 Core.EUpdate u ->
                     updateS env live mt e u
@@ -2915,10 +3005,23 @@ placeR env e found =
         , out = outEmpty
         , parts = parts
         , xparts = []
+        , why =
+            explained env
+                (\_ ->
+                    if covers excl p.path then
+                        rootWhatOf env p.root ++ " was handed on while it was still read"
+
+                    else
+                        "not its own: " ++ rootWhatOf env p.root ++ String.join "" (Array.map (\pt -> " (but " ++ showPath pt.path ++ ")") parts)
+                )
         }
 
     else
-        leaf e
+        let
+            r =
+                leaf e
+        in
+        { r | why = "not tracked" }
 
 
 {-| An access chain whose record is not a local's, walked from the record
@@ -2945,6 +3048,7 @@ accessChain env live mt e0 =
                         , flow = Array.map (\p -> { p | path = Array.pushLast (SField a.field) p.path }) r.flow
                         , ex = False
                         , parts = []
+                        , why = "a field of something not a local"
                     }
 
                 _ ->
@@ -3103,8 +3207,8 @@ stepsIf env ss =
 
 {-| A record, constructor or array literal, or a partial application: a new
 value holding its parts, its own when each part shares nothing with another. -}
-builtS : Env -> Ms -> Array MT -> Array Expr -> Maybe (Array Step) -> (Array Expr -> Core.Node) -> Expr -> Ms -> Staged
-builtS env live mts kids steps rebuild e ms =
+builtS : Env -> String -> Ms -> Array MT -> Array Expr -> Maybe (Array Step) -> (Array Expr -> Core.Node) -> Expr -> Ms -> Staged
+builtS env whyText live mts kids steps rebuild e ms =
     let
         pres =
             siblingsPre env env.next live mts kids
@@ -3142,7 +3246,7 @@ builtS env live mts kids steps rebuild e ms =
                 c =
                     combine rs
             in
-            { c | expr = { e | node = rebuild (Array.map .expr rs) }, ms = ms, ex = Array.all .alone ks, parts = parts }
+            { c | expr = { e | node = rebuild (Array.map .expr rs) }, ms = ms, ex = Array.all .alone ks, parts = parts, why = explained env (\_ -> whyText ++ c.why) }
     }
 
 
@@ -3156,7 +3260,7 @@ lambdaR env mt e binders body rebuild =
             env.next
 
         inner =
-            bindAll { env | joins = Dict.empty, scope = start, branch = Dict.empty } False binders
+            bindAll { env | joins = Dict.empty, scope = start, branch = Dict.empty } "a lambda's parameter" binders
 
         r =
             walk inner Dict.empty Dict.empty (mtKid 0 mt) body
@@ -3191,9 +3295,20 @@ lambdaR env mt e binders body rebuild =
     , co = Dict.empty
     , ex = True
     , x = True
-    , out = { out | taint = Dict.union out.taint (taintsFrom (Array.map taintAll (Dict.values capturedPlaces))), stash = Set.union out.stash capturedRoots }
+    , out =
+        { out
+            | taint = Dict.union out.taint (taintsFrom (Array.map taintAll (Dict.values capturedPlaces)))
+            , stash = Set.union out.stash capturedRoots
+            , lines =
+                if env.prog.rep.say then
+                    out.lines ++ keptLines env "a closure" capturedRoots
+
+                else
+                    []
+        }
     , parts = []
     , xparts = []
+    , why = ""
     }
 
 
@@ -3201,7 +3316,7 @@ letRecS : Env -> Ms -> MT -> Expr -> Array Bind -> Expr -> Staged
 letRecS env live mt e binds body =
     let
         inner =
-            bindAll env False (Array.map .binder binds)
+            bindAll env "a recursive function" (Array.map .binder binds)
 
         n =
             Array.length binds
@@ -3241,6 +3356,7 @@ letRecS env live mt e binds body =
             , out = outConcat (Array.map .out all)
             , parts = rb.parts
             , xparts = []
+            , why = rb.why
             }
     }
 
@@ -3300,7 +3416,7 @@ letsS env live mt e binds body =
                                     walk (from (i + 1) en) after after vMt b.value
 
                                 bound =
-                                    bindRootParts en False b.binder (exclOf en rv) (alive after (closeCo en rv.co)) (linkedParts en after rv)
+                                    bindRootParts en "a let" b.binder (exclOf en rv) (alive after (closeCo en rv.co)) (linkedParts en after rv)
 
                                 benv =
                                     bound.env
@@ -3364,12 +3480,15 @@ letsS env live mt e binds body =
 
                                 LRoot l ->
                                     let
-                                        dropped =
+                                        judged =
                                             if env.prog.mode == Drops then
                                                 drops l.env (msUnion l.rest (msUnion live keep)) l.rv
 
                                             else
-                                                []
+                                                { made = [], lines = [] }
+
+                                        dropped =
+                                            judged.made
 
                                         value =
                                             Array.foldl (\d v -> wrapDrop env.prog.codes v d) l.rv.expr dropped
@@ -3382,9 +3501,15 @@ letsS env live mt e binds body =
                                         outConcat
                                             [ l.rv.out
                                             , acc.out
-                                            , { outEmpty | derived = Dict.singleton l.i (Set.fromArray (msRoots l.rv.ms)), dropped = Set.fromArray (Array.map .c dropped) }
+                                            , { outEmpty | derived = Dict.singleton l.i (Set.fromArray (msRoots l.rv.ms)), dropped = Set.fromArray (Array.map .c dropped), lines = judged.lines }
                                             ]
                                     , parts = Array.map (\pt -> { pt | co = outOf l.i l.rv pt.co }) acc.parts
+                                    , why =
+                                        if l.rv.ex || Basics.not env.prog.rep.explain then
+                                            acc.why
+
+                                        else
+                                            acc.why ++ " (" ++ l.bind.binder.name ++ ": " ++ l.rv.why ++ ")"
                                     , binds =
                                         Array.pushLast
                                             (let
@@ -3396,7 +3521,7 @@ letsS env live mt e binds body =
                                             acc.binds
                                     }
                         )
-                        { flow = bodyR.flow, co = bodyR.co, ex = bodyR.ex, x = bodyR.x, out = bodyR.out, parts = bodyR.parts, binds = [] }
+                        { flow = bodyR.flow, co = bodyR.co, ex = bodyR.ex, x = bodyR.x, out = bodyR.out, parts = bodyR.parts, binds = [], why = bodyR.why }
                         forward.levels
             in
             { expr = { e | node = Core.ELet { binds = Array.reverse done.binds, body = bodyR.expr } }
@@ -3408,6 +3533,7 @@ letsS env live mt e binds body =
             , out = done.out
             , parts = done.parts
             , xparts = []
+            , why = done.why
             }
     }
 
@@ -3451,7 +3577,7 @@ caseS env live mt e scrut alts fallback =
                             walk (from (i + 1) env) after after kid0 scrut
 
                         bound =
-                            bindRootParts env False { name = hiddenName i, type_ = scrut.type_, span = scrut.span } (exclOf env rs) (alive after (closeCo env rs.co)) (linkedParts env after rs)
+                            bindRootParts env "what a case matched," { name = hiddenName i, type_ = scrut.type_, span = scrut.span } (exclOf env rs) (alive after (closeCo env rs.co)) (linkedParts env after rs)
                     in
                     { scrutR = rs
                     , armEnv = bound.env
@@ -3543,6 +3669,7 @@ caseS env live mt e scrut alts fallback =
                 else
                     []
             , xparts = []
+            , why = explained env (\_ -> "a case: " ++ firstWhy every)
             }
     }
 
@@ -3671,26 +3798,55 @@ updateS env live mt e u =
                 coRead _ =
                     Array.any (\o -> hitsIn deepHits o live) (Array.dropFirst 1 anchors)
 
+                -- why the update copies, the first reason that holds
                 copies _ =
                     when basePlace is
                         Just bp ->
-                            Basics.not bp.ref.tracked
-                                || Basics.not (isExcl env bp.place.root)
-                                || taintedShallow (liveTaint env) bp.place
-                                || hitsIn shallowHits bp.place live
-                                || coRead {}
-                                || embeds {}
+                            if Basics.not bp.ref.tracked then
+                                Just "the base is not tracked"
+
+                            else if Basics.not (isExcl env bp.place.root) then
+                                Just ("the record is not the base's alone: " ++ rootWhatOf env bp.place.root)
+
+                            else if taintedShallow (liveTaint env) bp.place then
+                                Just "the record is shared: it was handed on while it was still read"
+
+                            else if hitsIn shallowHits bp.place live then
+                                Just "the record is read after the update"
+
+                            else if coRead {} then
+                                Just "what may share the record is read after the update"
+
+                            else if embeds {} then
+                                Just "a field puts the record into itself"
+
+                            else
+                                Nothing
 
                         Nothing ->
-                            Basics.not baseR.x || embeds {}
+                            if Basics.not baseR.x then
+                                Just "the base is not a value nothing else holds"
+
+                            else if embeds {} then
+                                Just "a field puts the record into itself"
+
+                            else
+                                Nothing
 
                 write =
                     when env.prog.mode is
                         Marks ->
-                            affine && Basics.not (copies {})
+                            affine && copies {} == Nothing
 
                         _ ->
                             u.inPlace
+
+                line =
+                    if affine && env.prog.rep.say then
+                        [ defCols env.def (spanText e.span) (Maybe.withDefault "in place" (copies {})) ]
+
+                    else
+                        []
 
                 keptFields =
                     when u.base.type_ is
@@ -3746,7 +3902,8 @@ updateS env live mt e u =
                 else
                     []
             , xparts = []
-            , out = outConcat (Array.map .out rs)
+            , out = outAppend (outConcat (Array.map .out rs)) { outEmpty | lines = line }
+            , why = explained env (\_ -> "an update: " ++ firstWhy rs)
             }
     }
 
@@ -3772,7 +3929,7 @@ callS env live mt e a =
                     else if arity > Array.length a.args then
                         -- a partial application holds what it is given, as a
                         -- record does
-                        builtS env live (Array.dropFirst 1 (mtKids mt)) a.args Nothing (\xs -> Core.EApp { a | args = xs }) e (mtMs mt)
+                        builtS env "a partial application: " live (Array.dropFirst 1 (mtKids mt)) a.args Nothing (\xs -> Core.EApp { a | args = xs }) e (mtMs mt)
 
                     else
                         unknown {}
@@ -3879,6 +4036,40 @@ knownCall env live mt e a key arity =
 
             else
                 []
+
+        callee =
+            (peelTyApp a.fn).node
+
+        calleeName =
+            when callee is
+                Core.EGlobal q ->
+                    q.name
+
+                _ ->
+                    ""
+
+        lines =
+            if env.prog.rep.say then
+                Array.flatten
+                    (Array.indexedMap
+                        (\i arg ->
+                            when Array.get i rs is
+                                Just r ->
+                                    if Basics.not r.x && (affineRec env.prog arg.type_ || (env.prog.mode /= Marks && tracks env arg.type_)) then
+                                        [ defCols env.def (spanText arg.span) ("hands " ++ calleeName ++ " argument " ++ String.fromInt i ++ " shared: " ++ r.why) ]
+
+                                    else
+                                        []
+
+                                Nothing ->
+                                    []
+                        )
+                        a.args
+                    )
+                    ++ keptLines env ("a call of " ++ calleeName) stashed
+
+            else
+                []
     in
     { expr = { e | node = Core.EApp { a | args = Array.map .expr rs } }
     , ms = mtMs mt
@@ -3888,7 +4079,26 @@ knownCall env live mt e a key arity =
     , x = False
     , parts = resultParts
     , xparts = []
-    , out = outAppend (outConcat (Array.map .out rs)) { outEmpty | calls = Dict.singleton key (Array.map xExcl rs), taint = shared, stash = stashed }
+    , out = outAppend (outConcat (Array.map .out rs)) { outEmpty | calls = Dict.singleton key (Array.map xExcl rs), taint = shared, stash = stashed, lines = lines }
+    , why =
+        explained env
+            (\_ ->
+                if fresh then
+                    "a call of " ++ calleeName ++ ", " ++ String.join ""
+                                                            (Array.indexedMap
+                                                                (\i k ->
+                                                                    if k.alone then
+                                                                        ""
+
+                                                                    else
+                                                                        "argument " ++ String.fromInt i ++ ": " ++ k.r.why ++ "; "
+                                                                )
+                                                                ks
+                                                            )
+
+                else
+                    "a call of " ++ calleeName ++ ", whose result is not fresh"
+            )
     }
 
 
@@ -3936,7 +4146,21 @@ unknownCall env live mt e kids rebuild =
                 , ms = mtMs mt
                 , flow = []
                 , ex = False
-                , out = outConcat [ c.out, escapes env rs, { outEmpty | stash = stashed } ]
+                , out =
+                    outConcat
+                        [ c.out
+                        , escapes env rs
+                        , { outEmpty
+                            | stash = stashed
+                            , lines =
+                                if env.prog.rep.say then
+                                    keptLines env ("a call of " ++ constructorOf e) stashed
+
+                                else
+                                    []
+                          }
+                        ]
+                , why = explained env (\_ -> "a call of " ++ constructorOf e)
             }
 
         Nothing ->
@@ -4019,6 +4243,41 @@ primR env live mt e p =
 
         c =
             combine rs
+
+        appendLines =
+            if asked && env.prog.rep.appendReporting then
+                let
+                    why =
+                        when made is
+                            Just u ->
+                                Maybe.withDefault "?" (Prim.name u)
+
+                            Nothing ->
+                                when Array.first rs is
+                                    Just left ->
+                                        if forms == Nothing then
+                                            "append: its elements may be pointers"
+
+                                        else if left.x then
+                                            "append: the right operand is shared and the left is not a loop's"
+
+                                        else
+                                            "append: " ++ left.why
+
+                                    Nothing ->
+                                        "append"
+                in
+                [ defCols env.def (spanText e.span) why ]
+
+            else
+                []
+
+        escaped =
+            if keeps then
+                outAppend c.out (escapes env (Array.map .r heldArgs))
+
+            else
+                c.out
     in
     { c
         | expr = { e | node = Core.EPrim { op = Maybe.withDefault op made, args = Array.map .expr rs } }
@@ -4026,12 +4285,8 @@ primR env live mt e p =
         , flow = []
         , co = placesUnions (Array.map (\k -> k.r.co) heldArgs)
         , ex = (env.prog.mode == Drops || Basics.not (readsPart cs op)) && Array.all .alone heldArgs
-        , out =
-            if keeps then
-                outAppend c.out (escapes env (Array.map .r heldArgs))
-
-            else
-                c.out
+        , out = outAppend escaped { outEmpty | lines = appendLines }
+        , why = "a primitive's result"
     }
 
 
@@ -4147,7 +4402,7 @@ joinsS env live mt e binds body =
                                 inner =
                                     Array.foldl
                                         (\p acc ->
-                                            { env = (bindRoot acc.env True p (Maybe.withDefault none (Array.get acc.i excl)) Dict.empty).env, i = acc.i + 1 }
+                                            { env = (bindRoot acc.env joinWhat p (Maybe.withDefault none (Array.get acc.i excl)) Dict.empty).env, i = acc.i + 1 }
                                         )
                                         { env = { env2 | next = startAt k, scope = startAt k }, i = 0 }
                                         l.binders
@@ -4231,6 +4486,7 @@ joinsS env live mt e binds body =
                 else
                     []
             , xparts = []
+            , why = explained env (\_ -> "a join: " ++ firstWhy every)
             }
     }
 
@@ -4277,10 +4533,32 @@ jumpR env mt e j =
             , { outEmpty
                 | joins = Dict.singleton j.join (Array.map xExcl rs)
                 , derived = dictFrom (Array.indexedMap (\i r -> { key = start + i, value = Set.fromArray (msRoots r.ms) }) rs)
+                , lines =
+                    if env.prog.rep.say then
+                        Array.flatten
+                            (Array.indexedMap
+                                (\i arg ->
+                                    when Array.get i rs is
+                                        Just r ->
+                                            if Basics.not r.x && tracks env arg.type_ then
+                                                [ defCols env.def (spanText arg.span) ("jumps to " ++ j.join ++ " with argument " ++ String.fromInt i ++ " shared: " ++ r.why) ]
+
+                                            else
+                                                []
+
+                                        Nothing ->
+                                            []
+                                )
+                                j.args
+                            )
+
+                    else
+                        []
               }
             ]
     , parts = []
     , xparts = []
+    , why = ""
     }
 
 
@@ -4296,8 +4574,10 @@ type alias Drop =
 
 {-| The builders to drop once a binding's value is made: a root the value
 reads, a let's or a parameter's in the scope being walked, whose every
-transient is read by nothing after and held by nothing else. -}
-drops : Env -> Ms -> R -> Array Drop
+transient is read by nothing after and held by nothing else. With them, the
+report's lines: each drop, and each root of such a type the value reads for
+the last time and why it is not dropped. -}
+drops : Env -> Ms -> R -> { made : Array Drop, lines : Array String }
 drops env after rv =
     let
         already =
@@ -4312,19 +4592,27 @@ drops env after rv =
         lt =
             liveTaint env
 
-        pathOk q =
+        pathWhy q =
             let
                 shares =
                     Array.pushFirst q (Dict.values (shareOf env q))
             in
-            Basics.not
-                (Array.any (taintedDeep lt) shares
-                    || Array.any (\p -> hitsIn deepHits p after) shares
-                    || Array.any (\p -> Basics.not (isExcl env p.root)) shares
-                    || Array.any (\p -> Array.any (\v -> related v p) valueHolds) shares
-                )
+            if Array.any (taintedDeep lt) shares then
+                Just "it was handed on while still read"
 
-        judged c b paths =
+            else if Array.any (\p -> hitsIn deepHits p after) shares then
+                Just "what may share it is read after"
+
+            else if Array.any (\p -> Basics.not (isExcl env p.root)) shares then
+                Just "what may share it is not its root's alone"
+
+            else if Array.any (\p -> Array.any (\v -> related v p) valueHolds) shares then
+                Just "the binding's value may hold it"
+
+            else
+                Nothing
+
+        whyNot c b paths =
             let
                 nameOk =
                     when Dict.get b.name env.names is
@@ -4334,30 +4622,117 @@ drops env after rv =
                         Nothing ->
                             False
             in
-            nameOk && isExcl env c && Array.all (\dt -> pathOk { root = c, path = Array.map (\f -> SField f.field) dt.path }) paths
-    in
-    Array.mapAndFlatten
-        (\c ->
-            if c >= env.scope && Basics.not (Set.member c already) then
-                when Dict.get c env.binders is
-                    Just b ->
-                        let
-                            paths =
-                                dropTargets b.type_
-                        in
-                        if Basics.not (Array.isEmpty paths) && Basics.not (hitsIn deepHits { root = c, path = [] } after) && judged c b paths then
-                            Array.map (\dt -> { c = c, b = b, dt = dt }) paths
+            if Basics.not nameOk then
+                Just "its name is bound again"
 
-                        else
-                            []
-
-                    Nothing ->
-                        []
+            else if Basics.not (isExcl env c) then
+                Just "its value was not its own"
 
             else
-                []
-        )
-        (msRoots rv.ms)
+                Array.foldl
+                    (\dt acc ->
+                        when acc is
+                            Just _ ->
+                                acc
+
+                            Nothing ->
+                                pathWhy { root = c, path = Array.map (\f -> SField f.field) dt.path }
+                    )
+                    Nothing
+                    paths
+
+        judged =
+            Array.mapAndKeepJust
+                (\c ->
+                    if c >= env.scope && Basics.not (Set.member c already) then
+                        when Dict.get c env.binders is
+                            Just b ->
+                                let
+                                    paths =
+                                        dropTargets b.type_
+                                in
+                                if Basics.not (Array.isEmpty paths) && Basics.not (hitsIn deepHits { root = c, path = [] } after) then
+                                    Just { c = c, b = b, paths = paths, why = whyNot c b paths }
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                Nothing
+
+                    else
+                        Nothing
+                )
+                (msRoots rv.ms)
+
+        dropText dt =
+            when { path = dt.path, target = dt.target } is
+                { path = [], target = TOwned } ->
+                    "(owned)"
+
+                _ ->
+                    targetText dt
+    in
+    { made =
+        Array.mapAndFlatten
+            (\j ->
+                if j.why == Nothing then
+                    Array.map (\dt -> { c = j.c, b = j.b, dt = dt }) j.paths
+
+                else
+                    []
+            )
+            judged
+    , lines =
+        if env.prog.rep.dropReporting then
+            Array.map
+                (\j ->
+                    defCols env.def
+                        (spanText j.b.span)
+                        (when j.why is
+                            Just w ->
+                                "no drop of " ++ j.b.name ++ ": " ++ w
+
+                            Nothing ->
+                                "drop " ++ j.b.name ++ String.join "" (Array.map (\dt -> " " ++ dropText dt) j.paths)
+                        )
+                )
+                judged
+
+        else
+            []
+    }
+
+
+{-| A drop's target as D1026's report writes it: a builder's path as `.f.g`,
+an owned value and a container saying what they are after it. -}
+targetText : DropTarget -> String
+targetText dt =
+    String.join "" (Array.map (\f -> "." ++ f.field) dt.path)
+        ++ (when dt.target is
+                TBuilder ->
+                    ""
+
+                TOwned ->
+                    " (owned)"
+
+                TEach t ->
+                    (when t.container is
+                        CArray ->
+                            "[each"
+
+                        CBuilder ->
+                            "{each"
+                    )
+                        ++ String.join "" (Array.map (\x -> " " ++ targetText x) t.inner)
+                        ++ (when t.container is
+                                CArray ->
+                                    "]"
+
+                                CBuilder ->
+                                    "}"
+                           )
+           )
 
 
 {-| The value of a binding, then the drop of what it read last. -}
@@ -4496,20 +4871,24 @@ dropOf cs tag x target v =
 
 {-| Each call of `Array.Builder.set` whose builder's elements hold owned
 bytes, followed by a drop of the element it writes over. -}
-setDrops : Codes -> QualName -> Expr -> Expr
+setDrops : Codes -> QualName -> Expr -> { expr : Expr, lines : Array String }
 setDrops cs def e0 =
     if homeIsCore "Array.Builder" def || Basics.not (Set.any isBuilderSetKey (Walk.globalsIn e0)) then
-        e0
+        { expr = e0, lines = [] }
 
     else
-        (setGo cs 0 e0).expr
+        let
+            done =
+                setGo cs def { n = 0, lines = [] } e0
+        in
+        { expr = done.expr, lines = done.state.lines }
 
 
-setGo : Codes -> Int -> Expr -> { state : Int, expr : Expr }
-setGo cs n e =
+setGo : Codes -> QualName -> { n : Int, lines : Array String } -> Expr -> { state : { n : Int, lines : Array String }, expr : Expr }
+setGo cs def st0 e =
     let
         done =
-            Walk.mapChildrenWith (\st c -> setGo cs st c) n e
+            Walk.mapChildrenWith (\st c -> setGo cs def st c) st0 e
 
         e1 =
             done.expr
@@ -4523,7 +4902,12 @@ setGo cs n e =
                             Just found ->
                                 when found.value.target is
                                     TEach t ->
-                                        { state = done.state + 1, expr = overSet cs done.state e1 a.fn i v b t.element t.inner }
+                                        { state =
+                                            { n = done.state.n + 1
+                                            , lines = Array.pushLast (defCols def (spanText e1.span) ("drop over set {each" ++ String.join "" (Array.map (\x -> " " ++ targetText x) t.inner) ++ "}")) done.state.lines
+                                            }
+                                        , expr = overSet cs done.state.n e1 a.fn i v b t.element t.inner
+                                        }
 
                                     _ ->
                                         done
@@ -4728,6 +5112,13 @@ definition prog facts allExclusive w =
         env0 =
             { prog = prog
             , facts = facts
+            , def = w.q
+            , rootWhat =
+                if prog.rep.explain then
+                    dictFrom (Array.indexedMap (\i b -> { key = i, value = "parameter " ++ b.name }) params)
+
+                else
+                    Dict.empty
             , names = dictFrom (Array.indexedMap (\i b -> { key = b.name, value = { place = { root = i, path = [] }, snap = 0, tracked = tracksIn prog b.type_ } }) params)
             , rootExcl = dictFrom (Array.indexedMap (\i ex -> { key = i, value = ex }) paramExcl)
             , coOf = Dict.empty
@@ -4760,7 +5151,7 @@ definition prog facts allExclusive w =
                     Dict.keys taint2 == Dict.keys taint && dictEq (\a b -> a == b) joinExcl2 joinExcl
             in
             if rounds >= 100 then
-                { expr = w.value, result = False, out = { out | calls = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls }, stash = Array.repeat n True, parts = none }
+                { expr = w.value, result = False, why = "no fixed point", out = { out | calls = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls, lines = [] }, stash = Array.repeat n True, parts = none }
 
             else if settled then
                 let
@@ -4772,6 +5163,35 @@ definition prog facts allExclusive w =
 
                     result =
                         r.ex && inParams r.co
+
+                    whyNot =
+                        if result || Basics.not prog.rep.explain then
+                            ""
+
+                        else if Basics.not r.ex then
+                            r.why ++ String.join "" (Array.map (\l -> " [" ++ l ++ "]") (Array.keepIf (\l -> String.contains "jumps to" l) out.lines))
+
+                        else
+                            "it may hold "
+                                ++ String.join ", "
+                                    (Array.mapAndKeepJust
+                                        (\p ->
+                                            if p.root >= n then
+                                                Just (Maybe.withDefault "?" (Dict.get p.root env0.rootWhat))
+
+                                            else
+                                                Nothing
+                                        )
+                                        (sortedPlaces r.co)
+                                    )
+
+                    -- each loop's facts, for the appends' report (D1059)
+                    joinFactLines =
+                        if prog.rep.appendReporting && prog.mode == Appends && Basics.not allExclusive then
+                            Dict.foldl (\j ex acc -> Array.pushLast (defCols w.q "-" ("append join facts: " ++ j ++ " exclusive " ++ showExcl ex)) acc) [] joinExcl
+
+                        else
+                            []
                 in
                 { expr =
                     if Array.isEmpty params then
@@ -4780,7 +5200,8 @@ definition prog facts allExclusive w =
                     else
                         rewrap w.value r.expr
                 , result = result
-                , out = out
+                , why = whyNot
+                , out = { out | lines = out.lines ++ joinFactLines }
                 , stash = Array.initialize n 0 (\i -> Set.member i stashed)
                 , parts =
                     if result then
@@ -4831,6 +5252,8 @@ prepare prog d =
         env0 =
             { prog = prog
             , facts = { excl = Dict.empty, fresh = Dict.empty, stash = Dict.empty, answers = Dict.empty, freshParts = Dict.empty }
+            , def = d.q
+            , rootWhat = Dict.empty
             , names = dictFrom (Array.indexedMap (\i b -> { key = b.name, value = { place = { root = i, path = [] }, snap = 0, tracked = tracksIn prog b.type_ } }) found.params)
             , rootExcl = Dict.empty
             , coOf = Dict.empty
@@ -5045,11 +5468,11 @@ hasAffineUpdate prog e =
             Array.any (hasAffineUpdate prog) (Walk.children e)
 
 
-runMarks : Codes -> Array QualName -> Array Core.Module -> Array Core.Module
-runMarks cs roots modules =
+runMarks : Codes -> Rep -> Array QualName -> Array Core.Module -> { modules : Array Core.Module, lines : Array String }
+runMarks cs rep roots modules =
     let
         prog =
-            program Marks cs roots modules
+            program Marks cs rep roots modules
 
         defs0 =
             defsOf modules
@@ -5059,20 +5482,68 @@ runMarks cs roots modules =
             defs =
                 Array.map (\d -> { d | value = hoist prog d.value }) defs0
 
+            ws =
+                Array.map (prepare prog) defs
+
             done =
-                fixFacts prog (Array.map (prepare prog) defs) (startFacts prog (answersBy (holdsRec prog) prog defs))
+                fixFacts prog ws (startFacts prog (answersBy (holdsRec prog) prog defs))
+
+            lines _ =
+                let
+                    byKey =
+                        dictFrom (Array.map (\w -> { key = w.key, value = w }) ws)
+
+                    -- why a function's result is not fresh: its walk with
+                    -- every parameter taken as exclusive, which decides it
+                    notFresh key =
+                        if Maybe.withDefault True (Dict.get key done.facts.fresh) then
+                            ""
+
+                        else
+                            when Dict.get key byKey is
+                                Just w ->
+                                    " (not fresh: " ++ (definition prog done.facts True w).why ++ ")"
+
+                                Nothing ->
+                                    ""
+
+                    factLines =
+                        Array.map
+                            (\f ->
+                                defCols f.q
+                                    "-"
+                                    ("facts: exclusive "
+                                        ++ showExcl f.value
+                                        ++ ", fresh "
+                                        ++ showBool (Maybe.withDefault False (Dict.get f.key done.facts.fresh))
+                                        ++ ", kept "
+                                        ++ showBools (Maybe.withDefault [] (Dict.get f.key done.facts.stash))
+                                        ++ openText prog f.key
+                                        ++ notFresh f.key
+                                    )
+                            )
+                            (byQual ws done.facts.excl)
+                in
+                factLines ++ Array.mapAndFlatten (\d -> d.value.out.lines) (byQual ws done.final)
         in
-        rewriteModules (Dict.map (\_ d -> d.expr) done.final) modules
+        { modules = rewriteModules (Dict.map (\_ d -> d.expr) done.final) modules
+        , lines =
+            if rep.explain then
+                lines {}
+
+            else
+                []
+        }
 
     else
-        modules
+        { modules = modules, lines = [] }
 
 
-runDrops : Codes -> Array QualName -> Array Core.Module -> Array Core.Module
-runDrops cs roots modules =
+runDrops : Codes -> Rep -> Array QualName -> Array Core.Module -> { modules : Array Core.Module, lines : Array String }
+runDrops cs rep roots modules =
     let
         base =
-            program Drops cs roots modules
+            program Drops cs rep roots modules
 
         prog =
             { base | takenParams = takenParamsOf modules }
@@ -5082,33 +5553,68 @@ runDrops cs roots modules =
     in
     if Array.any (\d -> anyType (\t -> Basics.not (Array.isEmpty (dropTargets t))) d.value) defs then
         let
-            done =
-                fixFacts prog (Array.map (prepare prog) defs) (startFacts prog (answersBy (canHoldTransient prog) prog defs))
-        in
-        rewriteModules
-            (dictFrom
-                (Array.map
-                    (\d ->
-                        { key = d.key
-                        , value =
-                            setDrops cs
-                                d.q
-                                (when Dict.get d.key done.final is
-                                    Just walked ->
-                                        walked.expr
+            ws =
+                Array.map (prepare prog) defs
 
-                                    Nothing ->
-                                        d.value
-                                )
-                        }
+            done =
+                fixFacts prog ws (startFacts prog (answersBy (canHoldTransient prog) prog defs))
+
+            rewritten =
+                dictFrom
+                    (Array.map
+                        (\d ->
+                            { key = d.key
+                            , value =
+                                setDrops cs
+                                    d.q
+                                    (when Dict.get d.key done.final is
+                                        Just walked ->
+                                            walked.expr
+
+                                        Nothing ->
+                                            d.value
+                                    )
+                            }
+                        )
+                        defs
                     )
-                    defs
-                )
-            )
-            modules
+
+            lines _ =
+                Array.keepIf (\l -> String.contains "drop " l || String.contains "hands " l) (Array.mapAndFlatten (\d -> d.value.out.lines) (byQual ws done.final))
+                    ++ Array.mapAndFlatten (\d -> d.value.lines) (byQual ws rewritten)
+                    ++ (if rep.dropReporting then
+                            Array.map
+                                (\f ->
+                                    defCols f.q
+                                        "-"
+                                        ("drop facts: exclusive "
+                                            ++ showExcl f.value
+                                            ++ ", fresh "
+                                            ++ showBool (Maybe.withDefault False (Dict.get f.key done.facts.fresh))
+                                            ++ ", answers "
+                                            ++ showBools (Maybe.withDefault [] (Dict.get f.key done.facts.answers))
+                                            ++ ", stash "
+                                            ++ showBools (Maybe.withDefault [] (Dict.get f.key done.facts.stash))
+                                            ++ openText prog f.key
+                                        )
+                                )
+                                (byQual ws done.facts.excl)
+
+                        else
+                            []
+                       )
+        in
+        { modules = rewriteModules (Dict.map (\_ r -> r.expr) rewritten) modules
+        , lines =
+            if rep.explain then
+                lines {}
+
+            else
+                []
+        }
 
     else
-        modules
+        { modules = modules, lines = [] }
 
 
 hasAppend : Codes -> Expr -> Bool
@@ -5121,15 +5627,15 @@ hasAppend cs e =
             Array.any (hasAppend cs) (Walk.children e)
 
 
-runAppends : Codes -> Array QualName -> Array Core.Module -> Array Core.Module
-runAppends cs roots modules =
+runAppends : Codes -> Rep -> Array QualName -> Array Core.Module -> { modules : Array Core.Module, lines : Array String }
+runAppends cs rep roots modules =
     if Basics.not (Array.any (\d -> hasAppend cs d.value) (defsOf modules)) then
-        modules
+        { modules = modules, lines = [] }
 
     else
         let
             first =
-                appendFacts cs roots modules
+                appendFacts cs rep roots modules
 
             -- D1059: a loop's accumulator its function's callers hand it
             -- shared, copied where they call it when that makes an append in
@@ -5149,14 +5655,14 @@ runAppends cs roots modules =
                             when Dict.get w.key first.final is
                                 Just d ->
                                     let
-                                        paths =
+                                        tried =
                                             tryParamCopies first.prog first.facts w (inPlaceAppends cs d.expr) cands
                                     in
-                                    if Array.isEmpty paths then
+                                    if Array.isEmpty tried.kept then
                                         Nothing
 
                                     else
-                                        Just { key = w.key, value = paths }
+                                        Just { key = w.key, value = tried.kept, q = w.q, notes = tried.notes }
 
                                 Nothing ->
                                     Nothing
@@ -5164,30 +5670,105 @@ runAppends cs roots modules =
                         else
                             Nothing
                     )
-                    first.ws
+                    (inModuleOrder first.ws)
+
+            final =
+                if Array.isEmpty copied then
+                    { modules = modules, run = first }
+
+                else
+                    let
+                        copiedMap =
+                            dictFrom (Array.map (\c -> { key = c.key, value = c.value }) copied)
+
+                        modules2 =
+                            Array.map (\m -> { m | defs = Array.map (\b -> { b | value = copyAtCalls cs copiedMap b.value }) m.defs }) modules
+                    in
+                    { modules = modules2, run = appendFacts cs rep roots modules2 }
+
+            lines _ =
+                let
+                    done =
+                        final.run
+
+                    wanted l =
+                        Array.any (\t -> String.contains t l) [ "\tappend", "_append_u", "\tjumps to ", "\thands ", "\tkept by " ]
+
+                    factLines =
+                        if rep.appendReporting then
+                            Array.map
+                                (\f ->
+                                    defCols f.q
+                                        "-"
+                                        ("append facts: exclusive "
+                                            ++ showExcl f.value
+                                            ++ ", fresh "
+                                            ++ showBool (Maybe.withDefault False (Dict.get f.key done.facts.fresh))
+                                            ++ ", own parts "
+                                            ++ showExcl [ Maybe.withDefault none (Dict.get f.key done.facts.freshParts) ]
+                                            ++ openText done.prog f.key
+                                        )
+                                )
+                                (byQual done.ws done.facts.excl)
+
+                        else
+                            []
+
+                    perSite =
+                        siteLists first.ws
+
+                    copyLines =
+                        if rep.appendReporting then
+                            Array.mapAndFlatten (\c -> Array.map (\note -> defCols c.q "-" note) c.notes) copied
+                                ++ Array.mapAndKeepJust
+                                    (\w ->
+                                        if Basics.not (Array.isEmpty (paramCandidates w.value)) && Basics.not (copyable first.prog sites w.key) then
+                                            let
+                                                why =
+                                                    if Set.member w.key first.prog.open then
+                                                        "its callers are not all known"
+
+                                                    else
+                                                        "called in a loop or by itself: "
+                                                            ++ String.join ", "
+                                                                (Array.mapAndKeepJust
+                                                                    (\site ->
+                                                                        if site.inLoop || site.caller.key == w.key then
+                                                                            Just site.caller.q.name
+
+                                                                        else
+                                                                            Nothing
+                                                                    )
+                                                                    (Maybe.withDefault [] (Dict.get w.key perSite))
+                                                                )
+                                            in
+                                            Just (defCols w.q "-" ("not copied where it is called: " ++ why))
+
+                                        else
+                                            Nothing
+                                    )
+                                    (inModuleOrder first.ws)
+
+                        else
+                            []
+                in
+                Array.keepIf wanted (Array.mapAndFlatten (\d -> d.value.out.lines) (byQual done.ws done.final)) ++ factLines ++ copyLines
         in
-        if Array.isEmpty copied then
-            rewriteModules (Dict.map (\_ d -> d.expr) first.final) modules
+        { modules = rewriteModules (Dict.map (\_ d -> d.expr) final.run.final) final.modules
+        , lines =
+            if rep.explain then
+                lines {}
 
-        else
-            let
-                copiedMap =
-                    dictFrom copied
-
-                modules2 =
-                    Array.map (\m -> { m | defs = Array.map (\b -> { b | value = copyAtCalls cs copiedMap b.value }) m.defs }) modules
-
-                second =
-                    appendFacts cs roots modules2
-            in
-            rewriteModules (Dict.map (\_ d -> d.expr) second.final) modules2
+            else
+                []
+        }
 
 
-appendFacts : Codes -> Array QualName -> Array Core.Module -> { prog : Prog, ws : Array W, facts : Facts, final : Dict String Def }
-appendFacts cs roots modules =
+appendFacts : Codes -> Rep -> Array QualName -> Array Core.Module -> { prog : Prog, ws : Array W, facts : Facts, final : Dict String Def }
+appendFacts cs rep roots modules =
     let
         prog =
-            program Appends cs roots modules
+            program Appends cs rep roots modules
 
         defs =
             defsOf modules
@@ -5545,7 +6126,7 @@ copyable prog sites q =
 
 {-| The candidates tried one at a time with the parameter taken as its own at
 the path, each kept when the walk then makes more appends in place. -}
-tryParamCopies : Prog -> Facts -> W -> Int -> Array { i : Int, path : Array String } -> Array { i : Int, path : Array String }
+tryParamCopies : Prog -> Facts -> W -> Int -> Array { i : Int, path : Array String } -> { kept : Array { i : Int, path : Array String }, notes : Array String }
 tryParamCopies prog facts0 w base0 cands =
     Array.foldl
         (\c acc ->
@@ -5575,14 +6156,28 @@ tryParamCopies prog facts0 w base0 cands =
                     inPlaceAppends prog.codes (definition prog facts2 False w).expr
             in
             if n2 > acc.base then
-                { facts = facts2, base = n2, kept = Array.pushLast c acc.kept }
+                { facts = facts2
+                , base = n2
+                , kept = Array.pushLast c acc.kept
+                , notes =
+                    Array.pushLast
+                        ("copied where it is called: argument "
+                            ++ String.fromInt c.i
+                            ++ showPath (Array.map SField c.path)
+                            ++ ", appends in place "
+                            ++ String.fromInt acc.base
+                            ++ " -> "
+                            ++ String.fromInt n2
+                        )
+                        acc.notes
+                }
 
             else
                 acc
         )
-        { facts = facts0, base = base0, kept = [] }
+        { facts = facts0, base = base0, kept = [], notes = [] }
         cands
-        |> .kept
+        |> (\done -> { kept = done.kept, notes = done.notes })
 
 
 {-| Every call of a function in the map, with each argument's part at each
@@ -6121,3 +6716,321 @@ flowRaw follows prog known env e =
 
         Core.ETyApp t ->
             flow env t.fn
+
+
+-- THE REPORT
+
+
+{-| A string for the report, made only when a report is asked for. -}
+explained : Env -> ({} -> String) -> String
+explained env f =
+    if env.prog.rep.explain then
+        f {}
+
+    else
+        ""
+
+
+rootWhatOf : Env -> Int -> String
+rootWhatOf env i =
+    when Dict.get i env.rootWhat is
+        Just w ->
+            w
+
+        Nothing ->
+            "?"
+
+
+{-| A report line: the definition's module and name, where, and what. -}
+defCols : QualName -> String -> String -> String
+defCols q at what =
+    String.join "\t" [ q.home.module_, q.name, at, what ]
+
+
+spanText : Core.Span -> String
+spanText sp =
+    String.fromUInt32 sp.startRow ++ ":" ++ String.fromUInt32 sp.startCol
+
+
+{-| The roots something may keep, and what keeps them. -}
+keptLines : Env -> String -> Set Int -> Array String
+keptLines env what roots =
+    Array.map (\r -> defCols env.def "-" ("kept by " ++ what ++ ": " ++ rootWhatOf env r)) (Set.toArray roots)
+
+
+firstWhy : Array R -> String
+firstWhy rs =
+    when Array.findFirst (\r -> Basics.not r.x) rs is
+        Just found ->
+            found.value.why
+
+        Nothing ->
+            ""
+
+
+constructorOf : Expr -> String
+constructorOf a =
+    when a.node is
+        Core.EApp x ->
+            "a call of "
+                ++ (when (peelTyApp x.fn).node is
+                        Core.EGlobal q ->
+                            q.name
+
+                        _ ->
+                            "a function value"
+                   )
+
+        Core.EUpdate _ ->
+            "an update"
+
+        Core.ELet _ ->
+            "a let"
+
+        Core.ECase _ ->
+            "a case"
+
+        Core.EJoin _ ->
+            "a join"
+
+        Core.ERecord _ ->
+            "a record"
+
+        Core.EPrim _ ->
+            "a primitive"
+
+        Core.EGlobal _ ->
+            "a global"
+
+        _ ->
+            "something else"
+
+
+{-| The places something read after a value holds it by, three of them, in
+the Haskell's order of mentions. -}
+whoHolds : Env -> R -> Ms -> String
+whoHolds env r keep =
+    let
+        holds =
+            Dict.values (Dict.union (placesFrom r.flow) r.co)
+    in
+    msToArray keep
+        |> Array.keepIf (\m -> Array.any (\p -> p.root == m.place.root && deepHits p.path m) holds)
+        |> Array.sortWith compareMention
+        |> Array.takeFirst 3
+        |> Array.map (\m -> rootWhatOf env m.place.root ++ showSteps m.place.path)
+        |> String.join ", "
+
+
+{-| A path as the report writes it: `.f` and `#tag.index`. -}
+showPath : Array Step -> String
+showPath p =
+    String.join ""
+        (Array.map
+            (\st ->
+                when st is
+                    SField f ->
+                        "." ++ f
+
+                    SCtor c ->
+                        "#" ++ String.fromUInt32 c.tag ++ "." ++ String.fromInt c.index
+            )
+            p
+        )
+
+
+{-| A path as Haskell's `show` writes it. -}
+showSteps : Array Step -> String
+showSteps p =
+    "["
+        ++ String.join ","
+            (Array.map
+                (\st ->
+                    when st is
+                        SField f ->
+                            "SField \"" ++ f ++ "\""
+
+                        SCtor c ->
+                            "SCtor " ++ String.fromUInt32 c.tag ++ " " ++ String.fromInt c.index
+                )
+                p
+            )
+        ++ "]"
+
+
+showBool : Bool -> String
+showBool b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+showBools : Array Bool -> String
+showBools bs =
+    "[" ++ String.join "," (Array.map showBool bs) ++ "]"
+
+
+{-| Each parameter's own parts: as the `Bool` it was when each is the whole
+or none. -}
+showExcl : Array Excl -> String
+showExcl es =
+    if Array.all (\e -> e == whole || e == none) es then
+        showBools (Array.map (\e -> e == whole) es)
+
+    else
+        "[" ++ String.join "," (Array.map (\e -> "[" ++ String.join "," (Array.map (\p -> Pretty.haskellString (showPath p)) e) ++ "]") es) ++ "]"
+
+
+openText : Prog -> String -> String
+openText prog key =
+    if Set.member key prog.open then
+        ", open"
+
+    else
+        ""
+
+
+andCompare : Order -> ({} -> Order) -> Order
+andCompare first next =
+    when first is
+        EQ ->
+            next {}
+
+        _ ->
+            first
+
+
+listCompare : (a -> a -> Order) -> Array a -> Array a -> Order
+listCompare cmp xs ys =
+    when { x = Array.popFirst xs, y = Array.popFirst ys } is
+        { x = Nothing, y = Nothing } ->
+            EQ
+
+        { x = Nothing, y = Just _ } ->
+            LT
+
+        { x = Just _, y = Nothing } ->
+            GT
+
+        { x = Just a, y = Just b } ->
+            andCompare (cmp a.first b.first) (\_ -> listCompare cmp a.rest b.rest)
+
+
+{-| The Haskell's derived order of `Step`, `Place` and `Mention`. -}
+compareStep : Step -> Step -> Order
+compareStep a b =
+    when { a = a, b = b } is
+        { a = SField x, b = SField y } ->
+            compare x y
+
+        { a = SField _, b = SCtor _ } ->
+            LT
+
+        { a = SCtor _, b = SField _ } ->
+            GT
+
+        { a = SCtor x, b = SCtor y } ->
+            andCompare (compare (UInt32.toInt x.tag) (UInt32.toInt y.tag)) (\_ -> compare x.index y.index)
+
+
+comparePlace : Place -> Place -> Order
+comparePlace a b =
+    andCompare (compare a.root b.root) (\_ -> listCompare compareStep a.path b.path)
+
+
+compareMention : Mention -> Mention -> Order
+compareMention a b =
+    andCompare (comparePlace a.place b.place)
+        (\_ ->
+            andCompare (compare a.snap b.snap)
+                (\_ ->
+                    andCompare (compare (showBool a.deep) (showBool b.deep))
+                        (\_ -> listCompare (listCompare compareStep) a.except b.except)
+                )
+        )
+
+
+sortedPlaces : Places -> Array Place
+sortedPlaces ps =
+    Array.sortWith comparePlace (Dict.values ps)
+
+
+{-| The Haskell's order of `QualName`: module, package, name. -}
+compareQ : QualName -> QualName -> Order
+compareQ a b =
+    andCompare (compare a.home.module_ b.home.module_) (\_ -> andCompare (compare a.home.package b.home.package) (\_ -> compare a.name b.name))
+
+
+{-| A table by definition, in the Haskell's order of its keys. -}
+byQual : Array W -> Dict String v -> Array { q : QualName, key : String, value : v }
+byQual ws table =
+    Array.mapAndKeepJust (\w -> Maybe.map (\v -> { q = w.q, key = w.key, value = v }) (Dict.get w.key table)) ws
+        |> Array.sortWith (\a b -> compareQ a.q b.q)
+
+
+{-| The definitions in the Haskell's order of `Map.elems cores`: the modules
+in order, each module's definitions as it has them. -}
+inModuleOrder : Array W -> Array W
+inModuleOrder ws =
+    Array.indexedMap (\i w -> { i = i, w = w }) ws
+        |> Array.sortWith (\a b -> andCompare (compareQ { home = a.w.q.home, name = "" } { home = b.w.q.home, name = "" }) (\_ -> compare a.i b.i))
+        |> Array.map .w
+
+
+{-| Each callee's call sites, for the report, as the Haskell's `callSites`
+lists them: one for each call, newest caller first, each caller's in the
+order its walk finds them. -}
+siteLists : Array W -> Dict String (Array { caller : W, inLoop : Bool })
+siteLists ws =
+    let
+        go loop e =
+            when e.node is
+                Core.EApp a ->
+                    when (peelTyApp a.fn).node is
+                        Core.EGlobal q ->
+                            Array.pushFirst { callee = Walk.qualKey q, inLoop = loop } (Array.mapAndFlatten (go loop) a.args)
+
+                        _ ->
+                            Array.mapAndFlatten (go loop) (Walk.children e)
+
+                Core.ELam l ->
+                    go True l.body
+
+                Core.EJoin j ->
+                    let
+                        names =
+                            Set.fromArray (Array.map (\b -> b.binder.name) j.binds)
+
+                        edges =
+                            dictFrom (Array.map (\b -> { key = b.binder.name, value = Set.intersect names (callsGo b.value).jumps }) j.binds)
+
+                        reach seen frontier =
+                            let
+                                next =
+                                    Set.diff (Set.foldl (\nm acc -> Set.union (Maybe.withDefault Set.empty (Dict.get nm edges)) acc) Set.empty frontier) seen
+                            in
+                            if Set.isEmpty next then
+                                seen
+
+                            else
+                                reach (Set.union seen next) next
+
+                        cycles nm =
+                            Set.member nm (reach Set.empty (Set.singleton nm))
+                    in
+                    Array.mapAndFlatten (\b -> go (loop || cycles b.binder.name) b.value) j.binds ++ go loop j.body
+
+                _ ->
+                    Array.mapAndFlatten (go loop) (Walk.children e)
+    in
+    Array.foldl
+        (\w acc ->
+            Array.foldl
+                (\site inner -> Dict.update site.callee (\old -> Just (Array.pushFirst { caller = w, inLoop = site.inLoop } (Maybe.withDefault [] old))) inner)
+                acc
+                (go False (Maybe.withDefault w.value (Maybe.map .body (lambdaOf w.value))))
+        )
+        Dict.empty
+        (inModuleOrder ws)

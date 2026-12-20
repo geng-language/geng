@@ -1,11 +1,13 @@
-module Geng.Pass.FloatIn exposing (Program, program, run)
+module Geng.Pass.FloatIn exposing (Program, census, program, run)
 
 {-| A `let` binding that one alternative of a `case` reads moved into that
 alternative, and one nothing reads dropped: `Core/Pass/FloatIn.hs`
 (`docs/m3-floatin.md`, D878–D884; `m4-self-host.md` §SH20). The Haskell's
 comments give where a binding may move and what may move; this follows them
-step for step. The census `GENG_FLOATIN_CENSUS` writes is a report, and is
-not here.
+step for step. `census` is the pass with the census `GENG_FLOATIN_CENSUS`
+writes: a line for each binding it looks at, its module, definition and
+binding, the outcome, and `grows` when the binding grows an `Array`. Its lines
+are made only when it is asked for.
 
 -}
 
@@ -31,6 +33,7 @@ type alias Program =
     , affine : Set String
     , writing : Set String
     , written : Set String
+    , census : Bool
     }
 
 
@@ -41,6 +44,7 @@ program modules =
     , affine = Affine.declared modules
     , writing = Writes.writing modules
     , written = Set.empty
+    , census = False
     }
 
 
@@ -288,24 +292,38 @@ freeVarsTyped e =
 
 run : Program -> Core.Module -> Core.Module
 run p m =
-    { m | defs = Array.map (topLevel p) m.defs }
+    { m | defs = Array.map (\b -> (topLevel p m b).bind) m.defs }
 
 
-topLevel : Program -> Bind -> Bind
-topLevel p0 b =
+{-| The pass on one module, and the census's lines. -}
+census : Program -> Core.Module -> { module_ : Core.Module, lines : Array String }
+census p m =
+    let
+        done =
+            Array.map (topLevel { p | census = True } m) m.defs
+    in
+    { module_ = { m | defs = Array.map .bind done }, lines = Array.mapAndFlatten .lines done }
+
+
+topLevel : Program -> Core.Module -> Bind -> { bind : Bind, lines : Array String }
+topLevel p0 m b =
     let
         p =
             { p0 | written = Writes.writtenIn p0.writing b.value }
+
+        r =
+            walk p Dict.empty b.value
     in
-    { binder = b.binder, value = walk p Dict.empty b.value }
+    { bind = { binder = b.binder, value = r.expr }, lines = Array.map (\l -> String.join "\t" ([ m.name.module_, b.binder.name ] ++ l)) r.lines }
 
 
 type alias Numbered =
     { k : Int, frame : Int, bind : Bind }
 
 
-{-| Top down: a binding moved into an alternative is looked at again there. -}
-walk : Program -> Aliases -> Expr -> Expr
+{-| Top down: a binding moved into an alternative is looked at again there.
+With the census's lines, each a binding's columns after its definition's. -}
+walk : Program -> Aliases -> Expr -> { expr : Expr, lines : Array (Array String) }
 walk p al0 e =
     when e.node is
         Core.ELet _ ->
@@ -324,8 +342,19 @@ walk p al0 e =
                 sunk =
                     sinkRun p al numbered chained.body
 
+                walkedLines =
+                    Array.map (\n -> { n = n, r = walk p al n.bind.value }) sunk.kept
+
                 walked =
-                    Array.map (\n -> { n | bind = { binder = n.bind.binder, value = walk p al n.bind.value } }) sunk.kept
+                    Array.map
+                        (\w ->
+                            let
+                                n =
+                                    w.n
+                            in
+                            { n | bind = { binder = n.bind.binder, value = w.r.expr } }
+                        )
+                        walkedLines
 
                 inFrame =
                     Array.foldl (\n acc -> Dict.update n.frame (\was -> Just (Array.pushLast n.bind (Maybe.withDefault [] was))) acc) Dict.empty walked
@@ -333,17 +362,20 @@ walk p al0 e =
                 body =
                     walk p al sunk.body
             in
-            Array.indexedFoldr
-                (\i f inner ->
-                    when Dict.get i inFrame is
-                        Just found ->
-                            { node = Core.ELet { binds = found, body = inner }, type_ = f.expr.type_, span = f.expr.span }
+            { expr =
+                Array.indexedFoldr
+                    (\i f inner ->
+                        when Dict.get i inFrame is
+                            Just found ->
+                                { node = Core.ELet { binds = found, body = inner }, type_ = f.expr.type_, span = f.expr.span }
 
-                        Nothing ->
-                            inner
-                )
-                body
-                chained.frames
+                            Nothing ->
+                                inner
+                    )
+                    body.expr
+                    chained.frames
+            , lines = sunk.lines ++ Array.mapAndFlatten (\w -> w.r.lines) walkedLines ++ body.lines
+            }
 
         Core.ECase c ->
             let
@@ -359,12 +391,45 @@ walk p al0 e =
                             else
                                 Set.foldl (\x acc -> insertWithUnion x (Set.set x roots) acc) al0 (Walk.patternNames alt.pattern)
                     in
-                    { pattern = alt.pattern, body = walk p al alt.body }
+                    { alt = alt, r = walk p al alt.body }
+
+                scrut =
+                    walk p al0 c.scrutinee
+
+                alts =
+                    Array.map inAlt c.alts
+
+                fallback =
+                    Maybe.map (walk p al0) c.fallback
             in
-            { e | node = Core.ECase { scrutinee = walk p al0 c.scrutinee, alts = Array.map inAlt c.alts, fallback = Maybe.map (walk p al0) c.fallback } }
+            { expr = { e | node = Core.ECase { scrutinee = scrut.expr, alts = Array.map (\a -> { pattern = a.alt.pattern, body = a.r.expr }) alts, fallback = Maybe.map .expr fallback } }
+            , lines =
+                scrut.lines
+                    ++ Array.mapAndFlatten (\a -> a.r.lines) alts
+                    ++ (when fallback is
+                            Just f ->
+                                f.lines
+
+                            Nothing ->
+                                []
+                       )
+            }
 
         _ ->
-            Walk.mapChildren (walk p al0) e
+            let
+                done =
+                    Walk.mapChildrenWith
+                        (\acc child ->
+                            let
+                                r =
+                                    walk p al0 child
+                            in
+                            { state = acc ++ r.lines, expr = r.expr }
+                        )
+                        []
+                        e
+            in
+            { expr = done.expr, lines = done.state }
 
 
 {-| A chain of non-recursive `let`s, one directly in the next's body, and the
@@ -385,12 +450,13 @@ type alias Sinking =
     , afterReads : Set String
     , body : Expr
     , bodyFree : Set String
+    , lines : Array (Array String)
     }
 
 
 {-| A run's bindings, last first, each moved into the body or dropped when it
 may be; the order among those that stay is kept. -}
-sinkRun : Program -> Aliases -> Array Numbered -> Expr -> { kept : Array Numbered, body : Expr }
+sinkRun : Program -> Aliases -> Array Numbered -> Expr -> { kept : Array Numbered, body : Expr, lines : Array (Array String) }
 sinkRun p al binds body0 =
     let
         step n acc =
@@ -410,44 +476,90 @@ sinkRun p al binds body0 =
                 crossesAfter =
                     Set.member x acc.afterNames || Basics.not (Set.isEmpty (Set.intersect rhsFree acc.afterNames))
 
-                keep =
+                said outcome lines =
+                    if p.census then
+                        Array.pushFirst
+                            [ x
+                            , outcome
+                            , if growsArray rhs then
+                                "grows"
+
+                              else
+                                "-"
+                            ]
+                            lines
+
+                    else
+                        lines
+
+                keep why =
                     { acc
                         | after = Array.pushFirst n acc.after
                         , afterNames = Set.set x acc.afterNames
                         , afterReads = Set.union rhsFree acc.afterReads
+                        , lines =
+                            when why is
+                                Just w ->
+                                    said w acc.lines
+
+                                Nothing ->
+                                    acc.lines
                     }
             in
             if readAfter then
-                keep
+                keep Nothing
 
             else if Basics.not (Set.member x acc.bodyFree) then
                 when refusal p al Nothing rhs is
                     Nothing ->
-                        acc
+                        { acc | lines = said "dropped" acc.lines }
 
-                    Just _ ->
-                        keep
+                    Just why ->
+                        keep (Just ("refused-" ++ why))
 
             else if crossesAfter then
-                keep
+                keep Nothing
 
             else
                 when sink n.bind rhsFree acc.body is
                     Nothing ->
-                        keep
+                        keep (Just "stays")
 
                     Just body1 ->
                         when refusal p al (Just (Set.remove x (Set.union acc.afterReads acc.bodyFree))) rhs is
-                            Just _ ->
-                                keep
+                            Just why ->
+                                keep (Just ("refused-" ++ why))
 
                             Nothing ->
-                                { acc | body = body1, bodyFree = Walk.freeLocals body1 }
+                                { acc | body = body1, bodyFree = Walk.freeLocals body1, lines = said "moved" acc.lines }
 
         done =
-            Array.foldr step { after = [], afterNames = Set.empty, afterReads = Set.empty, body = body0, bodyFree = Walk.freeLocals body0 } binds
+            Array.foldr step { after = [], afterNames = Set.empty, afterReads = Set.empty, body = body0, bodyFree = Walk.freeLocals body0, lines = [] } binds
     in
-    { kept = done.after, body = done.body }
+    { kept = done.after, body = done.body, lines = done.lines }
+
+
+{-| Whether the expression grows an `Array`: an append or an insert, by the
+primitive or by `Array`'s functions. -}
+growsArray : Expr -> Bool
+growsArray e =
+    when e.node is
+        Core.EPrim pr ->
+            when Prim.name pr.op is
+                Just "arr_append" ->
+                    True
+
+                Just "arr_insert" ->
+                    True
+
+                _ ->
+                    Array.any growsArray pr.args
+
+        Core.EGlobal q ->
+            q.home.module_ == "Array" && Array.member q.name [ "pushLast", "pushFirst", "append", "prepend", "insertAt" ]
+
+        _ ->
+            Array.any growsArray (Walk.children e)
 
 
 {-| Whether a local is read, unbound, in an expression, stopping at the first

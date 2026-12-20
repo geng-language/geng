@@ -1,0 +1,1059 @@
+module Geng.Core.Pretty exposing (Options, defaultOptions, haskellDouble, haskellFloat32, haskellString, module_)
+
+{-| A readable dump of Core: `Core/Pretty.hs`, byte for byte, which is what
+`GENG_DUMP_PASSED` writes and `harness/core-golden.py` holds
+(`docs/m4-self-host.md` §SH23).
+
+It is for people, and leaves the types and spans out unless asked. Two of its
+pieces are Haskell's own and are copied here: a string written as Haskell's
+`show` writes one (`haskellString`), and a float as `show` writes it
+(`haskellDouble`, `haskellFloat32`), which is not always Ryu's shortest.
+-}
+
+import BigInt
+import Bitwise
+import Dict
+import Float32
+import Geng.Core as Core exposing (Expr, Pattern, Type)
+import Geng.Core.Prim as Prim
+import Math
+import UInt32
+import UInt64
+
+
+type alias Options =
+    { showTypes : Bool
+    , showSpans : Bool
+    }
+
+
+defaultOptions : Options
+defaultOptions =
+    { showTypes = False, showSpans = False }
+
+
+-- MODULE
+
+
+module_ : Options -> Core.Module -> String
+module_ opts m =
+    String.join ""
+        [ "module " ++ m.name.module_ ++ "\n"
+        , section "exports" (Array.map qual m.exports)
+        , section "inline" (Array.map qual m.inline)
+        , section "measures" (Array.map qual m.measures)
+        , section "candidates" (Array.map qual m.candidates)
+        , section "meant" (Array.map (\mt -> qual mt.reason ++ " at " ++ span_ mt.span) m.marks)
+        , section "aliases" (Array.map (alias opts) m.aliases)
+        , section "files" (Array.map (\f -> String.fromUInt32 f.id ++ " " ++ f.name.module_) (Array.sortBy (\f -> UInt32.toInt f.id) m.files))
+        , section "typed" (Array.map .name m.typed)
+        , block (Array.map (dataDecl opts) m.dataDecls)
+        , block (Array.map (classDecl opts) m.classes)
+        , block (Array.map (instanceDecl opts) m.instances)
+        , block
+            (when m.main is
+                Just Core.MainTask ->
+                    [ "main task\n" ]
+
+                Nothing ->
+                    []
+            )
+        , block (Array.map (externDecl opts) m.externs)
+        , block (Array.map (signatureDecl opts) m.signatures)
+        , block (Array.map (topBind opts (Array.flatten m.defsRec)) m.defs)
+        ]
+
+
+{-| A signature's named arguments and result (D824). -}
+signatureDecl : Options -> Core.Signature -> String
+signatureDecl opts s =
+    let
+        stepOf st =
+            when st is
+                Core.StepArg i ->
+                    "arg " ++ String.fromInt i
+
+                Core.StepResult ->
+                    "result"
+
+                Core.StepElement ->
+                    "element"
+
+                Core.StepKey ->
+                    "key"
+
+                Core.StepField f ->
+                    "field " ++ f
+
+        namedDecl nd =
+            "  "
+                ++ String.join "" (Array.map (\st -> stepOf st ++ " ") nd.path)
+                ++ (if nd.taken then
+                        "taken "
+
+                    else
+                        ""
+                   )
+                ++ nd.binder.name
+                ++ " : "
+                ++ type_ opts nd.binder.type_
+                ++ (when nd.predicate is
+                        Just _ ->
+                            " where " ++ haskellString nd.source
+
+                        Nothing ->
+                            ""
+                   )
+                ++ "\n"
+                ++ (when nd.predicate is
+                        Just p ->
+                            expr opts 2 p ++ "\n"
+
+                        Nothing ->
+                            ""
+                   )
+    in
+    "signature "
+        ++ s.binder.name
+        ++ " at "
+        ++ String.fromUInt32 s.binder.span.startRow
+        ++ ":"
+        ++ String.fromUInt32 s.binder.span.startCol
+        ++ " : "
+        ++ type_ opts s.binder.type_
+        ++ "\n"
+        ++ String.join "" (Array.map namedDecl s.named)
+
+
+externDecl : Options -> Core.Extern -> String
+externDecl opts x =
+    let
+        impl i =
+            "  "
+                ++ (when i.language is
+                        Core.ExternJs ->
+                            "js"
+
+                        Core.ExternErlang ->
+                            "erlang"
+
+                        Core.ExternC ->
+                            "c"
+                   )
+                ++ String.join "" (Array.map (\n -> " " ++ haskellString n) i.names)
+                ++ "\n"
+    in
+    (if x.pure then
+        "extern pure "
+
+     else
+        "extern "
+    )
+        ++ x.binder.name
+        ++ " : "
+        ++ type_ opts x.binder.type_
+        ++ "\n"
+        ++ String.join "" (Array.map impl x.impls)
+        ++ (if x.hasBody then
+                "  body\n"
+
+            else
+                ""
+           )
+
+
+section : String -> Array String -> String
+section label items =
+    if Array.isEmpty items then
+        ""
+
+    else
+        "\n-- " ++ label ++ "\n" ++ String.join "" (Array.map (\i -> "  " ++ i ++ "\n") items)
+
+
+block : Array String -> String
+block items =
+    if Array.isEmpty items then
+        ""
+
+    else
+        "\n" ++ String.join "" (Array.map (\i -> i ++ "\n") items)
+
+
+{-| A record alias (D630): its name, its parameters and its body. -}
+alias : Options -> Core.Alias -> String
+alias opts a =
+    let
+        invariantOf nd =
+            "\n      "
+                ++ nd.binder.name
+                ++ " where "
+                ++ haskellString nd.source
+                ++ (when nd.predicate is
+                        Just p ->
+                            "\n" ++ expr opts 4 p
+
+                        Nothing ->
+                            ""
+                   )
+
+        elementOf fe =
+            "\n      " ++ fe.record ++ "." ++ fe.field ++ " element " ++ invariantOf fe.named
+    in
+    qual a.name
+        ++ String.join "" (Array.map (\p -> " " ++ p) a.params)
+        ++ " = "
+        ++ type_ opts a.type_
+        ++ (when a.invariant is
+                Just nd ->
+                    invariantOf nd
+
+                Nothing ->
+                    ""
+           )
+        ++ String.join "" (Array.map elementOf a.elements)
+
+
+dataDecl : Options -> Core.DataDecl -> String
+dataDecl opts d =
+    String.join ""
+        [ when d.transparency is
+            Core.Transparent ->
+                ""
+
+            Core.Abstract ->
+                "abstract "
+        , if d.affine then
+            "affine "
+
+          else
+            ""
+        , "data " ++ qual d.name
+        , String.join "" (Array.map (\p -> " " ++ p) d.params)
+        , if Array.isEmpty d.classes then
+            ""
+
+          else
+            " deriving (" ++ String.join ", " (Array.map qual d.classes) ++ ")"
+        , "\n"
+        , String.join "" (Array.map (ctor opts) d.ctors)
+        ]
+
+
+ctor : Options -> Core.Ctor -> String
+ctor opts c =
+    let
+        element n =
+            "      "
+                ++ String.join ""
+                    (Array.mapAndKeepJust
+                        (\st ->
+                            when st is
+                                Core.StepField f ->
+                                    Just (f ++ ".")
+
+                                _ ->
+                                    Nothing
+                        )
+                        n.path
+                    )
+                ++ n.binder.name
+                ++ " where "
+                ++ haskellString n.source
+                ++ "\n"
+
+        contract n =
+            "      "
+                ++ n.binder.name
+                ++ " where "
+                ++ haskellString n.source
+                ++ "\n"
+                ++ (when n.predicate is
+                        Just p ->
+                            expr opts 4 p ++ "\n"
+
+                        Nothing ->
+                            ""
+                   )
+    in
+    "  | "
+        ++ String.fromUInt32 c.tag
+        ++ " "
+        ++ qual c.name
+        ++ String.join "" (Array.map (\t -> " " ++ atomicType opts t) c.fields)
+        ++ (if c.doc == "" then
+                ""
+
+            else
+                "  {-| " ++ c.doc ++ " -}"
+           )
+        ++ "\n"
+        ++ (when c.refinement is
+                Just n ->
+                    contract n
+
+                Nothing ->
+                    ""
+           )
+        ++ String.join "" (Array.map element c.elements)
+
+
+classDecl : Options -> Core.ClassDecl -> String
+classDecl opts c =
+    (when c.openness is
+        Core.Open ->
+            ""
+
+        Core.Closed ->
+            "closed "
+    )
+        ++ "class "
+        ++ qual c.name
+        ++ " "
+        ++ c.param
+        ++ "\n"
+        ++ String.join "" (Array.map (\ms -> "  " ++ ms.name ++ " : " ++ type_ opts ms.type_ ++ "\n") c.methods)
+
+
+{-| The head reads as the declaration it came from: a constrained head's
+quantifier is lifted out in front of the class. -}
+instanceDecl : Options -> Core.InstanceDecl -> String
+instanceDecl opts i =
+    let
+        split =
+            when i.head is
+                Core.TForall f ->
+                    { prefix = forallPrefix opts f.vars f.constraints, head = f.body }
+
+                inner ->
+                    { prefix = "", head = inner }
+    in
+    (when i.origin is
+        Core.Derived ->
+            "derived "
+
+        Core.Written ->
+            ""
+    )
+        ++ "instance "
+        ++ split.prefix
+        ++ qual i.className
+        ++ " "
+        ++ atomicType opts split.head
+        ++ "\n"
+        ++ String.join "" (Array.map (\mi -> indent 1 ++ mi.name ++ " =\n" ++ expr opts 2 mi.body ++ "\n") i.methods)
+
+
+topBind : Options -> Array Core.QualName -> Core.Bind -> String
+topBind opts recs b =
+    (if Array.any (\q -> q.name == b.binder.name) recs then
+        "rec "
+
+     else
+        ""
+    )
+        ++ b.binder.name
+        ++ " : "
+        ++ type_ opts b.binder.type_
+        ++ "\n"
+        ++ b.binder.name
+        ++ " =\n"
+        ++ expr opts 1 b.value
+        ++ "\n"
+
+
+-- TYPES
+
+
+type_ : Options -> Type -> String
+type_ opts t =
+    when t is
+        Core.TVar n ->
+            n
+
+        Core.TCon c ->
+            if Array.isEmpty c.args then
+                qual c.name
+
+            else
+                qual c.name ++ String.join "" (Array.map (\a -> " " ++ atomicType opts a) c.args)
+
+        Core.TFun f ->
+            "(" ++ String.join ", " (Array.map (type_ opts) f.args) ++ " -> " ++ type_ opts f.result ++ ")"
+
+        Core.TRecord r ->
+            "{ "
+                ++ (when r.row is
+                        Just row ->
+                            row ++ " | "
+
+                        Nothing ->
+                            ""
+                   )
+                ++ String.join ", " (Array.map (\f -> f.field ++ " : " ++ type_ opts f.type_) r.fields)
+                ++ " }"
+                ++ (when r.alias is
+                        Just a ->
+                            " as " ++ qual a
+
+                        Nothing ->
+                            ""
+                   )
+
+        Core.TForall f ->
+            forallPrefix opts f.vars f.constraints ++ type_ opts f.body
+
+
+forallPrefix : Options -> Array String -> Array Core.Constraint -> String
+forallPrefix opts vars constraints =
+    "forall"
+        ++ String.join "" (Array.map (\v -> " " ++ v) vars)
+        ++ ". "
+        ++ (if Array.isEmpty constraints then
+                ""
+
+            else
+                "(" ++ String.join ", " (Array.map (\c -> qual c.className ++ " " ++ atomicType opts c.type_) constraints) ++ ") => "
+           )
+
+
+atomicType : Options -> Type -> String
+atomicType opts t =
+    when t is
+        Core.TVar _ ->
+            type_ opts t
+
+        Core.TCon c ->
+            if Array.isEmpty c.args then
+                type_ opts t
+
+            else
+                "(" ++ type_ opts t ++ ")"
+
+        Core.TRecord r ->
+            if r.alias == Nothing then
+                type_ opts t
+
+            else
+                "(" ++ type_ opts t ++ ")"
+
+        _ ->
+            "(" ++ type_ opts t ++ ")"
+
+
+-- EXPRESSIONS
+
+
+expr : Options -> Int -> Expr -> String
+expr opts depth e =
+    let
+        sub x =
+            expr opts (depth + 1) x
+
+        each xs =
+            String.join "" (Array.map (\x -> "\n" ++ sub x) xs)
+
+        body =
+            when e.node is
+                Core.EVar n ->
+                    n
+
+                Core.EGlobal q ->
+                    qual q
+
+                Core.ELit l ->
+                    literal l
+
+                Core.ECrash k ->
+                    when k is
+                        Core.Todo t ->
+                            crash k ++ "\n" ++ sub t.message
+
+                        _ ->
+                            crash k
+
+                Core.ELam l ->
+                    "\\" ++ String.join ", " (Array.map (binder opts) l.binders) ++ " ->\n" ++ sub l.body
+
+                Core.EApp a ->
+                    "app\n" ++ sub a.fn ++ each a.args
+
+                Core.ELet l ->
+                    letLike opts depth "let" l.binds l.body
+
+                Core.ELetRec l ->
+                    letLike opts depth "letrec" l.binds l.body
+
+                Core.EJoin j ->
+                    letLike opts depth "join" j.binds j.body
+
+                Core.EJump j ->
+                    "jump " ++ j.join ++ each j.args
+
+                Core.ECase c ->
+                    "case\n"
+                        ++ sub c.scrutinee
+                        ++ "\n"
+                        ++ indent depth
+                        ++ "of\n"
+                        ++ String.join "" (Array.map (alt opts (depth + 1)) c.alts)
+                        ++ (when c.fallback is
+                                Just f ->
+                                    indent (depth + 1) ++ "_ ->\n" ++ expr opts (depth + 2) f ++ "\n"
+
+                                Nothing ->
+                                    ""
+                           )
+
+                Core.ECtor c ->
+                    qual c.name ++ "#" ++ String.fromUInt32 c.tag ++ each c.args
+
+                Core.ERecord r ->
+                    "record" ++ fieldList opts depth r.fields
+
+                Core.EUpdate u ->
+                    (if u.inPlace then
+                        "update in place\n"
+
+                     else
+                        "update\n"
+                    )
+                        ++ sub u.base
+                        ++ fieldList opts depth u.fields
+
+                Core.EAccess a ->
+                    "access ." ++ a.field ++ "\n" ++ sub a.base
+
+                Core.EArray a ->
+                    "array" ++ each a.items
+
+                Core.EPrim p ->
+                    "prim " ++ Maybe.withDefault ("prim" ++ String.fromUInt32 p.op) (Prim.name p.op) ++ each p.args
+
+                Core.ETyLam t ->
+                    "/\\" ++ String.join ", " t.vars ++ " ->\n" ++ sub t.body
+
+                Core.ETyApp t ->
+                    "tyapp [" ++ String.join ", " (Array.map (type_ opts) t.args) ++ "]\n" ++ sub t.fn
+
+                Core.EWitLam w ->
+                    "\\wit " ++ String.join ", " (Array.map (binder opts) w.binders) ++ " ->\n" ++ sub w.body
+
+                Core.EWitApp w ->
+                    "witapp\n" ++ sub w.fn ++ each w.args
+    in
+    indent depth ++ annotation opts e ++ body
+
+
+letLike : Options -> Int -> String -> Array Core.Bind -> Expr -> String
+letLike opts depth keyword binds inner =
+    keyword
+        ++ "\n"
+        ++ String.join "" (Array.map (\b -> indent (depth + 1) ++ binder opts b.binder ++ " =\n" ++ expr opts (depth + 2) b.value ++ "\n") binds)
+        ++ indent depth
+        ++ "in\n"
+        ++ expr opts (depth + 1) inner
+
+
+fieldList : Options -> Int -> Array Core.FieldExpr -> String
+fieldList opts depth fields =
+    String.join "" (Array.map (\f -> "\n" ++ indent (depth + 1) ++ "." ++ f.field ++ " =\n" ++ expr opts (depth + 2) f.value) fields)
+
+
+alt : Options -> Int -> Core.Alt -> String
+alt opts depth a =
+    indent depth ++ pattern opts a.pattern ++ " ->\n" ++ expr opts (depth + 1) a.body ++ "\n"
+
+
+pattern : Options -> Pattern -> String
+pattern opts p =
+    when p is
+        Core.PVar b ->
+            binder opts b
+
+        Core.PWild ->
+            "_"
+
+        Core.PLit l ->
+            literal l
+
+        Core.PCtor c ->
+            if Array.isEmpty c.args then
+                qual c.name ++ "#" ++ String.fromUInt32 c.tag
+
+            else
+                "(" ++ qual c.name ++ "#" ++ String.fromUInt32 c.tag ++ String.join "" (Array.map (\x -> " " ++ pattern opts x) c.args) ++ ")"
+
+        Core.PRecord r ->
+            "{ " ++ String.join ", " (Array.map (\f -> f.field ++ " = " ++ pattern opts f.pattern) r.fields) ++ " }"
+
+        Core.PArray a ->
+            "["
+                ++ String.join ", " (Array.map (pattern opts) a.items)
+                ++ (when a.tail is
+                        Just b ->
+                            ", .." ++ binder opts b
+
+                        Nothing ->
+                            ""
+                   )
+                ++ "]"
+
+        Core.PAs a ->
+            "(" ++ pattern opts a.pattern ++ " as " ++ binder opts a.binder ++ ")"
+
+
+binder : Options -> Core.Binder -> String
+binder opts b =
+    if opts.showTypes then
+        b.name ++ " : " ++ type_ opts b.type_
+
+    else
+        b.name
+
+
+annotation : Options -> Expr -> String
+annotation opts e =
+    (if opts.showTypes then
+        "{" ++ type_ opts e.type_ ++ "} "
+
+     else
+        ""
+    )
+        ++ (if opts.showSpans then
+                span_ e.span ++ " "
+
+            else
+                ""
+           )
+
+
+span_ : Core.Span -> String
+span_ s =
+    "@"
+        ++ String.fromUInt32 s.file
+        ++ ":"
+        ++ String.fromUInt32 s.startRow
+        ++ ":"
+        ++ String.fromUInt32 s.startCol
+        ++ "-"
+        ++ String.fromUInt32 s.endRow
+        ++ ":"
+        ++ String.fromUInt32 s.endCol
+
+
+literal : Core.Literal -> String
+literal l =
+    when l is
+        Core.LInt n ->
+            String.fromInt n ++ "i32"
+
+        Core.LInt64 n ->
+            String.fromInt64 n ++ "i64"
+
+        Core.LUInt32 n ->
+            String.fromUInt32 n ++ "u32"
+
+        Core.LUInt64 n ->
+            String.fromUInt64 n ++ "u64"
+
+        Core.LBigInt n ->
+            n ++ "big"
+
+        Core.LFloat d ->
+            haskellDouble d ++ "f64"
+
+        Core.LFloat32 f ->
+            haskellFloat32 f ++ "f32"
+
+        Core.LChar c ->
+            "char#" ++ String.fromInt c
+
+        Core.LString s ->
+            "\"" ++ s ++ "\""
+
+
+crash : Core.Crash -> String
+crash k =
+    when k is
+        Core.Todo t ->
+            "crash todo \"" ++ t.todo ++ "\""
+
+        Core.IncompleteMatch ->
+            "crash incomplete-match"
+
+        Core.StackExhausted ->
+            "crash stack-exhausted"
+
+        Core.Unreachable ->
+            "crash unreachable"
+
+
+-- NAMES AND LAYOUT
+
+
+qual : Core.QualName -> String
+qual q =
+    q.home.module_ ++ "." ++ q.name
+
+
+indent : Int -> String
+indent n =
+    String.repeat n "  "
+
+
+-- HASKELL'S `show`
+
+
+{-| A `Float` as Haskell's `show` writes it, and `Data.ByteString.Builder`'s
+`doubleDec`, which is held to it: GHC's `floatToDigits`, then
+`formatRealFloat FFGeneric`. -}
+haskellDouble : Float -> String
+haskellDouble d =
+    let
+        bits =
+            Math.toBits d
+
+        negative =
+            Bitwise.shiftRightZfBy 63 bits == 1
+
+        exponentField =
+            UInt64.toIntWrap (Bitwise.and (Bitwise.shiftRightZfBy 52 bits) 2047)
+
+        mantissa =
+            BigInt.add
+                (BigInt.shiftLeftBy 26 (BigInt.fromInt (UInt64.toIntWrap (Bitwise.and (Bitwise.shiftRightZfBy 26 bits) 67108863))))
+                (BigInt.fromInt (UInt64.toIntWrap (Bitwise.and bits 67108863)))
+    in
+    shownFloat negative exponentField mantissa { p = 53, bias = 1075, maxField = 2047, minExp = -1074 }
+
+
+{-| A `Float32` as Haskell's `show` writes it, and `floatDec`. -}
+haskellFloat32 : Float32 -> String
+haskellFloat32 f =
+    let
+        bits =
+            Float32.toBits f
+
+        negative =
+            Bitwise.shiftRightZfBy 31 bits == 1
+
+        exponentField =
+            UInt32.toInt (Bitwise.and (Bitwise.shiftRightZfBy 23 bits) 255)
+
+        mantissa =
+            BigInt.fromInt (UInt32.toInt (Bitwise.and bits 8388607))
+    in
+    shownFloat negative exponentField mantissa { p = 24, bias = 150, maxField = 255, minExp = -149 }
+
+
+type alias Format =
+    { p : Int
+    , bias : Int
+    , maxField : Int
+    , minExp : Int
+    }
+
+
+shownFloat : Bool -> Int -> BigInt -> Format -> String
+shownFloat negative exponentField mantissa fmt =
+    let
+        sign =
+            if negative then
+                "-"
+
+            else
+                ""
+    in
+    if exponentField == fmt.maxField then
+        if BigInt.isZero mantissa then
+            sign ++ "Infinity"
+
+        else
+            "NaN"
+
+    else if exponentField == 0 && BigInt.isZero mantissa then
+        sign ++ "0.0"
+
+    else
+        let
+            -- `decodeFloat`: the mantissa with its `p` bits, a subnormal's
+            -- normalized as GHC's `__decodeDouble_2Int` does
+            decoded =
+                if exponentField == 0 then
+                    let
+                        shift =
+                            fmt.p - BigInt.bitLength mantissa
+                    in
+                    { f0 = BigInt.shiftLeftBy shift mantissa, e0 = 1 - fmt.bias - shift }
+
+                else
+                    { f0 = BigInt.add mantissa (BigInt.powBy (fmt.p - 1) two), e0 = exponentField - fmt.bias }
+
+            digits =
+                floatToDigits fmt decoded.f0 decoded.e0
+        in
+        sign ++ formatGeneric digits.ds digits.e
+
+
+two : BigInt
+two =
+    BigInt.fromInt 2
+
+
+ten : BigInt
+ten =
+    BigInt.fromInt 10
+
+
+{-| GHC's `floatToDigits 10`, for radix 2 (Burger and Dybvig, the ends of
+the interval left out): the digits, and `e` with the value `0.ds` times
+10^e. -}
+floatToDigits : Format -> BigInt -> Int -> { ds : Array Int, e : Int }
+floatToDigits fmt f0 e0 =
+    let
+        n =
+            fmt.minExp - e0
+
+        fe =
+            if n > 0 then
+                { f = Maybe.withDefault f0 (BigInt.quotBy (BigInt.powBy n two) f0), e = e0 + n }
+
+            else
+                { f = f0, e = e0 }
+
+        f =
+            fe.f
+
+        e =
+            fe.e
+
+        top =
+            BigInt.powBy (fmt.p - 1) two
+
+        start =
+            if e >= 0 then
+                let
+                    be =
+                        BigInt.powBy e two
+                in
+                if f == top then
+                    { r = f * be * two * two, s = two * two, mUp = be * two, mDn = be }
+
+                else
+                    { r = f * be * two, s = two, mUp = be, mDn = be }
+
+            else if e > fmt.minExp && f == top then
+                { r = f * two * two, s = BigInt.powBy (Basics.negate e + 1) two * two, mUp = two, mDn = BigInt.one }
+
+            else
+                { r = f * two, s = BigInt.powBy (Basics.negate e) two * two, mUp = BigInt.one, mDn = BigInt.one }
+
+        lx =
+            fmt.p - 1 + e0
+
+        k1 =
+            (lx * 8651) // 28738
+
+        k0 =
+            if lx >= 0 then
+                k1 + 1
+
+            else
+                k1
+
+        fixup kk =
+            if kk >= 0 then
+                if start.r + start.mUp <= BigInt.powBy kk ten * start.s then
+                    kk
+
+                else
+                    fixup (kk + 1)
+
+            else if BigInt.powBy (Basics.negate kk) ten * (start.r + start.mUp) <= start.s then
+                kk
+
+            else
+                fixup (kk + 1)
+
+        k =
+            fixup k0
+
+        gen acc rn sN mUpN mDnN =
+            let
+                scaled =
+                    rn * ten
+
+                qr =
+                    Maybe.withDefault { quotient = BigInt.zero, remainder = BigInt.zero } (BigInt.quotRemBy sN scaled)
+
+                dn =
+                    Maybe.withDefault 0 (BigInt.toInt qr.quotient)
+
+                rn2 =
+                    qr.remainder
+
+                mUp2 =
+                    mUpN * ten
+
+                mDn2 =
+                    mDnN * ten
+
+                low =
+                    rn2 < mDn2
+
+                high =
+                    rn2 + mUp2 > sN
+            in
+            if low && Basics.not high then
+                Array.pushLast dn acc
+
+            else if high && Basics.not low then
+                Array.pushLast (dn + 1) acc
+
+            else if low && high then
+                if rn2 * two < sN then
+                    Array.pushLast dn acc
+
+                else
+                    Array.pushLast (dn + 1) acc
+
+            else
+                gen (Array.pushLast dn acc) rn2 sN mUp2 mDn2
+
+        generated =
+            if k >= 0 then
+                gen [] start.r (start.s * BigInt.powBy k ten) start.mUp start.mDn
+
+            else
+                let
+                    bk =
+                        BigInt.powBy (Basics.negate k) ten
+                in
+                gen [] (start.r * bk) start.s (start.mUp * bk) (start.mDn * bk)
+    in
+    { ds = generated, e = k }
+
+
+{-| `formatRealFloat FFGeneric Nothing`: fixed when `0 <= e <= 7`, that is
+from 0.1 to below 10^7, and `d.ddde<e-1>` otherwise. -}
+formatGeneric : Array Int -> Int -> String
+formatGeneric digits e =
+    let
+        ds =
+            String.join "" (Array.map String.fromInt digits)
+    in
+    if e < 0 || e > 7 then
+        let
+            first =
+                String.takeFirst 1 ds
+
+            rest =
+                String.dropFirst 1 ds
+        in
+        if ds == "0" then
+            "0.0e0"
+
+        else if rest == "" then
+            first ++ ".0e" ++ String.fromInt (e - 1)
+
+        else
+            first ++ "." ++ rest ++ "e" ++ String.fromInt (e - 1)
+
+    else if e == 0 then
+        "0." ++ ds
+
+    else
+        let
+            padded =
+                if String.count ds < e then
+                    ds ++ String.repeat (e - String.count ds) "0"
+
+                else
+                    ds
+
+            after =
+                String.dropFirst e padded
+        in
+        String.takeFirst e padded
+            ++ "."
+            ++ (if after == "" then
+                    "0"
+
+                else
+                    after
+               )
+
+
+{-| A string as Haskell's `show` writes it: quoted, with `showLitChar`'s
+escapes. Above `\DEL` a character is its code in decimal, and a `\&` keeps
+a digit after it from reading as more of the code; below a space it has its
+ASCII name, `\n` and its kind excepted. -}
+haskellString : String -> String
+haskellString s =
+    let
+        chars =
+            String.toArray s
+
+        one i c =
+            let
+                code =
+                    Char.toCode c
+
+                next =
+                    Array.get (i + 1) chars
+
+                nextIs p =
+                    when next is
+                        Just n ->
+                            p n
+
+                        Nothing ->
+                            False
+            in
+            if c == '"' then
+                "\\\""
+
+            else if c == '\\' then
+                "\\\\"
+
+            else if code > 127 then
+                "\\"
+                    ++ String.fromInt code
+                    ++ (if nextIs Char.isDigit then
+                            "\\&"
+
+                        else
+                            ""
+                       )
+
+            else if code == 127 then
+                "\\DEL"
+
+            else if code >= 32 then
+                String.fromChar c
+
+            else
+                when Dict.get code controls is
+                    Just named ->
+                        named
+                            ++ (if code == 14 && nextIs (\n -> n == 'H') then
+                                    "\\&"
+
+                                else
+                                    ""
+                               )
+
+                    Nothing ->
+                        "\\" ++ String.fromInt code
+    in
+    "\"" ++ String.join "" (Array.indexedMap one chars) ++ "\""
+
+
+controls : Dict.Dict Int String
+controls =
+    let
+        names =
+            [ "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "a", "b", "t", "n", "v", "f", "r", "SO", "SI", "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM", "SUB", "ESC", "FS", "GS", "RS", "US" ]
+    in
+    Array.foldl (\ip acc -> Dict.set ip.index ("\\" ++ ip.name) acc) Dict.empty (Array.indexedMap (\i n -> { index = i, name = n }) names)

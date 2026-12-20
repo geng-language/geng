@@ -9053,6 +9053,12 @@ every milestone piece starts (a survey that is meant to find things):
       `drop` and `appends` in Geng, write the binary's bytes on every
       corpus case of node and native and on the front end; on node they
       take 4.8, 7.0 and 7.2 times the binary's time there.*
+      *Dnene192, 2026-12-20, on nene (`m4-self-host.md` §SH23): P3 step 5,
+      every report the passes write in Geng (the dump, the inline, quad and
+      ownership reports, the four censuses) writes the binary's bytes on
+      every corpus case of each target, the front end and `corpus/quad/`;
+      asked for nothing, the passes take their earlier time. The
+      specializer's report goes with the cut (step 6).*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

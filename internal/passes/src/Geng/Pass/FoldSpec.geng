@@ -1,4 +1,4 @@
-module Geng.Pass.FoldSpec exposing (Def, Space, fileSpace, globalDefs, isClosed, putBack, recursion, rowSubst, run, tyVars, visit)
+module Geng.Pass.FoldSpec exposing (Def, Space, census, fileSpace, globalDefs, isClosed, putBack, recursion, rowSubst, run, tyVars, visit)
 
 {-| A fold copied for the function it is handed: `Core/Pass/FoldSpec.hs`
 (`m3-fold.md`, D579, D581, D1058; `m4-self-host.md` §SH21). The Haskell's
@@ -13,7 +13,9 @@ it does: the program's definitions in name order, and each one's children in
 handed with their binders renamed and their spans taken out. The Haskell's key is
 `show`'s rendering; here it is `strip`'s, which tells apart what `show` does.
 
-The census `GENG_FOLDSPEC_CENSUS` writes is not here (§SH19 step 5).
+`census` is the pass with the census `GENG_FOLDSPEC_CENSUS` writes: every call
+site it looked at, what it was handed and what it did, and every copy it made
+with its size (`bench/memory/fold/census.py` reads it).
 
 -}
 
@@ -31,19 +33,19 @@ type alias Info =
 
 
 type alias Env =
-    { useful : Dict String (Array Int), infos : Dict String Info }
+    { useful : Dict String (Array Int), infos : Dict String Info, census : Bool }
 
 
 type alias Ctx =
-    { home : Core.ModuleName, def : QualName, depth : Int, lets : Dict String Expr }
+    { home : Core.ModuleName, def : QualName, depth : Int, lets : Dict String Expr, staticHere : Set String }
 
 
 type alias Made =
-    { name : QualName, value : Expr }
+    { name : QualName, value : Expr, size : Int }
 
 
 type alias St =
-    { fresh : Int, copies : Dict String QualName, made : Array Made }
+    { fresh : Int, copies : Dict String QualName, made : Array Made, log : Array { def : QualName, line : String } }
 
 
 type alias Out =
@@ -85,6 +87,17 @@ type alias Def =
 modules answered in the order given. -}
 run : Array Core.Module -> Result String (Array Core.Module)
 run given =
+    Result.map .modules (runWith False given)
+
+
+{-| The pass, and its census. -}
+census : Array Core.Module -> Result String { modules : Array Core.Module, census : String }
+census given =
+    runWith True given
+
+
+runWith : Bool -> Array Core.Module -> Result String { modules : Array Core.Module, census : String }
+runWith asked given =
     let
         sorted =
             Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) given
@@ -93,11 +106,11 @@ run given =
             fileSpace sorted
     in
     Array.foldl (\m acc -> Result.andThen (\done -> Result.map (\ds -> done ++ ds) (globalDefs space m)) acc) (Ok []) sorted
-        |> Result.andThen (\defs -> program space given sorted defs)
+        |> Result.andThen (\defs -> program asked space given sorted defs)
 
 
-program : Space -> Array Core.Module -> Array Core.Module -> Array Def -> Result String (Array Core.Module)
-program space given sorted defs =
+program : Bool -> Space -> Array Core.Module -> Array Core.Module -> Array Def -> Result String { modules : Array Core.Module, census : String }
+program asked space given sorted defs =
     let
         externs =
             Array.foldl (\m acc -> Array.foldl (\x inner -> Set.set (Walk.qualKey { home = m.name, name = x.binder.name }) inner) acc m.externs) Set.empty sorted
@@ -127,16 +140,22 @@ program space given sorted defs =
                 defs
 
         env =
-            { useful = fixpoint infos (Dict.map (\k info -> staticPositions k info) infos), infos = infos }
+            { useful = fixpoint infos (Dict.map (\k info -> staticPositions k info) infos), infos = infos, census = asked }
 
         walked =
             Array.foldl
                 (\d acc ->
                     let
                         o =
-                            walk env { home = d.name.home, def = d.name, depth = 0, lets = Dict.empty } acc.st d.value
+                            walk env { home = d.name.home, def = d.name, depth = 0, lets = Dict.empty, staticHere = staticNames env d.name } acc.st d.value
                     in
                     { st = o.st
+                    , all =
+                        if asked then
+                            Array.pushLast { name = d.name, value = o.expr } acc.all
+
+                        else
+                            acc.all
                     , mine =
                         if o.expr == d.value then
                             acc.mine
@@ -145,7 +164,7 @@ program space given sorted defs =
                             Dict.update (moduleKey d.name.home) (\was -> Just (Dict.set d.name.name o.expr (Maybe.withDefault Dict.empty was))) acc.mine
                     }
                 )
-                { st = { fresh = 0, copies = Dict.empty, made = [] }, mine = Dict.empty }
+                { st = { fresh = 0, copies = Dict.empty, made = [], log = [] }, mine = Dict.empty, all = [] }
                 defs
 
         added =
@@ -179,11 +198,161 @@ program space given sorted defs =
         )
         (Ok [])
         given
+        |> Result.map
+            (\ms ->
+                { modules = ms
+                , census =
+                    if asked then
+                        censusText env sorted walked.all walked.st defs
+
+                    else
+                        ""
+                }
+            )
+
+
+{-| The census's lines: the useful positions, each site as it was logged, and
+each copy with its size, a site and a copy marked `reached` when a `main`
+reaches its definition and `dead` when none does. -}
+censusText : Env -> Array Core.Module -> Array { name : QualName, value : Expr } -> St -> Array Def -> String
+censusText env sorted all st defs =
+    let
+        allDefs =
+            Array.foldl (\d acc -> Dict.set (Walk.qualKey d.name) d.value acc) Dict.empty (Array.map (\m -> { name = m.name, value = m.value }) st.made ++ all)
+
+        roots =
+            Array.mapAndKeepJust
+                (\m ->
+                    when m.main is
+                        Just _ ->
+                            Just (Walk.qualKey { home = m.name, name = "main" })
+
+                        Nothing ->
+                            Nothing
+                )
+                sorted
+
+        go seen stack =
+            when Array.popFirst stack is
+                Nothing ->
+                    seen
+
+                Just top ->
+                    if Set.member top.first seen then
+                        go seen top.rest
+
+                    else
+                        when Dict.get top.first allDefs is
+                            Nothing ->
+                                go (Set.set top.first seen) top.rest
+
+                            Just v ->
+                                go (Set.set top.first seen) (Set.toArray (Walk.globalsIn v) ++ top.rest)
+
+        reached =
+            go Set.empty roots
+
+        tag q =
+            if Set.member (Walk.qualKey q) reached then
+                "reached"
+
+            else
+                "dead"
+
+        useful =
+            Array.mapAndKeepJust
+                (\d ->
+                    when Dict.get (Walk.qualKey d.name) env.useful is
+                        Just positions ->
+                            if Array.isEmpty positions then
+                                Nothing
+
+                            else
+                                Just ("useful\t" ++ showQ d.name ++ "\t[" ++ String.join "," (Array.map String.fromInt positions) ++ "]")
+
+                        Nothing ->
+                            Nothing
+                )
+                (Array.sortWith (\a b -> Specialize.compareQual a.name b.name) defs)
+
+        sites =
+            Array.map (\l -> l.line ++ "\t" ++ tag l.def) st.log
+
+        copies =
+            Array.map (\m -> "copy\t" ++ showQ m.name ++ "\t" ++ String.fromInt m.size ++ "\t" ++ tag m.name) st.made
+    in
+    String.join "" (Array.map (\l -> l ++ "\n") (useful ++ sites ++ copies))
+
+
+showQ : QualName -> String
+showQ q =
+    q.home.module_ ++ "\t" ++ q.name
+
+
+{-| A site the pass looked at, for the census. -}
+logSite : Env -> Ctx -> St -> QualName -> String -> String -> St
+logSite env ctx st g desc outcome =
+    if env.census then
+        { st | log = Array.pushLast { def = ctx.def, line = "site\t" ++ showQ ctx.def ++ "\t" ++ showQ g ++ "\t" ++ desc ++ "\t" ++ outcome ++ "\t" ++ String.fromInt ctx.depth } st.log }
+
+    else
+        st
+
+
+{-| What a known function handed at a site is, for the census. -}
+kindOf : Expr -> Expr -> String
+kindOf orig a =
+    let
+        free base =
+            let
+                n =
+                    Set.count (Walk.freeIn a)
+            in
+            if n == 0 then
+                base
+
+            else
+                base ++ "+" ++ String.fromInt n
+    in
+    when orig.node is
+        Core.ELam _ ->
+            free "lambda"
+
+        Core.EGlobal _ ->
+            "global"
+
+        Core.EApp _ ->
+            free "partial"
+
+        Core.EVar _ ->
+            free "let-lambda"
+
+        _ ->
+            "?"
 
 
 moduleKey : Core.ModuleName -> String
 moduleKey home =
     home.package ++ "\u{0000}" ++ home.module_
+
+
+{-| The names of a definition's parameters that its calls pass on as they
+came: those a site reports as `param-static`. -}
+staticNames : Env -> QualName -> Set String
+staticNames env q =
+    let
+        key =
+            Walk.qualKey q
+    in
+    when Dict.get key env.infos is
+        Just info ->
+            Dict.get key env.useful
+                |> Maybe.withDefault []
+                |> Array.mapAndKeepJust (\i -> Maybe.map .name (Array.get i info.params))
+                |> Set.fromArray
+
+        Nothing ->
+            Set.empty
 
 
 -- RECURSION
@@ -692,7 +861,7 @@ site env ctx st e =
                                         partials st positions a.args
 
                                     body =
-                                        site1 env ctx p.st a.fn g positions info p.args { e | node = Core.EApp { fn = a.fn, args = p.args } }
+                                        site1 env ctx p.st a.fn g positions info a.args p.args { e | node = Core.EApp { fn = a.fn, args = p.args } }
                                 in
                                 if Array.isEmpty p.pre then
                                     body
@@ -780,8 +949,8 @@ partials st0 positions args =
         args
 
 
-site1 : Env -> Ctx -> St -> Expr -> QualName -> Array Int -> Info -> Array Expr -> Expr -> Out
-site1 env ctx st fn g positions info args e =
+site1 : Env -> Ctx -> St -> Expr -> QualName -> Array Int -> Info -> Array Expr -> Array Expr -> Expr -> Out
+site1 env ctx st fn g positions info orig args e =
     let
         paramTs =
             when fn.type_ is
@@ -806,14 +975,49 @@ site1 env ctx st fn g positions info args e =
                 )
                 kinds
 
-        none =
-            { st = st, expr = e }
+        desc _ =
+            String.join ","
+                (Array.map
+                    (\k ->
+                        when k.kind is
+                            Err why ->
+                                why
+
+                            Ok a ->
+                                when Array.get k.index orig is
+                                    Just o ->
+                                        kindOf o a
+
+                                    Nothing ->
+                                        "?"
+                    )
+                    kinds
+                )
+
+        logged at outcome =
+            if env.census then
+                logSite env ctx at g (desc {}) outcome
+
+            else
+                at
     in
-    if Array.isEmpty kinds || Array.isEmpty known || ctx.depth >= depthCap then
-        none
+    if Array.isEmpty kinds then
+        { st = st, expr = e }
+
+    else if Array.isEmpty known || ctx.depth >= depthCap then
+        { st =
+            logged st
+                (if Array.isEmpty known then
+                    "unknown"
+
+                 else
+                    "depth"
+                )
+        , expr = e
+        }
 
     else if opens info && Array.length args == Array.length info.params then
-        open env ctx st info fn args e
+        open env ctx (logged st "opened") info fn args e
 
     else
         let
@@ -822,7 +1026,7 @@ site1 env ctx st fn g positions info args e =
         in
         when r.copy is
             Nothing ->
-                { st = r.st, expr = e }
+                { st = logged r.st "nullary", expr = e }
 
             Just c ->
                 let
@@ -865,7 +1069,16 @@ site1 env ctx st fn g positions info args e =
                             other ->
                                 other
                 in
-                { st = r.st, expr = { e | node = Core.EApp { fn = { node = Core.EGlobal c.name, type_ = copyT, span = fn.span }, args = capArgs ++ rest } } }
+                { st =
+                    logged r.st
+                        (if c.fresh then
+                            "copied"
+
+                         else
+                            "shared"
+                        )
+                , expr = { e | node = Core.EApp { fn = { node = Core.EGlobal c.name, type_ = copyT, span = fn.span }, args = capArgs ++ rest } }
+                }
 
 
 opens : Info -> Bool
@@ -895,7 +1108,11 @@ classify ctx expected a =
                     Ok (Erase.retype (rowSubst (rowMatch declared target Dict.empty)) l)
 
                 Nothing ->
-                    Err "var"
+                    if Set.member n ctx.staticHere then
+                        Err "param-static"
+
+                    else
+                        Err "var"
 
         _ ->
             Err "other"
@@ -1171,7 +1388,7 @@ type alias Known =
     { index : Int, expr : Expr }
 
 
-specialise : Env -> Ctx -> St -> QualName -> Info -> Array Known -> Core.Span -> { st : St, copy : Maybe { name : QualName, caps : Array Cap } }
+specialise : Env -> Ctx -> St -> QualName -> Info -> Array Known -> Core.Span -> { st : St, copy : Maybe { name : QualName, caps : Array Cap, fresh : Bool } }
 specialise env ctx st g info known sp =
     let
         capNames =
@@ -1222,7 +1439,7 @@ specialise env ctx st g info known sp =
     else
         when Dict.get key st.copies is
             Just q ->
-                { st = st, copy = Just { name = q, caps = caps } }
+                { st = st, copy = Just { name = q, caps = caps, fresh = False } }
 
             Nothing ->
                 let
@@ -1310,13 +1527,13 @@ specialise env ctx st g info known sp =
                         normalise body1.n body1.expr
 
                     body3 =
-                        walk env { home = ctx.home, def = q, depth = ctx.depth + 1, lets = Dict.empty } { st | fresh = body2.n, copies = capBound.st.copies, made = capBound.st.made } body2.expr
+                        walk env { home = ctx.home, def = q, depth = ctx.depth + 1, lets = Dict.empty, staticHere = Set.empty } { st | fresh = body2.n, copies = capBound.st.copies, made = capBound.st.made, log = capBound.st.log } body2.expr
 
                     copied =
                         { node = Core.ELam { binders = allParams, body = body3.expr }, type_ = copyType, span = sp }
                 in
-                { st = { st | fresh = body3.st.fresh, copies = body3.st.copies, made = Array.pushLast { name = q, value = copied } body3.st.made }
-                , copy = Just { name = q, caps = caps }
+                { st = { st | fresh = body3.st.fresh, copies = body3.st.copies, made = Array.pushLast { name = q, value = copied, size = size body3.expr } body3.st.made, log = body3.st.log }
+                , copy = Just { name = q, caps = caps, fresh = True }
                 }
 
 

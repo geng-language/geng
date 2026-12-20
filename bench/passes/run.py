@@ -25,6 +25,13 @@ binary's, one pass at a time (Dnene191).
 `--keep` reuses the stages and the chain of an earlier run, for work on the
 Geng side only; the chain is extended to a pass it does not have yet. Every
 build and run is in an 8 GB scope.
+
+`--reports R ...` checks what the passes report too (§SH23): for each step
+checked, the binary runs the pass again from the step before with each
+report's variable set, into `reports/` beside the step, and the Geng side
+writes its own; each file has to be the binary's byte for byte, a file not
+written counting as an empty one. `GENG_DUMP_PASSED` is a directory, and its
+`.core` files are compared.
 """
 
 from __future__ import annotations
@@ -62,6 +69,18 @@ LISTS = {
 SIDES = {"geng-hs": [("arraytr", "transient")]}
 # Written in a step of the chain once the binary has written it whole.
 DONE = "done"
+# The reports in Geng, by the variable that asks the binary for each, in the
+# groups the binary is run with. The censuses are a run of their own: the quad
+# report has the binary run specialize, foldspec and transient again over a
+# run's input (`Core/Pass.hs`'s `inPlace`), and with a census asked too those
+# write it a second time.
+GROUPS = [
+    ["GENG_DUMP_PASSED", "GENG_INLINE_REPORT", "GENG_QUAD_REPORT", "GENG_INPLACE_REPORT", "GENG_DROP_REPORT", "GENG_APPEND_REPORT"],
+    ["GENG_FOLDSPEC_CENSUS", "GENG_TRANSIENT_CENSUS", "GENG_ARRAYTR_CENSUS", "GENG_FLOATIN_CENSUS"],
+]
+REPORTS = [r for g in GROUPS for r in g]
+# What the binary writes beside a step when the reports are asked for.
+REPORTED = "reported"
 # The passes in Geng so far.
 PORTED = ["none", "specialize", "foldspec", "transient", "arraytr", "arraypop", "mono", "inline", "inlinematch", "float", "floatin", "mutual", "tailcall", "case", "inplace", "drop", "appends"]
 
@@ -109,10 +128,46 @@ def side_steps(where: Path, steps: list[str], sides: list[tuple[str, str]], run_
     return None
 
 
+def report_env(out: Path, reports: list[str]) -> dict[str, str]:
+    return {name: str(out / name) for name in reports}
+
+
+def reported(where: Path, steps: list[str], passes: list[str], reports: list[str], run_one) -> str | None:
+    """The binary's reports for each step of `passes` it has not written them
+    for, from the step before, its stage thrown away; the first failure's
+    message, or None."""
+    if not reports:
+        return None
+    for i, name in enumerate(steps):
+        after = where / "hs" / f"{i:02}-{name}"
+        if name not in passes or not (after / DONE).exists():
+            continue
+        out = after / "reports"
+        if (out / REPORTED).exists() and set(reports) <= set((out / REPORTED).read_text().split()):
+            continue
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        before = where / "front" if i == 0 else where / "hs" / f"{i - 1:02}-{steps[i - 1]}"
+        failure = None
+        for group in GROUPS:
+            asked = [r for r in reports if r in group]
+            if not asked or failure is not None:
+                continue
+            scratch = out / "stage"
+            scratch.mkdir()
+            failure = run_one(name, before, scratch, report_env(out, asked))
+            shutil.rmtree(scratch, ignore_errors=True)
+        if failure is not None:
+            shutil.rmtree(out)
+            return f"{name}'s reports:\n{failure}"
+        (out / REPORTED).write_text("\n".join(reports) + "\n")
+    return None
+
+
 # STAGE AND CHAIN
 
 
-def stage_and_chain(target_name: str, jobs: int, only: list[str], keep: bool, upto: int, sides: list[tuple[str, str]]) -> list[Path]:
+def stage_and_chain(target_name: str, jobs: int, only: list[str], keep: bool, upto: int, sides: list[tuple[str, str]], passes: list[str], reports: list[str]) -> list[Path]:
     """Each case's directory, its `front` staged and the chain written up to
     the `upto`th step; the cases that do not build for the target are left
     out."""
@@ -163,12 +218,12 @@ def stage_and_chain(target_name: str, jobs: int, only: list[str], keep: bool, up
                     (after / DONE).write_text("")
                 before = after
 
-            def run_one(name: str, before: Path, out: Path) -> str | None:
-                env = {**base, "GENG_STAGE_READ": f"front:{before}", "GENG_STAGE_WRITE": f"passed:{out}", "GENG_CORE_PASSES": name}
+            def run_one(name: str, before: Path, out: Path, extra: dict[str, str] | None = None) -> str | None:
+                env = {**base, "GENG_STAGE_READ": f"front:{before}", "GENG_STAGE_WRITE": f"passed:{out}", "GENG_CORE_PASSES": name, **(extra or {})}
                 done = here.sh(target.compile_cmd(case.entry_module, str(where / "unused")), 600, env)
                 return None if done.returncode == 0 else done.stdout + done.stderr
 
-            failure = side_steps(where, steps, sides, run_one)
+            failure = side_steps(where, steps, sides, run_one) or reported(where, steps[: upto + 1], passes, reports, run_one)
             if failure is not None:
                 (where / "failed").write_text(failure)
             return where
@@ -179,9 +234,37 @@ def stage_and_chain(target_name: str, jobs: int, only: list[str], keep: bool, up
         return [w for w in ex.map(one, cases) if w is not None]
 
 
-def stage_front_end(upto: int, sides: list[tuple[str, str]]) -> Path:
-    """`compiler/`'s Main for node, staged and chained as a case is."""
-    where = WORK / "front-end"
+QUAD_MANIFEST = """[application]
+geng = "0.1.0 <= v"
+runtime = "node"
+source-directories = ["src"]
+
+[dependencies]
+"""
+
+
+def stage_quad(upto: int, sides: list[tuple[str, str]], passes: list[str], reports: list[str]) -> list[Path]:
+    """Each `corpus/quad/` case, built as `harness/quad.py` builds it, staged
+    and chained as the front end is: the cases written for the quadratic shapes
+    report, whose lines in the accept corpus are mostly the standard
+    library's."""
+    dirs = []
+    for case in sorted((REPO / "corpus" / "quad").iterdir()):
+        if not (case / "src").is_dir():
+            continue
+        app = WORK / "quad-apps" / case.name
+        if not (app / "geng.toml").exists():
+            shutil.rmtree(app, ignore_errors=True)
+            shutil.copytree(case / "src", app / "src")
+            (app / "geng.toml").write_text(QUAD_MANIFEST)
+        dirs.append(stage_front_end(upto, sides, passes, reports, WORK / "quad" / case.name, app))
+    return dirs
+
+
+def stage_front_end(upto: int, sides: list[tuple[str, str]], passes: list[str], reports: list[str],
+                    where: Path = WORK / "front-end", cwd: Path = REPO / "compiler") -> Path:  # fmt: skip
+    """`compiler/`'s Main for node, staged and chained as a case is; or, given
+    `where` and `cwd`, the application in `cwd`."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GENG_")}
     env.update({"PATH": f"{run.devbox_bin()}{os.pathsep}{env.get('PATH', '')}", "GENG_BIN": str(REPO / "compiler" / "geng"),
                 "GENG_STD": str(REPO / "std"), "GENG_JS_BACKEND": "binary"})  # fmt: skip
@@ -191,7 +274,7 @@ def stage_front_end(upto: int, sides: list[tuple[str, str]]) -> Path:
     if not (where / "front" / DONE).exists():
         shutil.rmtree(where, ignore_errors=True)
         (where / "front").mkdir(parents=True)
-        sh(cmd, REPO / "compiler", {**env, "GENG_STAGE_WRITE": f"front:{where / 'front'}"})
+        sh(cmd, cwd, {**env, "GENG_STAGE_WRITE": f"front:{where / 'front'}"})
         (where / "front" / DONE).write_text("")
     before = where / "front"
     for i, name in enumerate(chain("geng-hs")[: upto + 1]):
@@ -199,7 +282,7 @@ def stage_front_end(upto: int, sides: list[tuple[str, str]]) -> Path:
         if not (after / DONE).exists():
             shutil.rmtree(after, ignore_errors=True)
             after.mkdir(parents=True)
-            done = subprocess.run(capped(cmd), cwd=REPO / "compiler", capture_output=True, text=True,
+            done = subprocess.run(capped(cmd), cwd=cwd, capture_output=True, text=True,
                                   env={**env, "GENG_STAGE_READ": f"front:{before}", "GENG_STAGE_WRITE": f"passed:{after}", "GENG_CORE_PASSES": name})  # fmt: skip
             if done.returncode != 0:
                 shutil.rmtree(after)
@@ -207,12 +290,12 @@ def stage_front_end(upto: int, sides: list[tuple[str, str]]) -> Path:
             (after / DONE).write_text("")
         before = after
 
-    def run_one(name: str, before: Path, out: Path) -> str | None:
-        done = subprocess.run(capped(cmd), cwd=REPO / "compiler", capture_output=True, text=True,
-                              env={**env, "GENG_STAGE_READ": f"front:{before}", "GENG_STAGE_WRITE": f"passed:{out}", "GENG_CORE_PASSES": name})  # fmt: skip
+    def run_one(name: str, before: Path, out: Path, extra: dict[str, str] | None = None) -> str | None:
+        done = subprocess.run(capped(cmd), cwd=cwd, capture_output=True, text=True,
+                              env={**env, "GENG_STAGE_READ": f"front:{before}", "GENG_STAGE_WRITE": f"passed:{out}", "GENG_CORE_PASSES": name, **(extra or {})})  # fmt: skip
         return None if done.returncode == 0 else done.stdout[-3000:]
 
-    failure = side_steps(where, chain("geng-hs"), sides, run_one)
+    failure = side_steps(where, chain("geng-hs"), sides, run_one) or reported(where, chain("geng-hs")[: upto + 1], passes, reports, run_one)
     if failure is not None:
         sys.exit(f"!! front end: the binary's {failure}")
     return where
@@ -240,7 +323,27 @@ def build() -> list[str]:
 # COMPARE
 
 
-def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: bool, sides: list[tuple[str, str]]) -> tuple[list[str], int, dict[str, float]]:
+def same_reports(want: Path, got: Path, reports: list[str]) -> str | None:
+    """Where the Geng side's reports first differ from the binary's, or None.
+    A file not written reads as an empty one."""
+    for name in reports:
+        w, g = want / "reports" / name, got / "reports" / name
+        if name == "GENG_DUMP_PASSED":
+            files = sorted({p.name for d in (w, g) if d.is_dir() for p in d.glob("*.core")})
+            for f in files:
+                wb = (w / f).read_bytes() if (w / f).exists() else b""
+                gb = (g / f).read_bytes() if (g / f).exists() else b""
+                if wb != gb:
+                    return f"{name}/{f} is not the binary's ({len(wb)} bytes, Geng {len(gb)})"
+        else:
+            wb = w.read_bytes() if w.exists() else b""
+            gb = g.read_bytes() if g.exists() else b""
+            if wb != gb:
+                return f"{name} is not the binary's ({len(wb)} bytes, Geng {len(gb)})"
+    return None
+
+
+def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: bool, sides: list[tuple[str, str]], reports: list[str]) -> tuple[list[str], int, dict[str, float]]:
     """Each pass of `passes` on each directory's chain, against the binary's
     next step; the problems, how many stages were compared, and each pass's
     total time in the passes, in milliseconds, when `times`."""
@@ -258,8 +361,10 @@ def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: 
                 continue
             got = where / "geng" / f"{i:02}-{name}"
             shutil.rmtree(got, ignore_errors=True)
-            lines.append(f"{name}\t{before}\t{got}")
-            compared.append((name, want, got))
+            held = (want / "reports" / REPORTED).read_text().split() if (want / "reports" / REPORTED).exists() else []
+            asked = [r for r in reports if r in held]
+            lines.append(f"{name}\t{before}\t{got}" + (f"\t{','.join(asked)}" if asked else ""))
+            compared.append((name, want, got, asked))
         for name, after in sides:
             before = where / "hs" / f"{steps.index(after):02}-{after}"
             want = where / "hs" / f"side-{name}"
@@ -268,7 +373,7 @@ def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: 
             got = where / "geng" / f"side-{name}"
             shutil.rmtree(got, ignore_errors=True)
             lines.append(f"{name}\t{before}\t{got}")
-            compared.append((name, want, got))
+            compared.append((name, want, got, []))
         if not lines:
             return [], 0, {}
         jobs = where / "jobs.txt"
@@ -278,11 +383,11 @@ def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: 
         if done.returncode != 0:
             return [f"{where}: the driver failed:\n{done.stdout[-2000:]}{done.stderr[-2000:]}"], len(compared), {}
         spent: dict[str, float] = {}
-        for line, (name, _, _) in zip(done.stdout.splitlines(), compared):
+        for line, (name, _, _, _) in zip(done.stdout.splitlines(), compared):
             if "passes " in line:
                 spent[name] = spent.get(name, 0) + float(line.split("passes ")[1].split(",")[0])
         problems = []
-        for name, want, got in compared:
+        for name, want, got, asked in compared:
             for f in sorted(want.glob("*.corepb")):
                 g = got / f.name
                 if not g.exists():
@@ -291,6 +396,9 @@ def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: 
                 if f.read_bytes() != g.read_bytes():
                     problems.append(f"{got}: {f.name} is not the binary's ({f.stat().st_size} bytes, Geng {g.stat().st_size})")
                     break
+            differs = same_reports(want, got, asked)
+            if differs is not None:
+                problems.append(f"{got}: {differs}")
         return problems, len(compared), spent
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
@@ -309,7 +417,9 @@ def main() -> None:
     parser.add_argument("--passes", nargs="*", default=PORTED)
     parser.add_argument("--only", nargs="*", default=[])
     parser.add_argument("--front-end", action="store_true")
+    parser.add_argument("--quad", action="store_true", help="corpus/quad/'s cases too, for GENG_QUAD_REPORT")
     parser.add_argument("--times", action="store_true")
+    parser.add_argument("--reports", nargs="*", default=[], help=f"the reports to check, of {REPORTS}")
     args = parser.parse_args()
     cmd = build()
     failed = False
@@ -317,11 +427,11 @@ def main() -> None:
         steps = chain(t)
         sides = sides_of(t, args.passes)
         start = time.monotonic()
-        dirs = stage_and_chain(t, args.jobs, args.only, args.keep, reach(t, args.passes), sides)
+        dirs = stage_and_chain(t, args.jobs, args.only, args.keep, reach(t, args.passes), sides, args.passes, args.reports)
         broken = [d for d in dirs if (d / "failed").exists()]
         for d in broken:
             print(f"!! {t}: the binary's chain stopped at {d}: {(d / 'failed').read_text()[:400]}")
-        problems, compared, totals = check(cmd, dirs, lambda _w, s=steps: s, args.passes, args.times, sides)
+        problems, compared, totals = check(cmd, dirs, lambda _w, s=steps: s, args.passes, args.times, sides, args.reports)
         for p in problems:
             print(f"!! {t}: {p}")
         print(f"{t}: {len(dirs)} cases, {compared - len(problems)} of {compared} stages the binary's ({time.monotonic() - start:.0f} s)")
@@ -331,12 +441,20 @@ def main() -> None:
     if args.front_end:
         steps = chain("geng-hs")
         sides = sides_of("geng-hs", args.passes)
-        where = stage_front_end(reach("geng-hs", args.passes), sides)
-        problems, compared, totals = check(cmd, [where], lambda _w: steps, args.passes, True, sides)
+        where = stage_front_end(reach("geng-hs", args.passes), sides, args.passes, args.reports)
+        problems, compared, totals = check(cmd, [where], lambda _w: steps, args.passes, True, sides, args.reports)
         for p in problems:
             print(f"!! front end: {p}")
         print(f"front end: {compared - len(problems)} of {compared} stages the binary's; Geng's time in each pass: "
               + ", ".join(f"{k} {v / 1000:.2f} s" for k, v in totals.items()))  # fmt: skip
+        failed = failed or bool(problems)
+    if args.quad:
+        steps = chain("geng-hs")
+        dirs = stage_quad(reach("geng-hs", args.passes), sides_of("geng-hs", args.passes), args.passes, args.reports)
+        problems, compared, _ = check(cmd, dirs, lambda _w: steps, args.passes, False, sides_of("geng-hs", args.passes), args.reports)
+        for p in problems:
+            print(f"!! quad: {p}")
+        print(f"quad: {len(dirs)} cases, {compared - len(problems)} of {compared} stages the binary's")
         failed = failed or bool(problems)
     sys.exit(1 if failed else 0)
 

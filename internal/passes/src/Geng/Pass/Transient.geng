@@ -1,4 +1,4 @@
-module Geng.Pass.Transient exposing (calls, mentions, run, selfOnly)
+module Geng.Pass.Transient exposing (calls, census, mentions, run, selfOnly)
 
 {-| A `Dict` updated in place in a loop that keeps no old version of it:
 `Core/Pass/Transient.hs` (`m3-fold.md` §FL10, §FL11, D579, D582, D584;
@@ -6,7 +6,7 @@ module Geng.Pass.Transient exposing (calls, mentions, run, selfOnly)
 give the rule, which loops, and `Set`'s twins; this is that rule, step for
 step.
 
-The census `GENG_TRANSIENT_CENSUS` writes is not here (§SH19 step 5).
+`census` is the census `GENG_TRANSIENT_CENSUS` writes.
 
 -}
 
@@ -82,21 +82,101 @@ type alias Ck =
 
 run : Array Core.Module -> Result String (Array Core.Module)
 run given =
+    setUp given
+        |> Result.andThen
+            (\ready ->
+                when ready is
+                    Nothing ->
+                        Ok given
+
+                    Just r ->
+                        Array.foldl
+                            (\m acc -> Result.andThen (\done -> Result.map (\one -> Array.pushLast one done) (module_ r.owner r.twins m)) acc)
+                            (Ok [])
+                            r.withSet
+            )
+
+
+{-| `GENG_TRANSIENT_CENSUS`: a line for every function that calls itself and
+takes a `Dict` or a `Set`, its module and name, the parameter, and whether
+the loop was `taken` or `refused`; the modules in `Canonical` order. The
+pass's own rule is asked again, over the modules the pass reads. -}
+census : Array Core.Module -> Result String String
+census given =
+    setUp given
+        |> Result.map
+            (\ready ->
+                when ready is
+                    Nothing ->
+                        ""
+
+                    Just r ->
+                        Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) r.withSet
+                            |> Array.mapAndFlatten
+                                (\m ->
+                                    Array.mapAndFlatten
+                                        (\b ->
+                                            when b.value.node is
+                                                Core.ELam l ->
+                                                    let
+                                                        q =
+                                                            { home = m.name, name = b.binder.name }
+                                                    in
+                                                    if calls (Walk.qualKey q) l.body then
+                                                        let
+                                                            taken =
+                                                                loop r.owner r.twins q b.value /= Nothing
+                                                        in
+                                                        Array.mapAndKeepJust
+                                                            (\p ->
+                                                                if isVersionType p.type_ then
+                                                                    Just
+                                                                        (String.join "\t"
+                                                                            [ m.name.module_
+                                                                            , b.binder.name
+                                                                            , p.name
+                                                                            , if taken then
+                                                                                "taken"
+
+                                                                              else
+                                                                                "refused"
+                                                                            ]
+                                                                            ++ "\n"
+                                                                        )
+
+                                                                else
+                                                                    Nothing
+                                                            )
+                                                            l.binders
+
+                                                    else
+                                                        []
+
+                                                _ ->
+                                                    []
+                                        )
+                                        m.defs
+                                )
+                            |> String.join ""
+            )
+
+
+{-| The owner primitive, the twins and the modules with `Set`'s twins, or
+`Nothing` when the program has no `Dict`, which the pass then leaves. -}
+setUp : Array Core.Module -> Result String (Maybe { owner : UInt32, twins : Set String, withSet : Array Core.Module })
+setUp given =
     when Array.findFirst (\n -> n == "dict_owner") Prim.names is
         Nothing ->
             Err "Core.Pass.Transient: the primitive table has no dict_owner"
 
         Just found ->
             let
-                owner =
-                    UInt32.fromIntWrap found.index
-
                 isHome home m =
                     m.name.package == home.package && m.name.module_ == home.module_
             in
             when Array.findFirst (isHome dictModule) given is
                 Nothing ->
-                    Ok given
+                    Ok Nothing
 
                 Just dict ->
                     let
@@ -126,11 +206,7 @@ run given =
                                 dictTwins
                                 withSet
                     in
-                    Array.foldl
-                        (\m acc -> Result.andThen (\done -> Result.map (\one -> Array.pushLast one done) (module_ owner twins m)) acc)
-                        (Ok [])
-                        withSet
-                        |> Result.andThen Ok
+                    Ok (Just { owner = UInt32.fromIntWrap found.index, twins = twins, withSet = withSet })
 
 
 -- SET'S TWINS

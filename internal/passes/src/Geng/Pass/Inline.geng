@@ -1,4 +1,4 @@
-module Geng.Pass.Inline exposing (Mode(..), run)
+module Geng.Pass.Inline exposing (Mode(..), account, run)
 
 {-| Small functions inlined across modules, and the cases that leaves known
 folded away: `Core/Pass/Inline.hs` (`m2-beam-toptier.md` §TT11, D442, D792;
@@ -17,8 +17,8 @@ and fuel, so the order changes nothing in what any of them becomes.
 A Haskell guard that fails falls to the next alternative; here each guarded
 alternative answers a `Maybe` of its answer, and `orElse` tries the next.
 
-The pass's account of the calls it left (`GENG_INLINE_REPORT`) is not here
-(§SH19 step 5).
+`account` is the pass's account of the calls it left, which
+`GENG_INLINE_REPORT` writes (§SH23).
 
 -}
 
@@ -224,6 +224,178 @@ rebuild space finished m =
 
     else
         FoldSpec.putBack space m mine []
+
+
+{-| `GENG_INLINE_REPORT` (D1005): every call of a top-level function in the
+pass's output, and why the pass left it a call, a line each with the file's
+module, the row and column, the function called and the reason, the modules
+in `Canonical` order. The pass's own rules are asked again of the bodies as
+it left them, which are the bodies it judged; a call it would open and did
+not is one its mode or the call's shape kept. `Core/Pass/Inline.hs`'s
+`account`, and `Generate.hs`'s `inlineNote` for the line. -}
+account : Mode -> Array Core.Module -> String
+account mode given =
+    let
+        sorted =
+            Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) given
+
+        defs =
+            Array.mapAndFlatten (\m -> Array.map (\b -> { name = { home = m.name, name = b.binder.name }, type_ = b.binder.type_, value = b.value }) m.defs) sorted
+
+        byKey =
+            Array.foldl (\d acc -> Dict.set (Walk.qualKey d.name) d.value acc) Dict.empty defs
+
+        externs =
+            Array.foldl (\m acc -> Array.foldl (\x inner -> Set.set (Walk.qualKey { home = m.name, name = x.binder.name }) inner) acc m.externs) Set.empty sorted
+
+        cyclic =
+            FoldSpec.recursion defs
+
+        marked =
+            Array.foldl (\m acc -> Array.foldl (\q inner -> Set.set (Walk.qualKey q) inner) acc m.inline) Set.empty sorted
+
+        why q args =
+            let
+                k =
+                    Walk.qualKey q
+            in
+            if Set.member k externs then
+                Just "it is an extern"
+
+            else if Set.member k cyclic.self || Set.member k cyclic.mutual then
+                Just "it is recursive, in a group that can reach itself"
+
+            else
+                when Dict.get k byKey is
+                    Nothing ->
+                        Nothing
+
+                    Just v ->
+                        when v.node is
+                            Core.ELam l ->
+                                when offence externs l.body is
+                                    Just what ->
+                                        Just ("its body has " ++ what)
+
+                                    Nothing ->
+                                        if size l.body > sizeLimit && Basics.not (Set.member (Walk.qualKey (source q)) marked) then
+                                            Just ("its body is " ++ String.fromInt (size l.body) ++ " nodes, and the limit is " ++ String.fromInt sizeLimit)
+
+                                        else if mode == Matched then
+                                            Just "JavaScript's narrow set opens only a call a case is decided by"
+
+                                        else if Array.length args /= Array.length l.binders then
+                                            Just ("it takes " ++ String.fromInt (Array.length l.binders) ++ " arguments, and it is given " ++ String.fromInt (Array.length args))
+
+                                        else
+                                            Just "the definition's fuel ran out, or the call is where the pass does not look"
+
+                            _ ->
+                                Just "it is not a function written as one"
+
+        notesIn m e =
+            let
+                here =
+                    when e.node is
+                        Core.EApp a ->
+                            when a.fn.node is
+                                Core.EGlobal q ->
+                                    when why q a.args is
+                                        Just reason ->
+                                            let
+                                                file =
+                                                    Array.findFirst (\f -> f.id == e.span.file) m.files
+                                                        |> Maybe.map (\found -> found.value.name)
+                                                        |> Maybe.withDefault m.name
+                                            in
+                                            [ String.join "\t" [ file.module_, String.fromUInt32 e.span.startRow, String.fromUInt32 e.span.startCol, q.home.module_ ++ "." ++ q.name, reason ] ++ "\n" ]
+
+                                        Nothing ->
+                                            []
+
+                                _ ->
+                                    []
+
+                        _ ->
+                            []
+            in
+            here ++ Array.mapAndFlatten (notesIn m) (Walk.children e)
+    in
+    String.join "" (Array.mapAndFlatten (\m -> Array.mapAndFlatten (\b -> notesIn m b.value) m.defs) sorted)
+
+
+{-| What in a body keeps it from being opened, as `inlinable` judges it: the
+first node it refuses, in words. -}
+offence : Set String -> Expr -> Maybe String
+offence externs e =
+    let
+        own =
+            when e.node is
+                Core.ELam _ ->
+                    Just "a lambda"
+
+                Core.ELetRec _ ->
+                    Just "a recursive let"
+
+                Core.EJoin _ ->
+                    Just "a join point"
+
+                Core.EJump _ ->
+                    Just "a jump"
+
+                Core.ETyLam _ ->
+                    Just "a type abstraction"
+
+                Core.ETyApp _ ->
+                    Just "a type application"
+
+                Core.EWitLam _ ->
+                    Just "a witness abstraction"
+
+                Core.EWitApp _ ->
+                    Just "a witness application"
+
+                Core.EPrim p ->
+                    when Prim.name p.op is
+                        Just "debug_log" ->
+                            Just "a Debug.log"
+
+                        Just n ->
+                            if String.startsWith "task_" n || String.startsWith "source_" n then
+                                Just "a task primitive"
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+
+                Core.EGlobal q ->
+                    if Set.member (Walk.qualKey q) externs then
+                        Just "a reference to an extern"
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    when own is
+        Just _ ->
+            own
+
+        Nothing ->
+            Array.foldl
+                (\c acc ->
+                    when acc is
+                        Just _ ->
+                            acc
+
+                        Nothing ->
+                            offence externs c
+                )
+                Nothing
+                (Walk.children e)
 
 
 {-| The binding a specialized or monomorphic copy was made from. -}
