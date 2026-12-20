@@ -1,0 +1,2310 @@
+module Geng.Pass.ArrayTransient exposing (run)
+
+{-| An `Array` a loop only appends to, grown through C7's transient:
+`Core/Pass/ArrayTransient.hs` (D656, D697, D699, D713, Dgmk34;
+`m3-pushlast.md` §PL5, §PL16, §PL17; `m4-self-host.md` §SH21). The Haskell's
+comments give the rules A, B and C, the pop pushed back, the element written
+in place, and the safety check `linear`; this is them, step for step, `run
+False` as `arraytr` and `run True` as `arraypop`.
+
+A Haskell guard that fails falls to the next alternative; here each guarded
+alternative answers a `Maybe` of its answer, and `orElse` tries the next.
+
+The census `GENG_ARRAYTR_CENSUS` writes and `writtenAt`, which only the
+quadratic shapes report reads, are not here (§SH19 step 5).
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Bind, Binder, Expr, QualName, Type)
+import Geng.Core.Prim as Prim
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Transient as Transient
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+import UInt32
+
+
+type alias Codes =
+    { trFromArray : UInt32
+    , trToArray : UInt32
+    , trPush : UInt32
+    , trSet : UInt32
+    , trGet : UInt32
+    , trLength : UInt32
+    , trSlice : UInt32
+    , aLength : UInt32
+    , aGet : UInt32
+    , iAdd : UInt32
+    , iSub : UInt32
+    , iLt : UInt32
+    }
+
+
+codes : Result String Codes
+codes =
+    let
+        at name =
+            Array.findFirst (\n -> n == name) Prim.names
+                |> Maybe.map (\found -> UInt32.fromIntWrap found.index)
+                |> Result.fromMaybe ("Core.Pass.ArrayTransient: the primitive table has no " ++ name)
+
+        with name rest =
+            Result.andThen (\f -> Result.map f (at name)) rest
+    in
+    Ok (\a b c d e f g h i j k l -> { trFromArray = a, trToArray = b, trPush = c, trSet = d, trGet = e, trLength = f, trSlice = g, aLength = h, aGet = i, iAdd = j, iSub = k, iLt = l })
+        |> with "tr_from_array"
+        |> with "tr_to_array"
+        |> with "tr_push"
+        |> with "tr_set"
+        |> with "tr_get"
+        |> with "tr_length"
+        |> with "tr_slice"
+        |> with "arr_length"
+        |> with "arr_get"
+        |> with "i32_add"
+        |> with "i32_sub"
+        |> with "i32_lt"
+
+
+{-| The pass; with `True`, `arraypop`, only a loop that writes an element in
+place. -}
+run : Bool -> Array Core.Module -> Result String (Array Core.Module)
+run popsOnly given =
+    Result.andThen
+        (\c -> Array.foldl (\m acc -> Result.andThen (\done -> Result.map (\one -> Array.pushLast one done) (module_ c popsOnly m)) acc) (Ok []) given)
+        codes
+
+
+module_ : Codes -> Bool -> Core.Module -> Result String Core.Module
+module_ c popsOnly m =
+    let
+        results =
+            Array.map (\b -> { bind = b, found = loop c popsOnly { home = m.name, name = b.binder.name } b.value }) m.defs
+    in
+    if Array.all (\r -> r.found == Nothing) results then
+        Ok m
+
+    else
+        let
+            defs =
+                Array.mapAndFlatten
+                    (\r ->
+                        when r.found is
+                            Nothing ->
+                                [ r.bind ]
+
+                            Just f ->
+                                [ { binder = r.bind.binder, value = f.entry }, f.copy ]
+                    )
+                    results
+        in
+        Specialize.reorder m.name defs
+            |> Result.map
+                (\ordered ->
+                    { m
+                        | defs = Array.flatten ordered
+                        , defsRec =
+                            Array.mapAndKeepJust
+                                (\g ->
+                                    if Array.length g > 1 then
+                                        Just (Array.map (\b -> { home = m.name, name = b.binder.name }) g)
+
+                                    else
+                                        Nothing
+                                )
+                                ordered
+                    }
+                )
+
+
+-- NAMES AND TYPES
+
+
+core : String -> Core.ModuleName
+core m =
+    { package = "core", module_ = m }
+
+
+qual : String -> String -> QualName
+qual m n =
+    { home = core m, name = n }
+
+
+isHome : Core.ModuleName -> Core.ModuleName -> Bool
+isHome a b =
+    a.package == b.package && a.module_ == b.module_
+
+
+qualIs : QualName -> QualName -> Bool
+qualIs a b =
+    isHome a.home b.home && a.name == b.name
+
+
+base : String -> String
+base name =
+    when String.firstIndexOf "$" name is
+        Just i ->
+            String.takeFirst i name
+
+        Nothing ->
+            name
+
+
+tTransient : Type -> Type
+tTransient e =
+    Core.TCon { name = qual "Array.Transient" "Transient", args = [ e ] }
+
+
+arrayType : QualName
+arrayType =
+    qual "Array" "Array"
+
+
+tArray : Type -> Type
+tArray e =
+    Core.TCon { name = arrayType, args = [ e ] }
+
+
+tInt : Type
+tInt =
+    Core.TCon { name = qual "Basics" "Int", args = [] }
+
+
+tBool : Type
+tBool =
+    Core.TCon { name = qual "Basics" "Bool", args = [] }
+
+
+record : Array Core.FieldType -> Type
+record fs =
+    Core.TRecord { fields = fs, row = Nothing, alias = Nothing }
+
+
+-- SHAPES
+
+
+type Shape
+    = Bare Type
+    | Field { field : String, element : Type, fields : Array Core.FieldType }
+
+
+type Kind
+    = Whole
+    | Part
+    | Outer
+    | Popped { src : Expr, n : Expr }
+
+
+type Wrap
+    = Unwrapped
+    | InResult Type
+    | InMaybe
+
+
+isUnwrapped : Wrap -> Bool
+isUnwrapped w =
+    when w is
+        Unwrapped ->
+            True
+
+        _ ->
+            False
+
+
+wrapType : Wrap -> Type -> Type
+wrapType w t =
+    when w is
+        Unwrapped ->
+            t
+
+        InResult err ->
+            Core.TCon { name = qual "Result" "Result", args = [ err, t ] }
+
+        InMaybe ->
+            Core.TCon { name = qual "Maybe" "Maybe", args = [ t ] }
+
+
+wrappedShapes : Type -> Array { wrap : Wrap, shape : Shape }
+wrappedShapes t =
+    Array.map (\s -> { wrap = Unwrapped, shape = s }) (shapes t)
+        ++ (when t is
+                Core.TCon c ->
+                    if qualIs c.name (qual "Result" "Result") then
+                        when c.args is
+                            [ err, x ] ->
+                                Array.map (\s -> { wrap = InResult err, shape = s }) (shapes x)
+
+                            _ ->
+                                []
+
+                    else if qualIs c.name (qual "Maybe" "Maybe") then
+                        when c.args is
+                            [ x ] ->
+                                Array.map (\s -> { wrap = InMaybe, shape = s }) (shapes x)
+
+                            _ ->
+                                []
+
+                    else
+                        []
+
+                _ ->
+                    []
+           )
+
+
+holding : Wrap -> QualName
+holding w =
+    when w is
+        InMaybe ->
+            qual "Maybe" "Just"
+
+        _ ->
+            qual "Result" "Ok"
+
+
+empty_ : Wrap -> QualName
+empty_ w =
+    when w is
+        InMaybe ->
+            qual "Maybe" "Nothing"
+
+        _ ->
+            qual "Result" "Err"
+
+
+outerVersion : Ck -> Type
+outerVersion ck =
+    wrapType ck.wrap (versionType ck.shape)
+
+
+outerTransient : Ck -> Type
+outerTransient ck =
+    wrapType ck.wrap (transientType ck.shape)
+
+
+arrayOf : Type -> Maybe Type
+arrayOf t =
+    when t is
+        Core.TCon c ->
+            when c.args is
+                [ e ] ->
+                    if qualIs c.name arrayType then
+                        Just e
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+shapes : Type -> Array Shape
+shapes t =
+    when arrayOf t is
+        Just e ->
+            [ Bare e ]
+
+        Nothing ->
+            when t is
+                Core.TRecord r ->
+                    if r.row == Nothing then
+                        Array.mapAndKeepJust (\f -> Maybe.map (\e -> Field { field = f.field, element = e, fields = r.fields }) (arrayOf f.type_)) r.fields
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+
+versionType : Shape -> Type
+versionType s =
+    when s is
+        Bare e ->
+            tArray e
+
+        Field f ->
+            record f.fields
+
+
+transientType : Shape -> Type
+transientType s =
+    when s is
+        Bare e ->
+            tTransient e
+
+        Field f ->
+            record
+                (Array.map
+                    (\g ->
+                        if g.field == f.field then
+                            { field = g.field, type_ = tTransient f.element }
+
+                        else
+                            g
+                    )
+                    f.fields
+                )
+
+
+element : Shape -> Type
+element s =
+    when s is
+        Bare e ->
+            e
+
+        Field f ->
+            f.element
+
+
+kindType : Ck -> Kind -> Type
+kindType ck k =
+    when k is
+        Whole ->
+            transientType ck.shape
+
+        Part ->
+            tTransient (element ck.shape)
+
+        Popped _ ->
+            tTransient (element ck.shape)
+
+        Outer ->
+            outerTransient ck
+
+
+-- THE LOOP
+
+
+type alias Ck =
+    { codes : Codes
+    , loop : String
+    , copy : QualName
+    , copyType : Type
+    , arity : Int
+    , pos : Int
+    , shape : Shape
+    , wrap : Wrap
+    }
+
+
+loop : Codes -> Bool -> QualName -> Expr -> Maybe { entry : Expr, copy : Bind }
+loop c popsOnly q value =
+    when { node = value.node, type_ = value.type_ } is
+        { node = Core.ELam l, type_ = Core.TFun ft } ->
+            if Transient.selfOnly (Walk.qualKey q) (Array.length l.binders) l.body && Transient.calls (Walk.qualKey q) l.body then
+                Array.indexedFoldl
+                    (\i p found ->
+                        when found is
+                            Just _ ->
+                                found
+
+                            Nothing ->
+                                Array.foldl
+                                    (\ws inner ->
+                                        when inner is
+                                            Just _ ->
+                                                inner
+
+                                            Nothing ->
+                                                if wrapType ws.wrap (versionType ws.shape) == ft.result then
+                                                    attempt c popsOnly q l.binders ft.args ft.result value.span l.body i ws.wrap ws.shape
+
+                                                else
+                                                    Nothing
+                                    )
+                                    Nothing
+                                    (wrappedShapes p.type_)
+                    )
+                    Nothing
+                    l.binders
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+attempt : Codes -> Bool -> QualName -> Array Binder -> Array Type -> Type -> Core.Span -> Expr -> Int -> Wrap -> Shape -> Maybe { entry : Expr, copy : Bind }
+attempt c popsOnly q ps ts r sp body pos w s =
+    let
+        qt =
+            { home = q.home, name = q.name ++ "$at" }
+
+        tt =
+            wrapType w (transientType s)
+
+        copyType =
+            Core.TFun
+                { args =
+                    Array.indexedMap
+                        (\j t ->
+                            if j == pos then
+                                tt
+
+                            else
+                                t
+                        )
+                        ts
+                , result = tt
+                }
+
+        ck =
+            { codes = c, loop = Walk.qualKey q, copy = qt, copyType = copyType, arity = Array.length ps, pos = pos, shape = s, wrap = w }
+
+        var b =
+            { node = Core.EVar b.name, type_ = b.type_, span = b.span }
+    in
+    when Array.get pos ps is
+        Nothing ->
+            Nothing
+
+        Just p ->
+            top ck (Dict.singleton p.name (topKind ck)) body
+                |> Maybe.andThen
+                    (\rewritten ->
+                        if (grows c rewritten || writes c rewritten) && (Basics.not popsOnly || writes c rewritten) && linear c p.name rewritten then
+                            let
+                                ps2 =
+                                    Array.indexedMap
+                                        (\j b ->
+                                            if j == pos then
+                                                { b | type_ = tt }
+
+                                            else
+                                                b
+                                        )
+                                        ps
+
+                                args =
+                                    Array.indexedMap
+                                        (\j b ->
+                                            if j == pos then
+                                                enterTop ck (var b)
+
+                                            else
+                                                var b
+                                        )
+                                        ps
+
+                                entered =
+                                    { node = Core.EApp { fn = { node = Core.EGlobal qt, type_ = copyType, span = sp }, args = args }, type_ = tt, span = sp }
+                            in
+                            Just
+                                { entry = { node = Core.ELam { binders = ps, body = leaveTop ck entered }, type_ = Core.TFun { args = ts, result = r }, span = sp }
+                                , copy = { binder = { name = qt.name, type_ = copyType, span = sp }, value = { node = Core.ELam { binders = ps2, body = rewritten }, type_ = copyType, span = sp } }
+                                }
+
+                        else
+                            Nothing
+                    )
+
+
+-- THE SAFETY CHECK
+
+
+type alias Live =
+    Dict String Bool
+
+
+linear : Codes -> String -> Expr -> Bool
+linear c version body =
+    useIn c (Dict.singleton version True) body /= Nothing
+
+
+partName : String -> String -> String
+partName r f =
+    r ++ "." ++ f
+
+
+isPartOf : String -> String -> Bool
+isPartOf x k =
+    String.startsWith (x ++ ".") k
+
+
+useAll : Codes -> Live -> Array Expr -> Maybe Live
+useAll c st xs =
+    Array.foldl (\x acc -> Maybe.andThen (\a -> useIn c a x) acc) (Just st) xs
+
+
+liveAt : String -> Live -> Bool
+liveAt k st =
+    Maybe.withDefault True (Dict.get k st)
+
+
+useIn : Codes -> Live -> Expr -> Maybe Live
+useIn c st e =
+    let
+        keys =
+            Set.fromArray (Dict.keys st)
+
+        whole x =
+            Maybe.withDefault False (Dict.get x st) && Dict.foldl (\k v acc -> acc && (Basics.not (isPartOf x k) || v)) True st
+
+        readable a =
+            when a.node is
+                Core.EVar x ->
+                    if Dict.member x st then
+                        Just (whole x)
+
+                    else
+                        Nothing
+
+                Core.EAccess acc ->
+                    when acc.base.node is
+                        Core.EVar r ->
+                            if Dict.member r st then
+                                Just (Maybe.withDefault False (Dict.get r st) && liveAt (partName r acc.field) st)
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        children s =
+            useAll c s (Walk.children e)
+    in
+    when e.node is
+        Core.EVar x ->
+            if Dict.member x st then
+                if whole x then
+                    Just (Dict.set x False st)
+
+                else
+                    Nothing
+
+            else
+                Just st
+
+        Core.EPrim p ->
+            when Array.popFirst p.args is
+                Just { first = a, rest = rest } ->
+                    if p.op == c.trLength || p.op == c.trGet || p.op == c.trSlice then
+                        when readable a is
+                            Just k ->
+                                if k then
+                                    useAll c st rest
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                children st
+
+                    else
+                        children st
+
+                Nothing ->
+                    children st
+
+        Core.EAccess acc ->
+            when acc.base.node is
+                Core.EVar r ->
+                    if Dict.member r st then
+                        if Basics.not (holdsTransient e.type_) then
+                            Just st
+
+                        else
+                            let
+                                part =
+                                    partName r acc.field
+                            in
+                            if Maybe.withDefault False (Dict.get r st) && liveAt part st then
+                                Just (Dict.set part False st)
+
+                            else
+                                Nothing
+
+                    else
+                        children st
+
+                _ ->
+                    children st
+
+        Core.ELam l ->
+            if Transient.mentions keys l.body then
+                Nothing
+
+            else
+                Just st
+
+        Core.ELetRec l ->
+            if Array.any (\b -> Transient.mentions keys b.value) l.binds then
+                Nothing
+
+            else
+                useIn c st l.body
+
+        Core.EJoin _ ->
+            if Transient.mentions keys e then
+                Nothing
+
+            else
+                Just st
+
+        Core.EJump _ ->
+            if Transient.mentions keys e then
+                Nothing
+
+            else
+                Just st
+
+        Core.ELet l ->
+            Array.foldl (\b acc -> Maybe.andThen (\a -> Maybe.map (bindLive b.binder) (useIn c a b.value)) acc) (Just st) l.binds
+                |> Maybe.andThen (\after -> useIn c after l.body)
+
+        Core.ECase cs ->
+            useIn c st cs.scrutinee
+                |> Maybe.andThen
+                    (\after ->
+                        let
+                            outs =
+                                Array.foldl
+                                    (\alt acc -> Maybe.map2 Array.pushLast (useIn c (Array.foldr bindLive after (Walk.patternBinders alt.pattern)) alt.body) acc)
+                                    (Just [])
+                                    cs.alts
+                                    |> Maybe.andThen
+                                        (\done ->
+                                            when cs.fallback is
+                                                Just f ->
+                                                    Maybe.map (\one -> Array.pushLast one done) (useIn c after f)
+
+                                                Nothing ->
+                                                    Just done
+                                        )
+                        in
+                        Maybe.map (\all -> Array.foldl (\m acc -> Dict.foldl (\k v inner -> Dict.set k (v && Maybe.withDefault True (Dict.get k inner)) inner) acc m) after all) outs
+                    )
+
+        Core.EUpdate u ->
+            when u.base.node is
+                Core.EVar r ->
+                    if Dict.member r st then
+                        if Basics.not (Maybe.withDefault False (Dict.get r st)) then
+                            Nothing
+
+                        else
+                            useAll c st (Array.map .value u.fields)
+                                |> Maybe.andThen
+                                    (\after ->
+                                        let
+                                            replaced =
+                                                Array.map .field u.fields
+
+                                            copied =
+                                                Array.keepIf (\f -> Basics.not (Array.member f.field replaced) && holdsTransient f.type_) (recordFields u.base.type_)
+                                        in
+                                        if Array.all (\f -> liveAt (partName r f.field) after) copied then
+                                            Just (Dict.set r False after)
+
+                                        else
+                                            Nothing
+                                    )
+
+                    else
+                        children st
+
+                _ ->
+                    children st
+
+        _ ->
+            children st
+
+
+{-| `Map.unionsWith (&&)` over the branches, the subject's first: a name is
+live after the case only if every branch left it so. -}
+bindLive : Binder -> Live -> Live
+bindLive b m =
+    let
+        cleared =
+            Dict.foldl
+                (\k v acc ->
+                    if isPartOf b.name k then
+                        acc
+
+                    else
+                        Dict.set k v acc
+                )
+                Dict.empty
+                m
+    in
+    if holdsTransient b.type_ then
+        Dict.set b.name True cleared
+
+    else
+        Dict.remove b.name cleared
+
+
+holdsTransient : Type -> Bool
+holdsTransient t =
+    when t is
+        Core.TCon c ->
+            qualIs c.name (qual "Array.Transient" "Transient") || Array.any holdsTransient c.args
+
+        Core.TRecord r ->
+            Array.any (\f -> holdsTransient f.type_) r.fields
+
+        Core.TFun f ->
+            Array.any holdsTransient (Array.pushFirst f.result f.args)
+
+        Core.TForall f ->
+            holdsTransient f.body
+
+        Core.TVar _ ->
+            False
+
+
+primIs : UInt32 -> Expr -> Bool
+primIs op e =
+    when e.node is
+        Core.EPrim p ->
+            p.op == op
+
+        _ ->
+            False
+
+
+grows : Codes -> Expr -> Bool
+grows c e =
+    primIs c.trPush e || Array.any (grows c) (Walk.children e)
+
+
+writes : Codes -> Expr -> Bool
+writes c e =
+    primIs c.trSet e || Array.any (writes c) (Walk.children e)
+
+
+-- ENTERING AND LEAVING
+
+
+top : Ck -> Names -> Expr -> Maybe Expr
+top ck =
+    if isUnwrapped ck.wrap then
+        conv ck
+
+    else
+        convOuter ck
+
+
+topKind : Ck -> Kind
+topKind ck =
+    if isUnwrapped ck.wrap then
+        Whole
+
+    else
+        Outer
+
+
+enterTop : Ck -> Expr -> Expr
+enterTop ck =
+    if isUnwrapped ck.wrap then
+        enter ck ck.shape
+
+    else
+        enterOuter ck
+
+
+leaveTop : Ck -> Expr -> Expr
+leaveTop ck =
+    if isUnwrapped ck.wrap then
+        leave ck ck.shape
+
+    else
+        leaveOuter ck
+
+
+enterOuter : Ck -> Expr -> Expr
+enterOuter ck e =
+    let
+        rewrapped =
+            rewrap ck e (versionType ck.shape) (outerTransient ck) (enter ck ck.shape)
+    in
+    when e.node is
+        Core.ECtor c ->
+            if qualIs c.name (holding ck.wrap) then
+                when c.args is
+                    [ x ] ->
+                        { node = Core.ECtor { name = c.name, tag = c.tag, args = [ enter ck ck.shape x ] }, type_ = outerTransient ck, span = e.span }
+
+                    _ ->
+                        if qualIs c.name (empty_ ck.wrap) then
+                            { e | type_ = outerTransient ck }
+
+                        else
+                            rewrapped
+
+            else if qualIs c.name (empty_ ck.wrap) then
+                { e | type_ = outerTransient ck }
+
+            else
+                rewrapped
+
+        _ ->
+            rewrapped
+
+
+leaveOuter : Ck -> Expr -> Expr
+leaveOuter ck e =
+    rewrap ck e (transientType ck.shape) (outerVersion ck) (leave ck ck.shape)
+
+
+u32 : Int -> UInt32
+u32 =
+    UInt32.fromIntWrap
+
+
+rewrap : Ck -> Expr -> Type -> Type -> (Expr -> Expr) -> Expr
+rewrap ck e inner t f =
+    let
+        sp =
+            e.span
+
+        x =
+            { name = "$atW", type_ = inner, span = sp }
+
+        held =
+            { pattern = Core.PCtor { name = holding ck.wrap, tag = u32 0, args = [ Core.PVar x ] }
+            , body = { node = Core.ECtor { name = holding ck.wrap, tag = u32 0, args = [ f { node = Core.EVar "$atW", type_ = inner, span = sp } ] }, type_ = t, span = sp }
+            }
+
+        other =
+            when ck.wrap is
+                InResult err ->
+                    { pattern = Core.PCtor { name = empty_ ck.wrap, tag = u32 1, args = [ Core.PVar { name = "$atE", type_ = err, span = sp } ] }
+                    , body = { node = Core.ECtor { name = empty_ ck.wrap, tag = u32 1, args = [ { node = Core.EVar "$atE", type_ = err, span = sp } ] }, type_ = t, span = sp }
+                    }
+
+                _ ->
+                    { pattern = Core.PCtor { name = empty_ ck.wrap, tag = u32 1, args = [] }
+                    , body = { node = Core.ECtor { name = empty_ ck.wrap, tag = u32 1, args = [] }, type_ = t, span = sp }
+                    }
+    in
+    { node = Core.ECase { scrutinee = e, alts = [ held, other ], fallback = Nothing }, type_ = t, span = sp }
+
+
+enter : Ck -> Shape -> Expr -> Expr
+enter ck s e =
+    when s is
+        Bare el ->
+            prim ck.codes.trFromArray [ e ] (tTransient el)
+
+        Field f ->
+            rebuild "$atIn"
+                e
+                f.fields
+                (transientType s)
+                (\g get ->
+                    if g == f.field then
+                        prim ck.codes.trFromArray [ get ] (tTransient f.element)
+
+                    else
+                        get
+                )
+
+
+leave : Ck -> Shape -> Expr -> Expr
+leave ck s e =
+    when s is
+        Bare el ->
+            prim ck.codes.trToArray [ e ] (tArray el)
+
+        Field f ->
+            rebuild "$atOut"
+                e
+                f.fields
+                (versionType s)
+                (\g get ->
+                    if g == f.field then
+                        prim ck.codes.trToArray [ get ] (tArray (element s))
+
+                    else
+                        get
+                )
+
+
+rebuild : String -> Expr -> Array Core.FieldType -> Type -> (String -> Expr -> Expr) -> Expr
+rebuild x e fs t h =
+    let
+        sp =
+            e.span
+
+        xe =
+            { node = Core.EVar x, type_ = e.type_, span = sp }
+
+        fieldOf g =
+            Array.findFirst (\f -> f.field == g) (recordFields e.type_ ++ fs)
+                |> Maybe.map (\found -> found.value.type_)
+                |> Maybe.withDefault e.type_
+
+        body =
+            { node = Core.ERecord { fields = Array.map (\f -> { field = f.field, value = h f.field { node = Core.EAccess { base = xe, field = f.field }, type_ = fieldOf f.field, span = sp } }) fs }, type_ = t, span = sp }
+    in
+    { node = Core.ELet { binds = [ { binder = { name = x, type_ = e.type_, span = sp }, value = e } ], body = body }, type_ = t, span = sp }
+
+
+recordFields : Type -> Array Core.FieldType
+recordFields t =
+    when t is
+        Core.TRecord r ->
+            r.fields
+
+        _ ->
+            []
+
+
+prim : UInt32 -> Array Expr -> Type -> Expr
+prim op args t =
+    { node = Core.EPrim { op = op, args = args }, type_ = t, span = Maybe.withDefault noSpan (Maybe.map .span (Array.first args)) }
+
+
+noSpan : Core.Span
+noSpan =
+    { file = u32 0, startRow = u32 0, startCol = u32 0, endRow = u32 0, endCol = u32 0 }
+
+
+-- THE RULE
+
+
+type alias Names =
+    Dict String Kind
+
+
+mentions : Names -> Expr -> Bool
+mentions v e =
+    Transient.mentions (Set.fromArray (Dict.keys v)) e
+
+
+kindOf : Names -> String -> Maybe Kind
+kindOf v x =
+    Dict.get x v
+
+
+isWhole : Names -> String -> Bool
+isWhole v x =
+    when Dict.get x v is
+        Just Whole ->
+            True
+
+        _ ->
+            False
+
+
+isPart : Names -> String -> Bool
+isPart v x =
+    when Dict.get x v is
+        Just Part ->
+            True
+
+        _ ->
+            False
+
+
+isOuter : Names -> String -> Bool
+isOuter v x =
+    when Dict.get x v is
+        Just Outer ->
+            True
+
+        _ ->
+            False
+
+
+poppedAt : Names -> String -> Maybe { src : Expr, n : Expr }
+poppedAt v x =
+    when Dict.get x v is
+        Just (Popped p) ->
+            Just p
+
+        _ ->
+            Nothing
+
+
+varName : Expr -> Maybe String
+varName e =
+    when e.node is
+        Core.EVar x ->
+            Just x
+
+        _ ->
+            Nothing
+
+
+orElse : ({} -> Maybe a) -> Maybe a -> Maybe a
+orElse next first =
+    when first is
+        Just _ ->
+            first
+
+        Nothing ->
+            next {}
+
+
+{-| `traverse` in `Maybe`. -}
+each : (a -> Maybe b) -> Array a -> Maybe (Array b)
+each f xs =
+    Array.foldl (\x acc -> Maybe.andThen (\done -> Maybe.map (\one -> Array.pushLast one done) (f x)) acc) (Just []) xs
+
+
+callsLoop : Ck -> Expr -> Maybe { fnSpan : Core.Span, args : Array Expr }
+callsLoop ck e =
+    when e.node is
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal g ->
+                    if Walk.qualKey g == ck.loop then
+                        Just { fnSpan = a.fn.span, args = a.args }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+conv : Ck -> Names -> Expr -> Maybe Expr
+conv ck v e =
+    let
+        retyped node =
+            { node = node, type_ = transientType ck.shape, span = e.span }
+
+        byShape {} =
+            when ck.shape is
+                Bare _ ->
+                    grow ck v e
+
+                Field f ->
+                    when e.node is
+                        Core.ERecord r ->
+                            each
+                                (\fld ->
+                                    Maybe.map (\x -> { field = fld.field, value = x })
+                                        (if fld.field == f.field then
+                                            grow ck v fld.value
+
+                                         else
+                                            plain ck v fld.value
+                                        )
+                                )
+                                r.fields
+                                |> Maybe.map (\fields -> retyped (Core.ERecord { fields = fields }))
+
+                        Core.EUpdate u ->
+                            if pops v u.base then
+                                Nothing
+
+                            else
+                                conv ck v u.base
+                                    |> Maybe.andThen
+                                        (\base2 ->
+                                            each
+                                                (\fld ->
+                                                    Maybe.map (\x -> { field = fld.field, value = x })
+                                                        (if fld.field == f.field then
+                                                            grow ck v fld.value
+
+                                                         else
+                                                            plain ck v fld.value
+                                                        )
+                                                )
+                                                u.fields
+                                                |> Maybe.map (\fields -> retyped (Core.EUpdate { base = base2, fields = fields, inPlace = u.inPlace }))
+                                        )
+
+                        _ ->
+                            Nothing
+    in
+    when callsLoop ck e is
+        Just call ->
+            if Array.length call.args == ck.arity then
+                each identity
+                    (Array.indexedMap
+                        (\j a ->
+                            if j == ck.pos then
+                                top ck v a
+
+                            else
+                                plain ck v a
+                        )
+                        call.args
+                    )
+                    |> Maybe.map (\args -> { node = Core.EApp { fn = { node = Core.EGlobal ck.copy, type_ = ck.copyType, span = call.fnSpan }, args = args }, type_ = outerTransient ck, span = e.span })
+
+            else
+                convRest ck v e retyped byShape
+
+        Nothing ->
+            convRest ck v e retyped byShape
+
+
+convRest : Ck -> Names -> Expr -> (Core.Node -> Expr) -> ({} -> Maybe Expr) -> Maybe Expr
+convRest ck v e retyped byShape =
+    if Basics.not (mentions v e) then
+        Just (enter ck ck.shape e)
+
+    else
+        when e.node is
+            Core.EVar x ->
+                if isWhole v x then
+                    Just (retype ck Whole e)
+
+                else
+                    byShape {}
+
+            Core.ELet l ->
+                lets ck v l.binds l.body (conv ck)
+
+            Core.ECase c ->
+                when popCase ck v e c (conv ck) (transientType ck.shape) is
+                    Just popped ->
+                        popped
+
+                    Nothing ->
+                        matched ck v c (conv ck)
+                            |> Maybe.map (\m -> retyped (Core.ECase m))
+
+            _ ->
+                byShape {}
+
+
+grow : Ck -> Names -> Expr -> Maybe Expr
+grow ck v e =
+    let
+        tt =
+            tTransient (element ck.shape)
+
+        push t x =
+            prim ck.codes.trPush [ t, x ] tt
+
+        sp =
+            e.span
+    in
+    if Basics.not (mentions v e) then
+        Just (prim ck.codes.trFromArray [ e ] tt)
+
+    else
+        when source ck v e is
+            Just src ->
+                Just src
+
+            Nothing ->
+                when e.node is
+                    Core.ELet l ->
+                        lets ck v l.binds l.body (grow ck)
+
+                    Core.ECase c ->
+                        when popCase ck v e c (grow ck) tt is
+                            Just popped ->
+                                popped
+
+                            Nothing ->
+                                matched ck v c (grow ck)
+                                    |> Maybe.map (\m -> { node = Core.ECase m, type_ = tt, span = sp })
+
+                    Core.EApp a ->
+                        let
+                            grown {} =
+                                when growth a.fn is
+                                    Just g ->
+                                        if Array.length a.args == 2 then
+                                            let
+                                                arrayArg =
+                                                    Maybe.withDefault e (Array.get g.arrayAt a.args)
+
+                                                itemsArg =
+                                                    Maybe.withDefault e (Array.get g.itemsAt a.args)
+
+                                                popped =
+                                                    varName arrayArg |> Maybe.andThen (poppedAt v)
+                                            in
+                                            when popped is
+                                                Just p ->
+                                                    Just
+                                                        (grownBy ck v a.fn g.arrayAt g.itemsAt itemsArg
+                                                            |> Maybe.andThen
+                                                                (\items ->
+                                                                    let
+                                                                        elT =
+                                                                            element ck.shape
+
+                                                                        names =
+                                                                            Array.indexedMap (\k _ -> "$atp" ++ depthTag "p" e ++ "e" ++ String.fromInt k) items
+
+                                                                        vars =
+                                                                            Array.map (\x -> { node = Core.EVar x, type_ = elT, span = sp }) names
+
+                                                                        bound body =
+                                                                            Array.foldr (\pair b -> bindIn sp pair.name elT pair.item b) body (Array.map2 (\n it -> { name = n, item = it }) names items)
+                                                                    in
+                                                                    when Array.popFirst vars is
+                                                                        Just { first = first, rest = more } ->
+                                                                            let
+                                                                                set =
+                                                                                    { node = Core.EPrim { op = ck.codes.trSet, args = [ p.src, minusOne ck p.n, first ] }, type_ = tt, span = sp }
+                                                                            in
+                                                                            Just (bound (Array.foldl (\x t -> push t x) set more))
+
+                                                                        Nothing ->
+                                                                            Nothing
+                                                                )
+                                                        )
+
+                                                Nothing ->
+                                                    Just
+                                                        (grow ck v arrayArg
+                                                            |> Maybe.andThen (\arr -> grownBy ck v a.fn g.arrayAt g.itemsAt itemsArg |> Maybe.map (\items -> Array.foldl (\x t -> push t x) arr items))
+                                                        )
+
+                                        else
+                                            Nothing
+
+                                    Nothing ->
+                                        Nothing
+
+                            written {} =
+                                when a.args is
+                                    [ i, x, arrArg ] ->
+                                        if arrayCall "set" a.fn || arrayCall "update" a.fn then
+                                            Just (setOrUpdate ck v e a.fn i x arrArg)
+
+                                        else
+                                            Nothing
+
+                                    _ ->
+                                        Nothing
+                        in
+                        grown {}
+                            |> orElse written
+                            |> Maybe.withDefault Nothing
+
+                    _ ->
+                        Nothing
+
+
+setOrUpdate : Ck -> Names -> Expr -> Expr -> Expr -> Expr -> Expr -> Maybe Expr
+setOrUpdate ck v e fn i x arrArg =
+    plain ck v i
+        |> Maybe.andThen
+            (\i2 ->
+                plain ck v x
+                    |> Maybe.andThen
+                        (\x2 ->
+                            grow ck v arrArg
+                                |> Maybe.map
+                                    (\arr ->
+                                        let
+                                            tt =
+                                                tTransient (element ck.shape)
+
+                                            sp =
+                                                e.span
+
+                                            tag =
+                                                depthTag "s" e
+
+                                            nm s =
+                                                "$at" ++ tag ++ s
+
+                                            var n t =
+                                                { node = Core.EVar n, type_ = t, span = sp }
+
+                                            tv =
+                                                var (nm "t") tt
+
+                                            elT =
+                                                element ck.shape
+
+                                            written j =
+                                                if arrayCall "update" fn then
+                                                    let
+                                                        got =
+                                                            { node = Core.EPrim { op = ck.codes.trGet, args = [ tv, j ] }, type_ = elT, span = sp }
+
+                                                        applied =
+                                                            { node = Core.EApp { fn = var (nm "x") x2.type_, args = [ got ] }, type_ = elT, span = sp }
+                                                    in
+                                                    bindIn sp (nm "v") elT applied { node = Core.EPrim { op = ck.codes.trSet, args = [ tv, j, var (nm "v") elT ] }, type_ = tt, span = sp }
+
+                                                else
+                                                    { node = Core.EPrim { op = ck.codes.trSet, args = [ tv, j, var (nm "x") x2.type_ ] }, type_ = tt, span = sp }
+                                        in
+                                        bindIn sp (nm "i") tInt i2 <|
+                                            bindIn sp (nm "x") x2.type_ x2 <|
+                                                bindIn sp (nm "t") tt arr <|
+                                                    atIndex ck sp tag tv (var (nm "i") tInt) tt written tv
+                                    )
+                        )
+            )
+
+
+arrayCall : String -> Expr -> Bool
+arrayCall which fn =
+    when fn.node is
+        Core.EGlobal q ->
+            isHome q.home (core "Array") && base q.name == which
+
+        _ ->
+            False
+
+
+depthTag : String -> Expr -> String
+depthTag kind e =
+    kind ++ String.fromInt (depth e)
+
+
+depth : Expr -> Int
+depth x =
+    let
+        here =
+            when x.node is
+                Core.EApp a ->
+                    if arrayCall "set" a.fn || arrayCall "update" a.fn || arrayCall "get" a.fn then
+                        1
+
+                    else
+                        0
+
+                _ ->
+                    0
+    in
+    here + Array.foldl (\c acc -> max acc (depth c)) 0 (Walk.children x)
+
+
+bindIn : Core.Span -> String -> Type -> Expr -> Expr -> Expr
+bindIn sp n t x body =
+    { node = Core.ELet { binds = [ { binder = { name = n, type_ = t, span = sp }, value = x } ], body = body }, type_ = body.type_, span = sp }
+
+
+atIndex : Ck -> Core.Span -> String -> Expr -> Expr -> Type -> (Expr -> Expr) -> Expr -> Expr
+atIndex ck sp tag src =
+    atIndexOf ck sp tag { node = Core.EPrim { op = ck.codes.trLength, args = [ src ] }, type_ = tInt, span = sp }
+
+
+atIndexOf : Ck -> Core.Span -> String -> Expr -> Expr -> Type -> (Expr -> Expr) -> Expr -> Expr
+atIndexOf ck sp tag size i t inside outside =
+    let
+        nm s =
+            "$at" ++ tag ++ s
+
+        var n ty =
+            { node = Core.EVar n, type_ = ty, span = sp }
+
+        lt x y =
+            { node = Core.EPrim { op = ck.codes.iLt, args = [ x, y ] }, type_ = tBool, span = sp }
+
+        zero =
+            { node = Core.ELit (Core.LInt 0), type_ = tInt, span = sp }
+
+        ifThen c yes no ty =
+            { node =
+                Core.ECase
+                    { scrutinee = c
+                    , alts =
+                        [ { pattern = Core.PCtor { name = qual "Basics" "True", tag = u32 0, args = [] }, body = yes }
+                        , { pattern = Core.PCtor { name = qual "Basics" "False", tag = u32 1, args = [] }, body = no }
+                        ]
+                    , fallback = Nothing
+                    }
+            , type_ = ty
+            , span = sp
+            }
+
+        len =
+            var (nm "l") tInt
+
+        j =
+            var (nm "j") tInt
+    in
+    bindIn sp (nm "l") tInt size <|
+        bindIn sp (nm "j") tInt (ifThen (lt i zero) { node = Core.EPrim { op = ck.codes.iAdd, args = [ len, i ] }, type_ = tInt, span = sp } i tInt) <|
+            ifThen (lt j zero) outside (ifThen (lt j len) (inside j) outside t) t
+
+
+grownBy : Ck -> Names -> Expr -> Int -> Int -> Expr -> Maybe (Array Expr)
+grownBy ck v fn arrayAt itemsAt other =
+    if arrayAt == 1 && itemsAt == 0 && isPushLast fn then
+        Maybe.map (\x -> [ x ]) (plain ck v other)
+
+    else
+        when other.node is
+            Core.EArray a ->
+                each (plain ck v) a.items
+
+            _ ->
+                Nothing
+
+
+minusOne : Ck -> Expr -> Expr
+minusOne ck n =
+    { node = Core.EPrim { op = ck.codes.iSub, args = [ n, { node = Core.ELit (Core.LInt 1), type_ = tInt, span = n.span } ] }, type_ = tInt, span = n.span }
+
+
+source : Ck -> Names -> Expr -> Maybe Expr
+source ck v e =
+    when { shape = ck.shape, node = e.node } is
+        { shape = Bare _, node = Core.EVar x } ->
+            if isWhole v x then
+                Just (retype ck Whole e)
+
+            else
+                Nothing
+
+        { shape = Field _, node = Core.EVar x } ->
+            if isPart v x then
+                Just (retype ck Part e)
+
+            else
+                Nothing
+
+        { shape = Field f, node = Core.EAccess acc } ->
+            when acc.base.node is
+                Core.EVar x ->
+                    if acc.field == f.field && isWhole v x then
+                        Just { node = Core.EAccess { base = retype ck Whole acc.base, field = acc.field }, type_ = kindType ck Part, span = e.span }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+growth : Expr -> Maybe { arrayAt : Int, itemsAt : Int }
+growth fn =
+    when fn.node is
+        Core.EGlobal q ->
+            if isHome q.home (core "Array") then
+                when base q.name is
+                    "pushLast" ->
+                        Just { arrayAt = 1, itemsAt = 0 }
+
+                    "append" ->
+                        Just { arrayAt = 1, itemsAt = 0 }
+
+                    "prepend" ->
+                        Just { arrayAt = 0, itemsAt = 1 }
+
+                    "" ->
+                        if q.name == "$i$Appendable$Array$append" then
+                            Just { arrayAt = 0, itemsAt = 1 }
+
+                        else
+                            Nothing
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+isPushLast : Expr -> Bool
+isPushLast fn =
+    when fn.node is
+        Core.EGlobal q ->
+            base q.name == "pushLast"
+
+        _ ->
+            False
+
+
+isLength : Expr -> Bool
+isLength fn =
+    when fn.node is
+        Core.EGlobal q ->
+            isHome q.home (core "Array") && (base q.name == "length" || base q.name == "unsafeLength")
+
+        _ ->
+            False
+
+
+plain : Ck -> Names -> Expr -> Maybe Expr
+plain ck v e =
+    if Basics.not (mentions v e) then
+        Just e
+
+    else
+        let
+            sp =
+                e.span
+
+            trLength src =
+                { node = Core.EPrim { op = ck.codes.trLength, args = [ src ] }, type_ = tInt, span = sp }
+
+            trGet src i2 =
+                { node = Core.EPrim { op = ck.codes.trGet, args = [ src, i2 ] }, type_ = e.type_, span = sp }
+
+            getAt rule src i2 =
+                let
+                    tag =
+                        depthTag "g" e
+
+                    iN =
+                        "$at" ++ tag ++ "i"
+
+                    mt =
+                        e.type_
+
+                    just j =
+                        { node = Core.ECtor { name = qual "Maybe" "Just", tag = u32 0, args = [ { node = Core.EPrim { op = ck.codes.trGet, args = [ src, j ] }, type_ = element ck.shape, span = sp } ] }, type_ = mt, span = sp }
+
+                    nothing =
+                        { node = Core.ECtor { name = qual "Maybe" "Nothing", tag = u32 1, args = [] }, type_ = mt, span = sp }
+                in
+                bindIn sp iN tInt i2 (rule { node = Core.EVar iN, type_ = tInt, span = sp } mt just nothing)
+
+            poppedVar a =
+                varName a |> Maybe.andThen (poppedAt v)
+
+            -- each alternative: Nothing when its pattern or guard fails
+            lengthOf {} =
+                when e.node is
+                    Core.EApp a ->
+                        when a.args is
+                            [ arg ] ->
+                                if isLength a.fn then
+                                    when poppedVar arg is
+                                        Just p ->
+                                            Just (Just (minusOne ck p.n))
+
+                                        Nothing ->
+                                            source ck v arg |> Maybe.map (\src -> Just (trLength src))
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+
+                    Core.EPrim p ->
+                        when p.args is
+                            [ arg ] ->
+                                if p.op == ck.codes.aLength then
+                                    when poppedVar arg is
+                                        Just pp ->
+                                            Just (Just (minusOne ck pp.n))
+
+                                        Nothing ->
+                                            source ck v arg |> Maybe.map (\src -> Just (trLength src))
+
+                                else
+                                    Nothing
+
+                            [ arg, i ] ->
+                                if p.op == ck.codes.aGet then
+                                    when poppedVar arg is
+                                        Just pp ->
+                                            Just (plain ck v i |> Maybe.map (trGet pp.src))
+
+                                        Nothing ->
+                                            source ck v arg |> Maybe.map (\src -> plain ck v i |> Maybe.map (trGet src))
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+
+            getOf {} =
+                when e.node is
+                    Core.EApp a ->
+                        when a.args is
+                            [ i, arg ] ->
+                                if arrayCall "get" a.fn then
+                                    when poppedVar arg is
+                                        Just p ->
+                                            Just (plain ck v i |> Maybe.map (getAt (atIndexOf ck sp (depthTag "g" e) (minusOne ck p.n)) p.src))
+
+                                        Nothing ->
+                                            source ck v arg |> Maybe.map (\src -> plain ck v i |> Maybe.map (getAt (atIndex ck sp (depthTag "g" e) src) src))
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+
+            otherField {} =
+                when { shape = ck.shape, node = e.node } is
+                    { shape = Field f, node = Core.EAccess acc } ->
+                        when acc.base.node is
+                            Core.EVar x ->
+                                if acc.field /= f.field && isWhole v x then
+                                    Just (Just { e | node = Core.EAccess { base = retype ck Whole acc.base, field = acc.field } })
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+
+            rest {} =
+                when e.node is
+                    Core.EVar _ ->
+                        Nothing
+
+                    Core.ELam _ ->
+                        Nothing
+
+                    Core.ELetRec _ ->
+                        Nothing
+
+                    Core.EWitLam _ ->
+                        Nothing
+
+                    Core.ELet l ->
+                        lets ck v l.binds l.body (plain ck)
+
+                    Core.ECase c ->
+                        matched ck v c (plain ck) |> Maybe.map (\m -> { e | node = Core.ECase m })
+
+                    _ ->
+                        if callsLoop ck e /= Nothing then
+                            Nothing
+
+                        else
+                            let
+                                kids =
+                                    each (plain ck v) (Walk.children e)
+                            in
+                            Maybe.map (\done -> replaceChildren done e) kids
+        in
+        lengthOf {}
+            |> orElse getOf
+            |> orElse otherField
+            |> Maybe.withDefault (rest {})
+
+
+{-| The node with its children, in `Walk.children`'s order, replaced. -}
+replaceChildren : Array Expr -> Expr -> Expr
+replaceChildren kids e =
+    (Walk.mapChildrenWith (\i _ -> { state = i + 1, expr = Maybe.withDefault e (Array.get i kids) }) 0 e).expr
+
+
+lets : Ck -> Names -> Array Bind -> Expr -> (Names -> Expr -> Maybe Expr) -> Maybe Expr
+lets ck v0 binds0 body0 inBody =
+    let
+        values =
+            Array.map .value binds0
+
+        go i v acc =
+            when Array.get i binds0 is
+                Nothing ->
+                    inBody v body0
+                        |> Maybe.map (\body -> { node = Core.ELet { binds = acc, body = body }, type_ = body.type_, span = body0.span })
+
+                Just b ->
+                    let
+                        name =
+                            b.binder.name
+
+                        without =
+                            Dict.remove name v
+
+                        as_ k r2 =
+                            go (i + 1) (Dict.set name k v) (Array.pushLast { binder = { name = name, type_ = kindType ck k, span = b.binder.span }, value = r2 } acc)
+
+                        r =
+                            b.value
+                    in
+                    if Basics.not (mentions v r) then
+                        go (i + 1) without (Array.pushLast b acc)
+
+                    else if pops v r && Basics.not (Array.all (safeAfter ck without) (Array.pushLast body0 (Array.dropFirst (i + 1) values))) then
+                        Nothing
+
+                    else
+                        when wholeOrPart v r is
+                            Just found ->
+                                as_ found.kind found.expr
+
+                            Nothing ->
+                                plain ck v r |> Maybe.andThen (\r2 -> go (i + 1) without (Array.pushLast { binder = b.binder, value = r2 } acc))
+
+        wholeOrPart v r =
+            (if Basics.not (isUnwrapped ck.wrap) && r.type_ == outerVersion ck then
+                convOuter ck v r |> Maybe.map (\r2 -> { kind = Outer, expr = r2 })
+
+             else
+                Nothing
+            )
+                |> orElse
+                    (\_ ->
+                        if r.type_ == versionType ck.shape then
+                            conv ck v r |> Maybe.map (\r2 -> { kind = Whole, expr = r2 })
+
+                        else
+                            Nothing
+                    )
+                |> orElse
+                    (\_ ->
+                        when ck.shape is
+                            Field _ ->
+                                if r.type_ == tArray (element ck.shape) then
+                                    grow ck v r |> Maybe.map (\r2 -> { kind = Part, expr = r2 })
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+    in
+    go 0 v0 []
+
+
+shadow : Core.Pattern -> Names -> Names
+shadow p v =
+    Set.foldl Dict.remove v (Walk.patternNames p)
+
+
+retype : Ck -> Kind -> Expr -> Expr
+retype ck k e =
+    { e | type_ = kindType ck k }
+
+
+-- D699: POP, THEN PUSH
+
+
+type alias CaseOf =
+    { scrutinee : Expr, alts : Array Core.Alt, fallback : Maybe Expr }
+
+
+popCase : Ck -> Names -> Expr -> CaseOf -> (Names -> Expr -> Maybe Expr) -> Type -> Maybe (Maybe Expr)
+popCase ck v e c k t =
+    let
+        sp =
+            e.span
+
+        named f fs =
+            when Array.keepIf (\g -> g.field == f) fs is
+                [ one ] ->
+                    when one.pattern is
+                        Core.PVar b ->
+                            Just (Just b)
+
+                        Core.PWild ->
+                            Just Nothing
+
+                        _ ->
+                            Nothing
+
+                [] ->
+                    Just Nothing
+
+                _ ->
+                    Nothing
+
+        justAlt alt =
+            when alt.pattern is
+                Core.PCtor pc ->
+                    when pc.args is
+                        [ Core.PRecord r ] ->
+                            if qualIs pc.name (qual "Maybe" "Just") then
+                                Maybe.map2 (\initial final -> { initial = initial, final = final, body = alt.body }) (named "initial" r.fields) (named "last" r.fields)
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        emptyAlt alt =
+            when alt.pattern is
+                Core.PWild ->
+                    True
+
+                Core.PCtor pc ->
+                    Array.isEmpty pc.args && qualIs pc.name (qual "Maybe" "Nothing")
+
+                _ ->
+                    False
+
+        rewrite src j b2 p2 =
+            let
+                bound =
+                    Array.mapAndKeepJust identity [ j.initial, j.final ] |> Array.map .name
+
+                v1 =
+                    Array.foldl Dict.remove v bound
+
+                nName =
+                    "$atN" ++ Maybe.withDefault "" (Maybe.map .name j.initial)
+
+                n =
+                    { node = Core.EVar nName, type_ = tInt, span = sp }
+
+                v1p =
+                    when j.initial is
+                        Just b ->
+                            Dict.set b.name (Popped { src = src, n = n }) v1
+
+                        Nothing ->
+                            v1
+
+                elT =
+                    element ck.shape
+            in
+            if Basics.not (Maybe.withDefault True (Maybe.map (\b -> safeIn ck v1 b.name j.body) j.initial)) then
+                Nothing
+
+            else
+                k v1p j.body
+                    |> Maybe.andThen
+                        (\b1 ->
+                            k (shadow p2 v) b2
+                                |> Maybe.map
+                                    (\b2r ->
+                                        let
+                                            withLast =
+                                                when j.final is
+                                                    Just b ->
+                                                        { node = Core.ELet { binds = [ { binder = b, value = { node = Core.EPrim { op = ck.codes.trGet, args = [ src, minusOne ck n ] }, type_ = elT, span = sp } } ], body = b1 }, type_ = t, span = sp }
+
+                                                    Nothing ->
+                                                        b1
+
+                                            cased =
+                                                { node = Core.ECase { scrutinee = n, alts = [ { pattern = Core.PLit (Core.LInt 0), body = b2r }, { pattern = Core.PWild, body = withLast } ], fallback = Nothing }, type_ = t, span = sp }
+
+                                            len =
+                                                { node = Core.EPrim { op = ck.codes.trLength, args = [ src ] }, type_ = tInt, span = sp }
+                                        in
+                                        { node = Core.ELet { binds = [ { binder = { name = nName, type_ = tInt, span = sp }, value = len } ], body = cased }, type_ = t, span = sp }
+                                    )
+                        )
+    in
+    when { scrut = c.scrutinee.node, alts = c.alts, fallback = c.fallback } is
+        { scrut = Core.EApp a, alts = [ a1, a2 ], fallback = Nothing } ->
+            when a.args is
+                [ s ] ->
+                    if isPopLast a.fn then
+                        source ck v s
+                            |> Maybe.andThen
+                                (\src ->
+                                    when { j1 = justAlt a1, j2 = justAlt a2 } is
+                                        { j1 = Just j, j2 = Nothing } ->
+                                            if emptyAlt a2 then
+                                                Just (rewrite src j a2.body a2.pattern)
+
+                                            else
+                                                Nothing
+
+                                        { j1 = Nothing, j2 = Just j } ->
+                                            if emptyAlt a1 then
+                                                Just (rewrite src j a1.body a1.pattern)
+
+                                            else
+                                                Nothing
+
+                                        _ ->
+                                            Nothing
+                                )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+isPopLast : Expr -> Bool
+isPopLast fn =
+    when fn.node is
+        Core.EGlobal q ->
+            isHome q.home (core "Array") && base q.name == "popLast"
+
+        _ ->
+            False
+
+
+safeIn : Ck -> Names -> String -> Expr -> Bool
+safeIn ck v initial e =
+    if Basics.not (Transient.mentions (Set.singleton initial) e) then
+        True
+
+    else
+        when e.node is
+            Core.ECase c ->
+                if Basics.not (Transient.mentions (Set.singleton initial) c.scrutinee) then
+                    Array.all (\alt -> safeIn ck (shadow alt.pattern v) initial alt.body) c.alts && Maybe.withDefault True (Maybe.map (safeIn ck v initial) c.fallback)
+
+                else
+                    safeAfter ck v e
+
+            _ ->
+                safeAfter ck v e
+
+
+pops : Names -> Expr -> Bool
+pops v e =
+    let
+        here =
+            when e.node is
+                Core.EApp a ->
+                    when a.args is
+                        [ s ] ->
+                            isPopLast a.fn && mentions v s
+
+                        _ ->
+                            False
+
+                _ ->
+                    False
+    in
+    here || Array.any (pops v) (Walk.children e)
+
+
+safeAfter : Ck -> Names -> Expr -> Bool
+safeAfter ck v e =
+    let
+        named a =
+            when a.node is
+                Core.EVar _ ->
+                    True
+
+                Core.EAccess acc ->
+                    varName acc.base /= Nothing
+
+                _ ->
+                    False
+
+        deeper {} =
+            Array.all (safeAfter ck v) (Walk.children e)
+    in
+    when e.node is
+        Core.EVar x ->
+            Basics.not (Dict.member x v)
+
+        Core.EApp a ->
+            when a.args is
+                [ arg ] ->
+                    if isLength a.fn && named arg then
+                        True
+
+                    else
+                        deeper {}
+
+                _ ->
+                    deeper {}
+
+        Core.EPrim p ->
+            when p.args is
+                [ arg ] ->
+                    if p.op == ck.codes.aLength && named arg then
+                        True
+
+                    else
+                        deeper {}
+
+                _ ->
+                    deeper {}
+
+        Core.EAccess acc ->
+            when { shape = ck.shape, r = varName acc.base } is
+                { shape = Field f, r = Just r } ->
+                    if Dict.member r v then
+                        acc.field /= f.field
+
+                    else
+                        deeper {}
+
+                _ ->
+                    deeper {}
+
+        Core.EUpdate u ->
+            when { shape = ck.shape, r = varName u.base } is
+                { shape = Field f, r = Just r } ->
+                    if Dict.member r v then
+                        Array.any (\fld -> fld.field == f.field) u.fields && Array.all (\fld -> safeAfter ck v fld.value) u.fields
+
+                    else
+                        deeper {}
+
+                _ ->
+                    deeper {}
+
+        _ ->
+            deeper {}
+
+
+-- RULE C
+
+
+convOuter : Ck -> Names -> Expr -> Maybe Expr
+convOuter ck v e =
+    let
+        outer node =
+            { node = node, type_ = outerTransient ck, span = e.span }
+    in
+    if callsLoop ck e /= Nothing then
+        conv ck v e
+
+    else if Basics.not (mentions v e) then
+        Just (enterOuter ck e)
+
+    else
+        when e.node is
+            Core.EVar x ->
+                if isOuter v x then
+                    Just (retype ck Outer e)
+
+                else
+                    Nothing
+
+            Core.ELet l ->
+                lets ck v l.binds l.body (convOuter ck)
+
+            Core.ECase c ->
+                when popCase ck v e c (convOuter ck) (outerTransient ck) is
+                    Just popped ->
+                        popped
+
+                    Nothing ->
+                        matched ck v c (convOuter ck) |> Maybe.map (\m -> outer (Core.ECase m))
+
+            Core.ECtor c ->
+                when c.args is
+                    [ x ] ->
+                        if qualIs c.name (holding ck.wrap) then
+                            conv ck v x |> Maybe.map (\x2 -> outer (Core.ECtor { name = c.name, tag = c.tag, args = [ x2 ] }))
+
+                        else if qualIs c.name (empty_ ck.wrap) then
+                            each (plain ck v) c.args |> Maybe.map (\xs -> outer (Core.ECtor { name = c.name, tag = c.tag, args = xs }))
+
+                        else
+                            Nothing
+
+                    _ ->
+                        if qualIs c.name (empty_ ck.wrap) then
+                            each (plain ck v) c.args |> Maybe.map (\xs -> outer (Core.ECtor { name = c.name, tag = c.tag, args = xs }))
+
+                        else
+                            Nothing
+
+            Core.EApp a ->
+                when a.args is
+                    [ f, r ] ->
+                        when through ck.wrap a.fn is
+                            Just bound ->
+                                let
+                                    partial {} =
+                                        when { node = f.node, type_ = f.type_ } is
+                                            { node = Core.EApp g, type_ = Core.TFun ft } ->
+                                                when { args = g.args, params = ft.args } is
+                                                    { args = [ x ], params = [ arrT ] } ->
+                                                        if growth g.fn == Just { arrayAt = 1, itemsAt = 0 } then
+                                                            let
+                                                                fsp =
+                                                                    f.span
+
+                                                                xv =
+                                                                    { node = Core.EVar "$atX", type_ = x.type_, span = x.span }
+
+                                                                lam =
+                                                                    { node = Core.ELam { binders = [ { name = "$atP", type_ = arrT, span = fsp } ], body = { node = Core.EApp { fn = g.fn, args = [ xv, { node = Core.EVar "$atP", type_ = arrT, span = fsp } ] }, type_ = arrT, span = fsp } }, type_ = f.type_, span = fsp }
+                                                            in
+                                                            Just
+                                                                (convOuter ck
+                                                                    v
+                                                                    { node = Core.ELet { binds = [ { binder = { name = "$atX", type_ = x.type_, span = x.span }, value = x } ], body = { e | node = Core.EApp { fn = a.fn, args = [ lam, r ] } } }, type_ = e.type_, span = e.span }
+                                                                )
+
+                                                        else
+                                                            Nothing
+
+                                                    _ ->
+                                                        Nothing
+
+                                            _ ->
+                                                Nothing
+
+                                    mapped {} =
+                                        when f.node is
+                                            Core.ELam l ->
+                                                when l.binders is
+                                                    [ p ] ->
+                                                        let
+                                                            inner =
+                                                                if bound then
+                                                                    convOuter ck
+
+                                                                else
+                                                                    conv ck
+
+                                                            applied p2 body2 r2 =
+                                                                let
+                                                                    lamType =
+                                                                        Core.TFun { args = [ p2.type_ ], result = body2.type_ }
+
+                                                                    fn2 =
+                                                                        { node = a.fn.node, type_ = Core.TFun { args = [ lamType, r2.type_ ], result = outerTransient ck }, span = a.fn.span }
+                                                                in
+                                                                outer (Core.EApp { fn = fn2, args = [ { node = Core.ELam { binders = [ p2 ], body = body2 }, type_ = lamType, span = f.span }, r2 ] })
+                                                        in
+                                                        Just
+                                                            (if mentions v r then
+                                                                if mentions (Dict.remove p.name v) l.body then
+                                                                    Nothing
+
+                                                                else
+                                                                    convOuter ck v r
+                                                                        |> Maybe.andThen
+                                                                            (\r2 ->
+                                                                                inner (Dict.singleton p.name Whole) l.body
+                                                                                    |> Maybe.map (\body2 -> applied { p | type_ = kindType ck Whole } body2 r2)
+                                                                            )
+
+                                                             else
+                                                                inner (Dict.remove p.name v) l.body |> Maybe.map (\body2 -> applied p body2 r)
+                                                            )
+
+                                                    _ ->
+                                                        Nothing
+
+                                            _ ->
+                                                Nothing
+                                in
+                                partial {}
+                                    |> orElse mapped
+                                    |> Maybe.withDefault Nothing
+
+                            Nothing ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+
+            _ ->
+                Nothing
+
+
+through : Wrap -> Expr -> Maybe Bool
+through w fn =
+    when fn.node is
+        Core.EGlobal q ->
+            let
+                home =
+                    when w is
+                        InMaybe ->
+                            core "Maybe"
+
+                        _ ->
+                            core "Result"
+            in
+            if isHome q.home home && Basics.not (isUnwrapped w) then
+                when base q.name is
+                    "map" ->
+                        Just False
+
+                    "andThen" ->
+                        Just True
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+matched : Ck -> Names -> CaseOf -> (Names -> Expr -> Maybe Expr) -> Maybe CaseOf
+matched ck v c k =
+    let
+        unwrapped v2 p =
+            when p is
+                Core.PWild ->
+                    Just { pattern = p, names = v2 }
+
+                Core.PVar b ->
+                    Just { pattern = Core.PVar { b | type_ = outerTransient ck }, names = Dict.set b.name Outer v2 }
+
+                Core.PCtor pc ->
+                    if qualIs pc.name (holding ck.wrap) then
+                        when pc.args is
+                            [ Core.PVar b ] ->
+                                Just { pattern = Core.PCtor { name = pc.name, tag = pc.tag, args = [ Core.PVar { b | type_ = kindType ck Whole } ] }, names = Dict.set b.name Whole v2 }
+
+                            [ Core.PWild ] ->
+                                Just { pattern = p, names = v2 }
+
+                            _ ->
+                                if qualIs pc.name (empty_ ck.wrap) then
+                                    Just { pattern = p, names = v2 }
+
+                                else
+                                    Nothing
+
+                    else if qualIs pc.name (empty_ ck.wrap) then
+                        Just { pattern = p, names = v2 }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        fallback =
+            when c.fallback is
+                Just f ->
+                    Maybe.map Just (k v f)
+
+                Nothing ->
+                    Just Nothing
+    in
+    when varName c.scrutinee is
+        Just x ->
+            if isOuter v x then
+                each (\alt -> unwrapped (shadow alt.pattern v) alt.pattern |> Maybe.andThen (\u -> Maybe.map (\b -> { pattern = u.pattern, body = b }) (k u.names alt.body))) c.alts
+                    |> Maybe.andThen (\alts -> Maybe.map (\fb -> { scrutinee = retype ck Outer c.scrutinee, alts = alts, fallback = fb }) fallback)
+
+            else
+                plainMatched ck v c k fallback
+
+        Nothing ->
+            plainMatched ck v c k fallback
+
+
+plainMatched : Ck -> Names -> CaseOf -> (Names -> Expr -> Maybe Expr) -> Maybe (Maybe Expr) -> Maybe CaseOf
+plainMatched ck v c k fallback =
+    plain ck v c.scrutinee
+        |> Maybe.andThen
+            (\scrut ->
+                each (\alt -> Maybe.map (\b -> { pattern = alt.pattern, body = b }) (k (shadow alt.pattern v) alt.body)) c.alts
+                    |> Maybe.andThen (\alts -> Maybe.map (\fb -> { scrutinee = scrut, alts = alts, fallback = fb }) fallback)
+            )

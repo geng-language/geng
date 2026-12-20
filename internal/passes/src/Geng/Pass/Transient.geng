@@ -1,0 +1,817 @@
+module Geng.Pass.Transient exposing (calls, mentions, run, selfOnly)
+
+{-| A `Dict` updated in place in a loop that keeps no old version of it:
+`Core/Pass/Transient.hs` (`m3-fold.md` §FL10, §FL11, D579, D582, D584;
+`m3-inplace.md` D518, D576; `m4-self-host.md` §SH21). The Haskell's comments
+give the rule, which loops, and `Set`'s twins; this is that rule, step for
+step.
+
+The census `GENG_TRANSIENT_CENSUS` writes is not here (§SH19 step 5).
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Bind, Binder, Expr, QualName, Type)
+import Geng.Core.Prim as Prim
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+import UInt32
+
+
+core : String -> Core.ModuleName
+core m =
+    { package = "core", module_ = m }
+
+
+dictModule : Core.ModuleName
+dictModule =
+    core "Dict"
+
+
+setModule : Core.ModuleName
+setModule =
+    core "Set"
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey m =
+    m.package ++ "\u{0000}" ++ m.module_
+
+
+{-| The updates that have twins: how many arguments each takes, and which is
+the dictionary. -}
+updates : Dict String { n : Int, at : Int }
+updates =
+    [ { key = moduleKey dictModule ++ "\u{0000}set", value = { n = 3, at = 2 } }
+    , { key = moduleKey dictModule ++ "\u{0000}update", value = { n = 3, at = 2 } }
+    , { key = moduleKey dictModule ++ "\u{0000}updateWithDefault", value = { n = 4, at = 3 } }
+    , { key = moduleKey dictModule ++ "\u{0000}remove", value = { n = 2, at = 1 } }
+    , { key = moduleKey setModule ++ "\u{0000}set", value = { n = 2, at = 1 } }
+    , { key = moduleKey setModule ++ "\u{0000}remove", value = { n = 2, at = 1 } }
+    , { key = moduleKey setModule ++ "\u{0000}toggle", value = { n = 2, at = 1 } }
+    ]
+        |> fromPairs
+
+
+{-| `Dict`'s and `Set`'s functions whose answer holds no node of what they
+read, with which argument that is. -}
+readers : Dict String Int
+readers =
+    (Array.map (\r -> { key = moduleKey dictModule ++ "\u{0000}" ++ r.name, value = r.at })
+        [ { name = "get", at = 1 }, { name = "member", at = 1 }, { name = "count", at = 0 }, { name = "isEmpty", at = 0 }, { name = "first", at = 0 }, { name = "last", at = 0 }, { name = "keys", at = 0 }, { name = "values", at = 0 } ]
+        ++ Array.map (\r -> { key = moduleKey setModule ++ "\u{0000}" ++ r.name, value = r.at })
+            [ { name = "member", at = 1 }, { name = "count", at = 0 }, { name = "isEmpty", at = 0 }, { name = "first", at = 0 }, { name = "last", at = 0 }, { name = "toArray", at = 0 } ]
+    )
+        |> fromPairs
+
+
+fromPairs : Array { key : String, value : a } -> Dict String a
+fromPairs pairs =
+    Array.foldl (\p acc -> Dict.set p.key p.value acc) Dict.empty pairs
+
+
+type alias Ck =
+    { loop : String
+    , arity : Int
+    , pos : Int
+    , owner : Expr
+    , twins : Set String
+    }
+
+
+run : Array Core.Module -> Result String (Array Core.Module)
+run given =
+    when Array.findFirst (\n -> n == "dict_owner") Prim.names is
+        Nothing ->
+            Err "Core.Pass.Transient: the primitive table has no dict_owner"
+
+        Just found ->
+            let
+                owner =
+                    UInt32.fromIntWrap found.index
+
+                isHome home m =
+                    m.name.package == home.package && m.name.module_ == home.module_
+            in
+            when Array.findFirst (isHome dictModule) given is
+                Nothing ->
+                    Ok given
+
+                Just dict ->
+                    let
+                        dictTwins =
+                            Set.fromArray (Array.map (\b -> Walk.qualKey { home = dictModule, name = b.binder.name }) dict.value.defs)
+
+                        withSet =
+                            Array.map
+                                (\m ->
+                                    if isHome setModule m then
+                                        setTwins dictTwins m
+
+                                    else
+                                        m
+                                )
+                                given
+
+                        twins =
+                            Array.foldl
+                                (\m acc ->
+                                    if isHome setModule m then
+                                        Array.foldl (\b inner -> Set.set (Walk.qualKey { home = setModule, name = b.binder.name }) inner) acc m.defs
+
+                                    else
+                                        acc
+                                )
+                                dictTwins
+                                withSet
+                    in
+                    Array.foldl
+                        (\m acc -> Result.andThen (\done -> Result.map (\one -> Array.pushLast one done) (module_ owner twins m)) acc)
+                        (Ok [])
+                        withSet
+                        |> Result.andThen Ok
+
+
+-- SET'S TWINS
+
+
+setTwins : Set String -> Core.Module -> Core.Module
+setTwins dictTwins m =
+    let
+        made =
+            Array.mapAndKeepJust
+                (\b ->
+                    when { node = b.value.node, type_ = b.value.type_ } is
+                        { node = Core.ELam l, type_ = Core.TFun ft } ->
+                            let
+                                name =
+                                    b.binder.name
+
+                                split =
+                                    splitCopy name
+
+                                sp =
+                                    b.value.span
+                            in
+                            if String.startsWith "$s" split.suffix then
+                                when Dict.get (moduleKey setModule ++ "\u{0000}" ++ split.base) updates is
+                                    Just u ->
+                                        when Array.get u.at l.binders is
+                                            Just p ->
+                                                if Array.length l.binders == u.n && isVersionType p.type_ then
+                                                    let
+                                                        twinType =
+                                                            Core.TFun { args = Array.pushFirst tInt ft.args, result = ft.result }
+
+                                                        ownerB =
+                                                            { name = "$owner", type_ = tInt, span = sp }
+
+                                                        ck =
+                                                            { loop = Walk.qualKey { home = setModule, name = name }, arity = u.n, pos = u.at, owner = var ownerB sp, twins = dictTwins }
+                                                    in
+                                                    when version ck (Set.singleton p.name) l.body is
+                                                        Just { expr = body, isVersion = True } ->
+                                                            if body == l.body then
+                                                                Nothing
+
+                                                            else
+                                                                Just
+                                                                    { binder = { name = split.base ++ "T" ++ split.suffix, type_ = twinType, span = sp }
+                                                                    , value = { node = Core.ELam { binders = Array.pushFirst ownerB l.binders, body = body }, type_ = twinType, span = sp }
+                                                                    }
+
+                                                        _ ->
+                                                            Nothing
+
+                                                else
+                                                    Nothing
+
+                                            Nothing ->
+                                                Nothing
+
+                                    Nothing ->
+                                        Nothing
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+                )
+                m.defs
+    in
+    if Array.isEmpty made then
+        m
+
+    else
+        reordered m (m.defs ++ made)
+
+
+reordered : Core.Module -> Array Bind -> Core.Module
+reordered m defs =
+    when Specialize.reorder m.name defs is
+        Ok ordered ->
+            { m
+                | defs = Array.flatten ordered
+                , defsRec =
+                    Array.mapAndKeepJust
+                        (\g ->
+                            if Array.length g > 1 then
+                                Just (Array.map (\b -> { home = m.name, name = b.binder.name }) g)
+
+                            else
+                                Nothing
+                        )
+                        ordered
+            }
+
+        Err _ ->
+            m
+
+
+var : Binder -> Core.Span -> Expr
+var b sp =
+    { node = Core.EVar b.name, type_ = b.type_, span = sp }
+
+
+-- LOOPS
+
+
+module_ : UInt32 -> Set String -> Core.Module -> Result String Core.Module
+module_ owner twins m =
+    let
+        results =
+            Array.map (\b -> { bind = b, found = loop owner twins { home = m.name, name = b.binder.name } b.value }) m.defs
+    in
+    if Array.all (\r -> r.found == Nothing) results then
+        Ok m
+
+    else
+        let
+            defs =
+                Array.mapAndFlatten
+                    (\r ->
+                        when r.found is
+                            Nothing ->
+                                [ r.bind ]
+
+                            Just f ->
+                                [ { binder = r.bind.binder, value = f.entry }, f.copy ]
+                    )
+                    results
+        in
+        Result.map
+            (\ordered ->
+                { m
+                    | defs = Array.flatten ordered
+                    , defsRec =
+                        Array.mapAndKeepJust
+                            (\g ->
+                                if Array.length g > 1 then
+                                    Just (Array.map (\b -> { home = m.name, name = b.binder.name }) g)
+
+                                else
+                                    Nothing
+                            )
+                            ordered
+                }
+            )
+            (Specialize.reorder m.name defs)
+
+
+isVersionType : Type -> Bool
+isVersionType t =
+    when t is
+        Core.TCon c ->
+            (Array.length c.args == 2 && c.name.home == dictModule && c.name.name == "Dict")
+                || (Array.length c.args == 1 && c.name.home == setModule && c.name.name == "Set")
+
+        _ ->
+            False
+
+
+tInt : Type
+tInt =
+    Core.TCon { name = { home = core "Basics", name = "Int" }, args = [] }
+
+
+isSetCtor : QualName -> Bool
+isSetCtor c =
+    c.home == setModule && c.name == "Set_gren_builtin"
+
+
+loop : UInt32 -> Set String -> QualName -> Expr -> Maybe { entry : Expr, copy : Bind }
+loop owner twins q value =
+    when value.node is
+        Core.ELam l ->
+            let
+                key =
+                    Walk.qualKey q
+
+                arity =
+                    Array.length l.binders
+            in
+            if selfOnly key arity l.body && calls key l.body then
+                let
+                    sp =
+                        value.span
+
+                    ownerB =
+                        { name = "$owner", type_ = tInt, span = sp }
+
+                    ownerV =
+                        var ownerB sp
+
+                    qt =
+                        { home = q.home, name = q.name ++ "$tr" }
+
+                    try i p body0 =
+                        if isVersionType p.type_ then
+                            when version { loop = key, arity = arity, pos = i, owner = ownerV, twins = twins } (Set.singleton p.name) body0 is
+                                Just r ->
+                                    if r.expr /= body0 then
+                                        r.expr
+
+                                    else
+                                        body0
+
+                                Nothing ->
+                                    body0
+
+                        else
+                            body0
+
+                    rewritten =
+                        Array.indexedFoldl try l.body l.binders
+                in
+                if rewritten == l.body then
+                    Nothing
+
+                else
+                    let
+                        qtType =
+                            when value.type_ is
+                                Core.TFun f ->
+                                    Core.TFun { args = Array.pushFirst tInt f.args, result = f.result }
+
+                                other ->
+                                    other
+
+                        unit =
+                            { node = Core.ERecord { fields = [] }, type_ = Core.TRecord { fields = [], row = Nothing, alias = Nothing }, span = sp }
+
+                        fresh =
+                            { node = Core.EPrim { op = owner, args = [ unit ] }, type_ = tInt, span = sp }
+
+                        entry =
+                            { node =
+                                Core.ELam
+                                    { binders = l.binders
+                                    , body =
+                                        { node = Core.EApp { fn = { node = Core.EGlobal qt, type_ = qtType, span = sp }, args = Array.pushFirst fresh (Array.map (\p -> var p sp) l.binders) }
+                                        , type_ = l.body.type_
+                                        , span = sp
+                                        }
+                                    }
+                            , type_ = value.type_
+                            , span = sp
+                            }
+                    in
+                    Just
+                        { entry = entry
+                        , copy =
+                            { binder = { name = qt.name, type_ = qtType, span = sp }
+                            , value = { node = Core.ELam { binders = Array.pushFirst ownerB l.binders, body = retarget key qt qtType ownerV rewritten }, type_ = qtType, span = sp }
+                            }
+                        }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+calls : String -> Expr -> Bool
+calls q e =
+    when e.node is
+        Core.EGlobal g ->
+            Walk.qualKey g == q
+
+        _ ->
+            Array.any (calls q) (Walk.children e)
+
+
+selfOnly : String -> Int -> Expr -> Bool
+selfOnly q arity e =
+    let
+        deeper =
+            Array.all (selfOnly q arity) (Walk.children e)
+    in
+    when e.node is
+        Core.EGlobal g ->
+            Walk.qualKey g /= q
+
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal g ->
+                    if Walk.qualKey g == q then
+                        Array.length a.args == arity && Array.all (selfOnly q arity) a.args
+
+                    else
+                        deeper
+
+                _ ->
+                    deeper
+
+        Core.ELam l ->
+            Basics.not (calls q l.body)
+
+        Core.ELetRec l ->
+            Basics.not (Array.any (\b -> calls q b.value) l.binds) && selfOnly q arity l.body
+
+        _ ->
+            deeper
+
+
+retarget : String -> QualName -> Type -> Expr -> Expr -> Expr
+retarget q qt qtType ownerV e =
+    when e.node is
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal g ->
+                    if Walk.qualKey g == q then
+                        { e | node = Core.EApp { fn = { node = Core.EGlobal qt, type_ = qtType, span = a.fn.span }, args = Array.pushFirst ownerV (Array.map (retarget q qt qtType ownerV) a.args) } }
+
+                    else
+                        Walk.mapChildren (retarget q qt qtType ownerV) e
+
+                _ ->
+                    Walk.mapChildren (retarget q qt qtType ownerV) e
+
+        _ ->
+            Walk.mapChildren (retarget q qt qtType ownerV) e
+
+
+-- THE RULE
+
+
+type alias Checked =
+    { expr : Expr, isVersion : Bool }
+
+
+version : Ck -> Set String -> Expr -> Maybe Checked
+version ck v e =
+    if Basics.not (mentions v e) then
+        Just { expr = e, isVersion = False }
+
+    else
+        let
+            otherwise =
+                if readsOnly v e then
+                    Just { expr = e, isVersion = False }
+
+                else
+                    Nothing
+
+            caseOf c =
+                if readsOnly v c.scrutinee then
+                    let
+                        alts =
+                            Array.foldl
+                                (\alt acc ->
+                                    Maybe.andThen
+                                        (\done ->
+                                            Maybe.map (\r -> Array.pushLast { pattern = alt.pattern, body = r.expr, isVersion = r.isVersion } done)
+                                                (version ck (Set.diff v (Walk.patternNames alt.pattern)) alt.body)
+                                        )
+                                        acc
+                                )
+                                (Just [])
+                                c.alts
+
+                        fallback =
+                            when c.fallback is
+                                Just f ->
+                                    Maybe.map Just (version ck v f)
+
+                                Nothing ->
+                                    Just Nothing
+                    in
+                    Maybe.map2
+                        (\walkedAlts fb ->
+                            { expr = { e | node = Core.ECase { scrutinee = c.scrutinee, alts = Array.map (\a -> { pattern = a.pattern, body = a.body }) walkedAlts, fallback = Maybe.map .expr fb } }
+                            , isVersion = Array.any .isVersion walkedAlts || Maybe.withDefault False (Maybe.map .isVersion fb)
+                            }
+                        )
+                        alts
+                        fallback
+
+                else
+                    otherwise
+
+            loopCall a =
+                when a.fn.node is
+                    Core.EGlobal g ->
+                        if Walk.qualKey g == ck.loop && Array.length a.args == ck.arity then
+                            when Array.get ck.pos a.args is
+                                Just consumed ->
+                                    version ck v consumed
+                                        |> Maybe.andThen
+                                            (\r ->
+                                                if Array.all identity (Array.indexedMap (\j x -> j == ck.pos || alongside v consumed x) a.args) then
+                                                    Just
+                                                        { expr =
+                                                            { e
+                                                                | node =
+                                                                    Core.EApp
+                                                                        { fn = a.fn
+                                                                        , args =
+                                                                            Array.indexedMap
+                                                                                (\j x ->
+                                                                                    if j == ck.pos then
+                                                                                        r.expr
+
+                                                                                    else
+                                                                                        x
+                                                                                )
+                                                                                a.args
+                                                                        }
+                                                            }
+                                                        , isVersion = True
+                                                        }
+
+                                                else
+                                                    Nothing
+                                            )
+
+                                Nothing ->
+                                    otherwise
+
+                        else
+                            otherwise
+
+                    _ ->
+                        otherwise
+        in
+        when e.node is
+            Core.EVar x ->
+                if Set.member x v then
+                    Just { expr = e, isVersion = True }
+
+                else
+                    otherwise
+
+            Core.ELet l ->
+                lets ck v l.binds l.body |> Maybe.map (\r -> { expr = { e | node = r.expr.node }, isVersion = r.isVersion })
+
+            Core.ECase c ->
+                when { scrut = c.scrutinee.node, alts = c.alts, fallback = c.fallback } is
+                    { scrut = Core.EVar x, alts = [ { pattern = Core.PCtor pc, body = b } ], fallback = Nothing } ->
+                        when pc.args is
+                            [ Core.PVar d ] ->
+                                if Set.member x v && isSetCtor pc.name && Basics.not (mentions (Set.remove d.name v) b) then
+                                    version ck (Set.singleton d.name) b
+                                        |> Maybe.map (\r -> { expr = { e | node = Core.ECase { scrutinee = c.scrutinee, alts = [ { pattern = Core.PCtor pc, body = r.expr } ], fallback = Nothing } }, isVersion = r.isVersion })
+
+                                else
+                                    caseOf c
+
+                            _ ->
+                                caseOf c
+
+                    _ ->
+                        caseOf c
+
+            Core.ECtor c ->
+                when c.args is
+                    [ x ] ->
+                        if isSetCtor c.name then
+                            version ck v x |> Maybe.map (\r -> { expr = { e | node = Core.ECtor { name = c.name, tag = c.tag, args = [ r.expr ] } }, isVersion = r.isVersion })
+
+                        else
+                            otherwise
+
+                    _ ->
+                        otherwise
+
+            Core.EApp a ->
+                when update ck a.fn is
+                    Just u ->
+                        if Array.length a.args == u.n then
+                            when Array.get u.at a.args is
+                                Just consumed ->
+                                    version ck v consumed
+                                        |> Maybe.andThen
+                                            (\r ->
+                                                if Basics.not r.isVersion then
+                                                    if readsOnly v e then
+                                                        Just { expr = e, isVersion = False }
+
+                                                    else
+                                                        Nothing
+
+                                                else if Array.all identity (Array.indexedMap (\j x -> j == u.at || alongside v consumed x) a.args) then
+                                                    Just
+                                                        { expr =
+                                                            { e
+                                                                | node =
+                                                                    Core.EApp
+                                                                        { fn = u.twin
+                                                                        , args =
+                                                                            Array.pushFirst ck.owner
+                                                                                (Array.indexedMap
+                                                                                    (\j x ->
+                                                                                        if j == u.at then
+                                                                                            r.expr
+
+                                                                                        else
+                                                                                            x
+                                                                                    )
+                                                                                    a.args
+                                                                                )
+                                                                        }
+                                                            }
+                                                        , isVersion = True
+                                                        }
+
+                                                else
+                                                    Nothing
+                                            )
+
+                                Nothing ->
+                                    loopCall a
+
+                        else
+                            loopCall a
+
+                    Nothing ->
+                        loopCall a
+
+            _ ->
+                otherwise
+
+
+alongside : Set String -> Expr -> Expr -> Bool
+alongside v consumed other =
+    Basics.not (mentions v other) || (isVersionName v consumed && readsOnly v other)
+
+
+isVersionName : Set String -> Expr -> Bool
+isVersionName v e =
+    when e.node is
+        Core.EVar x ->
+            Set.member x v
+
+        _ ->
+            False
+
+
+lets : Ck -> Set String -> Array Bind -> Expr -> Maybe Checked
+lets ck v0 binds0 body0 =
+    let
+        step i b acc =
+            Maybe.andThen
+                (\st ->
+                    let
+                        name =
+                            b.binder.name
+
+                        rest =
+                            Array.pushLast body0 (Array.map .value (Array.dropFirst (i + 1) binds0))
+
+                        keep v =
+                            Just { binds = Array.pushLast b st.binds, v = v }
+                    in
+                    if Basics.not (mentions st.v b.value) then
+                        keep (Set.remove name st.v)
+
+                    else if isVersionName st.v b.value then
+                        keep (Set.set name st.v)
+
+                    else if readsOnly st.v b.value then
+                        keep (Set.remove name st.v)
+
+                    else
+                        version ck st.v b.value
+                            |> Maybe.andThen
+                                (\r ->
+                                    if Basics.not r.isVersion then
+                                        Nothing
+
+                                    else
+                                        let
+                                            old =
+                                                Set.remove name st.v
+                                        in
+                                        if Array.any (mentions old) rest then
+                                            Nothing
+
+                                        else
+                                            Just { binds = Array.pushLast { binder = b.binder, value = r.expr } st.binds, v = Set.singleton name }
+                                )
+                )
+                acc
+    in
+    Array.indexedFoldl step (Just { binds = [], v = v0 }) binds0
+        |> Maybe.andThen
+            (\st ->
+                version ck st.v body0
+                    |> Maybe.map (\r -> { expr = { node = Core.ELet { binds = st.binds, body = r.expr }, type_ = body0.type_, span = body0.span }, isVersion = r.isVersion })
+            )
+
+
+readsOnly : Set String -> Expr -> Bool
+readsOnly v e =
+    let
+        deeper =
+            Array.all (readsOnly v) (Walk.children e)
+    in
+    when e.node is
+        Core.EVar x ->
+            Basics.not (Set.member x v)
+
+        Core.ELam l ->
+            Basics.not (mentions v l.body)
+
+        Core.ELetRec l ->
+            Basics.not (Array.any (\b -> mentions v b.value) l.binds) && readsOnly v l.body
+
+        Core.EApp a ->
+            when readOf a.fn is
+                Just r ->
+                    if Array.length a.args == r.n then
+                        Array.all identity
+                            (Array.indexedMap
+                                (\j x ->
+                                    if j == r.at then
+                                        isVersionName v x || readsOnly v x
+
+                                    else
+                                        readsOnly v x
+                                )
+                                a.args
+                            )
+
+                    else
+                        deeper
+
+                Nothing ->
+                    deeper
+
+        _ ->
+            deeper
+
+
+update : Ck -> Expr -> Maybe { twin : Expr, n : Int, at : Int }
+update ck fn =
+    when { node = fn.node, type_ = fn.type_ } is
+        { node = Core.EGlobal q, type_ = Core.TFun ft } ->
+            let
+                split =
+                    splitCopy q.name
+
+                twin =
+                    { home = q.home, name = split.base ++ "T" ++ split.suffix }
+            in
+            if String.startsWith "$s" split.suffix && Set.member (Walk.qualKey twin) ck.twins then
+                Dict.get (moduleKey q.home ++ "\u{0000}" ++ split.base) updates
+                    |> Maybe.map (\u -> { twin = { node = Core.EGlobal twin, type_ = Core.TFun { args = Array.pushFirst tInt ft.args, result = ft.result }, span = fn.span }, n = u.n, at = u.at })
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+readOf : Expr -> Maybe { n : Int, at : Int }
+readOf fn =
+    when { node = fn.node, type_ = fn.type_ } is
+        { node = Core.EGlobal q, type_ = Core.TFun ft } ->
+            Dict.get (moduleKey q.home ++ "\u{0000}" ++ (splitCopy q.name).base) readers
+                |> Maybe.map (\at -> { n = Array.length ft.args, at = at })
+
+        _ ->
+            Nothing
+
+
+{-| A name and what a pass added after its first `$`. -}
+splitCopy : String -> { base : String, suffix : String }
+splitCopy name =
+    when String.firstIndexOf "$" name is
+        Just i ->
+            { base = String.takeFirst i name, suffix = String.dropFirst i name }
+
+        Nothing ->
+            { base = name, suffix = "" }
+
+
+mentions : Set String -> Expr -> Bool
+mentions v e =
+    if Set.isEmpty v then
+        False
+
+    else
+        Basics.not (Set.isEmpty (Set.intersect v (Walk.freeIn e)))

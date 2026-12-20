@@ -1,0 +1,2985 @@
+module Geng.Pass.Inline exposing (Mode(..), run)
+
+{-| Small functions inlined across modules, and the cases that leaves known
+folded away: `Core/Pass/Inline.hs` (`m2-beam-toptier.md` §TT11, D442, D792;
+`m4-self-host.md` §SH21). The Haskell's comments give the design: what is
+inlined, what is folded, JavaScript's narrow set (`Matched`, its
+`inlinematch`), evaluation kept in order, the fresh names and the spans; this
+is them, rule for rule.
+
+The Haskell optimizes each definition against the others' optimized bodies
+through a lazy knot, which ends because a recursive name is never looked
+through. Here the definitions are optimized callees first, in the order a
+depth-first walk of the reference graph finishes them, so a candidate's body
+is optimized before a call to it is met. Each definition has its own counter
+and fuel, so the order changes nothing in what any of them becomes.
+
+A Haskell guard that fails falls to the next alternative; here each guarded
+alternative answers a `Maybe` of its answer, and `orElse` tries the next.
+
+The pass's account of the calls it left (`GENG_INLINE_REPORT`) is not here
+(§SH19 step 5).
+
+-}
+
+import Bitwise exposing (Bits)
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Alt, Bind, Binder, Expr, Pattern, QualName, Type)
+import Geng.Core.Prim as Prim
+import Geng.Pass.Erase as Erase
+import Geng.Pass.FoldSpec as FoldSpec
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+import UInt32
+
+
+{-| Every candidate's calls opened (`inline`, the BEAM's and native's), or
+JavaScript's narrow set (`inlinematch`). -}
+type Mode
+    = Full
+    | Matched
+
+
+-- KNOBS
+
+
+sizeLimit : Int
+sizeLimit =
+    24
+
+
+copyLimit : Int
+copyLimit =
+    8
+
+
+fuelPerDefinition : Int
+fuelPerDefinition =
+    400
+
+
+openLimit : Int
+openLimit =
+    64
+
+
+aliasDepth : Int
+aliasDepth =
+    8
+
+
+-- THE PASS
+
+
+type alias Cand =
+    { params : Array Binder, body : Expr, type_ : Type }
+
+
+type alias Optimized =
+    { expr : Expr, fired : Bool }
+
+
+type alias Done =
+    { cands : Dict String Cand, consts : Dict String Expr, results : Dict String Optimized }
+
+
+run : Mode -> Array Core.Module -> Result String (Array Core.Module)
+run mode given =
+    let
+        space =
+            FoldSpec.fileSpace given
+    in
+    Array.foldl (\m acc -> Result.andThen (\sofar -> Result.map (\ds -> sofar ++ ds) (FoldSpec.globalDefs space m)) acc) (Ok []) given
+        |> Result.andThen (\defs -> program mode space given defs)
+
+
+program : Mode -> FoldSpec.Space -> Array Core.Module -> Array FoldSpec.Def -> Result String (Array Core.Module)
+program mode space given defs =
+    let
+        externs =
+            Array.foldl (\m acc -> Array.foldl (\x inner -> Set.set (Walk.qualKey { home = m.name, name = x.binder.name }) inner) acc m.externs) Set.empty given
+
+        externArity =
+            Array.foldl (\m acc -> Array.foldl (\x inner -> Dict.set (Walk.qualKey { home = m.name, name = x.binder.name }) (typeArity x.binder.type_) inner) acc m.externs) Dict.empty given
+
+        cyclic =
+            FoldSpec.recursion defs
+
+        barred k =
+            Set.member k externs || Set.member k cyclic.self || Set.member k cyclic.mutual
+
+        marked =
+            Array.foldl (\m acc -> Array.foldl (\q inner -> Set.set (Walk.qualKey q) inner) acc m.inline) Set.empty given
+
+        byKey =
+            Array.foldl (\d acc -> Dict.set (Walk.qualKey d.name) d acc) Dict.empty defs
+
+        arity =
+            arityAt byKey externArity aliasDepth
+
+        index =
+            Array.indexedFoldl (\i d acc -> Dict.set (Walk.qualKey d.name) i acc) Dict.empty defs
+
+        edges =
+            Array.map (\d -> Array.mapAndKeepJust (\g -> Dict.get g index) (Set.toArray (Walk.globalsIn d.value))) defs
+
+        order =
+            Array.foldl
+                (\v acc ->
+                    if Set.member v acc.seen then
+                        acc
+
+                    else
+                        FoldSpec.visit edges [ { v = v, edge = 0 } ] (Set.set v acc.seen) acc.out
+                )
+                { seen = Set.empty, out = [] }
+                (Array.range 0 (Array.length defs - 1))
+
+        one d acc =
+            let
+                k =
+                    Walk.qualKey d.name
+
+                ctx =
+                    { mode = mode, cands = acc.cands, consts = acc.consts, arity = arity, known = Dict.empty, once = boundOnce d.value }
+
+                o =
+                    simplify ctx { fresh = 0, fuel = fuelPerDefinition, fired = False } d.value
+
+                results =
+                    Dict.set k { expr = o.expr, fired = o.st.fired } acc.results
+            in
+            if barred k then
+                { cands = acc.cands, consts = acc.consts, results = results }
+
+            else
+                { cands =
+                    when o.expr.node is
+                        Core.ELam l ->
+                            if inlinable externs l.body && (size l.body <= sizeLimit || Set.member (Walk.qualKey (source d.name)) marked) then
+                                Dict.set k { params = l.binders, body = l.body, type_ = o.expr.type_ } acc.cands
+
+                            else
+                                acc.cands
+
+                        _ ->
+                            acc.cands
+                , consts =
+                    when o.expr.node is
+                        Core.ELit _ ->
+                            Dict.set k o.expr acc.consts
+
+                        Core.ECtor c ->
+                            if Array.isEmpty c.args then
+                                Dict.set k o.expr acc.consts
+
+                            else
+                                acc.consts
+
+                        _ ->
+                            acc.consts
+                , results = results
+                }
+
+        finished =
+            Array.foldl
+                (\i acc ->
+                    when Array.get i defs is
+                        Just d ->
+                            one d acc
+
+                        Nothing ->
+                            acc
+                )
+                { cands = Dict.empty, consts = Dict.empty, results = Dict.empty }
+                order.out
+    in
+    Array.foldl (\m acc -> Result.andThen (\out -> Result.map (\r -> Array.pushLast r out) (rebuild space finished m)) acc) (Ok []) given
+
+
+{-| A module's definitions put back, when the pass changed any. -}
+rebuild : FoldSpec.Space -> Done -> Core.Module -> Result String Core.Module
+rebuild space finished m =
+    let
+        mine =
+            Array.foldl
+                (\b acc ->
+                    when Dict.get (Walk.qualKey { home = m.name, name = b.binder.name }) finished.results is
+                        Just r ->
+                            if r.fired then
+                                Dict.set b.binder.name r.expr acc
+
+                            else
+                                acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                m.defs
+    in
+    if Dict.isEmpty mine then
+        Ok m
+
+    else
+        FoldSpec.putBack space m mine []
+
+
+{-| The binding a specialized or monomorphic copy was made from. -}
+source : QualName -> QualName
+source q =
+    if String.startsWith "$" q.name then
+        q
+
+    else
+        when String.firstIndexOf "$" q.name is
+            Just i ->
+                { home = q.home, name = String.takeFirst i q.name }
+
+            Nothing ->
+                q
+
+
+{-| A body the pass may copy. -}
+inlinable : Set String -> Expr -> Bool
+inlinable externs e =
+    let
+        ok =
+            when e.node is
+                Core.ELam _ ->
+                    False
+
+                Core.ELetRec _ ->
+                    False
+
+                Core.EJoin _ ->
+                    False
+
+                Core.EJump _ ->
+                    False
+
+                Core.ETyLam _ ->
+                    False
+
+                Core.ETyApp _ ->
+                    False
+
+                Core.EWitLam _ ->
+                    False
+
+                Core.EWitApp _ ->
+                    False
+
+                Core.EPrim p ->
+                    Basics.not (taskOrLog p.op)
+
+                Core.EGlobal q ->
+                    Basics.not (Set.member (Walk.qualKey q) externs)
+
+                _ ->
+                    True
+    in
+    ok && Array.all (inlinable externs) (Walk.children e)
+
+
+{-| A task primitive or `Debug.log`. -}
+taskOrLog : UInt32 -> Bool
+taskOrLog op =
+    when Prim.name op is
+        Just n ->
+            String.startsWith "task_" n || String.startsWith "source_" n || n == "debug_log"
+
+        Nothing ->
+            False
+
+
+size : Expr -> Int
+size e =
+    Array.foldl (\c acc -> acc + size c) 1 (Walk.children e)
+
+
+-- ONE DEFINITION
+
+
+type alias Ctx =
+    { mode : Mode
+    , cands : Dict String Cand
+    , consts : Dict String Expr
+    , arity : QualName -> Int
+    , known : Dict String Expr
+    , once : Set String
+    }
+
+
+type alias St =
+    { fresh : Int, fuel : Int, fired : Bool }
+
+
+type alias Out =
+    { st : St, expr : Expr }
+
+
+candidate : Ctx -> QualName -> Maybe Cand
+candidate ctx q =
+    Dict.get (Walk.qualKey q) ctx.cands
+
+
+fired : St -> St
+fired st =
+    { st | fired = True }
+
+
+fresh : St -> { st : St, name : String }
+fresh st =
+    { st = { st | fresh = st.fresh + 1 }, name = "$n" ++ String.fromInt st.fresh }
+
+
+done : St -> Expr -> Out
+done st e =
+    { st = st, expr = e }
+
+
+mk : Core.Node -> Type -> Core.Span -> Expr
+mk node_ t sp =
+    { node = node_, type_ = t, span = sp }
+
+
+withType : Binder -> Type -> Binder
+withType b t =
+    { b | type_ = t }
+
+
+orElse : ({} -> Maybe a) -> Maybe a -> Maybe a
+orElse next first =
+    when first is
+        Just _ ->
+            first
+
+        Nothing ->
+            next {}
+
+
+isJust : Maybe a -> Bool
+isJust m =
+    when m is
+        Just _ ->
+            True
+
+        Nothing ->
+            False
+
+
+unionsFree : Array Expr -> Set String
+unionsFree es =
+    Array.foldl (\e acc -> Set.union acc (Walk.freeLocals e)) Set.empty es
+
+
+{-| What the branches and the fallback of a case name from outside it. -}
+altsFree : Array Alt -> Maybe Expr -> Set String
+altsFree alts fallback =
+    Array.foldl
+        (\alt acc -> Set.union acc (Set.diff (Walk.freeLocals alt.body) (Walk.patternNames alt.pattern)))
+        (when fallback is
+            Just f ->
+                Walk.freeLocals f
+
+            Nothing ->
+                Set.empty
+        )
+        alts
+
+
+{-| Bottom up: the children first, then the node. -}
+simplify : Ctx -> St -> Expr -> Out
+simplify ctx st e =
+    when e.node is
+        Core.ELet l ->
+            let
+                lk =
+                    letsKnown ctx st l.binds
+
+                b =
+                    simplify lk.ctx lk.st l.body
+            in
+            when unused lk.binds b.expr is
+                Just kept ->
+                    if Array.isEmpty kept then
+                        done (fired b.st) b.expr
+
+                    else
+                        node lk.ctx (fired b.st) (mk (Core.ELet { binds = kept, body = b.expr }) e.type_ e.span)
+
+                Nothing ->
+                    node lk.ctx b.st (mk (Core.ELet { binds = lk.binds, body = b.expr }) e.type_ e.span)
+
+        _ ->
+            let
+                r =
+                    Walk.mapChildrenWith
+                        (\s c ->
+                            let
+                                o =
+                                    simplify ctx s c
+                            in
+                            { state = o.st, expr = o.expr }
+                        )
+                        st
+                        e
+            in
+            node ctx r.state r.expr
+
+
+{-| A `let`'s bindings without those nothing names any more whose value has
+no effect, when there are any; a record or constructor nothing names keeps
+only its fields that may have an effect. -}
+unused : Array Bind -> Expr -> Maybe (Array Bind)
+unused binds body =
+    let
+        r =
+            Array.foldr
+                (\b acc ->
+                    let
+                        named =
+                            Set.member b.binder.name acc.free
+
+                        keep =
+                            { rev = Array.pushLast b acc.rev, free = Set.union (Walk.freeLocals b.value) (Set.remove b.binder.name acc.free), changed = acc.changed }
+                    in
+                    if pure_ b.value then
+                        if named then
+                            keep
+
+                        else
+                            { rev = acc.rev, free = acc.free, changed = True }
+
+                    else
+                        when effects b.binder b.value is
+                            Just parts ->
+                                if named then
+                                    keep
+
+                                else
+                                    { rev = acc.rev ++ Array.reverse parts, free = Set.union (Walk.freeLocals b.value) acc.free, changed = True }
+
+                            Nothing ->
+                                keep
+                )
+                { rev = [], free = Walk.freeLocals body, changed = False }
+                binds
+    in
+    if r.changed then
+        Just (Array.reverse r.rev)
+
+    else
+        Nothing
+
+
+{-| What of a record or constructor must still be computed. -}
+effects : Binder -> Expr -> Maybe (Array Bind)
+effects binder value =
+    let
+        part i a =
+            if pure_ a then
+                []
+
+            else
+                let
+                    b =
+                        { name = binder.name ++ "$" ++ String.fromInt i, type_ = a.type_, span = a.span }
+                in
+                Maybe.withDefault [ { binder = b, value = a } ] (effects b a)
+    in
+    when value.node is
+        Core.ECtor c ->
+            Just (Array.flatten (Array.indexedMap part c.args))
+
+        Core.ERecord r ->
+            Just (Array.flatten (Array.indexedMap (\i f -> part i f.value) r.fields))
+
+        _ ->
+            Nothing
+
+
+{-| A `let`'s bindings in order, each known to what follows it when its value
+is a constructor or a literal. -}
+letsKnown : Ctx -> St -> Array Bind -> { st : St, binds : Array Bind, ctx : Ctx }
+letsKnown ctx0 st0 binds =
+    Array.foldl
+        (\b acc ->
+            let
+                v =
+                    simplify acc.ctx acc.st b.value
+
+                c =
+                    acc.ctx
+
+                known =
+                    when knownValue v.expr is
+                        Just value ->
+                            Dict.set b.binder.name value c.known
+
+                        Nothing ->
+                            Dict.remove b.binder.name c.known
+            in
+            { st = v.st, binds = Array.pushLast { binder = b.binder, value = v.expr } acc.binds, ctx = { c | known = known } }
+        )
+        { st = st0, binds = [], ctx = ctx0 }
+        binds
+
+
+node : Ctx -> St -> Expr -> Out
+node ctx st e =
+    when e.node is
+        Core.EApp a ->
+            app ctx st e a.fn a.args
+
+        Core.ECase c ->
+            caseOf ctx st e c.scrutinee c.alts c.fallback
+
+        Core.EVar x ->
+            when Dict.get x ctx.known is
+                Just known ->
+                    if atomic known && Walk.typeEq known.type_ e.type_ then
+                        done (fired st) (mk known.node e.type_ e.span)
+
+                    else
+                        done st e
+
+                Nothing ->
+                    done st e
+
+        Core.EGlobal q ->
+            when Dict.get (Walk.qualKey q) ctx.consts is
+                Just folded ->
+                    done (fired st) (mk folded.node e.type_ e.span)
+
+                Nothing ->
+                    done st e
+
+        Core.EPrim p ->
+            when fold p.op (Array.map .node p.args) is
+                Just folded ->
+                    done (fired st) (mk folded e.type_ e.span)
+
+                Nothing ->
+                    done st e
+
+        Core.ELet l ->
+            letNode ctx st e l.binds l.body
+
+        Core.EAccess a ->
+            access ctx st e a.base a.field
+
+        _ ->
+            done st e
+
+
+basics : Core.ModuleName
+basics =
+    { package = "core", module_ = "Basics" }
+
+
+{-| A call: a pipe made the one call, a one-primitive wrapper its primitive, a
+candidate opened, and a lambda applied at once its body. -}
+app : Ctx -> St -> Expr -> Expr -> Array Expr -> Out
+app ctx st e fn args =
+    let
+        tipe =
+            e.type_
+
+        sp =
+            e.span
+
+        pipeRule {} =
+            when fn.node is
+                Core.EGlobal q ->
+                    if q.home == basics then
+                        when args is
+                            [ left, right ] ->
+                                pipe q.name left right
+                                    |> Maybe.andThen
+                                        (\p ->
+                                            appliedTo p.fn p.arg
+                                                |> Maybe.andThen
+                                                    (\call ->
+                                                        if Basics.not p.reorders || pure_ p.arg || Array.all pure_ (earlierOf p.fn) then
+                                                            Just (node ctx (fired st) (mk call tipe sp))
+
+                                                        else
+                                                            Nothing
+                                                    )
+                                        )
+
+                            _ ->
+                                Nothing
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        onePrimRule {} =
+            if ctx.mode == Matched then
+                when fn.node is
+                    Core.EGlobal q ->
+                        when candidate ctx q is
+                            Just cand ->
+                                when cand.body.node is
+                                    Core.EPrim p ->
+                                        if
+                                            onePrim cand
+                                                && Array.length args == Array.length cand.params
+                                                && Array.mapAndKeepJust varName p.args == Array.map .name cand.params
+                                                && Array.length p.args == Array.length cand.params
+                                        then
+                                            Just (node ctx (fired st) (mk (Core.EPrim { op = p.op, args = args }) tipe sp))
+
+                                        else
+                                            Nothing
+
+                                    _ ->
+                                        Nothing
+
+                            Nothing ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        inlineRule {} =
+            when fn.node is
+                Core.EGlobal q ->
+                    when candidate ctx q is
+                        Just cand ->
+                            if (ctx.mode == Full || onePrim cand) && Array.length args == Array.length cand.params then
+                                if st.fuel <= 0 then
+                                    Just (done st e)
+
+                                else
+                                    let
+                                        inlined =
+                                            beta cand fn.type_ args tipe sp (fired { st | fuel = st.fuel - 1 })
+                                    in
+                                    Just (simplify ctx inlined.st inlined.expr)
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        lamRule {} =
+            when fn.node is
+                Core.ELam l ->
+                    if Array.length l.binders == Array.length args then
+                        let
+                            st1 =
+                                fired st
+
+                            pairs =
+                                Array.map2 (\b a -> { binder = b, arg = a }) l.binders args
+                        in
+                        if
+                            Array.all (\b -> Set.member b.name ctx.once) l.binders
+                                && opensNothing args
+                                && Walk.typeEq l.body.type_ tipe
+                                && atLeast openLimit l.body
+                        then
+                            Just
+                                (done st1
+                                    (Array.foldr
+                                        (\pair acc -> mk (Core.ELet { binds = [ { binder = withType pair.binder (refine pair.arg.type_ pair.binder.type_), value = pair.arg } ], body = acc }) tipe sp)
+                                        l.body
+                                        pairs
+                                    )
+                                )
+
+                        else
+                            let
+                                out =
+                                    bindAll pairs l.body tipe sp st1
+                            in
+                            Just (simplify ctx out.st out.expr)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    pipeRule {}
+        |> orElse onePrimRule
+        |> orElse inlineRule
+        |> orElse lamRule
+        |> Maybe.withDefault (done st e)
+
+
+varName : Expr -> Maybe String
+varName e =
+    when e.node is
+        Core.EVar n ->
+            Just n
+
+        _ ->
+            Nothing
+
+
+{-| A `let` of one binding: a partial application applied at once, a value
+matched at once, and a partial application applied once further in. -}
+letNode : Ctx -> St -> Expr -> Array Bind -> Expr -> Out
+letNode ctx st e binds body =
+    when binds is
+        [ b ] ->
+            let
+                tipe =
+                    e.type_
+
+                sp =
+                    e.span
+
+                v =
+                    b.binder.name
+
+                bound =
+                    b.value
+
+                appliedRule {} =
+                    when body.node is
+                        Core.EApp a ->
+                            when a.fn.node is
+                                Core.EVar x ->
+                                    if x == v then
+                                        partial bound
+                                            |> Maybe.andThen
+                                                (\pa ->
+                                                    when pa.h.type_ is
+                                                        Core.TFun f ->
+                                                            if
+                                                                Array.length pa.earlier + Array.length a.args == Array.length f.args
+                                                                    && Basics.not (Set.member v (unionsFree a.args))
+                                                                    && Array.all (evaluated ctx.arity) (pa.earlier ++ a.args)
+                                                            then
+                                                                Just (node ctx (fired st) (mk (Core.EApp { fn = pa.h, args = pa.earlier ++ a.args }) tipe sp))
+
+                                                            else
+                                                                Nothing
+
+                                                        _ ->
+                                                            Nothing
+                                                )
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
+
+                caseRule {} =
+                    when body.node is
+                        Core.ECase c ->
+                            when c.scrutinee.node is
+                                Core.EVar x ->
+                                    if
+                                        x == v
+                                            && Walk.typeEq bound.type_ b.binder.type_
+                                            && Walk.typeEq c.scrutinee.type_ b.binder.type_
+                                            && Basics.not (Set.member v (altsFree c.alts c.fallback))
+                                    then
+                                        Just (node ctx (fired st) (mk (Core.ECase { scrutinee = bound, alts = c.alts, fallback = c.fallback }) body.type_ body.span))
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
+
+                saturateRule {} =
+                    partial bound
+                        |> Maybe.andThen
+                            (\pa ->
+                                when pa.h.type_ is
+                                    Core.TFun f ->
+                                        let
+                                            n =
+                                                Array.length f.args
+                                        in
+                                        if Array.length pa.earlier < n && runsNothing ctx.arity pa.h pa.earlier then
+                                            if Array.all pure_ pa.earlier then
+                                                saturateOnce v pa.h pa.earlier n body
+                                                    |> Maybe.map (\body2 -> done (fired st) body2)
+
+                                            else
+                                                Just (bindEarlier st e tipe sp v pa.h pa.earlier n body)
+
+                                        else
+                                            Nothing
+
+                                    _ ->
+                                        Nothing
+                            )
+            in
+            appliedRule {}
+                |> orElse caseRule
+                |> orElse saturateRule
+                |> Maybe.withDefault (done st e)
+
+        _ ->
+            done st e
+
+
+{-| The partial application's arguments that may have an effect bound where
+it was, each to a fresh name, and the application moved to its one use. -}
+bindEarlier : St -> Expr -> Type -> Core.Span -> String -> Expr -> Array Expr -> Int -> Expr -> Out
+bindEarlier st e tipe sp v h earlier n body =
+    let
+        n0 =
+            st.fresh
+
+        named =
+            Array.foldl
+                (\a acc ->
+                    if pure_ a then
+                        { i = acc.i, items = Array.pushLast { arg = a, name = Nothing } acc.items }
+
+                    else
+                        { i = acc.i + 1, items = Array.pushLast { arg = a, name = Just ("$n" ++ String.fromInt acc.i) } acc.items }
+                )
+                { i = n0, items = [] }
+                earlier
+
+        args =
+            Array.map
+                (\x ->
+                    when x.name is
+                        Just nm ->
+                            mk (Core.EVar nm) x.arg.type_ x.arg.span
+
+                        Nothing ->
+                            x.arg
+                )
+                named.items
+
+        boundList =
+            Array.mapAndKeepJust (\x -> Maybe.map (\nm -> { name = nm, arg = x.arg }) x.name) named.items
+    in
+    when saturateOnce v h args n body is
+        Nothing ->
+            done st e
+
+        Just body2 ->
+            done (fired { st | fresh = n0 + Array.length boundList })
+                (Array.foldr
+                    (\x acc -> mk (Core.ELet { binds = [ { binder = { name = x.name, type_ = x.arg.type_, span = x.arg.span }, value = x.arg } ], body = acc }) tipe sp)
+                    body2
+                    boundList
+                )
+
+
+{-| A field of a record written out in place, or of a variable a `let` bound
+to one. -}
+access : Ctx -> St -> Expr -> Expr -> String -> Out
+access ctx st e base f =
+    when base.node is
+        Core.ERecord r ->
+            when Array.findFirst (\fe -> fe.field == f) r.fields is
+                Just found ->
+                    if Array.all (\fe -> evaluated ctx.arity fe.value) r.fields then
+                        done (fired st) (mk found.value.value.node e.type_ e.span)
+
+                    else
+                        done st e
+
+                Nothing ->
+                    done st e
+
+        Core.EVar x ->
+            when Dict.get x ctx.known is
+                Just k ->
+                    when k.node is
+                        Core.ERecord r ->
+                            when Array.findFirst (\fe -> fe.field == f) r.fields is
+                                Just found ->
+                                    if atomic found.value.value && Walk.typeEq found.value.value.type_ e.type_ then
+                                        done (fired st) (mk found.value.value.node e.type_ e.span)
+
+                                    else
+                                        done st e
+
+                                Nothing ->
+                                    done st e
+
+                        _ ->
+                            done st e
+
+                Nothing ->
+                    done st e
+
+        _ ->
+            done st e
+
+
+{-| Arguments that, put in place of a parameter, give no rule anything to
+fold and that `bindAll` would bind by a `let` itself. -}
+opensNothing : Array Expr -> Bool
+opensNothing args =
+    Array.all
+        (\arg ->
+            when arg.node is
+                Core.ELam _ ->
+                    False
+
+                Core.EArray _ ->
+                    True
+
+                _ ->
+                    Basics.not (atomic arg) && Basics.not (isJust (knownValue arg))
+        )
+        args
+
+
+{-| The locals bound exactly once in a definition, leaving out the names
+`fresh` makes. -}
+boundOnce : Expr -> Set String
+boundOnce value =
+    let
+        counts =
+            countBinders value Dict.empty
+    in
+    Dict.foldl
+        (\n k acc ->
+            if k == 1 && Basics.not (String.startsWith "$n" n) then
+                Set.set n acc
+
+            else
+                acc
+        )
+        Set.empty
+        counts
+
+
+countBinders : Expr -> Dict String Int -> Dict String Int
+countBinders x counts =
+    let
+        counts2 =
+            Array.foldl (\b acc -> Dict.set b.name (Maybe.withDefault 0 (Dict.get b.name acc) + 1) acc) counts (Walk.binders x.node)
+    in
+    Array.foldl countBinders counts2 (Walk.children x)
+
+
+{-| Whether an expression has at least `k` nodes, counting no more than
+that. -}
+atLeast : Int -> Expr -> Bool
+atLeast k e =
+    countDown k [ e ] <= 0
+
+
+countDown : Int -> Array Expr -> Int
+countDown n pending =
+    if n <= 0 then
+        n
+
+    else
+        when Array.popLast pending is
+            Nothing ->
+                n
+
+            Just { last = x, initial = rest } ->
+                countDown (n - 1) (rest ++ Walk.children x)
+
+
+{-| Which side of a pipe is the function, which the value, and whether
+applying one to the other moves the value after the function's arguments. -}
+pipe : String -> Expr -> Expr -> Maybe { fn : Expr, arg : Expr, reorders : Bool }
+pipe name left right =
+    if name == "apR" then
+        Just { fn = right, arg = left, reorders = True }
+
+    else if name == "apL" then
+        Just { fn = left, arg = right, reorders = False }
+
+    else
+        Nothing
+
+
+{-| A function expression given one more argument, when that makes a
+saturated call. -}
+appliedTo : Expr -> Expr -> Maybe Core.Node
+appliedTo fn arg =
+    let
+        byName {} =
+            when fn.type_ is
+                Core.TFun f ->
+                    if Array.length f.args == 1 && isName fn.node then
+                        Just (Core.EApp { fn = fn, args = [ arg ] })
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    when fn.node is
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal _ ->
+                    when a.fn.type_ is
+                        Core.TFun f ->
+                            if Array.length a.args + 1 == Array.length f.args then
+                                Just (Core.EApp { fn = a.fn, args = Array.pushLast arg a.args })
+
+                            else
+                                byName {}
+
+                        _ ->
+                            byName {}
+
+                _ ->
+                    byName {}
+
+        Core.ELam l ->
+            if Array.length l.binders == 1 then
+                Just (Core.EApp { fn = fn, args = [ arg ] })
+
+            else
+                byName {}
+
+        _ ->
+            byName {}
+
+
+isName : Core.Node -> Bool
+isName v =
+    when v is
+        Core.EGlobal _ ->
+            True
+
+        Core.EVar _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| The body with the one application of `v` that saturates `h` given
+`earlier` made that call. -}
+saturateOnce : String -> Expr -> Array Expr -> Int -> Expr -> Maybe Expr
+saturateOnce v h earlier arity body =
+    let
+        s =
+            { v = v, h = h, earlier = earlier, arity = arity, names = unionsFree earlier }
+    in
+    when satGo s body is
+        Just r ->
+            if r.n == 1 then
+                Just r.expr
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+type alias Sat =
+    { v : String, h : Expr, earlier : Array Expr, arity : Int, names : Set String }
+
+
+type alias Counted =
+    { n : Int, expr : Expr }
+
+
+clearNames : Sat -> Array String -> Bool
+clearNames s ns =
+    Basics.not (Array.any (\x -> Set.member x s.names || x == s.v) ns)
+
+
+satMany : Sat -> Array Expr -> Maybe { n : Int, items : Array Expr }
+satMany s es =
+    Array.foldl
+        (\e acc ->
+            Maybe.andThen
+                (\sofar -> Maybe.map (\r -> { n = sofar.n + r.n, items = Array.pushLast r.expr sofar.items }) (satGo s e))
+                acc
+        )
+        (Just { n = 0, items = [] })
+        es
+
+
+satGo : Sat -> Expr -> Maybe Counted
+satGo s e =
+    if Basics.not (Set.member s.v (Walk.freeLocals e)) then
+        Just { n = 0, expr = e }
+
+    else
+        let
+            re n node_ =
+                { n = n, expr = mk node_ e.type_ e.span }
+        in
+        when e.node is
+            Core.EApp a ->
+                let
+                    direct =
+                        when a.fn.node is
+                            Core.EVar x ->
+                                if x == s.v && Array.length s.earlier + Array.length a.args == s.arity && Basics.not (Set.member s.v (unionsFree a.args)) then
+                                    Just (re 1 (Core.EApp { fn = s.h, args = s.earlier ++ a.args }))
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                in
+                direct
+                    |> orElse
+                        (\{} ->
+                            satGo s a.fn
+                                |> Maybe.andThen (\f -> satMany s a.args |> Maybe.map (\xs -> re (f.n + xs.n) (Core.EApp { fn = f.expr, args = xs.items })))
+                        )
+
+            Core.ELet l ->
+                if clearNames s (Array.map (\b -> b.binder.name) l.binds) then
+                    satMany s (Array.map .value l.binds)
+                        |> Maybe.andThen
+                            (\vs ->
+                                satGo s l.body
+                                    |> Maybe.map (\r -> re (vs.n + r.n) (Core.ELet { binds = Array.map2 (\b v2 -> { binder = b.binder, value = v2 }) l.binds vs.items, body = r.expr }))
+                            )
+
+                else
+                    Nothing
+
+            Core.ECase c ->
+                if clearNames s (Array.mapAndFlatten (\alt -> Array.map .name (Walk.patternBinders alt.pattern)) c.alts) then
+                    satGo s c.scrutinee
+                        |> Maybe.andThen
+                            (\sc ->
+                                satMany s (Array.map .body c.alts)
+                                    |> Maybe.andThen
+                                        (\bodies ->
+                                            (when c.fallback is
+                                                Nothing ->
+                                                    Just { n = 0, fb = Nothing }
+
+                                                Just f ->
+                                                    Maybe.map (\r -> { n = r.n, fb = Just r.expr }) (satGo s f)
+                                            )
+                                                |> Maybe.map
+                                                    (\fb ->
+                                                        re (sc.n + bodies.n + fb.n)
+                                                            (Core.ECase { scrutinee = sc.expr, alts = Array.map2 (\alt b2 -> { pattern = alt.pattern, body = b2 }) c.alts bodies.items, fallback = fb.fb })
+                                                    )
+                                        )
+                            )
+
+                else
+                    Nothing
+
+            Core.ECtor c ->
+                satMany s c.args |> Maybe.map (\xs -> re xs.n (Core.ECtor { name = c.name, tag = c.tag, args = xs.items }))
+
+            Core.ERecord r ->
+                satMany s (Array.map .value r.fields)
+                    |> Maybe.map (\xs -> re xs.n (Core.ERecord { fields = Array.map2 (\fe v2 -> { field = fe.field, value = v2 }) r.fields xs.items }))
+
+            Core.EUpdate u ->
+                satGo s u.base
+                    |> Maybe.andThen
+                        (\b ->
+                            satMany s (Array.map .value u.fields)
+                                |> Maybe.map (\xs -> re (b.n + xs.n) (Core.EUpdate { base = b.expr, fields = Array.map2 (\fe v2 -> { field = fe.field, value = v2 }) u.fields xs.items, inPlace = u.inPlace }))
+                        )
+
+            Core.EAccess a ->
+                satGo s a.base |> Maybe.map (\b -> re b.n (Core.EAccess { base = b.expr, field = a.field }))
+
+            Core.EArray a ->
+                satMany s a.items |> Maybe.map (\xs -> re xs.n (Core.EArray { items = xs.items }))
+
+            Core.EPrim p ->
+                satMany s p.args |> Maybe.map (\xs -> re xs.n (Core.EPrim { op = p.op, args = xs.items }))
+
+            _ ->
+                Nothing
+
+
+earlierOf : Expr -> Array Expr
+earlierOf fn =
+    when fn.node is
+        Core.EApp a ->
+            a.args
+
+        _ ->
+            []
+
+
+{-| A global applied to fewer arguments than it takes, or named alone. -}
+partial : Expr -> Maybe { h : Expr, earlier : Array Expr }
+partial e =
+    when e.node is
+        Core.EGlobal _ ->
+            Just { h = e, earlier = [] }
+
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal _ ->
+                    Just { h = a.fn, earlier = a.args }
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Evaluated already: builds at most a closure and runs nothing. -}
+evaluated : (QualName -> Int) -> Expr -> Bool
+evaluated arity e =
+    when e.node is
+        Core.EGlobal _ ->
+            True
+
+        Core.ELam _ ->
+            True
+
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal _ ->
+                    runsNothing arity a.fn a.args && Array.all (evaluated arity) a.args
+
+                _ ->
+                    atomic e
+
+        _ ->
+            atomic e
+
+
+runsNothing : (QualName -> Int) -> Expr -> Array Expr -> Bool
+runsNothing arity h args =
+    when h.node is
+        Core.EGlobal q ->
+            Array.isEmpty args || Array.length args < arity q
+
+        _ ->
+            False
+
+
+{-| A global's arity: its definition's, through at most `aliasDepth` names it
+is an alias of, or an extern's type's. -}
+arityAt : Dict String FoldSpec.Def -> Dict String Int -> Int -> QualName -> Int
+arityAt byKey externArity fuel q =
+    when Dict.get (Walk.qualKey q) byKey is
+        Just d ->
+            definitionArity (arityAt byKey externArity) fuel d.value
+
+        Nothing ->
+            Maybe.withDefault 0 (Dict.get (Walk.qualKey q) externArity)
+
+
+definitionArity : (Int -> QualName -> Int) -> Int -> Expr -> Int
+definitionArity lookupArity fuel e =
+    when e.node is
+        Core.ELam l ->
+            Array.length l.binders
+
+        Core.EGlobal q ->
+            if fuel > 0 then
+                lookupArity (fuel - 1) q
+
+            else
+                0
+
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal q ->
+                    if fuel > 0 && Array.all (evaluated (\_ -> 0)) a.args then
+                        max 0 (lookupArity (fuel - 1) q - Array.length a.args)
+
+                    else
+                        0
+
+                _ ->
+                    0
+
+        _ ->
+            0
+
+
+typeArity : Type -> Int
+typeArity t =
+    when t is
+        Core.TFun f ->
+            Array.length f.args
+
+        Core.TForall f ->
+            typeArity f.body
+
+        _ ->
+            0
+
+
+-- FOLDING PRIMITIVES
+
+
+intWidths : Set String
+intWidths =
+    Set.fromArray [ "i32", "i64", "u32", "u64" ]
+
+
+intOps : Set String
+intOps =
+    Set.fromArray [ "add", "sub", "mul", "neg", "div", "rem", "eq", "lt", "and", "or", "xor", "not", "shl", "shr", "ushr" ]
+
+
+{-| A primitive of literals, computed. -}
+fold : UInt32 -> Array Core.Node -> Maybe Core.Node
+fold op args =
+    when Prim.name op is
+        Nothing ->
+            Nothing
+
+        Just name ->
+            let
+                width =
+                    String.takeFirst 3 name
+
+                p =
+                    String.dropFirst 4 name
+            in
+            if Set.member width intWidths && Set.member p intOps && String.takeFirst 1 (String.dropFirst 3 name) == "_" then
+                if p == "shl" || p == "shr" || p == "ushr" then
+                    when args is
+                        [ Core.ELit a, Core.ELit (Core.LInt n) ] ->
+                            shiftLit width p a n
+
+                        _ ->
+                            binary width p args
+
+                else
+                    binary width p args
+
+            else if name == "str_eq" then
+                when args is
+                    [ Core.ELit (Core.LString a), Core.ELit (Core.LString b) ] ->
+                        Just (bool (a == b))
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+
+shiftLit : String -> String -> Core.Literal -> Int -> Maybe Core.Node
+shiftLit width p a n =
+    let
+        lit l =
+            Just (Core.ELit l)
+    in
+    when a is
+        Core.LInt x ->
+            if width /= "i32" || n < 0 || n >= 32 then
+                Nothing
+
+            else if p == "shl" then
+                lit (Core.LInt (Bitwise.shiftLeftBy n x))
+
+            else if p == "shr" then
+                lit (Core.LInt (Bitwise.shiftRightBy n x))
+
+            else
+                lit (Core.LInt (Bitwise.shiftRightZfBy n x))
+
+        Core.LInt64 x ->
+            if width /= "i64" || n < 0 || n >= 64 then
+                Nothing
+
+            else if p == "shl" then
+                lit (Core.LInt64 (Bitwise.shiftLeftBy n x))
+
+            else if p == "shr" then
+                lit (Core.LInt64 (Bitwise.shiftRightBy n x))
+
+            else
+                lit (Core.LInt64 (Bitwise.shiftRightZfBy n x))
+
+        Core.LUInt32 x ->
+            if width /= "u32" || n < 0 || n >= 32 then
+                Nothing
+
+            else if p == "shl" then
+                lit (Core.LUInt32 (Bitwise.shiftLeftBy n x))
+
+            else
+                lit (Core.LUInt32 (Bitwise.shiftRightZfBy n x))
+
+        Core.LUInt64 x ->
+            if width /= "u64" || n < 0 || n >= 64 then
+                Nothing
+
+            else if p == "shl" then
+                lit (Core.LUInt64 (Bitwise.shiftLeftBy n x))
+
+            else
+                lit (Core.LUInt64 (Bitwise.shiftRightZfBy n x))
+
+        _ ->
+            Nothing
+
+
+binary : String -> String -> Array Core.Node -> Maybe Core.Node
+binary width p args =
+    when args is
+        [ Core.ELit (Core.LInt a), Core.ELit (Core.LInt b) ] ->
+            if width == "i32" then
+                arith Core.LInt p a b
+
+            else
+                Nothing
+
+        [ Core.ELit (Core.LInt64 a), Core.ELit (Core.LInt64 b) ] ->
+            if width == "i64" then
+                arith Core.LInt64 p a b
+
+            else
+                Nothing
+
+        [ Core.ELit (Core.LUInt32 a), Core.ELit (Core.LUInt32 b) ] ->
+            if width == "u32" then
+                arith Core.LUInt32 p a b
+
+            else
+                Nothing
+
+        [ Core.ELit (Core.LUInt64 a), Core.ELit (Core.LUInt64 b) ] ->
+            if width == "u64" then
+                arith Core.LUInt64 p a b
+
+            else
+                Nothing
+
+        [ Core.ELit (Core.LInt a) ] ->
+            if width /= "i32" then
+                Nothing
+
+            else if p == "neg" then
+                Just (Core.ELit (Core.LInt (negate a)))
+
+            else if p == "not" then
+                Just (Core.ELit (Core.LInt (Bitwise.complement a)))
+
+            else
+                Nothing
+
+        [ Core.ELit (Core.LInt64 a) ] ->
+            if width /= "i64" then
+                Nothing
+
+            else if p == "neg" then
+                Just (Core.ELit (Core.LInt64 (negate a)))
+
+            else if p == "not" then
+                Just (Core.ELit (Core.LInt64 (Bitwise.complement a)))
+
+            else
+                Nothing
+
+        [ Core.ELit (Core.LUInt32 a) ] ->
+            if width == "u32" && p == "not" then
+                Just (Core.ELit (Core.LUInt32 (Bitwise.complement a)))
+
+            else
+                Nothing
+
+        [ Core.ELit (Core.LUInt64 a) ] ->
+            if width == "u64" && p == "not" then
+                Just (Core.ELit (Core.LUInt64 (Bitwise.complement a)))
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Arithmetic, a comparison or a logical operation at the literal's own
+width, wrapping as the width does. -}
+arith : (Num a, Eq a, Ord a, Bits a) => (a -> Core.Literal) -> String -> a -> a -> Maybe Core.Node
+arith lit p a b =
+    if p == "add" then
+        Just (Core.ELit (lit (a + b)))
+
+    else if p == "sub" then
+        Just (Core.ELit (lit (a - b)))
+
+    else if p == "mul" then
+        Just (Core.ELit (lit (a * b)))
+
+    else if p == "eq" then
+        Just (bool (a == b))
+
+    else if p == "lt" then
+        Just (bool (a < b))
+
+    else if p == "and" then
+        Just (Core.ELit (lit (Bitwise.and a b)))
+
+    else if p == "or" then
+        Just (Core.ELit (lit (Bitwise.or a b)))
+
+    else if p == "xor" then
+        Just (Core.ELit (lit (Bitwise.xor a b)))
+
+    else
+        Nothing
+
+
+bool : Bool -> Core.Node
+bool b =
+    if b then
+        Core.ECtor { name = { home = basics, name = "True" }, tag = UInt32.fromIntWrap 0, args = [] }
+
+    else
+        Core.ECtor { name = { home = basics, name = "False" }, tag = UInt32.fromIntWrap 1, args = [] }
+
+
+-- BETA
+
+
+type alias Pair =
+    { binder : Binder, arg : Expr }
+
+
+{-| A candidate applied to its arguments. -}
+beta : Cand -> Type -> Array Expr -> Type -> Core.Span -> St -> Out
+beta cand siteType args tipe sp st =
+    let
+        sub =
+            Specialize.matchT (Specialize.unquantified cand.type_) siteType
+
+        fix t =
+            if Dict.isEmpty sub then
+                t
+
+            else
+                Specialize.substituteT sub t
+
+        body =
+            if Dict.isEmpty sub then
+                cand.body
+
+            else
+                Erase.retype fix cand.body
+
+        params =
+            Array.map (\p -> withType p (fix p.type_)) cand.params
+    in
+    bindAll (Array.map2 (\b a -> { binder = b, arg = a }) params args) body tipe sp st
+
+
+{-| Each binder bound to its expression around a body, and the body's own
+binders renamed fresh. -}
+bindAll : Array Pair -> Expr -> Type -> Core.Span -> St -> Out
+bindAll pairs body tipe sp st0 =
+    let
+        bound =
+            Array.foldl
+                (\pair acc ->
+                    if atomic pair.arg || fieldOfLocal pair.arg then
+                        { acc | env = Dict.set pair.binder.name pair.arg acc.env }
+
+                    else if lambda pair.arg && uses pair.binder.name body == 1 then
+                        { acc | env = Dict.set pair.binder.name pair.arg acc.env }
+
+                    else
+                        let
+                            f =
+                                fresh acc.st
+
+                            known =
+                                refine pair.arg.type_ pair.binder.type_
+
+                            binder2 =
+                                { name = f.name, type_ = known, span = pair.binder.span }
+
+                            var =
+                                mk (Core.EVar f.name) known pair.binder.span
+                        in
+                        { st = f.st, env = Dict.set pair.binder.name var acc.env, lets = Array.pushLast { binder = binder2, value = pair.arg } acc.lets }
+                )
+                { st = st0, env = Dict.empty, lets = [] }
+                pairs
+
+        body2 =
+            freshen bound.env bound.st body
+
+        at =
+            if body2.expr.span.file == sp.file then
+                body2.expr.span
+
+            else
+                sp
+
+        refined =
+            refineTails tipe body2.expr
+
+        typed =
+            { refined | span = at }
+    in
+    done body2.st (Array.foldr (\b acc -> mk (Core.ELet { binds = [ b ], body = acc }) tipe sp) typed bound.lets)
+
+
+{-| The call's type refined into the inlined body and each of its tails. -}
+refineTails : Type -> Expr -> Expr
+refineTails tipe e =
+    let
+        value =
+            when e.node is
+                Core.ELet l ->
+                    Core.ELet { binds = l.binds, body = refineTails tipe l.body }
+
+                Core.ELetRec l ->
+                    Core.ELetRec { binds = l.binds, body = refineTails tipe l.body }
+
+                Core.ECase c ->
+                    Core.ECase
+                        { scrutinee = c.scrutinee
+                        , alts = Array.map (\alt -> { pattern = alt.pattern, body = refineTails tipe alt.body }) c.alts
+                        , fallback = Maybe.map (refineTails tipe) c.fallback
+                        }
+
+                Core.EJoin j ->
+                    Core.EJoin { binds = j.binds, body = refineTails tipe j.body }
+
+                other ->
+                    other
+    in
+    { node = value, type_ = refine e.type_ tipe, span = e.span }
+
+
+{-| Two types of one value, as one: where one is a shape type and the other
+is not, the other; where both have structure, the structure refined;
+otherwise the first. -}
+refine : Type -> Type -> Type
+refine a b =
+    if Walk.typeEq a b then
+        a
+
+    else if isShape a then
+        b
+
+    else if isShape b then
+        a
+
+    else
+        when { x = a, y = b } is
+            { x = Core.TCon c, y = Core.TCon d } ->
+                if c.name == d.name && Array.length c.args == Array.length d.args then
+                    Core.TCon { name = c.name, args = Array.map2 refine c.args d.args }
+
+                else
+                    a
+
+            { x = Core.TFun f, y = Core.TFun g } ->
+                if Array.length f.args == Array.length g.args then
+                    Core.TFun { args = Array.map2 refine f.args g.args, result = refine f.result g.result }
+
+                else
+                    a
+
+            { x = Core.TRecord r, y = Core.TRecord s } ->
+                if Array.map .field r.fields == Array.map .field s.fields then
+                    Core.TRecord { fields = Array.map2 (\f g -> { field = f.field, type_ = refine f.type_ g.type_ }) r.fields s.fields, row = r.row, alias = Nothing }
+
+                else
+                    a
+
+            _ ->
+                a
+
+
+isShape : Type -> Bool
+isShape t =
+    when t is
+        Core.TCon c ->
+            Array.isEmpty c.args && c.name.home == basics && String.startsWith "$" c.name.name
+
+        _ ->
+            False
+
+
+lambda : Expr -> Bool
+lambda e =
+    when e.node is
+        Core.ELam _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| How many times a local name is read in an expression. -}
+uses : String -> Expr -> Int
+uses name e =
+    when e.node is
+        Core.EVar n ->
+            if n == name then
+                1
+
+            else
+                0
+
+        _ ->
+            Array.foldl (\c acc -> acc + uses name c) 0 (Walk.children e)
+
+
+{-| Free of effects and cheap enough to copy. -}
+atomic : Expr -> Bool
+atomic e =
+    when e.node is
+        Core.EVar _ ->
+            True
+
+        Core.ELit _ ->
+            True
+
+        Core.ECtor c ->
+            Array.isEmpty c.args
+
+        _ ->
+            False
+
+
+{-| A field of a local, or of one of its fields. -}
+fieldOfLocal : Expr -> Bool
+fieldOfLocal e =
+    when e.node is
+        Core.EAccess a ->
+            when a.base.node is
+                Core.EVar _ ->
+                    True
+
+                _ ->
+                    fieldOfLocal a.base
+
+        _ ->
+            False
+
+
+comparisons : Set String
+comparisons =
+    Set.fromArray [ "i32_eq", "i32_lt", "i64_eq", "i64_lt", "u32_eq", "u32_lt", "u64_eq", "u64_lt", "f64_eq", "f64_lt", "f32_eq", "f32_lt", "str_eq" ]
+
+
+{-| Free of effects: dropping it changes nothing but the time taken. -}
+pure_ : Expr -> Bool
+pure_ e =
+    when e.node is
+        Core.EVar _ ->
+            True
+
+        Core.ELit _ ->
+            True
+
+        Core.EGlobal _ ->
+            True
+
+        Core.ELam _ ->
+            True
+
+        Core.ELet l ->
+            Array.all (\b -> pure_ b.value) l.binds && pure_ l.body
+
+        Core.ECtor c ->
+            Array.all pure_ c.args
+
+        Core.ERecord r ->
+            Array.all (\f -> pure_ f.value) r.fields
+
+        Core.EAccess a ->
+            pure_ a.base
+
+        Core.EUpdate u ->
+            pure_ u.base && Array.all (\f -> pure_ f.value) u.fields
+
+        Core.EArray a ->
+            Array.all pure_ a.items
+
+        Core.EPrim p ->
+            (when Prim.name p.op is
+                Just n ->
+                    Set.member n comparisons
+
+                Nothing ->
+                    False
+            )
+                && Array.all pure_ p.args
+
+        _ ->
+            False
+
+
+-- CASES
+
+
+{-| The branches with every pattern variable their bodies do not name made
+`_`, when that changes any. -}
+thinned : Array Alt -> Maybe (Array Alt)
+thinned alts =
+    let
+        thinAlt alt =
+            if Array.isEmpty (Walk.patternBinders alt.pattern) then
+                alt
+
+            else
+                { pattern = thin (Walk.freeLocals alt.body) alt.pattern, body = alt.body }
+
+        alts2 =
+            Array.map thinAlt alts
+    in
+    if Array.map .pattern alts2 /= Array.map .pattern alts then
+        Just alts2
+
+    else
+        Nothing
+
+
+thin : Set String -> Pattern -> Pattern
+thin free p =
+    when p is
+        Core.PVar b ->
+            if Basics.not (Set.member b.name free) then
+                Core.PWild
+
+            else
+                p
+
+        Core.PAs a ->
+            if Basics.not (Set.member a.binder.name free) then
+                thin free a.pattern
+
+            else
+                Core.PAs { binder = a.binder, pattern = thin free a.pattern }
+
+        Core.PCtor c ->
+            Core.PCtor { name = c.name, tag = c.tag, args = Array.map (thin free) c.args }
+
+        Core.PRecord r ->
+            Core.PRecord { fields = Array.map (\f -> { field = f.field, pattern = thin free f.pattern }) r.fields }
+
+        Core.PArray a ->
+            Core.PArray { items = Array.map (thin free) a.items, tail = a.tail }
+
+        _ ->
+            p
+
+
+caseOf : Ctx -> St -> Expr -> Expr -> Array Alt -> Maybe Expr -> Out
+caseOf ctx st e scrut alts fallback =
+    let
+        tipe =
+            e.type_
+
+        sp =
+            e.span
+
+        known =
+            when scrut.node is
+                Core.EVar x ->
+                    when Dict.get x ctx.known is
+                        Just value ->
+                            when selectBy (matchBound scrut value) value alts fallback is
+                                Just (Chosen c) ->
+                                    Just (Chosen c)
+
+                                _ ->
+                                    Nothing
+
+                        Nothing ->
+                            select scrut alts fallback
+
+                _ ->
+                    select scrut alts fallback
+
+        matchedOpen {} =
+            if ctx.mode == Matched then
+                when scrut.node is
+                    Core.EApp a ->
+                        when a.fn.node is
+                            Core.EGlobal q ->
+                                when candidate ctx q is
+                                    Just cand ->
+                                        if Array.length a.args == Array.length cand.params && answersKnown cand.body then
+                                            if st.fuel <= 0 then
+                                                Just (done st e)
+
+                                            else
+                                                let
+                                                    inlined =
+                                                        beta cand a.fn.type_ a.args scrut.type_ scrut.span { st | fuel = st.fuel - 1 }
+
+                                                    s2 =
+                                                        simplify ctx inlined.st inlined.expr
+                                                in
+                                                if decides e alts fallback s2.expr then
+                                                    Just (node ctx (fired s2.st) (mk (Core.ECase { scrutinee = s2.expr, alts = alts, fallback = fallback }) tipe sp))
+
+                                                else
+                                                    Just (done s2.st e)
+
+                                        else
+                                            Nothing
+
+                                    Nothing ->
+                                        Nothing
+
+                            _ ->
+                                Nothing
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        matchedSame {} =
+            if ctx.mode == Matched then
+                sameBranches scrut alts fallback |> Maybe.map (\same -> done (fired st) same)
+
+            else
+                Nothing
+
+        singleRule {} =
+            when alts is
+                [ alt ] ->
+                    if ignores (Walk.freeLocals alt.body) alt.pattern then
+                        let
+                            f =
+                                fresh (fired st)
+                        in
+                        Just (simplify ctx f.st (mk (Core.ELet { binds = [ { binder = { name = f.name, type_ = scrut.type_, span = scrut.span }, value = scrut } ], body = alt.body }) tipe sp))
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        letRule {} =
+            letOfCase e scrut alts fallback |> Maybe.map (\floated -> simplify ctx (fired st) floated)
+
+        cocRule {} =
+            caseOfCase e scrut alts fallback |> Maybe.map (\pushed -> simplify ctx (fired st) pushed)
+
+        sameRule {} =
+            allSame scrut alts fallback |> Maybe.map (\same -> done (fired st) same)
+
+        identRule {} =
+            if isIdentity e scrut alts fallback then
+                Just (done (fired st) scrut)
+
+            else
+                Nothing
+
+        prunedRule {} =
+            pruned ctx scrut alts fallback |> Maybe.map (\pr -> done (fired st) (mk (Core.ECase { scrutinee = scrut, alts = pr.kept, fallback = pr.fallback }) tipe sp))
+
+        thinRule {} =
+            thinned alts |> Maybe.map (\t -> done (fired st) (mk (Core.ECase { scrutinee = scrut, alts = t, fallback = fallback }) tipe sp))
+    in
+    when known is
+        Nothing ->
+            matchedOpen {}
+                |> orElse matchedSame
+                |> orElse singleRule
+                |> orElse letRule
+                |> orElse cocRule
+                |> orElse sameRule
+                |> orElse identRule
+                |> orElse prunedRule
+                |> orElse thinRule
+                |> Maybe.withDefault (done st e)
+
+        Just (Chosen c) ->
+            let
+                out =
+                    bindAll c.binds c.body tipe sp (fired st)
+            in
+            simplify ctx out.st out.expr
+
+        Just (Crashes crash) ->
+            done (fired st) (mk crash tipe sp)
+
+
+{-| Whether the case is decided once its scrutinee is opened. -}
+decides : Expr -> Array Alt -> Maybe Expr -> Expr -> Bool
+decides e alts fallback s =
+    when s.node is
+        Core.ELet l ->
+            isJust (letOfCase e s alts fallback) && decides e alts fallback l.body
+
+        _ ->
+            isJust (select s alts fallback) || isJust (caseOfCase e s alts fallback)
+
+
+{-| A known value's other constructors' branches dropped, and what follows a
+branch of its own that always matches. -}
+pruned : Ctx -> Expr -> Array Alt -> Maybe Expr -> Maybe { kept : Array Alt, fallback : Maybe Expr }
+pruned ctx scrut alts fallback =
+    when scrut.node is
+        Core.EVar x ->
+            when Dict.get x ctx.known is
+                Just value ->
+                    let
+                        possible =
+                            Array.keepIf
+                                (\alt ->
+                                    when matchBound scrut value alt.pattern is
+                                        NoMatch ->
+                                            False
+
+                                        _ ->
+                                            True
+                                )
+                                alts
+
+                        r =
+                            when Array.findFirst (\alt -> alwaysMatches value alt.pattern) possible is
+                                Just found ->
+                                    { kept = Array.pushLast found.value (Array.takeFirst found.index possible), fallback = Nothing }
+
+                                Nothing ->
+                                    { kept = possible, fallback = fallback }
+
+                        dropped =
+                            Array.length r.kept < Array.length alts || isJust fallback /= isJust r.fallback
+                    in
+                    if dropped && Basics.not (Array.isEmpty r.kept) then
+                        Just r
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+alwaysMatches : Expr -> Pattern -> Bool
+alwaysMatches value p =
+    when p is
+        Core.PCtor c ->
+            when value.node is
+                Core.ECtor v ->
+                    c.tag == v.tag && Array.length c.args == Array.length v.args && Array.all irrefutable c.args
+
+                _ ->
+                    False
+
+        _ ->
+            False
+
+
+irrefutable : Pattern -> Bool
+irrefutable p =
+    when p is
+        Core.PWild ->
+            True
+
+        Core.PVar _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| A pattern that matches every value of its type and binds nothing the
+branch reads. -}
+ignores : Set String -> Pattern -> Bool
+ignores used p =
+    when p is
+        Core.PWild ->
+            True
+
+        Core.PVar b ->
+            Basics.not (Set.member b.name used)
+
+        Core.PRecord r ->
+            Array.all (\f -> ignores used f.pattern) r.fields
+
+        _ ->
+            False
+
+
+type Selected
+    = Chosen { binds : Array Pair, body : Expr }
+    | Crashes Core.Node
+
+
+type Match
+    = Match (Array Pair)
+    | NoMatch
+    | Unknown
+
+
+select : Expr -> Array Alt -> Maybe Expr -> Maybe Selected
+select scrut alts fallback =
+    selectBy (match scrut) scrut alts fallback
+
+
+selectBy : (Pattern -> Match) -> Expr -> Array Alt -> Maybe Expr -> Maybe Selected
+selectBy matching scrut alts fallback =
+    when scrut.node is
+        Core.ECrash k ->
+            Just (Crashes (Core.ECrash k))
+
+        Core.ECtor _ ->
+            walkAlts matching alts fallback 0
+
+        Core.ELit _ ->
+            walkAlts matching alts fallback 0
+
+        Core.EArray _ ->
+            walkAlts matching alts fallback 0
+
+        _ ->
+            Nothing
+
+
+walkAlts : (Pattern -> Match) -> Array Alt -> Maybe Expr -> Int -> Maybe Selected
+walkAlts matching alts fallback i =
+    when Array.get i alts is
+        Nothing ->
+            Maybe.map (\fb -> Chosen { binds = [], body = fb }) fallback
+
+        Just alt ->
+            when matching alt.pattern is
+                Match bs ->
+                    Just (Chosen { binds = bs, body = alt.body })
+
+                NoMatch ->
+                    walkAlts matching alts fallback (i + 1)
+
+                Unknown ->
+                    Nothing
+
+
+{-| What a `let`'s value is known to be. -}
+knownValue : Expr -> Maybe Expr
+knownValue v =
+    when v.node is
+        Core.ECtor _ ->
+            Just v
+
+        Core.ELit _ ->
+            Just v
+
+        Core.ERecord _ ->
+            Just v
+
+        Core.EArray _ ->
+            Just v
+
+        Core.ELet l ->
+            when knownValue l.body is
+                Just inner ->
+                    when inner.node is
+                        Core.ECtor c ->
+                            Just (mk (Core.ECtor { name = c.name, tag = c.tag, args = Array.map unreachable c.args }) inner.type_ inner.span)
+
+                        Core.EArray a ->
+                            Just (mk (Core.EArray { items = Array.map unreachable a.items }) inner.type_ inner.span)
+
+                        Core.ERecord _ ->
+                            Nothing
+
+                        _ ->
+                            Just inner
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+unreachable : Expr -> Expr
+unreachable a =
+    mk (Core.ECrash Core.Unreachable) a.type_ a.span
+
+
+{-| `traverse` in `Maybe`, flattened. -}
+eachFlat : (a -> Maybe (Array b)) -> Array a -> Maybe (Array b)
+eachFlat f xs =
+    Array.foldl (\x acc -> Maybe.andThen (\sofar -> Maybe.map (\one -> sofar ++ one) (f x)) acc) (Just []) xs
+
+
+fieldsMatch : ({ pat : Pattern, arg : Expr } -> Maybe (Array Pair)) -> Array Pattern -> Array Expr -> Match
+fieldsMatch field subs args =
+    when eachFlat field (Array.map2 (\p a -> { pat = p, arg = a }) subs args) is
+        Just bs ->
+            Match bs
+
+        Nothing ->
+            Unknown
+
+
+{-| `match` against the value a variable was bound to. -}
+matchBound : Expr -> Expr -> Pattern -> Match
+matchBound var value pattern =
+    let
+        field fa =
+            when fa.pat is
+                Core.PWild ->
+                    Just []
+
+                Core.PVar b ->
+                    if atomic fa.arg then
+                        Just [ { binder = b, arg = fa.arg } ]
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    when pattern is
+        Core.PVar b ->
+            Match [ { binder = b, arg = var } ]
+
+        Core.PCtor c ->
+            when value.node is
+                Core.ECtor v ->
+                    if c.tag /= v.tag then
+                        NoMatch
+
+                    else if Array.length c.args /= Array.length v.args then
+                        Unknown
+
+                    else
+                        fieldsMatch field c.args v.args
+
+                _ ->
+                    match value pattern
+
+        Core.PArray a ->
+            when value.node is
+                Core.EArray v ->
+                    arrayMatch a.items a.tail v.items (\{} -> fieldsMatch field a.items v.items)
+
+                _ ->
+                    match value pattern
+
+        _ ->
+            match value pattern
+
+
+match : Expr -> Pattern -> Match
+match scrut pattern =
+    let
+        field fa =
+            when fa.pat is
+                Core.PVar b ->
+                    Just [ { binder = b, arg = fa.arg } ]
+
+                Core.PWild ->
+                    if atomic fa.arg then
+                        Just []
+
+                    else
+                        Just [ { binder = { name = "$", type_ = fa.arg.type_, span = fa.arg.span }, arg = fa.arg } ]
+
+                _ ->
+                    Nothing
+    in
+    when pattern is
+        Core.PWild ->
+            Match []
+
+        Core.PVar b ->
+            Match [ { binder = b, arg = scrut } ]
+
+        Core.PCtor c ->
+            when scrut.node is
+                Core.ECtor v ->
+                    if c.tag /= v.tag then
+                        NoMatch
+
+                    else if Array.length c.args /= Array.length v.args then
+                        Unknown
+
+                    else
+                        fieldsMatch field c.args v.args
+
+                _ ->
+                    Unknown
+
+        Core.PLit lit ->
+            when scrut.node is
+                Core.ELit lit2 ->
+                    if isFloat lit || isFloat lit2 then
+                        Unknown
+
+                    else if lit == lit2 then
+                        Match []
+
+                    else
+                        NoMatch
+
+                _ ->
+                    Unknown
+
+        Core.PArray a ->
+            when scrut.node is
+                Core.EArray v ->
+                    arrayMatch a.items a.tail v.items (\{} -> fieldsMatch field a.items v.items)
+
+                _ ->
+                    Unknown
+
+        _ ->
+            Unknown
+
+
+isFloat : Core.Literal -> Bool
+isFloat lit =
+    when lit is
+        Core.LFloat _ ->
+            True
+
+        Core.LFloat32 _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| An array pattern against an array written out. -}
+arrayMatch : Array Pattern -> Maybe Binder -> Array Expr -> ({} -> Match) -> Match
+arrayMatch subs tail items fields =
+    when tail is
+        Nothing ->
+            if Array.length subs /= Array.length items then
+                NoMatch
+
+            else
+                fields {}
+
+        Just _ ->
+            if Array.length subs > Array.length items then
+                NoMatch
+
+            else
+                Unknown
+
+
+{-| `case (let bs in e) of alts` is `let bs in case e of alts`, when no
+branch names what the `let` binds. -}
+letOfCase : Expr -> Expr -> Array Alt -> Maybe Expr -> Maybe Expr
+letOfCase outer scrut alts fallback =
+    when scrut.node is
+        Core.ELet l ->
+            let
+                bound =
+                    Set.fromArray (Array.map (\b -> b.binder.name) l.binds)
+            in
+            if Set.isEmpty (Set.intersect bound (altsFree alts fallback)) then
+                Just (mk (Core.ELet { binds = l.binds, body = mk (Core.ECase { scrutinee = l.body, alts = alts, fallback = fallback }) outer.type_ outer.span }) outer.type_ outer.span)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Case-of-case: when every leaf of the inner case is a known value, the
+outer case moves into the leaves. -}
+caseOfCase : Expr -> Expr -> Array Alt -> Maybe Expr -> Maybe Expr
+caseOfCase outer scrut alts fallback =
+    when scrut.node is
+        Core.ECase _ ->
+            let
+                found =
+                    leaves scrut
+
+                chosen =
+                    Array.map (\l -> choice alts fallback l.leaf) found
+
+                bound =
+                    Array.foldl (\l acc -> Set.union acc l.names) Set.empty found
+
+                copies =
+                    Array.foldl
+                        (\c acc ->
+                            when c is
+                                Just (Just i) ->
+                                    Dict.set i (Maybe.withDefault 0 (Dict.get i acc) + 1) acc
+
+                                _ ->
+                                    acc
+                        )
+                        Dict.empty
+                        chosen
+
+                branchSize i =
+                    if i < 0 then
+                        when fallback is
+                            Just f ->
+                                size f
+
+                            Nothing ->
+                                0
+
+                    else
+                        when Array.get i alts is
+                            Just alt ->
+                                size alt.body
+
+                            Nothing ->
+                                0
+
+                small =
+                    Dict.foldl (\i n acc -> acc && (n <= 1 || branchSize i <= copyLimit)) True copies
+            in
+            if Array.all isJust chosen && Set.isEmpty (Set.intersect bound (altsFree alts fallback)) && small then
+                Just (push outer.type_ outer.span alts fallback scrut)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Which branch a leaf selects: the index, -1 for the fallback, `Just
+Nothing` for a crash, `Nothing` when it cannot be told. -}
+choice : Array Alt -> Maybe Expr -> Expr -> Maybe (Maybe Int)
+choice alts fallback leaf =
+    when leaf.node is
+        Core.ECrash _ ->
+            Just Nothing
+
+        _ ->
+            when select leaf alts fallback is
+                Just (Chosen _) ->
+                    Just
+                        (Just
+                            (when Array.findFirst (\alt -> isMatch (match leaf alt.pattern)) alts is
+                                Just found ->
+                                    found.index
+
+                                Nothing ->
+                                    -1
+                            )
+                        )
+
+                Just (Crashes _) ->
+                    Just Nothing
+
+                Nothing ->
+                    Nothing
+
+
+isMatch : Match -> Bool
+isMatch m =
+    when m is
+        Match _ ->
+            True
+
+        _ ->
+            False
+
+
+push : Type -> Core.Span -> Array Alt -> Maybe Expr -> Expr -> Expr
+push outerType outerSpan alts fallback e =
+    when e.node is
+        Core.ECase c ->
+            mk
+                (Core.ECase
+                    { scrutinee = c.scrutinee
+                    , alts = Array.map (\alt -> { pattern = alt.pattern, body = push outerType outerSpan alts fallback alt.body }) c.alts
+                    , fallback = Maybe.map (push outerType outerSpan alts fallback) c.fallback
+                    }
+                )
+                outerType
+                outerSpan
+
+        Core.ELet l ->
+            mk (Core.ELet { binds = l.binds, body = push outerType outerSpan alts fallback l.body }) outerType e.span
+
+        _ ->
+            mk (Core.ECase { scrutinee = e, alts = alts, fallback = fallback }) outerType outerSpan
+
+
+{-| The leaves of a nest of cases and lets, each with the names bound on the
+way down to it. -}
+leaves : Expr -> Array { leaf : Expr, names : Set String }
+leaves e =
+    when e.node is
+        Core.ECase c ->
+            Array.mapAndFlatten
+                (\alt ->
+                    let
+                        here =
+                            Walk.patternNames alt.pattern
+                    in
+                    Array.map (\l -> { leaf = l.leaf, names = Set.union here l.names }) (leaves alt.body)
+                )
+                c.alts
+                ++ (when c.fallback is
+                        Just fb ->
+                            leaves fb
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.ELet l ->
+            let
+                here =
+                    Set.fromArray (Array.map (\b -> b.binder.name) l.binds)
+            in
+            Array.map (\x -> { leaf = x.leaf, names = Set.union here x.names }) (leaves l.body)
+
+        _ ->
+            [ { leaf = e, names = Set.empty } ]
+
+
+{-| A body that is one primitive of the parameters and literals. -}
+onePrim : Cand -> Bool
+onePrim cand =
+    let
+        names =
+            Set.fromArray (Array.map .name cand.params)
+    in
+    when cand.body.node is
+        Core.EPrim p ->
+            Array.all
+                (\a ->
+                    when a.node is
+                        Core.EVar v ->
+                            Set.member v names
+
+                        Core.ELit _ ->
+                            True
+
+                        _ ->
+                            False
+                )
+                p.args
+
+        _ ->
+            False
+
+
+{-| A body every leaf of which is a constructor, a literal or a crash. -}
+answersKnown : Expr -> Bool
+answersKnown body =
+    Array.all
+        (\l ->
+            when l.leaf.node is
+                Core.ECtor _ ->
+                    True
+
+                Core.ELit _ ->
+                    True
+
+                Core.ECrash _ ->
+                    True
+
+                _ ->
+                    False
+        )
+        (leaves body)
+
+
+bodiesOf : Array Alt -> Maybe Expr -> Array Expr
+bodiesOf alts fallback =
+    Array.map .body alts
+        ++ (when fallback is
+                Just f ->
+                    [ f ]
+
+                Nothing ->
+                    []
+           )
+
+
+bindsNothing : Array Alt -> Bool
+bindsNothing alts =
+    Array.all (\alt -> Array.isEmpty (Walk.patternBinders alt.pattern)) alts
+
+
+{-| Every branch the same expression, nothing bound, of a scrutinee with no
+effect. -}
+sameBranches : Expr -> Array Alt -> Maybe Expr -> Maybe Expr
+sameBranches scrut alts fallback =
+    when Array.popFirst (bodiesOf alts fallback) is
+        Just { first = head, rest = others } ->
+            if Basics.not (Array.isEmpty others) && pure_ scrut && bindsNothing alts && Array.all (\r -> r == head) others then
+                Just head
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| Every branch the same nullary constructor or literal, and nothing bound. -}
+allSame : Expr -> Array Alt -> Maybe Expr -> Maybe Expr
+allSame scrut alts fallback =
+    let
+        key b =
+            when b.node is
+                Core.ECtor c ->
+                    if Array.isEmpty c.args then
+                        Just ("C" ++ Walk.qualKey c.name ++ "\u{0000}" ++ String.fromInt (UInt32.toInt c.tag))
+
+                    else
+                        Nothing
+
+                Core.ELit (Core.LInt n) ->
+                    Just ("I" ++ String.fromInt n)
+
+                Core.ELit (Core.LChar n) ->
+                    Just ("c" ++ String.fromInt n)
+
+                _ ->
+                    Nothing
+    in
+    when Array.popFirst (bodiesOf alts fallback) is
+        Just { first = head, rest = others } ->
+            if pure_ scrut && bindsNothing alts then
+                when key head is
+                    Just k ->
+                        if Array.all (\r -> key r == Just k) others then
+                            Just head
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| `case s of A -> A; B -> B` is `s`. -}
+isIdentity : Expr -> Expr -> Array Alt -> Maybe Expr -> Bool
+isIdentity e scrut alts fallback =
+    Walk.typeEq scrut.type_ e.type_
+        && Basics.not (isJust fallback)
+        && Basics.not (Array.isEmpty alts)
+        && Array.all
+            (\alt ->
+                when alt.pattern is
+                    Core.PCtor c ->
+                        Array.isEmpty c.args
+                            && (when alt.body.node is
+                                    Core.ECtor d ->
+                                        Array.isEmpty d.args && c.name == d.name && c.tag == d.tag
+
+                                    _ ->
+                                        False
+                               )
+
+                    _ ->
+                        False
+            )
+            alts
+
+
+-- RENAMING
+
+
+{-| Every binder in an expression renamed to a fresh name, and the variables
+`env` names replaced. -}
+freshen : Dict String Expr -> St -> Expr -> Out
+freshen env st e =
+    let
+        tipe =
+            e.type_
+
+        sp =
+            e.span
+    in
+    when e.node is
+        Core.EVar n ->
+            when Dict.get n env is
+                Just r ->
+                    done st { r | type_ = refine r.type_ tipe }
+
+                Nothing ->
+                    done st e
+
+        Core.ELam l ->
+            let
+                bs =
+                    renameAll env st l.binders
+
+                body =
+                    freshen bs.env bs.st l.body
+            in
+            done body.st (mk (Core.ELam { binders = bs.binders, body = body.expr }) tipe sp)
+
+        Core.EWitLam l ->
+            let
+                bs =
+                    renameAll env st l.binders
+
+                body =
+                    freshen bs.env bs.st l.body
+            in
+            done body.st (mk (Core.EWitLam { binders = bs.binders, body = body.expr }) tipe sp)
+
+        Core.ELet l ->
+            let
+                bs =
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                v =
+                                    freshen acc.env acc.st b.value
+
+                                r =
+                                    rename acc.env v.st b.binder
+                            in
+                            { st = r.st, env = r.env, binds = Array.pushLast { binder = r.binder, value = v.expr } acc.binds }
+                        )
+                        { st = st, env = env, binds = [] }
+                        l.binds
+
+                body =
+                    freshen bs.env bs.st l.body
+            in
+            done body.st (mk (Core.ELet { binds = bs.binds, body = body.expr }) tipe sp)
+
+        Core.ELetRec l ->
+            let
+                g =
+                    group env st l.binds
+
+                body =
+                    freshen g.env g.st l.body
+            in
+            done body.st (mk (Core.ELetRec { binds = g.binds, body = body.expr }) tipe sp)
+
+        Core.EJoin l ->
+            let
+                g =
+                    group env st l.binds
+
+                body =
+                    freshen g.env g.st l.body
+            in
+            done body.st (mk (Core.EJoin { binds = g.binds, body = body.expr }) tipe sp)
+
+        Core.EJump j ->
+            let
+                args =
+                    freshenMany env st j.args
+
+                target =
+                    when Dict.get j.join env is
+                        Just r ->
+                            when r.node is
+                                Core.EVar n ->
+                                    n
+
+                                _ ->
+                                    j.join
+
+                        Nothing ->
+                            j.join
+            in
+            done args.st (mk (Core.EJump { join = target, args = args.items }) tipe sp)
+
+        Core.ECase c ->
+            let
+                scrutinee =
+                    freshen env st c.scrutinee
+
+                alts =
+                    Array.foldl
+                        (\alt acc ->
+                            let
+                                p =
+                                    pattern_ env acc.st alt.pattern
+
+                                b =
+                                    freshen p.env p.st alt.body
+                            in
+                            { st = b.st, alts = Array.pushLast { pattern = p.pattern, body = b.expr } acc.alts }
+                        )
+                        { st = scrutinee.st, alts = [] }
+                        c.alts
+
+                fb =
+                    when c.fallback is
+                        Just f ->
+                            let
+                                o =
+                                    freshen env alts.st f
+                            in
+                            { st = o.st, fallback = Just o.expr }
+
+                        Nothing ->
+                            { st = alts.st, fallback = Nothing }
+            in
+            done fb.st (mk (Core.ECase { scrutinee = scrutinee.expr, alts = alts.alts, fallback = fb.fallback }) tipe sp)
+
+        _ ->
+            let
+                r =
+                    Walk.mapChildrenWith
+                        (\s c ->
+                            let
+                                o =
+                                    freshen env s c
+                            in
+                            { state = o.st, expr = o.expr }
+                        )
+                        st
+                        e
+            in
+            done r.state r.expr
+
+
+freshenMany : Dict String Expr -> St -> Array Expr -> { st : St, items : Array Expr }
+freshenMany env st es =
+    Array.foldl
+        (\e acc ->
+            let
+                o =
+                    freshen env acc.st e
+            in
+            { st = o.st, items = Array.pushLast o.expr acc.items }
+        )
+        { st = st, items = [] }
+        es
+
+
+{-| A group's binders renamed first, then its values freshened. -}
+group : Dict String Expr -> St -> Array Bind -> { st : St, env : Dict String Expr, binds : Array Bind }
+group env st binds =
+    let
+        bs =
+            renameAll env st (Array.map .binder binds)
+
+        values =
+            freshenMany bs.env bs.st (Array.map .value binds)
+    in
+    { st = values.st, env = bs.env, binds = Array.map2 (\b v -> { binder = b, value = v }) bs.binders values.items }
+
+
+rename : Dict String Expr -> St -> Binder -> { st : St, env : Dict String Expr, binder : Binder }
+rename env st b =
+    let
+        f =
+            fresh st
+    in
+    { st = f.st, env = Dict.set b.name (mk (Core.EVar f.name) b.type_ b.span) env, binder = { b | name = f.name } }
+
+
+renameAll : Dict String Expr -> St -> Array Binder -> { st : St, env : Dict String Expr, binders : Array Binder }
+renameAll env st bs =
+    Array.foldl
+        (\b acc ->
+            let
+                r =
+                    rename acc.env acc.st b
+            in
+            { st = r.st, env = r.env, binders = Array.pushLast r.binder acc.binders }
+        )
+        { st = st, env = env, binders = [] }
+        bs
+
+
+pattern_ : Dict String Expr -> St -> Pattern -> { st : St, env : Dict String Expr, pattern : Pattern }
+pattern_ env st p =
+    when p is
+        Core.PVar b ->
+            let
+                r =
+                    rename env st b
+            in
+            { st = r.st, env = r.env, pattern = Core.PVar r.binder }
+
+        Core.PAs a ->
+            let
+                r =
+                    rename env st a.binder
+
+                inner =
+                    pattern_ r.env r.st a.pattern
+            in
+            { st = inner.st, env = inner.env, pattern = Core.PAs { binder = r.binder, pattern = inner.pattern } }
+
+        Core.PCtor c ->
+            let
+                ps =
+                    patterns env st c.args
+            in
+            { st = ps.st, env = ps.env, pattern = Core.PCtor { name = c.name, tag = c.tag, args = ps.patterns } }
+
+        Core.PRecord r ->
+            let
+                ps =
+                    patterns env st (Array.map .pattern r.fields)
+            in
+            { st = ps.st, env = ps.env, pattern = Core.PRecord { fields = Array.map2 (\f q -> { field = f.field, pattern = q }) r.fields ps.patterns } }
+
+        Core.PArray a ->
+            let
+                ps =
+                    patterns env st a.items
+            in
+            when a.tail is
+                Nothing ->
+                    { st = ps.st, env = ps.env, pattern = Core.PArray { items = ps.patterns, tail = Nothing } }
+
+                Just b ->
+                    let
+                        r =
+                            rename ps.env ps.st b
+                    in
+                    { st = r.st, env = r.env, pattern = Core.PArray { items = ps.patterns, tail = Just r.binder } }
+
+        _ ->
+            { st = st, env = env, pattern = p }
+
+
+patterns : Dict String Expr -> St -> Array Pattern -> { st : St, env : Dict String Expr, patterns : Array Pattern }
+patterns env st ps =
+    Array.foldl
+        (\p acc ->
+            let
+                r =
+                    pattern_ acc.env acc.st p
+            in
+            { st = r.st, env = r.env, patterns = Array.pushLast r.pattern acc.patterns }
+        )
+        { st = st, env = env, patterns = [] }
+        ps

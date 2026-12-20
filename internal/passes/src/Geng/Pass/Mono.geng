@@ -1,0 +1,1070 @@
+module Geng.Pass.Mono exposing (run)
+
+{-| Monomorphization by shape: `Core/Pass/Mono.hs` (`docs/m3-native.md` §NA3,
+§NA19; D491–D493; `m4-self-host.md` §SH21). The Haskell's comments give the
+design: a copy per definition and shapes of its variables, a row variable
+keyed by its record's layout, and what nothing determines made `{}`.
+
+**What differs is how a local finds its environment.** The Haskell's `Local`
+holds the environment it was bound in, and a recursive group's is the
+group's own, tied by laziness. Here an environment maps a name to a local's
+number, and the walk's state holds the locals by number, so the knot is a
+lookup: every name finds the local the Haskell's would.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Bind, Binder, Expr, QualName, Type)
+import Geng.Pass.FoldSpec as FoldSpec
+import Geng.Pass.NameHash as FP
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+import UInt32
+
+
+-- SHAPES
+
+
+type Shape
+    = I1
+    | I2
+    | I4
+    | I8
+    | F4
+    | F8
+    | U
+    | P
+    | Row (Array { field : String, shape : Shape })
+
+
+rank : Shape -> Int
+rank s =
+    when s is
+        I1 ->
+            0
+
+        I2 ->
+            1
+
+        I4 ->
+            2
+
+        I8 ->
+            3
+
+        F4 ->
+            4
+
+        F8 ->
+            5
+
+        U ->
+            6
+
+        P ->
+            7
+
+        Row _ ->
+            8
+
+
+{-| `Shape`'s derived order. -}
+compareShape : Shape -> Shape -> Order
+compareShape a b =
+    when { a = a, b = b } is
+        { a = Row x, b = Row y } ->
+            compareList (\f g -> thenCompare (compare f.field g.field) (\_ -> compareShape f.shape g.shape)) x y
+
+        _ ->
+            compare (rank a) (rank b)
+
+
+compareShapes : Array Shape -> Array Shape -> Order
+compareShapes =
+    compareList compareShape
+
+
+thenCompare : Order -> ({} -> Order) -> Order
+thenCompare first next =
+    when first is
+        EQ ->
+            next {}
+
+        _ ->
+            first
+
+
+compareList : (a -> a -> Order) -> Array a -> Array a -> Order
+compareList cmp xs ys =
+    when { x = Array.popFirst xs, y = Array.popFirst ys } is
+        { x = Nothing, y = Nothing } ->
+            EQ
+
+        { x = Nothing, y = Just _ } ->
+            LT
+
+        { x = Just _, y = Nothing } ->
+            GT
+
+        { x = Just p, y = Just q } ->
+            thenCompare (cmp p.first q.first) (\_ -> compareList cmp p.rest q.rest)
+
+
+{-| A shape as a string, equal exactly when the shapes are. -}
+shapeKey : Shape -> String
+shapeKey s =
+    when s is
+        Row fields ->
+            "R(" ++ String.join "," (Array.map (\f -> f.field ++ ":" ++ shapeKey f.shape) fields) ++ ")"
+
+        _ ->
+            code s
+
+
+shapesKey : Array Shape -> String
+shapesKey shapes =
+    String.join ";" (Array.map shapeKey shapes)
+
+
+core : String -> Core.ModuleName
+core m =
+    { package = "core", module_ = m }
+
+
+isHome : Core.ModuleName -> Core.ModuleName -> Bool
+isHome a b =
+    a.package == b.package && a.module_ == b.module_
+
+
+shapeOf : Set String -> Type -> Shape
+shapeOf enums tipe =
+    when tipe is
+        Core.TCon c ->
+            if Array.isEmpty c.args && isHome c.name.home (core "Basics") && Dict.member c.name.name scalars then
+                Maybe.withDefault P (Dict.get c.name.name scalars)
+
+            else if Array.isEmpty c.args && isHome c.name.home (core "Char") && c.name.name == "Char" then
+                I4
+
+            else if Set.member (Walk.qualKey c.name) enums then
+                I4
+
+            else
+                P
+
+        Core.TRecord r ->
+            if Array.isEmpty r.fields && r.row == Nothing then
+                U
+
+            else
+                P
+
+        _ ->
+            P
+
+
+scalars : Dict String Shape
+scalars =
+    Array.foldl (\p acc -> Dict.set p.name p.shape acc)
+        Dict.empty
+        ([ { name = "Int", shape = I4 }
+         , { name = "UInt32", shape = I4 }
+         , { name = "Int64", shape = I8 }
+         , { name = "UInt64", shape = I8 }
+         , { name = "Int16", shape = I2 }
+         , { name = "UInt16", shape = I2 }
+         , { name = "Int8", shape = I1 }
+         , { name = "UInt8", shape = I1 }
+         , { name = "Float", shape = F8 }
+         , { name = "Float32", shape = F4 }
+         ]
+            ++ Array.map (\s -> { name = shapeName s, shape = s }) [ I1, I2, I4, I8, F4, F8, P ]
+        )
+
+
+provided : Set String
+provided =
+    Set.fromArray
+        (Array.map (\p -> Walk.qualKey { home = core p.home, name = p.name })
+            [ { home = "String", name = "String" }
+            , { home = "Array", name = "Array" }
+            , { home = "Array.Transient", name = "Transient" }
+            , { home = "Bytes", name = "Bytes" }
+            , { home = "Bytes.Transient", name = "Transient" }
+            , { home = "Bytes.Owned", name = "Owned" }
+            , { home = "Task.Internal", name = "Task" }
+            , { home = "Source", name = "Source" }
+            , { home = "Process", name = "Id" }
+            , { home = "Basics", name = "BigInt" }
+            ]
+        )
+
+
+unit : Type
+unit =
+    Core.TRecord { fields = [], row = Nothing, alias = Nothing }
+
+
+shapeType : Shape -> Type
+shapeType s =
+    when s is
+        U ->
+            unit
+
+        Row fields ->
+            Core.TRecord { fields = Array.map (\f -> { field = f.field, type_ = shapeType f.shape }) fields, row = Nothing, alias = Nothing }
+
+        _ ->
+            Core.TCon { name = { home = core "Basics", name = shapeName s }, args = [] }
+
+
+shapeName : Shape -> String
+shapeName s =
+    "$" ++ code s
+
+
+code : Shape -> String
+code s =
+    when s is
+        I1 ->
+            "I1"
+
+        I2 ->
+            "I2"
+
+        I4 ->
+            "I4"
+
+        I8 ->
+            "I8"
+
+        F4 ->
+            "F4"
+
+        F8 ->
+            "F8"
+
+        U ->
+            "U"
+
+        P ->
+            "P"
+
+        Row fields ->
+            "R" ++ FP.toHex (Array.foldl (\f fp -> FP.chars (code f.shape) (FP.chars f.field fp)) FP.empty fields)
+
+
+-- THE PASS
+
+
+type alias Generic =
+    { vars : Array String, type_ : Type }
+
+
+type alias Key =
+    { name : QualName, shapes : Array Shape }
+
+
+keyId : Key -> String
+keyId k =
+    Walk.qualKey k.name ++ "\u{0006}" ++ shapesKey k.shapes
+
+
+compareKey : Key -> Key -> Order
+compareKey a b =
+    thenCompare (Specialize.compareQual a.name b.name) (\_ -> compareShapes a.shapes b.shapes)
+
+
+type alias Program =
+    { enums : Set String, generics : Dict String Generic }
+
+
+{-| The pass, at the target's extern language: a declaration the backend has
+an implementation of is left alone, unless `bodies` (`GENG_EXTERN_BODIES`)
+says the Geng bodies are compiled instead. -}
+run : Core.ExternLanguage -> Bool -> Array Core.Module -> Result String (Array Core.Module)
+run language bodies given =
+    let
+        sorted =
+            Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) given
+
+        taken =
+            if bodies then
+                Set.empty
+
+            else
+                Array.foldl
+                    (\m acc ->
+                        Array.foldl
+                            (\x inner ->
+                                if Array.any (\impl -> impl.language == language) x.impls then
+                                    Set.set (Walk.qualKey { home = m.name, name = x.binder.name }) inner
+
+                                else
+                                    inner
+                            )
+                            acc
+                            m.externs
+                    )
+                    Set.empty
+                    sorted
+
+        defs =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\b inner ->
+                            let
+                                q =
+                                    { home = m.name, name = b.binder.name }
+                            in
+                            if Set.member (Walk.qualKey q) taken then
+                                inner
+
+                            else
+                                Dict.set (Walk.qualKey q) { name = q, bind = b } inner
+                        )
+                        acc
+                        m.defs
+                )
+                Dict.empty
+                sorted
+
+        byName =
+            Dict.values defs |> Array.sortWith (\a b -> Specialize.compareQual a.name b.name)
+
+        enums =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\d inner ->
+                            if Basics.not (Set.member (Walk.qualKey d.name) provided) && Basics.not (Array.isEmpty d.ctors) && Array.all (\c -> Array.isEmpty c.fields) d.ctors then
+                                Set.set (Walk.qualKey d.name) inner
+
+                            else
+                                inner
+                        )
+                        acc
+                        m.dataDecls
+                )
+                Set.empty
+                sorted
+
+        mains =
+            Array.foldl
+                (\m acc ->
+                    if m.main == Nothing then
+                        acc
+
+                    else
+                        Set.set (Walk.qualKey { home = m.name, name = "main" }) acc
+                )
+                Set.empty
+                sorted
+
+        generics =
+            Array.foldl
+                (\d acc ->
+                    let
+                        tipe =
+                            Specialize.unquantified d.bind.binder.type_
+
+                        vars =
+                            FoldSpec.tyVars tipe
+                    in
+                    if Set.member (Walk.qualKey d.name) mains || Set.isEmpty vars then
+                        acc
+
+                    else
+                        Dict.set (Walk.qualKey d.name) { vars = Set.toArray vars, type_ = tipe } acc
+                )
+                Dict.empty
+                byName
+
+        prog =
+            { enums = enums, generics = generics }
+
+        seeds =
+            Array.mapAndKeepJust
+                (\d ->
+                    if Dict.member (Walk.qualKey d.name) generics then
+                        Nothing
+
+                    else
+                        Just { name = d.name, shapes = [] }
+                )
+                byName
+
+        built =
+            close prog defs Dict.empty (Array.reverse seeds)
+
+        copies =
+            Dict.values built
+                |> Array.keepIf (\c -> Basics.not (Array.isEmpty c.key.shapes))
+                |> Array.sortWith (\a b -> compareKey a.key b.key)
+                |> Array.foldl (\c acc -> Dict.update (moduleKey c.key.name.home) (\was -> Just (Array.pushLast c.bind (Maybe.withDefault [] was))) acc) Dict.empty
+    in
+    Array.foldl (\m acc -> Result.andThen (\done -> Result.map (\one -> Array.pushLast one done) (module_ built copies m)) acc) (Ok []) given
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey m =
+    m.package ++ "\u{0000}" ++ m.module_
+
+
+type alias Built =
+    { key : Key, bind : Bind }
+
+
+{-| Every key the closed bindings ask for, to a fixed point: a stack, its top
+last, as the Haskell's list is its head. -}
+close : Program -> Dict String { name : QualName, bind : Bind } -> Dict String Built -> Array Key -> Dict String Built
+close prog defs built pending =
+    when Array.popLast pending is
+        Nothing ->
+            built
+
+        Just { last = key, initial = rest } ->
+            if Dict.member (keyId key) built then
+                close prog defs built rest
+
+            else
+                when Dict.get (Walk.qualKey key.name) defs is
+                    Just d ->
+                        let
+                            made =
+                                instance_ prog d.bind key
+                        in
+                        close prog defs (Dict.set (keyId key) { key = key, bind = made.bind } built) (rest ++ Array.reverse made.asked)
+
+                    Nothing ->
+                        close prog defs built rest
+
+
+instance_ : Program -> Bind -> Key -> { bind : Bind, asked : Array Key }
+instance_ prog bind key =
+    let
+        vars =
+            Maybe.withDefault [] (Maybe.map .vars (Dict.get (Walk.qualKey key.name) prog.generics))
+
+        sub =
+            pairs vars (Array.map shapeType key.shapes)
+
+        o =
+            walk prog { sub = sub, env = Dict.empty } { nextId = 0, localAsked = Dict.empty, asked = [], locals = Dict.empty } bind.value
+    in
+    { bind =
+        { binder = { name = (copyName key).name, type_ = fixT sub (Specialize.unquantified bind.binder.type_), span = bind.binder.span }
+        , value = o.expr
+        }
+    , asked = o.st.asked
+    }
+
+
+pairs : Array String -> Array Type -> Dict String Type
+pairs names types =
+    Array.foldl (\p acc -> Dict.set p.name p.type_ acc) Dict.empty (Array.map2 (\n t -> { name = n, type_ = t }) names types)
+
+
+module_ : Dict String Built -> Dict String (Array Bind) -> Core.Module -> Result String Core.Module
+module_ built copies m =
+    let
+        rewritten =
+            Array.map
+                (\b ->
+                    when Dict.get (keyId { name = { home = m.name, name = b.binder.name }, shapes = [] }) built is
+                        Just found ->
+                            found.bind
+
+                        Nothing ->
+                            b
+                )
+                m.defs
+
+        new =
+            Maybe.withDefault [] (Dict.get (moduleKey m.name) copies)
+    in
+    if Array.isEmpty new then
+        Ok { m | defs = rewritten }
+
+    else
+        Specialize.reorder m.name (rewritten ++ new)
+            |> Result.map
+                (\ordered ->
+                    { m
+                        | defs = Array.flatten ordered
+                        , defsRec =
+                            Array.mapAndKeepJust
+                                (\g ->
+                                    if Array.length g > 1 then
+                                        Just (Array.map (\b -> { home = m.name, name = b.binder.name }) g)
+
+                                    else
+                                        Nothing
+                                )
+                                ordered
+                    }
+                )
+
+
+copyName : Key -> QualName
+copyName key =
+    { home = key.name.home, name = suffixed key.name.name key.shapes }
+
+
+suffixed : String -> Array Shape -> String
+suffixed name shapes =
+    if Array.isEmpty shapes then
+        name
+
+    else
+        name ++ "$k" ++ String.join "" (Array.map code shapes)
+
+
+-- THE WALK
+
+
+type alias Local =
+    { id : Int
+    , vars : Array String
+    , type_ : Type
+    , value : Expr
+    , binder : Binder
+    , sub : Dict String Type
+    , env : Dict String Int
+    }
+
+
+type alias Ctx =
+    { sub : Dict String Type, env : Dict String Int }
+
+
+type alias St =
+    { nextId : Int
+    , localAsked : Dict Int (Dict String (Array Shape))
+    , asked : Array Key
+    , locals : Dict Int Local
+    }
+
+
+type alias Out =
+    { st : St, expr : Expr }
+
+
+walk : Program -> Ctx -> St -> Expr -> Out
+walk prog ctx st e =
+    let
+        ty =
+            fixT ctx.sub e.type_
+
+        node v s =
+            { st = s, expr = { node = v, type_ = ty, span = e.span } }
+
+        binder b =
+            fixBinder ctx.sub b
+
+        hide names =
+            { ctx | env = Array.foldl Dict.remove ctx.env names }
+    in
+    when e.node is
+        Core.EVar name ->
+            when Dict.get name ctx.env |> Maybe.andThen (\i -> Dict.get i st.locals) is
+                Just l ->
+                    let
+                        shapes =
+                            instantiate prog l.vars l.type_ ty
+                    in
+                    node (Core.EVar (suffixed name shapes))
+                        { st | localAsked = Dict.update l.id (\was -> Just (Dict.set (shapesKey shapes) shapes (Maybe.withDefault Dict.empty was))) st.localAsked }
+
+                Nothing ->
+                    node e.node st
+
+        Core.EGlobal q ->
+            when Dict.get (Walk.qualKey q) prog.generics is
+                Just gen ->
+                    let
+                        key =
+                            { name = q, shapes = instantiate prog gen.vars gen.type_ ty }
+                    in
+                    node (Core.EGlobal (copyName key)) { st | asked = Array.pushLast key st.asked }
+
+                Nothing ->
+                    node e.node st
+
+        Core.ELam l ->
+            let
+                body =
+                    walk prog (hide (Array.map .name l.binders)) st l.body
+            in
+            node (Core.ELam { binders = Array.map binder l.binders, body = body.expr }) body.st
+
+        Core.EWitLam l ->
+            let
+                body =
+                    walk prog (hide (Array.map .name l.binders)) st l.body
+            in
+            node (Core.EWitLam { binders = Array.map binder l.binders, body = body.expr }) body.st
+
+        Core.ELet l ->
+            scope prog ctx st False l.binds l.body e.type_ e.span
+
+        Core.ELetRec l ->
+            scope prog ctx st True l.binds l.body e.type_ e.span
+
+        Core.EJoin j ->
+            let
+                binds =
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                o =
+                                    walk prog ctx acc.st b.value
+                            in
+                            { st = o.st, out = Array.pushLast { binder = binder b.binder, value = o.expr } acc.out }
+                        )
+                        { st = st, out = [] }
+                        j.binds
+
+                body =
+                    walk prog ctx binds.st j.body
+            in
+            node (Core.EJoin { binds = binds.out, body = body.expr }) body.st
+
+        Core.ECase c ->
+            let
+                scrut =
+                    walk prog ctx st c.scrutinee
+
+                alts =
+                    Array.foldl
+                        (\alt acc ->
+                            let
+                                o =
+                                    walk prog (hide (Set.toArray (Walk.patternNames alt.pattern))) acc.st alt.body
+                            in
+                            { st = o.st, out = Array.pushLast { pattern = fixPattern ctx.sub alt.pattern, body = o.expr } acc.out }
+                        )
+                        { st = scrut.st, out = [] }
+                        c.alts
+
+                fallback =
+                    when c.fallback is
+                        Just f ->
+                            let
+                                o =
+                                    walk prog ctx alts.st f
+                            in
+                            { st = o.st, expr = Just o.expr }
+
+                        Nothing ->
+                            { st = alts.st, expr = Nothing }
+            in
+            node (Core.ECase { scrutinee = scrut.expr, alts = alts.out, fallback = fallback.expr }) fallback.st
+
+        _ ->
+            let
+                r =
+                    Walk.mapChildrenWith
+                        (\s child ->
+                            let
+                                o =
+                                    walk prog ctx s child
+                            in
+                            { state = o.st, expr = o.expr }
+                        )
+                        st
+                        e
+            in
+            node r.expr.node r.state
+
+
+scope : Program -> Ctx -> St -> Bool -> Array Bind -> Expr -> Type -> Core.Span -> Out
+scope prog ctx st recursive binds body tipe sp =
+    let
+        first =
+            st.nextId
+
+        sub =
+            ctx.sub
+
+        localType b =
+            FoldSpec.rowSubst sub (Specialize.unquantified b.binder.type_)
+
+        isGeneric b =
+            Basics.not (Set.isEmpty (FoldSpec.tyVars (localType b)))
+
+        numbered =
+            Array.indexedMap (\k b -> { id = first + k, bind = b }) binds
+
+        envs =
+            Array.foldl
+                (\n acc ->
+                    { before = Array.pushLast acc.now acc.before
+                    , now =
+                        if isGeneric n.bind then
+                            Dict.set n.bind.binder.name n.id acc.now
+
+                        else
+                            Dict.remove n.bind.binder.name acc.now
+                    }
+                )
+                { before = [], now = ctx.env }
+                numbered
+
+        final =
+            envs.now
+
+        envOf i =
+            if recursive then
+                final
+
+            else
+                Maybe.withDefault final (Array.get i envs.before)
+
+        locals =
+            Array.indexedFoldl
+                (\k n acc ->
+                    if isGeneric n.bind then
+                        let
+                            t =
+                                localType n.bind
+                        in
+                        Dict.set n.id { id = n.id, vars = Set.toArray (FoldSpec.tyVars t), type_ = t, value = n.bind.value, binder = n.bind.binder, sub = sub, env = envOf k } acc
+
+                    else
+                        acc
+                )
+                st.locals
+                numbered
+
+        plain =
+            Array.indexedFoldl
+                (\k n acc ->
+                    if isGeneric n.bind then
+                        { st = acc.st, out = Array.pushLast { id = n.id, bind = Nothing } acc.out }
+
+                    else
+                        let
+                            o =
+                                walk prog { ctx | env = envOf k } acc.st n.bind.value
+                        in
+                        { st = o.st, out = Array.pushLast { id = n.id, bind = Just { binder = fixBinder sub n.bind.binder, value = o.expr } } acc.out }
+                )
+                { st = { st | nextId = first + Array.length binds, locals = locals }, out = [] }
+                numbered
+
+        walkedBody =
+            walk prog { ctx | env = final } plain.st body
+
+        ids =
+            Dict.values final |> Array.keepIf (\i -> i >= first && i < first + Array.length binds) |> Set.fromArray |> Set.toArray
+
+        copies =
+            build prog ids walkedBody.st Dict.empty
+
+        bound =
+            Array.mapAndFlatten
+                (\p ->
+                    when p.bind is
+                        Just b ->
+                            [ b ]
+
+                        Nothing ->
+                            Dict.values copies.built
+                                |> Array.keepIf (\c -> c.id == p.id)
+                                |> Array.sortWith (\a b -> compareShapes a.shapes b.shapes)
+                                |> Array.map .bind
+                )
+                plain.out
+    in
+    if Array.isEmpty bound then
+        { st = copies.st, expr = walkedBody.expr }
+
+    else
+        { st = copies.st
+        , expr =
+            { node =
+                if recursive then
+                    Core.ELetRec { binds = bound, body = walkedBody.expr }
+
+                else
+                    Core.ELet { binds = bound, body = walkedBody.expr }
+            , type_ = fixT sub tipe
+            , span = sp
+            }
+        }
+
+
+type alias LocalCopy =
+    { id : Int, shapes : Array Shape, bind : Bind }
+
+
+build : Program -> Array Int -> St -> Dict String LocalCopy -> { st : St, built : Dict String LocalCopy }
+build prog ids st built =
+    let
+        pending =
+            Array.mapAndFlatten
+                (\i ->
+                    Maybe.withDefault Dict.empty (Dict.get i st.localAsked)
+                        |> Dict.values
+                        |> Array.sortWith compareShapes
+                        |> Array.keepIf (\shapes -> Basics.not (Dict.member (String.fromInt i ++ "\u{0006}" ++ shapesKey shapes) built))
+                        |> Array.map (\shapes -> { id = i, shapes = shapes })
+                )
+                ids
+    in
+    if Array.isEmpty pending then
+        { st = st, built = built }
+
+    else
+        let
+            made =
+                Array.foldl
+                    (\p acc ->
+                        let
+                            o =
+                                copyLocal prog acc.st p.id p.shapes
+                        in
+                        { st = o.st, built = Dict.set (String.fromInt p.id ++ "\u{0006}" ++ shapesKey p.shapes) { id = p.id, shapes = p.shapes, bind = o.bind } acc.built }
+                    )
+                    { st = st, built = built }
+                    pending
+        in
+        build prog ids made.st made.built
+
+
+copyLocal : Program -> St -> Int -> Array Shape -> { st : St, bind : Bind }
+copyLocal prog st i shapes =
+    when Dict.get i st.locals is
+        Just l ->
+            let
+                sub =
+                    Dict.union (pairs l.vars (Array.map shapeType shapes)) l.sub
+
+                o =
+                    walk prog { sub = sub, env = l.env } st l.value
+            in
+            { st = o.st
+            , bind =
+                { binder = { name = suffixed l.binder.name shapes, type_ = fixT sub (Specialize.unquantified l.binder.type_), span = l.binder.span }
+                , value = o.expr
+                }
+            }
+
+        Nothing ->
+            { st = st, bind = { binder = { name = "", type_ = unit, span = noSpan }, value = { node = Core.ERecord { fields = [] }, type_ = unit, span = noSpan } } }
+
+
+noSpan : Core.Span
+noSpan =
+    { file = UInt32.fromIntWrap 0, startRow = UInt32.fromIntWrap 0, startCol = UInt32.fromIntWrap 0, endRow = UInt32.fromIntWrap 0, endCol = UInt32.fromIntWrap 0 }
+
+
+-- INSTANTIATION
+
+
+instantiate : Program -> Array String -> Type -> Type -> Array Shape
+instantiate prog vars declared used =
+    let
+        bound =
+            match (Set.fromArray vars) declared used Dict.empty
+
+        rows =
+            rowVars declared
+    in
+    Array.map
+        (\v ->
+            if Set.member v rows then
+                Row
+                    (when Dict.get v bound is
+                        Just (Core.TRecord r) ->
+                            Array.map (\f -> { field = f.field, shape = shapeOf prog.enums f.type_ }) r.fields
+
+                        _ ->
+                            []
+                    )
+
+            else
+                Maybe.withDefault U (Maybe.map (shapeOf prog.enums) (Dict.get v bound))
+        )
+        vars
+
+
+keepFirst : String -> Type -> Dict String Type -> Dict String Type
+keepFirst v t acc =
+    if Dict.member v acc then
+        acc
+
+    else
+        Dict.set v t acc
+
+
+match : Set String -> Type -> Type -> Dict String Type -> Dict String Type
+match vars declared used acc =
+    let
+        zipped ps ts start =
+            Array.foldl (\pair a -> match vars pair.p pair.t a) start (Array.map2 (\p t -> { p = p, t = t }) ps ts)
+    in
+    when { d = declared, u = used } is
+        { d = Core.TVar v } ->
+            if Set.member v vars then
+                keepFirst v used acc
+
+            else
+                acc
+
+        { d = Core.TCon p, u = Core.TCon t } ->
+            if Walk.qualKey p.name == Walk.qualKey t.name && Array.length p.args == Array.length t.args then
+                zipped p.args t.args acc
+
+            else
+                acc
+
+        { d = Core.TFun _, u = Core.TFun _ } ->
+            let
+                pf =
+                    flatten declared
+
+                tf =
+                    flatten used
+
+                n =
+                    min (Array.length pf.args) (Array.length tf.args)
+
+                fields =
+                    zipped pf.args tf.args acc
+            in
+            when compare (Array.length pf.args) (Array.length tf.args) is
+                EQ ->
+                    match vars pf.result tf.result fields
+
+                GT ->
+                    match vars (Core.TFun { args = Array.dropFirst n pf.args, result = pf.result }) tf.result fields
+
+                LT ->
+                    match vars pf.result (Core.TFun { args = Array.dropFirst n tf.args, result = tf.result }) fields
+
+        { d = Core.TRecord p, u = Core.TRecord t } ->
+            let
+                fields =
+                    Array.foldl
+                        (\f a ->
+                            when Array.findFirst (\g -> g.field == f.field) t.fields is
+                                Just g ->
+                                    match vars f.type_ g.value.type_ a
+
+                                Nothing ->
+                                    a
+                        )
+                        acc
+                        p.fields
+            in
+            when p.row is
+                Just r ->
+                    if Set.member r vars then
+                        keepFirst r (Core.TRecord { fields = Array.keepIf (\g -> Basics.not (Array.any (\f -> f.field == g.field) p.fields)) t.fields, row = Nothing, alias = Nothing }) fields
+
+                    else
+                        fields
+
+                Nothing ->
+                    fields
+
+        { d = Core.TForall p } ->
+            match vars p.body used acc
+
+        _ ->
+            acc
+
+
+flatten : Type -> { args : Array Type, result : Type }
+flatten tipe =
+    when tipe is
+        Core.TFun f ->
+            let
+                more =
+                    flatten f.result
+            in
+            { args = f.args ++ more.args, result = more.result }
+
+        _ ->
+            { args = [], result = tipe }
+
+
+-- TYPES
+
+
+fixT : Dict String Type -> Type -> Type
+fixT sub t =
+    closeT (FoldSpec.rowSubst sub t)
+
+
+closeT : Type -> Type
+closeT tipe =
+    if FoldSpec.isClosed tipe then
+        tipe
+
+    else
+        when tipe is
+            Core.TVar _ ->
+                unit
+
+            Core.TCon c ->
+                Core.TCon { name = c.name, args = Array.map closeT c.args }
+
+            Core.TFun f ->
+                Core.TFun { args = Array.map closeT f.args, result = closeT f.result }
+
+            Core.TRecord r ->
+                Core.TRecord { fields = Array.map (\f -> { field = f.field, type_ = closeT f.type_ }) r.fields, row = Nothing, alias = Nothing }
+
+            Core.TForall f ->
+                closeT f.body
+
+
+rowVars : Type -> Set String
+rowVars tipe =
+    when tipe is
+        Core.TVar _ ->
+            Set.empty
+
+        Core.TCon c ->
+            Array.foldl (\a acc -> Set.union acc (rowVars a)) Set.empty c.args
+
+        Core.TFun f ->
+            Array.foldl (\a acc -> Set.union acc (rowVars a)) (rowVars f.result) f.args
+
+        Core.TRecord r ->
+            Array.foldl (\f acc -> Set.union acc (rowVars f.type_)) (Maybe.withDefault Set.empty (Maybe.map Set.singleton r.row)) r.fields
+
+        Core.TForall f ->
+            rowVars f.body
+
+
+fixBinder : Dict String Type -> Binder -> Binder
+fixBinder sub b =
+    { b | type_ = fixT sub b.type_ }
+
+
+fixPattern : Dict String Type -> Core.Pattern -> Core.Pattern
+fixPattern sub p =
+    when p is
+        Core.PVar b ->
+            Core.PVar (fixBinder sub b)
+
+        Core.PCtor c ->
+            Core.PCtor { name = c.name, tag = c.tag, args = Array.map (fixPattern sub) c.args }
+
+        Core.PRecord r ->
+            Core.PRecord { fields = Array.map (\f -> { field = f.field, pattern = fixPattern sub f.pattern }) r.fields }
+
+        Core.PArray a ->
+            Core.PArray { items = Array.map (fixPattern sub) a.items, tail = Maybe.map (fixBinder sub) a.tail }
+
+        Core.PAs a ->
+            Core.PAs { binder = fixBinder sub a.binder, pattern = fixPattern sub a.pattern }
+
+        _ ->
+            p

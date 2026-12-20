@@ -1085,3 +1085,92 @@ alone takes Geng 0.9 s on node, which the binary's `none` run hides inside
 its reading. Over the corpus, a case's passes take Geng tens of
 milliseconds; the totals the bench prints (`--times`) are 18 s for the erase
 and 28 to 88 s for a pass over all of a target's cases.
+
+
+## SH21 · P3 step 3: the whole-program passes (2026-12-20, on nene)
+
+`internal/passes` now has the passes that read the whole program. Each is
+the Haskell's, rule for rule, and its comments point back at the Haskell's
+for the design:
+
+| pass | Geng module | lines (Haskell's) | where the binary runs it |
+|---|---|---:|---|
+| `specialize` | `Specialize` | 1,788 (1,236) | every target, the front end |
+| `foldspec` | `FoldSpec` | 2,182 (948) | every target, the front end |
+| `transient` | `Transient` | 817 (511) | node, native, the front end |
+| `arraytr`, `arraypop` | `ArrayTransient` | 2,310 (1,280) | `arraypop`: node, native, the front end; `arraytr`: no list |
+| `mono` | `Mono`, with `NameHash` for a shape's name | 1,159 (682) | native |
+| `inline`, `inlinematch` | `Inline` | 2,985 (1,920) | `inline`: native, the BEAM; `inlinematch`: node, the front end |
+
+**Byte for byte, every stage.** Each pass writes the binary's bytes on
+every case of every target whose list has it, and on the front end's
+program. With every pass ported so far, the bench's last run compared
+3,156 stages on node's 263 cases, 3,300 on native's 275 and 2,133 on the
+BEAM's 237, and the front end's 12, and every one was the binary's.
+
+`arraytr` is in no target's list (`Core/Pass.hs` says why, D713), so the
+bench now has *side steps*: for node, the binary writes `arraytr` from
+`transient`'s output beside the chain, and the Geng pass is checked against
+that. On the front end `arraytr` changes 64 modules and `arraypop` 9.
+
+**What the port found.**
+
+- *A pass gives the modules back in the order it was given them.* The
+  driver writes the i-th module it gets back under the i-th file it read.
+  `specialize` walks the modules in `Canonical` order, as the Haskell's
+  `Map` does, and its first front-end run gave them back in that order,
+  so every module was written under another's name. Now every
+  whole-program pass walks in the Haskell's order and answers in the given
+  one.
+- *The Haskell's laziness is an order of work.* `Inline` optimizes each
+  definition against the others' optimized bodies through a lazy knot.
+  Geng is strict, so the definitions are optimized in the order a
+  depth-first walk of the reference graph finishes them: callees first. A
+  candidate a definition can reach is then finished before it, or it is
+  recursive, and a recursive name is never looked through. Each definition
+  has its own counter and fuel, so the order changes nothing in what any
+  of them becomes. `Mono`'s knot is another: a local holds the
+  environment it was bound in, and a recursive group's is the group's own.
+  In Geng an environment maps a name to a local's number and the walk's
+  state holds the locals by number, so the knot is a lookup.
+- *A key made by `inspect` costs most of a pass.* `FoldSpec` knows a copy
+  again by its key: the functions it is handed, renamed, with no spans.
+  Made with `inspect`, the key took 12 of the pass's 17.3 s on the front
+  end. A key written out node by node, injective in the same way, takes
+  the pass to 1.8 s.
+- *`isClosed` is `Core.typeIsClosed` exactly*: a `forall` is never closed.
+  The first ports of `specialize` and `foldspec` closed one whose body was,
+  and no case told the difference. They are exact now, and the reruns
+  above are with it.
+- *A guard that fails falls to the next alternative.* Every port says so
+  where it matters: an alternative answers a `Maybe` of its answer, and
+  `orElse` tries the next, so the rule that fires is the Haskell's.
+
+**Not here yet**, as §SH19 planned: what the passes report (step 5).
+That is `FoldSpec`'s and `ArrayTransient`'s censuses, the `writtenAt` that
+only the quadratic shapes report reads, and `Inline`'s account of the
+calls it left (`GENG_INLINE_REPORT`). Where the Haskell calls `error`, or
+looks up a primitive it knows is there (`dict_owner`, the transient's), the
+Geng answers `Err` with the reason.
+
+**Measured on node** on the front end's program, as §SH20 measured, best
+of three:
+
+| pass | binary | Geng on node | ratio |
+|---|---:|---:|---:|
+| `specialize` | 0.24 s | 1.08 s | 4.4 |
+| `foldspec` | 0.57 s | 1.54 s | 2.7 |
+| `transient` | 0.05 s | 0.32 s | 6.9 |
+| `arraytr` | 0.11 s | 0.28 s | 2.5 |
+| `arraypop` | 0.04 s | 0.23 s | 5.2 |
+| `inlinematch` | 0.60 s | 2.28 s | 3.8 |
+
+These six take 5.7 s in Geng on node against 1.6 s in the binary, 3.6
+times, a little above step 2's three. `mono` and `inline` are not in the
+front end's chain. Over the corpus, where each case is a whole program
+with the standard library in it, the bench's totals for Geng are
+`specialize` 58 to 69 s, `foldspec` 72 to 84 s, `transient` 21 to 22 s,
+`arraytr` 19 s, `arraypop` 19 s, `mono` 46 s, `inlinematch` 120 s and
+`inline` 177 s (the BEAM) and 221 s (native). `inline` is the slowest
+pass in Geng there, as on the front end. A case's pass takes from 0.07 s
+(`arraypop`) to 0.8 s (`inline` natively), against the erase's 0.06 s.

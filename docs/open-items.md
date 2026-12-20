@@ -9043,6 +9043,12 @@ every milestone piece starts (a survey that is meant to find things):
       (`internal/passes`), write the binary's bytes on every corpus case
       for node, native and the BEAM and on the front end; on node they take
       about three times the binary's time.*
+      *2026-12-20, on nene (`m4-self-host.md` §SH21): P3 step 3, the
+      whole-program passes `specialize`, `foldspec`, `transient`,
+      `arraytr`, `arraypop`, `mono`, `inline` and `inlinematch`, write the
+      binary's bytes on every corpus case of each target that runs them and
+      on the front end; on node the front end's six take 3.6 times the
+      binary's time.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

@@ -1,6 +1,7 @@
 module Geng.Pass.Walk exposing
     ( binders
     , children
+    , freeIn
     , freeLocals
     , globalsIn
     , mapChildren
@@ -510,3 +511,43 @@ mapChildrenWith visit start e =
                     many f.state w.args
             in
             rebuilt (Core.EWitApp { fn = f.expr, args = xs.items }) xs.state
+
+
+{-| The names an expression uses and does not bind; a `let`'s bindings are in
+scope in the ones after them. -}
+freeIn : Expr -> Set String
+freeIn e =
+    let
+        without bs s =
+            Array.foldl (\b acc -> Set.remove b.name acc) s bs
+
+        recursive binds body =
+            without (Array.map .binder binds) (Array.foldl (\b acc -> Set.union acc (freeIn b.value)) (freeIn body) binds)
+    in
+    when e.node is
+        Core.EVar n ->
+            Set.singleton n
+
+        Core.ELam l ->
+            without l.binders (freeIn l.body)
+
+        Core.EWitLam l ->
+            without l.binders (freeIn l.body)
+
+        Core.ELet l ->
+            Array.foldr (\b inner -> Set.union (freeIn b.value) (Set.remove b.binder.name inner)) (freeIn l.body) l.binds
+
+        Core.ELetRec l ->
+            recursive l.binds l.body
+
+        Core.EJoin l ->
+            recursive l.binds l.body
+
+        Core.ECase c ->
+            Array.foldl
+                (\alt acc -> Set.union acc (Set.diff (freeIn alt.body) (patternNames alt.pattern)))
+                (Set.union (freeIn c.scrutinee) (Maybe.withDefault Set.empty (Maybe.map freeIn c.fallback)))
+                c.alts
+
+        _ ->
+            Array.foldl (\c acc -> Set.union acc (freeIn c)) Set.empty (children e)

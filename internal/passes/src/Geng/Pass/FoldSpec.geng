@@ -1,0 +1,2182 @@
+module Geng.Pass.FoldSpec exposing (Def, Space, fileSpace, globalDefs, isClosed, putBack, recursion, rowSubst, run, tyVars, visit)
+
+{-| A fold copied for the function it is handed: `Core/Pass/FoldSpec.hs`
+(`m3-fold.md`, D579, D581, D1058; `m4-self-host.md` §SH21). The Haskell's
+comments give the design: which loops, which wrappers, which arguments, the
+copy, one copy per caller module and function, and the wrapper small enough
+to be opened at the call.
+
+The copies are named by a counter threaded through the whole walk, as the
+Haskell's state is, so the walk visits what the Haskell's does in the order
+it does: the program's definitions in name order, and each one's children in
+`Walk.children`'s. A copy is known again by its key, the functions it is
+handed with their binders renamed and their spans taken out. The Haskell's key is
+`show`'s rendering; here it is `strip`'s, which tells apart what `show` does.
+
+The census `GENG_FOLDSPEC_CENSUS` writes is not here (§SH19 step 5).
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Bind, Binder, Expr, QualName, Type)
+import Geng.Pass.Erase as Erase
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+import UInt32
+
+
+type alias Info =
+    { params : Array Binder, body : Expr, type_ : Type, self : Bool }
+
+
+type alias Env =
+    { useful : Dict String (Array Int), infos : Dict String Info }
+
+
+type alias Ctx =
+    { home : Core.ModuleName, def : QualName, depth : Int, lets : Dict String Expr }
+
+
+type alias Made =
+    { name : QualName, value : Expr }
+
+
+type alias St =
+    { fresh : Int, copies : Dict String QualName, made : Array Made }
+
+
+type alias Out =
+    { st : St, expr : Expr }
+
+
+{-| D579's six loops. -}
+folds : Set String
+folds =
+    Set.fromArray
+        (Array.map (\n -> Walk.qualKey { home = core "Array", name = n }) [ "foldlHelp", "foldrHelp", "indexedFoldlHelp", "indexedFoldrHelp" ]
+            ++ Array.map (\n -> Walk.qualKey { home = core "Dict", name = n }) [ "foldl", "foldr" ]
+        )
+
+
+core : String -> Core.ModuleName
+core m =
+    { package = "core", module_ = m }
+
+
+depthCap : Int
+depthCap =
+    6
+
+
+openCap : Int
+openCap =
+    24
+
+
+-- THE PASS
+
+
+type alias Def =
+    { name : QualName, type_ : Type, value : Expr }
+
+
+{-| The program, its definitions walked in the order of their names; the
+modules answered in the order given. -}
+run : Array Core.Module -> Result String (Array Core.Module)
+run given =
+    let
+        sorted =
+            Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) given
+
+        space =
+            fileSpace sorted
+    in
+    Array.foldl (\m acc -> Result.andThen (\done -> Result.map (\ds -> done ++ ds) (globalDefs space m)) acc) (Ok []) sorted
+        |> Result.andThen (\defs -> program space given sorted defs)
+
+
+program : Space -> Array Core.Module -> Array Core.Module -> Array Def -> Result String (Array Core.Module)
+program space given sorted defs =
+    let
+        externs =
+            Array.foldl (\m acc -> Array.foldl (\x inner -> Set.set (Walk.qualKey { home = m.name, name = x.binder.name }) inner) acc m.externs) Set.empty sorted
+
+        cyclic =
+            recursion defs
+
+        infos =
+            Array.foldl
+                (\d acc ->
+                    let
+                        k =
+                            Walk.qualKey d.name
+                    in
+                    when d.value.node is
+                        Core.ELam l ->
+                            if Set.member k externs || Set.member k cyclic.mutual then
+                                acc
+
+                            else
+                                Dict.set k { params = l.binders, body = l.body, type_ = Specialize.unquantified d.type_, self = Set.member k cyclic.self } acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                defs
+
+        env =
+            { useful = fixpoint infos (Dict.map (\k info -> staticPositions k info) infos), infos = infos }
+
+        walked =
+            Array.foldl
+                (\d acc ->
+                    let
+                        o =
+                            walk env { home = d.name.home, def = d.name, depth = 0, lets = Dict.empty } acc.st d.value
+                    in
+                    { st = o.st
+                    , mine =
+                        if o.expr == d.value then
+                            acc.mine
+
+                        else
+                            Dict.update (moduleKey d.name.home) (\was -> Just (Dict.set d.name.name o.expr (Maybe.withDefault Dict.empty was))) acc.mine
+                    }
+                )
+                { st = { fresh = 0, copies = Dict.empty, made = [] }, mine = Dict.empty }
+                defs
+
+        added =
+            Array.foldl
+                (\made acc ->
+                    Dict.update (moduleKey made.name.home)
+                        (\was -> Just (Array.pushLast { binder = { name = made.name.name, type_ = made.value.type_, span = made.value.span }, value = made.value } (Maybe.withDefault [] was)))
+                        acc
+                )
+                Dict.empty
+                walked.st.made
+    in
+    Array.foldl
+        (\m acc ->
+            Result.andThen
+                (\done ->
+                    let
+                        mine =
+                            Maybe.withDefault Dict.empty (Dict.get (moduleKey m.name) walked.mine)
+
+                        new =
+                            Maybe.withDefault [] (Dict.get (moduleKey m.name) added)
+                    in
+                    if Dict.isEmpty mine && Array.isEmpty new then
+                        Ok (Array.pushLast m done)
+
+                    else
+                        Result.map (\one -> Array.pushLast one done) (putBack space m mine new)
+                )
+                acc
+        )
+        (Ok [])
+        given
+
+
+moduleKey : Core.ModuleName -> String
+moduleKey home =
+    home.package ++ "\u{0000}" ++ home.module_
+
+
+-- RECURSION
+
+
+{-| The definitions that call themselves alone, and those in a group of more
+than one that call one another: `stronglyConnComp`'s `CyclicSCC`s, which only
+their membership is read of here. -}
+recursion : Array Def -> { self : Set String, mutual : Set String }
+recursion defs =
+    let
+        keys =
+            Array.map (\d -> Walk.qualKey d.name) defs
+
+        index =
+            Array.indexedFoldl (\i k acc -> Dict.set k i acc) Dict.empty keys
+
+        edges =
+            Array.map (\d -> Array.mapAndKeepJust (\g -> Dict.get g index) (Set.toArray (Walk.globalsIn d.value))) defs
+
+        selfEdge =
+            Array.indexedFoldl
+                (\i es acc ->
+                    if Array.member i es then
+                        Set.set i acc
+
+                    else
+                        acc
+                )
+                Set.empty
+                edges
+
+        order =
+            Array.foldl
+                (\v acc ->
+                    if Set.member v acc.seen then
+                        acc
+
+                    else
+                        visit edges [ { v = v, edge = 0 } ] (Set.set v acc.seen) acc.out
+                )
+                { seen = Set.empty, out = [] }
+                (Array.range 0 (Array.length defs - 1))
+
+        reversed =
+            transpose (Array.length defs) edges
+
+        comps =
+            Array.foldr
+                (\v acc ->
+                    if Set.member v acc.seen then
+                        acc
+
+                    else
+                        let
+                            one =
+                                reach reversed [ v ] (Set.set v acc.seen) []
+                        in
+                        { seen = one.seen, out = Array.pushLast one.members acc.out }
+                )
+                { seen = Set.empty, out = [] }
+                order.out
+    in
+    Array.foldl
+        (\members acc ->
+            when members is
+                [ v ] ->
+                    if Set.member v selfEdge then
+                        { acc | self = Set.set (Maybe.withDefault "" (Array.get v keys)) acc.self }
+
+                    else
+                        acc
+
+                _ ->
+                    { acc | mutual = Array.foldl (\v inner -> Set.set (Maybe.withDefault "" (Array.get v keys)) inner) acc.mutual members }
+        )
+        { self = Set.empty, mutual = Set.empty }
+        comps.out
+
+
+visit : Array (Array Int) -> Array { v : Int, edge : Int } -> Set Int -> Array Int -> { seen : Set Int, out : Array Int }
+visit edges stack seen out =
+    when Array.popLast stack is
+        Nothing ->
+            { seen = seen, out = out }
+
+        Just { last = top, initial = rest } ->
+            when Array.get top.v edges |> Maybe.andThen (Array.get top.edge) is
+                Just w ->
+                    let
+                        moved =
+                            Array.pushLast { v = top.v, edge = top.edge + 1 } rest
+                    in
+                    if Set.member w seen then
+                        visit edges moved seen out
+
+                    else
+                        visit edges (Array.pushLast { v = w, edge = 0 } moved) (Set.set w seen) out
+
+                Nothing ->
+                    visit edges rest seen (Array.pushLast top.v out)
+
+
+transpose : Int -> Array (Array Int) -> Array (Array Int)
+transpose n edges =
+    Array.indexedFoldl (\from es acc -> Array.foldl (\to inner -> Array.update to (Array.pushLast from) inner) acc es) (Array.repeat n []) edges
+
+
+reach : Array (Array Int) -> Array Int -> Set Int -> Array Int -> { seen : Set Int, members : Array Int }
+reach edges stack seen members =
+    when Array.popLast stack is
+        Nothing ->
+            { seen = seen, members = members }
+
+        Just { last = v, initial = rest } ->
+            let
+                next =
+                    Array.keepIf (\w -> Basics.not (Set.member w seen)) (Maybe.withDefault [] (Array.get v edges))
+            in
+            reach edges (rest ++ next) (Array.foldl Set.set seen next) (Array.pushLast v members)
+
+
+-- STATIC AND USEFUL PARAMETERS
+
+
+staticPositions : String -> Info -> Array Int
+staticPositions q info =
+    let
+        all =
+            Array.range 0 (Array.length info.params - 1)
+    in
+    if Basics.not info.self then
+        all
+
+    else
+        when usesOf q info.body is
+            Nothing ->
+                []
+
+            Just calls ->
+                Array.keepIf
+                    (\i ->
+                        when Array.get i info.params is
+                            Just p ->
+                                Array.all (\args -> Maybe.withDefault False (Maybe.map (isVar p.name) (Array.get i args))) calls
+
+                            Nothing ->
+                                False
+                    )
+                    all
+
+
+isVar : String -> Expr -> Bool
+isVar n e =
+    when e.node is
+        Core.EVar m ->
+            m == n
+
+        _ ->
+            False
+
+
+usesOf : String -> Expr -> Maybe (Array (Array Expr))
+usesOf q e =
+    let
+        children =
+            Array.foldl (\c acc -> Maybe.map2 (\done more -> done ++ more) acc (usesOf q c)) (Just []) (Walk.children e)
+    in
+    when e.node is
+        Core.EGlobal g ->
+            if Walk.qualKey g == q then
+                Nothing
+
+            else
+                children
+
+        Core.EApp a ->
+            when { node = a.fn.node, type_ = a.fn.type_ } is
+                { node = Core.EGlobal g, type_ = Core.TFun f } ->
+                    if Walk.qualKey g == q then
+                        if Array.length f.args == Array.length a.args then
+                            Array.foldl (\c acc -> Maybe.map2 (\done more -> done ++ more) acc (usesOf q c)) (Just [ a.args ]) a.args
+
+                        else
+                            Nothing
+
+                    else
+                        children
+
+                _ ->
+                    children
+
+        _ ->
+            children
+
+
+isFun : Type -> Bool
+isFun t =
+    when Specialize.unquantified t is
+        Core.TFun _ ->
+            True
+
+        _ ->
+            False
+
+
+fixpoint : Dict String Info -> Dict String (Array Int) -> Dict String (Array Int)
+fixpoint infos statics =
+    let
+        param info i =
+            Array.get i info.params
+
+        seed q info =
+            if Set.member q folds && info.self then
+                Array.keepIf
+                    (\i ->
+                        when param info i is
+                            Just p ->
+                                isFun p.type_ && applied p.name info.body
+
+                            Nothing ->
+                                False
+                    )
+                    (Maybe.withDefault [] (Dict.get q statics))
+
+            else
+                []
+
+        step cur q info =
+            Maybe.withDefault [] (Dict.get q cur)
+                ++ (if info.self then
+                        []
+
+                    else
+                        Array.keepIf
+                            (\i ->
+                                when param info i is
+                                    Just p ->
+                                        isFun p.type_ && passedOn cur p.name info.body
+
+                                    Nothing ->
+                                        False
+                            )
+                            (Maybe.withDefault [] (Dict.get q statics))
+                   )
+                |> Set.fromArray
+                |> Set.toArray
+
+        go cur =
+            let
+                next =
+                    Dict.map (step cur) infos
+            in
+            if next == cur then
+                cur
+
+            else
+                go next
+    in
+    go (Dict.map seed infos)
+
+
+applied : String -> Expr -> Bool
+applied n e =
+    when e.node is
+        Core.EApp a ->
+            isVar n a.fn || Array.any (applied n) (Walk.children e)
+
+        _ ->
+            Array.any (applied n) (Walk.children e)
+
+
+passedOn : Dict String (Array Int) -> String -> Expr -> Bool
+passedOn cur n e =
+    let
+        deeper =
+            Array.any (passedOn cur n) (Walk.children e)
+    in
+    when e.node is
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal g ->
+                    when Dict.get (Walk.qualKey g) cur is
+                        Just positions ->
+                            Array.any (\i -> Maybe.withDefault False (Maybe.map (isVar n) (Array.get i a.args))) positions || deeper
+
+                        Nothing ->
+                            deeper
+
+                _ ->
+                    deeper
+
+        _ ->
+            deeper
+
+
+-- THE WALK
+
+
+freshN : St -> { n : Int, st : St }
+freshN st =
+    { n = st.fresh, st = { st | fresh = st.fresh + 1 } }
+
+
+qName : Int -> String
+qName n =
+    "$q" ++ String.fromInt n
+
+
+var : Binder -> Core.Span -> Expr
+var b sp =
+    { node = Core.EVar b.name, type_ = b.type_, span = sp }
+
+
+isLam : Expr -> Bool
+isLam e =
+    when e.node is
+        Core.ELam _ ->
+            True
+
+        _ ->
+            False
+
+
+walk : Env -> Ctx -> St -> Expr -> Out
+walk env ctx st e =
+    when e.node is
+        Core.ELet l ->
+            let
+                bound =
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                o =
+                                    walk env acc.ctx acc.st b.value
+                            in
+                            { binds = Array.pushLast { binder = b.binder, value = o.expr } acc.binds
+                            , ctx =
+                                if isLam o.expr then
+                                    { ctx | lets = Dict.set b.binder.name o.expr acc.ctx.lets }
+
+                                else
+                                    { ctx | lets = Dict.remove b.binder.name acc.ctx.lets }
+                            , st = o.st
+                            }
+                        )
+                        { binds = [], ctx = ctx, st = st }
+                        l.binds
+
+                body =
+                    walk env bound.ctx bound.st l.body
+            in
+            { st = body.st, expr = { e | node = Core.ELet { binds = bound.binds, body = body.expr } } }
+
+        _ ->
+            let
+                flat =
+                    flatten env st e
+            in
+            when flat.expr is
+                Just e1 ->
+                    walk env ctx flat.st e1
+
+                Nothing ->
+                    let
+                        r =
+                            Walk.mapChildrenWith
+                                (\s c ->
+                                    let
+                                        o =
+                                            walk env ctx s c
+                                    in
+                                    { state = o.st, expr = o.expr }
+                                )
+                                st
+                                e
+                    in
+                    site env ctx r.state r.expr
+
+
+partialOf : Env -> Expr -> Maybe { head : Expr, args : Array Expr }
+partialOf env f =
+    when f.node is
+        Core.EApp a ->
+            when { node = a.fn.node, type_ = a.fn.type_ } is
+                { node = Core.EGlobal g, type_ = Core.TFun t } ->
+                    if Dict.member (Walk.qualKey g) env.useful && Array.length a.args < Array.length t.args then
+                        Just { head = a.fn, args = a.args }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+isBasics : String -> QualName -> Bool
+isBasics n q =
+    q.home.package == "core" && q.home.module_ == "Basics" && q.name == n
+
+
+flatten : Env -> St -> Expr -> { st : St, expr : Maybe Expr }
+flatten env st e =
+    let
+        none =
+            { st = st, expr = Nothing }
+
+        applying h args =
+            { e | node = Core.EApp { fn = h, args = args } }
+
+        general a =
+            when partialOf env a.fn is
+                Just p ->
+                    when p.head.type_ is
+                        Core.TFun t ->
+                            if Array.length p.args + Array.length a.args <= Array.length t.args then
+                                { st = st, expr = Just (applying p.head (p.args ++ a.args)) }
+
+                            else
+                                none
+
+                        _ ->
+                            none
+
+                Nothing ->
+                    none
+    in
+    when e.node is
+        Core.EApp a ->
+            when { fn = a.fn.node, args = a.args } is
+                { fn = Core.EGlobal g, args = [ left, right ] } ->
+                    if isBasics "apR" g then
+                        when partialOf env right is
+                            Just p ->
+                                if value left || Array.all value p.args then
+                                    { st = st, expr = Just (applying p.head (Array.pushLast left p.args)) }
+
+                                else
+                                    let
+                                        f =
+                                            freshN st
+
+                                        b =
+                                            { name = qName f.n, type_ = left.type_, span = left.span }
+                                    in
+                                    { st = f.st, expr = Just { e | node = Core.ELet { binds = [ { binder = b, value = left } ], body = applying p.head (Array.pushLast (var b left.span) p.args) } } }
+
+                            Nothing ->
+                                general a
+
+                    else if isBasics "apL" g then
+                        when partialOf env left is
+                            Just p ->
+                                { st = st, expr = Just (applying p.head (Array.pushLast right p.args)) }
+
+                            Nothing ->
+                                general a
+
+                    else
+                        general a
+
+                _ ->
+                    general a
+
+        _ ->
+            none
+
+
+value : Expr -> Bool
+value a =
+    when a.node is
+        Core.EVar _ ->
+            True
+
+        Core.ELit _ ->
+            True
+
+        Core.EGlobal _ ->
+            True
+
+        Core.ELam _ ->
+            True
+
+        _ ->
+            False
+
+
+site : Env -> Ctx -> St -> Expr -> Out
+site env ctx st e =
+    let
+        none =
+            { st = st, expr = e }
+    in
+    when e.node is
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal g ->
+                    when { useful = Dict.get (Walk.qualKey g) env.useful, info = Dict.get (Walk.qualKey g) env.infos } is
+                        { useful = Just positions, info = Just info } ->
+                            if Basics.not (Array.isEmpty positions) && Array.length a.args <= Array.length info.params && Walk.qualKey g /= Walk.qualKey ctx.def then
+                                let
+                                    p =
+                                        partials st positions a.args
+
+                                    body =
+                                        site1 env ctx p.st a.fn g positions info p.args { e | node = Core.EApp { fn = a.fn, args = p.args } }
+                                in
+                                if Array.isEmpty p.pre then
+                                    body
+
+                                else
+                                    { st = body.st, expr = { e | node = Core.ELet { binds = p.pre, body = body.expr } } }
+
+                            else
+                                none
+
+                        _ ->
+                            none
+
+                _ ->
+                    none
+
+        _ ->
+            none
+
+
+partials : St -> Array Int -> Array Expr -> { st : St, pre : Array Bind, args : Array Expr }
+partials st0 positions args =
+    Array.indexedFoldl
+        (\i a acc ->
+            let
+                plain =
+                    { acc | args = Array.pushLast a acc.args }
+            in
+            when a.node is
+                Core.EApp inner ->
+                    when { node = inner.fn.node, fnType = inner.fn.type_, type_ = a.type_ } is
+                        { node = Core.EGlobal _, fnType = Core.TFun ft, type_ = Core.TFun at } ->
+                            let
+                                given =
+                                    Array.length inner.args
+                            in
+                            if Array.member i positions && given > 0 && given < Array.length ft.args && Array.length at.args == Array.length ft.args - given then
+                                let
+                                    bound =
+                                        Array.foldl
+                                            (\x b ->
+                                                if value x then
+                                                    { b | exprs = Array.pushLast x b.exprs }
+
+                                                else
+                                                    let
+                                                        f =
+                                                            freshN b.st
+
+                                                        binder =
+                                                            { name = qName f.n, type_ = x.type_, span = x.span }
+                                                    in
+                                                    { st = f.st, binds = Array.pushLast { binder = binder, value = x } b.binds, exprs = Array.pushLast (var binder x.span) b.exprs }
+                                            )
+                                            { st = acc.st, binds = [], exprs = [] }
+                                            inner.args
+
+                                    rest =
+                                        Array.foldl
+                                            (\t r ->
+                                                let
+                                                    f =
+                                                        freshN r.st
+                                                in
+                                                { st = f.st, binders = Array.pushLast { name = qName f.n, type_ = t, span = a.span } r.binders }
+                                            )
+                                            { st = bound.st, binders = [] }
+                                            (Array.dropFirst given ft.args)
+
+                                    call =
+                                        { node = Core.EApp { fn = inner.fn, args = bound.exprs ++ Array.map (\b -> var b a.span) rest.binders }, type_ = ft.result, span = a.span }
+                                in
+                                { st = rest.st, pre = acc.pre ++ bound.binds, args = Array.pushLast { a | node = Core.ELam { binders = rest.binders, body = call } } acc.args }
+
+                            else
+                                plain
+
+                        _ ->
+                            plain
+
+                _ ->
+                    plain
+        )
+        { st = st0, pre = [], args = [] }
+        args
+
+
+site1 : Env -> Ctx -> St -> Expr -> QualName -> Array Int -> Info -> Array Expr -> Expr -> Out
+site1 env ctx st fn g positions info args e =
+    let
+        paramTs =
+            when fn.type_ is
+                Core.TFun f ->
+                    f.args
+
+                _ ->
+                    []
+
+        kinds =
+            Array.mapAndKeepJust (\i -> Maybe.map (\a -> { index = i, kind = classify ctx (Array.get i paramTs) a }) (Array.get i args)) positions
+
+        known =
+            Array.mapAndKeepJust
+                (\k ->
+                    when k.kind is
+                        Ok a ->
+                            Just { index = k.index, expr = a }
+
+                        Err _ ->
+                            Nothing
+                )
+                kinds
+
+        none =
+            { st = st, expr = e }
+    in
+    if Array.isEmpty kinds || Array.isEmpty known || ctx.depth >= depthCap then
+        none
+
+    else if opens info && Array.length args == Array.length info.params then
+        open env ctx st info fn args e
+
+    else
+        let
+            r =
+                specialise env ctx st g info known e.span
+        in
+        when r.copy is
+            Nothing ->
+                { st = r.st, expr = e }
+
+            Just c ->
+                let
+                    knownAt j =
+                        Array.any (\k -> k.index == j) known
+
+                    rest =
+                        Array.indexedFoldl
+                            (\j a acc ->
+                                if knownAt j then
+                                    acc
+
+                                else
+                                    Array.pushLast a acc
+                            )
+                            []
+                            args
+
+                    capArgs =
+                        Array.map (\cap -> { node = Core.EVar cap.name, type_ = cap.type_, span = e.span }) c.caps
+
+                    copyT =
+                        when fn.type_ is
+                            Core.TFun f ->
+                                Core.TFun
+                                    { args =
+                                        Array.map .type_ c.caps ++ Array.indexedFoldl
+                                                                    (\j t acc ->
+                                                                        if knownAt j then
+                                                                            acc
+
+                                                                        else
+                                                                            Array.pushLast t acc
+                                                                    )
+                                                                    []
+                                                                    f.args
+                                    , result = f.result
+                                    }
+
+                            other ->
+                                other
+                in
+                { st = r.st, expr = { e | node = Core.EApp { fn = { node = Core.EGlobal c.name, type_ = copyT, span = fn.span }, args = capArgs ++ rest } } }
+
+
+opens : Info -> Bool
+opens info =
+    Basics.not info.self && size info.body <= openCap
+
+
+classify : Ctx -> Maybe Type -> Expr -> Result String Expr
+classify ctx expected a =
+    when a.node is
+        Core.ELam _ ->
+            Ok a
+
+        Core.EGlobal _ ->
+            Ok a
+
+        Core.EVar n ->
+            when Dict.get n ctx.lets is
+                Just l ->
+                    let
+                        declared =
+                            Specialize.unquantified l.type_
+
+                        target =
+                            Maybe.withDefault a.type_ expected
+                    in
+                    Ok (Erase.retype (rowSubst (rowMatch declared target Dict.empty)) l)
+
+                Nothing ->
+                    Err "var"
+
+        _ ->
+            Err "other"
+
+
+keepFirst : String -> Type -> Dict String Type -> Dict String Type
+keepFirst v t acc =
+    if Dict.member v acc then
+        acc
+
+    else
+        Dict.set v t acc
+
+
+rowMatch : Type -> Type -> Dict String Type -> Dict String Type
+rowMatch declared used acc =
+    when { d = declared, u = used } is
+        { d = Core.TVar v } ->
+            keepFirst v used acc
+
+        { d = Core.TCon p, u = Core.TCon t } ->
+            if Walk.qualKey p.name == Walk.qualKey t.name && Array.length p.args == Array.length t.args then
+                Array.foldl (\pair m -> rowMatch pair.p pair.t m) acc (Array.map2 (\x y -> { p = x, t = y }) p.args t.args)
+
+            else
+                acc
+
+        { d = Core.TFun p, u = Core.TFun t } ->
+            if Array.length p.args == Array.length t.args then
+                rowMatch p.result t.result (Array.foldl (\pair m -> rowMatch pair.p pair.t m) acc (Array.map2 (\x y -> { p = x, t = y }) p.args t.args))
+
+            else
+                acc
+
+        { d = Core.TRecord p, u = Core.TRecord t } ->
+            let
+                fields =
+                    Array.foldl
+                        (\f m ->
+                            when Array.findFirst (\g -> g.field == f.field) t.fields is
+                                Just g ->
+                                    rowMatch f.type_ g.value.type_ m
+
+                                Nothing ->
+                                    m
+                        )
+                        acc
+                        p.fields
+            in
+            when p.row is
+                Just r ->
+                    keepFirst r (Core.TRecord { fields = Array.keepIf (\g -> Basics.not (Array.any (\f -> f.field == g.field) p.fields)) t.fields, row = t.row, alias = Nothing }) fields
+
+                Nothing ->
+                    fields
+
+        { d = Core.TForall p } ->
+            rowMatch p.body used acc
+
+        { u = Core.TForall t } ->
+            rowMatch declared t.body acc
+
+        _ ->
+            acc
+
+
+rowSubst : Dict String Type -> Type -> Type
+rowSubst sub tipe =
+    if Dict.isEmpty sub || isClosed tipe then
+        tipe
+
+    else
+        when tipe is
+            Core.TVar v ->
+                Maybe.withDefault tipe (Dict.get v sub)
+
+            Core.TCon c ->
+                Core.TCon { name = c.name, args = Array.map (rowSubst sub) c.args }
+
+            Core.TFun f ->
+                Core.TFun { args = Array.map (rowSubst sub) f.args, result = rowSubst sub f.result }
+
+            Core.TRecord r ->
+                let
+                    fields =
+                        Array.map (\f -> { field = f.field, type_ = rowSubst sub f.type_ }) r.fields
+                in
+                when r.row |> Maybe.andThen (\row -> Dict.get row sub) is
+                    Just (Core.TRecord more) ->
+                        Core.TRecord { fields = Array.sortBy .field (fields ++ more.fields), row = more.row, alias = Nothing }
+
+                    Just (Core.TVar v) ->
+                        Core.TRecord { fields = fields, row = Just v, alias = Nothing }
+
+                    _ ->
+                        Core.TRecord { fields = fields, row = r.row, alias = Nothing }
+
+            Core.TForall f ->
+                let
+                    inner =
+                        Array.foldl Dict.remove sub f.vars
+                in
+                Core.TForall
+                    { vars = f.vars
+                    , constraints = Array.map (\c -> { className = c.className, type_ = rowSubst inner c.type_ }) f.constraints
+                    , body = rowSubst inner f.body
+                    }
+
+
+{-| `Core.typeIsClosed`: no type variable, no row and no quantifier anywhere. -}
+isClosed : Type -> Bool
+isClosed t =
+    when t is
+        Core.TVar _ ->
+            False
+
+        Core.TCon c ->
+            Array.all isClosed c.args
+
+        Core.TFun f ->
+            Array.all isClosed f.args && isClosed f.result
+
+        Core.TRecord r ->
+            r.row == Nothing && Array.all (\f -> isClosed f.type_) r.fields
+
+        Core.TForall _ ->
+            False
+
+
+-- OPENING A WRAPPER
+
+
+open : Env -> Ctx -> St -> Info -> Expr -> Array Expr -> Expr -> Out
+open env ctx st info fn args e =
+    let
+        lam =
+            { node = Core.ELam { binders = info.params, body = info.body }, type_ = info.type_, span = info.body.span }
+
+        renamed =
+            renameE "$q" Dict.empty st.fresh lam
+    in
+    when renamed.expr.node is
+        Core.ELam l ->
+            let
+                sub0 =
+                    Specialize.matchT info.type_ fn.type_
+
+                callerVars =
+                    Array.foldl (\a acc -> Set.union acc (allTyVars a)) (tyVars e.type_) args
+
+                k =
+                    freshN { st | fresh = renamed.n }
+
+                clash =
+                    Set.toArray (allTyVars l.body) |> Array.keepIf (\v -> Basics.not (Dict.member v sub0) && Set.member v callerVars)
+
+                sub =
+                    Dict.union sub0 (Array.foldl (\v acc -> Dict.set v (Core.TVar (v ++ qName k.n)) acc) Dict.empty clash)
+
+                ty =
+                    Specialize.substituteT sub
+
+                body =
+                    Erase.retype ty l.body
+
+                inline p a =
+                    when a.node is
+                        Core.EVar _ ->
+                            True
+
+                        Core.ELit _ ->
+                            True
+
+                        Core.EGlobal _ ->
+                            True
+
+                        Core.ELam _ ->
+                            occurrences p.name body <= 1
+
+                        _ ->
+                            False
+
+                pairs =
+                    Array.map2 (\p a -> { p = p, a = a }) l.binders args
+
+                direct =
+                    Array.foldl
+                        (\pair acc ->
+                            if inline pair.p pair.a then
+                                Dict.set pair.p.name pair.a acc
+
+                            else
+                                acc
+                        )
+                        Dict.empty
+                        pairs
+
+                binds =
+                    Array.mapAndKeepJust
+                        (\pair ->
+                            if inline pair.p pair.a then
+                                Nothing
+
+                            else
+                                Just { binder = { name = pair.p.name, type_ = ty pair.p.type_, span = pair.p.span }, value = pair.a }
+                        )
+                        pairs
+
+                lets =
+                    Array.foldl
+                        (\b acc ->
+                            if isLam b.value then
+                                Dict.set b.binder.name b.value acc
+
+                            else
+                                acc
+                        )
+                        ctx.lets
+                        binds
+
+                walked =
+                    walk env { ctx | depth = ctx.depth + 1, lets = lets } k.st (substVars direct body)
+            in
+            { st = walked.st
+            , expr =
+                if Array.isEmpty binds then
+                    { node = walked.expr.node, type_ = e.type_, span = e.span }
+
+                else
+                    { node = Core.ELet { binds = binds, body = walked.expr }, type_ = e.type_, span = e.span }
+            }
+
+        _ ->
+            { st = st, expr = e }
+
+
+occurrences : String -> Expr -> Int
+occurrences n e =
+    when e.node is
+        Core.EVar m ->
+            if m == n then
+                1
+
+            else
+                0
+
+        _ ->
+            Array.foldl (\c acc -> acc + occurrences n c) 0 (Walk.children e)
+
+
+substVars : Dict String Expr -> Expr -> Expr
+substVars sub e =
+    if Dict.isEmpty sub then
+        e
+
+    else
+        when e.node is
+            Core.EVar n ->
+                Maybe.withDefault e (Dict.get n sub)
+
+            _ ->
+                Walk.mapChildren (substVars sub) e
+
+
+-- THE COPY
+
+
+type alias Cap =
+    { name : String, type_ : Type }
+
+
+type alias Known =
+    { index : Int, expr : Expr }
+
+
+specialise : Env -> Ctx -> St -> QualName -> Info -> Array Known -> Core.Span -> { st : St, copy : Maybe { name : QualName, caps : Array Cap } }
+specialise env ctx st g info known sp =
+    let
+        capNames =
+            Set.toArray (Array.foldl (\k acc -> Set.union acc (Walk.freeIn k.expr)) Set.empty known)
+
+        capTypes =
+            Array.foldl (\k acc -> Dict.union acc (varTypes k.expr)) Dict.empty known
+
+        caps =
+            Array.map (\n -> { name = n, type_ = Maybe.withDefault (Core.TVar "") (Dict.get n capTypes) }) capNames
+
+        knownAt j =
+            Array.any (\k -> k.index == j) known
+
+        remaining =
+            Array.indexedFoldl
+                (\j p acc ->
+                    if knownAt j then
+                        acc
+
+                    else
+                        Array.pushLast p acc
+                )
+                []
+                info.params
+
+        capKeys =
+            Array.indexedFoldl (\i n acc -> Dict.set n ("$c" ++ String.fromInt i) acc) Dict.empty capNames
+
+        keyArgs =
+            Array.foldl
+                (\k acc ->
+                    let
+                        r =
+                            renameE "$k" capKeys acc.n k.expr
+                    in
+                    { n = r.n, out = Array.pushLast (String.fromInt k.index ++ ":" ++ strip r.expr) acc.out }
+                )
+                { n = 0, out = [] }
+                known
+
+        key =
+            moduleKey ctx.home ++ "\u{0007}" ++ Walk.qualKey g ++ "\u{0007}" ++ String.join "\u{0001}" keyArgs.out ++ "\u{0007}" ++ String.join ";" (Array.map (\cap -> Specialize.typeKey cap.type_) caps)
+    in
+    if Array.isEmpty remaining && Array.isEmpty caps then
+        { st = st, copy = Nothing }
+
+    else
+        when Dict.get key st.copies is
+            Just q ->
+                { st = st, copy = Just { name = q, caps = caps } }
+
+            Nothing ->
+                let
+                    f =
+                        freshN st
+
+                    q =
+                        { home = ctx.home, name = g.name ++ qName f.n }
+
+                    sub0 =
+                        Array.foldl
+                            (\k acc ->
+                                when Array.get k.index info.params is
+                                    Just p ->
+                                        Dict.union acc (Specialize.matchT p.type_ k.expr.type_)
+
+                                    Nothing ->
+                                        acc
+                            )
+                            Dict.empty
+                            known
+
+                    callerVars =
+                        Array.foldl (\k acc -> Set.union acc (allTyVars k.expr)) Set.empty known
+
+                    clash =
+                        Set.toArray (tyVars info.type_) |> Array.keepIf (\v -> Basics.not (Dict.member v sub0) && Set.member v callerVars)
+
+                    sub =
+                        Dict.union sub0 (Array.foldl (\v acc -> Dict.set v (Core.TVar (v ++ qName f.n)) acc) Dict.empty clash)
+
+                    ty =
+                        Specialize.substituteT sub
+
+                    body0 =
+                        Erase.retype ty info.body
+
+                    params =
+                        Array.map (\p -> { p | type_ = ty p.type_ }) remaining
+
+                    result =
+                        ty (resultOf info.type_)
+
+                    capBound =
+                        Array.foldl
+                            (\cap acc ->
+                                let
+                                    c =
+                                        freshN acc.st
+                                in
+                                { st = c.st, binders = Array.pushLast { cap = cap.name, binder = { name = qName c.n, type_ = cap.type_, span = sp } } acc.binders }
+                            )
+                            { st = { st | fresh = f.st.fresh, copies = Dict.set key q f.st.copies }, binders = [] }
+                            caps
+
+                    capRename =
+                        Array.foldl (\cb acc -> Dict.set cb.cap cb.binder.name acc) Dict.empty capBound.binders
+
+                    subst =
+                        Array.foldl
+                            (\k acc ->
+                                when Array.get k.index info.params is
+                                    Just p ->
+                                        Dict.set p.name k.expr acc
+
+                                    Nothing ->
+                                        acc
+                            )
+                            Dict.empty
+                            known
+
+                    allParams =
+                        Array.map .binder capBound.binders ++ params
+
+                    copyType =
+                        Core.TFun { args = Array.map .type_ allParams, result = result }
+
+                    capVars =
+                        Array.map (\cb -> var cb.binder sp) capBound.binders
+
+                    body1 =
+                        substitute { g = g, self = info.self, q = q, copyType = copyType, knownAt = knownAt, capVars = capVars, capRename = capRename, subst = subst } capBound.st.fresh body0
+
+                    body2 =
+                        normalise body1.n body1.expr
+
+                    body3 =
+                        walk env { home = ctx.home, def = q, depth = ctx.depth + 1, lets = Dict.empty } { st | fresh = body2.n, copies = capBound.st.copies, made = capBound.st.made } body2.expr
+
+                    copied =
+                        { node = Core.ELam { binders = allParams, body = body3.expr }, type_ = copyType, span = sp }
+                in
+                { st = { st | fresh = body3.st.fresh, copies = body3.st.copies, made = Array.pushLast { name = q, value = copied } body3.st.made }
+                , copy = Just { name = q, caps = caps }
+                }
+
+
+resultOf : Type -> Type
+resultOf t =
+    when Specialize.unquantified t is
+        Core.TFun f ->
+            f.result
+
+        other ->
+            other
+
+
+type alias Subst =
+    { g : QualName
+    , self : Bool
+    , q : QualName
+    , copyType : Type
+    , knownAt : Int -> Bool
+    , capVars : Array Expr
+    , capRename : Dict String String
+    , subst : Dict String Expr
+    }
+
+
+type alias Counted =
+    { n : Int, expr : Expr }
+
+
+substitute : Subst -> Int -> Expr -> Counted
+substitute s n e =
+    let
+        deeper =
+            Walk.mapChildrenWith
+                (\k c ->
+                    let
+                        o =
+                            substitute s k c
+                    in
+                    { state = o.n, expr = o.expr }
+                )
+                n
+                e
+                |> (\r -> { n = r.state, expr = r.expr })
+    in
+    when e.node is
+        Core.EVar name ->
+            when Dict.get name s.subst is
+                Just a ->
+                    renameE "$q" s.capRename n a
+
+                Nothing ->
+                    deeper
+
+        Core.EApp a ->
+            when a.fn.node is
+                Core.EGlobal h ->
+                    if s.self && Walk.qualKey h == Walk.qualKey s.g then
+                        let
+                            args =
+                                Array.foldl
+                                    (\c acc ->
+                                        let
+                                            o =
+                                                substitute s acc.n c
+                                        in
+                                        { n = o.n, out = Array.pushLast o.expr acc.out }
+                                    )
+                                    { n = n, out = [] }
+                                    a.args
+
+                            rest =
+                                Array.indexedFoldl
+                                    (\j x acc ->
+                                        if s.knownAt j then
+                                            acc
+
+                                        else
+                                            Array.pushLast x acc
+                                    )
+                                    []
+                                    args.out
+                        in
+                        { n = args.n, expr = { e | node = Core.EApp { fn = { node = Core.EGlobal s.q, type_ = s.copyType, span = a.fn.span }, args = s.capVars ++ rest } } }
+
+                    else
+                        deeper
+
+                _ ->
+                    deeper
+
+        _ ->
+            deeper
+
+
+isLet : Expr -> Bool
+isLet a =
+    when a.node is
+        Core.ELet _ ->
+            True
+
+        _ ->
+            False
+
+
+normalise : Int -> Expr -> Counted
+normalise n0 e0 =
+    let
+        r =
+            Walk.mapChildrenWith
+                (\k c ->
+                    let
+                        o =
+                            normalise k c
+                    in
+                    { state = o.n, expr = o.expr }
+                )
+                n0
+                e0
+
+        e =
+            r.expr
+
+        n =
+            r.state
+
+        anf args rebuild =
+            let
+                pairs =
+                    Array.foldl
+                        (\a acc ->
+                            if value a then
+                                { acc | args = Array.pushLast a acc.args }
+
+                            else
+                                let
+                                    b =
+                                        { name = qName acc.n, type_ = a.type_, span = a.span }
+                                in
+                                { n = acc.n + 1, binds = Array.pushLast { binder = b, value = a } acc.binds, args = Array.pushLast (var b a.span) acc.args }
+                        )
+                        { n = n, binds = [], args = [] }
+                        args
+
+                inner =
+                    rebuild pairs.args
+            in
+            { n = pairs.n, expr = { inner | node = Core.ELet { binds = pairs.binds, body = inner } } }
+
+        lets a =
+            Array.any isLet a.args
+    in
+    when e.node is
+        Core.EApp a ->
+            when a.fn.node is
+                Core.ELam l ->
+                    if Array.length l.binders == Array.length a.args then
+                        { n = n, expr = { e | node = Core.ELet { binds = Array.map2 (\b x -> { binder = b, value = x }) l.binders a.args, body = l.body } } }
+
+                    else if lets a then
+                        anf a.args (\args -> { e | node = Core.EApp { fn = a.fn, args = args } })
+
+                    else
+                        { n = n, expr = e }
+
+                _ ->
+                    if lets a then
+                        anf a.args (\args -> { e | node = Core.EApp { fn = a.fn, args = args } })
+
+                    else
+                        { n = n, expr = e }
+
+        Core.EPrim p ->
+            if lets p then
+                anf p.args (\args -> { e | node = Core.EPrim { op = p.op, args = args } })
+
+            else
+                { n = n, expr = e }
+
+        Core.ECtor c ->
+            if lets c then
+                anf c.args (\args -> { e | node = Core.ECtor { name = c.name, tag = c.tag, args = args } })
+
+            else
+                { n = n, expr = e }
+
+        _ ->
+            { n = n, expr = e }
+
+
+-- RENAMING
+
+
+{-| Every binder renamed `prefix` and the counter, in the Haskell's order, and
+the free names in the map. -}
+renameE : String -> Dict String String -> Int -> Expr -> Counted
+renameE prefix env0 n0 e0 =
+    let
+        fresh b n =
+            { n = n + 1, binder = { b | name = prefix ++ String.fromInt n } }
+
+        freshAll bs n =
+            Array.foldl
+                (\b acc ->
+                    let
+                        f =
+                            fresh b acc.n
+                    in
+                    { n = f.n, out = Array.pushLast f.binder acc.out }
+                )
+                { n = n, out = [] }
+                bs
+
+        extend env bs bs2 =
+            Dict.union (Array.foldl (\pair acc -> Dict.set pair.a pair.b acc) Dict.empty (Array.map2 (\a b -> { a = a.name, b = b.name }) bs bs2)) env
+
+        go env n e =
+            let
+                re node k =
+                    { n = k, expr = { e | node = node } }
+
+                many k xs =
+                    Array.foldl
+                        (\x acc ->
+                            let
+                                o =
+                                    go env acc.n x
+                            in
+                            { n = o.n, out = Array.pushLast o.expr acc.out }
+                        )
+                        { n = k, out = [] }
+                        xs
+
+                group binds body make =
+                    let
+                        bs =
+                            freshAll (Array.map .binder binds) n
+
+                        inner =
+                            extend env (Array.map .binder binds) bs.out
+
+                        vs =
+                            Array.foldl
+                                (\b acc ->
+                                    let
+                                        o =
+                                            go inner acc.n b.value
+                                    in
+                                    { n = o.n, out = Array.pushLast o.expr acc.out }
+                                )
+                                { n = bs.n, out = [] }
+                                binds
+
+                        b2 =
+                            go inner vs.n body
+                    in
+                    re (make (Array.map2 (\binder v -> { binder = binder, value = v }) bs.out vs.out) b2.expr) b2.n
+            in
+            when e.node is
+                Core.EVar name ->
+                    re (Core.EVar (Maybe.withDefault name (Dict.get name env))) n
+
+                Core.ELam l ->
+                    let
+                        bs =
+                            freshAll l.binders n
+
+                        b2 =
+                            go (extend env l.binders bs.out) bs.n l.body
+                    in
+                    re (Core.ELam { binders = bs.out, body = b2.expr }) b2.n
+
+                Core.EWitLam l ->
+                    let
+                        bs =
+                            freshAll l.binders n
+
+                        b2 =
+                            go (extend env l.binders bs.out) bs.n l.body
+                    in
+                    re (Core.EWitLam { binders = bs.out, body = b2.expr }) b2.n
+
+                Core.ELet l ->
+                    let
+                        walked =
+                            Array.foldl
+                                (\b acc ->
+                                    let
+                                        v =
+                                            go acc.env acc.n b.value
+
+                                        f =
+                                            fresh b.binder v.n
+                                    in
+                                    { n = f.n, env = extend acc.env [ b.binder ] [ f.binder ], out = Array.pushLast { binder = f.binder, value = v.expr } acc.out }
+                                )
+                                { n = n, env = env, out = [] }
+                                l.binds
+
+                        b2 =
+                            go walked.env walked.n l.body
+                    in
+                    re (Core.ELet { binds = walked.out, body = b2.expr }) b2.n
+
+                Core.ELetRec l ->
+                    group l.binds l.body (\binds body -> Core.ELetRec { binds = binds, body = body })
+
+                Core.EJoin l ->
+                    group l.binds l.body (\binds body -> Core.EJoin { binds = binds, body = body })
+
+                Core.EJump j ->
+                    let
+                        args =
+                            many n j.args
+                    in
+                    re (Core.EJump { join = Maybe.withDefault j.join (Dict.get j.join env), args = args.out }) args.n
+
+                Core.ECase c ->
+                    let
+                        scrut =
+                            go env n c.scrutinee
+
+                        alts =
+                            Array.foldl
+                                (\alt acc ->
+                                    let
+                                        p =
+                                            pat env acc.n alt.pattern
+
+                                        b =
+                                            go p.env p.n alt.body
+                                    in
+                                    { n = b.n, out = Array.pushLast { pattern = p.pattern, body = b.expr } acc.out }
+                                )
+                                { n = scrut.n, out = [] }
+                                c.alts
+
+                        fallback =
+                            when c.fallback is
+                                Just f ->
+                                    let
+                                        o =
+                                            go env alts.n f
+                                    in
+                                    { n = o.n, expr = Just o.expr }
+
+                                Nothing ->
+                                    { n = alts.n, expr = Nothing }
+                    in
+                    re (Core.ECase { scrutinee = scrut.expr, alts = alts.out, fallback = fallback.expr }) fallback.n
+
+                _ ->
+                    let
+                        r =
+                            Walk.mapChildrenWith
+                                (\k c ->
+                                    let
+                                        o =
+                                            go env k c
+                                    in
+                                    { state = o.n, expr = o.expr }
+                                )
+                                n
+                                e
+                    in
+                    { n = r.state, expr = r.expr }
+
+        pat env n p =
+            when p is
+                Core.PVar b ->
+                    let
+                        f =
+                            fresh b n
+                    in
+                    { n = f.n, env = extend env [ b ] [ f.binder ], pattern = Core.PVar f.binder }
+
+                Core.PAs a ->
+                    let
+                        f =
+                            fresh a.binder n
+
+                        inner =
+                            pat (extend env [ a.binder ] [ f.binder ]) f.n a.pattern
+                    in
+                    { n = inner.n, env = inner.env, pattern = Core.PAs { binder = f.binder, pattern = inner.pattern } }
+
+                Core.PCtor c ->
+                    let
+                        subs =
+                            pats env n c.args
+                    in
+                    { n = subs.n, env = subs.env, pattern = Core.PCtor { name = c.name, tag = c.tag, args = subs.out } }
+
+                Core.PRecord r ->
+                    let
+                        subs =
+                            pats env n (Array.map .pattern r.fields)
+                    in
+                    { n = subs.n, env = subs.env, pattern = Core.PRecord { fields = Array.map2 (\f q -> { field = f.field, pattern = q }) r.fields subs.out } }
+
+                Core.PArray a ->
+                    let
+                        items =
+                            pats env n a.items
+                    in
+                    when a.tail is
+                        Just t ->
+                            let
+                                f =
+                                    fresh t items.n
+                            in
+                            { n = f.n, env = extend items.env [ t ] [ f.binder ], pattern = Core.PArray { items = items.out, tail = Just f.binder } }
+
+                        Nothing ->
+                            { n = items.n, env = items.env, pattern = Core.PArray { items = items.out, tail = Nothing } }
+
+                _ ->
+                    { n = n, env = env, pattern = p }
+
+        pats env n ps =
+            Array.foldl
+                (\p acc ->
+                    let
+                        o =
+                            pat acc.env acc.n p
+                    in
+                    { n = o.n, env = o.env, out = Array.pushLast o.pattern acc.out }
+                )
+                { n = n, env = env, out = [] }
+                ps
+    in
+    go env0 n0 e0
+
+
+-- WHAT AN EXPRESSION HOLDS
+
+
+{-| Each variable's type, the first occurrence's. -}
+varTypes : Expr -> Dict String Type
+varTypes e =
+    when e.node is
+        Core.EVar n ->
+            Dict.singleton n e.type_
+
+        _ ->
+            Array.foldl (\c acc -> Dict.union acc (varTypes c)) Dict.empty (Walk.children e)
+
+
+tyVars : Type -> Set String
+tyVars t =
+    when t is
+        Core.TVar n ->
+            Set.singleton n
+
+        Core.TCon c ->
+            Array.foldl (\a acc -> Set.union acc (tyVars a)) Set.empty c.args
+
+        Core.TFun f ->
+            Array.foldl (\a acc -> Set.union acc (tyVars a)) (tyVars f.result) f.args
+
+        Core.TRecord r ->
+            Array.foldl (\f acc -> Set.union acc (tyVars f.type_)) (Maybe.withDefault Set.empty (Maybe.map Set.singleton r.row)) r.fields
+
+        Core.TForall f ->
+            Array.foldl Set.remove (tyVars f.body) f.vars
+
+
+allTyVars : Expr -> Set String
+allTyVars e =
+    Array.foldl (\c acc -> Set.union acc (allTyVars c)) (tyVars e.type_) (Walk.children e)
+
+
+size : Expr -> Int
+size e =
+    Array.foldl (\c acc -> acc + size c) 1 (Walk.children e)
+
+
+{-| The key's rendering of a function: everything `show` renders but every
+node's span and every binder's file, so that two functions are one key
+exactly when the Haskell's are one. Written directly rather than by
+`inspect`, whose derived instances read each argument's rendering again
+(O(n·d)), which was most of the pass's time on the front end. -}
+strip : Expr -> String
+strip e =
+    exprKey e ""
+
+
+text : String -> String -> String
+text t acc =
+    acc ++ String.fromInt (String.count t) ++ ":" ++ t
+
+
+u32 : UInt32 -> String
+u32 n =
+    String.fromInt (UInt32.toInt n)
+
+
+binderKey : Binder -> String -> String
+binderKey b acc =
+    text b.name acc ++ "{" ++ Specialize.typeKey b.type_ ++ "@" ++ u32 b.span.startRow ++ "." ++ u32 b.span.startCol ++ "-" ++ u32 b.span.endRow ++ "." ++ u32 b.span.endCol ++ "}"
+
+
+manyKey : (a -> String -> String) -> Array a -> String -> String
+manyKey f xs acc =
+    Array.foldl f (acc ++ "[" ++ String.fromInt (Array.length xs)) xs ++ "]"
+
+
+bindKey : Bind -> String -> String
+bindKey b acc =
+    exprKey b.value (binderKey b.binder acc)
+
+
+fieldsKey : Array Core.FieldExpr -> String -> String
+fieldsKey fs acc =
+    manyKey (\f a -> exprKey f.value (text f.field a)) fs acc
+
+
+qualText : QualName -> String -> String
+qualText q acc =
+    text (Walk.qualKey q) acc
+
+
+patKey : Core.Pattern -> String -> String
+patKey p acc =
+    when p is
+        Core.PVar b ->
+            binderKey b (acc ++ "V")
+
+        Core.PWild ->
+            acc ++ "_"
+
+        Core.PLit l ->
+            text (inspect l) (acc ++ "L")
+
+        Core.PCtor c ->
+            manyKey patKey c.args (qualText c.name (acc ++ "C" ++ u32 c.tag))
+
+        Core.PRecord r ->
+            manyKey (\f a -> patKey f.pattern (text f.field a)) r.fields (acc ++ "R")
+
+        Core.PArray a ->
+            (when a.tail is
+                Just t ->
+                    binderKey t
+
+                Nothing ->
+                    \x -> x ++ "-"
+            )
+                (manyKey patKey a.items (acc ++ "A"))
+
+        Core.PAs a ->
+            patKey a.pattern (binderKey a.binder (acc ++ "@"))
+
+
+exprKey : Expr -> String -> String
+exprKey e acc0 =
+    let
+        acc =
+            acc0 ++ "(" ++ Specialize.typeKey e.type_
+    in
+    (when e.node is
+        Core.EVar n ->
+            text n (acc ++ "v")
+
+        Core.EGlobal q ->
+            qualText q (acc ++ "g")
+
+        Core.ELit l ->
+            text (inspect l) (acc ++ "l")
+
+        Core.ELam l ->
+            exprKey l.body (manyKey binderKey l.binders (acc ++ "\\"))
+
+        Core.EApp a ->
+            manyKey exprKey a.args (exprKey a.fn (acc ++ "a"))
+
+        Core.ELet l ->
+            exprKey l.body (manyKey bindKey l.binds (acc ++ "e"))
+
+        Core.ELetRec l ->
+            exprKey l.body (manyKey bindKey l.binds (acc ++ "E"))
+
+        Core.ECase c ->
+            (when c.fallback is
+                Just f ->
+                    exprKey f
+
+                Nothing ->
+                    \x -> x ++ "-"
+            )
+                (manyKey (\alt a -> exprKey alt.body (patKey alt.pattern a)) c.alts (exprKey c.scrutinee (acc ++ "c")))
+
+        Core.ECtor c ->
+            manyKey exprKey c.args (qualText c.name (acc ++ "k" ++ u32 c.tag))
+
+        Core.ERecord r ->
+            fieldsKey r.fields (acc ++ "r")
+
+        Core.EUpdate u ->
+            fieldsKey u.fields
+                (exprKey u.base
+                    (acc
+                        ++ (if u.inPlace then
+                                "U"
+
+                            else
+                                "u"
+                           )
+                    )
+                )
+
+        Core.EAccess a ->
+            text a.field (exprKey a.base (acc ++ "."))
+
+        Core.EArray a ->
+            manyKey exprKey a.items (acc ++ "y")
+
+        Core.EPrim p ->
+            manyKey exprKey p.args (acc ++ "p" ++ u32 p.op)
+
+        Core.EJoin j ->
+            exprKey j.body (manyKey bindKey j.binds (acc ++ "j"))
+
+        Core.EJump j ->
+            manyKey exprKey j.args (text j.join (acc ++ "J"))
+
+        Core.ETyLam t ->
+            exprKey t.body (manyKey text t.vars (acc ++ "t"))
+
+        Core.ETyApp t ->
+            manyKey (\x a -> a ++ Specialize.typeKey x ++ ";") t.args (exprKey t.fn (acc ++ "T"))
+
+        Core.EWitLam w ->
+            exprKey w.body (manyKey binderKey w.binders (acc ++ "w"))
+
+        Core.EWitApp w ->
+            manyKey exprKey w.args (exprKey w.fn (acc ++ "W"))
+
+        Core.ECrash (Core.Todo t) ->
+            exprKey t.message (text t.todo (acc ++ "!"))
+
+        Core.ECrash other ->
+            text (inspect other) (acc ++ "x")
+    )
+        ++ ")"
+
+
+-- SPANS
+
+
+{-| Every span an expression carries mapped, its nodes' by one function and
+its binders' by the other. -}
+respan : (Core.Span -> Core.Span) -> (Core.Span -> Core.Span) -> Expr -> Expr
+respan onNode onBinder e0 =
+    let
+        binder b =
+            { b | span = onBinder b.span }
+
+        bind b =
+            { binder = binder b.binder, value = b.value }
+
+        pat p =
+            when p is
+                Core.PVar b ->
+                    Core.PVar (binder b)
+
+                Core.PAs a ->
+                    Core.PAs { binder = binder a.binder, pattern = pat a.pattern }
+
+                Core.PCtor c ->
+                    Core.PCtor { name = c.name, tag = c.tag, args = Array.map pat c.args }
+
+                Core.PRecord r ->
+                    Core.PRecord { fields = Array.map (\f -> { field = f.field, pattern = pat f.pattern }) r.fields }
+
+                Core.PArray a ->
+                    Core.PArray { items = Array.map pat a.items, tail = Maybe.map binder a.tail }
+
+                _ ->
+                    p
+
+        go e =
+            let
+                rebuilt =
+                    Walk.mapChildren go e
+
+                node =
+                    when rebuilt.node is
+                        Core.ELam l ->
+                            Core.ELam { binders = Array.map binder l.binders, body = l.body }
+
+                        Core.EWitLam l ->
+                            Core.EWitLam { binders = Array.map binder l.binders, body = l.body }
+
+                        Core.ELet l ->
+                            Core.ELet { binds = Array.map bind l.binds, body = l.body }
+
+                        Core.ELetRec l ->
+                            Core.ELetRec { binds = Array.map bind l.binds, body = l.body }
+
+                        Core.EJoin l ->
+                            Core.EJoin { binds = Array.map bind l.binds, body = l.body }
+
+                        Core.ECase c ->
+                            Core.ECase { scrutinee = c.scrutinee, alts = Array.map (\alt -> { pattern = pat alt.pattern, body = alt.body }) c.alts, fallback = c.fallback }
+
+                        other ->
+                            other
+            in
+            { node = node, type_ = rebuilt.type_, span = onNode e.span }
+    in
+    go e0
+
+
+spanFiles : Expr -> Set Int
+spanFiles e =
+    let
+        here =
+            Array.foldl (\b acc -> Set.set (UInt32.toInt b.span.file) acc) (Set.singleton (UInt32.toInt e.span.file)) (Walk.binders e.node)
+    in
+    Array.foldl (\c acc -> Set.union acc (spanFiles c)) here (Walk.children e)
+
+
+-- THE FILE SPACE
+
+
+{-| One file space for the whole program: every module's name and every name
+its file table holds, numbered in `Canonical` order. -}
+type alias Space =
+    { ids : Dict String Int, names : Dict Int Core.ModuleName }
+
+
+canonKey : Core.ModuleName -> String
+canonKey n =
+    n.module_ ++ "\u{0000}" ++ n.package
+
+
+fileSpace : Array Core.Module -> Space
+fileSpace cores =
+    let
+        all =
+            Array.foldl (\m acc -> Array.foldl (\f inner -> Dict.set (canonKey f.name) f.name inner) (Dict.set (canonKey m.name) m.name acc) m.files) Dict.empty cores
+    in
+    Dict.foldl (\k n acc -> { ids = Dict.set k acc.next acc.ids, names = Dict.set acc.next n acc.names, next = acc.next + 1 }) { ids = Dict.empty, names = Dict.empty, next = 0 } all
+        |> (\s -> { ids = s.ids, names = s.names })
+
+
+withFile : Int -> Core.Span -> Core.Span
+withFile i s =
+    { s | file = UInt32.fromIntWrap i }
+
+
+{-| A module's definitions in the program's file space, by name. -}
+globalDefs : Space -> Core.Module -> Result String (Array Def)
+globalDefs space m =
+    let
+        table =
+            Array.foldl (\f acc -> Dict.set (UInt32.toInt f.id) (Maybe.withDefault 0 (Dict.get (canonKey f.name) space.ids)) acc) Dict.empty m.files
+
+        toGlobal s =
+            withFile (Maybe.withDefault 0 (Dict.get (UInt32.toInt s.file) table)) s
+
+        missing =
+            Array.foldl (\b acc -> Set.union acc (Set.diff (Set.set (UInt32.toInt b.binder.span.file) (spanFiles b.value)) (Set.fromArray (Dict.keys table)))) Set.empty m.defs
+    in
+    when Set.toArray missing |> Array.first is
+        Just fid ->
+            Err ("Core.Pass.FoldSpec: a span in " ++ m.name.module_ ++ " names file " ++ String.fromInt fid ++ ", which its module's table does not have")
+
+        Nothing ->
+            Ok
+                (m.defs
+                    |> Array.sortWith (\a b -> compare a.binder.name b.binder.name)
+                    |> Array.map (\b -> { name = { home = m.name, name = b.binder.name }, type_ = b.binder.type_, value = respan toGlobal toGlobal b.value })
+                )
+
+
+{-| A module's changed definitions and its copies, back in its own file space,
+its file table grown by the modules the copies came from, in name order after
+the entries it had. -}
+putBack : Space -> Core.Module -> Dict String Expr -> Array Bind -> Result String Core.Module
+putBack space m mine added =
+    let
+        known =
+            Array.foldl (\f acc -> Dict.set (canonKey f.name) (UInt32.toInt f.id) acc) Dict.empty m.files
+
+        used =
+            Array.foldl (\v acc -> Set.union acc (spanFiles v)) Set.empty (Dict.values mine ++ Array.map .value added)
+                |> (\s -> Array.foldl (\b acc -> Set.set (UInt32.toInt b.binder.span.file) acc) s added)
+
+        usedNames =
+            Set.foldl
+                (\i acc ->
+                    when Dict.get i space.names is
+                        Just n ->
+                            Dict.set (canonKey n) n acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                used
+
+        next =
+            1 + Array.foldl (\f acc -> max acc (UInt32.toInt f.id)) -1 m.files
+
+        newFiles =
+            Dict.foldl
+                (\k n acc ->
+                    if Dict.member k known then
+                        acc
+
+                    else
+                        Array.pushLast { key = k, name = n } acc
+                )
+                []
+                usedNames
+                |> Array.indexedMap (\i f -> { key = f.key, name = f.name, id = next + i })
+
+        local =
+            Array.foldl (\f acc -> Dict.set f.key f.id acc) known newFiles
+
+        toLocal s =
+            withFile
+                (Maybe.withDefault 0
+                    (Dict.get (UInt32.toInt s.file) space.names |> Maybe.andThen (\n -> Dict.get (canonKey n) local))
+                )
+                s
+
+        back =
+            respan toLocal toLocal
+
+        defs =
+            Array.map
+                (\b ->
+                    when Dict.get b.binder.name mine is
+                        Just v ->
+                            { binder = b.binder, value = back v }
+
+                        Nothing ->
+                            b
+                )
+                m.defs
+                ++ Array.map (\b -> { binder = { name = b.binder.name, type_ = b.binder.type_, span = toLocal b.binder.span }, value = back b.value }) added
+    in
+    Result.map
+        (\ordered ->
+            { m
+                | files = (m.files ++ Array.map (\f -> { id = UInt32.fromIntWrap f.id, name = f.name }) newFiles) |> Array.sortBy (\f -> UInt32.toInt f.id)
+                , defs = Array.flatten ordered
+                , defsRec =
+                    Array.mapAndKeepJust
+                        (\g ->
+                            if Array.length g > 1 then
+                                Just (Array.map (\b -> { home = m.name, name = b.binder.name }) g)
+
+                            else
+                                Nothing
+                        )
+                        ordered
+            }
+        )
+        (Specialize.reorder m.name defs)

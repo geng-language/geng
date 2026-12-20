@@ -7,19 +7,25 @@ module Geng.Pass exposing (order, run)
 -}
 
 import Geng.Core as Core
+import Geng.Pass.ArrayTransient as ArrayTransient
 import Geng.Pass.Case as Case
 import Geng.Pass.Erase as Erase
 import Geng.Pass.Float as Float
 import Geng.Pass.FloatIn as FloatIn
+import Geng.Pass.FoldSpec as FoldSpec
+import Geng.Pass.Inline as Inline
+import Geng.Pass.Mono as Mono
 import Geng.Pass.Mutual as Mutual
+import Geng.Pass.Specialize as Specialize
 import Geng.Pass.TailCall as TailCall
+import Geng.Pass.Transient as Transient
 
 
 {-| The modules after the passes named, or the first name that is not a pass
 this has. `none` is no pass: the modules erased.
 -}
 run : Array String -> Core.Program -> Array Core.Module -> Result String (Array Core.Module)
-run names _ modules =
+run names program modules =
     let
         erased =
             Array.map Erase.aliases modules
@@ -30,6 +36,30 @@ run names _ modules =
                     when name is
                         "none" ->
                             Ok ms
+
+                        "specialize" ->
+                            Specialize.run ms
+
+                        "foldspec" ->
+                            FoldSpec.run ms
+
+                        "transient" ->
+                            Transient.run ms
+
+                        "arraytr" ->
+                            ArrayTransient.run False ms
+
+                        "arraypop" ->
+                            ArrayTransient.run True ms
+
+                        "mono" ->
+                            Mono.run (language program.target) False ms
+
+                        "inline" ->
+                            Inline.run Inline.Full ms
+
+                        "inlinematch" ->
+                            Inline.run Inline.Matched ms
 
                         "float" ->
                             Ok (Array.map Float.run ms)
@@ -78,3 +108,20 @@ inOrder names =
 order : Array String
 order =
     [ "none", "specialize", "foldspec", "transient", "arraytr", "arraypop", "mono", "inline", "inlinematch", "float", "floatin", "mutual", "tailcall", "case", "inplace", "drop", "appends" ]
+
+
+{-| `Core/Target.hs`'s `language`: the extern rows a target's backend reads. -}
+language : Core.Target -> Core.ExternLanguage
+language target =
+    when target is
+        Core.TargetBeam ->
+            Core.ExternErlang
+
+        Core.TargetJs ->
+            Core.ExternJs
+
+        Core.TargetNative ->
+            Core.ExternC
+
+        Core.TargetWasm ->
+            Core.ExternJs

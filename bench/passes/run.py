@@ -56,10 +56,14 @@ LISTS = {
     "geng-c": ["specialize", "foldspec", "transient", "arraypop", "mono", "inline", "float", "floatin", "mutual", "tailcall", "case", "inplace", "drop", "appends"],
     "geng-beam": ["specialize", "foldspec", "inline", "float", "floatin", "mutual", "tailcall", "case"],
 }  # fmt: skip
+# Passes no default list names, each checked beside the chain from the step
+# named: `arraytr` runs only where `GENG_CORE_PASSES` asks for it, which is
+# how the corpus holds it on node (§SH21).
+SIDES = {"geng-hs": [("arraytr", "transient")]}
 # Written in a step of the chain once the binary has written it whole.
 DONE = "done"
 # The passes in Geng so far.
-PORTED = ["none", "float", "floatin", "mutual", "tailcall", "case"]
+PORTED = ["none", "specialize", "foldspec", "transient", "arraytr", "arraypop", "mono", "inline", "inlinematch", "float", "floatin", "mutual", "tailcall", "case"]
 
 
 def capped(cmd: list[str]) -> list[str]:
@@ -77,10 +81,38 @@ def chain(target: str) -> list[str]:
     return ["none", *LISTS[target]]
 
 
+def sides_of(target: str, passes: list[str]) -> list[tuple[str, str]]:
+    return [(name, after) for name, after in SIDES.get(target, []) if name in passes]
+
+
+def reach(target: str, passes: list[str]) -> int:
+    """How far the chain is written: to the last pass asked for, or the step a
+    side pass asked for reads."""
+    steps = chain(target)
+    return max([steps.index(p) for p in passes if p in steps] + [steps.index(a) for _, a in sides_of(target, passes)], default=0)
+
+
+def side_steps(where: Path, steps: list[str], sides: list[tuple[str, str]], run_one) -> str | None:
+    """Each side pass the binary has not written yet, from its step's output;
+    the first failure's message, or None."""
+    for name, after in sides:
+        out = where / "hs" / f"side-{name}"
+        if (out / DONE).exists():
+            continue
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        failure = run_one(name, where / "hs" / f"{steps.index(after):02}-{after}", out)
+        if failure is not None:
+            shutil.rmtree(out)
+            return f"{name}:\n{failure}"
+        (out / DONE).write_text("")
+    return None
+
+
 # STAGE AND CHAIN
 
 
-def stage_and_chain(target_name: str, jobs: int, only: list[str], keep: bool, upto: int) -> list[Path]:
+def stage_and_chain(target_name: str, jobs: int, only: list[str], keep: bool, upto: int, sides: list[tuple[str, str]]) -> list[Path]:
     """Each case's directory, its `front` staged and the chain written up to
     the `upto`th step; the cases that do not build for the target are left
     out."""
@@ -130,6 +162,15 @@ def stage_and_chain(target_name: str, jobs: int, only: list[str], keep: bool, up
                         return where
                     (after / DONE).write_text("")
                 before = after
+
+            def run_one(name: str, before: Path, out: Path) -> str | None:
+                env = {**base, "GENG_STAGE_READ": f"front:{before}", "GENG_STAGE_WRITE": f"passed:{out}", "GENG_CORE_PASSES": name}
+                done = here.sh(target.compile_cmd(case.entry_module, str(where / "unused")), 600, env)
+                return None if done.returncode == 0 else done.stdout + done.stderr
+
+            failure = side_steps(where, steps, sides, run_one)
+            if failure is not None:
+                (where / "failed").write_text(failure)
             return where
         finally:
             free.append(ws)
@@ -138,7 +179,7 @@ def stage_and_chain(target_name: str, jobs: int, only: list[str], keep: bool, up
         return [w for w in ex.map(one, cases) if w is not None]
 
 
-def stage_front_end(upto: int) -> Path:
+def stage_front_end(upto: int, sides: list[tuple[str, str]]) -> Path:
     """`compiler/`'s Main for node, staged and chained as a case is."""
     where = WORK / "front-end"
     env = {k: v for k, v in os.environ.items() if not k.startswith("GENG_")}
@@ -165,6 +206,15 @@ def stage_front_end(upto: int) -> Path:
                 sys.exit(f"!! front end: the binary's {name} failed:\n{done.stdout[-3000:]}")
             (after / DONE).write_text("")
         before = after
+
+    def run_one(name: str, before: Path, out: Path) -> str | None:
+        done = subprocess.run(capped(cmd), cwd=REPO / "compiler", capture_output=True, text=True,
+                              env={**env, "GENG_STAGE_READ": f"front:{before}", "GENG_STAGE_WRITE": f"passed:{out}", "GENG_CORE_PASSES": name})  # fmt: skip
+        return None if done.returncode == 0 else done.stdout[-3000:]
+
+    failure = side_steps(where, chain("geng-hs"), sides, run_one)
+    if failure is not None:
+        sys.exit(f"!! front end: the binary's {failure}")
     return where
 
 
@@ -190,7 +240,7 @@ def build() -> list[str]:
 # COMPARE
 
 
-def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: bool) -> tuple[list[str], int, dict[str, float]]:
+def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: bool, sides: list[tuple[str, str]]) -> tuple[list[str], int, dict[str, float]]:
     """Each pass of `passes` on each directory's chain, against the binary's
     next step; the problems, how many stages were compared, and each pass's
     total time in the passes, in milliseconds, when `times`."""
@@ -207,6 +257,15 @@ def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: 
             if not (want / DONE).exists() or not (before / DONE).exists():
                 continue
             got = where / "geng" / f"{i:02}-{name}"
+            shutil.rmtree(got, ignore_errors=True)
+            lines.append(f"{name}\t{before}\t{got}")
+            compared.append((name, want, got))
+        for name, after in sides:
+            before = where / "hs" / f"{steps.index(after):02}-{after}"
+            want = where / "hs" / f"side-{name}"
+            if not (want / DONE).exists() or not (before / DONE).exists():
+                continue
+            got = where / "geng" / f"side-{name}"
             shutil.rmtree(got, ignore_errors=True)
             lines.append(f"{name}\t{before}\t{got}")
             compared.append((name, want, got))
@@ -256,13 +315,13 @@ def main() -> None:
     failed = False
     for t in args.targets:
         steps = chain(t)
-        upto = max((steps.index(p) for p in args.passes if p in steps), default=0)
+        sides = sides_of(t, args.passes)
         start = time.monotonic()
-        dirs = stage_and_chain(t, args.jobs, args.only, args.keep, upto)
+        dirs = stage_and_chain(t, args.jobs, args.only, args.keep, reach(t, args.passes), sides)
         broken = [d for d in dirs if (d / "failed").exists()]
         for d in broken:
             print(f"!! {t}: the binary's chain stopped at {d}: {(d / 'failed').read_text()[:400]}")
-        problems, compared, totals = check(cmd, dirs, lambda _w, s=steps: s, args.passes, args.times)
+        problems, compared, totals = check(cmd, dirs, lambda _w, s=steps: s, args.passes, args.times, sides)
         for p in problems:
             print(f"!! {t}: {p}")
         print(f"{t}: {len(dirs)} cases, {compared - len(problems)} of {compared} stages the binary's ({time.monotonic() - start:.0f} s)")
@@ -271,9 +330,9 @@ def main() -> None:
         failed = failed or bool(problems or broken)
     if args.front_end:
         steps = chain("geng-hs")
-        upto = max((steps.index(p) for p in args.passes if p in steps), default=0)
-        where = stage_front_end(upto)
-        problems, compared, totals = check(cmd, [where], lambda _w: steps, args.passes, True)
+        sides = sides_of("geng-hs", args.passes)
+        where = stage_front_end(reach("geng-hs", args.passes), sides)
+        problems, compared, totals = check(cmd, [where], lambda _w: steps, args.passes, True, sides)
         for p in problems:
             print(f"!! front end: {p}")
         print(f"front end: {compared - len(problems)} of {compared} stages the binary's; Geng's time in each pass: "
