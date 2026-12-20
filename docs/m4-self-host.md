@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -901,4 +901,99 @@ node driver's second per file is node starting and compiling the driver.
 
 P2 is done: the JavaScript backend is in Geng, writes every JavaScript build
 (§SH17), and has been measured. Next is P3, the passes (§SH8).
+
+## SH19 · P3 surveyed: the passes (2026-12-20, on nene)
+
+P3 moves what runs between the front end's Core and a backend:
+`Generate.passed`, which is `Erase.aliases` on every module and then
+`Core.Pass.runAccounted`, the passes a target runs in a fixed order
+(`Core/Pass.hs`), each checked by `Core.Lint` under `GENG_CORE_LINT`.
+
+| Haskell | lines | runs on |
+|---|---:|---|
+| `Pass/Specialize` | 1,236 | every target |
+| `Pass/FoldSpec` | 948 | every target |
+| `Pass/Transient` | 511 | JavaScript, native |
+| `Pass/ArrayTransient` (`arraypop`; `arraytr` only when asked) | 1,280 | JavaScript, native |
+| `Pass/Mono` | 682 | native |
+| `Pass/Inline` (`inline`; `inlinematch` on JavaScript) | 1,920 | every target |
+| `Pass/Float` | 149 | every target |
+| `Pass/FloatIn` | 473 | every target |
+| `Pass/Mutual` | 421 | every target |
+| `Pass/Case` | 693 | every target |
+| `Pass/TailCall` | 199 | every target |
+| `Pass/InPlace` (`inplace`; `drop` and `appends` natively) | 3,211 | JavaScript, native |
+| `Pass/Quad` (`GENG_QUAD_REPORT`, a report, the program unchanged) | 616 | when asked |
+| `Pass`, `Erase`, `Lint`, `Refs`, `Writes`, `Affine` | 1,276 | |
+| `Pretty` (`GENG_DUMP_PASSED`, what `core-golden` reads) | 523 | when asked |
+
+About 14,100 lines, `InPlace` and `Inline` a third of them. Geng has the
+Core they read and write already: `Geng.Core`, `Geng.Core.Wire`, which reads
+and writes a `.corepb` byte for byte (`harness/core-pass`, the identity
+pass), and `Geng.Core.Prim` and `Order`. The helpers the passes share are
+their own (`Refs` is imported by seven, `Specialize` by eight). Fresh names
+come from counters (`$m3`, `$j7`, `$q12`) and maps are walked in key order,
+so matching the Haskell byte for byte is the same kind of work P2 was;
+`Geng.Core.Link` already reproduces the Haskell's orders.
+
+**Measured** on the front end's program, 297 modules at `front`, the binary
+alone from `front` to `passed` (`GENG_STAGE_READ`, `GENG_STAGE_WRITE`), with
+JavaScript's passes added one at a time, best of two:
+
+| passes | wall | user CPU | peak RSS |
+|---|---:|---:|---:|
+| none (read, erase, write) | 3.61 s | 6.28 s | 0.63 GB |
+| + `specialize` | 3.81 s | 6.90 s | 0.64 GB |
+| + `foldspec` | 4.59 s | 8.46 s | 0.75 GB |
+| + `transient`, `arraypop` | 4.65 s | 8.47 s | 0.76 GB |
+| + `inlinematch` | 5.30 s | 9.85 s | 0.77 GB |
+| + `float`, `floatin`, `mutual` | 5.66 s | 10.23 s | 0.80 GB |
+| + `case`, `tailcall` | 5.86 s | 10.92 s | 0.80 GB |
+| + `inplace` (JavaScript's whole list) | 9.04 s | 17.45 s | 1.56 GB |
+
+The passes cost 5.4 s, and `inplace` 3.2 s of it and half the memory. The
+Geng identity pass reads and writes the same 297 files on node in 6.6 s
+and 0.35 GB, so on node, reading and writing Core is already a larger share
+than every pass but `inplace`. After the cut it is paid once, since the
+worker hands the passes' Core to the backend in memory.
+
+**What it costs on node until the end.** P1 measured the solver in Geng at
+4.9 times the Haskell on node and about level natively (§SH12). If the
+passes come out the same, they take some 25 s of a build of `compiler/` on
+node until the host is native (Dnene187), against 5.4 s now. That is an
+estimate from another program; step 2 below measures it on the first passes
+ported, before the rest are.
+
+**Dnene191 · P3's check is each pass alone, from the binary's own input for
+it, byte for byte.** The binary runs any list of passes from a stage
+(`GENG_CORE_PASSES`), and a `passed` stage read back as `front` runs one
+more: `specialize` then `foldspec`, and `specialize,foldspec` then `case`,
+each written in two runs, are the bytes one run writes. So for each pass
+the bench has the Haskell write the stage before it and after it, has the
+Geng pass read the first, and compares what it writes with the second,
+module by module. A difference is that pass's alone, whatever the passes
+before it do, and the passes can be ported in any order. The cases are
+every accept case staged at `front` for node, natively and for the BEAM,
+each target's own list, `arraytr` too, and the front end; `GENG_CORE_LINT`
+is on throughout. `core-golden` holds the Haskell already, so a Geng pass
+that writes its bytes writes its goldens.
+
+**The steps.**
+
+1. **The bench and what every pass needs**: `internal/passes`
+   (`Geng.Pass.*`), `Erase`, `Refs`, `Lint`, and `bench/passes/run.py`
+   checking `none` (the erase) over the corpus.
+2. **The passes one module at a time**: `float`, `tailcall`, `mutual`,
+   `case`, `floatin`, measured on the front end against the table above.
+3. **The whole-program passes**: `specialize`, `foldspec`, `transient`,
+   `arraypop` and `arraytr`, `inline` and `inlinematch`, `mono`.
+4. **`inplace`**, with `drop` and `appends`, `Writes` and `Affine`.
+5. **What the passes report**: `GENG_QUAD_REPORT`, `GENG_INLINE_REPORT`,
+   and `Pretty` for `GENG_DUMP_PASSED`.
+6. **The cut.** Every build stops the binary at Core as lowered, at the
+   refinement cut, and the front end's worker erases, runs the passes, links
+   and emits. The extern files are chosen there too, which takes away
+   §SH18's second link. `GENG_CORE_PASSES` is read by Geng. Gates: all of
+   them, `core-golden` and `quad` among them.
+7. **Measured**, beside the table above.
 
