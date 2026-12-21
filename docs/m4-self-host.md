@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -1409,3 +1409,94 @@ binary's text. This takes away §SH18's second link.
 3. *The worker*: erase, the passes, every variable above, the link and the
    backend, for all three targets.
 4. *The gates*, every one, `core-golden` and `quad` among them, then step 7.
+
+## SH25 · P3 step 6: the cut (2026-12-21, on nene)
+
+The binary stops at `front` for every target (Dnene193). A JavaScript
+hand-off holds the `front` stage, the request (its fifth line `front`) and
+`ext-sources/`, every `Ext.*` source of the program's packages with an
+`index.tsv` of package, module and file; a BEAM or native build sets
+`GENG_STAGE_WRITE=front:dir`. The worker's `Terminal.Passes` decodes the
+stage, runs `Pass.run` with `Pass.defaults` for the target or
+`GENG_CORE_PASSES`, writes the reports, `GENG_DUMP_PASSED` and `GENG_WIRE`'s
+round trip, and `Passes.linked` writes `GENG_DUMP_LINK`, `GENG_DUMP_PRIMS`,
+`GENG_SPECIALIZE_REPORT` and `GENG_DUMP_LINK_ORDER` and makes the link's
+checks (`Geng.Pass.Linked`); then the backend. Sub-step 1's pieces are
+`Geng.Pass.Lint`, `Geng.Pass.Linked`, `Geng.Js.Externs` (the extern choice
+and the two refusals, with the binary's text) and `Link.renderPrims`. A
+passed-stage read (`GENG_STAGE_READ=passed`) still takes the old hand-off.
+
+**Held to the binary.** With `GENG_CORE_LINT` on the Geng side, Lint gives
+the binary's verdict on every stage of the corpus: 3,419 of 3,419 for
+geng-hs, 4,125 of 4,125 for geng-c and 2,133 of 2,133 for geng-beam. On
+`array-edges` every dump of the cut compiler is the pre-cut binary's (for
+JavaScript 6 files and 114 passed modules), and the 33 array cases pass on
+all three targets; `extern-no-implementation`'s refusal is the binary's.
+Two things are new for the BEAM and native: the link's dumps are written
+for them, and `GENG_MONO_STRICT` is checked for native, which the binary
+never did, since it stopped at `passed` for both.
+
+**What the first gates found**, each fixed:
+
+- `GENG_DUMP_LINK` listed the recursive groups and the externs in another
+  order than the binary (`core-golden`, `fmt`): `Link.recursive` is now
+  `Order.groups` over the reached bindings (C14's order), and the externs
+  come in link order.
+- `geng make --debug-info`'s inline and in-place reports were set in the
+  front end's environment, which the worker no longer reads for the
+  passes: a native request carries them (`Terminal.Native.passesEnv`).
+- The simulation's recordings were made again (a hand-off's `ext-sources`
+  replaces its `externs`), and the backend's project names the passes
+  package.
+
+**Scaling: the passes in Geng had quadratic spots the binary did not.**
+`scaling`'s native build now times node running the passes, and at the cut
+22 points failed. Each spot was profiled on a chain of the native pass list
+over the probe's `front` stage, fixed so its output stays the binary's
+(`bench/passes` on every corpus case: 789, 1,100 and 948 of 948 stages the
+binary's for `specialize`, `foldspec`, `inline` and `float`; 263 and 825 for
+`inplace`, `drop` and `appends`), and timed again:
+
+| spot | cause | point | before | after |
+|---|---|---|---|---|
+| `InPlace`'s out tables | each union walked the larger side | `if-chain` 16000, whole build | 304 s | 26 s |
+| `Float.bound` | each `let` walked every table below it | `let-block` 4000, the pass | 5.2 s | 0.1 s |
+| `Inline.unused` | each `let` walked its body for its free names | `let-block` 4000, the pass | 6.0 s | 0.56 s |
+| `FoldSpec.recursion`, `Order` | the walks popped and pushed an array stack, a copy each time | `declarations` chain 64000: `foldspec`, `inline` | 23.6 s, 39.6 s | 2.0 s, 3.0 s |
+| `Specialize`'s witnesses | a witness n deep was typed and fingerprinted n times over, and parsed from its `pending` name each time | `type-depth` 1024, the pass | 10.0 s | 1.9 s |
+
+The InPlace tables carry their sizes; `bound` carries its table's size and
+starts from the largest child's; `simplify` hands a `let`'s free names to
+the one around it when no rule rewrote it; `Order.components` and
+`FoldSpec.postorder` keep their stacks in counted dictionaries; a witness
+carries its own fingerprint, and the demand keeps the table the Haskell
+keeps per witness id (D746), the witnesses by key with their types, which
+`pending` names are read from before they are parsed. After them,
+`scaling` fails only `type-depth` at 4,096, native build and binary (a
+timeout).
+
+**Dnene194 · The worker's heap is three quarters of the memory the process
+may use.** That is the machine's, or the control group's limit when it is
+less (`process.constrainedMemory`). V8's default, about 4 GiB, ran
+`type-depth` at 4,096 out of heap where the binary had built it; a limit of
+the machine's whole memory let the heap grow lazily past a probe's cap
+(`records` update at 4,000: 4.27 GB resident under a 4G cap; with the limit
+measured from the cap it builds in 56 s).
+
+**What is left: types without identity.** Every Core node carries its type,
+and `type-depth`'s node at depth k has a type k deep, so a pass that walks
+or compares each node's type costs the sum of their sizes, n². The binary
+shares its types and keeps facts per type id (`InPlace`'s `_bufInfo`, the
+witness table); Geng's Core types have no identity. The native pass list on
+`type-depth`, by pass (the chain at 4,096 timed out before `appends`):
+
+| pass | 1,024 | 4,096 |
+|---|---|---|
+| `specialize` | 1.9 s | 37.3 s |
+| `mono` | 0.43 s | 5.6 s |
+| `floatin` | 0.66 s | 7.3 s |
+| `inplace` | 2.0 s | 14.1 s |
+| `drop` | 3.7 s | 39.4 s |
+| `appends` | 11.3 s | — |
+
+At 1,024 `appends` is mostly `canHoldBuffer`, a walk of each node's type.

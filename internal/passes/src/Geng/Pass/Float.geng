@@ -154,30 +154,58 @@ Haskell's `Map.unionsWith max` over the children, added to this node's own
 count). -}
 bound : Expr -> Dict String Int
 bound e =
+    (boundSized e).d
+
+
+{-| `bound` with each table's size, so every merge walks the smaller side:
+the largest child's table is the start, the others are folded into it, and
+this node's binders are added last. Walking every table into the result
+was quadratic on a long chain of `let`s (`m4-self-host.md` §SH25). -}
+boundSized : Expr -> Counts
+boundSized e =
     let
-        here =
-            Array.foldl (\b acc -> Dict.update b.name (\n -> Just (Maybe.withDefault 0 n + 1)) acc) Dict.empty (Walk.binders e.node)
+        children =
+            Array.map boundSized (Walk.children e)
+
+        largest =
+            Array.foldl
+                (\c acc ->
+                    if c.n > acc.n then
+                        { i = acc.at, n = c.n, at = acc.at + 1 }
+
+                    else
+                        { i = acc.i, n = acc.n, at = acc.at + 1 }
+                )
+                { i = -1, n = -1, at = 0 }
+                children
+
+        start =
+            Maybe.withDefault { n = 0, d = Dict.empty } (Array.get largest.i children)
 
         below =
             Array.foldl
-                (\child acc ->
-                    Dict.foldl
-                        (\name n inner ->
-                            Dict.update name
-                                (\was ->
-                                    when was is
-                                        Just m ->
-                                            Just (max m n)
+                (\c acc ->
+                    if acc.at == largest.i then
+                        { at = acc.at + 1, counts = acc.counts }
 
-                                        Nothing ->
-                                            Just n
-                                )
-                                inner
-                        )
-                        acc
-                        (bound child)
+                    else
+                        { at = acc.at + 1, counts = Dict.foldl (\name n inner -> addWith max name n inner) acc.counts c.d }
                 )
-                Dict.empty
-                (Walk.children e)
+                { at = 0, counts = start }
+                children
     in
-    Dict.foldl (\name n acc -> Dict.update name (\was -> Just (Maybe.withDefault 0 was + n)) acc) here below
+    Array.foldl (\b acc -> addWith (+) b.name 1 acc) below.counts (Walk.binders e.node)
+
+
+type alias Counts =
+    { n : Int, d : Dict String Int }
+
+
+addWith : (Int -> Int -> Int) -> String -> Int -> Counts -> Counts
+addWith f name n counts =
+    when Dict.get name counts.d is
+        Just m ->
+            { n = counts.n, d = Dict.set name (f m n) counts.d }
+
+        Nothing ->
+            { n = counts.n + 1, d = Dict.set name n counts.d }

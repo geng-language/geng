@@ -1,4 +1,4 @@
-module Geng.Pass.FoldSpec exposing (Def, Space, census, fileSpace, globalDefs, isClosed, putBack, recursion, rowSubst, run, tyVars, visit)
+module Geng.Pass.FoldSpec exposing (Def, Space, census, fileSpace, globalDefs, isClosed, postorder, putBack, recursion, rowSubst, run, tyVars)
 
 {-| A fold copied for the function it is handed: `Core/Pass/FoldSpec.hs`
 (`m3-fold.md`, D579, D581, D1058; `m4-self-host.md` §SH21). The Haskell's
@@ -21,6 +21,7 @@ with its size (`bench/memory/fold/census.py` reads it).
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Bind, Binder, Expr, QualName, Type)
+import Geng.Core.Order as Order
 import Geng.Pass.Erase as Erase
 import Geng.Pass.Specialize as Specialize
 import Geng.Pass.Walk as Walk
@@ -385,36 +386,8 @@ recursion defs =
                 Set.empty
                 edges
 
-        order =
-            Array.foldl
-                (\v acc ->
-                    if Set.member v acc.seen then
-                        acc
-
-                    else
-                        visit edges [ { v = v, edge = 0 } ] (Set.set v acc.seen) acc.out
-                )
-                { seen = Set.empty, out = [] }
-                (Array.range 0 (Array.length defs - 1))
-
-        reversed =
-            transpose (Array.length defs) edges
-
         comps =
-            Array.foldr
-                (\v acc ->
-                    if Set.member v acc.seen then
-                        acc
-
-                    else
-                        let
-                            one =
-                                reach reversed [ v ] (Set.set v acc.seen) []
-                        in
-                        { seen = one.seen, out = Array.pushLast one.members acc.out }
-                )
-                { seen = Set.empty, out = [] }
-                order.out
+            Order.components (Array.length defs) (Array.indexedFoldl Dict.set Dict.empty edges)
     in
     Array.foldl
         (\members acc ->
@@ -430,49 +403,58 @@ recursion defs =
                     { acc | mutual = Array.foldl (\v inner -> Set.set (Maybe.withDefault "" (Array.get v keys)) inner) acc.mutual members }
         )
         { self = Set.empty, mutual = Set.empty }
-        comps.out
+        comps
 
 
-visit : Array (Array Int) -> Array { v : Int, edge : Int } -> Set Int -> Array Int -> { seen : Set Int, out : Array Int }
-visit edges stack seen out =
-    when Array.popLast stack is
+{-| Every node, in the order a depth-first walk finished with it: the walks
+start from `0` up, and each follows a node's edges in order. Its stack is a
+counted dictionary, so a push or a pop costs O(log n), not a copy of the stack
+(an array stack made a long chain quadratic, `m4-self-host.md` §SH25). -}
+postorder : Array (Array Int) -> Array Int
+postorder edges =
+    Array.foldl
+        (\v acc ->
+            if Set.member v acc.seen then
+                acc
+
+            else
+                walkFrom edges { n = 1, items = Dict.singleton 0 { v = v, edge = 0 } } (Set.set v acc.seen) acc.out
+        )
+        { seen = Set.empty, out = { n = 0, items = Dict.empty } }
+        (Array.range 0 (Array.length edges - 1))
+        |> .out
+        |> .items
+        |> Dict.values
+
+
+type alias Stacked a =
+    { n : Int, items : Dict Int a }
+
+
+walkFrom : Array (Array Int) -> Stacked { v : Int, edge : Int } -> Set Int -> Stacked Int -> { seen : Set Int, out : Stacked Int }
+walkFrom edges stack seen out =
+    when Dict.get (stack.n - 1) stack.items is
         Nothing ->
             { seen = seen, out = out }
 
-        Just { last = top, initial = rest } ->
+        Just top ->
             when Array.get top.v edges |> Maybe.andThen (Array.get top.edge) is
                 Just w ->
                     let
                         moved =
-                            Array.pushLast { v = top.v, edge = top.edge + 1 } rest
+                            { n = stack.n, items = Dict.set (stack.n - 1) { v = top.v, edge = top.edge + 1 } stack.items }
                     in
                     if Set.member w seen then
-                        visit edges moved seen out
+                        walkFrom edges moved seen out
 
                     else
-                        visit edges (Array.pushLast { v = w, edge = 0 } moved) (Set.set w seen) out
+                        walkFrom edges { n = stack.n + 1, items = Dict.set stack.n { v = w, edge = 0 } moved.items } (Set.set w seen) out
 
                 Nothing ->
-                    visit edges rest seen (Array.pushLast top.v out)
-
-
-transpose : Int -> Array (Array Int) -> Array (Array Int)
-transpose n edges =
-    Array.indexedFoldl (\from es acc -> Array.foldl (\to inner -> Array.update to (Array.pushLast from) inner) acc es) (Array.repeat n []) edges
-
-
-reach : Array (Array Int) -> Array Int -> Set Int -> Array Int -> { seen : Set Int, members : Array Int }
-reach edges stack seen members =
-    when Array.popLast stack is
-        Nothing ->
-            { seen = seen, members = members }
-
-        Just { last = v, initial = rest } ->
-            let
-                next =
-                    Array.keepIf (\w -> Basics.not (Set.member w seen)) (Maybe.withDefault [] (Array.get v edges))
-            in
-            reach edges (rest ++ next) (Array.foldl Set.set seen next) (Array.pushLast v members)
+                    walkFrom edges
+                        { n = stack.n - 1, items = Dict.remove (stack.n - 1) stack.items }
+                        seen
+                        { n = out.n + 1, items = Dict.set out.n top.v out.items }
 
 
 -- STATIC AND USEFUL PARAMETERS

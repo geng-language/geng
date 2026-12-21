@@ -1,4 +1,4 @@
-module Geng.Core.Order exposing (groups)
+module Geng.Core.Order exposing (components, groups)
 
 {-| The order every list of Core bindings is in (`docs/core.md` C14), ported
 from `Core/Order.hs`, which is its only other implementation:
@@ -48,15 +48,15 @@ groups names deps =
                 Dict.empty
                 names
 
-        components =
-            stronglyConnected (Array.length names) edgeTable
+        comps =
+            components (Array.length names) edgeTable
                 |> Array.map Array.sort
 
         groupOf =
             Array.indexedFoldl
                 (\c members d -> Array.foldl (\m acc -> Dict.set m c acc) d members)
                 Dict.empty
-                components
+                comps
 
         groupDeps =
             Array.indexedMap
@@ -67,18 +67,18 @@ groups names deps =
                         |> Set.fromArray
                         |> Set.remove c
                 )
-                components
+                comps
 
         dependents =
             Array.indexedFoldl
                 (\c ds acc ->
-                    Set.foldl (\j d -> Dict.set j (Array.pushLast c (orEmpty (Dict.get j d))) d) acc ds
+                    Set.foldl (\j d -> Dict.set j (Set.set c (Maybe.withDefault Set.empty (Dict.get j d))) d) acc ds
                 )
                 Dict.empty
                 groupDeps
 
         leastOf c =
-            when Array.get c components is
+            when Array.get c comps is
                 Just members ->
                     when Array.first members is
                         Just m ->
@@ -91,7 +91,7 @@ groups names deps =
                     -1
 
         byLeast =
-            Array.indexedFoldl (\c _ d -> Dict.set (leastOf c) c d) Dict.empty components
+            Array.indexedFoldl (\c _ d -> Dict.set (leastOf c) c d) Dict.empty comps
 
         initial =
             Array.indexedFoldl
@@ -121,7 +121,7 @@ groups names deps =
             kahn { byLeast = byLeast, dependents = dependents, leastOf = leastOf } initial waiting []
     in
     order
-        |> Array.mapAndKeepJust (\c -> Array.get c components)
+        |> Array.mapAndKeepJust (\c -> Array.get c comps)
         |> Array.map (\members -> Array.mapAndKeepJust (\m -> Array.get m names) members)
 
 
@@ -142,7 +142,7 @@ edgesOf table node =
 
 type alias Graph =
     { byLeast : Dict Int Int
-    , dependents : Dict Int (Array Int)
+    , dependents : Dict Int (Set Int)
     , leastOf : Int -> Int
     }
 
@@ -164,7 +164,7 @@ kahn graph ready waiting out =
                 Just c ->
                     let
                         released =
-                            Array.foldl
+                            Set.foldl
                                 (\d acc ->
                                     when Dict.get d acc.waiting is
                                         Just 1 ->
@@ -177,7 +177,7 @@ kahn graph ready waiting out =
                                             acc
                                 )
                                 { ready = Set.remove least ready, waiting = waiting }
-                                (orEmpty (Dict.get c graph.dependents))
+                                (Maybe.withDefault Set.empty (Dict.get c graph.dependents))
                     in
                     kahn graph released.ready released.waiting (Array.pushLast c out)
 
@@ -185,28 +185,65 @@ kahn graph ready waiting out =
 -- COMPONENTS
 
 
-{-| Kosaraju's: the nodes by when a walk of the graph finished with them, then
-a walk of the reversed graph from each in the reverse of that order. Both walks
-are iterative, so the host's stack is not the graph's depth.
+{-| The strongly connected components of a graph of `count` nodes, `0` to
+`count - 1`, given what each node's edges lead to (an edge outside the range
+is not followed). Which order the components and their members come in is not
+promised: callers read the partition.
+
+Kosaraju's: the nodes by when a walk of the graph finished with them, then a
+walk of the reversed graph from each in the reverse of that order. Both walks
+are iterative, so the host's stack is not the graph's depth, and their stacks
+are counted dictionaries, so a push or a pop costs O(log n) and not a copy of
+the stack: popping an array kept every walk of a long chain quadratic
+(`m4-self-host.md` §SH25).
 -}
-stronglyConnected : Int -> Dict Int (Array Int) -> Array (Array Int)
-stronglyConnected count forward =
+components : Int -> Dict Int (Array Int) -> Array (Array Int)
+components count forward =
     let
-        nodes =
-            Array.range 0 (count - 1)
+        inRange k =
+            k >= 0 && k < count
 
         backward =
             Dict.foldl
                 (\from targets acc ->
-                    Array.foldl (\t d -> Dict.set t (Array.pushLast from (orEmpty (Dict.get t d))) d) acc targets
+                    Array.foldl
+                        (\t d ->
+                            if inRange t && inRange from then
+                                Dict.set t (Set.set from (Maybe.withDefault Set.empty (Dict.get t d))) d
+
+                            else
+                                d
+                        )
+                        acc
+                        targets
                 )
                 Dict.empty
                 forward
 
+        start =
+            Array.foldl (\k st -> push (Enter k) st) emptyStack (Array.reverse (Array.range 0 (count - 1)))
+
         finished =
-            finish forward (Array.map Enter (Array.reverse nodes)) Set.empty []
+            finish (\k -> Array.keepIf inRange (edgesOf forward k)) start Set.empty emptyStack
+
+        backEdges k =
+            Set.toArray (Maybe.withDefault Set.empty (Dict.get k backward))
     in
-    collect backward (Array.reverse finished) Set.empty []
+    Array.foldr
+        (\k acc ->
+            if Set.member k acc.seen then
+                acc
+
+            else
+                let
+                    reached =
+                        component backEdges (push k emptyStack) acc.seen emptyStack
+                in
+                { seen = reached.seen, out = Array.pushLast (stackToArray reached.members) acc.out }
+        )
+        { seen = Set.empty, out = [] }
+        (stackToArray finished)
+        |> .out
 
 
 type Step
@@ -214,68 +251,73 @@ type Step
     | Exit Int
 
 
-finish : Dict Int (Array Int) -> Array Step -> Set Int -> Array Int -> Array Int
-finish adjacency stack seen out =
-    when Array.popLast stack is
+{-| A stack whose `n` items are keyed `0` to `n - 1`, the top last. -}
+type alias Stack a =
+    { n : Int, items : Dict Int a }
+
+
+emptyStack : Stack a
+emptyStack =
+    { n = 0, items = Dict.empty }
+
+
+push : a -> Stack a -> Stack a
+push x st =
+    { n = st.n + 1, items = Dict.set st.n x st.items }
+
+
+pop : Stack a -> Maybe { top : a, rest : Stack a }
+pop st =
+    Dict.get (st.n - 1) st.items
+        |> Maybe.map (\x -> { top = x, rest = { n = st.n - 1, items = Dict.remove (st.n - 1) st.items } })
+
+
+{-| Bottom first. -}
+stackToArray : Stack a -> Array a
+stackToArray st =
+    Dict.values st.items
+
+
+finish : (Int -> Array Int) -> Stack Step -> Set Int -> Stack Int -> Stack Int
+finish edges stack seen out =
+    when pop stack is
         Nothing ->
             out
 
         Just popped ->
-            when popped.last is
+            when popped.top is
                 Exit k ->
-                    finish adjacency popped.initial seen (Array.pushLast k out)
+                    finish edges popped.rest seen (push k out)
 
                 Enter k ->
                     if Set.member k seen then
-                        finish adjacency popped.initial seen out
+                        finish edges popped.rest seen out
 
                     else
                         let
                             children =
-                                edgesOf adjacency k
+                                edges k
                                     |> Array.keepIf (\c -> not (Set.member c seen))
                                     |> Array.reverse
-                                    |> Array.map Enter
                         in
-                        finish adjacency
-                            (Array.prepend (Array.pushLast (Exit k) popped.initial) children)
+                        finish edges
+                            (Array.foldl (\c st -> push (Enter c) st) (push (Exit k) popped.rest) children)
                             (Set.set k seen)
                             out
 
 
-collect : Dict Int (Array Int) -> Array Int -> Set Int -> Array (Array Int) -> Array (Array Int)
-collect adjacency order seen out =
-    when Array.popFirst order is
+component : (Int -> Array Int) -> Stack Int -> Set Int -> Stack Int -> { seen : Set Int, members : Stack Int }
+component edges stack seen out =
+    when pop stack is
         Nothing ->
-            out
+            { seen = seen, members = out }
 
         Just popped ->
-            if Set.member popped.first seen then
-                collect adjacency popped.rest seen out
+            if Set.member popped.top seen then
+                component edges popped.rest seen out
 
             else
-                let
-                    reachedFrom =
-                        component adjacency [ popped.first ] seen []
-                in
-                collect adjacency
-                    popped.rest
-                    (Array.foldl Set.set seen reachedFrom)
-                    (Array.pushLast reachedFrom out)
-
-
-component : Dict Int (Array Int) -> Array Int -> Set Int -> Array Int -> Array Int
-component adjacency stack seen out =
-    when Array.popLast stack is
-        Nothing ->
-            out
-
-        Just popped ->
-            if Set.member popped.last seen then
-                component adjacency popped.initial seen out
-
-            else
-                component adjacency
-                    (Array.prepend popped.initial (edgesOf adjacency popped.last))
-                    (Set.set popped.last seen)
-                    (Array.pushLast popped.last out)
+                component edges
+                    (Array.foldl push popped.rest (edges popped.top))
+                    (Set.set popped.top seen)
+                    (push popped.top out)

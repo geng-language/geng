@@ -9059,6 +9059,13 @@ every milestone piece starts (a survey that is meant to find things):
       every corpus case of each target, the front end and `corpus/quad/`;
       asked for nothing, the passes take their earlier time. The
       specializer's report goes with the cut (step 6).*
+      *Dnene193 and Dnene194, 2026-12-21, on nene (`m4-self-host.md`
+      §SH25): P3 step 6, the cut: the binary stops at `front` for every
+      target and the worker runs the passes, the link's checks and dumps and
+      the extern choice. The passes' quadratic spots the corpus never showed
+      were fixed; `scaling` fails only `type-depth` at 4,096, where every
+      node's type is walked and Geng's Core types have no identity. The
+      worker's heap is three quarters of the memory the process may use.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

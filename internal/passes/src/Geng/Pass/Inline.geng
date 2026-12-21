@@ -125,16 +125,7 @@ program mode space given defs =
             Array.map (\d -> Array.mapAndKeepJust (\g -> Dict.get g index) (Set.toArray (Walk.globalsIn d.value))) defs
 
         order =
-            Array.foldl
-                (\v acc ->
-                    if Set.member v acc.seen then
-                        acc
-
-                    else
-                        FoldSpec.visit edges [ { v = v, edge = 0 } ] (Set.set v acc.seen) acc.out
-                )
-                { seen = Set.empty, out = [] }
-                (Array.range 0 (Array.length defs - 1))
+            FoldSpec.postorder edges
 
         one d acc =
             let
@@ -193,7 +184,7 @@ program mode space given defs =
                             acc
                 )
                 { cands = Dict.empty, consts = Dict.empty, results = Dict.empty }
-                order.out
+                order
     in
     Array.foldl (\m acc -> Result.andThen (\out -> Result.map (\r -> Array.pushLast r out) (rebuild space finished m)) acc) (Ok []) given
 
@@ -565,6 +556,15 @@ altsFree alts fallback =
 {-| Bottom up: the children first, then the node. -}
 simplify : Ctx -> St -> Expr -> Out
 simplify ctx st e =
+    (simplifyFree ctx st e).out
+
+
+{-| `simplify`, with what the result names from outside it when a `let` made
+it and no rule rewrote it: the `let` around takes its body's free names from
+here, not from walking the body again, which made a chain of n `let`s cost
+n² (`m4-self-host.md` §SH25). The set is `Walk.freeLocals`'s. -}
+simplifyFree : Ctx -> St -> Expr -> { out : Out, free : Maybe (Set String) }
+simplifyFree ctx st e =
     when e.node is
         Core.ELet l ->
             let
@@ -572,18 +572,29 @@ simplify ctx st e =
                     letsKnown ctx st l.binds
 
                 b =
-                    simplify lk.ctx lk.st l.body
+                    simplifyFree lk.ctx lk.st l.body
+
+                body =
+                    b.out.expr
+
+                bodyFree =
+                    when b.free is
+                        Just free ->
+                            free
+
+                        Nothing ->
+                            Walk.freeLocals body
             in
-            when unused lk.binds b.expr is
+            when unused lk.binds bodyFree is
                 Just kept ->
                     if Array.isEmpty kept then
-                        done (fired b.st) b.expr
+                        { out = done (fired b.out.st) body, free = Just bodyFree }
 
                     else
-                        node lk.ctx (fired b.st) (mk (Core.ELet { binds = kept, body = b.expr }) e.type_ e.span)
+                        letOut lk.ctx (fired b.out.st) (mk (Core.ELet { binds = kept, body = body }) e.type_ e.span) kept body bodyFree
 
                 Nothing ->
-                    node lk.ctx b.st (mk (Core.ELet { binds = lk.binds, body = b.expr }) e.type_ e.span)
+                    letOut lk.ctx b.out.st (mk (Core.ELet { binds = lk.binds, body = body }) e.type_ e.span) lk.binds body bodyFree
 
         _ ->
             let
@@ -599,14 +610,26 @@ simplify ctx st e =
                         st
                         e
             in
-            node ctx r.state r.expr
+            { out = node ctx r.state r.expr, free = Nothing }
+
+
+{-| A `let` built from simplified parts, through `node`'s rules for a `let`:
+its free names when none rewrote it. -}
+letOut : Ctx -> St -> Expr -> Array Bind -> Expr -> Set String -> { out : Out, free : Maybe (Set String) }
+letOut ctx st e binds body bodyFree =
+    when letRules ctx st e binds body is
+        Just o ->
+            { out = o, free = Nothing }
+
+        Nothing ->
+            { out = done st e, free = Just (Set.union (Array.foldl (\b acc -> Set.union (Walk.freeLocals b.value) acc) Set.empty binds) (Set.diff bodyFree (Set.fromArray (Array.map (\b -> b.binder.name) binds)))) }
 
 
 {-| A `let`'s bindings without those nothing names any more whose value has
 no effect, when there are any; a record or constructor nothing names keeps
 only its fields that may have an effect. -}
-unused : Array Bind -> Expr -> Maybe (Array Bind)
-unused binds body =
+unused : Array Bind -> Set String -> Maybe (Array Bind)
+unused binds bodyFree =
     let
         r =
             Array.foldr
@@ -637,7 +660,7 @@ unused binds body =
                             Nothing ->
                                 keep
                 )
-                { rev = [], free = Walk.freeLocals body, changed = False }
+                { rev = [], free = bodyFree, changed = False }
                 binds
     in
     if r.changed then
@@ -908,6 +931,12 @@ varName e =
 matched at once, and a partial application applied once further in. -}
 letNode : Ctx -> St -> Expr -> Array Bind -> Expr -> Out
 letNode ctx st e binds body =
+    letRules ctx st e binds body |> Maybe.withDefault (done st e)
+
+
+{-| `letNode`'s rules: what one rewrote the `let` to, if one did. -}
+letRules : Ctx -> St -> Expr -> Array Bind -> Expr -> Maybe Out
+letRules ctx st e binds body =
     when binds is
         [ b ] ->
             let
@@ -1007,10 +1036,9 @@ letNode ctx st e binds body =
             appliedRule {}
                 |> orElse caseRule
                 |> orElse saturateRule
-                |> Maybe.withDefault (done st e)
 
         _ ->
-            done st e
+            Nothing
 
 
 {-| The partial application's arguments that may have an effect bound where

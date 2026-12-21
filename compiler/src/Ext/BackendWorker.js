@@ -13,13 +13,21 @@
 var worker_threads = require("node:worker_threads");
 var os = require("node:os");
 
-// The worker's heap is as large as the machine's memory. Since the cut the
-// Core passes run here (geng-lang m4-self-host.md §SH25, Dnene194), and they
-// hold the whole program's Core, which the compiler binary held with no limit
-// but the machine's: V8's default, about 4 GiB on a 64-bit machine, ran
-// `type-depth` at 4,096 out of heap where the binary had built it.
+// The worker's heap is three quarters of the memory the process may use: the
+// machine's, or its control group's limit when that is less. Since the cut
+// the Core passes run here (geng-lang m4-self-host.md §SH25, Dnene194), and
+// they hold the whole program's Core, which the compiler binary held with no
+// limit but the machine's: V8's default, about 4 GiB on a 64-bit machine, ran
+// `type-depth` at 4,096 out of heap where the binary had built it. A limit of
+// the machine's whole memory let the heap grow lazily past a control group's
+// cap (`records` at 4,000: 4.27 GB resident under a 4G cap, 3.17 GB with
+// V8's default); the quarter left is the main thread's heap and the process's
+// own.
 function heapMb() {
-  return Math.floor(os.totalmem() / (1024 * 1024));
+  var total = os.totalmem();
+  var limit = typeof process.constrainedMemory === "function" ? process.constrainedMemory() : 0;
+  var usable = limit > 0 && limit < total ? limit : total;
+  return Math.floor((usable * 3) / 4 / (1024 * 1024));
 }
 
 // The request this thread was started with, or "" on the main thread.
