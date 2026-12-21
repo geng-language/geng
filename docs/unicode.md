@@ -201,7 +201,8 @@ so a program can say what it was built against.
 ## U4 · What is not in `core`
 
 *The package is `std/unicode` (Gilbert, 2026-12-20). `docs/m4-unicode.md` surveys
-its first piece, width.*
+its first piece, width, and in UN8 to UN14 character properties, normalization
+with case folding, and word boundaries.*
 
 - **Normalization** (NFC, NFD, NFKC, NFKD). The composition and decomposition
   tables are several times the size of everything above, and most programs
