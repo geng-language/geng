@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate `Unicode` and `Unicode.Tables` from the pinned Unicode Character
 Database. `docs/unicode.md` U2 and U3, `docs/m1b-str.md` §T16, D161. Also
-`std/unicode`'s `Unicode.Width.Table` (`docs/m4-unicode.md`, Dgmk110), the
-identifier letters, and `corpus/accept/graphemes`.
+`std/unicode`'s `Unicode.Width.Table` (`docs/m4-unicode.md`, Dgmk110), its
+`Unicode.Category.Table`, `Unicode.Script` and `Unicode.Script.Table`
+(UN15, Dgmk111), the identifier letters, and `corpus/accept/graphemes`.
 
     ./scripts/unicode-tables.py            # write the two modules
     ./scripts/unicode-tables.py --check    # fail if what is on disk is not this
@@ -1120,6 +1121,338 @@ without searching.
 {literal("variationBaseRanges", "Int", base_values, f"The codepoints `emoji-variation-sequences.txt` lists before VS15 or VS16, which a terminal honours only after one of these. {len(bases)} ranges.")}"""
 
 
+# UAX #44 §5.7.1's order, which is `Unicode.Category`'s constructors' order: the
+# families are contiguous, so a predicate is a range of indexes.
+CATEGORY_ORDER = [
+    "Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No",
+    "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So",
+    "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Cn",
+]
+
+GENG_KEYWORDS = {
+    "if", "then", "else", "when", "is", "let", "in", "type", "alias", "module",
+    "import", "exposing", "as", "port", "where", "instance", "class", "infix",
+}
+
+
+def property_value_aliases(path: Path, prop: str) -> list[tuple[str, str]]:
+    """One property's values in `PropertyValueAliases.txt`, as (short, long),
+    in the file's order."""
+    out: list[tuple[str, str]] = []
+    for line in path.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        f = [x.strip() for x in line.split(";")]
+        if f[0] == prop:
+            out.append((f[1], f[2]))
+    return out
+
+
+def category_constructors(path: Path, aliases: list[tuple[str, str]]) -> None:
+    """Refuse a `Unicode.Category` whose `type Category` is not CATEGORY_ORDER's
+    long names, in that order: the table's numbers are indexes into it."""
+    long = dict(aliases)
+    want = [long[a].replace("_", "") for a in CATEGORY_ORDER]
+    text = path.read_text()
+    start = text.index("type Category\n")
+    body = text[start:].split("\n\n")[0]
+    got = [line.strip().lstrip("=|").strip() for line in body.splitlines()[1:]]
+    if got != want:
+        raise SystemExit(f"{path}'s type Category is {got}, and the table's order is {want}")
+
+
+def category_tables(runs: list[tuple[int, int, str]]) -> tuple[list[int], list[tuple[int, int, int]]]:
+    """`General_Category` as (the index of each ASCII codepoint's, the runs from
+    U+0080 as `(lo, hi, index)`). An unlisted codepoint is `Cn`, and the runs
+    leave `Cn` out."""
+    index = {a: i for i, a in enumerate(CATEGORY_ORDER)}
+    cn = index["Cn"]
+    ascii_ = [cn] * 128
+    out: list[tuple[int, int, int]] = []
+    for lo, hi, cat in sorted(runs):
+        i = index[cat]
+        for cp in range(lo, min(hi, 127) + 1):
+            ascii_[cp] = i
+        lo = max(lo, 128)
+        if lo > hi:
+            continue
+        if out and out[-1][1] == lo - 1 and out[-1][2] == i:
+            out[-1] = (out[-1][0], hi, i)
+        else:
+            out.append((lo, hi, i))
+    if cn in ascii_:
+        raise SystemExit("UnicodeData.txt leaves an ASCII codepoint unassigned")
+    return ascii_, out
+
+
+def lower_camel(long: str) -> str:
+    parts = long.split("_")
+    head = parts[0][0].lower() + parts[0][1:]
+    return head + "".join(p[0].upper() + p[1:] for p in parts[1:])
+
+
+def script_tables(scripts: list[tuple[int, int, str]], extensions: list[tuple[int, int, str]], aliases: list[tuple[str, str]]):
+    """`Script` and `Script_Extensions`. The scripts are the values
+    `Scripts.txt` gives a codepoint, and `Unknown`, which it gives none, ordered
+    by their ISO 15924 codes as `PropertyValueAliases.txt` lists them.
+
+    Returns (the scripts as (code, long name), the runs from U+0080 as `(lo, hi,
+    index)` without `Unknown`, the extension runs as `(lo, hi, set)`, the sets
+    as sorted indexes, and the indexes of Latin, Common and Unknown)."""
+    used = {v for _, _, v in scripts} | {"Unknown"}
+    listed = [(code, long) for code, long in aliases if long in used]
+    if {long for _, long in listed} != used:
+        raise SystemExit(f"Scripts.txt names scripts PropertyValueAliases.txt does not: {used - {l for _, l in listed}}")
+    if [code for code, _ in listed] != sorted(code for code, _ in listed):
+        raise SystemExit("PropertyValueAliases.txt lists the scripts out of their codes' order, which Unicode.Script's Ordering line says")
+    index = {long: i for i, (_, long) in enumerate(listed)}
+    by_code = {code: i for i, (code, _) in enumerate(listed)}
+    latin, common, unknown = index["Latin"], index["Common"], index["Unknown"]
+    for cp in range(128):
+        want = latin if chr(cp).isascii() and chr(cp).isalpha() else common
+        got = [index[v] for lo, hi, v in scripts if lo <= cp <= hi]
+        if got != [want]:
+            raise SystemExit(f"Scripts.txt's U+{cp:04X} is not what Unicode.Script answers without the table")
+    runs: list[tuple[int, int, int]] = []
+    for lo, hi, v in sorted(scripts):
+        lo = max(lo, 128)
+        if lo > hi:
+            continue
+        i = index[v]
+        if runs and runs[-1][1] == lo - 1 and runs[-1][2] == i:
+            runs[-1] = (runs[-1][0], hi, i)
+        else:
+            runs.append((lo, hi, i))
+    sets: list[tuple[int, ...]] = []
+    ext: list[tuple[int, int, int]] = []
+    for lo, hi, v in sorted(extensions):
+        if lo < 128:
+            raise SystemExit("ScriptExtensions.txt lists an ASCII codepoint, which Unicode.Script answers without the table")
+        members = tuple(sorted(by_code[c] for c in v.split()))
+        if members not in sets:
+            sets.append(members)
+        k = sets.index(members)
+        if ext and ext[-1][1] == lo - 1 and ext[-1][2] == k:
+            ext[-1] = (ext[-1][0], hi, k)
+        else:
+            ext.append((lo, hi, k))
+    names = [lower_camel(long) for _, long in listed]
+    clash = set(names) & (GENG_KEYWORDS | {"script", "hasScript", "code", "name", "fromCode"})
+    if clash or len(set(names)) != len(names):
+        raise SystemExit(f"a script's name cannot be a Geng value: {clash}")
+    return listed, runs, ext, [list(m) for m in sets], (latin, common, unknown)
+
+
+def category_module(version: str, ascii_: list[int], runs: list[tuple[int, int, int]]) -> str:
+    run_values = [v for lo, hi, i in runs for v in (f"0x{lo:04X}", f"0x{hi:04X}", str(i))]
+    return f"""module Unicode.Category.Table exposing (asciiCategories, categoryRuns)
+
+{{-| Generated by `scripts/unicode-tables.py` from the Unicode Character Database
+{version}: do not edit. `docs/m4-unicode.md` UN15 says what the tables are.
+
+A category is its index in `Unicode.Category`'s `type Category`, which is
+UAX #44's order, and the generator refuses a `Category` that is not.
+
+-}}
+
+
+{literal("asciiCategories", "Int", [str(i) for i in ascii_], "The category of each ASCII codepoint, by codepoint.")}
+
+{literal("categoryRuns", "Int", run_values, f"The runs of one category from U+0080, as `[lo, hi, category]`; a codepoint in none is `Unassigned`. {len(runs)} runs.")}"""
+
+
+def script_table_module(version: str, listed, runs, ext, sets) -> str:
+    run_values = [v for lo, hi, i in runs for v in (f"0x{lo:04X}", f"0x{hi:04X}", str(i))]
+    ext_values = [v for lo, hi, k in ext for v in (f"0x{lo:04X}", f"0x{hi:04X}", str(k))]
+    set_values = ["[ " + ", ".join(str(i) for i in m) + " ]" for m in sets]
+    return f"""module Unicode.Script.Table exposing (codes, extensionRuns, extensionSets, names, scriptRuns)
+
+{{-| Generated by `scripts/unicode-tables.py` from the Unicode Character Database
+{version}: do not edit. `docs/m4-unicode.md` UN15 says what the tables are.
+
+A script is its index in `codes`: ISO 15924's order, as
+`PropertyValueAliases.txt` lists them.
+
+-}}
+
+
+{literal("codes", "String", [f'"{c}"' for c, _ in listed], f"Each script's ISO 15924 code. {len(listed)} scripts.")}
+
+{literal("names", "String", [f'"{l}"' for _, l in listed], "Each script's name, as the Unicode Character Database writes it.")}
+
+{literal("scriptRuns", "Int", run_values, f"The runs of one script from U+0080, as `[lo, hi, script]`; a codepoint in none is `Unknown`. {len(runs)} runs.")}
+
+{literal("extensionRuns", "Int", ext_values, f"The runs of one `Script_Extensions` set, as `[lo, hi, set]`, the set an index into `extensionSets`. {len(ext)} runs.")}
+
+{literal("extensionSets", "(Array Int)", set_values, f"The sets of scripts `extensionRuns` names, each sorted. {len(sets)} sets.")}"""
+
+
+def script_module(version: str, listed, special: tuple[int, int, int]) -> str:
+    latin, common, unknown = special
+    names = [lower_camel(long) for _, long in listed]
+    exposing = "\n    , ".join(["Script"] + sorted(["script", "hasScript", "code", "name", "fromCode"] + names))
+    docs = "\n".join(f"@docs {n}" for n in names)
+    values = "\n\n\n".join(
+        f"""{{-| {long.replace("_", " ")} (`{code}`).
+-}}
+{n} : Script
+{n} =
+    Script {i}"""
+        for i, ((code, long), n) in enumerate(zip(listed, names))
+    )
+    return f"""module Unicode.Script exposing
+    ( {exposing}
+    )
+
+{{-| The script a character belongs to, from the Unicode Character Database at
+`Geng.unicodeVersion` ([UAX #24](https://www.unicode.org/reports/tr24/)).
+
+**Generated by `scripts/unicode-tables.py`: do not edit.** `docs/m4-unicode.md`
+UN15 says what was built and why.
+
+    script 'a' == latin
+
+    script '中' == han
+
+    script '1' == common
+
+    code (script 'ж') == "Cyrl"
+
+A character used by many scripts, such as a digit or a full stop, is `common`,
+and a combining mark that takes the script of the letter before it is
+`inherited`. [`hasScript`](#hasScript) answers by `Script_Extensions`, the
+scripts a character is actually used with: `hasScript han '、'` is `True`,
+though `script '、'` is `common`.
+
+New scripts arrive with new versions of Unicode, which is why `Script` is not
+a custom type to match on: a `when` over every script would stop compiling at
+each Unicode bump. Compare with `==`, or keep scripts in a `Set`.
+
+@docs Script, script, hasScript, code, name, fromCode
+
+
+## The scripts
+
+One value for each script, named for the Unicode Character Database's name for
+it, ordered by ISO 15924 code.
+
+{docs}
+
+-}}
+
+import Unicode.Ranges as Ranges
+import Unicode.Script.Table as Table
+
+
+{{-| A script. Two are equal when they are the same script.
+
+Ordering: by ISO 15924 code, so `adlam` is less than `arabic`, and both are less
+than `latin`.
+-}}
+@derive(Eq, Ord, Inspect)
+type Script
+    = Script Int
+
+
+{{-| The script of a character: its `Script` property. A codepoint that Unicode
+has not assigned is `unknown`.
+-}}
+script : Char -> Script
+script c =
+    Script (indexOf (Char.toCode c))
+
+
+{{-| Whether a character is used with a script: its `Script_Extensions`
+property, which lists more than one script for a character that several share,
+and otherwise is its [`script`](#script).
+
+    hasScript latin 'a' == True
+
+    hasScript han '、' == True -- an ideographic comma
+
+    hasScript hiragana '、' == True
+
+    hasScript common '、' == False
+
+-}}
+hasScript : Script -> Char -> Bool
+hasScript (Script s) c =
+    let
+        at =
+            Char.toCode c
+
+        run =
+            if at < 0x80 then
+                -1
+
+            else
+                Ranges.find at Table.extensionRuns 3
+    in
+    if run < 0 then
+        indexOf at == s
+
+    else
+        when Array.get (run * 3 + 2) Table.extensionRuns |> Maybe.andThen (\\set -> Array.get set Table.extensionSets) is
+            Just set ->
+                Array.member s set
+
+            Nothing ->
+                indexOf at == s
+
+
+{{-| A script's four-letter ISO 15924 code: `code han == "Hani"`.
+-}}
+code : Script -> String
+code (Script i) =
+    Maybe.withDefault "Zzzz" (Array.get i Table.codes)
+
+
+{{-| A script's name, as the Unicode Character Database writes it:
+`name oldItalic == "Old_Italic"`.
+-}}
+name : Script -> String
+name (Script i) =
+    Maybe.withDefault "Unknown" (Array.get i Table.names)
+
+
+{{-| The script with an ISO 15924 code, if Unicode has it: `fromCode "Hani" ==
+Just han`. The code is matched exactly, capital first.
+-}}
+fromCode : String -> Maybe Script
+fromCode wanted =
+    Array.findFirst (\\c -> c == wanted) Table.codes
+        |> Maybe.map (\\found -> Script found.index)
+
+
+indexOf : Int -> Int
+indexOf at =
+    if at < 0x80 then
+        if (at >= 0x41 && at <= 0x5A) || (at >= 0x61 && at <= 0x7A) then
+            {latin}
+
+        else
+            {common}
+
+    else
+        let
+            run =
+                Ranges.find at Table.scriptRuns 3
+        in
+        if run < 0 then
+            {unknown}
+
+        else
+            Maybe.withDefault {unknown} (Array.get (run * 3 + 2) Table.scriptRuns)
+
+
+-- THE SCRIPTS
+
+
+{values}
+"""
+
+
 def version_module(version: str) -> str:
     return f"""module Unicode.Version exposing (version)
 
@@ -1168,6 +1501,14 @@ def modules() -> tuple[str, dict[Path, str]]:
         two_field_ranges(files["emoji/emoji-data.txt"]),
         files["emoji/emoji-variation-sequences.txt"],
     )
+    pva = files["PropertyValueAliases.txt"]
+    category_constructors(UNICODE / "Unicode" / "Category.geng", property_value_aliases(pva, "gc"))
+    ascii_categories, category_runs = category_tables(cat_runs)
+    listed, script_runs, ext_runs, ext_sets, special = script_tables(
+        two_field_ranges(files["Scripts.txt"]),
+        two_field_ranges(files["ScriptExtensions.txt"]),
+        property_value_aliases(pva, "sc"),
+    )
     return version, {
         CORE / "Unicode" / "Version.geng": version_module(version),
         CORE / "Unicode" / "Tables.geng": tables_module(
@@ -1177,6 +1518,9 @@ def modules() -> tuple[str, dict[Path, str]]:
         COMMON / "Compiler" / "Parse" / "Letters.geng": letters_module(version, letters),
         HASKELL / "Parse" / "Letters.hs": haskell_letters_module(version, letters),
         UNICODE / "Unicode" / "Width" / "Table.geng": width_module(version, width_runs, cluster_zero, bases),
+        UNICODE / "Unicode" / "Category" / "Table.geng": category_module(version, ascii_categories, category_runs),
+        UNICODE / "Unicode" / "Script" / "Table.geng": script_table_module(version, listed, script_runs, ext_runs, ext_sets),
+        UNICODE / "Unicode" / "Script.geng": script_module(version, listed, special),
         CASE / "src" / "Case.geng": case,
         CASE / "expected.txt": expected,
     }

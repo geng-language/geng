@@ -1,12 +1,15 @@
 module Main exposing (main)
 
-{-| The test suite: `Widths`, every rule of `docs/m4-unicode.md` UN3 and UN4.
+{-| The test suite: `Widths`, every rule of `docs/m4-unicode.md` UN3 and UN4, and
+`Categories` and `Scripts`, UN15's modules.
 
 Run with `./run.sh`.
 
 -}
 
+import Categories exposing (categoriesSuite)
 import Node
+import Scripts exposing (scriptsSuite)
 import Task exposing (Task)
 import Test.Runner.Node
 import Widths exposing (widthsSuite)
@@ -15,4 +18,4 @@ import Widths exposing (widthsSuite)
 main : Task Never {}
 main =
     Node.getEnvironment
-        |> Task.andThen (\env -> Test.Runner.Node.run env [ widthsSuite ])
+        |> Task.andThen (\env -> Test.Runner.Node.run env [ widthsSuite, categoriesSuite, scriptsSuite ])

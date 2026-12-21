@@ -460,7 +460,10 @@ SUITES = [
         "std/unicode/tests",
         # 56 since Dgmk110 (docs/m4-unicode.md): Unicode.Width's rules, UN3's
         # eight groups and UN4's clusters.
-        [Run("Main", {"passed": 56, "failed": 0})],
+        # 162 since Dgmk111 (UN15): Unicode.Category's thirty categories and
+        # six families (63), Unicode.Script's scripts, extensions, codes and
+        # order (43).
+        [Run("Main", {"passed": 162, "failed": 0})],
         kind="unit-node",
     ),
     Suite(

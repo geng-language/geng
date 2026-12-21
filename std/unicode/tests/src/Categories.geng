@@ -1,0 +1,109 @@
+module Categories exposing (categoriesSuite)
+
+{-| `Unicode.Category` against `UnicodeData.txt` at the pinned version.
+
+The answers are read from the file, not from a run (D68): one character of each
+of the thirty categories, the blocks the file writes as a first and a last
+line, two letters new in Unicode 18.0, and each family's predicate, in and out.
+`docs/m4-unicode.md` UN15.
+
+@docs categoriesSuite
+
+-}
+
+import Expect
+import Task
+import Test
+import Unicode.Category as Category exposing (Category(..))
+
+
+{-| -}
+categoriesSuite : Test.Suite
+categoriesSuite =
+    Test.suite
+        { name = "Unicode.Category"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = Test.noTearDown
+        , tests =
+            Array.map
+                (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want (Category.category row.char)))
+                categories
+                ++ Array.map
+                    (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want row.got))
+                    families
+        }
+
+
+categories : Array { name : String, char : Char, want : Category }
+categories =
+    [ { name = "a is a lowercase letter", char = 'a', want = LowercaseLetter }
+    , { name = "A is an uppercase letter", char = 'A', want = UppercaseLetter }
+    , { name = "U+01C5 Dž is titlecase", char = '\u{01C5}', want = TitlecaseLetter }
+    , { name = "U+02B0 modifier letter small h", char = '\u{02B0}', want = ModifierLetter }
+    , { name = "an ideograph is an other letter", char = '中', want = OtherLetter }
+    , { name = "a combining acute accent is nonspacing", char = '\u{0301}', want = NonspacingMark }
+    , { name = "Devanagari visarga is a spacing mark", char = '\u{0903}', want = SpacingMark }
+    , { name = "the combining keycap encloses", char = '\u{20E3}', want = EnclosingMark }
+    , { name = "7 is a decimal number", char = '7', want = DecimalNumber }
+    , { name = "an Arabic-Indic three is a decimal number", char = '\u{0663}', want = DecimalNumber }
+    , { name = "Roman numeral twelve is a letter number", char = '\u{216B}', want = LetterNumber }
+    , { name = "one half is an other number", char = '½', want = OtherNumber }
+    , { name = "the low line connects", char = '_', want = ConnectorPunctuation }
+    , { name = "the hyphen-minus is a dash", char = '-', want = DashPunctuation }
+    , { name = "( opens", char = '(', want = OpenPunctuation }
+    , { name = ") closes", char = ')', want = ClosePunctuation }
+    , { name = "« is an initial quote", char = '«', want = InitialPunctuation }
+    , { name = "» is a final quote", char = '»', want = FinalPunctuation }
+    , { name = "! is other punctuation", char = '!', want = OtherPunctuation }
+    , { name = "the ideographic comma is other punctuation", char = '、', want = OtherPunctuation }
+    , { name = "+ is a math symbol", char = '+', want = MathSymbol }
+    , { name = "$ is a currency symbol", char = '$', want = CurrencySymbol }
+    , { name = "^ is a modifier symbol", char = '^', want = ModifierSymbol }
+    , { name = "© is an other symbol", char = '©', want = OtherSymbol }
+    , { name = "an emoji is an other symbol", char = '😀', want = OtherSymbol }
+    , { name = "the space is a space separator", char = ' ', want = SpaceSeparator }
+    , { name = "the ideographic space is a space separator", char = '\u{3000}', want = SpaceSeparator }
+    , { name = "U+2028 is the line separator", char = '\u{2028}', want = LineSeparator }
+    , { name = "U+2029 is the paragraph separator", char = '\u{2029}', want = ParagraphSeparator }
+    , { name = "a line feed is a control", char = '\n', want = Control }
+    , { name = "DEL is a control", char = '\u{007F}', want = Control }
+    , { name = "NEL, a C1 control, is a control", char = '\u{0085}', want = Control }
+    , { name = "the soft hyphen is a format character", char = '\u{00AD}', want = Format }
+    , { name = "the zero width joiner is a format character", char = '\u{200D}', want = Format }
+    , { name = "U+E000 is private use", char = '\u{E000}', want = PrivateUse }
+    , { name = "plane 15 is private use, a first-and-last block", char = '\u{F1234}', want = PrivateUse }
+    , { name = "U+0378 is unassigned", char = '\u{0378}', want = Unassigned }
+    , { name = "U+10FFFF, a noncharacter, is unassigned", char = '\u{10FFFF}', want = Unassigned }
+    , { name = "a Hangul syllable inside its first-and-last block", char = '\u{AC01}', want = OtherLetter }
+    , { name = "an ideograph in extension B, a first-and-last block", char = '\u{20BB7}', want = OtherLetter }
+    , { name = "U+A7DD, new in Unicode 18.0, is uppercase", char = '\u{A7DD}', want = UppercaseLetter }
+    , { name = "a Jurchen character, new in Unicode 18.0, is a letter", char = '\u{18E00}', want = OtherLetter }
+    ]
+
+
+families : Array { name : String, got : Bool, want : Bool }
+families =
+    [ { name = "é is a letter, which Char.isAlpha says it is not", got = Category.isLetter 'é', want = True }
+    , { name = "ß is a letter", got = Category.isLetter 'ß', want = True }
+    , { name = "a Hangul jamo is a letter", got = Category.isLetter 'ㅎ', want = True }
+    , { name = "Thai ko kai is a letter", got = Category.isLetter '\u{0E01}', want = True }
+    , { name = "1 is not a letter", got = Category.isLetter '1', want = False }
+    , { name = "a combining accent is not a letter", got = Category.isLetter '\u{0301}', want = False }
+    , { name = "a combining accent is a mark", got = Category.isMark '\u{0301}', want = True }
+    , { name = "Thai mai han-akat is a mark", got = Category.isMark '\u{0E31}', want = True }
+    , { name = "a is not a mark", got = Category.isMark 'a', want = False }
+    , { name = "an Arabic-Indic three is a number", got = Category.isNumber '\u{0663}', want = True }
+    , { name = "Roman numeral twelve is a number", got = Category.isNumber '\u{216B}', want = True }
+    , { name = "x is not a number", got = Category.isNumber 'x', want = False }
+    , { name = "the ideographic full stop is punctuation", got = Category.isPunctuation '。', want = True }
+    , { name = "« is punctuation", got = Category.isPunctuation '«', want = True }
+    , { name = "$ is not punctuation", got = Category.isPunctuation '$', want = False }
+    , { name = "€ is a symbol", got = Category.isSymbol '€', want = True }
+    , { name = "an emoji is a symbol", got = Category.isSymbol '😀', want = True }
+    , { name = "! is not a symbol", got = Category.isSymbol '!', want = False }
+    , { name = "the ideographic space is a separator", got = Category.isSeparator '\u{3000}', want = True }
+    , { name = "the paragraph separator is a separator", got = Category.isSeparator '\u{2029}', want = True }
+    , { name = "a tab is not a separator: it is a control", got = Category.isSeparator '\t', want = False }
+    ]

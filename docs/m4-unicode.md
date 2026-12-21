@@ -1,9 +1,11 @@
 # Survey: `std/unicode`, starting with width
 
 Status: **width built, 2026-12-21 (Dgmk110, UN7).** It began as a survey the
-same day. **The second round, UN8 to UN14, is a survey** (2026-12-21):
+same day. **The second round, UN8 to UN14, was a survey** (2026-12-21) of
 character properties, normalization and case folding, and word boundaries,
-asked for by Gilbert before anything else needs them. `docs/unicode.md` U4 is
+asked for by Gilbert before anything else needs them. **Its first piece,
+categories and scripts, is built (Dgmk111, UN15).** Normalization and case
+folding are next. `docs/unicode.md` U4 is
 where the package was promised: normalization, locale-aware casing,
 Unicode-aware `Char` predicates, bidi, line breaking and word segmentation,
 "when someone needs them". The first need has come: how many terminal cells a
@@ -437,3 +439,49 @@ say that a name is letters, and that the file may be decomposed (NFD).
 and `Category` is a custom type. Word boundaries wait for a user. The parser's
 message is a register item (`open-items.md`, M4). The two pieces go ahead in
 the proposed order.
+
+## UN15 · Decisions, and what was built: categories and scripts
+
+**Dgmk111 · `Unicode.Category` and `Unicode.Script`, by UN14's answers**
+(Gilbert, 2026-12-21). UN14's first piece, built the same day:
+
+- `scripts/ucd-pins.tsv` pins `Scripts.txt`, `ScriptExtensions.txt` and
+  `PropertyValueAliases.txt` at 18.0.0. `scripts/unicode-tables.py` writes
+  `Unicode/Category/Table.geng` (each ASCII codepoint's category, and 3,439
+  runs from U+0080 without `Unassigned`, 121 KB of source),
+  `Unicode/Script/Table.geng` (178 codes and names, 995 script runs, 179
+  extension runs over 120 sets, 52 KB) and the whole of `Unicode/Script.geng`,
+  since a named value for each script has to live in the module that hides
+  `Script`'s constructor.
+- **`Category` is a custom type** of the thirty categories in UAX #44's order,
+  so a family is a range of indexes. Its constructors are hand-written and the
+  generator refuses a `type Category` whose order is not the table's. Unicode's
+  stability policy says "The enumeration of General_Category property values
+  is fixed. No new values will be added.", so a `when` over the thirty is safe
+  across bumps. It promises nothing of the kind for `Script` or `Word_Break`.
+  A type that exposes its constructors derives `Eq`, `Ord` and `Inspect`
+  without asking, and the compiler refuses a redundant `@derive`.
+- **`Script` is opaque** (`@derive(Eq, Ord, Inspect)`), ordered by ISO 15924
+  code, with `script`, `hasScript` (by `Script_Extensions`, which replaces a
+  character's `Common` or `Inherited`: `hasScript common '、'` is `False`),
+  `code`, `name`, `fromCode`, and a value for each script named for its UCD
+  name (`oldItalic`). The generator refuses a name that is a Geng keyword or
+  clashes with a function. ASCII is answered without the tables, Latin letters
+  and everything else `Common`, and the generator refuses a database that says
+  otherwise. So does `ScriptExtensions.txt` listing an ASCII codepoint.
+- `Unicode.Ranges`, not exposed, is the one copy of the halving search the
+  package's tables are read with. `Unicode.Width` moved onto it from its own
+  copy, which is one more binding in `unicode-width`'s link (95 to 96).
+- **The tables equal the database.** Read back out of the generated modules,
+  categories differ from `UnicodeData.txt`, scripts from `Scripts.txt` and
+  extension sets from `ScriptExtensions.txt` on no codepoint of the 1,114,112.
+  Python's `unicodedata` (Unicode 15.0) disagrees on two it assigns, U+0295
+  (`Ll` there, `Lo` in 18.0) and U+1171E (`Mn` there, `Mc`), which the
+  categories have changed to since.
+- Tests: `std/unicode/tests` gains `Categories` (63: one character of each
+  category, inside the first-and-last blocks, two letters new in 18.0, each
+  family in and out) and `Scripts` (43, two of them its order), 162 in all. A
+  wrong category for the C1 controls and a wrong script for ASCII letters fail
+  4 of them, and expecting `adlam` after `arabic` fails its test.
+  `corpus/accept/unicode-category-script`, 41 rows, passes on every target that
+  has `std/unicode`.

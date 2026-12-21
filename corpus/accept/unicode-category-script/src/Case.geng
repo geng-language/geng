@@ -1,0 +1,87 @@
+module Case exposing (results)
+
+{-| `std/unicode`'s `Unicode.Category` and `Unicode.Script` on every backend.
+
+`docs/m4-unicode.md` UN10 and UN15, Dgmk111. The answers are read from
+`UnicodeData.txt`, `Scripts.txt` and `ScriptExtensions.txt` at the pinned
+version (D68): the categories at both ends of the table and inside the blocks
+the file writes as a first and a last line, a letter new in Unicode 18.0, each
+family's predicate, and scripts by property and by extension. The tables are
+generated, and a backend reads them with `Array.get` and integer comparison
+only, so this case is for the reading, the ASCII answers given without the
+tables, and the derived `Inspect` of `Category`.
+
+`requires: unicode-version`, because stock has no `std/unicode`.
+
+-}
+
+import Unicode.Category as Category
+import Unicode.Script as Script
+
+
+category : String -> Char -> { name : String, value : String }
+category name c =
+    { name = "category " ++ name, value = Inspect.inspect (Category.category c) }
+
+
+yes : String -> Bool -> { name : String, value : String }
+yes name b =
+    { name = name
+    , value =
+        if b then
+            "True"
+
+        else
+            "False"
+    }
+
+
+script : String -> Char -> { name : String, value : String }
+script name c =
+    { name = "script " ++ name, value = Script.code (Script.script c) }
+
+
+results : Array { name : String, value : String }
+results =
+    [ category "'a'" 'a'
+    , category "'A'" 'A'
+    , category "U+0000" '\u{0000}'
+    , category "'~'" '~'
+    , category "U+007F" '\u{007F}'
+    , category "U+0080, the table's first" '\u{0080}'
+    , category "U+01C5 Dž" '\u{01C5}'
+    , category "U+0301" '\u{0301}'
+    , category "U+0903 visarga" '\u{0903}'
+    , category "U+216B Roman twelve" '\u{216B}'
+    , category "'«'" '«'
+    , category "U+2029" '\u{2029}'
+    , category "U+00AD" '\u{00AD}'
+    , category "U+0378" '\u{0378}'
+    , category "U+AC01, inside Hangul's block" '\u{AC01}'
+    , category "U+F1234, plane 15" '\u{F1234}'
+    , category "U+A7DD, new in 18.0" '\u{A7DD}'
+    , category "U+10FFFF, the last" '\u{10FFFF}'
+    , yes "isLetter 'é'" (Category.isLetter 'é')
+    , yes "isLetter '1'" (Category.isLetter '1')
+    , yes "isMark U+0E31" (Category.isMark '\u{0E31}')
+    , yes "isNumber U+0663" (Category.isNumber '\u{0663}')
+    , yes "isPunctuation '。'" (Category.isPunctuation '。')
+    , yes "isPunctuation '$'" (Category.isPunctuation '$')
+    , yes "isSymbol '😀'" (Category.isSymbol '😀')
+    , yes "isSeparator U+3000" (Category.isSeparator '\u{3000}')
+    , yes "isSeparator TAB" (Category.isSeparator '\t')
+    , script "'z'" 'z'
+    , script "'@'" '@'
+    , script "'ж'" 'ж'
+    , script "U+0301" '\u{0301}'
+    , script "U+20BB7" '\u{20BB7}'
+    , script "U+18E00 Jurchen, new in 18.0" '\u{18E00}'
+    , script "U+0378" '\u{0378}'
+    , yes "hasScript han '、'" (Script.hasScript Script.han '、')
+    , yes "hasScript common '、'" (Script.hasScript Script.common '、')
+    , yes "hasScript latin U+0301" (Script.hasScript Script.latin '\u{0301}')
+    , yes "hasScript inherited U+0301" (Script.hasScript Script.inherited '\u{0301}')
+    , { name = "name oldItalic", value = Script.name Script.oldItalic }
+    , yes "fromCode \"Thai\" == Just thai" (Script.fromCode "Thai" == Just Script.thai)
+    , yes "fromCode \"thai\" == Nothing" (Script.fromCode "thai" == Nothing)
+    ]

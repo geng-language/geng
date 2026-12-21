@@ -25,6 +25,7 @@ module: a caller that writes `"\u{001b}[1m"` skips it before measuring.
 
 -}
 
+import Unicode.Ranges as Ranges
 import Unicode.Width.Table as Table
 
 
@@ -103,7 +104,7 @@ clusterWidth cluster =
                 { first = False, width = widthOf code, prev = code }
 
             else if code == 0xFE0F || code == 0xFE0E then
-                if inRanges state.prev Table.variationBaseRanges then
+                if Ranges.within state.prev Table.variationBaseRanges then
                     { state
                         | width =
                             if code == 0xFE0F then
@@ -131,7 +132,7 @@ cell alone, or an emoji modifier or prepended mark, which take one alone.
 -}
 zeroInCluster : Int -> Bool
 zeroInCluster code =
-    widthOf code == 0 || (code >= 0x80 && inRanges code Table.clusterZeroRanges)
+    widthOf code == 0 || (code >= 0x80 && Ranges.within code Table.clusterZeroRanges)
 
 
 -- THE TABLE
@@ -149,7 +150,7 @@ widthOf code =
     else
         let
             run =
-                halve code Table.widthRuns 3 0 (Array.length Table.widthRuns // 3 - 1)
+                Ranges.find code Table.widthRuns 3
         in
         if run < 0 then
             1
@@ -161,46 +162,3 @@ widthOf code =
 
                 Nothing ->
                     1
-
-
-inRanges : Int -> Array Int -> Bool
-inRanges code table =
-    halve code table 2 0 (Array.length table // 2 - 1) >= 0
-
-
-{-| Binary search over a flat table of `stride`-wide blocks, each a range from
-its first element to its second, sorted: the index of the block holding `code`,
-or `-1`. `core`'s `Unicode.Lookup.halve`, which is not exposed.
--}
-halve : Int -> Array Int -> Int -> Int -> Int -> Int
-halve code table stride low high =
-    if low > high then
-        -1
-
-    else
-        let
-            mid =
-                low + (high - low) // 2
-
-            at =
-                mid * stride
-        in
-        when Array.get at table is
-            Just first ->
-                if code < first then
-                    halve code table stride low (mid - 1)
-
-                else
-                    when Array.get (at + 1) table is
-                        Just end ->
-                            if code > end then
-                                halve code table stride (mid + 1) high
-
-                            else
-                                mid
-
-                        Nothing ->
-                            -1
-
-            Nothing ->
-                -1

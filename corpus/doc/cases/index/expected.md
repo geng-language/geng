@@ -153,8 +153,10 @@ A TOML 1.1 parser that preserves comments and formatting
 
 ## unicode 0.1.0  (standard)
 
-What Unicode says beyond core: how many terminal cells text takes
+Unicode beyond core: categories, scripts, terminal cell widths
 
+- Unicode.Category: What kind of character a character is: its general category, from the Unicode Character Database at `Geng.unicodeVers...
+- Unicode.Script: The script a character belongs to, from the Unicode Character Database at `Geng.unicodeVersion` (UAX #24).
 - Unicode.Width: How many cells of a terminal text takes.
 
 ## url 0.1.0  (standard)
