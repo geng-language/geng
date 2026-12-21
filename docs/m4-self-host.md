@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -1761,3 +1761,78 @@ them alone took 25 to 40 s, and `scaling` alone passed, 1,585 counts judged
 and 0 failures. Since the cut a native build's points are tens of seconds of
 node each, so the 120 s limit has less room under load than it had: the
 scaling gate is one to run by itself.
+
+## SH28 · P3 step 7: measured (2026-12-21, on nene)
+
+Measured on nene's 32 cores, node 22.24.0. The front end's Core was staged
+afresh at HEAD (`GENG_STAGE_WRITE=front:`, 321 modules, 13 MB). Each
+measurement was taken with nothing else running, and a pass's time is best
+of two.
+
+**A build of `compiler/`** in a copy beside it, `node app make Main` with the
+tree's backend and standard library, at HEAD and in a worktree at 4fb5f01a7
+(the last commit before the cut):
+
+| | before the cut | after the cut |
+|---|---:|---:|
+| warm, nothing changed | 12.1 s wall, 23.5 s user | 38.1 s, 53.0 s |
+| cold, empty `.geng` and `GENG_HOME` | 26.0 s, 48.1 s | 60.9 s, 90.0 s |
+| peak RSS | 1.5 to 1.7 GB | 4.3 GB |
+
+Before the cut the build is §SH18's again (12.09 s and 25.80 s). The cut adds
+26 s to a warm build, which is §SH19's estimate ("some 25 s ... until the
+host is native"). A warm build still runs every pass, since they are
+whole-program; the passes take about 24.5 s of it and erasing 4.2 s (below).
+
+**The passes on the front end's Core**, through the bench driver: on node, and
+natively. The native driver is the node one with `Os.File`, `Os.Directory`
+and `Os.Env` in place of `FileSystem` and `Node`, built under clang as
+`bench/js/native` is. Every stage it writes is the node driver's byte for
+byte, and the last stage of each list is the binary's. The binary's time for
+a pass is the difference between two cumulative runs from `front`, as §SH19
+measured it, so a step under 0.1 s is within its noise. The totals leave the erase out.
+
+| pass | binary | Geng, node | Geng, native |
+|---|---:|---:|---:|
+| erase (read, erase, write) | 4.5 s | 4.2 s | 1.6 s |
+| specialize | 0.39 | 2.35 | 0.49 |
+| foldspec | 0.90 | 2.12 | 0.70 |
+| transient, arraypop | 0.02 | 1.00 | 0.29 |
+| inlinematch | 0.76 | 2.94 | 0.89 |
+| float, floatin, mutual | 0.50 | 2.18 | 0.73 |
+| tailcall, case | 0.34 | 1.13 | 0.37 |
+| inplace | 3.75 | 12.81 | 6.26 |
+| **node's list** | **6.7** | **24.5** | **9.7** |
+| mono | 0.68 | 0.97 | 0.60 |
+| inline | 2.15 | 7.62 | 2.24 |
+| inplace, in native's list | 5.19 | 17.38 | 11.57 |
+| drop | 5.26 | 17.20 | 14.70 |
+| appends | 26.50 | 155.9 | 199.8 |
+| **native's list** | **42.5** | **209** | **233** |
+
+On node's list Geng takes 3.7 times the binary's time on node and 1.5 times
+natively; most passes run three to five times faster natively than on
+node. **`inplace`, `drop` and `appends` do not:** natively they take 0.67,
+0.85 and **1.28** times their node times, and `appends`, 200 s, is 7.5
+times the binary's. A native compiler is Dnene187's end state, and
+Gilbert's aim is that native beats node, so this is the one result here
+that asks for work. §SH29 profiles it.
+
+**Pretenuring (§SH23's question).** `appends` alone on node: 158.8 s and
+161.4 s as it is, 151.5 s and 153.7 s with `--no-allocation-site-pretenuring`.
+That is 5%, not the bimodal 77 s against 102 s of §SH23, so the worker keeps
+V8's default.
+
+**`appends` on node (§SH22's question).** 155 s, against 33 s for the binary
+on this input (its read and write included). Its time is spread over the
+walk the fixed point repeats (`fixFacts` 107 s inclusive, `definition`,
+`walkS`, `letsS`, `caseS`), `Dict` updates and the collector (21%), with
+no one function in front. The fixed point is the binary's and already walks
+again only the definitions whose callees' facts changed. Nothing about it
+is quadratic in a way the corpus or the scaling probes show (§SH27): it is
+the ratio between Geng and the Haskell, as large as it is because
+`appends` is the binary's slowest pass too.
+
+**What is open.** Native `inplace`, `drop` and `appends` (§SH29), and
+`Specialize`'s string witness keys (§SH27). The `precut` worktree is kept
+until §SH29, since it is what "before the cut" is measured with.
