@@ -9066,6 +9066,15 @@ every milestone piece starts (a survey that is meant to find things):
       were fixed; `scaling` fails only `type-depth` at 4,096, where every
       node's type is walked and Geng's Core types have no identity. The
       worker's heap is three quarters of the memory the process may use.*
+      *Dnene195 and Dnene196, 2026-12-21, on nene (`m4-self-host.md`
+      §SH26, §SH27): Geng's Core types carry an interned id, height and
+      closed and named flags, from an `@externPure` table with a node, a C
+      and an Erlang form; `InPlace` and `FloatIn` answer per type from a
+      table by id, the closed and alias questions read the flags, and the
+      wire writer keys its type table on the id. `Specialize` builds a
+      nested witness once. `scaling` passes, `type-depth` at 4,096 too;
+      what still grows faster than the program is `Specialize`'s string
+      witness keys (D746's ids would end it).*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

@@ -191,7 +191,7 @@ binds (m2-interop.md §EI16). It follows `render` case for case.
 varsIn : Table -> Core.Type -> Set String -> Set String
 varsIn theTable type_ acc =
     when type_ is
-        Core.TVar name ->
+        Core.TVar { name = name } ->
             Set.set name acc
 
         Core.TCon c ->
@@ -316,7 +316,7 @@ peel theTable type_ wanted taken =
                             f.result
 
                         else
-                            Core.TFun { args = rest, result = f.result }
+                            Core.tFun { args = rest, result = f.result }
                 in
                 peel theTable
                     onwards
@@ -362,7 +362,7 @@ only ever a declaration's own parameters; anywhere else a variable is `any()`.
 render : Table -> Set String -> Core.Type -> String
 render theTable vars type_ =
     when type_ is
-        Core.TVar name ->
+        Core.TVar { name = name } ->
             if Set.member name vars then
                 typeVar name
 
@@ -439,7 +439,7 @@ padded wanted args =
         Array.takeFirst wanted args
 
     else
-        args ++ Array.repeat (wanted - Array.length args) (Core.TVar "")
+        args ++ Array.repeat (wanted - Array.length args) (Core.tVar "")
 
 
 strip : Core.Type -> Core.Type

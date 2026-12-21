@@ -337,7 +337,7 @@ group home ty sp ms outside inner made0 =
             formAndMade.form
 
         fnType =
-            Core.TFun { args = Array.map .type_ form.params, result = result }
+            Core.tFun { args = Array.map .type_ form.params, result = result }
 
         call args i =
             node (Core.EApp { fn = node (Core.EVar fn) fnType, args = form.callOf i args }) result
@@ -454,7 +454,7 @@ bySum home n sp members made =
                 members
 
         dataType =
-            Core.TCon { name = dataName, args = Array.map Core.TVar vars }
+            Core.tCon { name = dataName, args = Array.map Core.tVar vars }
 
         ctors =
             Array.indexedMap
@@ -705,7 +705,7 @@ them). -}
 typeVars : Type -> Array String
 typeVars t =
     when t is
-        Core.TVar n ->
+        Core.TVar { name = n } ->
             [ n ]
 
         Core.TCon c ->
@@ -730,7 +730,7 @@ typeVars t =
 
 intT : Type
 intT =
-    Core.TCon { name = { home = { package = "core", module_ = "Basics" }, name = "Int" }, args = [] }
+    Core.tCon { name = { home = { package = "core", module_ = "Basics" }, name = "Int" }, args = [] }
 
 
 typesEq : Array Type -> Array Type -> Bool

@@ -1,9 +1,10 @@
-module Geng.Pass.Affine exposing (declared, holds, mayHold)
+module Geng.Pass.Affine exposing (Holding, declared, holding, holds, mayHold, mayHoldBy)
 
 {-| Which types hold an affine value: `Core/Affine.hs` (geng-lang `m4-own.md`
 D976; `m4-self-host.md` §SH20). The sets are of `Walk.qualKey`s.
 -}
 
+import Dict exposing (Dict)
 import Geng.Core as Core exposing (Type)
 import Geng.Pass.Walk as Walk
 import Set exposing (Set)
@@ -83,3 +84,85 @@ mayHold affine t =
 
         Core.TForall f ->
             mayHold affine f.body
+
+
+{-| `mayHold`'s answer for every type a program's expressions and binders
+have, by `Core.typeId`, each made once from its children's (Dnene195,
+`m4-self-host.md` §SH27): asked of each variable's type, the walk made a
+type n deep cost n at each of n variables. -}
+type alias Holding =
+    { affine : Set String
+    , table : Dict Int Bool
+    }
+
+
+holding : Set String -> Array Core.Module -> Holding
+holding affine modules =
+    let
+        empty =
+            { affine = affine, table = Dict.empty }
+
+        add t table =
+            if Dict.member (Core.typeId t) table then
+                table
+
+            else
+                let
+                    below =
+                        Array.foldl add table (children t)
+                in
+                Dict.set (Core.typeId t) (holdNode affine (mayHoldBy { affine = affine, table = below }) t) below
+
+        expr e table =
+            Array.foldl expr (Array.foldl (\b acc -> add b.type_ acc) (add e.type_ table) (Walk.binders e.node)) (Walk.children e)
+    in
+    { empty | table = Array.foldl (\m table -> Array.foldl (\b acc -> expr b.value acc) table m.defs) Dict.empty modules }
+
+
+{-| `mayHold`, from the table where the type is in it. -}
+mayHoldBy : Holding -> Type -> Bool
+mayHoldBy h t =
+    when Dict.get (Core.typeId t) h.table is
+        Just answer ->
+            answer
+
+        Nothing ->
+            holdNode h.affine (mayHoldBy h) t
+
+
+holdNode : Set String -> (Type -> Bool) -> Type -> Bool
+holdNode affine child t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        Core.TFun _ ->
+            True
+
+        Core.TCon c ->
+            Set.member (Walk.qualKey c.name) affine || Array.any child c.args
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> child f.type_) r.fields
+
+        Core.TForall f ->
+            child f.body
+
+
+children : Type -> Array Type
+children t =
+    when t is
+        Core.TVar _ ->
+            []
+
+        Core.TCon c ->
+            c.args
+
+        Core.TFun f ->
+            Array.pushLast f.result f.args
+
+        Core.TRecord r ->
+            Array.map .type_ r.fields
+
+        Core.TForall f ->
+            [ f.body ]

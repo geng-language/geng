@@ -1382,10 +1382,10 @@ answers whatever the task ended with (D420).
 -}
 taskOut : Inbound.Types -> Array Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
 taskOut types args value state =
-    Inbound.outward types (Maybe.withDefault (Core.TVar "?") (Array.get 1 args)) state
+    Inbound.outward types (Maybe.withDefault (Core.tVar "?") (Array.get 1 args)) state
         |> Result.andThen
             (\ok ->
-                Inbound.outward types (Maybe.withDefault (Core.TVar "?") (Array.get 0 args)) ok.state
+                Inbound.outward types (Maybe.withDefault (Core.tVar "?") (Array.get 0 args)) ok.state
                     |> Result.map
                         (\err ->
                             let
@@ -1463,7 +1463,7 @@ splitAt type_ wanted taken =
                         f.result
 
                      else
-                        Core.TFun { args = rest, result = f.result }
+                        Core.tFun { args = rest, result = f.result }
                     )
                     wanted
                     (taken ++ Array.takeFirst room f.args)
@@ -1782,10 +1782,10 @@ externDefinition ctx at ext gengName state =
                             (\r -> { body = Inbound.apply r.norm (label "result") (call marshalled.out), state = r.state })
 
                 else
-                    completion ctx.types ext.args (label "success") (Maybe.withDefault (Core.TVar "?") (taskArg 1 ext.type_)) "Succeed" marshalled.state
+                    completion ctx.types ext.args (label "success") (Maybe.withDefault (Core.tVar "?") (taskArg 1 ext.type_)) "Succeed" marshalled.state
                         |> Result.andThen
                             (\ok ->
-                                completion ctx.types ext.args (label "failure") (Maybe.withDefault (Core.TVar "?") (taskArg 0 ext.type_)) "Fail" ok.state
+                                completion ctx.types ext.args (label "failure") (Maybe.withDefault (Core.tVar "?") (taskArg 0 ext.type_)) "Fail" ok.state
                                     |> Result.andThen
                                         (\err ->
                                             let
@@ -1807,10 +1807,10 @@ externDefinition ctx at ext gengName state =
                                                     Ok { body = start ++ ", direct)", state = err.state }
 
                                                 Just direct ->
-                                                    completion ctx.types ext.args (label "success") (Maybe.withDefault (Core.TVar "?") (taskArg 1 ext.type_)) "(fun geng_rt:direct_ok/1)" err.state
+                                                    completion ctx.types ext.args (label "success") (Maybe.withDefault (Core.tVar "?") (taskArg 1 ext.type_)) "(fun geng_rt:direct_ok/1)" err.state
                                                         |> Result.andThen
                                                             (\dok ->
-                                                                completion ctx.types ext.args (label "failure") (Maybe.withDefault (Core.TVar "?") (taskArg 0 ext.type_)) "(fun geng_rt:direct_error/1)" dok.state
+                                                                completion ctx.types ext.args (label "failure") (Maybe.withDefault (Core.tVar "?") (taskArg 0 ext.type_)) "(fun geng_rt:direct_error/1)" dok.state
                                                                     |> Result.map
                                                                         (\derr ->
                                                                             { body =
@@ -1914,7 +1914,7 @@ built to hold values of it (`m2-interop.md` §EI23.5).
 believedVar : Array Core.Type -> Core.Type -> Maybe String
 believedVar args type_ =
     when type_ is
-        Core.TVar name ->
+        Core.TVar { name = name } ->
             if Array.any (\arg -> Array.member name (produces arg)) args then
                 Just name
 
@@ -1931,7 +1931,7 @@ produces type_ =
         Core.TForall f ->
             produces f.body
 
-        Core.TVar name ->
+        Core.TVar { name = name } ->
             [ name ]
 
         Core.TFun f ->
@@ -2025,7 +2025,7 @@ outbound types labels type_ value state =
 
         Core.TCon c ->
             if c.name.home.package == "core" && c.name.home.module_ == "Source" && c.name.name == "Source" then
-                Inbound.normalizer types (Maybe.withDefault (Core.TVar "?") (Array.first c.args)) state
+                Inbound.normalizer types (Maybe.withDefault (Core.tVar "?") (Array.first c.args)) state
                     |> Result.map
                         (\r ->
                             { expr =

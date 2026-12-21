@@ -358,7 +358,7 @@ splitOut type_ =
     if Array.length arrows.args >= 1 && isNamed "Extern" "Handle" (Just arrows.result) then
         Just
             { holes = Array.dropLast 1 arrows.args
-            , subject = Maybe.withDefault (Core.TVar "?") (Array.last arrows.args)
+            , subject = Maybe.withDefault (Core.tVar "?") (Array.last arrows.args)
             }
 
     else
@@ -487,7 +487,7 @@ rebuild args result =
         result
 
     else
-        Core.TFun { args = args, result = result }
+        Core.tFun { args = args, result = result }
 
 
 isNamed : String -> String -> Maybe Core.Type -> Bool
@@ -735,7 +735,7 @@ comparator types type_ state =
         Core.TForall f ->
             comparator types f.body state
 
-        Core.TVar name ->
+        Core.TVar { name = name } ->
             Err
                 ("a Dict or a Set whose key is the type variable `"
                     ++ name
@@ -1092,20 +1092,20 @@ many types holes list state =
 substitute : Dict String Core.Type -> Core.Type -> Core.Type
 substitute bound type_ =
     when type_ is
-        Core.TVar name ->
+        Core.TVar { name = name } ->
             Maybe.withDefault type_ (Dict.get name bound)
 
         Core.TCon c ->
-            Core.TCon { c | args = Array.map (substitute bound) c.args }
+            Core.tCon { name = c.name, args = Array.map (substitute bound) c.args }
 
         Core.TFun f ->
-            Core.TFun { args = Array.map (substitute bound) f.args, result = substitute bound f.result }
+            Core.tFun { args = Array.map (substitute bound) f.args, result = substitute bound f.result }
 
         Core.TRecord r ->
-            Core.TRecord { r | fields = Array.map (\f -> { f | type_ = substitute bound f.type_ }) r.fields }
+            Core.tRecord { fields = Array.map (\f -> { f | type_ = substitute bound f.type_ }) r.fields, row = r.row, alias = r.alias }
 
         Core.TForall f ->
-            Core.TForall { f | body = substitute (Array.foldl Dict.remove bound f.vars) f.body }
+            Core.tForall { vars = f.vars, constraints = f.constraints, body = substitute (Array.foldl Dict.remove bound f.vars) f.body }
 
 
 -- WHICH TYPES ARE WHICH
@@ -1203,7 +1203,7 @@ type one normalizer. Record fields are already alphabetical in Core.
 render : Core.Type -> String
 render type_ =
     when type_ is
-        Core.TVar name ->
+        Core.TVar { name = name } ->
             name
 
         Core.TCon c ->

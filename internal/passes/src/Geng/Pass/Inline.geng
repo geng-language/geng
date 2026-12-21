@@ -1889,21 +1889,21 @@ refine a b =
         when { x = a, y = b } is
             { x = Core.TCon c, y = Core.TCon d } ->
                 if c.name == d.name && Array.length c.args == Array.length d.args then
-                    Core.TCon { name = c.name, args = Array.map2 refine c.args d.args }
+                    Core.tCon { name = c.name, args = Array.map2 refine c.args d.args }
 
                 else
                     a
 
             { x = Core.TFun f, y = Core.TFun g } ->
                 if Array.length f.args == Array.length g.args then
-                    Core.TFun { args = Array.map2 refine f.args g.args, result = refine f.result g.result }
+                    Core.tFun { args = Array.map2 refine f.args g.args, result = refine f.result g.result }
 
                 else
                     a
 
             { x = Core.TRecord r, y = Core.TRecord s } ->
                 if Array.map .field r.fields == Array.map .field s.fields then
-                    Core.TRecord { fields = Array.map2 (\f g -> { field = f.field, type_ = refine f.type_ g.type_ }) r.fields s.fields, row = r.row, alias = Nothing }
+                    Core.tRecord { fields = Array.map2 (\f g -> { field = f.field, type_ = refine f.type_ g.type_ }) r.fields s.fields, row = r.row, alias = Nothing }
 
                 else
                     a

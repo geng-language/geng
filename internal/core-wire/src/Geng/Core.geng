@@ -41,6 +41,16 @@ module Geng.Core exposing
     , Target(..)
     , Transparency(..)
     , Type(..)
+    , TypeMeta
+    , tCon
+    , tForall
+    , tFun
+    , tRecord
+    , tVar
+    , typeClosed
+    , typeHeight
+    , typeId
+    , typeNamed
     )
 
 {-| Core as a Geng value: the IR `compiler/src/Core/AST.hs` declares in the
@@ -149,13 +159,264 @@ type alias Span =
 {-| A type, spelled out. On the wire this is an index into `Module.types` and
 the table is hash-consed (D94); here a type holds its children, and `write`
 interns them again.
+
+**Every type carries its `meta`** (`m4-self-host.md` §SH26, Dnene195, the
+binary's D743): an id from one table for the life of the process, so two
+equal types have one id however they were built, its height, and whether it
+is closed and whether it names a record alias. Build one only through
+`tVar`, `tCon`, `tFun`, `tRecord` and `tForall`, which work the `meta` out
+from the children's; match on the constructors as before. `==` is the ids';
+`compare` is the order the derived instance had, answering `EQ` at once
+where two subtrees' ids agree. **An id decides equality and nothing else**:
+the order types are first built, and with it every id, is not part of what
+a build means, so nothing written in order may be keyed on one.
 -}
 type Type
-    = TVar String
-    | TCon { name : QualName, args : Array Type }
-    | TFun { args : Array Type, result : Type }
-    | TRecord { fields : Array FieldType, row : Maybe String, alias : Maybe QualName }
-    | TForall { vars : Array String, constraints : Array Constraint, body : Type }
+    = TVar { name : String, meta : TypeMeta }
+    | TCon { name : QualName, args : Array Type, meta : TypeMeta }
+    | TFun { args : Array Type, result : Type, meta : TypeMeta }
+    | TRecord { fields : Array FieldType, row : Maybe String, alias : Maybe QualName, meta : TypeMeta }
+    | TForall { vars : Array String, constraints : Array Constraint, body : Type, meta : TypeMeta }
+
+
+{-| What a type knows of itself: its id in this process's table, one more
+than its tallest child's height (a variable is 1; a constraint's type is
+inside its `TForall`), whether no type variable is in it, bound or free, and
+whether a record named as an alias is in it anywhere (TO31). -}
+type alias TypeMeta =
+    { id : Int, height : Int, closed : Bool, named : Bool }
+
+
+instance Eq Type where
+    eq a b =
+        typeId a == typeId b
+
+
+instance Ord Type where
+    compare a b =
+        if typeId a == typeId b then
+            EQ
+
+        else
+            compareNodes a b
+
+
+{-| The derived order: the constructors in the order they are declared, then
+each one's fields in alphabetical order, its `meta` left out. -}
+compareNodes : Type -> Type -> Order
+compareNodes a b =
+    when { a = a, b = b } is
+        { a = TVar x, b = TVar y } ->
+            compare x.name y.name
+
+        { a = TCon x, b = TCon y } ->
+            thenCompare (compare x.args y.args) (\_ -> compare x.name y.name)
+
+        { a = TFun x, b = TFun y } ->
+            thenCompare (compare x.args y.args) (\_ -> compare x.result y.result)
+
+        { a = TRecord x, b = TRecord y } ->
+            thenCompare (compare x.alias y.alias) (\_ -> thenCompare (compare x.fields y.fields) (\_ -> compare x.row y.row))
+
+        { a = TForall x, b = TForall y } ->
+            thenCompare (compare x.body y.body) (\_ -> thenCompare (compare x.constraints y.constraints) (\_ -> compare x.vars y.vars))
+
+        _ ->
+            compare (typeRank a) (typeRank b)
+
+
+thenCompare : Order -> ({} -> Order) -> Order
+thenCompare first next =
+    when first is
+        EQ ->
+            next {}
+
+        _ ->
+            first
+
+
+typeRank : Type -> Int
+typeRank t =
+    when t is
+        TVar _ ->
+            0
+
+        TCon _ ->
+            1
+
+        TFun _ ->
+            2
+
+        TRecord _ ->
+            3
+
+        TForall _ ->
+            4
+
+
+typeMeta : Type -> TypeMeta
+typeMeta t =
+    when t is
+        TVar v ->
+            v.meta
+
+        TCon c ->
+            c.meta
+
+        TFun f ->
+            f.meta
+
+        TRecord r ->
+            r.meta
+
+        TForall f ->
+            f.meta
+
+
+{-| The type's number in this process's table. Equal types have equal ids;
+the number itself means nothing from one run to the next. -}
+typeId : Type -> Int
+typeId t =
+    (typeMeta t).id
+
+
+typeHeight : Type -> Int
+typeHeight t =
+    (typeMeta t).height
+
+
+{-| Whether no type variable appears in it, bound or free: a substitution
+leaves it as it is. -}
+typeClosed : Type -> Bool
+typeClosed t =
+    (typeMeta t).closed
+
+
+{-| Whether a record named as an alias is in it anywhere (TO31). -}
+typeNamed : Type -> Bool
+typeNamed t =
+    (typeMeta t).named
+
+
+tVar : String -> Type
+tVar name =
+    TVar { name = name, meta = { id = intern ("v" ++ str name), height = 1, closed = False, named = False } }
+
+
+{-| `Int`, `Array a`, `Dict k v`, `MyType a b`. -}
+tCon : { name : QualName, args : Array Type } -> Type
+tCon c =
+    TCon
+        { name = c.name
+        , args = c.args
+        , meta =
+            { id = intern ("c" ++ ids c.args ++ qual c.name)
+            , height = 1 + tallest c.args
+            , closed = Array.all typeClosed c.args
+            , named = Array.any typeNamed c.args
+            }
+        }
+
+
+{-| n-ary, per C3. -}
+tFun : { args : Array Type, result : Type } -> Type
+tFun f =
+    TFun
+        { args = f.args
+        , result = f.result
+        , meta =
+            { id = intern ("f" ++ ids f.args ++ ids [ f.result ])
+            , height = 1 + max (typeHeight f.result) (tallest f.args)
+            , closed = typeClosed f.result && Array.all typeClosed f.args
+            , named = typeNamed f.result || Array.any typeNamed f.args
+            }
+        }
+
+
+{-| Closed (`row = Nothing`) or open; fields alphabetical; `alias` the record
+alias it is written as, which only lowering gives one (TO31). -}
+tRecord : { fields : Array FieldType, row : Maybe String, alias : Maybe QualName } -> Type
+tRecord r =
+    let
+        types =
+            Array.map .type_ r.fields
+    in
+    TRecord
+        { fields = r.fields
+        , row = r.row
+        , alias = r.alias
+        , meta =
+            { id = intern ("r" ++ ids types ++ strs (Array.map .field r.fields) ++ maybeStr r.row ++ maybeStr (Maybe.map qual r.alias))
+            , height = 1 + tallest types
+            , closed = r.row == Nothing && Array.all typeClosed types
+            , named = r.alias /= Nothing || Array.any typeNamed types
+            }
+        }
+
+
+tForall : { vars : Array String, constraints : Array Constraint, body : Type } -> Type
+tForall f =
+    let
+        types =
+            Array.map .type_ f.constraints
+    in
+    TForall
+        { vars = f.vars
+        , constraints = f.constraints
+        , body = f.body
+        , meta =
+            { id = intern ("a" ++ ids [ f.body ] ++ ids types ++ strs f.vars ++ strs (Array.map (\c -> qual c.className) f.constraints))
+            , height = 1 + max (typeHeight f.body) (tallest types)
+            , closed = False
+            , named = typeNamed f.body || Array.any typeNamed types
+            }
+        }
+
+
+tallest : Array Type -> Int
+tallest types =
+    Array.foldl (\t acc -> max (typeHeight t) acc) 0 types
+
+
+{-| The children's ids, counted, so that no two nodes' keys are one string. -}
+ids : Array Type -> String
+ids types =
+    String.fromInt (Array.length types) ++ ":" ++ String.join "," (Array.map (\t -> String.fromInt (typeId t)) types) ++ ";"
+
+
+str : String -> String
+str text =
+    String.fromInt (String.count text) ++ ":" ++ text
+
+
+strs : Array String -> String
+strs texts =
+    String.fromInt (Array.length texts) ++ ":" ++ String.join "" (Array.map str texts)
+
+
+maybeStr : Maybe String -> String
+maybeStr m =
+    when m is
+        Just text ->
+            "j" ++ str text
+
+        Nothing ->
+            "n"
+
+
+qual : QualName -> String
+qual q =
+    str q.home.package ++ str q.home.module_ ++ str q.name
+
+
+{-| The one id for a node's key, from a table that lives as long as the
+process and is never emptied (Dnene195, the binary's D744): equal keys, one
+id. The key is the node with its children's ids, so a look-up costs the
+node's own size and not its type's. -}
+@externPure(js, "CoreTypes", "intern")
+@externPure(c, "geng_core_wire_intern")
+@externPure(erlang, "geng_core_wire_types", "intern")
+intern : String -> Int
 
 
 {-| One field of a record type. Fields are alphabetical everywhere they appear,

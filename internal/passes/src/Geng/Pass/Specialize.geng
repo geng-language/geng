@@ -80,7 +80,7 @@ witBuilt t e =
 typeKey : Type -> String
 typeKey t =
     when t is
-        Core.TVar n ->
+        Core.TVar { name = n } ->
             "v" ++ n ++ ";"
 
         Core.TCon c ->
@@ -196,7 +196,7 @@ typeRank t =
 compareType : Type -> Type -> Order
 compareType a b =
     when { a = a, b = b } is
-        { a = Core.TVar x, b = Core.TVar y } ->
+        { a = Core.TVar { name = x }, b = Core.TVar { name = y } } ->
             compare x y
 
         { a = Core.TCon x, b = Core.TCon y } ->
@@ -848,7 +848,7 @@ wit w fp =
 tyPrint : Type -> FP.Fingerprint -> FP.Fingerprint
 tyPrint t fp =
     when t is
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             FP.chars v (FP.chars "v" fp)
 
         Core.TCon c ->
@@ -965,7 +965,7 @@ nameOf names key =
 
 generic : Gens -> QualName -> Generic
 generic gens name =
-    Maybe.withDefault { binders = [], body = { node = Core.EGlobal name, type_ = Core.TVar "", span = noSpan }, type_ = Core.TVar "" } (Dict.get (Walk.qualKey name) gens)
+    Maybe.withDefault { binders = [], body = { node = Core.EGlobal name, type_ = Core.tVar "", span = noSpan }, type_ = Core.tVar "" } (Dict.get (Walk.qualKey name) gens)
 
 
 noSpan : Core.Span
@@ -1070,7 +1070,7 @@ witType known gens tys w =
 typeVariables : Type -> Set String
 typeVariables t =
     when t is
-        Core.TVar n ->
+        Core.TVar { name = n } ->
             Set.singleton n
 
         Core.TCon c ->
@@ -1107,7 +1107,7 @@ unquantified t =
 matchT : Type -> Type -> Dict String Type
 matchT declared actual =
     when { d = declared, a = actual } is
-        { d = Core.TVar v } ->
+        { d = Core.TVar { name = v } } ->
             Dict.singleton v actual
 
         { d = Core.TCon x, a = Core.TCon y } ->
@@ -1137,28 +1137,28 @@ substituteT sub t =
 
     else
         when t is
-            Core.TVar n ->
+            Core.TVar { name = n } ->
                 Maybe.withDefault t (Dict.get n sub)
 
             Core.TCon c ->
-                Core.TCon { name = c.name, args = Array.map (substituteT sub) c.args }
+                Core.tCon { name = c.name, args = Array.map (substituteT sub) c.args }
 
             Core.TFun f ->
-                Core.TFun { args = Array.map (substituteT sub) f.args, result = substituteT sub f.result }
+                Core.tFun { args = Array.map (substituteT sub) f.args, result = substituteT sub f.result }
 
             Core.TRecord r ->
                 if isClosed t then
                     t
 
                 else
-                    Core.TRecord { fields = Array.map (\fld -> { field = fld.field, type_ = substituteT sub fld.type_ }) r.fields, row = r.row, alias = Nothing }
+                    Core.tRecord { fields = Array.map (\fld -> { field = fld.field, type_ = substituteT sub fld.type_ }) r.fields, row = r.row, alias = Nothing }
 
             Core.TForall f ->
                 let
                     inner =
                         Array.foldl Dict.remove sub f.vars
                 in
-                Core.TForall
+                Core.tForall
                     { vars = f.vars
                     , constraints = Array.map (\c -> { className = c.className, type_ = substituteT inner c.type_ }) f.constraints
                     , body = substituteT inner f.body
@@ -1170,21 +1170,7 @@ a type its own substitution, which the Haskell returns as it is, alias and
 all. -}
 isClosed : Type -> Bool
 isClosed t =
-    when t is
-        Core.TVar _ ->
-            False
-
-        Core.TCon c ->
-            Array.all isClosed c.args
-
-        Core.TFun f ->
-            Array.all isClosed f.args && isClosed f.result
-
-        Core.TRecord r ->
-            r.row == Nothing && Array.all (\fld -> isClosed fld.type_) r.fields
-
-        Core.TForall _ ->
-            False
+    Core.typeClosed t
 
 
 discharged : Dict String Type -> Type -> Type
@@ -1202,7 +1188,7 @@ discharged sub t =
                 body
 
             else
-                Core.TForall { vars = left, constraints = [], body = body }
+                Core.tForall { vars = left, constraints = [], body = body }
 
         _ ->
             substituteT sub t
@@ -1838,7 +1824,7 @@ conversion q =
         when String.split "$" q.name is
             [ "", "i", cls, con, method ] ->
                 if (cls == "Num" && method == "fromInt") || (cls == "Fractional" && method == "fromFloat") then
-                    Just (Core.TCon { name = basics con, args = [] })
+                    Just (Core.tCon { name = basics con, args = [] })
 
                 else
                     Nothing

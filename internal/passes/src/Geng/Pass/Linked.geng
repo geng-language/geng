@@ -96,8 +96,9 @@ every binder's has no free type variable. -}
 monomorphic : Core.Bind -> Bool
 monomorphic b =
     let
+        -- a closed type has no variable at all, so asks no walk (Dnene195)
         closed t =
-            Set.isEmpty (freeVars t)
+            Core.typeClosed t || Set.isEmpty (freeVars t)
 
         patternTypes p =
             when p is
@@ -158,7 +159,7 @@ monomorphic b =
 freeVars : Type -> Set String
 freeVars t =
     when t is
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             Set.singleton v
 
         Core.TCon c ->

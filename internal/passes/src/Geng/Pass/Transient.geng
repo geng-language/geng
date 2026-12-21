@@ -238,7 +238,7 @@ setTwins dictTwins m =
                                                 if Array.length l.binders == u.n && isVersionType p.type_ then
                                                     let
                                                         twinType =
-                                                            Core.TFun { args = Array.pushFirst tInt ft.args, result = ft.result }
+                                                            Core.tFun { args = Array.pushFirst tInt ft.args, result = ft.result }
 
                                                         ownerB =
                                                             { name = "$owner", type_ = tInt, span = sp }
@@ -369,7 +369,7 @@ isVersionType t =
 
 tInt : Type
 tInt =
-    Core.TCon { name = { home = core "Basics", name = "Int" }, args = [] }
+    Core.tCon { name = { home = core "Basics", name = "Int" }, args = [] }
 
 
 isSetCtor : QualName -> Bool
@@ -429,13 +429,13 @@ loop owner twins q value =
                         qtType =
                             when value.type_ is
                                 Core.TFun f ->
-                                    Core.TFun { args = Array.pushFirst tInt f.args, result = f.result }
+                                    Core.tFun { args = Array.pushFirst tInt f.args, result = f.result }
 
                                 other ->
                                     other
 
                         unit =
-                            { node = Core.ERecord { fields = [] }, type_ = Core.TRecord { fields = [], row = Nothing, alias = Nothing }, span = sp }
+                            { node = Core.ERecord { fields = [] }, type_ = Core.tRecord { fields = [], row = Nothing, alias = Nothing }, span = sp }
 
                         fresh =
                             { node = Core.EPrim { op = owner, args = [ unit ] }, type_ = tInt, span = sp }
@@ -853,7 +853,7 @@ update ck fn =
             in
             if String.startsWith "$s" split.suffix && Set.member (Walk.qualKey twin) ck.twins then
                 Dict.get (moduleKey q.home ++ "\u{0000}" ++ split.base) updates
-                    |> Maybe.map (\u -> { twin = { node = Core.EGlobal twin, type_ = Core.TFun { args = Array.pushFirst tInt ft.args, result = ft.result }, span = fn.span }, n = u.n, at = u.at })
+                    |> Maybe.map (\u -> { twin = { node = Core.EGlobal twin, type_ = Core.tFun { args = Array.pushFirst tInt ft.args, result = ft.result }, span = fn.span }, n = u.n, at = u.at })
 
             else
                 Nothing

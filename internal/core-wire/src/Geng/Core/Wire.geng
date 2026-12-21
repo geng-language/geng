@@ -911,14 +911,14 @@ typeMember ctx member =
     when member is
         V7.Type_Var var ->
             string "var" ctx var
-                |> Result.map Core.TVar
+                |> Result.map Core.tVar
 
         V7.Type_Con (V7.TCon c) ->
             name_ "con.name" ctx c.name
                 |> Result.andThen
                     (\name ->
                         each "con.args" typeAt ctx c.args
-                            |> Result.map (\args -> Core.TCon { name = name, args = args })
+                            |> Result.map (\args -> Core.tCon { name = name, args = args })
                     )
 
         V7.Type_Fun (V7.TFun f) ->
@@ -926,7 +926,7 @@ typeMember ctx member =
                 |> Result.andThen
                     (\args ->
                         type_ "fun.result" ctx f.result
-                            |> Result.map (\result -> Core.TFun { args = args, result = result })
+                            |> Result.map (\result -> Core.tFun { args = args, result = result })
                     )
 
         V7.Type_Record (V7.TRecord r) ->
@@ -943,7 +943,7 @@ typeMember ctx member =
                 r.fields
                 |> Result.andThen
                     (\fields ->
-                        Result.map2 (\row named -> Core.TRecord { fields = fields, row = row, alias = named })
+                        Result.map2 (\row named -> Core.tRecord { fields = fields, row = row, alias = named })
                             (optional "record.row" stringAt ctx r.row)
                             (optional "record.alias" (name_ "record.alias") ctx r.alias)
                     )
@@ -966,7 +966,7 @@ typeMember ctx member =
                             |> Result.andThen
                                 (\constraints ->
                                     type_ "forall.body" ctx f.body
-                                        |> Result.map (\body -> Core.TForall { vars = vars, constraints = constraints, body = body })
+                                        |> Result.map (\body -> Core.tForall { vars = vars, constraints = constraints, body = body })
                                 )
                     )
 
@@ -2135,7 +2135,8 @@ the emitter looks a value up in.
 type alias Tables =
     { strings : Dict String Int
     , names : Dict Core.QualName Int
-    , types : Dict Core.Type Int
+    -- by `Core.typeId`: equal types have one id (Dnene195)
+    , types : Dict Int Int
     , stringList : Array String
     , nameList : Array Core.QualName
     , typeList : Array Core.Type
@@ -2148,13 +2149,15 @@ the order is stated over the content rather than over the walk (C6).
 type alias Seen =
     { strings : Set String
     , names : Set Core.QualName
-    , types : Set Core.Type
+    -- by `Core.typeId`, which only says which types are one: the table's
+    -- order is D94's, over the content
+    , types : Dict Int Core.Type
     }
 
 
 noneSeen : Seen
 noneSeen =
-    { strings = Set.empty, names = Set.empty, types = Set.empty }
+    { strings = Set.empty, names = Set.empty, types = Dict.empty }
 
 
 {-| D92: the empty string is index 0 and is never an entry. -}
@@ -2192,16 +2195,16 @@ seen is skipped whole, since everything inside it was seen with it.
 -}
 seeType : Core.Type -> Seen -> Seen
 seeType t seen =
-    if Set.member t seen.types then
+    if Dict.member (Core.typeId t) seen.types then
         seen
 
     else
         let
             started =
-                { seen | types = Set.set t seen.types }
+                { seen | types = Dict.set (Core.typeId t) t seen.types }
         in
         when t is
-            Core.TVar v ->
+            Core.TVar { name = v } ->
                 seeString v started
 
             Core.TCon c ->
@@ -2517,7 +2520,7 @@ tablesFor m =
             indexed nameList
 
         built =
-            buildTypes strings names (Set.toArray seen.types)
+            buildTypes strings names (Dict.values seen.types)
     in
     { strings = strings
     , names = names
@@ -2558,12 +2561,12 @@ ordering by height puts each entry after everything it references — which is
 what lets a reader resolve an entry the moment it has read it, and what lets
 the rest of the key be integers.
 -}
-buildTypes : Dict String Int -> Dict Core.QualName Int -> Array Core.Type -> { list : Array Core.Type, index : Dict Core.Type Int }
+buildTypes : Dict String Int -> Dict Core.QualName Int -> Array Core.Type -> { list : Array Core.Type, index : Dict Int Int }
 buildTypes strings names distinct =
     let
         byHeight =
             Array.foldl
-                (\t acc -> Dict.updateWithDefault (typeHeight t) [] (\group -> Array.pushLast t group) acc)
+                (\t acc -> Dict.updateWithDefault (Core.typeHeight t) [] (\group -> Array.pushLast t group) acc)
                 Dict.empty
                 distinct
     in
@@ -2572,7 +2575,7 @@ buildTypes strings names distinct =
             Array.foldl
                 (\entry state ->
                     { list = Array.pushLast entry.type_ state.list
-                    , index = Dict.set entry.type_ (Array.length state.list + 1) state.index
+                    , index = Dict.set (Core.typeId entry.type_) (Array.length state.list + 1) state.index
                     }
                 )
                 acc
@@ -2585,37 +2588,12 @@ buildTypes strings names distinct =
         byHeight
 
 
-{-| One more than the tallest type inside it; a `TVar` is 1. -}
-typeHeight : Core.Type -> Int
-typeHeight t =
-    when t is
-        Core.TVar _ ->
-            1
-
-        Core.TCon c ->
-            1 + tallest c.args
-
-        Core.TFun f ->
-            1 + tallest (Array.pushLast f.result f.args)
-
-        Core.TRecord r ->
-            1 + tallest (Array.map .type_ r.fields)
-
-        Core.TForall f ->
-            1 + tallest (Array.pushLast f.body (Array.map .type_ f.constraints))
-
-
-tallest : Array Core.Type -> Int
-tallest types =
-    Array.foldl (\t best -> max best (typeHeight t)) 0 types
-
-
 {-| The rest of D94's key, over a table that already holds every type shorter
 than this one: the constructor's tag, then the member's fields left to right,
 each list compared by its length and then element by element, every leaf as its
 index.
 -}
-typeSortKey : Dict String Int -> Dict Core.QualName Int -> Dict Core.Type Int -> Core.Type -> Array Int
+typeSortKey : Dict String Int -> Dict Core.QualName Int -> Dict Int Int -> Core.Type -> Array Int
 typeSortKey strings names table t =
     let
         strIx_ s =
@@ -2629,13 +2607,13 @@ typeSortKey strings names table t =
             Maybe.withDefault 0 (Dict.get q names)
 
         typeIx_ x =
-            Maybe.withDefault 0 (Dict.get x table)
+            Maybe.withDefault 0 (Dict.get (Core.typeId x) table)
 
         counted groups =
             [ Array.length groups ] ++ Array.flatten groups
     in
     when t is
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             [ 1, strIx_ v ]
 
         Core.TCon c ->
@@ -2702,7 +2680,7 @@ nameIx t q =
 
 typeIx : Tables -> Core.Type -> Result String UInt32
 typeIx t x =
-    when Dict.get x t.types is
+    when Dict.get (Core.typeId x) t.types is
         Just i ->
             Ok (UInt32.fromInt i)
 
@@ -2847,7 +2825,7 @@ typeMsg member =
 emitTypeEntry : Tables -> Core.Type -> Result String V7.Type
 emitTypeEntry t x =
     when x is
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             strIx t v
                 |> Result.map (\i -> typeMsg (V7.Type_Var i))
 

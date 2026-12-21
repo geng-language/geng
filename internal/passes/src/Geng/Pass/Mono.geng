@@ -203,7 +203,7 @@ provided =
 
 unit : Type
 unit =
-    Core.TRecord { fields = [], row = Nothing, alias = Nothing }
+    Core.tRecord { fields = [], row = Nothing, alias = Nothing }
 
 
 shapeType : Shape -> Type
@@ -213,10 +213,10 @@ shapeType s =
             unit
 
         Row fields ->
-            Core.TRecord { fields = Array.map (\f -> { field = f.field, type_ = shapeType f.shape }) fields, row = Nothing, alias = Nothing }
+            Core.tRecord { fields = Array.map (\f -> { field = f.field, type_ = shapeType f.shape }) fields, row = Nothing, alias = Nothing }
 
         _ ->
-            Core.TCon { name = { home = core "Basics", name = shapeName s }, args = [] }
+            Core.tCon { name = { home = core "Basics", name = shapeName s }, args = [] }
 
 
 shapeName : Shape -> String
@@ -908,7 +908,7 @@ match vars declared used acc =
             Array.foldl (\pair a -> match vars pair.p pair.t a) start (Array.map2 (\p t -> { p = p, t = t }) ps ts)
     in
     when { d = declared, u = used } is
-        { d = Core.TVar v } ->
+        { d = Core.TVar { name = v } } ->
             if Set.member v vars then
                 keepFirst v used acc
 
@@ -941,10 +941,10 @@ match vars declared used acc =
                     match vars pf.result tf.result fields
 
                 GT ->
-                    match vars (Core.TFun { args = Array.dropFirst n pf.args, result = pf.result }) tf.result fields
+                    match vars (Core.tFun { args = Array.dropFirst n pf.args, result = pf.result }) tf.result fields
 
                 LT ->
-                    match vars pf.result (Core.TFun { args = Array.dropFirst n tf.args, result = tf.result }) fields
+                    match vars pf.result (Core.tFun { args = Array.dropFirst n tf.args, result = tf.result }) fields
 
         { d = Core.TRecord p, u = Core.TRecord t } ->
             let
@@ -964,7 +964,7 @@ match vars declared used acc =
             when p.row is
                 Just r ->
                     if Set.member r vars then
-                        keepFirst r (Core.TRecord { fields = Array.keepIf (\g -> Basics.not (Array.any (\f -> f.field == g.field) p.fields)) t.fields, row = Nothing, alias = Nothing }) fields
+                        keepFirst r (Core.tRecord { fields = Array.keepIf (\g -> Basics.not (Array.any (\f -> f.field == g.field) p.fields)) t.fields, row = Nothing, alias = Nothing }) fields
 
                     else
                         fields
@@ -1012,13 +1012,13 @@ closeT tipe =
                 unit
 
             Core.TCon c ->
-                Core.TCon { name = c.name, args = Array.map closeT c.args }
+                Core.tCon { name = c.name, args = Array.map closeT c.args }
 
             Core.TFun f ->
-                Core.TFun { args = Array.map closeT f.args, result = closeT f.result }
+                Core.tFun { args = Array.map closeT f.args, result = closeT f.result }
 
             Core.TRecord r ->
-                Core.TRecord { fields = Array.map (\f -> { field = f.field, type_ = closeT f.type_ }) r.fields, row = Nothing, alias = Nothing }
+                Core.tRecord { fields = Array.map (\f -> { field = f.field, type_ = closeT f.type_ }) r.fields, row = Nothing, alias = Nothing }
 
             Core.TForall f ->
                 closeT f.body

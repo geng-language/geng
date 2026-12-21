@@ -1033,7 +1033,7 @@ site1 env ctx st fn g positions info orig args e =
                     copyT =
                         when fn.type_ is
                             Core.TFun f ->
-                                Core.TFun
+                                Core.tFun
                                     { args =
                                         Array.map .type_ c.caps ++ Array.indexedFoldl
                                                                     (\j t acc ->
@@ -1112,7 +1112,7 @@ keepFirst v t acc =
 rowMatch : Type -> Type -> Dict String Type -> Dict String Type
 rowMatch declared used acc =
     when { d = declared, u = used } is
-        { d = Core.TVar v } ->
+        { d = Core.TVar { name = v } } ->
             keepFirst v used acc
 
         { d = Core.TCon p, u = Core.TCon t } ->
@@ -1146,7 +1146,7 @@ rowMatch declared used acc =
             in
             when p.row is
                 Just r ->
-                    keepFirst r (Core.TRecord { fields = Array.keepIf (\g -> Basics.not (Array.any (\f -> f.field == g.field) p.fields)) t.fields, row = t.row, alias = Nothing }) fields
+                    keepFirst r (Core.tRecord { fields = Array.keepIf (\g -> Basics.not (Array.any (\f -> f.field == g.field) p.fields)) t.fields, row = t.row, alias = Nothing }) fields
 
                 Nothing ->
                     fields
@@ -1168,14 +1168,14 @@ rowSubst sub tipe =
 
     else
         when tipe is
-            Core.TVar v ->
+            Core.TVar { name = v } ->
                 Maybe.withDefault tipe (Dict.get v sub)
 
             Core.TCon c ->
-                Core.TCon { name = c.name, args = Array.map (rowSubst sub) c.args }
+                Core.tCon { name = c.name, args = Array.map (rowSubst sub) c.args }
 
             Core.TFun f ->
-                Core.TFun { args = Array.map (rowSubst sub) f.args, result = rowSubst sub f.result }
+                Core.tFun { args = Array.map (rowSubst sub) f.args, result = rowSubst sub f.result }
 
             Core.TRecord r ->
                 let
@@ -1184,44 +1184,31 @@ rowSubst sub tipe =
                 in
                 when r.row |> Maybe.andThen (\row -> Dict.get row sub) is
                     Just (Core.TRecord more) ->
-                        Core.TRecord { fields = Array.sortBy .field (fields ++ more.fields), row = more.row, alias = Nothing }
+                        Core.tRecord { fields = Array.sortBy .field (fields ++ more.fields), row = more.row, alias = Nothing }
 
-                    Just (Core.TVar v) ->
-                        Core.TRecord { fields = fields, row = Just v, alias = Nothing }
+                    Just (Core.TVar { name = v }) ->
+                        Core.tRecord { fields = fields, row = Just v, alias = Nothing }
 
                     _ ->
-                        Core.TRecord { fields = fields, row = r.row, alias = Nothing }
+                        Core.tRecord { fields = fields, row = r.row, alias = Nothing }
 
             Core.TForall f ->
                 let
                     inner =
                         Array.foldl Dict.remove sub f.vars
                 in
-                Core.TForall
+                Core.tForall
                     { vars = f.vars
                     , constraints = Array.map (\c -> { className = c.className, type_ = rowSubst inner c.type_ }) f.constraints
                     , body = rowSubst inner f.body
                     }
 
 
-{-| `Core.typeIsClosed`: no type variable, no row and no quantifier anywhere. -}
+{-| `Core.typeIsClosed`: no type variable, no row and no quantifier anywhere,
+read off the type's `meta` (Dnene195). -}
 isClosed : Type -> Bool
 isClosed t =
-    when t is
-        Core.TVar _ ->
-            False
-
-        Core.TCon c ->
-            Array.all isClosed c.args
-
-        Core.TFun f ->
-            Array.all isClosed f.args && isClosed f.result
-
-        Core.TRecord r ->
-            r.row == Nothing && Array.all (\f -> isClosed f.type_) r.fields
-
-        Core.TForall _ ->
-            False
+    Core.typeClosed t
 
 
 -- OPENING A WRAPPER
@@ -1252,7 +1239,7 @@ open env ctx st info fn args e =
                     Set.toArray (allTyVars l.body) |> Array.keepIf (\v -> Basics.not (Dict.member v sub0) && Set.member v callerVars)
 
                 sub =
-                    Dict.union sub0 (Array.foldl (\v acc -> Dict.set v (Core.TVar (v ++ qName k.n)) acc) Dict.empty clash)
+                    Dict.union sub0 (Array.foldl (\v acc -> Dict.set v (Core.tVar (v ++ qName k.n)) acc) Dict.empty clash)
 
                 ty =
                     Specialize.substituteT sub
@@ -1380,7 +1367,7 @@ specialise env ctx st g info known sp =
             Array.foldl (\k acc -> Dict.union acc (varTypes k.expr)) Dict.empty known
 
         caps =
-            Array.map (\n -> { name = n, type_ = Maybe.withDefault (Core.TVar "") (Dict.get n capTypes) }) capNames
+            Array.map (\n -> { name = n, type_ = Maybe.withDefault (Core.tVar "") (Dict.get n capTypes) }) capNames
 
         knownAt j =
             Array.any (\k -> k.index == j) known
@@ -1451,7 +1438,7 @@ specialise env ctx st g info known sp =
                         Set.toArray (tyVars info.type_) |> Array.keepIf (\v -> Basics.not (Dict.member v sub0) && Set.member v callerVars)
 
                     sub =
-                        Dict.union sub0 (Array.foldl (\v acc -> Dict.set v (Core.TVar (v ++ qName f.n)) acc) Dict.empty clash)
+                        Dict.union sub0 (Array.foldl (\v acc -> Dict.set v (Core.tVar (v ++ qName f.n)) acc) Dict.empty clash)
 
                     ty =
                         Specialize.substituteT sub
@@ -1497,7 +1484,7 @@ specialise env ctx st g info known sp =
                         Array.map .binder capBound.binders ++ params
 
                     copyType =
-                        Core.TFun { args = Array.map .type_ allParams, result = result }
+                        Core.tFun { args = Array.map .type_ allParams, result = result }
 
                     capVars =
                         Array.map (\cb -> var cb.binder sp) capBound.binders
@@ -1964,10 +1951,21 @@ varTypes e =
             Array.foldl (\c acc -> Dict.union acc (varTypes c)) Dict.empty (Walk.children e)
 
 
+{-| The type variables in the type, a quantifier's own left out; none in a
+closed type, which asks no walk (Dnene195). -}
 tyVars : Type -> Set String
 tyVars t =
+    if Core.typeClosed t then
+        Set.empty
+
+    else
+        tyVarsOpen t
+
+
+tyVarsOpen : Type -> Set String
+tyVarsOpen t =
     when t is
-        Core.TVar n ->
+        Core.TVar { name = n } ->
             Set.singleton n
 
         Core.TCon c ->

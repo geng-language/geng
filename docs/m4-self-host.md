@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -1634,5 +1634,130 @@ The released compiler requires a package whose externs do not serve every
 runtime to say so: `core-wire` declares `target = ["js", "native",
 "wasm"]`, since no BEAM program builds it. The C form is needed with the
 change, not later, since `bench/refine/blast` and `wide-records` build
-`core-wire` natively, and it takes a lock, since the native runtime may run
-Geng on more than one thread.
+`core-wire` natively. It needs no lock: Geng runs natively on one thread,
+the scheduler's (`m3-inplace.md` §IP7), until §N7.1 gives each thread its
+own.
+
+## SH27 · Dnene195 done: Core types carry an id (2026-12-21, on nene)
+
+**What changed.** `Geng.Core.Type`'s five constructors each carry a
+`meta : TypeMeta`, `{ id, height, closed, named }`, and a type is built only
+through `tVar`, `tCon`, `tFun`, `tRecord` and `tForall`, which work the meta
+out from the children's: the binary's `Core.Type` and its `intern` (D743,
+D744) in Geng's form. Matching is as before; `TVar` is now a record,
+`{ name, meta }`. `Eq` compares ids. `Ord` is the derived order it replaces,
+the constructors in declaration order, then each one's fields in alphabetical
+order with `meta` left out, and answers `EQ` at once when two subtrees' ids
+agree. The 171 construction sites and `TVar` matches in 31 files were
+rewritten by a script, and 12 record updates (`Core.tCon { c | args = … }`,
+which would carry the old `meta`) were spelled out field by field.
+
+**The table** is `Geng.Core.intern : String -> Int`, an `@externPure` with
+three forms, each a map from a node's key (a tag, its children's ids and its
+own names, every list and name length-prefixed so that no two nodes have
+one key) to an id, never emptied:
+
+| runtime | file | how |
+|---|---|---|
+| node | `src/Ext/CoreTypes.js` | a `Map`, ids `size + 1` |
+| native | `src/Ext/geng_core_wire_intern.c` | open addressing on FNV-1a, keys copied out of the heap; no lock, Geng runs natively on one thread (`m3-inplace.md` §IP7) |
+| BEAM | `src/Ext/geng_core_wire_types.erl` | a public named ETS table owned by a holder process of its own, so it outlives the process that first asks; an id is claimed with `ets:update_counter` and `insert_new`, so two processes interning one key at once agree, and the loser's number is a gap |
+
+The BEAM form was not in §SH26's plan: `refine`'s suite runs on the BEAM
+(`refine-beam`), and the first gate run failed it with `EXTERNS DO NOT SERVE
+THE TARGET`. `core-wire` declares `target = ["beam", "js", "native",
+"wasm"]`, sorted, since `resolve`'s `bootstrap.js` check compares the list
+as written with the front end's, which sorts it.
+
+**What uses the ids.**
+
+- `InPlace`'s five type predicates (`holdsRec`, `holdsEither`,
+  `holdsAffine`, `canHoldTransient`, `canHoldBuffer`) read one `TypeFacts`
+  record from a `Dict Int TypeFacts` made once per program over every type
+  its expressions and binders have, each entry from its children's: the
+  binary's `_typeInfo`, `_trInfo` and `_bufInfo`. A type not in the table is
+  answered by the same rules, from its children's facts.
+- `FoldSpec.isClosed` and `Specialize.isClosed` are `Core.typeClosed`;
+  `Erase.hasAlias` is `Core.typeNamed`.
+- The wire writer's type table is keyed on `Core.typeId`, both what a module
+  mentions and the index the emitter looks a type up in. The entries are
+  still ordered by height and then by `typeSortKey`, over the content, so
+  the order the ids were made in reaches nothing written.
+
+- `FloatIn` asks `Affine.mayHoldBy`, over an `Affine.Holding` made the same
+  way per program: `mayHold`'s answer by `Core.typeId`, each from its
+  children's. Its answer depends on the program's affine declarations, so
+  it cannot be a flag in the meta. At 4,096 `floatin` went from 6.6 s to
+  0.63 s without its write (0.32 s at 1,024), its output byte for byte the
+  same at both sizes. The first reading of the chain had put `floatin` at
+  0.14 s, which was the next pass's time.
+
+- `Walk.typeEq`, the Haskell's `==` (`InPlace`, `Mutual`, `Quad`), is
+  `Core.typeId a == Core.typeId b`; `FoldSpec.tyVars` and `Linked`'s
+  `monomorphic` answer a closed type without walking it.
+
+**A strict default.** `InPlace`'s table first looked a child up with
+`Maybe.withDefault (factsOf p c) (Dict.get … below)`, and Geng evaluates
+the default whether the look-up finds the child or not: every entry walked
+its whole type against the empty table, 529,457 misses at 1,024 for
+`inplace` alone, and the table bought little (`appends` 11.2 s to 4.7 s
+where it should have bought more). Looking the child up through
+`factsOf { p | facts = below }` took `appends` at 4,096 from about 15 s to
+7.3 s without its write, the output the same.
+
+`Specialize`'s witness keys are still strings (D746 would make them ids):
+its `demandGo`, `matchT` and `nameOf` are what still grows faster than the
+program, about 0.5 s at 4,096 under the profiler.
+
+**Measured,** the native pass chain on `type-depth` (each time is the
+pass's with its write, but `floatin`'s second, which is without; before is
+the chain with the meta and nothing using it yet):
+
+| pass | 1,024 before | 1,024 after | 4,096 after |
+|---|---|---|---|
+| specialize | 0.52 s | 0.50 s | 3.3 s |
+| foldspec | 0.39 s | 0.25 s | 0.45 s |
+| inline | 0.94 s | 0.81 s | 3.4 s |
+| floatin | 0.69 s | 0.55 s, then 0.32 s | 5.3 s, then 0.63 s |
+| inplace | 2.2 s | 1.7 s | 7.1 s |
+| drop | 3.6 s | 1.6 s | 7.1 s |
+| appends | 11.2 s | 4.7 s | 16.6 s |
+
+The scaling point that failed, `source/type-depth` at 4,096 on native-make
+and native-bin, built in 55 s after the first three steps, where it went
+past the 120 s `POINT_LIMIT`, and then failed the bound instead: its
+instructions above the size-2 baseline (174.2 G, the same to 0.1% over
+three runs: since the cut the worker's fixed cost is in every native
+build) grew 7.72 and 9.06 times a step. Measured three times, 1,024 was
+224.3 G twice and 238.0 G once, so the first ratio was 4.7 with an outlier
+and the second was real, 6.15. After the strict default, `typeEq` and the
+closed short cuts:
+
+| size | instructions | above the baseline | ratio |
+|---|---|---|---|
+| 2 | 174.2 G | | |
+| 256 | 183.7 G | 9.5 G | |
+| 1,024 | 218.8 to 220.3 G | 45.3 G | 4.8 |
+| 4,096 | 396.7 to 407.5 G | 228 G | 5.0 |
+
+and 22 s at 4,096. One run at 256 counted 214.4 G, the first after a
+rebuild. A compile probe's baseline and each of its points are one run
+each (`one_series`), so one run like it fails the gate; the margin left
+under 6 is small. Every stage of the chain at 1,024 is byte for byte the
+chain's before the change, after each of the three steps (the meta alone,
+`InPlace`'s table, the flags and the writer).
+
+**The gates.** All but `fmt-fuzz` (no syntax changed) were run: 19 of 22
+passed the first time. `suites` failed `refine-beam` and `resolve` failed
+`bootstrap.js`, the two fixes above; `scaling` was not reached. After the
+later fixes `bench/passes` holds `specialize`, `foldspec`, `mutual`,
+`floatin`, `inplace`, `drop` and `appends` to the binary on every corpus
+case (1,052, 1,650 and 711 stages on node, natively and on the BEAM), and
+the second run of every gate but `fmt-fuzz` passed 21 of 22. `scaling`
+failed there with eight timeouts at the largest sizes (`custom-type` and
+`derive` at 16,000, `derive-types` and `records` update at 4,000,
+`declarations` chain at 64,000), run beside `run` and `optimize`; three of
+them alone took 25 to 40 s, and `scaling` alone passed, 1,585 counts judged
+and 0 failures. Since the cut a native build's points are tens of seconds of
+node each, so the 120 s limit has less room under load than it had: the
+scaling gate is one to run by itself.

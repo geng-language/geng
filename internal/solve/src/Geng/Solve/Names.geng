@@ -1246,7 +1246,7 @@ variableToBothOnce var w =
 
 leaf : String -> Both
 leaf name =
-    { can = TVar name, core = Core.TVar name, row = Nothing, fun = Nothing }
+    { can = TVar name, core = Core.tVar name, row = Nothing, fun = Nothing }
 
 
 qual : T.ModuleName -> String -> Core.QualName
@@ -1281,7 +1281,7 @@ aliasOf home name canArgs real =
         , core =
             when real.core is
                 Core.TRecord { fields, row = Nothing, alias = Nothing } ->
-                    Core.TRecord { fields = fields, row = Nothing, alias = Just (qual home name) }
+                    Core.tRecord { fields = fields, row = Nothing, alias = Just (qual home name) }
 
                 other ->
                     other
@@ -1291,7 +1291,7 @@ aliasOf home name canArgs real =
 appOf : T.ModuleName -> String -> Array Both -> Both
 appOf home name args =
     { can = TType { home = home, name = name, args = Array.map .can args }
-    , core = Core.TCon { name = qual home name, args = Array.map .core args }
+    , core = Core.tCon { name = qual home name, args = Array.map .core args }
     , row = Nothing
     , fun = Nothing
     }
@@ -1309,7 +1309,7 @@ funOf a b =
                     { args = [ a.core ], result = b.core }
     in
     { can = TLambda { arg = a.can, result = b.can }
-    , core = Core.TFun sig
+    , core = Core.tFun sig
     , row = Nothing
     , fun = Just sig
     }
@@ -1318,7 +1318,7 @@ funOf a b =
 emptyRecord : Both
 emptyRecord =
     { can = TRecord { fields = Dict.empty, ext = Nothing }
-    , core = Core.TRecord { fields = [], row = Nothing, alias = Nothing }
+    , core = Core.tRecord { fields = [], row = Nothing, alias = Nothing }
     , row = Just { fields = [], row = Nothing }
     , fun = Nothing
     }
@@ -1328,7 +1328,7 @@ emptyRecordOf : T.Closure -> Both
 emptyRecordOf closure =
     when closure is
         T.Refined { home, name } ->
-            { emptyRecord | core = Core.TRecord { fields = [], row = Nothing, alias = Just (qual home name) } }
+            { emptyRecord | core = Core.tRecord { fields = [], row = Nothing, alias = Just (qual home name) } }
 
         _ ->
             emptyRecord
@@ -1350,7 +1350,7 @@ recordOf names fields ext =
 
                 Nothing ->
                     when ext.core is
-                        Core.TVar name ->
+                        Core.TVar { name = name } ->
                             { fields = own, row = Just name }
 
                         _ ->
@@ -1370,10 +1370,10 @@ recordOf names fields ext =
     , core =
         when { row = merged.row, alias = recordAlias ext.core } is
             { row = Nothing, alias = Just alias } ->
-                Core.TRecord { fields = merged.fields, row = Nothing, alias = Just alias }
+                Core.tRecord { fields = merged.fields, row = Nothing, alias = Just alias }
 
             _ ->
-                Core.TRecord { fields = merged.fields, row = merged.row, alias = Nothing }
+                Core.tRecord { fields = merged.fields, row = merged.row, alias = Nothing }
     , row = Just merged
     , fun = Nothing
     }

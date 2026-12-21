@@ -90,7 +90,7 @@ crossing ctx kind type_ args shape =
         subject =
             when kind is
                 Out ->
-                    Array.get holes spine.args |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing, alias = Nothing })
+                    Array.get holes spine.args |> Maybe.withDefault (Core.tRecord { fields = [], row = Nothing, alias = Nothing })
 
                 Check ->
                     after total type_
@@ -230,7 +230,7 @@ after k type_ =
                     after (k - count) f.result
 
                 else
-                    Core.TFun { f | args = Array.dropFirst k f.args }
+                    Core.tFun { args = Array.dropFirst k f.args, result = f.result }
 
             _ ->
                 type_
@@ -415,7 +415,7 @@ ctorReads info ctor types on =
     when info.flat is
         Just names ->
             [ { read = XRecord { layout = flatLayout names ctor, fields = Array.indexedMap (\i _ -> payload i) names }
-              , type_ = Core.TRecord { fields = Array.map2 (\name t -> { field = name, type_ = t }) names types, row = Nothing, alias = Nothing }
+              , type_ = Core.tRecord { fields = Array.map2 (\name t -> { field = name, type_ = t }) names types, row = Nothing, alias = Nothing }
               }
             ]
 
@@ -651,10 +651,10 @@ irrefutable known ctx path pattern read type_ =
                 element =
                     when type_ is
                         Core.TCon t ->
-                            Array.first t.args |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing, alias = Nothing })
+                            Array.first t.args |> Maybe.withDefault (Core.tRecord { fields = [], row = Nothing, alias = Nothing })
 
                         _ ->
-                            Core.TRecord { fields = [], row = Nothing, alias = Nothing }
+                            Core.tRecord { fields = [], row = Nothing, alias = Nothing }
             in
             when a.tail is
                 Just _ ->
@@ -702,7 +702,7 @@ irrefutable known ctx path pattern read type_ =
                                         fieldType =
                                             Array.findFirst (\x -> x.field == f.field) fieldTypes
                                                 |> Maybe.map (\x -> x.value.type_)
-                                                |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing, alias = Nothing })
+                                                |> Maybe.withDefault (Core.tRecord { fields = [], row = Nothing, alias = Nothing })
                                     in
                                     irrefutable known ctx (step i (tag 'S' path)) f.pattern (fieldOf read layout f.field (shapeOf ctx.tables fieldType)) fieldType
                                         |> Result.map (\more -> found ++ more)

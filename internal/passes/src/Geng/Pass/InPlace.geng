@@ -205,8 +205,7 @@ codes =
 -- THE PROGRAM
 
 
-{-| The Haskell's `Prog`, without its per-type memos, which are only for
-speed: each type predicate here walks the type. -}
+{-| The Haskell's `Prog`, its per-type memos one table of `Facts`. -}
 type alias Prog =
     { mode : Mode
     , codes : Codes
@@ -230,6 +229,8 @@ type alias Prog =
     , trNames : Set String
     , bufNames : Set String
     , rep : Rep
+    -- every type's `TypeFacts`, by `Core.typeId`
+    , facts : Dict Int TypeFacts
     }
 
 
@@ -319,23 +320,27 @@ program mode cs rep roots modules =
 
         bufHolders =
             fixedBy declHoldsBuffer
+
+        prog =
+            { mode = mode
+            , codes = cs
+            , affine = affineSet
+            , holders = holders
+            , fns = fns
+            , decls = Array.foldl (\d acc -> Dict.set (Walk.qualKey d.name) d acc) Dict.empty decls
+            , open = Array.foldl (\r acc -> Set.set (Walk.qualKey r) acc) named roots
+            , trHolders = trHolders
+            , bufHolders = bufHolders
+            , takenParams = Dict.empty
+            , affineNames = lastNames affineSet
+            , holderNames = lastNames holders
+            , trNames = lastNames trHolders
+            , bufNames = lastNames bufHolders
+            , rep = rep
+            , facts = Dict.empty
+            }
     in
-    { mode = mode
-    , codes = cs
-    , affine = affineSet
-    , holders = holders
-    , fns = fns
-    , decls = Array.foldl (\d acc -> Dict.set (Walk.qualKey d.name) d acc) Dict.empty decls
-    , open = Array.foldl (\r acc -> Set.set (Walk.qualKey r) acc) named roots
-    , trHolders = trHolders
-    , bufHolders = bufHolders
-    , takenParams = Dict.empty
-    , affineNames = lastNames affineSet
-    , holderNames = lastNames holders
-    , trNames = lastNames trHolders
-    , bufNames = lastNames bufHolders
-    , rep = rep
-    }
+    { prog | facts = factsTable prog defs }
 
 
 core : String -> String -> QualName
@@ -389,65 +394,179 @@ memberQ names keys q =
     Set.member q.name names && Set.member (Walk.qualKey q) keys
 
 
+-- FACTS
+
+
+{-| What the passes ask of a type, each answer made from its children's: the
+Haskell's `_typeInfo`, `_trInfo` and `_bufInfo`, one record by
+`Core.typeId` (`m4-self-host.md` §SH26, Dnene195). Asked of each node's type,
+a walk of the whole type made a type n deep cost n at each of n nodes. -}
+type alias TypeFacts =
+    { rec : Bool
+    , either : Bool
+    , affine : Bool
+    , tr : Bool
+    , buf : Bool
+    }
+
+
+{-| The facts of a type: from the program's table, or made from its
+children's for a type the program's expressions do not have. -}
+factsOf : Prog -> Type -> TypeFacts
+factsOf p t =
+    when Dict.get (Core.typeId t) p.facts is
+        Just facts ->
+            facts
+
+        Nothing ->
+            factsNode p (factsOf p) t
+
+
+{-| Every type the program's expressions and binders have, and every type in
+one, each made once, after its children. -}
+factsTable : Prog -> Array D -> Dict Int TypeFacts
+factsTable p defs =
+    let
+        add t table =
+            if Dict.member (Core.typeId t) table then
+                table
+
+            else
+                let
+                    below =
+                        Array.foldl add table (typeChildren t)
+                in
+                Dict.set (Core.typeId t) (factsNode p (factsOf { p | facts = below }) t) below
+
+        expr e table =
+            Array.foldl expr (Array.foldl (\b acc -> add b.type_ acc) (add e.type_ table) (Walk.binders e.node)) (Walk.children e)
+    in
+    Array.foldl (\d table -> expr d.value table) Dict.empty defs
+
+
+typeChildren : Type -> Array Type
+typeChildren t =
+    when t is
+        Core.TVar _ ->
+            []
+
+        Core.TCon c ->
+            c.args
+
+        Core.TFun f ->
+            Array.pushLast f.result f.args
+
+        Core.TRecord r ->
+            Array.map .type_ r.fields
+
+        Core.TForall f ->
+            [ f.body ]
+
+
+{-| One node's facts, from its children's: what `holdsRec`, `holdsEither`,
+`holdsAffine`, `canHoldTransient` and `canHoldBuffer` each said of the node
+when they walked the type. -}
+factsNode : Prog -> (Type -> TypeFacts) -> Type -> TypeFacts
+factsNode p child t =
+    when t is
+        Core.TVar _ ->
+            { rec = True, either = True, affine = False, tr = True, buf = True }
+
+        Core.TFun _ ->
+            { rec = True, either = True, affine = False, tr = True, buf = True }
+
+        Core.TForall f ->
+            child f.body
+
+        Core.TRecord r ->
+            let
+                fields =
+                    Array.map (\f -> child f.type_) r.fields
+
+                open =
+                    r.row /= Nothing
+            in
+            { rec = open || Array.any .either fields
+            , either = open || Array.any .either fields
+            , affine = Array.any .affine fields
+            , tr = open || Array.any .tr fields
+            , buf = open || Array.any .buf fields
+            }
+
+        Core.TCon c ->
+            let
+                args =
+                    Array.map child c.args
+
+                holder =
+                    memberQ p.holderNames p.holders c.name
+
+                affineCon =
+                    memberQ p.affineNames p.affine c.name
+
+                pointer =
+                    isPointerShape c.name
+
+                declared =
+                    Dict.member (Walk.qualKey c.name) p.decls
+
+                tr =
+                    if isTransient c.name || isOwned c.name || pointer then
+                        True
+
+                    else if memberQ p.trNames p.trHolders c.name then
+                        True
+
+                    else if declared then
+                        Array.any .tr args
+
+                    else if Array.any (\m -> homeIsCore m c.name) [ "Basics", "Char", "String", "Bytes", "Array" ] then
+                        Array.any .tr args
+
+                    else
+                        True
+
+                buf =
+                    if isBufferType c.name || isTransient c.name || isOwned c.name || pointer then
+                        True
+
+                    else if memberQ p.bufNames p.bufHolders c.name then
+                        True
+
+                    else if declared then
+                        Array.any .buf args
+
+                    else if homeIsCore "Basics" c.name || homeIsCore "Char" c.name then
+                        Array.any .buf args
+
+                    else
+                        True
+            in
+            { rec = holder || pointer || Array.any .rec args
+            , either = holder || affineCon || pointer || Array.any .either args
+            , affine = affineCon || Array.any .affine args
+            , tr = tr
+            , buf = buf
+            }
+
+
 {-| Whether a value of the type can hold an affine record, or be one. -}
 holdsRec : Prog -> Type -> Bool
 holdsRec p t =
-    when t is
-        Core.TVar _ ->
-            True
-
-        Core.TFun _ ->
-            True
-
-        Core.TCon c ->
-            memberQ p.holderNames p.holders c.name || isPointerShape c.name || Array.any (holdsRec p) c.args
-
-        Core.TRecord r ->
-            r.row /= Nothing || Array.any (\f -> holdsEither p f.type_) r.fields
-
-        Core.TForall f ->
-            holdsRec p f.body
+    (factsOf p t).rec
 
 
 {-| `holdsRec` or `holdsAffine`, in one walk of the type. -}
 holdsEither : Prog -> Type -> Bool
 holdsEither p t =
-    when t is
-        Core.TVar _ ->
-            True
-
-        Core.TFun _ ->
-            True
-
-        Core.TCon c ->
-            memberQ p.holderNames p.holders c.name || memberQ p.affineNames p.affine c.name || isPointerShape c.name || Array.any (holdsEither p) c.args
-
-        Core.TRecord r ->
-            r.row /= Nothing || Array.any (\f -> holdsEither p f.type_) r.fields
-
-        Core.TForall f ->
-            holdsEither p f.body
+    (factsOf p t).either
 
 
 {-| Whether the type holds an affine value. `Mono`'s pointer shape can hold an
 affine record but is not one. -}
 holdsAffine : Prog -> Type -> Bool
 holdsAffine p t =
-    when t is
-        Core.TVar _ ->
-            False
-
-        Core.TFun _ ->
-            False
-
-        Core.TCon c ->
-            memberQ p.affineNames p.affine c.name || Array.any (holdsAffine p) c.args
-
-        Core.TRecord r ->
-            Array.any (\f -> holdsAffine p f.type_) r.fields
-
-        Core.TForall f ->
-            holdsAffine p f.body
+    (factsOf p t).affine
 
 
 isTransient : QualName -> Bool
@@ -488,38 +607,7 @@ declHoldsTransient known t =
 owned value's bytes (D1026, D1031, D1032). -}
 canHoldTransient : Prog -> Type -> Bool
 canHoldTransient p t =
-    when t is
-        Core.TVar _ ->
-            True
-
-        Core.TFun _ ->
-            True
-
-        Core.TRecord r ->
-            r.row /= Nothing || Array.any (\f -> canHoldTransient p f.type_) r.fields
-
-        Core.TForall f ->
-            canHoldTransient p f.body
-
-        Core.TCon c ->
-            let
-                key =
-                    Walk.qualKey c.name
-            in
-            if isTransient c.name || isOwned c.name || isPointerShape c.name then
-                True
-
-            else if memberQ p.trNames p.trHolders c.name then
-                True
-
-            else if Dict.member key p.decls then
-                Array.any (canHoldTransient p) c.args
-
-            else if Array.any (\m -> homeIsCore m c.name) [ "Basics", "Char", "String", "Bytes", "Array" ] then
-                Array.any (canHoldTransient p) c.args
-
-            else
-                True
+    (factsOf p t).tr
 
 
 isBufferType : QualName -> Bool
@@ -550,38 +638,7 @@ declHoldsBuffer known t =
 `Bytes`' buffer: what the appends follow (D1056). -}
 canHoldBuffer : Prog -> Type -> Bool
 canHoldBuffer p t =
-    when t is
-        Core.TVar _ ->
-            True
-
-        Core.TFun _ ->
-            True
-
-        Core.TRecord r ->
-            r.row /= Nothing || Array.any (\f -> canHoldBuffer p f.type_) r.fields
-
-        Core.TForall f ->
-            canHoldBuffer p f.body
-
-        Core.TCon c ->
-            let
-                key =
-                    Walk.qualKey c.name
-            in
-            if isBufferType c.name || isTransient c.name || isOwned c.name || isPointerShape c.name then
-                True
-
-            else if memberQ p.bufNames p.bufHolders c.name then
-                True
-
-            else if Dict.member key p.decls then
-                Array.any (canHoldBuffer p) c.args
-
-            else if homeIsCore "Basics" c.name || homeIsCore "Char" c.name then
-                Array.any (canHoldBuffer p) c.args
-
-            else
-                True
+    (factsOf p t).buf
 
 
 {-| An append's `_u` and `_uu` forms, when the type it appends is one whose
@@ -789,7 +846,7 @@ mayContain p a b =
 substituteT : Array { var : String, type_ : Type } -> Type -> Type
 substituteT sub t =
     when t is
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             when Array.findFirst (\s -> s.var == v) sub is
                 Just found ->
                     found.value.type_
@@ -798,16 +855,16 @@ substituteT sub t =
                     t
 
         Core.TFun f ->
-            Core.TFun { args = Array.map (substituteT sub) f.args, result = substituteT sub f.result }
+            Core.tFun { args = Array.map (substituteT sub) f.args, result = substituteT sub f.result }
 
         Core.TRecord r ->
-            Core.TRecord { r | fields = Array.map (\f -> { f | type_ = substituteT sub f.type_ }) r.fields }
+            Core.tRecord { fields = Array.map (\f -> { f | type_ = substituteT sub f.type_ }) r.fields, row = r.row, alias = r.alias }
 
         Core.TCon c ->
-            Core.TCon { c | args = Array.map (substituteT sub) c.args }
+            Core.tCon { name = c.name, args = Array.map (substituteT sub) c.args }
 
         Core.TForall f ->
-            Core.TForall { f | body = substituteT (Array.keepIf (\s -> Basics.not (Array.member s.var f.vars)) sub) f.body }
+            Core.tForall { vars = f.vars, constraints = f.constraints, body = substituteT (Array.keepIf (\s -> Basics.not (Array.member s.var f.vars)) sub) f.body }
 
 
 {-| A closed record with a field that is affine or holds one: what the pass
@@ -2910,7 +2967,7 @@ leaf e =
 
 combine : Array R -> R
 combine rs =
-    { expr = { node = Core.ECrash Core.Unreachable, type_ = Core.TVar "", span = { file = UInt32.fromIntWrap 0, startRow = UInt32.fromIntWrap 0, startCol = UInt32.fromIntWrap 0, endRow = UInt32.fromIntWrap 0, endCol = UInt32.fromIntWrap 0 } }
+    { expr = { node = Core.ECrash Core.Unreachable, type_ = Core.tVar "", span = { file = UInt32.fromIntWrap 0, startRow = UInt32.fromIntWrap 0, startCol = UInt32.fromIntWrap 0, endRow = UInt32.fromIntWrap 0, endCol = UInt32.fromIntWrap 0 } }
     , ms = Dict.empty
     , flow = Array.mapAndFlatten .flow rs
     , co = placesUnions (Array.map .co rs)
@@ -4857,12 +4914,12 @@ accessPath sp e path =
 
 tInt : Type
 tInt =
-    Core.TCon { name = core "Basics" "Int", args = [] }
+    Core.tCon { name = core "Basics" "Int", args = [] }
 
 
 tBool : Type
 tBool =
-    Core.TCon { name = core "Basics" "Bool", args = [] }
+    Core.tCon { name = core "Basics" "Bool", args = [] }
 
 
 {-| `v`, then what dropping `x` frees. A container's elements are dropped by a
@@ -4921,7 +4978,7 @@ dropOf cs tag x target v =
                     name "loop"
 
                 loopType =
-                    Core.TFun { args = [ tInt ], result = vt }
+                    Core.tFun { args = [ tInt ], result = vt }
 
                 zero =
                     { node = Core.ELit (Core.LInt 0), type_ = tInt, span = sp }

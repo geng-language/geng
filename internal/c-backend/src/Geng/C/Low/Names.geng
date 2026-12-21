@@ -477,20 +477,20 @@ resultType type_ =
 substitute : Dict String Core.Type -> Core.Type -> Core.Type
 substitute subst type_ =
     when type_ is
-        Core.TVar v ->
+        Core.TVar { name = v } ->
             Maybe.withDefault type_ (Dict.get v subst)
 
         Core.TCon c ->
-            Core.TCon { c | args = Array.map (substitute subst) c.args }
+            Core.tCon { name = c.name, args = Array.map (substitute subst) c.args }
 
         Core.TFun f ->
-            Core.TFun { args = Array.map (substitute subst) f.args, result = substitute subst f.result }
+            Core.tFun { args = Array.map (substitute subst) f.args, result = substitute subst f.result }
 
         Core.TRecord r ->
-            Core.TRecord { r | fields = Array.map (\f -> { f | type_ = substitute subst f.type_ }) r.fields }
+            Core.tRecord { fields = Array.map (\f -> { f | type_ = substitute subst f.type_ }) r.fields, row = r.row, alias = r.alias }
 
         Core.TForall f ->
-            Core.TForall { f | body = substitute subst f.body }
+            Core.tForall { vars = f.vars, constraints = f.constraints, body = substitute subst f.body }
 
 
 -- NAMES

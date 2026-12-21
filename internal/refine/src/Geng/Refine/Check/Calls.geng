@@ -145,10 +145,10 @@ foldLoop fold kind params step init over e =
             { home = { package = "core", module_ = "Basics" }, name = name }
 
         int =
-            Core.TCon { name = basics "Int", args = [] }
+            Core.tCon { name = basics "Int", args = [] }
 
         bool =
-            Core.TCon { name = basics "Bool", args = [] }
+            Core.tCon { name = basics "Bool", args = [] }
 
         accType =
             e.type_
@@ -157,7 +157,7 @@ foldLoop fold kind params step init over e =
             Table.stepOf fold
 
         loopType =
-            Core.TFun { args = [ accType ], result = accType }
+            Core.tFun { args = [ accType ], result = accType }
 
         lam =
             stripLambda step
@@ -218,13 +218,13 @@ foldLoop fold kind params step init over e =
             at (ECase { scrutinee = test, alts = [ { pattern = true, body = yes } ], fallback = Just acc }) accType
 
         lt a b =
-            at (EApp { fn = at (EGlobal (basics "ltInt")) (Core.TFun { args = [ int, int ], result = bool }), args = [ a, b ] }) bool
+            at (EApp { fn = at (EGlobal (basics "ltInt")) (Core.tFun { args = [ int, int ], result = bool }), args = [ a, b ] }) bool
 
         index =
             at (EVar Table.theIndex) int
 
         length =
-            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.TFun { args = [ over.type_ ], result = int }), args = [ at (EVar Table.theFoldedValue) over.type_ ] }) int
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.tFun { args = [ over.type_ ], result = int }), args = [ at (EVar Table.theFoldedValue) over.type_ ] }) int
 
         body =
             if kind.indexed then

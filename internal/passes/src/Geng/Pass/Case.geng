@@ -1242,24 +1242,24 @@ slotType tbl scrutType test slot =
 substitute : Dict String Type -> Type -> Type
 substitute subst tipe =
     when tipe is
-        Core.TVar n ->
+        Core.TVar { name = n } ->
             Maybe.withDefault tipe (Dict.get n subst)
 
         Core.TCon c ->
-            Core.TCon { name = c.name, args = Array.map (substitute subst) c.args }
+            Core.tCon { name = c.name, args = Array.map (substitute subst) c.args }
 
         Core.TFun f ->
-            Core.TFun { args = Array.map (substitute subst) f.args, result = substitute subst f.result }
+            Core.tFun { args = Array.map (substitute subst) f.args, result = substitute subst f.result }
 
         Core.TRecord r ->
-            Core.TRecord { fields = Array.map (\ft -> { field = ft.field, type_ = substitute subst ft.type_ }) r.fields, row = r.row, alias = Nothing }
+            Core.tRecord { fields = Array.map (\ft -> { field = ft.field, type_ = substitute subst ft.type_ }) r.fields, row = r.row, alias = Nothing }
 
         Core.TForall f ->
             let
                 inner =
                     Array.foldl Dict.remove subst f.vars
             in
-            Core.TForall
+            Core.tForall
                 { vars = f.vars
                 , constraints = Array.map (\c -> { className = c.className, type_ = substitute inner c.type_ }) f.constraints
                 , body = substitute inner f.body

@@ -541,7 +541,7 @@ base name =
 
 tTransient : Type -> Type
 tTransient e =
-    Core.TCon { name = qual "Array.Transient" "Transient", args = [ e ] }
+    Core.tCon { name = qual "Array.Transient" "Transient", args = [ e ] }
 
 
 arrayType : QualName
@@ -551,22 +551,22 @@ arrayType =
 
 tArray : Type -> Type
 tArray e =
-    Core.TCon { name = arrayType, args = [ e ] }
+    Core.tCon { name = arrayType, args = [ e ] }
 
 
 tInt : Type
 tInt =
-    Core.TCon { name = qual "Basics" "Int", args = [] }
+    Core.tCon { name = qual "Basics" "Int", args = [] }
 
 
 tBool : Type
 tBool =
-    Core.TCon { name = qual "Basics" "Bool", args = [] }
+    Core.tCon { name = qual "Basics" "Bool", args = [] }
 
 
 record : Array Core.FieldType -> Type
 record fs =
-    Core.TRecord { fields = fs, row = Nothing, alias = Nothing }
+    Core.tRecord { fields = fs, row = Nothing, alias = Nothing }
 
 
 -- SHAPES
@@ -607,10 +607,10 @@ wrapType w t =
             t
 
         InResult err ->
-            Core.TCon { name = qual "Result" "Result", args = [ err, t ] }
+            Core.tCon { name = qual "Result" "Result", args = [ err, t ] }
 
         InMaybe ->
-            Core.TCon { name = qual "Maybe" "Maybe", args = [ t ] }
+            Core.tCon { name = qual "Maybe" "Maybe", args = [ t ] }
 
 
 wrappedShapes : Type -> Array { wrap : Wrap, shape : Shape }
@@ -829,7 +829,7 @@ attempt c popsOnly q ps ts r sp body pos w s =
             wrapType w (transientType s)
 
         copyType =
-            Core.TFun
+            Core.tFun
                 { args =
                     Array.indexedMap
                         (\j t ->
@@ -885,7 +885,7 @@ attempt c popsOnly q ps ts r sp body pos w s =
                                     { node = Core.EApp { fn = { node = Core.EGlobal qt, type_ = copyType, span = sp }, args = args }, type_ = tt, span = sp }
                             in
                             Just
-                                { entry = { node = Core.ELam { binders = ps, body = leaveTop ck entered }, type_ = Core.TFun { args = ts, result = r }, span = sp }
+                                { entry = { node = Core.ELam { binders = ps, body = leaveTop ck entered }, type_ = Core.tFun { args = ts, result = r }, span = sp }
                                 , copy = { binder = { name = qt.name, type_ = copyType, span = sp }, value = { node = Core.ELam { binders = ps2, body = rewritten }, type_ = copyType, span = sp } }
                                 }
 
@@ -2556,10 +2556,10 @@ convOuter ck v e =
                                                             applied p2 body2 r2 =
                                                                 let
                                                                     lamType =
-                                                                        Core.TFun { args = [ p2.type_ ], result = body2.type_ }
+                                                                        Core.tFun { args = [ p2.type_ ], result = body2.type_ }
 
                                                                     fn2 =
-                                                                        { node = a.fn.node, type_ = Core.TFun { args = [ lamType, r2.type_ ], result = outerTransient ck }, span = a.fn.span }
+                                                                        { node = a.fn.node, type_ = Core.tFun { args = [ lamType, r2.type_ ], result = outerTransient ck }, span = a.fn.span }
                                                                 in
                                                                 outer (Core.EApp { fn = fn2, args = [ { node = Core.ELam { binders = [ p2 ], body = body2 }, type_ = lamType, span = f.span }, r2 ] })
                                                         in

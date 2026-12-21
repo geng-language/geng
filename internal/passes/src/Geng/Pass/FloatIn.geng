@@ -30,7 +30,7 @@ place, and the locals the definition being walked hands to such a write. -}
 type alias Program =
     { logging : Set String
     , functional : Set String
-    , affine : Set String
+    , affine : Affine.Holding
     , writing : Set String
     , written : Set String
     , census : Bool
@@ -41,7 +41,7 @@ program : Array Core.Module -> Program
 program modules =
     { logging = logging modules
     , functional = functional modules
-    , affine = Affine.declared modules
+    , affine = Affine.holding (Affine.declared modules) modules
     , writing = Writes.writing modules
     , written = Set.empty
     , census = False
@@ -130,7 +130,7 @@ functional modules =
 fieldHolds : Set String -> Set String -> Type -> Bool
 fieldHolds known params t =
     when t is
-        Core.TVar n ->
+        Core.TVar { name = n } ->
             Basics.not (Set.member n params)
 
         Core.TFun _ ->
@@ -231,7 +231,7 @@ affineRoots : Program -> Aliases -> Expr -> Set String
 affineRoots p al e =
     Array.foldl
         (\v acc ->
-            if Affine.mayHold p.affine v.type_ then
+            if Affine.mayHoldBy p.affine v.type_ then
                 Set.union acc (rootsOf al v.name)
 
             else
@@ -257,7 +257,7 @@ insertWithUnion x set al =
 
 alias : Program -> String -> Type -> Expr -> Aliases -> Aliases
 alias p x t rhs al =
-    if Affine.mayHold p.affine t then
+    if Affine.mayHoldBy p.affine t then
         insertWithUnion x (Set.set x (affineRoots p al rhs)) al
 
     else

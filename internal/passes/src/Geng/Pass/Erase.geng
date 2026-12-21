@@ -33,23 +33,11 @@ eraseType t =
         t
 
 
+{-| Whether a record named as an alias is anywhere in the type: its `meta`'s
+`named` (Dnene195). -}
 hasAlias : Type -> Bool
 hasAlias t =
-    when t is
-        Core.TVar _ ->
-            False
-
-        Core.TCon c ->
-            Array.any hasAlias c.args
-
-        Core.TFun f ->
-            Array.any hasAlias f.args || hasAlias f.result
-
-        Core.TRecord r ->
-            r.alias /= Nothing || Array.any (\f -> hasAlias f.type_) r.fields
-
-        Core.TForall f ->
-            Array.any (\c -> hasAlias c.type_) f.constraints || hasAlias f.body
+    Core.typeNamed t
 
 
 erase1 : Type -> Type
@@ -59,16 +47,16 @@ erase1 t =
             t
 
         Core.TCon c ->
-            Core.TCon { name = c.name, args = Array.map eraseType c.args }
+            Core.tCon { name = c.name, args = Array.map eraseType c.args }
 
         Core.TFun f ->
-            Core.TFun { args = Array.map eraseType f.args, result = eraseType f.result }
+            Core.tFun { args = Array.map eraseType f.args, result = eraseType f.result }
 
         Core.TRecord r ->
-            Core.TRecord { fields = Array.map (\f -> { field = f.field, type_ = eraseType f.type_ }) r.fields, row = r.row, alias = Nothing }
+            Core.tRecord { fields = Array.map (\f -> { field = f.field, type_ = eraseType f.type_ }) r.fields, row = r.row, alias = Nothing }
 
         Core.TForall f ->
-            Core.TForall { vars = f.vars, constraints = Array.map (\c -> { className = c.className, type_ = eraseType c.type_ }) f.constraints, body = eraseType f.body }
+            Core.tForall { vars = f.vars, constraints = Array.map (\c -> { className = c.className, type_ = eraseType c.type_ }) f.constraints, body = eraseType f.body }
 
 
 {-| `Core/Pass/Specialize.hs`'s `retype`: every node's type, and the type of

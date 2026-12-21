@@ -99,40 +99,10 @@ globalsHelp e acc =
 
 
 {-| Whether two types are the same type: the Haskell's `==` on `Type`, which
-compares interned ids, and so structure. -}
+compares interned ids, as `Core.typeId` does here (Dnene195). -}
 typeEq : Type -> Type -> Bool
 typeEq a b =
-    when { a = a, b = b } is
-        { a = Core.TVar x, b = Core.TVar y } ->
-            x == y
-
-        { a = Core.TCon x, b = Core.TCon y } ->
-            qualEq x.name y.name && allEq typeEq x.args y.args
-
-        { a = Core.TFun x, b = Core.TFun y } ->
-            allEq typeEq x.args y.args && typeEq x.result y.result
-
-        { a = Core.TRecord x, b = Core.TRecord y } ->
-            allEq (\f g -> f.field == g.field && typeEq f.type_ g.type_) x.fields y.fields
-                && x.row == y.row
-                && (when { x = x.alias, y = y.alias } is
-                        { x = Nothing, y = Nothing } ->
-                            True
-
-                        { x = Just p, y = Just q } ->
-                            qualEq p q
-
-                        _ ->
-                            False
-                   )
-
-        { a = Core.TForall x, b = Core.TForall y } ->
-            x.vars == y.vars
-                && allEq (\c d -> qualEq c.className d.className && typeEq c.type_ d.type_) x.constraints y.constraints
-                && typeEq x.body y.body
-
-        _ ->
-            False
+    Core.typeId a == Core.typeId b
 
 
 qualEq : QualName -> QualName -> Bool
