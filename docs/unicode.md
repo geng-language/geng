@@ -200,6 +200,9 @@ so a program can say what it was built against.
 
 ## U4 · What is not in `core`
 
+*The package is `std/unicode` (Gilbert, 2026-12-20). `docs/m4-unicode.md` surveys
+its first piece, width.*
+
 - **Normalization** (NFC, NFD, NFKC, NFKD). The composition and decomposition
   tables are several times the size of everything above, and most programs
   never normalize. A `geng/unicode` package, written to the same rule.
