@@ -26,7 +26,7 @@ that nothing is left out (`docs/releasing.md` §RL22.25).
 |---|---|---|---|
 | [Ryu](https://github.com/ulfjack/ryu) | Ulf Adams | `String.Ryu`, transcribed from `d2s.c` and `f2s.c`: the shortest digits of a `Float` | Apache-2.0 or BSL-1.0, the user's choice; Geng takes it under the Boost Software License 1.0 (`Ryu-BSL-1.0.txt`) |
 | [fdlibm](https://www.netlib.org/fdlibm/) 5.3 | Sun Microsystems | `Math.Fdlibm` and `Basics`' `pow`, from its C: the transcendental functions | Sun's notice (`fdlibm.txt`) |
-| [Unicode Character Database](https://www.unicode.org/ucd/) 17.0.0 | Unicode, Inc. | `Unicode.Tables`, and the identifier letters of `Compiler.Parse.Letters` and the backend's `Parse.Letters`, generated from it by `scripts/unicode-tables.py` | Unicode License v3 (`Unicode-3.0.txt`) |
+| [Unicode Character Database](https://www.unicode.org/ucd/) 18.0.0 | Unicode, Inc. | `Unicode.Tables`, and the identifier letters of `Compiler.Parse.Letters` and the backend's `Parse.Letters`, generated from it by `scripts/unicode-tables.py` | Unicode License v3 (`Unicode-3.0.txt`) |
 
 ```paths
 std/core/src/String/Ryu.geng            Ryu-BSL-1.0.txt

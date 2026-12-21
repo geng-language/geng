@@ -122,7 +122,63 @@ five-letter ASCII string (§T17.3, registered in `open-items.md`).*
 > language, never at a patch version, and every corpus entry whose expected
 > output changes is listed in the release notes.**
 
-**The version is 17.0.0** (D161, 2026-09-12). It was the current final version
+**Dgmk108 · The version is 18.0.0 from 0.2.0** (Gilbert, 2026-12-20). It
+is the first bump under this rule, and it was made the day after v0.1.0 was
+tagged, so 0.1.0 is the last release at 17.0.0. 18.0.0 was final by then
+(`Public/UCD/latest` named it), and puritty's width table was already at
+18.0.0, which is what asked for the bump (`m4-terminal.md` §TU6). What moved,
+measured by `scripts/unicode-tables.py`:
+
+- **A rule changed, not only data.** UAX #29 revision 49 rewrote GB9c from
+  `Consonant [Extend Linker]* Linker [Extend Linker]* × Consonant` to
+  `Linker Extend* × Consonant`. A linker needs no consonant before it now:
+  `094D 0915`, a virama and then KA, is one cluster where 17.0.0 made it two.
+  `Unicode.Grapheme`'s conjunct state went from two bits to one.
+  `GraphemeBreakTest.txt` went from 766 tests to 853, and 4 of the old ones
+  changed their answer for this. They are `corpus/accept/graphemes`.
+- **Case mapping:** 19 more delta runs each way, and 1 more multi-codepoint
+  uppercase. 40 codepoints gained a mapping, among
+  them U+0277 LATIN SMALL LETTER CLOSED OMEGA, assigned since 1.1, which had
+  no uppercase until 18.0.0 gave it the new U+A7DD. So a bump changes the
+  answer for characters that are not new.
+- **Grapheme classes:** 2,529 numbers, from 2,499.
+- **Identifier letters:** both front ends' `Parse.Letters` take 18.0.0's
+  letters, so U+A7DD is a letter in a name.
+- **Unchanged:** `White_Space`, and the `Cc`, `Cf`, `Zs`, `Zl`, `Zp` set that
+  `Json.Value`'s messages print by number.
+
+The corpus entries whose output changed, which the 0.2.0 notes list
+(`release/notes/0.2.0.md`): `accept/unicode-version`, `accept/graphemes`,
+`accept/string-case-mapping` (two rows, and `stock-gren`'s answer, node 22 at
+Unicode 17.0, now differs on them) and `accept/identifier-letters-unicode-17`
+(one row).
+
+**Dgmk109 · On JavaScript, a name past ASCII is escaped** (2026-12-20). The
+bump's gates found a defect older than the bump. The JS backend wrote a Geng
+name into the JavaScript as it was, and Geng's letters are the pinned
+version's, while an engine's are those of its own ICU: node 22's is at Unicode
+17.0, node 18's at 15.1, and a browser is at whatever it shipped with. A name
+with a letter the engine does not know is a syntax error, and the program does
+not load at all. `var $app$$Case$x꟝ = 3;` failed on node 22 as soon as U+A7DD
+was a letter, and node 18 already refused `var ᲊx = 1`, a letter from 16.0. The
+gate had missed it because the shipped pipeline inlines a constant like `x꟝`
+away. Three of the `run` gate's geng-hs variants (`nopasses`, `spec`,
+`without-inlinematch`) keep it, so it was the one failure on them. C and
+BEAM were not affected.
+
+`Generate.JavaScript.Name` now writes every codepoint past ASCII in a name as
+`$u`, its hexadecimal in capitals, and `$`: `x꟝` is `x$uA7DD$`, `ᲊx` is
+`$u1C8A$x`. That applies to top-level names, their direct `name$` forms, cycle
+names, locals, labels and temporaries. A Geng name has no `$`, so an escape
+cannot meet a name. A record field past ASCII is written as a quoted key instead,
+`{ "x꟝": 1 }` and `r["x꟝"]`. The object's key is then the field's own name,
+for the kernel's value printer and for an extern's JavaScript, on any engine.
+ASCII names and fields are written exactly as before, so no other output
+changed. `--optimize`'s short field names were ASCII already.
+`accept/identifier-letters-past-the-engine` puts U+A7DD and U+1DF41 (both
+new in 18.0) into each kind of name.
+
+**Until 0.2.0, the version was 17.0.0** (D161, 2026-09-12). It was the current final version
 the day it was chosen — `Public/UCD/latest` resolved to it, and the `18.0.0`
 directory on unicode.org redirects to `Public/draft/`. The UCD files are
 vendored rather than fetched at table-build time, and the pin that is checked is
