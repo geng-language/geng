@@ -1,0 +1,309 @@
+module Terminal.Passes exposing (Passed, Stage, linked, passed)
+
+{-| The Core passes of a build, on the backend's worker (geng-lang
+`m4-self-host.md` §SH24, Dnene193): what `Generate.hs`'s `passed` did in the
+compiler binary before the cut. The binary leaves the stage before the
+passes, `front`; this reads it, erases and runs the passes the target runs
+(`Geng.Pass.defaults`, or `GENG_CORE_PASSES`'s list), and writes what the
+variables that ask the binary for each ask for: the passes' reports,
+`GENG_DUMP_PASSED` (each module printed and in the wire format), and with
+`GENG_WIRE=1` the Core through the wire format again. Each backend links what
+it answers.
+
+Every variable is read as the binary reads it (Dnene178): an empty value is
+not set. A build's request can name some of its own, which win over the
+process's: `geng make --debug-info` keeps the inline and in-place reports
+beside the C, as it asked the binary for them before the cut.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Core.Pretty as Pretty
+import Geng.Core.Wire as Wire
+import Geng.Pass as Pass
+import Geng.Pass.Linked as Linked
+import Set exposing (Set)
+import Task exposing (Task)
+import Terminal.Environment as Environment
+
+
+{-| A stage directory's files: each module's `.corepb`, and `program.corepb`. -}
+type alias Stage =
+    Array { name : String, data : Bytes }
+
+
+{-| The program, the modules as the passes left them, and as they came. -}
+type alias Passed =
+    { program : Core.Program
+    , modules : Array Core.Module
+    , front : Array Core.Module
+    , env : Dict String String
+    }
+
+
+{-| The variables that ask for a report, each written to the file it names. -}
+reports : Array String
+reports =
+    [ "GENG_INLINE_REPORT"
+    , "GENG_QUAD_REPORT"
+    , "GENG_INPLACE_REPORT"
+    , "GENG_DROP_REPORT"
+    , "GENG_APPEND_REPORT"
+    , "GENG_FOLDSPEC_CENSUS"
+    , "GENG_TRANSIENT_CENSUS"
+    , "GENG_ARRAYTR_CENSUS"
+    , "GENG_FLOATIN_CENSUS"
+    ]
+
+
+passed : FileSystem.Permission -> Dict String String -> Stage -> Task { what : String, why : String } Passed
+passed fs given stage =
+    Task.await (Environment.read |> Task.map (Dict.union (Dict.keepIf (\_ value -> value /= "") given))) <| \env ->
+        when decode stage is
+            Err why ->
+                Task.fail { what = "I cannot read the stage before the passes", why = why }
+
+            Ok decoded ->
+                let
+                    names =
+                        when Dict.get "GENG_CORE_PASSES" env is
+                            Nothing ->
+                                Pass.defaults decoded.program.target
+
+                            Just "none" ->
+                                []
+
+                            Just list ->
+                                String.split "," list
+                                    |> Array.keepIf (\n -> n /= "")
+                                    -- a name the binary has no pass for runs nothing there
+                                    |> Array.keepIf (\n -> Array.member n Pass.order)
+
+                    asked =
+                        Array.keepIf (\v -> Dict.member v env) reports
+                            ++ (if Dict.member "GENG_CORE_LINT" env then
+                                    [ "GENG_CORE_LINT" ]
+
+                                else
+                                    []
+                               )
+                            ++ (if Dict.get "GENG_EXTERN_BODIES" env == Just "1" then
+                                    [ "GENG_EXTERN_BODIES" ]
+
+                                else
+                                    []
+                               )
+                in
+                when Pass.run names (Set.fromArray asked) decoded.program (Array.map .core decoded.modules) is
+                    Err why ->
+                        Task.fail { what = "The Core passes stopped", why = why }
+
+                    Ok result ->
+                        let
+                            fileOf =
+                                Array.foldl (\m acc -> Dict.set (homeKey m.core.name) m.file acc) Dict.empty decoded.modules
+
+                            named =
+                                Array.mapAndKeepJust (\core -> Dict.get (homeKey core.name) fileOf |> Maybe.map (\file -> { file = file, core = core })) result.modules
+                        in
+                        Task.await (writeReports fs env result.reports) <| \_ ->
+                        Task.await (dumpPassed fs env named) <| \_ ->
+                            when roundTrip env result.modules is
+                                Err why ->
+                                    Task.fail { what = "The Core passes' Core did not go through the wire format", why = why }
+
+                                Ok modules ->
+                                    Task.succeed { program = decoded.program, modules = modules, front = Array.map .core decoded.modules, env = env }
+
+
+homeKey : Core.ModuleName -> String
+homeKey home =
+    home.package ++ "\u{0000}" ++ home.module_
+
+
+decode : Stage -> Result String { program : Core.Program, modules : Array { file : String, core : Core.Module } }
+decode stage =
+    let
+        modules =
+            stage
+                |> Array.keepIf (\f -> f.name /= "program.corepb" && String.endsWith ".corepb" f.name)
+                |> Array.sortWith (\a b -> compare a.name b.name)
+                |> Array.foldl
+                    (\f acc ->
+                        Result.andThen
+                            (\sofar ->
+                                Wire.read f.data
+                                    |> Result.mapError (\e -> f.name ++ ": " ++ Wire.errorToString e)
+                                    |> Result.map (\core -> Array.pushLast { file = f.name, core = core } sofar)
+                            )
+                            acc
+                    )
+                    (Ok [])
+
+        program =
+            when Array.findFirst (\f -> f.name == "program.corepb") stage is
+                Just found ->
+                    Wire.readProgram found.value.data |> Result.mapError (\e -> "program.corepb: " ++ Wire.errorToString e)
+
+                Nothing ->
+                    Err "program.corepb: a stage directory has one and this has none"
+    in
+    Result.map2 (\p ms -> { program = p, modules = ms }) program modules
+
+
+writeReports : FileSystem.Permission -> Dict String String -> Array { name : String, text : String } -> Task { what : String, why : String } {}
+writeReports fs env written =
+    written
+        |> Array.mapAndKeepJust
+            (\r ->
+                Dict.get r.name env
+                    |> Maybe.map
+                        (\path ->
+                            FileSystem.writeFile fs (Bytes.fromString r.text) (Path.fromPosixString path)
+                                |> Task.mapError (\e -> { what = "I cannot write " ++ r.name ++ "'s report", why = FileSystem.errorToString e })
+                        )
+            )
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+{-| `GENG_DUMP_PASSED`: each module printed, as `Core.Dump` names it, typed
+when `GENG_DUMP_TYPES` names it, and in the wire format beside it. -}
+dumpPassed : FileSystem.Permission -> Dict String String -> Array { file : String, core : Core.Module } -> Task { what : String, why : String } {}
+dumpPassed fs env named =
+    when Dict.get "GENG_DUMP_PASSED" env is
+        Nothing ->
+            Task.succeed {}
+
+        Just dir ->
+            let
+                typed =
+                    Dict.get "GENG_DUMP_TYPES" env
+                        |> Maybe.map (String.split "," >> Array.keepIf (\n -> n /= ""))
+                        |> Maybe.withDefault []
+
+                base file =
+                    String.dropLast (String.count ".corepb") file
+
+                cannot e =
+                    { what = "I cannot write GENG_DUMP_PASSED", why = FileSystem.errorToString e }
+
+                one m =
+                    let
+                        printed =
+                            Pretty.module_ { showTypes = Array.member m.core.name.module_ typed, showSpans = False } m.core
+                    in
+                    FileSystem.writeFile fs (Bytes.fromString printed) (Path.append (Path.fromPosixString (base m.file ++ ".core")) (Path.fromPosixString dir))
+                        |> Task.mapError cannot
+                        |> Task.andThen
+                            (\_ ->
+                                when Wire.write m.core is
+                                    Ok bytes ->
+                                        FileSystem.writeFile fs bytes (Path.append (Path.fromPosixString m.file) (Path.fromPosixString dir))
+                                            |> Task.mapError cannot
+                                            |> Task.map (\_ -> {})
+
+                                    Err why ->
+                                        Task.fail { what = "I cannot write GENG_DUMP_PASSED", why = m.file ++ ": " ++ why }
+                            )
+            in
+            FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString dir)
+                |> Task.mapError cannot
+                |> Task.andThen (\_ -> Array.map one named |> Task.sequence)
+                |> Task.map (\_ -> {})
+
+
+{-| `GENG_WIRE=1`: every module encoded and decoded back, and the backend
+handed what came out (D90). -}
+roundTrip : Dict String String -> Array Core.Module -> Result String (Array Core.Module)
+roundTrip env modules =
+    if Dict.get "GENG_WIRE" env /= Just "1" then
+        Ok modules
+
+    else
+        Array.foldl
+            (\m acc ->
+                Result.andThen
+                    (\sofar ->
+                        Wire.write m
+                            |> Result.andThen (\bytes -> Wire.read bytes |> Result.mapError Wire.errorToString)
+                            |> Result.map (\back -> Array.pushLast back sofar)
+                            |> Result.mapError (\why -> m.name.module_ ++ ": " ++ why)
+                    )
+                    acc
+            )
+            (Ok [])
+            modules
+
+
+{-| The passes' Core linked, as `Generate.hs`'s `linkCore` and the dumps
+around it did before the cut, in their order: `GENG_DUMP_LINK` and
+`GENG_DUMP_PRIMS` (each link before the passes and as emitted, from every
+export with `GENG_LINK_ROOTS=exports`), `GENG_SPECIALIZE_REPORT`, a hole a
+fault, `GENG_MONO_STRICT` then `GENG_SPECIALIZE_STRICT`, and
+`GENG_DUMP_LINK_ORDER`. With `bodies`, every extern with a Geng body is linked
+as its body: a JavaScript build's request says so with `GENG_EXTERN_BODIES=1`,
+and the BEAM and native links never did.
+
+Only a JavaScript build reached these in the binary, since a BEAM or native
+one stopped at the passes' stage; here every target's does.
+-}
+linked : FileSystem.Permission -> { language : Core.ExternLanguage, bodies : Bool } -> Passed -> Task { what : String, why : String } Link.Program
+linked fs asked p =
+    let
+        env =
+            p.env
+
+        language =
+            asked.language
+
+        bodies =
+            asked.bodies
+
+        roots =
+            Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.program.roots
+
+        linkOf modules =
+            let
+                chosen =
+                    Link.chooseExterns language bodies modules
+            in
+            if Dict.get "GENG_LINK_ROOTS" env == Just "exports" then
+                Link.link chosen (Array.mapAndFlatten .exports chosen)
+
+            else
+                Link.link chosen roots
+
+        program =
+            linkOf p.modules
+
+        writeIf variable text =
+            when Dict.get variable env is
+                Just path ->
+                    FileSystem.writeFile fs (Bytes.fromString (text {})) (Path.fromPosixString path)
+                        |> Task.mapError (\e -> { what = "I cannot write " ++ variable, why = FileSystem.errorToString e })
+                        |> Task.map (\_ -> {})
+
+                Nothing ->
+                    Task.succeed {}
+
+        both render _ =
+            "== before the passes\n" ++ render (linkOf p.front) ++ "\n== as emitted\n" ++ render program
+    in
+    Task.await (writeIf "GENG_DUMP_LINK" (both Link.render)) <| \_ ->
+    Task.await (writeIf "GENG_DUMP_PRIMS" (both Link.renderPrims)) <| \_ ->
+    Task.await (writeIf "GENG_SPECIALIZE_REPORT" (\_ -> Linked.specializeReport (Link.link (Link.chooseExterns language bodies p.modules) roots))) <| \_ ->
+        when
+            Link.complete (Link.link (Link.chooseExterns language bodies p.modules) roots)
+                |> Result.andThen (Linked.checked { mono = Dict.get "GENG_MONO_STRICT" env == Just "1", specialize = Dict.get "GENG_SPECIALIZE_STRICT" env == Just "1" })
+        is
+            Err why ->
+                Task.fail { what = "The program the passes made does not link", why = why }
+
+            Ok complete ->
+                writeIf "GENG_DUMP_LINK_ORDER" (\_ -> Link.renderOrder (Link.linkOrder complete))
+                    |> Task.map (\_ -> complete)

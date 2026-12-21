@@ -11,6 +11,16 @@
 // files on one too, for the same reason (geng-lang m3-closeout.md D786).
 
 var worker_threads = require("node:worker_threads");
+var os = require("node:os");
+
+// The worker's heap is as large as the machine's memory. Since the cut the
+// Core passes run here (geng-lang m4-self-host.md §SH25, Dnene194), and they
+// hold the whole program's Core, which the compiler binary held with no limit
+// but the machine's: V8's default, about 4 GiB on a 64-bit machine, ran
+// `type-depth` at 4,096 out of heap where the binary had built it.
+function heapMb() {
+  return Math.floor(os.totalmem() / (1024 * 1024));
+}
 
 // The request this thread was started with, or "" on the main thread.
 function request(succeed, fail) {
@@ -37,7 +47,7 @@ function run(stackMb, text, succeed, fail) {
   try {
     worker = new worker_threads.Worker(module.filename, {
       workerData: { gengBackend: text },
-      resourceLimits: { stackSizeMb: stackMb },
+      resourceLimits: { stackSizeMb: stackMb, maxOldGenerationSizeMb: heapMb() },
     });
   } catch (e) {
     fail(String((e && e.message) || e));

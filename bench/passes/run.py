@@ -343,7 +343,7 @@ def same_reports(want: Path, got: Path, reports: list[str]) -> str | None:
     return None
 
 
-def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: bool, sides: list[tuple[str, str]], reports: list[str]) -> tuple[list[str], int, dict[str, float]]:
+def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: bool, sides: list[tuple[str, str]], reports: list[str], lint: bool = True) -> tuple[list[str], int, dict[str, float]]:
     """Each pass of `passes` on each directory's chain, against the binary's
     next step; the problems, how many stages were compared, and each pass's
     total time in the passes, in milliseconds, when `times`."""
@@ -378,7 +378,7 @@ def check(cmd: list[str], dirs: list[Path], steps_of, passes: list[str], times: 
             return [], 0, {}
         jobs = where / "jobs.txt"
         jobs.write_text("\n".join(lines) + "\n")
-        env = {**os.environ, "PASS_JOBS": str(jobs), **({"PASS_TIMES": "1"} if times else {})}
+        env = {**os.environ, "PASS_JOBS": str(jobs), **({"PASS_TIMES": "1"} if times else {}), **({"GENG_CORE_LINT": "1"} if lint else {})}
         done = subprocess.run(capped(cmd), env=env, capture_output=True, text=True)
         if done.returncode != 0:
             return [f"{where}: the driver failed:\n{done.stdout[-2000:]}{done.stderr[-2000:]}"], len(compared), {}
@@ -442,7 +442,7 @@ def main() -> None:
         steps = chain("geng-hs")
         sides = sides_of("geng-hs", args.passes)
         where = stage_front_end(reach("geng-hs", args.passes), sides, args.passes, args.reports)
-        problems, compared, totals = check(cmd, [where], lambda _w: steps, args.passes, True, sides, args.reports)
+        problems, compared, totals = check(cmd, [where], lambda _w: steps, args.passes, True, sides, args.reports, lint=False)
         for p in problems:
             print(f"!! front end: {p}")
         print(f"front end: {compared - len(problems)} of {compared} stages the binary's; Geng's time in each pass: "
@@ -451,7 +451,7 @@ def main() -> None:
     if args.quad:
         steps = chain("geng-hs")
         dirs = stage_quad(reach("geng-hs", args.passes), sides_of("geng-hs", args.passes), args.passes, args.reports)
-        problems, compared, _ = check(cmd, dirs, lambda _w: steps, args.passes, False, sides_of("geng-hs", args.passes), args.reports)
+        problems, compared, _ = check(cmd, dirs, lambda _w: steps, args.passes, False, sides_of("geng-hs", args.passes), args.reports, lint=False)
         for p in problems:
             print(f"!! quad: {p}")
         print(f"quad: {len(dirs)} cases, {compared - len(problems)} of {compared} stages the binary's")

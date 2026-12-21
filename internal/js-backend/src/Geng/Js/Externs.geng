@@ -1,0 +1,331 @@
+module Geng.Js.Externs exposing (Refusal, choose)
+
+{-| The extern files a JavaScript build takes: `Generate.hs`'s `externFiles`
+and `simulatedExternFiles`, and `Simulation.combined`, which joins a module's
+real file to its simulation (`m4-self-host.md` §SH24, Dnene193). They are
+chosen from the program the passes made and the link reached, out of every
+`Ext.*` source of the program's packages, which the compiler binary hands
+over.
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Core.Pretty as Pretty
+import Geng.Js.Extern as Extern
+import Set exposing (Set)
+
+
+{-| A build the extern files refuse, in the binary's words
+(`Reporting/Exit.hs`'s `GenerateExternUnimplemented` and
+`GenerateExternUnsimulated`): the report's title, what it says first, a line
+for each extern, sorted, and what it says after. -}
+type alias Refusal =
+    { title : String
+    , intro : String
+    , lines : Array String
+    , outro : String
+    }
+
+
+{-| The files, keyed as `Extern.Sources` is: the package, a tab, and the
+module's short name. `sources` is keyed by the package, a tab, and the
+source's module name (`Ext.Hash`, `Ext.Sim.Hash`). A reachable extern with no
+`js` row is a fault, which the binary's target gate refuses first. -}
+choose : { simulate : Bool } -> Dict String String -> Link.Program -> Result { refusal : Maybe Refusal, fault : String } (Dict String String)
+choose asked sources program =
+    let
+        reached =
+            Link.linkOrder program
+                |> Array.mapAndKeepJust
+                    (\item ->
+                        when item is
+                            Link.External x ->
+                                Just x
+
+                            Link.Bound _ ->
+                                Nothing
+                    )
+    in
+    real sources reached
+        |> Result.andThen
+            (\files ->
+                if asked.simulate then
+                    simulated sources reached files
+
+                else
+                    Ok files
+            )
+
+
+fault : String -> { refusal : Maybe Refusal, fault : String }
+fault why =
+    { refusal = Nothing, fault = why }
+
+
+refused : Refusal -> { refusal : Maybe Refusal, fault : String }
+refused r =
+    { refusal = Just r, fault = "" }
+
+
+jsRows : Core.Extern -> Array (Array String)
+jsRows e =
+    e.impls
+        |> Array.keepIf (\i -> i.language == Core.ExternJs)
+        |> Array.map .names
+
+
+real : Dict String String -> Array { home : Core.ModuleName, extern : Core.Extern } -> Result { refusal : Maybe Refusal, fault : String } (Dict String String)
+real sources reached =
+    let
+        found =
+            Array.map
+                (\x ->
+                    when Array.first (Array.mapAndKeepJust Array.first (jsRows x.extern)) is
+                        Nothing ->
+                            Err (Err ("Generate.externFiles: " ++ x.extern.binder.name ++ " has no js row, which checkTarget refuses"))
+
+                        Just modul ->
+                            when Dict.get (x.home.package ++ "\t" ++ "Ext." ++ modul) sources is
+                                Nothing ->
+                                    Err (Ok { modul = x.home.module_, name = x.extern.binder.name, path = "src/Ext/" ++ modul ++ ".js" })
+
+                                Just text ->
+                                    Ok { key = x.home.package ++ "\t" ++ modul, text = text }
+                )
+                reached
+
+        faults =
+            Array.mapAndKeepJust
+                (\r ->
+                    when r is
+                        Err (Err why) ->
+                            Just why
+
+                        _ ->
+                            Nothing
+                )
+                found
+
+        problems =
+            Array.mapAndKeepJust
+                (\r ->
+                    when r is
+                        Err (Ok p) ->
+                            Just p
+
+                        _ ->
+                            Nothing
+                )
+                found
+    in
+    when Array.first faults is
+        Just why ->
+            Err (fault why)
+
+        Nothing ->
+            if Array.isEmpty problems then
+                Ok
+                    (Array.foldl
+                        (\r acc ->
+                            when r is
+                                Ok f ->
+                                    Dict.set f.key f.text acc
+
+                                Err _ ->
+                                    acc
+                        )
+                        Dict.empty
+                        found
+                    )
+
+            else
+                Err
+                    (refused
+                        { title = "EXTERN HAS NO IMPLEMENTATION"
+                        , intro = "These externs are used by the program, and there is no JavaScript to call for them:"
+                        , lines =
+                            problems
+                                |> Array.sortWith (\a b -> compareRows [ a.modul, a.name, a.path ] [ b.modul, b.name, b.path ])
+                                |> Array.map (\p -> p.modul ++ "." ++ p.name ++ ": " ++ p.path ++ " is not in its package")
+                        , outro = "A `js` extern is implemented by a plain script, `src/Ext/<Module>.js` in the package that declares it, which declares the function the attribute names."
+                        }
+                    )
+
+
+compareRows : Array String -> Array String -> Order
+compareRows a b =
+    when { x = Array.first a, y = Array.first b } is
+        { x = Just x, y = Just y } ->
+            when compare x y is
+                EQ ->
+                    compareRows (Array.dropFirst 1 a) (Array.dropFirst 1 b)
+
+                other ->
+                    other
+
+        { x = Nothing, y = Nothing } ->
+            EQ
+
+        { x = Nothing, y = _ } ->
+            LT
+
+        _ ->
+            GT
+
+
+simulated : Dict String String -> Array { home : Core.ModuleName, extern : Core.Extern } -> Dict String String -> Result { refusal : Maybe Refusal, fault : String } (Dict String String)
+simulated sources reached files =
+    let
+        rows =
+            reached
+                |> Array.mapAndFlatten
+                    (\x ->
+                        jsRows x.extern
+                            |> Array.mapAndKeepJust
+                                (\names ->
+                                    when names is
+                                        [ modul, function ] ->
+                                            Just { modul = x.home.module_, key = x.home.package ++ "\t" ++ modul, package = x.home.package, short = modul, function = function, name = x.extern.binder.name, task = Extern.isTask x.extern }
+
+                                        _ ->
+                                            Nothing
+                                )
+                    )
+
+        simulation r =
+            Dict.get (r.package ++ "\t" ++ "Ext.Sim." ++ r.short) sources
+
+        missing =
+            rows
+                |> Array.keepIf .task
+                |> Array.mapAndKeepJust
+                    (\r ->
+                        let
+                            simFile =
+                                "src/Ext/Sim/" ++ r.short ++ ".js"
+                        in
+                        when simulation r is
+                            Nothing ->
+                                Just { modul = r.modul, name = r.name, problem = simFile ++ " is not in its package" }
+
+                            Just sim ->
+                                if namesWord r.function sim then
+                                    Nothing
+
+                                else
+                                    Just { modul = r.modul, name = r.name, problem = simFile ++ " does not declare " ++ r.function }
+                    )
+                |> nubBy (\p -> p.modul ++ "\t" ++ p.name ++ "\t" ++ p.problem)
+
+        functions key wantTask =
+            rows
+                |> Array.keepIf (\r -> r.key == key && r.task == wantTask)
+                |> Array.map .function
+                |> nubBy identity
+
+        file key text =
+            let
+                tasks =
+                    functions key True
+
+                short =
+                    String.split "\t" key |> Array.get 1 |> Maybe.withDefault ""
+
+                package =
+                    String.split "\t" key |> Array.first |> Maybe.withDefault ""
+            in
+            if Array.isEmpty tasks then
+                text
+
+            else
+                when Dict.get (package ++ "\t" ++ "Ext.Sim." ++ short) sources is
+                    Just sim ->
+                        combined short text sim (functions key False) tasks
+
+                    Nothing ->
+                        text
+    in
+    if Array.isEmpty missing then
+        Ok (Dict.map file files)
+
+    else
+        Err
+            (refused
+                { title = "EXTERN HAS NO SIMULATION"
+                , intro = "This is a simulation build, and the program uses these externs, which have effects and no simulation:"
+                , lines =
+                    missing
+                        |> Array.sortWith (\a b -> compareRows [ a.modul, a.name, a.problem ] [ b.modul, b.name, b.problem ])
+                        |> Array.map (\p -> p.modul ++ "." ++ p.name ++ ": " ++ p.problem)
+                , outro = "A simulation build runs every effect on a virtual clock, in an order chosen by a seed or a search, and a real effect among them would make a run impossible to repeat, so there is no falling back to the real extern. An extern that returns a Task is simulated by src/Ext/Sim/<Module>.js in the package that declares it (geng-lang m4-simulation.md SM12)."
+                }
+            )
+
+
+nubBy : (a -> String) -> Array a -> Array a
+nubBy keyOf xs =
+    (Array.foldl
+        (\x acc ->
+            let
+                k =
+                    keyOf x
+            in
+            if Set.member k acc.seen then
+                acc
+
+            else
+                { seen = Set.set k acc.seen, out = Array.pushLast x acc.out }
+        )
+        { seen = Set.empty, out = [] }
+        xs
+    ).out
+
+
+{-| `Simulation.combined`: the module's real file, its pure functions taken
+out of it by name, then the simulation, and a check that it declares each
+function a simulation build calls. -}
+combined : String -> String -> String -> Array String -> Array String -> String
+combined modul realText simulationText pures tasks =
+    "var _GengSim_real = (function () {\n"
+        ++ realText
+        ++ "\n;return {"
+        ++ String.join "" (Array.map (\n -> n ++ ": typeof " ++ n ++ " === 'undefined' ? undefined : " ++ n ++ ", ") pures)
+        ++ "};\n}());\n"
+        ++ simulationText
+        ++ "\n"
+        ++ String.join "" (Array.map (\n -> "var " ++ n ++ " = _GengSim_real." ++ n ++ ";\n") pures)
+        ++ String.join ""
+            (Array.map
+                (\f ->
+                    "if (typeof "
+                        ++ f
+                        ++ " !== 'function') throw new Error("
+                        ++ Pretty.haskellString ("src/Ext/Sim/" ++ modul ++ ".js does not declare " ++ f ++ ", which a simulation build needs (geng-lang m4-simulation.md SM12)")
+                        ++ ");\n"
+                )
+                tasks
+            )
+
+
+{-| Whether the text has the name as a word, not inside a longer
+identifier. An occurrence that overlaps an earlier one starts inside it, so
+it is never a word, and splitting at the occurrences finds every one that
+is. -}
+namesWord : String -> String -> Bool
+namesWord name text =
+    let
+        identifier c =
+            c /= "" && (c == "_" || c == "$" || String.all Char.isAlphaNum c)
+
+        pieces =
+            String.split name text
+
+        clear before after =
+            Basics.not (identifier (String.takeLast 1 before)) && Basics.not (identifier (String.takeFirst 1 after))
+    in
+    name /= ""
+        && (Array.map2 clear (Array.dropLast 1 pieces) (Array.dropFirst 1 pieces)
+                |> Array.any identity
+           )

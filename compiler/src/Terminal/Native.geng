@@ -24,7 +24,8 @@ module Terminal.Native exposing
 
 `Terminal.Beam`'s shape, smaller. The backend is `packages/c-backend`, a Geng
 package this front end imports (D491), so a native build is this process running
-the binary with `GENG_STAGE_WRITE=passed:dir`, then:
+the binary with `GENG_STAGE_WRITE=front:dir`, then the passes
+(`Terminal.Passes`, §SH24) and:
 
     <output>.native-build/program.c     linked, lowered and printed
     <output>.native-build/geng*.{c,h}   the runtime, which this compiler carries
@@ -148,11 +149,13 @@ import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Geng.C.Build as Build
 import Geng.C.Runtime as Carried
+import Geng.Core as Core
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Ending as Ending
+import Terminal.Passes as Passes
 import WebStream
 import WebStream.Log
 
@@ -982,7 +985,7 @@ stageEnvironment toString envVars thePlan =
                     "THE STAGE IS ALREADY SET"
                     Nothing
                     (PP.verticalBlock
-                        [ PP.words (name ++ " is set in this environment, and a build for the native target sets GENG_STAGE_WRITE itself: the backend is not in the compiler binary, so the build stops at the passed Core and finishes here.")
+                        [ PP.words (name ++ " is set in this environment, and a build for the native target sets GENG_STAGE_WRITE itself: the backend is not in the compiler binary, so the build stops at the Core before the passes and finishes here.")
                         , PP.empty
                         , PP.words "Unset it, or build this project for the js target."
                         ]
@@ -995,7 +998,7 @@ stageEnvironment toString envVars thePlan =
         taken "GENG_STAGE_READ"
 
     else
-        Ok (Dict.singleton "GENG_STAGE_WRITE" ("passed:" ++ toString thePlan.stage))
+        Ok (Dict.singleton "GENG_STAGE_WRITE" ("front:" ++ toString thePlan.stage))
 
 
 {-| The scratch directory, made afresh. -}
@@ -1026,7 +1029,7 @@ requireProgram fs path =
                     Report.create
                         "THE BUILD STOPPED AT THE STAGE"
                         Nothing
-                        (PP.words "GENG_STAGE_WRITE is set in this environment, so the build stopped at the passed Core and wrote no program for geng run to run. Unset it to run the program.")
+                        (PP.words "GENG_STAGE_WRITE is set in this environment, so the build stopped at the stage it names and wrote no program for geng run to run. Unset it to run the program.")
             )
 
 
@@ -1067,6 +1070,7 @@ buildStage config thePlan =
         (Encode.object
             [ { key = "target", value = Encode.string "native" }
             , { key = "exe", value = Encode.string (config.toString thePlan.exe) }
+            , { key = "env", value = Encode.dict (\name -> name) Encode.string (passesEnv config thePlan) }
             ]
         )
         printedDecoder
@@ -1301,6 +1305,32 @@ printedDecoder =
         ]
 
 
+{-| What the passes on the worker are asked besides the process's
+environment: with `--debug-info` the Inline pass's account of the calls it
+left calls and the in-place pass's of the updates it copies, kept beside the
+C as `inline.tsv` and `inplace.tsv`, which `geng profile` reads (geng-lang
+`m4-profile.md` D1005, D1006). -}
+passesEnv : Config -> Plan -> Dict String String
+passesEnv config thePlan =
+    let
+        kept name =
+            config.toString (Path.append (Path.fromPosixString name) thePlan.work)
+    in
+    if config.debugInfo then
+        Dict.empty
+            |> Dict.set "GENG_INLINE_REPORT" (kept "inline.tsv")
+            |> Dict.set "GENG_INPLACE_REPORT" (kept "inplace.tsv")
+
+    else
+        Dict.empty
+
+
+requestEnv : Decode.Value -> Dict String String
+requestEnv request =
+    Decode.decodeValue (Decode.field "env" (Decode.dict Decode.string)) request
+        |> Result.withDefault Dict.empty
+
+
 {-| The backend's part, on the worker's thread: a request `buildStage` wrote,
 answered as `printedDecoder` reads it. -}
 serve : FileSystem.Permission -> (String -> Path) -> Decode.Value -> Task Never String
@@ -1315,9 +1345,15 @@ serve fs fromString request =
                     paths (fromString exe)
             in
             readStage fs thePlan.stage
+                |> Task.andThen (\files -> Passes.passed fs (requestEnv request) files)
                 |> Task.andThen
-                    (\files ->
-                        when Build.link files |> Result.andThen (Build.generate { primPrototypes = False }) is
+                    (\p ->
+                        Passes.linked fs { language = Core.ExternC, bodies = False } p
+                            |> Task.map (\program -> { program = program, library = p.program.runtime == Core.RuntimeHost })
+                    )
+                |> Task.andThen
+                    (\linked ->
+                        when Build.generate { primPrototypes = False } linked is
                             Err why ->
                                 Task.succeed (answer "refused" (Encode.string why))
 

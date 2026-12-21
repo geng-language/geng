@@ -13,6 +13,7 @@ module Geng.Core.Link exposing
     , linkOrder
     , render
     , renderOrder
+    , renderPrims
     )
 
 {-| The link, in Geng: what a program is, out of the modules a stage directory
@@ -58,6 +59,7 @@ module name and before it as a suffix.
 import Dict exposing (Dict)
 import Geng.Core as Core
 import Geng.Core.Order as Order
+import Geng.Core.Prim as Prim
 import Set exposing (Set)
 
 
@@ -492,7 +494,13 @@ link modules roots =
     in
     { roots = roots
     , bindings = Array.map (\b -> { name = b.name, bind = b.bind }) reachedBinds
-    , recursive = recursiveGroups (Set.intersect reached defined) reachedRefs
+    , recursive =
+        recursiveGroups
+            (Array.map (\b -> { k = b.k, q = b.name }) reachedBinds
+                ++ Array.map (\e -> { k = e.k, q = qual e.home e.extern.binder.name }) reachedExterns
+            )
+            reached
+            reachedRefs
     , data = reachedData
     , fields = Array.foldl (\r acc -> Set.union r.fields acc) Set.empty reachedRefsList
     , externs = Array.map (\e -> { home = e.home, extern = e.extern }) reachedExterns
@@ -540,9 +548,12 @@ walk defined refs seen frontier =
         walk defined refs (Set.union fresh seen) (Set.toArray fresh)
 
 
-{-| The recursive groups of the reachable program: the strongly connected
-components of more than one member, each member sorted, as `Core/Order.hs`
-groups them for C14.
+{-| The recursive groups of the reachable program: its strongly connected
+components of more than one member, as `Core/Order.hs` groups them for C14,
+in the order the link emits them and each in its own order, as the binary's
+`GENG_DUMP_LINK` writes them (`Order.groups`, which `linkOrder` reads too;
+`m4-self-host.md` §SH25). The names are every reached binding and extern in
+`compareQual`'s order, the binary's `Set.toAscList`.
 
 **A group is not a module's.** `Module.defsRec` holds the cycles the front end
 found inside one module, and the first draft of this used them, on the
@@ -554,44 +565,20 @@ method, so `app:Helper.$i$Eq$Shape$eq`, `core:Array.$i$Eq$Array$eq$s3` and
 `core:Array.eqFrom$s3` are one cycle across two packages. Specialization makes
 cross-module cycles, and the linked program is the only place they are
 visible.
-
-Kosaraju's, because two depth-first walks over a graph of at most a thousand
-nodes is not worth a cleverer one, and because both walks are iterative: the
-stack a recursive one would use is the host's (D14).
 -}
-recursiveGroups : Set Key -> Dict Key Refs -> Array (Array Key)
-recursiveGroups reached refs =
+recursiveGroups : Array { k : Key, q : Core.QualName } -> Set Key -> Dict Key Refs -> Array (Array Key)
+recursiveGroups items reached refs =
     let
-        nodes =
-            Set.toArray reached
+        names =
+            items
+                |> Array.sortWith (\a b -> compareQual a.q b.q)
+                |> Array.map .k
 
-        edgesOf k =
-            when Dict.get k refs is
-                Just r ->
-                    r.globals |> Set.keepIf (\g -> Set.member g reached) |> Set.toArray
-
-                Nothing ->
-                    []
-
-        forward =
-            Array.foldl (\k d -> Dict.set k (edgesOf k) d) Dict.empty nodes
-
-        backward =
-            Array.foldl
-                (\k d ->
-                    Array.foldl (\g acc -> Dict.set g (Array.pushLast k (withDefault [] (Dict.get g acc))) acc)
-                        d
-                        (edgesOf k)
-                )
-                (Array.foldl (\k d -> Dict.set k [] d) Dict.empty nodes)
-                nodes
-
-        finished =
-            finishOrder forward nodes
+        deps =
+            Dict.map (\_ r -> Set.keepIf (\g -> Set.member g reached) r.globals) refs
     in
-    collectComponents backward (Array.reverse finished) Set.empty []
+    Order.groups names deps
         |> Array.keepIf (\group -> Array.length group > 1)
-        |> Array.map Array.sort
 
 
 withDefault : a -> Maybe a -> a
@@ -602,89 +589,6 @@ withDefault fallback m =
 
         Nothing ->
             fallback
-
-
-{-| One step of an iterative depth-first walk: a node to enter, or one whose
-children are done and which is therefore finished.
--}
-type Step
-    = Enter Key
-    | Exit Key
-
-
-{-| The nodes in increasing order of when the first walk finished with them. -}
-finishOrder : Dict Key (Array Key) -> Array Key -> Array Key
-finishOrder adjacency nodes =
-    walkFinish adjacency (Array.map Enter nodes) Set.empty []
-
-
-walkFinish : Dict Key (Array Key) -> Array Step -> Set Key -> Array Key -> Array Key
-walkFinish adjacency stack seen out =
-    when Array.popLast stack is
-        Nothing ->
-            Array.reverse out
-
-        Just popped ->
-            when popped.last is
-                Exit k ->
-                    walkFinish adjacency popped.initial seen (Array.pushFirst k out)
-
-                Enter k ->
-                    if Set.member k seen then
-                        walkFinish adjacency popped.initial seen out
-
-                    else
-                        let
-                            children =
-                                withDefault [] (Dict.get k adjacency)
-                                    |> Array.keepIf (\c -> not (Set.member c seen))
-                                    |> Array.map Enter
-                        in
-                        walkFinish adjacency
-                            (Array.prepend (Array.pushLast (Exit k) popped.initial) children)
-                            (Set.set k seen)
-                            out
-
-
-{-| The second walk: each unvisited node in the given order starts a component,
-which is everything the reversed graph reaches from it.
--}
-collectComponents : Dict Key (Array Key) -> Array Key -> Set Key -> Array (Array Key) -> Array (Array Key)
-collectComponents adjacency order seen out =
-    when Array.popFirst order is
-        Nothing ->
-            out
-
-        Just popped ->
-            if Set.member popped.first seen then
-                collectComponents adjacency popped.rest seen out
-
-            else
-                let
-                    reachedFrom =
-                        walkComponent adjacency [ popped.first ] seen []
-                in
-                collectComponents adjacency
-                    popped.rest
-                    (Set.union (Set.fromArray reachedFrom) seen)
-                    (Array.pushLast reachedFrom out)
-
-
-walkComponent : Dict Key (Array Key) -> Array Key -> Set Key -> Array Key -> Array Key
-walkComponent adjacency stack seen out =
-    when Array.popLast stack is
-        Nothing ->
-            out
-
-        Just popped ->
-            if Set.member popped.last seen then
-                walkComponent adjacency popped.initial seen out
-
-            else
-                walkComponent adjacency
-                    (Array.prepend popped.initial (withDefault [] (Dict.get popped.last adjacency)))
-                    (Set.set popped.last seen)
-                    (Array.pushLast popped.last out)
 
 
 {-| Each root's `main`, in root order.
@@ -878,9 +782,17 @@ render p =
                   else
                     Array.pushFirst
                         ("externs " ++ String.fromInt (Array.length p.externs))
-                        (Array.map
-                            (\e -> "  " ++ e.home.module_ ++ "." ++ e.extern.binder.name)
-                            p.externs
+                        -- in link order, as the binary's _progExterns are
+                        (Array.mapAndKeepJust
+                            (\item ->
+                                when item is
+                                    External e ->
+                                        Just ("  " ++ e.home.module_ ++ "." ++ e.extern.binder.name)
+
+                                    Bound _ ->
+                                        Nothing
+                            )
+                            (linkOrder p)
                         )
                 , [ "missing " ++ String.fromInt (Array.length p.missing) ]
                 , Array.map
@@ -889,6 +801,132 @@ render p =
                 ]
     in
     String.join "\n" lines ++ "\n"
+
+
+{-| The primitives the program reaches, in `Core/Program.hs`'s `renderPrims`
+format, which `GENG_DUMP_PRIMS` writes: how many are live (`Prim.typed`), and
+each reached and each not, in the table's order. -}
+renderPrims : Program -> String
+renderPrims p =
+    let
+        reached =
+            Array.foldl (\b acc -> primsIn acc b.bind.value) Set.empty p.bindings
+
+        live =
+            Array.keepIf Prim.typed Prim.names
+
+        hit =
+            Array.keepIf (\n -> Set.member n reached) live
+
+        miss =
+            Array.keepIf (\n -> Basics.not (Set.member n reached)) live
+
+        listed ns =
+            String.join "" (Array.map (\n -> "  " ++ n ++ "\n") ns)
+    in
+    "live "
+        ++ String.fromInt (Array.length live)
+        ++ "\nreached "
+        ++ String.fromInt (Array.length hit)
+        ++ "\n"
+        ++ listed hit
+        ++ "unreached "
+        ++ String.fromInt (Array.length miss)
+        ++ "\n"
+        ++ listed miss
+
+
+primsIn : Set String -> Core.Expr -> Set String
+primsIn found e =
+    let
+        here =
+            when e.node is
+                Core.EPrim p ->
+                    when Prim.name p.op is
+                        Just n ->
+                            Set.set n found
+
+                        Nothing ->
+                            found
+
+                _ ->
+                    found
+    in
+    Array.foldl (\c acc -> primsIn acc c) here (kids e)
+
+
+{-| An expression's children, in order. -}
+kids : Core.Expr -> Array Core.Expr
+kids e =
+    when e.node is
+        Core.ELam l ->
+            [ l.body ]
+
+        Core.EApp a ->
+            Array.pushFirst a.fn a.args
+
+        Core.ELet l ->
+            Array.pushLast l.body (Array.map .value l.binds)
+
+        Core.ELetRec l ->
+            Array.pushLast l.body (Array.map .value l.binds)
+
+        Core.EJoin l ->
+            Array.pushLast l.body (Array.map .value l.binds)
+
+        Core.ECase c ->
+            Array.pushFirst c.scrutinee (Array.map .body c.alts)
+                ++ (when c.fallback is
+                        Just f ->
+                            [ f ]
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.ECtor c ->
+            c.args
+
+        Core.ERecord r ->
+            Array.map .value r.fields
+
+        Core.EUpdate u ->
+            Array.pushFirst u.base (Array.map .value u.fields)
+
+        Core.EAccess a ->
+            [ a.base ]
+
+        Core.EArray a ->
+            a.items
+
+        Core.EPrim p ->
+            p.args
+
+        Core.EJump j ->
+            j.args
+
+        Core.ETyLam t ->
+            [ t.body ]
+
+        Core.ETyApp t ->
+            [ t.fn ]
+
+        Core.EWitLam w ->
+            [ w.body ]
+
+        Core.EWitApp w ->
+            Array.pushFirst w.fn w.args
+
+        Core.ECrash c ->
+            when c is
+                Core.Todo t ->
+                    [ t.message ]
+
+                _ ->
+                    []
+
+        _ ->
+            []
 
 
 mainKind : Core.Main -> String

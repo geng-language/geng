@@ -28,11 +28,15 @@ import Cli.Report as Report exposing (Report)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
+import Geng.Core as Core
+import Geng.Core.Link as Link
 import Geng.Js.Build as Build
+import Geng.Js.Externs as Externs
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
+import Terminal.Passes as Passes
 import WebStream
 import WebStream.Log
 
@@ -118,6 +122,9 @@ emitted config dir =
 
                     Trouble t ->
                         Task.fail (failureText t.what t.why)
+
+                    Refused r ->
+                        Task.fail (refusedReport r)
             )
         |> Task.andThen (\_ -> readText config.fs (file "report.txt" dir) |> Task.onError (\_ -> Task.succeed ""))
         |> Task.andThen
@@ -134,6 +141,7 @@ type Answer
     = Written
     | Printed String
     | Trouble { what : String, why : String }
+    | Refused Externs.Refusal
 
 
 answerDecoder : Decode.Decoder Answer
@@ -142,7 +150,31 @@ answerDecoder =
         [ Decode.field "written" Decode.string |> Decode.map (\_ -> Written)
         , Decode.field "stdout" Decode.string |> Decode.map Printed
         , Decode.map2 (\what why -> Trouble { what = what, why = why }) (Decode.field "cannot" Decode.string) (Decode.field "because" Decode.string)
+        , Decode.field "refused"
+            (Decode.map4 (\title intro lines outro -> Refused { title = title, intro = intro, lines = lines, outro = outro })
+                (Decode.field "title" Decode.string)
+                (Decode.field "intro" Decode.string)
+                (Decode.field "lines" (Decode.array Decode.string))
+                (Decode.field "outro" Decode.string)
+            )
         ]
+
+
+{-| The extern files' refusal, as the binary reported it
+(`Reporting/Exit.hs`). -}
+refusedReport : Externs.Refusal -> Report
+refusedReport r =
+    Report.create
+        r.title
+        Nothing
+        (PP.verticalBlock
+            [ PP.words r.intro
+            , PP.empty
+            , PP.indent (PP.verticalBlock (Array.map PP.text r.lines))
+            , PP.empty
+            , PP.words r.outro
+            ]
+        )
 
 
 -- THE WORKER
@@ -178,33 +210,98 @@ build fs fromString dir =
     Task.await (readStage fs (Path.append (Path.fromPosixString "stage") dir)) <| \files ->
     Task.await (readText fs (file "request.txt" dir) |> Task.mapError (cannot "I cannot read the build's request")) <| \request ->
     Task.await (readText fs (file "target.txt" dir) |> Task.mapError (cannot "I cannot read where the build writes")) <| \target ->
-    Task.await (table fs (Path.append (Path.fromPosixString "externs") dir)) <| \externs ->
     Task.await (optionalTable fs (Path.append (Path.fromPosixString "sources") dir)) <| \sources ->
-        when
-            Build.link { bodies = Array.get 3 (String.split "\n" request) == Just "bodies" } files
-                |> Result.andThen
-                    (\linked ->
-                        Build.emit linked
-                            { request = String.split "\n" request |> Array.takeFirst 3
-                            , externs = externs
-                            , sources = sources
-                            }
-                    )
-        is
-            Err why ->
-                Task.fail { what = "The JavaScript backend refused the program", why = why }
+        let
+            lines =
+                String.split "\n" request
 
-            Ok text ->
-                when String.split "\n" target is
-                    [ "-", _, _ ] ->
-                        Task.succeed (Encode.encode 0 (Encode.object [ { key = "stdout", value = Encode.string text } ]))
+            bodies =
+                Array.get 3 lines == Just "bodies"
+        in
+        if Array.get 4 lines == Just "front" then
+            Task.await (Passes.passed fs Dict.empty files) <| \p ->
+            Task.await (fromFront fs dir { bodies = bodies, simulate = Array.get 2 lines == Just "simulate" } p) <| \chosen ->
+                when chosen is
+                    Err refusal ->
+                        Task.succeed (refusedAnswer refusal)
 
-                    [ path, _, _ ] ->
-                        write fs dir (fromString path) text
-                            |> Task.map (\_ -> Encode.encode 0 (Encode.object [ { key = "written", value = Encode.string path } ]))
+                    Ok ready ->
+                        when Build.emit { program = ready.program, mode = p.program.mode } { request = Array.takeFirst 3 lines, externs = ready.externs, sources = sources } is
+                            Err why ->
+                                Task.fail { what = "The JavaScript backend refused the program", why = why }
 
-                    _ ->
-                        Task.fail { what = "I cannot read where the build writes", why = "target.txt is not a path and a mode" }
+                            Ok text ->
+                                written fs fromString dir target text
+
+        else
+            Task.await (table fs (Path.append (Path.fromPosixString "externs") dir)) <| \externs ->
+                when
+                    Build.link { bodies = bodies } files
+                        |> Result.andThen
+                            (\linked ->
+                                Build.emit linked
+                                    { request = Array.takeFirst 3 lines
+                                    , externs = externs
+                                    , sources = sources
+                                    }
+                            )
+                is
+                    Err why ->
+                        Task.fail { what = "The JavaScript backend refused the program", why = why }
+
+                    Ok text ->
+                        written fs fromString dir target text
+
+
+refusedAnswer : Externs.Refusal -> String
+refusedAnswer r =
+    Encode.encode 0
+        (Encode.object
+            [ { key = "refused"
+              , value =
+                    Encode.object
+                        [ { key = "title", value = Encode.string r.title }
+                        , { key = "intro", value = Encode.string r.intro }
+                        , { key = "lines", value = Encode.array Encode.string r.lines }
+                        , { key = "outro", value = Encode.string r.outro }
+                        ]
+              }
+            ]
+        )
+
+
+{-| What `Generate.hs`'s `javaScript` backend did after the passes, before the
+cut (§SH24): the link and its dumps (`Terminal.Passes.linked`), and the extern
+files chosen out of the hand-off's `ext-sources` (`Geng.Js.Externs`). -}
+fromFront : FileSystem.Permission -> Path -> { bodies : Bool, simulate : Bool } -> Passes.Passed -> Task Trouble (Result Externs.Refusal { program : Link.Program, externs : Dict String String })
+fromFront fs dir asked p =
+    Task.await (Passes.linked fs { language = Core.ExternJs, bodies = asked.bodies } p) <| \program ->
+    Task.await (table fs (Path.append (Path.fromPosixString "ext-sources") dir)) <| \extSources ->
+        when Externs.choose { simulate = asked.simulate } extSources program is
+            Err e ->
+                when e.refusal is
+                    Just r ->
+                        Task.succeed (Err r)
+
+                    Nothing ->
+                        Task.fail { what = "The JavaScript backend refused the program", why = e.fault }
+
+            Ok externs ->
+                Task.succeed (Ok { program = program, externs = externs })
+
+
+written : FileSystem.Permission -> (String -> Path) -> Path -> String -> String -> Task Trouble String
+written fs fromString dir target text =
+    when String.split "\n" target is
+        [ "-", _, _ ] ->
+            Task.succeed (Encode.encode 0 (Encode.object [ { key = "stdout", value = Encode.string text } ]))
+
+        [ path, _, _ ] ->
+            write fs dir (fromString path) text
+                |> Task.map (\_ -> Encode.encode 0 (Encode.object [ { key = "written", value = Encode.string path } ]))
+
+        _ ->
+            Task.fail { what = "I cannot read where the build writes", why = "target.txt is not a path and a mode" }
 
 
 {-| The file, its directory made first. The program is written into the

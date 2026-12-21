@@ -1345,3 +1345,67 @@ reason the step's code gives. The other passes were not timed with
 pretenuring off. Whether the front end runs with it off (`node
 --no-allocation-site-pretenuring`) is step 7's question, measured on the
 whole chain.
+
+## SH24 · P3 step 6 surveyed: what the cut moves (2026-12-20, on nene)
+
+Every build through the front end ends today with the binary writing the
+`passed` stage for Geng to finish: a BEAM or native build sets
+`GENG_STAGE_WRITE=passed:dir` (`Terminal.Beam`, `Terminal.Native`) and the
+backend reads the directory; a JavaScript build's binary links the passed
+Core, chooses the extern files from what that link reaches, and leaves the
+stage, the request and the files in the hand-off (§SH17). The binary
+already writes the stage before the passes, `front`, which is what the
+bench reads, and `none` from it is `Erase.aliases` on every module
+(§SH20). So the cut is the same for every target: the binary stops at
+`front`, and the worker erases, runs the passes, and hands their Core to
+the backend in memory, as the bench's driver does.
+
+**What runs past `front` in the binary today, and moves:**
+
+| what | where | Geng has |
+|---|---|---|
+| `Erase.aliases`, the passes, `GENG_CORE_PASSES` | `Generate.passed`, `Core.Pass` | `Geng.Pass.run` (§SH20 to §SH23) |
+| every report the passes write | `Generate.passed`, `Core.Pass` | §SH23 |
+| `GENG_DUMP_PASSED`: the dump and each module's `.corepb` | `Generate.passed`, `roundTrip` | `Pretty`, `Geng.Core.Wire` |
+| `GENG_WIRE=1`: the passed Core through the bytes again | `roundTrip` | `Geng.Core.Wire` |
+| `GENG_CORE_LINT`: each pass's Core checked | `Core.Lint`, 306 lines | nothing |
+| the link's checks: a hole is a fault, `GENG_SPECIALIZE_STRICT`, `GENG_MONO_STRICT`, `GENG_SPECIALIZE_REPORT` | `Generate.linkCore` | `Link.complete`; not `unspecialized`, `polymorphic` |
+| the extern files: each reachable extern's `src/Ext/<M>.js`, a simulation's `Ext/Sim/<M>.js` joined to it, and the two refusals | `externFiles`, `simulatedExternFiles`, `Simulation.combined` (220 lines) | nothing |
+| `GENG_DUMP_LINK` and `GENG_DUMP_PRIMS`, the link before the passes and as emitted; `GENG_DUMP_LINK_ORDER`, `GENG_DUMP_JS_REQUEST` | `dumpLink`, `dumpLinkOrder`, `dumpRequest` | `Link.render`, `renderOrder`; not `renderPrims` |
+
+What stays in the binary is everything before `front`: the build, the
+refinement and ownership cut, the target gate, `--optimize`'s refusal of
+`Debug`, the roots (`checkRoots`), and for JavaScript the shape, the path,
+the module texts for a source map and the report's text (Dnene190). Its
+passes stay too: `GENG_JS_BACKEND=binary` builds without a hand-off, and
+the bench needs the binary's side.
+
+**Who reads what moves.** The gates build through `compiler/app`, so every
+variable above is read by a gate or a bench and must be honored by Geng at
+the cut: `core-golden` (`GENG_DUMP_PASSED`, `GENG_DUMP_LINK`,
+`GENG_DUMP_PRIMS`, `GENG_CORE_LINT`, `GENG_CORE_PASSES`, `GENG_MONO_STRICT`),
+`wire` (`GENG_WIRE`, `GENG_DUMP_PASSED`; its `GENG_DUMP_WIRE` is the
+front Core's, which stays), `quad`, `own`, `beam`
+(`GENG_DUMP_PRIMS`), `run`'s `geng-hs-spec` (`GENG_SPECIALIZE_STRICT`),
+`suites` (`GENG_SPECIALIZE_REPORT`, `GENG_MONO_STRICT`), `scaling`,
+`simulation` (`GENG_EXTERN_BODIES` in its recordings), and the benches.
+
+**Dnene193 · At the cut the binary stops at `front` for every target, and
+the extern files are chosen in Geng.** The choice reads the linked program
+after the passes, so it cannot stay in a binary that no longer runs them;
+choosing from the link before the passes could take a file the passes made
+unreachable. The binary hands the worker every `Ext.*` source of the
+program's packages instead, and the refusals are written in Geng with the
+binary's text. This takes away §SH18's second link.
+
+**The sub-steps**, each checked before the next:
+
+1. *What the link needs in Geng*: `Lint`, `unspecialized`, `polymorphic`,
+   `renderPrims`, the extern choice with `Simulation.combined`, held to the
+   binary by `bench/passes` and `bench/js`.
+2. *The binary's side*: a JavaScript hand-off holds the `front` stage, the
+   request and the `Ext.*` sources, and the front end has BEAM and native
+   builds stop at `front`.
+3. *The worker*: erase, the passes, every variable above, the link and the
+   backend, for all three targets.
+4. *The gates*, every one, `core-golden` and `quad` among them, then step 7.

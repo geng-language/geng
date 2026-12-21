@@ -1,0 +1,183 @@
+module Geng.Pass.Linked exposing (checked, specializeReport)
+
+{-| What `Generate.hs`'s `linkCore` asks of a linked program after the passes
+(`m4-self-host.md` §SH24): `GENG_SPECIALIZE_REPORT`'s list of reachable
+bindings that still carry a witness or type abstraction, and the two strict
+switches that refuse such a program, `GENG_MONO_STRICT` first (no reachable
+binding has a type variable left) and then `GENG_SPECIALIZE_STRICT`.
+-}
+
+import Geng.Core as Core exposing (Expr, Pattern, Type)
+import Geng.Core.Link as Link
+import Geng.Pass.Walk as Walk
+import Set exposing (Set)
+
+
+{-| `GENG_SPECIALIZE_REPORT`: each such binding, sorted, a line each. -}
+specializeReport : Link.Program -> String
+specializeReport program =
+    unspecialized program
+        |> Array.map Link.key
+        |> Array.sort
+        |> Array.map (\l -> l ++ "\n")
+        |> String.join ""
+
+
+{-| The program, or why the strict switches asked refuse it, in the
+binary's words. -}
+checked : { mono : Bool, specialize : Bool } -> Link.Program -> Result String Link.Program
+checked strict program =
+    let
+        strictly on flag what names next =
+            if Basics.not on || Array.isEmpty names then
+                next {}
+
+            else
+                Err
+                    (flag
+                        ++ ": "
+                        ++ String.fromInt (Array.length names)
+                        ++ " reachable binding(s) "
+                        ++ what
+                        ++ ":\n"
+                        ++ String.join "" (Array.map (\n -> "  " ++ Link.key n ++ "\n") names)
+                    )
+    in
+    strictly strict.mono "GENG_MONO_STRICT" "still have a type variable" (polymorphic program) <| \_ ->
+    strictly strict.specialize "GENG_SPECIALIZE_STRICT" "still carry a witness or type-abstraction node" (unspecialized program) <| \_ ->
+        Ok program
+
+
+unspecialized : Link.Program -> Array Core.QualName
+unspecialized program =
+    program.bindings
+        |> Array.keepIf (\b -> Basics.not (isSpecialized b.bind.value))
+        |> Array.map .name
+
+
+polymorphic : Link.Program -> Array Core.QualName
+polymorphic program =
+    program.bindings
+        |> Array.keepIf (\b -> Basics.not (monomorphic b.bind))
+        |> Array.map .name
+
+
+{-| `Core/AST.hs`'s `isSpecialized`: no type or witness abstraction or
+application anywhere. -}
+isSpecialized : Expr -> Bool
+isSpecialized e =
+    when e.node is
+        Core.ETyLam _ ->
+            False
+
+        Core.ETyApp _ ->
+            False
+
+        Core.EWitLam _ ->
+            False
+
+        Core.EWitApp _ ->
+            False
+
+        Core.ECrash c ->
+            when c is
+                Core.Todo t ->
+                    isSpecialized t.message
+
+                _ ->
+                    True
+
+        _ ->
+            Array.all isSpecialized (Walk.children e)
+
+
+{-| `Core/Pass/Mono.hs`'s `monomorphic`: the binder's type, every node's and
+every binder's has no free type variable. -}
+monomorphic : Core.Bind -> Bool
+monomorphic b =
+    let
+        closed t =
+            Set.isEmpty (freeVars t)
+
+        patternTypes p =
+            when p is
+                Core.PVar pb ->
+                    [ pb.type_ ]
+
+                Core.PCtor c ->
+                    Array.mapAndFlatten patternTypes c.args
+
+                Core.PRecord r ->
+                    Array.mapAndFlatten (\f -> patternTypes f.pattern) r.fields
+
+                Core.PArray a ->
+                    (when a.tail is
+                        Just t ->
+                            [ t.type_ ]
+
+                        Nothing ->
+                            []
+                    )
+                        ++ Array.mapAndFlatten patternTypes a.items
+
+                Core.PAs a ->
+                    Array.pushFirst a.binder.type_ (patternTypes a.pattern)
+
+                _ ->
+                    []
+
+        binderTypes e =
+            when e.node is
+                Core.ELam l ->
+                    Array.map .type_ l.binders
+
+                Core.EWitLam l ->
+                    Array.map .type_ l.binders
+
+                Core.ELet l ->
+                    Array.map (\x -> x.binder.type_) l.binds
+
+                Core.ELetRec l ->
+                    Array.map (\x -> x.binder.type_) l.binds
+
+                Core.EJoin l ->
+                    Array.map (\x -> x.binder.type_) l.binds
+
+                Core.ECase c ->
+                    Array.mapAndFlatten (\alt -> patternTypes alt.pattern) c.alts
+
+                _ ->
+                    []
+
+        expr e =
+            closed e.type_ && Array.all closed (binderTypes e) && Array.all expr (Walk.children e)
+    in
+    closed b.binder.type_ && expr b.value
+
+
+freeVars : Type -> Set String
+freeVars t =
+    when t is
+        Core.TVar v ->
+            Set.singleton v
+
+        Core.TCon c ->
+            Array.foldl (\a acc -> Set.union acc (freeVars a)) Set.empty c.args
+
+        Core.TFun f ->
+            Array.foldl (\a acc -> Set.union acc (freeVars a)) (freeVars f.result) f.args
+
+        Core.TRecord r ->
+            Array.foldl
+                (\f acc -> Set.union acc (freeVars f.type_))
+                (when r.row is
+                    Just row ->
+                        Set.singleton row
+
+                    Nothing ->
+                        Set.empty
+                )
+                r.fields
+
+        Core.TForall f ->
+            Array.foldl Set.remove (freeVars f.body) f.vars

@@ -27,9 +27,9 @@ module Terminal.Beam exposing
 
 The backend for that target is not in the compiler binary: it is
 `packages/beam-backend`, a Geng package this front end imports (D382). So a `beam`
-build is this process running the binary with `GENG_STAGE_WRITE=passed:dir`,
-which stops it after the passes with the program's Core in a directory, and
-then everything else here — one command for the person who typed it, and the
+build is this process running the binary with `GENG_STAGE_WRITE=front:dir`,
+which stops it before the passes with the program's Core in a directory, and
+then everything else here, the passes among it (`Terminal.Passes`, §SH24) — one command for the person who typed it, and the
 seam `m2-seam.md` §DS5 built underneath (geng-lang `m2-beam.md` §BM23, §BM24).
 
     geng make Main                  the binary, and then
@@ -56,7 +56,7 @@ a release and `erl -pa` all want the directory rather than the one file (D384,
 D388). **The directory is an OTP application** (D433, `m2-otp-app.md` §OA8):
 `ebin/` and `src/` as every BEAM build tool lays one out, and the whole build
 is the one application, named by the manifest's `name` and `version` (D432).
-`<output>.otp/geng-build/` is the build's own scratch — the passed Core and the
+`<output>.otp/geng-build/` is the build's own scratch — the front end's Core and the
 build's Erlang tools — and it goes when the build succeeds.
 
 -}
@@ -79,6 +79,7 @@ import SemanticVersion
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Ending as Ending
+import Terminal.Passes as Passes
 import WebStream
 import WebStream.Log
 
@@ -360,7 +361,7 @@ chosen flag fromEnv fallback =
             Maybe.withDefault fallback fromEnv
 
 
-{-| What the compiler binary is run with, so that it stops after the passes and
+{-| What the compiler binary is run with, so that it stops before the passes and
 leaves this process the Core.
 
 **A build refuses to start when `GENG_STAGE_READ` is already set**, rather
@@ -379,7 +380,7 @@ stageEnvironment toString envVars thePlan =
                     Nothing
                     (PP.verticalBlock
                         [ PP.words
-                            (name ++ " is set in this environment, and a build for the beam target sets GENG_STAGE_WRITE itself: the backend is not in the compiler binary, so the build stops at the passed Core and finishes here.")
+                            (name ++ " is set in this environment, and a build for the beam target sets GENG_STAGE_WRITE itself: the backend is not in the compiler binary, so the build stops at the Core before the passes and finishes here.")
                         , PP.empty
                         , PP.words "Unset it, or build this project for the js target."
                         ]
@@ -392,7 +393,7 @@ stageEnvironment toString envVars thePlan =
         taken "GENG_STAGE_READ"
 
     else
-        Ok (Dict.singleton "GENG_STAGE_WRITE" ("passed:" ++ toString thePlan.stage))
+        Ok (Dict.singleton "GENG_STAGE_WRITE" ("front:" ++ toString thePlan.stage))
 
 
 {-| The build's scratch directory, made afresh, and nothing else touched.
@@ -730,11 +731,13 @@ serve fs fromString request =
                     paths (fromString asked.escript)
             in
             read trouble fs thePlan.stage
+                |> Task.andThen (\files -> Passes.passed fs Dict.empty files)
+                |> Task.andThen (\p -> Passes.linked fs { language = Core.ExternErlang, bodies = False } p)
                 |> Task.andThen
-                    (\files ->
+                    (\program ->
                         when
-                            Build.link Core.ExternErlang files
-                                |> Result.andThen (\program -> Result.map (\emitted -> { program = program, emitted = emitted }) (Build.emitWith asked.direct program))
+                            Build.emitWith asked.direct program
+                                |> Result.map (\emitted -> { program = program, emitted = emitted })
                         is
                             Err why ->
                                 Task.succeed (answer "refused" (Encode.string why))

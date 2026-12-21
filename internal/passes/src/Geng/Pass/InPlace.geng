@@ -1451,12 +1451,12 @@ type alias Facts =
 
 
 type alias Out =
-    { calls : Dict String (Array Excl)
-    , taint : Taints
-    , joins : Dict String (Array Excl)
-    , stash : Set Int
-    , derived : Dict Int (Set Int)
-    , dropped : Set Int
+    { calls : Sized String (Array Excl)
+    , taint : Sized String Taint
+    , joins : Sized String (Array Excl)
+    , stash : SizedSet Int
+    , derived : Sized Int (Set Int)
+    , dropped : SizedSet Int
     -- the report's lines, empty when none is asked for
     , lines : Array String
     }
@@ -1464,19 +1464,117 @@ type alias Out =
 
 outEmpty : Out
 outEmpty =
-    { calls = Dict.empty, taint = Dict.empty, joins = Dict.empty, stash = Set.empty, derived = Dict.empty, dropped = Set.empty, lines = [] }
+    { calls = noPairs, taint = noPairs, joins = noPairs, stash = noMembers, derived = noPairs, dropped = noMembers, lines = [] }
 
 
+{-| Haskell's `<>` on `Out`: each table joined, the left's value first where
+both have a key, as `Map.unionWith` and `Map.union` take them. -}
 outAppend : Out -> Out -> Out
 outAppend a b =
-    { calls = unionWith (Array.map2 meetExcl) a.calls b.calls
-    , taint = Dict.union a.taint b.taint
-    , joins = unionWith (Array.map2 meetExcl) a.joins b.joins
-    , stash = Set.union a.stash b.stash
-    , derived = unionWith Set.union a.derived b.derived
-    , dropped = Set.union a.dropped b.dropped
+    { calls = unionSized (Array.map2 meetExcl) a.calls b.calls
+    , taint = unionSized (\left _ -> left) a.taint b.taint
+    , joins = unionSized (Array.map2 meetExcl) a.joins b.joins
+    , stash = unionMembers a.stash b.stash
+    , derived = unionSized Set.union a.derived b.derived
+    , dropped = unionMembers a.dropped b.dropped
     , lines = a.lines ++ b.lines
     }
+
+
+{-| A table and how many pairs it has, so that a union walks the smaller of
+the two (`m4-self-host.md` §SH25). `Dict.union` and a fold walk their first
+argument whatever its size, and `outConcat` joins a node's children, one of
+which holds what everything beneath it found: a chain of `n` lets walked the
+whole chain at each, `n²` in all, where Haskell's maps cost the smaller side.
+`Dict.count` walks the tree, so the size is kept beside it. -}
+type alias Sized k v =
+    { n : Int
+    , d : Dict k v
+    }
+
+
+type alias SizedSet a =
+    { n : Int
+    , s : Set a
+    }
+
+
+noPairs : Sized k v
+noPairs =
+    { n = 0, d = Dict.empty }
+
+
+noMembers : SizedSet a
+noMembers =
+    { n = 0, s = Set.empty }
+
+
+sized : Ord k => Dict k v -> Sized k v
+sized d =
+    { n = Dict.count d, d = d }
+
+
+onePair : Ord k => k -> v -> Sized k v
+onePair k v =
+    { n = 1, d = Dict.singleton k v }
+
+
+members : Ord a => Set a -> SizedSet a
+members s =
+    { n = Set.count s, s = s }
+
+
+{-| The two tables joined, `f left right` where both have a key; the smaller
+is walked into the larger. -}
+unionSized : Ord k => (v -> v -> v) -> Sized k v -> Sized k v -> Sized k v
+unionSized f left right =
+    if left.n <= right.n then
+        Dict.foldl
+            (\k v acc ->
+                when Dict.get k acc.d is
+                    Nothing ->
+                        { n = acc.n + 1, d = Dict.set k v acc.d }
+
+                    Just o ->
+                        { n = acc.n, d = Dict.set k (f v o) acc.d }
+            )
+            right
+            left.d
+
+    else
+        Dict.foldl
+            (\k o acc ->
+                when Dict.get k acc.d is
+                    Nothing ->
+                        { n = acc.n + 1, d = Dict.set k o acc.d }
+
+                    Just v ->
+                        { n = acc.n, d = Dict.set k (f v o) acc.d }
+            )
+            left
+            right.d
+
+
+unionMembers : Ord a => SizedSet a -> SizedSet a -> SizedSet a
+unionMembers a b =
+    let
+        into small large =
+            Set.foldl
+                (\x acc ->
+                    if Set.member x acc.s then
+                        acc
+
+                    else
+                        { n = acc.n + 1, s = Set.set x acc.s }
+                )
+                large
+                small.s
+    in
+    if a.n <= b.n then
+        into a b
+
+    else
+        into b a
 
 
 outConcat : Array Out -> Out
@@ -1876,17 +1974,18 @@ escapes : Env -> Array R -> Out
 escapes env rs =
     { outEmpty
         | taint =
-            taintsFrom
-                (Array.mapAndFlatten
-                    (\r ->
-                        if r.x then
-                            []
+            sized <|
+                taintsFrom
+                    (Array.mapAndFlatten
+                        (\r ->
+                            if r.x then
+                                []
 
-                        else
-                            escaping env r
+                            else
+                                escaping env r
+                        )
+                        rs
                     )
-                    rs
-                )
     }
 
 
@@ -3297,8 +3396,8 @@ lambdaR env mt e binders body rebuild =
     , x = True
     , out =
         { out
-            | taint = Dict.union out.taint (taintsFrom (Array.map taintAll (Dict.values capturedPlaces)))
-            , stash = Set.union out.stash capturedRoots
+            | taint = unionSized (\left _ -> left) out.taint (sized (taintsFrom (Array.map taintAll (Dict.values capturedPlaces))))
+            , stash = unionMembers out.stash (members capturedRoots)
             , lines =
                 if env.prog.rep.say then
                     out.lines ++ keptLines env "a closure" capturedRoots
@@ -3501,7 +3600,7 @@ letsS env live mt e binds body =
                                         outConcat
                                             [ l.rv.out
                                             , acc.out
-                                            , { outEmpty | derived = Dict.singleton l.i (Set.fromArray (msRoots l.rv.ms)), dropped = Set.fromArray (Array.map .c dropped), lines = judged.lines }
+                                            , { outEmpty | derived = onePair l.i (Set.fromArray (msRoots l.rv.ms)), dropped = members (Set.fromArray (Array.map .c dropped)), lines = judged.lines }
                                             ]
                                     , parts = Array.map (\pt -> { pt | co = outOf l.i l.rv pt.co }) acc.parts
                                     , why =
@@ -3583,7 +3682,7 @@ caseS env live mt e scrut alts fallback =
                     , armEnv = bound.env
                     , place = { root = i, path = [] }
                     , tracked = True
-                    , extraOut = { outEmpty | derived = Dict.singleton i (Set.fromArray (msRoots rs.ms)) }
+                    , extraOut = { outEmpty | derived = onePair i (Set.fromArray (msRoots rs.ms)) }
                     , hidden = Just i
                     }
 
@@ -4079,7 +4178,7 @@ knownCall env live mt e a key arity =
     , x = False
     , parts = resultParts
     , xparts = []
-    , out = outAppend (outConcat (Array.map .out rs)) { outEmpty | calls = Dict.singleton key (Array.map xExcl rs), taint = shared, stash = stashed, lines = lines }
+    , out = outAppend (outConcat (Array.map .out rs)) { outEmpty | calls = onePair key (Array.map xExcl rs), taint = sized shared, stash = members stashed, lines = lines }
     , why =
         explained env
             (\_ ->
@@ -4151,7 +4250,7 @@ unknownCall env live mt e kids rebuild =
                         [ c.out
                         , escapes env rs
                         , { outEmpty
-                            | stash = stashed
+                            | stash = members stashed
                             , lines =
                                 if env.prog.rep.say then
                                     keptLines env ("a call of " ++ constructorOf e) stashed
@@ -4512,7 +4611,7 @@ jumpR env mt e j =
             when info is
                 Just ji ->
                     if byPlace env then
-                        { out | taint = Dict.keepIf (\_ t -> t.at.root < start || t.at.root >= ji.end) out.taint }
+                        { out | taint = sized (Dict.keepIf (\_ t -> t.at.root < start || t.at.root >= ji.end) out.taint.d) }
 
                     else
                         out
@@ -4531,8 +4630,8 @@ jumpR env mt e j =
             [ outConcat (Array.map .out rs)
             , rebound (escapes env rs)
             , { outEmpty
-                | joins = Dict.singleton j.join (Array.map xExcl rs)
-                , derived = dictFrom (Array.indexedMap (\i r -> { key = start + i, value = Set.fromArray (msRoots r.ms) }) rs)
+                | joins = onePair j.join (Array.map xExcl rs)
+                , derived = sized <| dictFrom (Array.indexedMap (\i r -> { key = start + i, value = Set.fromArray (msRoots r.ms) }) rs)
                 , lines =
                     if env.prog.rep.say then
                         Array.flatten
@@ -4581,7 +4680,7 @@ drops : Env -> Ms -> R -> { made : Array Drop, lines : Array String }
 drops env after rv =
     let
         already =
-            rv.out.dropped
+            rv.out.dropped.s
 
         valueHolds =
             Dict.values (Dict.union (closeCo env rv.co) (placesFrom rv.flow))
@@ -5142,21 +5241,21 @@ definition prog facts allExclusive w =
                     r.out
 
                 taint2 =
-                    mergeTaints (Dict.union taint out.taint)
+                    mergeTaints (Dict.union taint out.taint.d)
 
                 joinExcl2 =
-                    unionWith (Array.map2 meetExcl) joinExcl out.joins
+                    unionWith (Array.map2 meetExcl) joinExcl out.joins.d
 
                 settled =
                     Dict.keys taint2 == Dict.keys taint && dictEq (\a b -> a == b) joinExcl2 joinExcl
             in
             if rounds >= 100 then
-                { expr = w.value, result = False, why = "no fixed point", out = { out | calls = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls, lines = [] }, stash = Array.repeat n True, parts = none }
+                { expr = w.value, result = False, why = "no fixed point", out = { out | calls = { n = out.calls.n, d = Dict.map (\_ ex -> Array.map (\_ -> none) ex) out.calls.d }, lines = [] }, stash = Array.repeat n True, parts = none }
 
             else if settled then
                 let
                     stashed =
-                        closeStash out.derived out.stash
+                        closeStash out.derived.d out.stash.s
 
                     inParams co =
                         Dict.all (\_ p -> p.root < n) co
@@ -5369,7 +5468,7 @@ fixFacts prog ws start =
         go facts walked rounds =
             let
                 calls =
-                    Dict.foldl (\_ d acc -> unionWith (Array.map2 meetExcl) d.def.out.calls acc) Dict.empty walked
+                    Dict.foldl (\_ d acc -> unionWith (Array.map2 meetExcl) d.def.out.calls.d acc) Dict.empty walked
 
                 next =
                     { excl = Dict.map (\q old -> Maybe.withDefault old (Maybe.map (Array.map2 meetExcl old) (Dict.get q calls))) facts.excl

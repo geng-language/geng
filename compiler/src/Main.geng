@@ -2600,31 +2600,16 @@ nativeMakeBuild context compilerPath flags resolved ordinary =
                     Task.fail report
 
                 { staging = Ok staged, expanded = Ok linked } ->
-                    let
-                        -- With --debug-info the Inline pass's account of the
-                        -- calls it left calls, and the in-place pass's of the
-                        -- updates it copies, are kept beside the C, as
-                        -- inline.tsv and inplace.tsv, which geng profile reads
-                        -- (geng-lang `m4-profile.md` D1005, D1006).
-                        kept name =
-                            context.pathToString (Path.append (Path.fromPosixString name) thePlan.work)
-
-                        environment =
-                            if flags.debugInfo then
-                                staged
-                                    |> Dict.set "GENG_INLINE_REPORT" (kept "inline.tsv")
-                                    |> Dict.set "GENG_INPLACE_REPORT" (kept "inplace.tsv")
-
-                            else
-                                staged
-                    in
+                    -- With --debug-info the passes' inline.tsv and
+                    -- inplace.tsv are asked of the worker
+                    -- (Terminal.Native.passesEnv).
                     Terminal.Native.checkDirectories context.fsPermission context.pathToString linked
                         |> Task.andThen (\_ -> Terminal.Native.prepare context.fsPermission thePlan)
                         |> Task.andThen
                             (\_ ->
                                 checkedBackend context
                                     compilerPath
-                                    environment
+                                    staged
                                     resolved
                                     { headless = flags.headless
                                     , encodedCommand = flags.encodedCommand

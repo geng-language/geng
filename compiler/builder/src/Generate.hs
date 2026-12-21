@@ -376,13 +376,48 @@ awaitVerdict =
     return (answer == Right (BSC.pack "go"))
 
 -- | The passes, and then either a stop or the rest of the build.
+--
+-- __A JavaScript build with a hand-off stops here__ (geng-lang
+-- @m4-self-host.md@ §SH24, Dnene193): the front end's worker erases, runs the
+-- passes, links, chooses the extern files and emits, so the binary leaves it
+-- the stage before the passes, every @Ext.*@ source the build was handed
+-- ('handOffFront') and the request, and runs none of them. A build that asks
+-- for a stage of its own (@GENG_STAGE_WRITE@) runs the passes here as before.
 afterFront :: Maybe Backend -> Details.Details -> ExtSources -> Whole.Program -> Map.Map ModuleName.Canonical Core.Module -> Request -> Task (Maybe B.Builder)
 afterFront backend details sources whole front request =
+  case (Stage.writeTo, jsHandoff, Whole._programTarget whole) of
+    (Nothing, Just dir, Target.Js) -> handOffFront dir sources whole front request
+    _ ->
+      do
+        passedCores <- Task.io (passed whole front)
+        case Stage.writeTo of
+          Just (Stage.Passed, dir) -> Task.io (Stage.write dir whole passedCores) >> return Nothing
+          _ -> emit backend details sources whole (Cores front passedCores) request
+
+-- | What the worker needs to finish a JavaScript build from the stage before
+-- the passes: the stage, every @Ext.*@ source of every package the build was
+-- handed (@ext-sources/@, a row of @index.tsv@ each, by package and module,
+-- @Ext.Hash@ and @Ext.Sim.Hash@), and the request, whose fifth line, @front@,
+-- says the passes are the worker's. @GENG_DUMP_PRIM_JS@ reads no program and
+-- is still written here. The request is written last, so that one there is a
+-- hand-off whole.
+handOffFront :: FilePath -> ExtSources -> Whole.Program -> Map.Map ModuleName.Canonical Core.Module -> Request -> Task (Maybe B.Builder)
+handOffFront dir sources whole front (Request _ shape maybeSources simulate) =
   do
-    passedCores <- Task.io (passed whole front)
-    case Stage.writeTo of
-      Just (Stage.Passed, dir) -> Task.io (Stage.write dir whole passedCores) >> return Nothing
-      _ -> emit backend details sources whole (Cores front passedCores) request
+    dumpPrimJs
+    Task.io (Stage.write (dir </> "stage") whole front)
+    Task.io $
+      writeTable
+        dir
+        "ext-sources"
+        ".js"
+        [ (Pkg.toChars pkg, ModuleName.toChars raw, bytes)
+        | (pkg, modules) <- Map.toAscList sources,
+          (raw, bytes) <- Map.toAscList modules,
+          List.isPrefixOf "Ext." (ModuleName.toChars raw)
+        ]
+    Task.io (writeRequestWith ["front"] dir shape maybeSources simulate Map.empty)
+    return (Just mempty)
 
 -- | The C spike on a dev build, and then the backend.
 --
@@ -1120,7 +1155,12 @@ dumpRequest shape maybeSources simulate exts =
 -- in Geng reads it, from @GENG_DUMP_JS_REQUEST@ in @bench/js@ and from
 -- 'jsHandoff' in a build (§SH17).
 writeRequest :: FilePath -> Shape -> Maybe (Map.Map ModuleName.Canonical String) -> Bool -> Map.Map (Pkg.Name, N.Name) BS.ByteString -> IO ()
-writeRequest dir shape maybeSources simulate exts =
+writeRequest =
+  writeRequestWith []
+
+-- | 'writeRequest', with lines after the request's four.
+writeRequestWith :: [String] -> FilePath -> Shape -> Maybe (Map.Map ModuleName.Canonical String) -> Bool -> Map.Map (Pkg.Name, N.Name) BS.ByteString -> IO ()
+writeRequestWith more dir shape maybeSources simulate exts =
   do
     let (shapeName, root) =
           case shape of
@@ -1128,12 +1168,7 @@ writeRequest dir shape maybeSources simulate exts =
             NodeScript name -> ("node", N.toChars name)
             BrowserScript name -> ("browser", N.toChars name)
             HtmlPage name -> ("html", N.toChars name)
-        table sub suffix rows =
-          do
-            Dir.createDirectoryIfMissing True (dir </> sub)
-            mapM_ (\(i, (_, _, bytes)) -> BS.writeFile (dir </> sub </> (show i ++ suffix)) bytes) (zip [0 :: Int ..] rows)
-            writeFile (dir </> sub </> "index.tsv") $
-              unlines [pkg ++ "\t" ++ modul ++ "\t" ++ show i ++ suffix | (i, (pkg, modul, _)) <- zip [0 :: Int ..] rows]
+        table = writeTable dir
     Dir.createDirectoryIfMissing True dir
     table "externs" ".js" [(Pkg.toChars pkg, N.toChars modul, bytes) | ((pkg, modul), bytes) <- Map.toAscList exts]
     case maybeSources of
@@ -1142,7 +1177,17 @@ writeRequest dir shape maybeSources simulate exts =
         table "sources" ".geng" [(Pkg.toChars pkg, N.toChars modul, BS_UTF8.fromString text) | (ModuleName.Canonical pkg modul, text) <- Map.toAscList sources]
     -- last, so that a request.txt is a request whole
     writeFile (dir </> "request.txt") $
-      unlines [shapeName, root, if simulate then "simulate" else "real", if Dump.externBodies then "bodies" else "externs"]
+      unlines ([shapeName, root, if simulate then "simulate" else "real", if Dump.externBodies then "bodies" else "externs"] ++ more)
+
+-- | Files under @dir/sub@, numbered, and @index.tsv@ naming each by its
+-- package and module.
+writeTable :: FilePath -> FilePath -> String -> [(String, String, BS.ByteString)] -> IO ()
+writeTable dir sub suffix rows =
+  do
+    Dir.createDirectoryIfMissing True (dir </> sub)
+    mapM_ (\(i, (_, _, bytes)) -> BS.writeFile (dir </> sub </> (show i ++ suffix)) bytes) (zip [0 :: Int ..] rows)
+    writeFile (dir </> sub </> "index.tsv") $
+      unlines [pkg ++ "\t" ++ modul ++ "\t" ++ show i ++ suffix | (i, (pkg, modul, _)) <- zip [0 :: Int ..] rows]
 
 -- | @GENG_JS_HANDOFF@: a directory the front end gives a build, where the
 -- JavaScript backend leaves the passed stage and the request instead of

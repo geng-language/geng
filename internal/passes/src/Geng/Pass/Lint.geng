@@ -1,0 +1,422 @@
+module Geng.Pass.Lint exposing (check, checked)
+
+{-| Core's well-formedness, checked after a pass when `GENG_CORE_LINT` is
+set: `Core/Lint.hs`, rule for rule and line for line (`m4-self-host.md`
+§SH24). Its comment gives the rules and why each is one.
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Binder, Expr, Pattern, Type)
+import Geng.Core.Pretty as Pretty
+import Geng.Core.Prim as Prim
+import Geng.Pass.Specialize as Specialize
+import Geng.Pass.Walk as Walk
+import Geng.Pass.Writes as Writes
+import Set exposing (Set)
+
+
+{-| The Core a pass made, unchanged, or why the build stops: the pass and the
+first violations. -}
+checked : String -> Array Core.Module -> Result String (Array Core.Module)
+checked pass modules =
+    when check modules is
+        [] ->
+            Ok modules
+
+        found ->
+            Err
+                ("Core.Lint: after "
+                    ++ pass
+                    ++ ", "
+                    ++ String.fromInt (Array.length found)
+                    ++ " violation(s):\n"
+                    ++ String.join "" (Array.map (\l -> l ++ "\n") (Array.takeFirst 20 found))
+                )
+
+
+type alias Program =
+    { globals : Set String
+    , ctors : Dict String Int
+    , writes : Dict String (Set Int)
+    }
+
+
+{-| The program's violations, each one line naming the module and the
+definition it is in, the modules in `Canonical` order. -}
+check : Array Core.Module -> Array String
+check given =
+    let
+        modules =
+            Array.sortWith (\a b -> Specialize.compareQual { home = a.name, name = "" } { home = b.name, name = "" }) given
+
+        program =
+            { globals =
+                Array.foldl
+                    (\m acc ->
+                        Array.foldl (\b inner -> Set.set (Walk.qualKey { home = m.name, name = b.binder.name }) inner) acc m.defs
+                            |> (\withDefs -> Array.foldl (\x inner -> Set.set (Walk.qualKey { home = m.name, name = x.binder.name }) inner) withDefs m.externs)
+                    )
+                    Set.empty
+                    modules
+            , ctors = Array.foldl (\m acc -> Array.foldl (\d inner -> Array.foldl (\c most -> Dict.set (Walk.qualKey c.name) (Array.length c.fields) most) inner d.ctors) acc m.dataDecls) Dict.empty modules
+            , writes = Writes.writtenParams modules
+            }
+    in
+    Array.mapAndFlatten (lintModule program) modules
+
+
+type alias Scope =
+    { locals : Set String
+    , joins : Set String
+    }
+
+
+lintModule : Program -> Core.Module -> Array String
+lintModule program m =
+    let
+        names =
+            Array.sort (Array.map (\b -> b.binder.name) m.defs)
+
+        where_ def =
+            showHome m.name ++ "." ++ def
+
+        -- core's twins and their helpers read a node they have handed to an
+        -- edit where the edit wrote nothing (`Core/Lint.hs`)
+        written v =
+            if m.name.package == "core" && (m.name.module_ == "Dict" || m.name.module_ == "Set") then
+                []
+
+            else
+                Writes.readsAfterWrite program.writes v
+    in
+    Array.map (\n -> showHome m.name ++ ": the top-level name " ++ n ++ " is bound twice") (twice names)
+        ++ Array.mapAndFlatten
+            (\b -> Array.map (\p -> where_ b.binder.name ++ ": " ++ p) (expr program { locals = Set.empty, joins = Set.empty } b.value ++ written b.value))
+            m.defs
+
+
+{-| Each name of a sorted array that is there more than once, once. -}
+twice : Array String -> Array String
+twice sorted =
+    Array.foldl
+        (\n acc ->
+            if acc.last == Just n then
+                if acc.counted then
+                    acc
+
+                else
+                    { acc | out = Array.pushLast n acc.out, counted = True }
+
+            else
+                { acc | last = Just n, counted = False }
+        )
+        { last = Nothing, counted = False, out = [] }
+        sorted
+        |> .out
+
+
+expr : Program -> Scope -> Expr -> Array String
+expr program scope e =
+    let
+        go =
+            expr program scope
+    in
+    when e.node is
+        Core.EVar n ->
+            if Set.member n scope.locals then
+                []
+
+            else
+                [ "the variable " ++ n ++ " is not in scope" ]
+
+        Core.EGlobal q ->
+            if Set.member (Walk.qualKey q) program.globals then
+                []
+
+            else
+                [ "the global " ++ qual q ++ " is bound nowhere in the program" ]
+
+        Core.ELit _ ->
+            []
+
+        Core.ELam l ->
+            let
+                bound =
+                    bindAll scope l.binders
+            in
+            bound.problems ++ expr program bound.scope l.body
+
+        Core.EApp a ->
+            go a.fn
+                ++ Array.mapAndFlatten go a.args
+                ++ (when parameters a.fn.type_ is
+                        Just n ->
+                            if n < Array.length a.args then
+                                [ "a call gives " ++ String.fromInt (Array.length a.args) ++ " argument(s) to a function of " ++ String.fromInt n ]
+
+                            else
+                                []
+
+                        Nothing ->
+                            []
+                   )
+                ++ (Array.map2 (\param arg -> { param = param, arg = arg.type_ }) (parameterTypes a.fn.type_) a.args
+                        |> Array.indexedMap (\i x -> { i = i + 1, param = x.param, arg = x.arg })
+                        |> Array.keepIf (\x -> clash x.param x.arg)
+                        |> Array.map (\x -> "a call's argument " ++ String.fromInt x.i ++ " is " ++ shown x.arg ++ " where its parameter is " ++ shown x.param)
+                   )
+
+        Core.ELet l ->
+            let
+                walked =
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                bound =
+                                    bindAll acc.scope [ b.binder ]
+                            in
+                            { problems = acc.problems ++ expr program acc.scope b.value ++ bound.problems, scope = bound.scope }
+                        )
+                        { problems = [], scope = scope }
+                        l.binds
+            in
+            walked.problems ++ expr program walked.scope l.body
+
+        Core.ELetRec l ->
+            let
+                bound =
+                    bindAll scope (Array.map .binder l.binds)
+            in
+            bound.problems ++ Array.mapAndFlatten (\b -> expr program bound.scope b.value) l.binds ++ expr program bound.scope l.body
+
+        Core.ECase c ->
+            go c.scrutinee
+                ++ Array.mapAndFlatten
+                    (\alt ->
+                        let
+                            bound =
+                                bindAll scope (Walk.patternBinders alt.pattern)
+                        in
+                        patternArity program alt.pattern ++ bound.problems ++ expr program bound.scope alt.body
+                    )
+                    c.alts
+                ++ (when c.fallback is
+                        Just f ->
+                            go f
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.ECtor c ->
+            Array.mapAndFlatten go c.args
+                ++ (when Dict.get (Walk.qualKey c.name) program.ctors is
+                        Just n ->
+                            if n /= Array.length c.args then
+                                [ "the constructor " ++ qual c.name ++ " of " ++ String.fromInt n ++ " field(s) is given " ++ String.fromInt (Array.length c.args) ]
+
+                            else
+                                []
+
+                        Nothing ->
+                            [ "the constructor " ++ qual c.name ++ " is declared nowhere in the program" ]
+                   )
+
+        Core.ERecord r ->
+            Array.mapAndFlatten (\f -> go f.value) r.fields
+
+        Core.EUpdate u ->
+            go u.base ++ Array.mapAndFlatten (\f -> go f.value) u.fields
+
+        Core.EAccess a ->
+            go a.base
+
+        Core.EArray a ->
+            Array.mapAndFlatten go a.items
+
+        Core.EPrim p ->
+            let
+                name =
+                    Maybe.withDefault "" (Prim.name p.op)
+            in
+            when Prim.arity name is
+                Just n ->
+                    if n /= Array.length p.args then
+                        Array.mapAndFlatten go p.args ++ [ "the primitive " ++ Pretty.haskellString name ++ " of " ++ String.fromInt n ++ " argument(s) is given " ++ String.fromInt (Array.length p.args) ]
+
+                    else
+                        Array.mapAndFlatten go p.args
+
+                Nothing ->
+                    Array.mapAndFlatten go p.args ++ [ "the primitive " ++ Pretty.haskellString name ++ " has no arity in Geng.Core.Prim" ]
+
+        Core.EJoin j ->
+            let
+                names =
+                    Array.map (\b -> b.binder.name) j.binds
+
+                shadow =
+                    names
+                        |> Array.keepIf (\n -> Set.member n scope.locals || Set.member n scope.joins)
+                        |> Array.map (\n -> n ++ " shadows a binder in scope")
+
+                inner =
+                    { scope | joins = Array.foldl Set.set scope.joins names }
+
+                -- a join's parameters, a loop's (TailCall), take the names of
+                -- the function's own
+                joinValue v =
+                    when v.node is
+                        Core.ELam l ->
+                            expr program { inner | locals = Array.foldl (\b acc -> Set.set b.name acc) inner.locals l.binders } l.body
+
+                        _ ->
+                            expr program inner v
+            in
+            shadow ++ Array.mapAndFlatten (\b -> joinValue b.value) j.binds ++ expr program inner j.body
+
+        Core.EJump j ->
+            if Set.member j.join scope.joins then
+                Array.mapAndFlatten go j.args
+
+            else
+                Array.mapAndFlatten go j.args ++ [ "the jump to " ++ j.join ++ " names no join in scope" ]
+
+        Core.ETyLam t ->
+            go t.body
+
+        Core.ETyApp t ->
+            go t.fn
+
+        Core.EWitLam w ->
+            let
+                bound =
+                    bindAll scope w.binders
+            in
+            bound.problems ++ expr program bound.scope w.body
+
+        Core.EWitApp w ->
+            go w.fn ++ Array.mapAndFlatten go w.args
+
+        Core.ECrash _ ->
+            []
+
+
+{-| Binders brought into scope, and each that shadows one already there. A
+name lowering gives an argument pattern's binder, `$0`, is let be. -}
+bindAll : Scope -> Array Binder -> { problems : Array String, scope : Scope }
+bindAll scope bs =
+    let
+        names =
+            Array.map .name bs
+
+        generated n =
+            String.startsWith "$" n
+
+        shadow =
+            names
+                |> Array.keepIf (\n -> Basics.not (generated n) && (Set.member n scope.locals || Set.member n scope.joins))
+                |> Array.map (\n -> n ++ " shadows a binder in scope")
+    in
+    { problems = shadow ++ Array.map (\n -> n ++ " is bound twice in one place") (twice (Array.sort names))
+    , scope = { scope | locals = Array.foldl Set.set scope.locals names }
+    }
+
+
+patternArity : Program -> Pattern -> Array String
+patternArity program p =
+    when p is
+        Core.PCtor c ->
+            Array.mapAndFlatten (patternArity program) c.args
+                ++ (when Dict.get (Walk.qualKey c.name) program.ctors is
+                        Just n ->
+                            if n /= Array.length c.args then
+                                [ "a pattern matches " ++ String.fromInt (Array.length c.args) ++ " field(s) of the constructor " ++ qual c.name ++ ", which has " ++ String.fromInt n ]
+
+                            else
+                                []
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.PRecord r ->
+            Array.mapAndFlatten (\f -> patternArity program f.pattern) r.fields
+
+        Core.PArray a ->
+            Array.mapAndFlatten (patternArity program) a.items
+
+        Core.PAs a ->
+            patternArity program a.pattern
+
+        _ ->
+            []
+
+
+shown : Type -> String
+shown =
+    Pretty.type_ Pretty.defaultOptions
+
+
+parameterTypes : Type -> Array Type
+parameterTypes t =
+    when t is
+        Core.TFun f ->
+            f.args
+
+        Core.TForall f ->
+            parameterTypes f.body
+
+        _ ->
+            []
+
+
+parameters : Type -> Maybe Int
+parameters t =
+    when t is
+        Core.TFun f ->
+            Just (Array.length f.args)
+
+        Core.TForall f ->
+            parameters f.body
+
+        _ ->
+            Nothing
+
+
+{-| Whether two types can be the same type for no choice of their variables:
+two different type constructors, found only through constructors and
+functions that match. -}
+clash : Type -> Type -> Bool
+clash a b =
+    when { a = a, b = b } is
+        { a = Core.TCon x, b = Core.TCon y } ->
+            if shape x.name || shape y.name then
+                False
+
+            else
+                Walk.qualKey x.name /= Walk.qualKey y.name || (Array.length x.args == Array.length y.args && Array.any identity (Array.map2 clash x.args y.args))
+
+        { a = Core.TFun x, b = Core.TFun y } ->
+            Array.length x.args == Array.length y.args && (Array.any identity (Array.map2 clash x.args y.args) || clash x.result y.result)
+
+        _ ->
+            False
+
+
+{-| One of `Core.Pass.Mono`'s representations (`Basics.$I4`, `$P`), which
+stands for every type of that shape. -}
+shape : Core.QualName -> Bool
+shape q =
+    q.home.package == "core" && q.home.module_ == "Basics" && String.startsWith "$" q.name
+
+
+{-| A module's name as the Haskell's derived `Show` writes it. -}
+showHome : Core.ModuleName -> String
+showHome home =
+    "Canonical {_package = " ++ Pretty.haskellString home.package ++ ", _module = \"" ++ home.module_ ++ "\"}"
+
+
+qual : Core.QualName -> String
+qual q =
+    showHome q.home ++ "." ++ q.name

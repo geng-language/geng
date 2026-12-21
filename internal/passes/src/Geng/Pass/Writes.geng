@@ -1,8 +1,8 @@
-module Geng.Pass.Writes exposing (writing, writtenIn)
+module Geng.Pass.Writes exposing (readsAfterWrite, writing, writtenIn, writtenParams)
 
 {-| What is written in place: `Core/Writes.hs`'s `writing` and `writtenIn`
-(review-2026-11-21 P1; `m4-self-host.md` §SH20). The rest of that module,
-`writtenParams` and `readsAfterWrite`, is step 4's.
+(review-2026-11-21 P1; `m4-self-host.md` §SH20), and `writtenParams` and
+`readsAfterWrite`, which `Geng.Pass.Lint` asks (§SH24).
 -}
 
 import Dict exposing (Dict)
@@ -210,3 +210,413 @@ renames e =
 
         _ ->
             below
+
+
+{-| The operand a writing primitive writes: `dict_edit`'s and
+`dict_edit_value`'s node, after the owner. -}
+primNode : Expr -> Maybe Expr
+primNode e =
+    when e.node is
+        Core.EPrim p ->
+            if isPrim "dict_edit" p.op || isPrim "dict_edit_value" p.op then
+                Array.get 1 p.args
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Each global's parameters it writes in place, by position, by
+`Walk.qualKey`: one handed, itself or through a name `renames` binds to it, to
+a writing primitive's node or to a parameter another global writes, to a fixed
+point. A global that makes an owner of its own writes none of its parameters,
+as in `writing`. -}
+writtenParams : Array Core.Module -> Dict String (Set Int)
+writtenParams modules =
+    let
+        lambdas =
+            Array.mapAndFlatten
+                (\m ->
+                    Array.mapAndKeepJust
+                        (\b ->
+                            when b.value.node is
+                                Core.ELam l ->
+                                    if makesOwner l.body then
+                                        Nothing
+
+                                    else
+                                        Just { q = Walk.qualKey { home = m.name, name = b.binder.name }, ps = Array.map .name l.binders, group = aliases l.body, body = l.body }
+
+                                _ ->
+                                    Nothing
+                        )
+                        m.defs
+                )
+                modules
+
+        step known =
+            Array.foldl
+                (\d acc ->
+                    let
+                        handedHere =
+                            Array.foldl (\n inner -> Set.union inner (d.group n)) Set.empty (handedTo known d.body)
+
+                        found =
+                            Array.indexedMap (\i p -> { i = i, p = p }) d.ps
+                                |> Array.keepIf (\x -> Set.member x.p handedHere)
+                                |> Array.map .i
+                                |> Set.fromArray
+                    in
+                    if Set.isEmpty found then
+                        acc
+
+                    else
+                        Dict.set d.q found acc
+                )
+                Dict.empty
+                lambdas
+
+        fixed known =
+            let
+                next =
+                    step known
+            in
+            if sameTable next known then
+                known
+
+            else
+                fixed next
+    in
+    fixed Dict.empty
+
+
+sameTable : Eq comparable => Dict String (Set comparable) -> Dict String (Set comparable) -> Bool
+sameTable a b =
+    let
+        rows t =
+            Dict.foldl (\k v acc -> Array.pushLast { k = k, v = Set.toArray v } acc) [] t
+    in
+    rows a == rows b
+
+
+{-| The locals an expression hands to a write: a writing primitive's node,
+and a call's argument at a parameter its global writes. -}
+handedTo : Dict String (Set Int) -> Expr -> Array String
+handedTo known e =
+    let
+        here =
+            when primNode e is
+                Just node ->
+                    when node.node is
+                        Core.EVar x ->
+                            [ x ]
+
+                        _ ->
+                            []
+
+                Nothing ->
+                    when e.node is
+                        Core.EApp a ->
+                            when a.fn.node is
+                                Core.EGlobal g ->
+                                    writtenBy known g a.args
+
+                                _ ->
+                                    []
+
+                        _ ->
+                            []
+    in
+    here ++ Array.mapAndFlatten (handedTo known) (Walk.children e)
+
+
+{-| The locals a call of `g` hands to the parameters it writes: none when it
+is handed an owner made there. -}
+writtenBy : Dict String (Set Int) -> Core.QualName -> Array Expr -> Array String
+writtenBy known g args =
+    let
+        freshOwner a =
+            when a.node is
+                Core.EPrim p ->
+                    isPrim "dict_owner" p.op
+
+                _ ->
+                    False
+    in
+    if Array.any freshOwner args then
+        []
+
+    else
+        when Dict.get (Walk.qualKey g) known is
+            Just ws ->
+                Array.indexedMap (\i a -> { i = i, a = a }) args
+                    |> Array.mapAndKeepJust
+                        (\x ->
+                            when x.a.node is
+                                Core.EVar v ->
+                                    if Set.member x.i ws then
+                                        Just v
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+                        )
+
+            Nothing ->
+                []
+
+
+{-| The names one definition binds to each other (`renames`): a name and
+every other name for what it holds. A `let`'s `d1 = d` is the same value both
+ways; a pattern's binder is part of its scrutinee one way. -}
+aliases : Expr -> String -> Set String
+aliases body =
+    let
+        pairs =
+            renames body
+
+        same =
+            Array.map (\r -> { from = r.to, to = r.from }) (letRenames body)
+
+        edges =
+            Array.foldl (\r acc -> Dict.update r.from (\was -> Just (Set.set r.to (Maybe.withDefault Set.empty was))) acc) Dict.empty (pairs ++ same)
+
+        reach seen frontier =
+            when Array.popFirst frontier is
+                Nothing ->
+                    seen
+
+                Just { first = n, rest = rest } ->
+                    let
+                        new =
+                            Set.toArray (Set.diff (Maybe.withDefault Set.empty (Dict.get n edges)) seen)
+                    in
+                    reach (Array.foldl Set.set seen new) (new ++ rest)
+    in
+    \n -> reach (Set.singleton n) [ n ]
+
+
+{-| A `let`'s binder bound to another local, `d1 = d`. -}
+letRenames : Expr -> Array { from : String, to : String }
+letRenames e =
+    let
+        below =
+            Array.mapAndFlatten letRenames (Walk.children e)
+    in
+    when e.node is
+        Core.ELet l ->
+            Array.mapAndKeepJust
+                (\b ->
+                    when b.value.node is
+                        Core.EVar x ->
+                            Just { from = b.binder.name, to = x }
+
+                        _ ->
+                            Nothing
+                )
+                l.binds
+                ++ below
+
+        _ ->
+            below
+
+
+type alias Walked =
+    { problems : Array String
+    , after : Set String
+    , jumps : Dict String (Set String)
+    }
+
+
+{-| Each read of a local, in evaluation order, after it was handed to a
+parameter `writtenParams` says is written in place, or to a writing
+primitive's node: `Core/Writes.hs`'s `readsAfterWrite`, whose comment gives
+the order. -}
+readsAfterWrite : Dict String (Set Int) -> Expr -> Array String
+readsAfterWrite known body0 =
+    let
+        group =
+            aliases body0
+
+        consume names handed_ =
+            Array.foldl (\n acc -> Set.union acc (group n)) handed_ names
+
+        without ps handed_ =
+            Array.foldl (\b acc -> Set.remove b.name acc) handed_ ps
+
+        unionJumps a b =
+            Dict.foldl (\k v acc -> Dict.update k (\was -> Just (Set.union v (Maybe.withDefault Set.empty was))) acc) a b
+
+        empty handed_ =
+            { problems = [], after = handed_, jumps = Dict.empty }
+
+        walkAll handed_ es =
+            Array.foldl
+                (\x acc ->
+                    let
+                        w =
+                            walk acc.after x
+                    in
+                    { problems = acc.problems ++ w.problems, after = w.after, jumps = unionJumps acc.jumps w.jumps }
+                )
+                (empty handed_)
+                es
+
+        walk : Set String -> Expr -> Walked
+        walk handed_ e =
+            when e.node is
+                Core.EVar x ->
+                    if Set.member x handed_ then
+                        { problems = [ "the local " ++ x ++ " is read after it was handed to a write in place" ], after = handed_, jumps = Dict.empty }
+
+                    else
+                        empty handed_
+
+                Core.EApp a ->
+                    let
+                        w =
+                            walkAll handed_ (Array.pushFirst a.fn a.args)
+
+                        written =
+                            when a.fn.node is
+                                Core.EGlobal g ->
+                                    writtenBy known g a.args
+
+                                _ ->
+                                    []
+                    in
+                    { w | after = consume written w.after }
+
+                Core.EPrim p ->
+                    let
+                        w =
+                            walkAll handed_ p.args
+
+                        node =
+                            when primNode e is
+                                Just n ->
+                                    when n.node is
+                                        Core.EVar x ->
+                                            [ x ]
+
+                                        _ ->
+                                            []
+
+                                Nothing ->
+                                    []
+                    in
+                    { w | after = consume node w.after }
+
+                Core.ELet l ->
+                    let
+                        w0 =
+                            Array.foldl
+                                (\b acc ->
+                                    let
+                                        w =
+                                            walk acc.after b.value
+                                    in
+                                    { problems = acc.problems ++ w.problems, after = Set.remove b.binder.name w.after, jumps = unionJumps acc.jumps w.jumps }
+                                )
+                                (empty handed_)
+                                l.binds
+
+                        wb =
+                            walk w0.after l.body
+                    in
+                    { problems = w0.problems ++ wb.problems, after = wb.after, jumps = unionJumps w0.jumps wb.jumps }
+
+                Core.ELetRec l ->
+                    let
+                        w =
+                            walk handed_ l.body
+                    in
+                    { w | problems = Array.mapAndFlatten (\b -> (walk handed_ b.value).problems) l.binds ++ w.problems }
+
+                Core.ELam l ->
+                    { problems = (walk (without l.binders handed_) l.body).problems, after = handed_, jumps = Dict.empty }
+
+                Core.ECase c ->
+                    let
+                        w =
+                            walk handed_ c.scrutinee
+
+                        branches =
+                            Array.map (\alt -> walk (Set.diff w.after (Walk.patternNames alt.pattern)) alt.body) c.alts
+                                ++ (when c.fallback is
+                                        Just f ->
+                                            [ walk w.after f ]
+
+                                        Nothing ->
+                                            []
+                                   )
+                    in
+                    { problems = w.problems ++ Array.mapAndFlatten .problems branches
+                    , after = Array.foldl (\b acc -> Set.union acc b.after) Set.empty branches
+                    , jumps = Array.foldl (\b acc -> unionJumps acc b.jumps) w.jumps branches
+                    }
+
+                Core.EJump j ->
+                    let
+                        w =
+                            walkAll handed_ j.args
+                    in
+                    { problems = w.problems, after = Set.empty, jumps = unionJumps w.jumps (Dict.singleton j.join w.after) }
+
+                Core.EJoin jn ->
+                    let
+                        w =
+                            walk handed_ jn.body
+
+                        names =
+                            Set.fromArray (Array.map (\b -> b.binder.name) jn.binds)
+
+                        ours t =
+                            Dict.keepIf (\k _ -> Set.member k names) t
+
+                        enter entries b =
+                            let
+                                from =
+                                    Maybe.withDefault handed_ (Dict.get b.binder.name entries)
+                            in
+                            when b.value.node is
+                                Core.ELam inner ->
+                                    walk (without inner.binders from) inner.body
+
+                                _ ->
+                                    walk from b.value
+
+                        settle entries =
+                            let
+                                walked =
+                                    Array.map (enter entries) jn.binds
+
+                                more =
+                                    Array.foldl (\x acc -> unionJumps acc (ours x.jumps)) entries walked
+                            in
+                            if sameTable more entries then
+                                walked
+
+                            else
+                                settle more
+
+                        joined =
+                            settle (ours w.jumps)
+
+                        outer =
+                            Array.foldl (\x acc -> unionJumps acc x.jumps) w.jumps joined
+                                |> Dict.keepIf (\k _ -> Basics.not (Set.member k names))
+                    in
+                    { problems = w.problems ++ Array.mapAndFlatten .problems joined
+                    , after = Array.foldl (\x acc -> Set.union acc x.after) w.after joined
+                    , jumps = outer
+                    }
+
+                _ ->
+                    walkAll handed_ (Walk.children e)
+    in
+    (walk Set.empty body0).problems

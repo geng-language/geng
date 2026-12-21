@@ -1,4 +1,4 @@
-module Geng.Pass exposing (order, run)
+module Geng.Pass exposing (defaults, order, run)
 
 {-| The Core passes in Geng (`docs/m4-self-host.md` §SH19): what
 `Generate.hs`'s `passed` does between the front end's Core and a backend,
@@ -15,6 +15,7 @@ import Geng.Pass.FloatIn as FloatIn
 import Geng.Pass.FoldSpec as FoldSpec
 import Geng.Pass.InPlace as InPlace
 import Geng.Pass.Inline as Inline
+import Geng.Pass.Lint as Lint
 import Geng.Pass.Mono as Mono
 import Geng.Pass.Mutual as Mutual
 import Geng.Pass.Quad as Quad
@@ -28,12 +29,27 @@ import Set exposing (Set)
 this has. `none` is no pass: the modules erased. With them, the reports asked
 for, by the variable that asks the binary for each, and the text it writes
 to that file (§SH23); `GENG_DUMP_PASSED` is the caller's, from the modules.
+`GENG_EXTERN_BODIES` asked is `Mono`'s switch of that name (the binary's
+`Dump.externBodies`, set only by `1`). With `GENG_CORE_LINT` asked, the Core
+is checked as `runAccounted` checks it
+(`Geng.Pass.Lint`, §SH24): as it came in (`lowering`), after each pass run,
+and after `case` and `tailcall` together, whether or not either ran.
 -}
 run : Array String -> Set String -> Core.Program -> Array Core.Module -> Result String { modules : Array Core.Module, reports : Array { name : String, text : String } }
 run names asked program modules =
     let
         erased =
             Array.map Erase.aliases modules
+
+        linting =
+            Set.member "GENG_CORE_LINT" asked
+
+        lint what ms =
+            if linting then
+                Lint.checked what ms
+
+            else
+                Ok ms
 
         roots =
             Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) program.roots
@@ -61,7 +77,7 @@ run names asked program modules =
                             ArrayTransient.run True ms
 
                         "mono" ->
-                            Mono.run (language program.target) False ms
+                            Mono.run (language program.target) (Set.member "GENG_EXTERN_BODIES" asked) ms
 
                         "inline" ->
                             Inline.run Inline.Full ms
@@ -167,7 +183,15 @@ run names asked program modules =
         (\name acc ->
             Result.andThen
                 (\sofar ->
-                    stepR name sofar.ms
+                    (if name == looped then
+                        lint "case and tailcall" sofar.ms |> Result.map (\ms -> { modules = ms, report = Nothing })
+
+                     else if name == "none" || name == "case" || name == "tailcall" then
+                        stepR name sofar.ms
+
+                     else
+                        stepR name sofar.ms |> Result.andThen (\one -> lint name one.modules |> Result.map (\ms -> { one | modules = ms }))
+                    )
                         |> Result.map
                             (\one ->
                                 { ms = one.modules
@@ -189,8 +213,8 @@ run names asked program modules =
                 )
                 acc
         )
-        (Ok { ms = erased, walked = [], inlined = Nothing })
-        (inOrder names)
+        (lint "lowering" erased |> Result.map (\ms -> { ms = ms, walked = [], inlined = Nothing }))
+        (withLoopCheck (inOrder names))
         |> Result.andThen (\done -> Result.map (\reports -> { modules = done.ms, reports = done.walked ++ reports }) (reportsOf asked erased done.inlined))
 
 
@@ -253,6 +277,40 @@ inOrder names =
             order ++ Array.keepIf (\n -> Basics.not (Array.member n order)) names
     in
     Array.keepIf (\n -> Array.member n names) known
+
+
+{-| Where the check after `case` and `tailcall` goes: before the ownership
+passes, or last. -}
+withLoopCheck : Array String -> Array String
+withLoopCheck names =
+    let
+        ownership n =
+            n == "inplace" || n == "drop" || n == "appends"
+    in
+    Array.keepIf (\n -> Basics.not (ownership n)) names ++ [ looped ] ++ Array.keepIf ownership names
+
+
+{-| Not a pass's name: the place of the check after `case` and `tailcall`. -}
+looped : String
+looped =
+    "$case and tailcall"
+
+
+{-| The passes that run for a target when `GENG_CORE_PASSES` names none:
+`Core/Pass.hs`'s `defaults`. Every pass, less `inline` on JavaScript (D487),
+which runs `inlinematch` in its place (D792), `mono` only natively (D491), and
+`arraypop` natively and on JavaScript (D713); `arraytr` is in none. -}
+defaults : Core.Target -> Array String
+defaults target =
+    when target is
+        Core.TargetJs ->
+            [ "specialize", "foldspec", "transient", "arraypop", "inlinematch", "float", "floatin", "mutual", "case", "tailcall", "inplace" ]
+
+        Core.TargetNative ->
+            [ "specialize", "foldspec", "transient", "arraypop", "mono", "inline", "float", "floatin", "mutual", "case", "tailcall", "inplace", "drop", "appends" ]
+
+        _ ->
+            [ "specialize", "foldspec", "inline", "float", "floatin", "mutual", "case", "tailcall" ]
 
 
 order : Array String

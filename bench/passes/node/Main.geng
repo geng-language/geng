@@ -52,10 +52,10 @@ run vars fs =
                 (\line ->
                     when String.split "\t" line is
                         [ passes, from, to ] ->
-                            job fs (Dict.member "PASS_TIMES" vars) (String.split "," passes) from to []
+                            job fs (flags vars) (String.split "," passes) from to []
 
                         [ passes, from, to, reports ] ->
-                            job fs (Dict.member "PASS_TIMES" vars) (String.split "," passes) from to (Array.keepIf (\r -> r /= "") (String.split "," reports))
+                            job fs (flags vars) (String.split "," passes) from to (Array.keepIf (\r -> r /= "") (String.split "," reports))
 
                         _ ->
                             Task.fail ("PASS_JOBS: a line is not three fields: " ++ line)
@@ -64,8 +64,28 @@ run vars fs =
             |> Task.map (\_ -> {})
 
 
-job : FileSystem.Permission -> Bool -> Array String -> String -> String -> Array String -> Task String {}
-job fs times passes from to asked =
+{-| `PASS_TIMES`, and `GENG_CORE_LINT`, which has the passes checked as the
+binary checks them (§SH24). -}
+flags : Dict String String -> { times : Bool, lint : Bool }
+flags vars =
+    { times = Dict.member "PASS_TIMES" vars
+    , lint = (Dict.get "GENG_CORE_LINT" vars |> Maybe.withDefault "") /= ""
+    }
+
+
+job : FileSystem.Permission -> { times : Bool, lint : Bool } -> Array String -> String -> String -> Array String -> Task String {}
+job fs given passes from to asked =
+    let
+        times =
+            given.times
+
+        lintAsked =
+            if given.lint then
+                [ "GENG_CORE_LINT" ]
+
+            else
+                []
+    in
     Task.await Time.now <| \start ->
     Task.await (FileSystem.listDirectory fs (Path.fromPosixString from) |> Task.mapError FileSystem.errorToString) <| \entries ->
     Task.await (entries |> Array.map (\entry -> Path.filenameWithExtension entry.path) |> Array.keepIf (String.endsWith ".corepb") |> Array.sort |> Array.map (readFile fs from) |> Task.sequence) <| \files ->
@@ -75,7 +95,7 @@ job fs times passes from to asked =
 
             Ok decoded ->
                 Task.await Time.now <| \afterRead ->
-                    when Pass.run passes (Set.fromArray asked) decoded.program (Array.map .core decoded.modules) is
+                    when Pass.run passes (Set.fromArray (asked ++ lintAsked)) decoded.program (Array.map .core decoded.modules) is
                         Err problem ->
                             Task.fail (from ++ ": " ++ problem)
 
