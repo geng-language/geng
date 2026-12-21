@@ -644,15 +644,70 @@ sites : Known -> Gens -> Expr -> Array Key
 sites known gens e =
     when e.node is
         Core.EWitApp a ->
-            when keyOf known gens a.fn a.args is
-                Just k ->
-                    [ k ]
-
-                Nothing ->
-                    Array.mapAndFlatten (sites known gens) (Walk.children e)
+            (sitesApp known gens a.fn a.args).keys
 
         _ ->
             Array.mapAndFlatten (sites known gens) (Walk.children e)
+
+
+{-| `sites` of a witness application, with the witness it is when it is one:
+`keyOf`, built from its arguments' witnesses, each nested application's
+handed up rather than built again from its own arguments. Asking `keyOf` at
+every level of a nesting n deep built n witnesses n times
+(`m4-self-host.md` §SH26, Dnene196). -}
+sitesApp : Known -> Gens -> Expr -> Array Expr -> { keys : Array Key, wit : Maybe Wit }
+sitesApp known gens fn args =
+    let
+        inner =
+            Array.map
+                (\x ->
+                    when x.node is
+                        Core.EWitApp xa ->
+                            let
+                                r =
+                                    sitesApp known gens xa.fn xa.args
+                            in
+                            { keys = Just r.keys, wit = r.wit, expr = x }
+
+                        _ ->
+                            { keys = Nothing, wit = witOf known x, expr = x }
+                )
+                args
+
+        app =
+            applied known gens fn (Array.map .wit inner)
+    in
+    when app.key is
+        Just k ->
+            { keys = [ k ], wit = app.wit }
+
+        Nothing ->
+            { keys = sites known gens fn ++ Array.mapAndFlatten (\r -> Maybe.withDefault (sites known gens r.expr) r.keys) inner
+            , wit = app.wit
+            }
+
+
+{-| A witness application's witness and its key, from its function and its
+arguments' witnesses: `witOf` and `keyOf` once their arguments are known. -}
+applied : Known -> Gens -> Expr -> Array (Maybe Wit) -> { wit : Maybe Wit, key : Maybe Key }
+applied known gens fn argWits =
+    when fn.node is
+        Core.EGlobal name ->
+            let
+                row =
+                    Array.foldl (\w acc -> Maybe.map2 Array.pushLast w acc) (Just []) argWits
+            in
+            { wit = Maybe.map (witOfTable name) row
+            , key =
+                if Dict.member (Walk.qualKey name) gens then
+                    Maybe.map (\wits -> { name = name, wits = wits }) row
+
+                else
+                    Nothing
+            }
+
+        _ ->
+            { wit = Nothing, key = Nothing }
 
 
 nested : Key -> Array Key
@@ -1530,12 +1585,7 @@ rewrite known gens names e =
     in
     when e.node is
         Core.EWitApp a ->
-            when keyOf known gens a.fn a.args |> Maybe.andThen (\k -> Dict.get (keyId k) names |> Maybe.map (\n -> { home = k.name.home, name = n })) is
-                Just q ->
-                    { node = Core.EGlobal q, type_ = e.type_, span = e.span }
-
-                Nothing ->
-                    fallthrough
+            (rewriteApp known gens names e a.fn a.args).expr
 
         Core.EGlobal q ->
             when pendingWit known q is
@@ -1557,6 +1607,48 @@ rewrite known gens names e =
 
         _ ->
             fallthrough
+
+
+{-| `rewrite` of a witness application, with the witness it is when it is
+one, built from its arguments' as `sitesApp`'s is. -}
+rewriteApp : Known -> Gens -> Names -> Expr -> Expr -> Array Expr -> { expr : Expr, wit : Maybe Wit }
+rewriteApp known gens names e fn args =
+    let
+        inner =
+            Array.map
+                (\x ->
+                    when x.node is
+                        Core.EWitApp xa ->
+                            let
+                                r =
+                                    rewriteApp known gens names x xa.fn xa.args
+                            in
+                            { done = Just r.expr, wit = r.wit, expr = x }
+
+                        _ ->
+                            { done = Nothing, wit = witOf known x, expr = x }
+                )
+                args
+
+        app =
+            applied known gens fn (Array.map .wit inner)
+    in
+    when app.key |> Maybe.andThen (\k -> Dict.get (keyId k) names |> Maybe.map (\n -> { home = k.name.home, name = n })) is
+        Just q ->
+            { expr = { node = Core.EGlobal q, type_ = e.type_, span = e.span }, wit = app.wit }
+
+        Nothing ->
+            { expr =
+                { node =
+                    Core.EWitApp
+                        { fn = rewrite known gens names fn
+                        , args = Array.map (\r -> Maybe.withDefault (rewrite known gens names r.expr) r.done) inner
+                        }
+                , type_ = e.type_
+                , span = e.span
+                }
+            , wit = app.wit
+            }
 
 
 module_ : Known -> Gens -> Names -> Dict String (Array Bind) -> Core.Module -> Result String Core.Module

@@ -1599,3 +1599,40 @@ for each of the two runtimes the compiler runs on, and the 140 sites.
    Its JavaScript form now, its C form when the compiler goes native.
 3. **`Specialize`'s rebuilt witnesses fixed first**, on their own, since
    that fix stands whatever the answer to 1.
+
+**Gilbert's answers, 2026-12-21.** Asked what state the extern holds: a map
+from a node's key (its shape and its children's ids) to an id, and the next
+id; one entry per distinct type the process builds, never emptied, ids in
+the order types are first built and never in anything written in order
+(D743's rule). "Yes, it's fine. Go with option A. Yes, fix specialize
+first."
+
+- **Dnene195 · Core types in Geng carry an interned id (option A).** Each
+  constructor's record carries `{ id, height, closed, named }` from smart
+  constructors; the id is an `@externPure` table's, keyed on a string of the
+  node's shape and its children's ids, never emptied, its JavaScript form
+  now and its C form when the compiler goes native: D743 and D744 in
+  Geng's form. `==` is the ids'; `compare` is today's order, short-cut on
+  equal ids; nothing written in order is keyed on an id.
+- **Dnene196 · `Specialize`'s rebuilt witnesses are fixed first**, on their
+  own, before the types change.
+
+**Dnene196 done.** `sites` and `rewrite` go through a witness application
+bottom up (`sitesApp`, `rewriteApp`): each nested application hands its
+witness to the one around it, which builds its own from its arguments'
+(`applied`), so a nesting n deep is built once. `specialize` on
+`type-depth` went from 1.9 s to 0.47 s at 1,024 and from 35.8 s to 3.5 s at
+4,096; what is left of its growth is the witnesses' keys, strings as long
+as the witness is deep, which Dnene195's ids take away. Its output is the
+binary's on every corpus case (263, 275 and 237 stages) and byte for byte
+the earlier pass's on `type-depth`.
+
+**A spike of Dnene195's table**, a scratch package built with 0.1.0: an
+`@externPure` of `String -> Int` over a JavaScript `Map`, and over an
+open-addressing table in C, gives equal keys one id on node and natively.
+The released compiler requires a package whose externs do not serve every
+runtime to say so: `core-wire` declares `target = ["js", "native",
+"wasm"]`, since no BEAM program builds it. The C form is needed with the
+change, not later, since `bench/refine/blast` and `wide-records` build
+`core-wire` natively, and it takes a lock, since the native runtime may run
+Geng on more than one thread.
