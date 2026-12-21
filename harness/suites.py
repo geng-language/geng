@@ -463,7 +463,9 @@ SUITES = [
         # 162 since Dgmk111 (UN15): Unicode.Category's thirty categories and
         # six families (63), Unicode.Script's scripts, extensions, codes and
         # order (43).
-        [Run("Main", {"passed": 162, "failed": 0})],
+        # 227 since Dgmk112 (UN16): Unicode.Normalize's forms and quick check
+        # (41), Unicode.Case's folding and matching (24).
+        [Run("Main", {"passed": 227, "failed": 0})],
         kind="unit-node",
     ),
     Suite(

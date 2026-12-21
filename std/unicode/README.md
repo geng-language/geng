@@ -9,7 +9,9 @@ lists it: a module that imports `Unicode.Width` reaches it.
 
 | module | what it answers |
 |---|---|
+| `Unicode.Case` | comparing text without its case: full case folding, and a match that also ignores how the text is normalized |
 | `Unicode.Category` | a character's general category, and whether it is a letter, mark, number, punctuation, symbol or separator in any script |
+| `Unicode.Normalize` | the four normalization forms, NFC, NFD, NFKC and NFKD, and whether text is already NFC |
 | `Unicode.Script` | the script a character belongs to, and the scripts it is used with |
 | `Unicode.Width` | how many cells of a terminal text takes, by codepoint or by grapheme cluster |
 

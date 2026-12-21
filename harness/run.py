@@ -1569,6 +1569,7 @@ class GengCGc(GengC):
         "accept/json-deep": "a 100,000-level document is live throughout, and collecting it every thousand allocations does not finish",
         "accept/json-deep-order": "json-deep's 100,000-level values, two live at once; collecting them every thousand allocations takes four minutes",
         "accept/gc-leftover-words": "102,400 rows are live throughout, and collecting them every thousand allocations does not finish; this build's Boehm objects are typed, so no leftover word is read as a pointer in it anyway",
+        "accept/unicode-normalize-conformance": "normalizes 20,171 rows and 1,094,910 codepoints four ways each, with std/unicode's tables live throughout; collecting every thousand allocations it passed in 678 s (m4-unicode.md UN16), and accept/unicode-case-fold holds the same module here",
     }
 
     def env(self) -> dict[str, str]:

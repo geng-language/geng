@@ -4,8 +4,9 @@ Status: **width built, 2026-12-21 (Dgmk110, UN7).** It began as a survey the
 same day. **The second round, UN8 to UN14, was a survey** (2026-12-21) of
 character properties, normalization and case folding, and word boundaries,
 asked for by Gilbert before anything else needs them. **Its first piece,
-categories and scripts, is built (Dgmk111, UN15).** Normalization and case
-folding are next. `docs/unicode.md` U4 is
+categories and scripts, is built (Dgmk111, UN15),** and **its second,
+normalization and case folding (Dgmk112, UN16).** Word boundaries wait for a
+user (UN14). `docs/unicode.md` U4 is
 where the package was promised: normalization, locale-aware casing,
 Unicode-aware `Char` predicates, bidi, line breaking and word segmentation,
 "when someone needs them". The first need has come: how many terminal cells a
@@ -485,3 +486,70 @@ the proposed order.
   4 of them, and expecting `adlam` after `arabic` fails its test.
   `corpus/accept/unicode-category-script`, 41 rows, passes on every target that
   has `std/unicode`.
+
+## UN16 · Decisions, and what was built: normalization and case folding
+
+**Dgmk112 · `Unicode.Normalize` and `Unicode.Case`, by UN14's answers**
+(Gilbert, 2026-12-21). UN14's second piece, built the same day:
+
+- `scripts/ucd-pins.tsv` pins `DerivedNormalizationProps.txt`,
+  `CaseFolding.txt` and `NormalizationTest.txt` at 18.0.0. The generator writes
+  `Unicode/Normalize/Table.geng` (422 combining-class runs; the full canonical
+  decompositions of 2,081 codepoints and the full compatibility ones of the
+  3,917 whose compatibility decomposition is not their canonical one; 961
+  primary composites under 391 first codepoints, at most 19 under one; 124
+  `NFC_Quick_Check` runs; 367 KB of source) and `Unicode/Case/Table.geng`
+  (UN11's 184 foldings, 10 KB).
+- **The generator runs UAX #15 over the tables before it writes them**, in
+  Python, the algorithm `Unicode.Normalize` is, and refuses them unless all
+  four forms of all five columns of every row of `NormalizationTest.txt` are
+  the file's. Leaving out the reordering of marks, folding by the `S` entries
+  instead of the `F` ones, and composing excluded composites each stop it,
+  naming the row or codepoint. It also refuses a fold table unless
+  `String.toLower` and then the table is `CaseFolding.txt`'s full folding on
+  every codepoint, and a Part 1 of `NormalizationTest.txt` that is not single
+  codepoints in order.
+- `Unicode.Normalize`: `nfc`, `nfd`, `nfkc`, `nfkd` and `isNfc`. A mark is
+  placed by insertion behind the marks of a higher class, so marks of one
+  class keep their order (`Array.sortBy` does not promise to be stable).
+  Composition is UAX #15's, and Hangul is arithmetic, as in `core`'s
+  graphemes. Each form returns its input without copying when every
+  codepoint is below a floor the generator computes (U+00C0 for the canonical
+  forms, U+00A0 for the compatibility ones), and `nfc` also when the quick
+  check says yes. `isNfc` normalizes only on the quick check's maybe.
+- `Unicode.Case`: `fold` is `String.toLower`, then the 184-entry table, as
+  UN11 measured; `equal` is §3.13's canonical caseless match,
+  `nfd (fold (nfd x))` on both sides. The Turkic entries stay out with locale.
+- **A table of sequences is one flat `Array Char` and the index each starts
+  at.** The first version held them as `Array (Array Char)`. A literal of
+  sixteen or more constants is a static table and a loop in the C backend's
+  output (D664), but an array of arrays is an allocation and a store for each
+  inner array's items, so `compatibilityValues` alone was one
+  function of 43,044 lines. clang with D490's UBSan flags took 126 s and 6 GB
+  over the program, and the conformance case took 170 s to build on
+  `geng-c`. Flat, clang takes 1.9 s and the case 13 s, and the program runs in
+  1.0 s. That cost is the backend's shape for a nested literal, which
+  0.1.1 fixes on the branch `0.1_fixes` (`releasing.md` §RL23, Dgmk113).
+- `Unicode.Ranges.find` gains the stride-1 search of single sorted keys, which
+  `core`'s `halve` has and UN15's copy had left out.
+- Tests: `std/unicode/tests` gains `Normalizing` (41) and `Folding` (24), 227
+  in all, every expectation read from the files. With the reordering of marks
+  turned off in `Unicode.Normalize`, 4 of them fail and the conformance case
+  below reports 30 of Part 0's 46 rows wrong, all 2,004 of Part 2's and 281 of
+  Part 4's 735. With `fold` not reading its table, 12 fail and so does
+  `unicode-case-fold`.
+  `corpus/accept/unicode-normalize-conformance` is generated from
+  `NormalizationTest.txt` as `corpus/accept/graphemes` is from
+  `GraphemeBreakTest.txt`: its 20,171 rows, kept as the file writes them, hex
+  and semicolons in 54 strings of up to 400 rows, read when it runs, and
+  checked against every condition of the file, Part 1's invariance over the
+  other 1,094,910 codepoints included. Twenty thousand literals would have
+  made it the largest program in the corpus; as it is the source is 1.1 MB.
+  The targets that keep a call for every step of a loop (`geng-hs-nopasses`,
+  `geng-hs-spec`) overflowed node's stack mapping Part 1's 17,154 rows at
+  once, so every loop in it goes a piece, or a block of 256 codepoints, at a
+  time. `geng-c-gc`, which collects every thousand allocations, passes it in
+  678 s, past the harness's 180 s, so it skips it as it skips `json-deep`.
+  `corpus/accept/unicode-case-fold`, 21 rows, holds a folding of each kind and
+  the quick check's three answers, and runs there.
+

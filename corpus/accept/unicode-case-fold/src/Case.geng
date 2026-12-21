@@ -1,0 +1,79 @@
+module Case exposing (results)
+
+{-| `std/unicode`'s `Unicode.Case` and `Unicode.Normalize.isNfc` on every
+backend.
+
+`docs/m4-unicode.md` UN11 and UN16, Dgmk112. The answers are read from
+`CaseFolding.txt`, `UnicodeData.txt` and `DerivedNormalizationProps.txt` at the
+pinned version (D68). `fold` is `String.toLower` and then a table, so this case
+holds a folding of each kind: one `toLower` already gives, one the table adds
+after it, one longer than its codepoint, and one the Turkic entries would give
+differently. `corpus/accept/unicode-normalize-conformance` holds the four
+forms.
+
+`requires: unicode-version`, because stock has no `std/unicode`.
+
+-}
+
+import Unicode.Case as Case
+import Unicode.Normalize as Normalize
+
+
+{-| Codepoints rather than characters, since half of these are marks. -}
+hex : String -> String
+hex string =
+    String.toArray string
+        |> Array.map (\c -> String.padLeft 4 '0' (base16 (Char.toCode c)))
+        |> String.join " "
+
+
+base16 : Int -> String
+base16 n =
+    if n < 16 then
+        String.slice n (n + 1) "0123456789ABCDEF"
+
+    else
+        base16 (n // 16) ++ String.slice (Basics.modBy 16 n) (Basics.modBy 16 n + 1) "0123456789ABCDEF"
+
+
+fold : String -> String -> { name : String, value : String }
+fold name s =
+    { name = "fold " ++ name, value = hex (Case.fold s) }
+
+
+yes : String -> Bool -> { name : String, value : String }
+yes name b =
+    { name = name
+    , value =
+        if b then
+            "True"
+
+        else
+            "False"
+    }
+
+
+results : Array { name : String, value : String }
+results =
+    [ fold "MASSE" "MASSE"
+    , fold "Maße" "Maße"
+    , fold "U+1E9E, the capital sharp s" "\u{1E9E}"
+    , fold "ΣΟΦΟΣ" "ΣΟΦΟΣ"
+    , fold "σοφος" "σοφος"
+    , fold "U+FB00, the ff ligature" "\u{FB00}"
+    , fold "U+0130, I with a dot above" "\u{0130}"
+    , fold "U+0131, the dotless i" "\u{0131}"
+    , fold "U+00B5, the micro sign" "\u{00B5}"
+    , fold "U+AB70, a small Cherokee letter" "\u{AB70}"
+    , fold "U+13A0, its capital" "\u{13A0}"
+    , fold "U+1F80, alpha with psili and ypogegrammeni" "\u{1F80}"
+    , yes "equal Straße STRASSE" (Case.equal "Straße" "STRASSE")
+    , yes "equal José, composed and decomposed" (Case.equal "Jos\u{00E9}" "JOSE\u{0301}")
+    , yes "equal U+1FB3 and alpha with U+0345" (Case.equal "\u{1FB3}" "\u{03B1}\u{0345}")
+    , yes "equal x² x2" (Case.equal "x\u{00B2}" "x2")
+    , yes "isNfc é" (Normalize.isNfc "\u{00E9}")
+    , yes "isNfc e and an acute" (Normalize.isNfc "e\u{0301}")
+    , yes "isNfc U+0958, an excluded composite" (Normalize.isNfc "\u{0958}")
+    , yes "isNfc ka and an acute, a maybe that is" (Normalize.isNfc "\u{0915}\u{0301}")
+    , yes "isNfc marks out of order" (Normalize.isNfc "a\u{0301}\u{0323}")
+    ]

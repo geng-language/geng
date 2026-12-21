@@ -1453,6 +1453,552 @@ indexOf at =
 """
 
 
+# Hangul, UAX #15 / Unicode §3.12: syllables decompose and compose by arithmetic.
+S_BASE, L_BASE, V_BASE, T_BASE = 0xAC00, 0x1100, 0x1161, 0x11A7
+L_COUNT, V_COUNT, T_COUNT = 19, 21, 28
+N_COUNT = V_COUNT * T_COUNT
+S_COUNT = L_COUNT * N_COUNT
+
+
+def derived_normalization(path: Path) -> tuple[set[int], list[tuple[int, int, str]]]:
+    """`DerivedNormalizationProps.txt` as (`Full_Composition_Exclusion`, the
+    `NFC_QC` ranges that are not `Yes`)."""
+    exclusion: set[int] = set()
+    quick: list[tuple[int, int, str]] = []
+    for line in path.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        fields = [x.strip() for x in line.split(";")]
+        lo, _, hi = fields[0].partition("..")
+        lo_, hi_ = int(lo, 16), int(hi or lo, 16)
+        if fields[1] == "Full_Composition_Exclusion":
+            exclusion.update(range(lo_, hi_ + 1))
+        elif fields[1] == "NFC_QC":
+            quick.append((lo_, hi_, fields[2]))
+    return exclusion, sorted(quick)
+
+
+def normalization_data(path: Path) -> tuple[dict[int, int], dict[int, list[int]], dict[int, list[int]]]:
+    """`UnicodeData.txt`'s fields 3 and 5: (non-zero combining classes,
+    canonical mappings, compatibility mappings), one level each, as the file
+    gives them. A range written as `First>`/`Last>` has class 0 and no mapping,
+    Hangul's syllables among them."""
+    ccc: dict[int, int] = {}
+    canonical: dict[int, list[int]] = {}
+    compat: dict[int, list[int]] = {}
+    for line in path.read_text().splitlines():
+        f = line.split(";")
+        cp = int(f[0], 16)
+        if int(f[3]):
+            ccc[cp] = int(f[3])
+        if f[5]:
+            parts = f[5].split()
+            if parts[0].startswith("<"):
+                compat[cp] = [int(x, 16) for x in parts[1:]]
+            else:
+                canonical[cp] = [int(x, 16) for x in parts]
+    return ccc, canonical, compat
+
+
+def full_decompositions(canonical, compat):
+    """Each mapping applied until nothing in it maps again: (canonical,
+    compatibility), the second holding only the codepoints whose compatibility
+    decomposition is not their canonical one."""
+    def expand(cp: int, with_compat: bool) -> list[int]:
+        to = canonical.get(cp) or (compat.get(cp) if with_compat else None)
+        if to is None:
+            return [cp]
+        return [x for c in to for x in expand(c, with_compat)]
+
+    full_canonical = {cp: expand(cp, False) for cp in canonical}
+    full_compat = {}
+    for cp in sorted(set(canonical) | set(compat)):
+        k = expand(cp, True)
+        if k != full_canonical.get(cp, [cp]):
+            full_compat[cp] = k
+    return full_canonical, full_compat
+
+
+def compositions(canonical, exclusion) -> dict[int, list[tuple[int, int]]]:
+    """The primary composites, by first codepoint: each pair a canonical
+    mapping of two that `Full_Composition_Exclusion` does not exclude, as
+    (second, composite), sorted by second."""
+    by_first: dict[int, list[tuple[int, int]]] = {}
+    for cp, to in canonical.items():
+        if len(to) == 2 and cp not in exclusion:
+            by_first.setdefault(to[0], []).append((to[1], cp))
+    return {k: sorted(v) for k, v in sorted(by_first.items())}
+
+
+class Normalizer:
+    """UAX #15 over the generated tables, and nothing else: what
+    `Unicode.Normalize` does, run here so that a table that cannot reproduce
+    `NormalizationTest.txt` is refused before it is written."""
+
+    def __init__(self, ccc, full_canonical, full_compat, composes):
+        self.ccc, self.canonical, self.compat, self.composes = ccc, full_canonical, full_compat, composes
+
+    def decompose(self, codes: list[int], with_compat: bool) -> list[int]:
+        out: list[int] = []
+        for cp in codes:
+            if S_BASE <= cp < S_BASE + S_COUNT:
+                s = cp - S_BASE
+                out += [L_BASE + s // N_COUNT, V_BASE + (s % N_COUNT) // T_COUNT]
+                if s % T_COUNT:
+                    out.append(T_BASE + s % T_COUNT)
+            elif with_compat and cp in self.compat:
+                out += self.compat[cp]
+            else:
+                out += self.canonical.get(cp, [cp])
+        # the canonical ordering: each run of non-starters, stably by class
+        result: list[int] = []
+        run: list[int] = []
+        for cp in out + [-1]:
+            if cp >= 0 and self.ccc.get(cp, 0):
+                run.append(cp)
+                continue
+            result += sorted(run, key=lambda c: self.ccc[c])
+            run = []
+            if cp >= 0:
+                result.append(cp)
+        return result
+
+    def pair(self, first: int, second: int) -> int | None:
+        if L_BASE <= first < L_BASE + L_COUNT and V_BASE <= second < V_BASE + V_COUNT:
+            return S_BASE + ((first - L_BASE) * V_COUNT + (second - V_BASE)) * T_COUNT
+        if S_BASE <= first < S_BASE + S_COUNT and (first - S_BASE) % T_COUNT == 0 and T_BASE < second < T_BASE + T_COUNT:
+            return first + (second - T_BASE)
+        for s, c in self.composes.get(first, []):
+            if s == second:
+                return c
+        return None
+
+    def compose(self, codes: list[int]) -> list[int]:
+        out: list[int] = []
+        starter = -1  # where the last starter is in `out`
+        last = 0  # the class of the last codepoint appended
+        for cp in codes:
+            k = self.ccc.get(cp, 0)
+            if starter >= 0 and (last < k or last == 0 and len(out) - 1 == starter):
+                c = self.pair(out[starter], cp)
+                if c is not None:
+                    out[starter] = c
+                    continue
+            if k == 0:
+                starter = len(out)
+            last = k
+            out.append(cp)
+        return out
+
+    def forms(self, codes: list[int]) -> tuple[list[int], list[int], list[int], list[int]]:
+        d = self.decompose(codes, False)
+        kd = self.decompose(codes, True)
+        return self.compose(d), d, self.compose(kd), kd
+
+
+def normalization_test(path: Path) -> list[tuple[str, list[list[int]]]]:
+    """`NormalizationTest.txt`'s rows as (part, its five columns)."""
+    rows: list[tuple[str, list[list[int]]]] = []
+    part = ""
+    for line in path.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        if line.startswith("@"):
+            part = line[1:].split()[0]
+            continue
+        cols = [[int(x, 16) for x in c.split()] for c in line.split(";")[:5]]
+        rows.append((part, cols))
+    return rows
+
+
+def check_normalization(n: Normalizer, rows) -> None:
+    """UAX #15's conformance conditions, every row: NFC of c1..c3 is c2 and of
+    c4..c5 is c4; NFD of c1..c3 is c3 and of c4..c5 is c5; NFKC of every
+    column is c4 and NFKD c5."""
+    for part, (c1, c2, c3, c4, c5) in rows:
+        want = [(c2, c3, c4, c5)] * 3 + [(c4, c5, c4, c5)] * 2
+        for col, w in zip((c1, c2, c3, c4, c5), want):
+            if n.forms(col) != w:
+                raise SystemExit(f"NormalizationTest.txt {part}: {col} normalizes to {n.forms(col)}, not {w}")
+
+
+def case_folding(path: Path) -> dict[int, list[int]]:
+    """`CaseFolding.txt`'s full folding: its `C` and `F` entries. `S` is the
+    simple folding a full one replaces, and `T` is Turkic, which is locale
+    (UN13)."""
+    fold: dict[int, list[int]] = {}
+    for line in path.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        cp, status, to = [x.strip() for x in line.split(";")[:3]]
+        if status in ("C", "F"):
+            fold[int(cp, 16)] = [int(x, 16) for x in to.split()]
+    return fold
+
+
+def fold_after_lower(fold: dict[int, list[int]], lower: dict[int, list[int]]) -> dict[int, list[int]]:
+    """What `Unicode.Case.fold` does after `String.toLower`: the folding of
+    each codepoint a lowercase can hold that still folds to something else
+    (UN11). Refused unless that equals full folding on every codepoint."""
+    def lowered(cp: int) -> list[int]:
+        return lower.get(cp, [cp])
+
+    held = set()
+    for cp in range(MAX_CODEPOINT + 1):
+        held.update(lowered(cp))
+    table = {c: fold[c] for c in sorted(held) if c in fold}
+    for cp in range(MAX_CODEPOINT + 1):
+        if 0xD800 <= cp <= 0xDFFF:
+            continue
+        got = [x for c in lowered(cp) for x in table.get(c, [c])]
+        if got != fold.get(cp, [cp]):
+            raise SystemExit(f"U+{cp:04X}: String.toLower and then the table give {got}, not CaseFolding.txt's {fold.get(cp, [cp])}")
+    return table
+
+
+def char_literal(c: int) -> str:
+    return f"'\\u{{{c:04X}}}'"
+
+
+def flat(values: list[list[int]]) -> tuple[list[str], list[str]]:
+    """A table of sequences as one flat `Array Char` and the index each starts
+    at, with one more index for the end of the last. One literal of scalars is
+    data on every backend, where an array of arrays is a statement for each
+    inner array in the C one: a full decomposition table that way took clang two
+    minutes (UN16)."""
+    starts = [0]
+    for v in values:
+        starts.append(starts[-1] + len(v))
+    return [char_literal(c) for v in values for c in v], [str(i) for i in starts]
+
+
+def normalize_table_module(version: str, ccc, full_canonical, full_compat, composes, quick) -> str:
+    ccc_runs: list[tuple[int, int, int]] = []
+    for cp in sorted(ccc):
+        if ccc_runs and ccc_runs[-1][1] == cp - 1 and ccc_runs[-1][2] == ccc[cp]:
+            ccc_runs[-1] = (ccc_runs[-1][0], cp, ccc[cp])
+        else:
+            ccc_runs.append((cp, cp, ccc[cp]))
+    ccc_values = [v for lo, hi, k in ccc_runs for v in (f"0x{lo:04X}", f"0x{hi:04X}", str(k))]
+    quick_values = [v for lo, hi, q in quick for v in (f"0x{lo:04X}", f"0x{hi:04X}", "1" if q == "N" else "2")]
+    pair_chars, pair_starts = flat([[x for s, c in v for x in (s, c)] for v in composes.values()])
+    canonical_chars, canonical_starts = flat(list(full_canonical.values()))
+    compat_chars, compat_starts = flat(list(full_compat.values()))
+    # Below `canonical`, nothing decomposes, combines, needs a second look or
+    # follows anything it could compose with, so text made only of such
+    # codepoints is every canonical form of itself; below `compatibility`, it is
+    # also every compatibility form.
+    canonical_floor = min(
+        min(full_canonical), min(ccc), min(lo for lo, _, _ in quick),
+        min(s for v in composes.values() for s, _ in v), L_BASE,
+    )
+    compatibility_floor = min(canonical_floor, min(full_compat))
+    longest = max(len(v) for v in composes.values())
+    return f"""module Unicode.Normalize.Table exposing
+    ( canonicalChars
+    , canonicalKeys
+    , canonicalStarts
+    , combiningRuns
+    , compatibilityChars
+    , compatibilityKeys
+    , compatibilityStarts
+    , composeFirsts
+    , composePairs
+    , composeStarts
+    , floors
+    , quickCheckRuns
+    )
+
+{{-| Generated by `scripts/unicode-tables.py` from the Unicode Character Database
+{version}: do not edit. `docs/m4-unicode.md` UN16 says what the tables are.
+
+The decompositions are full ones, applied until nothing in them decomposes
+again, and none is Hangul's, which is arithmetic. A table of sequences is one
+flat array of characters and the index each sequence starts at, the one after
+the last being where it ends. The generator runs UAX #15
+over these tables and refuses them unless they reproduce every row of
+`NormalizationTest.txt`.
+
+-}}
+
+
+{{-| Below `canonical`, every codepoint is a starter that no canonical form
+changes, composes with nothing before it and is `NFC_Quick_Check` `Yes`; below
+`compatibility`, no compatibility form changes it either.
+-}}
+floors : {{ canonical : Int, compatibility : Int }}
+floors =
+    {{ canonical = 0x{canonical_floor:04X}
+    , compatibility = 0x{compatibility_floor:04X}
+    }}
+
+
+{literal("combiningRuns", "Int", ccc_values, f"The runs of one non-zero `Canonical_Combining_Class`, as `[lo, hi, class]`; a codepoint in none is a starter, class 0. {len(ccc_runs)} runs.")}
+
+{literal("canonicalKeys", "Int", [f"0x{c:04X}" for c in full_canonical], f"The codepoints with a canonical decomposition, sorted. {len(full_canonical)} of them.")}
+
+{literal("canonicalStarts", "Int", canonical_starts, "Where in `canonicalChars` the decomposition of each of `canonicalKeys` starts.")}
+
+{literal("canonicalChars", "Char", canonical_chars, "The full canonical decompositions, one after another.")}
+
+{literal("compatibilityKeys", "Int", [f"0x{c:04X}" for c in full_compat], f"The codepoints whose compatibility decomposition is not their canonical one, sorted. {len(full_compat)} of them.")}
+
+{literal("compatibilityStarts", "Int", compat_starts, "Where in `compatibilityChars` the decomposition of each of `compatibilityKeys` starts.")}
+
+{literal("compatibilityChars", "Char", compat_chars, "The full compatibility decompositions, one after another.")}
+
+{literal("composeFirsts", "Int", [f"0x{c:04X}" for c in composes], f"The codepoints that begin a primary composite, sorted. {len(composes)} of them.")}
+
+{literal("composeStarts", "Int", pair_starts, "Where in `composePairs` the pairs of each of `composeFirsts` start.")}
+
+{literal("composePairs", "Char", pair_chars, f"For each of `composeFirsts`, what follows it and what the two compose to, `second, composite`, sorted by second, {longest} pairs at most. {sum(len(v) for v in composes.values())} composites.")}
+
+{literal("quickCheckRuns", "Int", quick_values, f"The runs of `NFC_Quick_Check` that are not `Yes`, as `[lo, hi, answer]`, `1` for `No` and `2` for `Maybe`. {len(quick)} runs.")}"""
+
+
+def case_table_module(version: str, table: dict[int, list[int]]) -> str:
+    fold_chars, fold_starts = flat(list(table.values()))
+    return f"""module Unicode.Case.Table exposing (floor, foldChars, foldKeys, foldStarts)
+
+{{-| Generated by `scripts/unicode-tables.py` from the Unicode Character Database
+{version}: do not edit. `docs/m4-unicode.md` UN16 says what the tables are.
+
+`String.toLower` and then this table is full case folding: the generator
+refuses the table unless that equals `CaseFolding.txt`'s `C` and `F` entries on
+every codepoint.
+
+-}}
+
+
+{{-| Below this, `String.toLower` has already folded a codepoint.
+-}}
+floor : Int
+floor =
+    0x{min(table):04X}
+
+
+{literal("foldKeys", "Int", [f"0x{c:04X}" for c in table], f"The codepoints a lowercase can hold that still fold to something else, sorted. {len(table)} of them.")}
+
+{literal("foldStarts", "Int", fold_starts, "Where in `foldChars` the folding of each of `foldKeys` starts, the one after the last being where it ends.")}
+
+{literal("foldChars", "Char", fold_chars, "The full case foldings, one after another.")}"""
+
+
+NORMALIZATION_CASE = REPO / "corpus" / "accept" / "unicode-normalize-conformance"
+
+
+def normalization_case(rows) -> tuple[str, str]:
+    """`corpus/accept/unicode-normalize-conformance` out of
+    `NormalizationTest.txt`, as `grapheme_case` makes `corpus/accept/graphemes`
+    out of `GraphemeBreakTest.txt`, and for its reason (D68): the expectation is
+    the specification's, and nothing is captured from a run.
+
+    The file is too big to be twenty thousand literals, so the source holds its
+    rows as the file writes them, hex and semicolons, a few hundred to a string,
+    and the case reads them as it runs. Each row of `expected.txt` is a part
+    and how many rows it has, all of which agree; the last is Part 1's other
+    condition, that a codepoint it does not list is its own four forms.
+    """
+    chunk = 400
+    pieces: list[tuple[str, list[str]]] = []
+    counts: dict[str, int] = {}
+    for part, cols in rows:
+        text = ";".join(" ".join(f"{c:04X}" for c in col) for col in cols)
+        counts[part] = counts.get(part, 0) + 1
+        if not pieces or pieces[-1][0] != part or len(pieces[-1][1]) == chunk:
+            pieces.append((part, []))
+        pieces[-1][1].append(text)
+    literals = "\n    , ".join(f'{{ part = "{part}", rows = "{chr(10).join(texts)}" }}'.replace("\n", "\\n") for part, texts in pieces)
+    part1 = [cols[0] for part, cols in rows if part == "Part1"]
+    if any(len(c) != 1 or 0xD800 <= c[0] <= 0xDFFF for c in part1) or part1 != sorted(part1):
+        raise SystemExit("NormalizationTest.txt's Part 1 is not single codepoints in order, which the case walks it as")
+    listed = len(part1)
+    outside = MAX_CODEPOINT + 1 - 0x800 - listed
+    expected = "".join(f"{part} = {n} rows, every one as the file says\n" for part, n in counts.items())
+    expected += f"outside Part1 = {outside} codepoints, each its own four forms\n"
+    parts = ", ".join(f'"{p}"' for p in counts)
+    source = f"""module Case exposing (results)
+
+{{-| `NormalizationTest.txt` for the pinned Unicode version, in full and
+verbatim: {len(rows)} rows of five columns, in {len(counts)} parts.
+
+**Generated by `scripts/unicode-tables.py` in the `geng-lang` repository — do
+not edit.** `docs/m4-unicode.md` UN16, Dgmk112. The file is UAX #15's
+conformance suite, as `GraphemeBreakTest.txt` is UAX #29's for
+`corpus/accept/graphemes`, so this case is generated from it and not written:
+what `expected.txt` holds is how many rows each part has, all of which must
+agree, and nothing in it was captured from a run.
+
+A row is five columns `c1` to `c5`, and agrees when, as UAX #15 says, `nfc` of
+`c1`, `c2` and `c3` is `c2` and of `c4` and `c5` is `c4`, `nfd` of `c1` to `c3`
+is `c3` and of `c4` and `c5` is `c5`, and `nfkc` and `nfkd` of every column are
+`c4` and `c5`. The rows are kept as the file writes them, hex and semicolons,
+and read here, because twenty thousand literals would make the largest program
+the corpus has. A row that disagrees is reported with its codepoints. The last
+result is Part 1's other condition: every codepoint it does not list, the
+surrogates aside, is its own NFC, NFD, NFKC and NFKD.
+
+`requires: unicode-version`, because stock has no `std/unicode`.
+
+-}}
+
+import Unicode.Normalize as Normalize
+
+
+results : Array {{ name : String, value : String }}
+results =
+    Array.map (\\part -> report part (Array.keepIf (\\piece -> piece.part == part) chunks)) [ {parts} ]
+        |> Array.pushLast outsidePart1
+
+
+report : String -> Array {{ part : String, rows : String }} -> {{ name : String, value : String }}
+report part pieces =
+    let
+        checked =
+            Array.map
+                (\\piece ->
+                    let
+                        rows =
+                            String.split "\\n" piece.rows
+                    in
+                    {{ count = Array.length rows, wrong = Array.keepIf (\\row -> not (agrees row)) rows }}
+                )
+                pieces
+
+        count =
+            Array.foldl (\\piece sum -> sum + piece.count) 0 checked
+
+        wrong =
+            Array.flatten (Array.map .wrong checked)
+    in
+    {{ name = part
+    , value =
+        if Array.isEmpty wrong then
+            String.fromInt count ++ " rows, every one as the file says"
+
+        else
+            String.fromInt (Array.length wrong) ++ " of " ++ String.fromInt count ++ " rows disagree, the first " ++ String.join " | " (Array.slice 0 3 wrong)
+    }}
+
+
+agrees : String -> Bool
+agrees row =
+    when Array.map decode (String.split ";" row) is
+        [ Just c1, Just c2, Just c3, Just c4, Just c5 ] ->
+            Array.all (\\c -> Normalize.nfc c == c2 && Normalize.nfd c == c3) [ c1, c2, c3 ]
+                && Array.all (\\c -> Normalize.nfc c == c4 && Normalize.nfd c == c5) [ c4, c5 ]
+                && Array.all (\\c -> Normalize.nfkc c == c4 && Normalize.nfkd c == c5) [ c1, c2, c3, c4, c5 ]
+
+        _ ->
+            False
+
+
+{{-| A column, codepoints in hex separated by spaces, as text; `Nothing` if one
+is not a codepoint.
+-}}
+decode : String -> Maybe String
+decode column =
+    String.split " " column
+        |> Array.foldl
+            (\\hex acc ->
+                Maybe.map2 (\\chars c -> Array.pushLast c chars) acc (Char.fromCode (fromHex hex))
+            )
+            (Just [])
+        |> Maybe.map String.fromArray
+
+
+fromHex : String -> Int
+fromHex hex =
+    String.foldl (\\c acc -> acc * 16 + hexDigit c) 0 hex
+
+
+hexDigit : Char -> Int
+hexDigit c =
+    let
+        code =
+            Char.toCode c
+    in
+    if code >= 0x41 then
+        code - 0x41 + 10
+
+    else
+        code - 0x30
+
+
+{{-| Every codepoint but the surrogates and those Part 1 lists, each its own four
+forms. The codespace is walked as planes of blocks of 256, and every list is
+made a piece at a time, so that no loop here is deeper than a few hundred: the
+targets that keep a call for every step of a loop have a stack no deeper than
+that allows.
+-}}
+outsidePart1 : {{ name : String, value : String }}
+outsidePart1 =
+    let
+        listed =
+            Array.keepIf (\\piece -> piece.part == "Part1") chunks
+                |> Array.map (\\piece -> Array.map (\\row -> fromHex (Maybe.withDefault "" (Array.first (String.split ";" row)))) (String.split "\\n" piece.rows))
+                |> Array.flatten
+
+        unchanged code =
+            when Char.fromCode code is
+                Just c ->
+                    let
+                        s =
+                            String.fromChar c
+                    in
+                    Normalize.nfc s == s && Normalize.nfd s == s && Normalize.nfkc s == s && Normalize.nfkd s == s
+
+                Nothing ->
+                    True
+
+        visit code state =
+            if 0xD800 <= code && code <= 0xDFFF then
+                state
+
+            else if Array.get state.at listed == Just code then
+                {{ state | at = state.at + 1 }}
+
+            else if unchanged code then
+                {{ state | count = state.count + 1 }}
+
+            else
+                {{ state | count = state.count + 1, changed = Array.pushLast code state.changed }}
+
+        upTo n =
+            Array.initialize n 0 (\\i -> i)
+
+        final =
+            Array.foldl
+                (\\plane planeState ->
+                    Array.foldl
+                        (\\block blockState -> Array.foldl (\\low -> visit (plane * 0x10000 + block * 0x100 + low)) blockState (upTo 0x100))
+                        planeState
+                        (upTo 0x100)
+                )
+                {{ at = 0, count = 0, changed = [] }}
+                (upTo 17)
+    in
+    {{ name = "outside Part1"
+    , value =
+        if Array.isEmpty final.changed then
+            String.fromInt final.count ++ " codepoints, each its own four forms"
+
+        else
+            String.fromInt (Array.length final.changed) ++ " of " ++ String.fromInt final.count ++ " codepoints change, the first " ++ String.join " " (Array.map String.fromInt (Array.slice 0 5 final.changed))
+    }}
+
+
+chunks : Array {{ part : String, rows : String }}
+chunks =
+    [ {literals}
+    ]
+"""
+    return source, expected
+
+
 def version_module(version: str) -> str:
     return f"""module Unicode.Version exposing (version)
 
@@ -1509,6 +2055,14 @@ def modules() -> tuple[str, dict[Path, str]]:
         two_field_ranges(files["ScriptExtensions.txt"]),
         property_value_aliases(pva, "sc"),
     )
+    ccc, canonical, compat = normalization_data(files["UnicodeData.txt"])
+    exclusion, quick = derived_normalization(files["DerivedNormalizationProps.txt"])
+    full_canonical, full_compat = full_decompositions(canonical, compat)
+    composes = compositions(canonical, exclusion)
+    normalization_rows = normalization_test(files["NormalizationTest.txt"])
+    check_normalization(Normalizer(ccc, full_canonical, full_compat, composes), normalization_rows)
+    normalization_source, normalization_expected = normalization_case(normalization_rows)
+    fold_table = fold_after_lower(case_folding(files["CaseFolding.txt"]), mapping(simple_lower, special_lower))
     return version, {
         CORE / "Unicode" / "Version.geng": version_module(version),
         CORE / "Unicode" / "Tables.geng": tables_module(
@@ -1521,8 +2075,14 @@ def modules() -> tuple[str, dict[Path, str]]:
         UNICODE / "Unicode" / "Category" / "Table.geng": category_module(version, ascii_categories, category_runs),
         UNICODE / "Unicode" / "Script" / "Table.geng": script_table_module(version, listed, script_runs, ext_runs, ext_sets),
         UNICODE / "Unicode" / "Script.geng": script_module(version, listed, special),
+        UNICODE / "Unicode" / "Normalize" / "Table.geng": normalize_table_module(
+            version, ccc, full_canonical, full_compat, composes, quick
+        ),
+        UNICODE / "Unicode" / "Case" / "Table.geng": case_table_module(version, fold_table),
         CASE / "src" / "Case.geng": case,
         CASE / "expected.txt": expected,
+        NORMALIZATION_CASE / "src" / "Case.geng": normalization_source,
+        NORMALIZATION_CASE / "expected.txt": normalization_expected,
     }
 
 

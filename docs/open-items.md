@@ -11948,6 +11948,16 @@ the way to build the first Geng-written compiler from source.
       names often do, meets it. The message should say that a name is
       letters and that the text may be decomposed, in both parsers, with a
       reject case.
+- [ ] **A nested array literal is code, not a table, in the C backend**
+      (`m4-unicode.md` UN16, Dgmk112): a literal of sixteen or more constants
+      is a static table and a loop (D664), but an array of arrays is an
+      allocation and a store for each inner array's items, in one function.
+      `std/unicode`'s compatibility decompositions held that way were a
+      function of 43,044 lines, and clang with D490's UBSan flags took 126 s
+      and 6 GB over the program. The package now holds them flat (1.9 s).
+      Gilbert wants the fix in 0.1.1, so it is made on `0.1_fixes`
+      (`releasing.md` §RL23, Dgmk113) and comes to `main` when the branch is
+      merged.
 
 ### M7 — before the public release (D439)
 

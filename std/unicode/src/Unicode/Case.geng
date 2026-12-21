@@ -1,0 +1,105 @@
+module Unicode.Case exposing (equal, fold)
+
+{-| Comparing text without its case, from the Unicode Character Database at
+`Geng.unicodeVersion`.
+
+`String.toLower` is for showing text in lowercase, and comparing two strings
+by it misses pairs that a reader calls the same word:
+
+    String.toLower "STRASSE" == String.toLower "straße" -- False
+
+    fold "STRASSE" == fold "straße" -- True
+
+`fold` is Unicode's full case folding, made for comparing and not for showing.
+`equal` also normalizes both sides, so that the two spellings of `é`
+(`Unicode.Normalize` says what they are) match too:
+
+    equal "José" "JOSE\u{0301}" == True
+
+The folding is the one without locale, so the Turkish dotless `ı` folds to
+itself and `I` folds to `i`.
+
+@docs fold, equal
+
+-}
+
+import Unicode.Case.Table as Table
+import Unicode.Normalize as Normalize
+import Unicode.Ranges as Ranges
+
+
+{-| Full case folding, `CaseFolding.txt`'s `C` and `F` mappings. Two strings
+that differ only in case fold to the same string.
+
+    fold "MASSE" == "masse"
+
+    fold "Maße" == "masse"
+
+    fold "ΣΟΦΟΣ" == fold "σοφος"
+
+    fold "ﬀ" == "ff"
+
+The result is for comparing: `fold "ß"` is `"ss"`, which is not how the word is
+written in lowercase.
+
+-}
+fold : String -> String
+fold string =
+    let
+        lower =
+            String.toLower string
+    in
+    if String.all (\c -> Char.toCode c < Table.floor) lower then
+        lower
+
+    else
+        String.foldl foldChar [] lower
+            |> String.fromArray
+
+
+foldChar : Char -> Array Char -> Array Char
+foldChar c acc =
+    let
+        code =
+            Char.toCode c
+
+        i =
+            if code < Table.floor then
+                -1
+
+            else
+                Ranges.find code Table.foldKeys 1
+    in
+    if i < 0 then
+        Array.pushLast c acc
+
+    else
+        when Maybe.map2 (\from to -> Array.slice from to Table.foldChars) (Array.get i Table.foldStarts) (Array.get (i + 1) Table.foldStarts) is
+            Just chars ->
+                acc ++ chars
+
+            Nothing ->
+                Array.pushLast c acc
+
+
+{-| Whether two strings are the same text without their case: Unicode's
+canonical caseless match, which folds and normalizes both.
+
+    equal "Straße" "STRASSE" == True
+
+    equal "Å" "a\u{030A}" == True
+
+    equal "x²" "x2" == False -- a superscript is a compatibility difference
+
+-}
+equal : String -> String -> Bool
+equal a b =
+    canonicalFold a == canonicalFold b
+
+
+{-| Unicode §3.13's `NFD(toCasefold(NFD(X)))`. The first `nfd` is there for the
+few marks, U+0345 among them, that fold differently once decomposed.
+-}
+canonicalFold : String -> String
+canonicalFold string =
+    Normalize.nfd (fold (Normalize.nfd string))

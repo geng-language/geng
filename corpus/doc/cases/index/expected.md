@@ -153,9 +153,11 @@ A TOML 1.1 parser that preserves comments and formatting
 
 ## unicode 0.1.0  (standard)
 
-Unicode beyond core: categories, scripts, terminal cell widths
+Unicode beyond core: categories, scripts, normalization, folding, widths
 
+- Unicode.Case: Comparing text without its case, from the Unicode Character Database at `Geng.unicodeVersion`.
 - Unicode.Category: What kind of character a character is: its general category, from the Unicode Character Database at `Geng.unicodeVers...
+- Unicode.Normalize: The four normalization forms of UAX #15, from the Unicode Character Database at `Geng.unicodeVersion`.
 - Unicode.Script: The script a character belongs to, from the Unicode Character Database at `Geng.unicodeVersion` (UAX #24).
 - Unicode.Width: How many cells of a terminal text takes.
 
