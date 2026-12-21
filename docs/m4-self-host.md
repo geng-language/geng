@@ -1308,8 +1308,40 @@ were in:
 | `floatin` | 0.29 s | 0.99 s | 0.97 s |
 | `inplace` | 3.21 s | 14.59 s | 15.36 s |
 | `drop` | 3.10 s | 21.85 s | 21.29 s |
-| `appends` | 14.25 s | 80.41 s | 101.88 s |
+| `appends` | 14.25 s | 80.41 s or 102 s | 101.88 s |
 
-The reports cost nothing when they are not asked for. `appends` came in 21%
-under §SH22's time, and nothing here explains it: the step changed no rule
-of the pass, and the binary's time is the same as before.
+The reports cost nothing when they are not asked for. `appends` is not
+faster: the pass costs the same in both steps, and what moved is V8's
+garbage collector.
+
+**`appends` takes one of two times on node, and V8's pretenuring decides
+which.** Timed again on the same input, each run alone, as the driver reports the
+pass's time (`none`, which a few of the runs subtracted, takes 0.3 s):
+
+| driver | runs | time | scavenges, their pause | full collections, their pause |
+|---|---:|---|---|---|
+| step 4 | 5 | 100.3–102.6 s, every run | not logged | not logged |
+| step 5 | 17 | 79.7–81.5 s in 12, 101.6–103.5 s in 5 | 16,950, 11–12 s (fast); 15,500, 24–27 s (slow) | 7–10, under 1.3 s (fast); 18–19, about 3 s (slow) |
+| step 5, `--no-allocation-site-pretenuring` | 4 | 77.1–77.7 s | 17,050, about 9 s | 9–10, under 1 s |
+| step 4, `--no-allocation-site-pretenuring` | 3 | 76.4–76.9 s | 16,870, about 9.6 s | 6, under 0.5 s |
+
+The 16 runs whose output was hashed wrote the same bytes. In a slow run the young generation is the
+size it is in a fast one (each scavenge frees about 15 MB), but the old
+generation fills about three times as fast (1.7 GB at 9 s, against 33 s),
+the full collections come every 5 to 10 s, and every scavenge pauses about
+2.3 times as long from the start of the run to its end. With
+pretenuring off, both drivers take 77 s in every run. Pretenuring is V8
+allocating the objects of a site whose objects it has seen survive
+straight in the old generation; one whose objects mostly die young after
+all fills the old generation with what only a full collection frees, and
+each scavenge scans their pointers into the young generation, which is
+what the slow runs show. V8 decides from survival it samples as the
+program runs, so the same program on the same input can decide
+differently from run to run. Which site it pretenures was not caught
+(`--trace-pretenuring` writes to stderr, which the runs did not keep). So `appends` costs
+77 s on node in both steps; §SH22's 101.88 s was the bad decision, which
+step 4's driver made in every run and step 5's in 5 of its 17, for no
+reason the step's code gives. The other passes were not timed with
+pretenuring off. Whether the front end runs with it off (`node
+--no-allocation-site-pretenuring`) is step 7's question, measured on the
+whole chain.
