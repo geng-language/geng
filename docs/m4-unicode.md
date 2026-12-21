@@ -529,7 +529,8 @@ the proposed order.
   over the program, and the conformance case took 170 s to build on
   `geng-c`. Flat, clang takes 1.9 s and the case 13 s, and the program runs in
   1.0 s. That cost is the backend's shape for a nested literal, which
-  0.1.1 fixes on the branch `0.1_fixes` (`releasing.md` §RL23, Dgmk113).
+  0.1.1 fixes on the branch `0.1_fixes`, which is not merged into `main`
+  (the register item, `open-items.md` M4).
 - `Unicode.Ranges.find` gains the stride-1 search of single sorted keys, which
   `core`'s `halve` has and UN15's copy had left out.
 - Tests: `std/unicode/tests` gains `Normalizing` (41) and `Folding` (24), 227

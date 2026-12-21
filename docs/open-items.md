@@ -11955,9 +11955,10 @@ the way to build the first Geng-written compiler from source.
       `std/unicode`'s compatibility decompositions held that way were a
       function of 43,044 lines, and clang with D490's UBSan flags took 126 s
       and 6 GB over the program. The package now holds them flat (1.9 s).
-      Gilbert wants the fix in 0.1.1, so it is made on `0.1_fixes`
-      (`releasing.md` §RL23, Dgmk113) and comes to `main` when the branch is
-      merged.
+      Gilbert wants the fix in 0.1.1, so it is made on the branch
+      `0.1_fixes` (its `releasing.md` §RL23, Dgmk113, and `m3-sweep.md`
+      §SW46, Dgmk114), which is not merged into `main`: on `main` the item
+      stays open.
 
 ### M7 — before the public release (D439)
 
