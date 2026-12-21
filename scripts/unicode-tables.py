@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Generate `Unicode` and `Unicode.Tables` from the pinned Unicode Character
-Database. `docs/unicode.md` U2 and U3, `docs/m1b-str.md` §T16, D161.
+Database. `docs/unicode.md` U2 and U3, `docs/m1b-str.md` §T16, D161. Also
+`std/unicode`'s `Unicode.Width.Table` (`docs/m4-unicode.md`, Dgmk110), the
+identifier letters, and `corpus/accept/graphemes`.
 
     ./scripts/unicode-tables.py            # write the two modules
     ./scripts/unicode-tables.py --check    # fail if what is on disk is not this
@@ -72,6 +74,7 @@ CORE = REPO / "std" / "core" / "src"
 CASE = REPO / "corpus" / "accept" / "graphemes"
 COMMON = REPO / "std" / "compiler" / "src"
 HASKELL = REPO / "compiler" / "compiler" / "src"
+UNICODE = REPO / "std" / "unicode" / "src"
 
 MAX_CODEPOINT = 0x10FFFF
 
@@ -273,13 +276,15 @@ def ascii_run(runs, multi, what: str) -> tuple[int, int, int]:
 
 
 def prop_list_ranges(path: Path, prop: str) -> list[tuple[int, int]]:
-    """One property out of `PropList.txt`, as the ranges the file already has."""
+    """One binary property out of `PropList.txt` or `DerivedCoreProperties.txt`,
+    as the ranges the file already has."""
     out: list[tuple[int, int]] = []
     for line in path.read_text().splitlines():
         line = line.split("#")[0].strip()
         if not line:
             continue
-        codes, name = [x.strip() for x in line.split(";")]
+        # DerivedCoreProperties.txt has a third field on its InCB lines
+        codes, name = [x.strip() for x in line.split(";")][:2]
         if name != prop:
             continue
         lo, _, hi = codes.partition("..")
@@ -965,6 +970,156 @@ ranges =
 """
 
 
+
+# WIDTH (`docs/m4-unicode.md` UN3, UN4, Dgmk110)
+
+
+def width_tables(
+    cat_runs: list[tuple[int, int, str]],
+    eaw: list[tuple[int, int, str]],
+    ignorable: list[tuple[int, int]],
+    gcb: list[tuple[int, int, str]],
+    emoji: list[tuple[int, int, str]],
+    variation: Path,
+) -> tuple[list[tuple[int, int, int]], list[tuple[int, int]], list[tuple[int, int]]]:
+    """How many terminal cells each codepoint takes, by uucode 0.2.0's `Wcwidth`
+    rules, which are Ghostty's and so puritty's (`m4-unicode.md` UN3): the runs
+    of width 0 or 2, the ranges that have a width alone and none inside a
+    cluster, and the emoji variation bases VS15 and VS16 may follow.
+
+    The rules, written once here:
+
+    1. Standalone: `Cc`, `Cs`, `Zl`, `Zp` are 0; U+00AD is 1;
+       `Default_Ignorable_Code_Point` is 0; U+2E3A is 2 and U+2E3B 3;
+       `East_Asian_Width` `W` or `F` is 2; `Regional_Indicator` is 2; anything
+       else is 1. U+20E3 is 2 alone.
+    2. Zero in a cluster: standalone 0, or `Emoji_Modifier`, `Mn`, `Me`, or
+       `Grapheme_Cluster_Break` `V`, `T` or `Prepend`.
+    3. Width: 0 if zero in a cluster and neither `Emoji_Modifier` nor
+       `Prepend`; otherwise the standalone width, at most 2.
+    """
+    size = MAX_CODEPOINT + 1
+    cat = ["Cn"] * size
+    for lo, hi, c in cat_runs:
+        for cp in range(lo, hi + 1):
+            cat[cp] = c
+    wide = bytearray(size)
+    for lo, hi, v in eaw:
+        if v in ("W", "F"):
+            for cp in range(lo, hi + 1):
+                wide[cp] = 1
+    ignore = bytearray(size)
+    for lo, hi in ignorable:
+        for cp in range(lo, hi + 1):
+            ignore[cp] = 1
+    klass = [""] * size
+    for lo, hi, v in gcb:
+        for cp in range(lo, hi + 1):
+            klass[cp] = v
+    modifier = bytearray(size)
+    for lo, hi, v in emoji:
+        if v == "Emoji_Modifier":
+            for cp in range(lo, hi + 1):
+                modifier[cp] = 1
+
+    def standalone(cp: int) -> int:
+        if cat[cp] in ("Cc", "Cs", "Zl", "Zp"):
+            return 0
+        if cp == 0x00AD:
+            return 1
+        if ignore[cp]:
+            return 0
+        if cp == 0x2E3A:
+            return 2
+        if cp == 0x2E3B:
+            return 3
+        if wide[cp] or klass[cp] == "Regional_Indicator":
+            return 2
+        return 1
+
+    widths = bytearray(size)
+    cluster_zero = bytearray(size)
+    for cp in range(size):
+        alone = 2 if cp == 0x20E3 else standalone(cp)
+        zero = (
+            standalone(cp) == 0
+            or modifier[cp]
+            or cat[cp] in ("Mn", "Me")
+            or klass[cp] in ("V", "T", "Prepend")
+        )
+        if zero and not modifier[cp] and klass[cp] != "Prepend":
+            widths[cp] = 0
+        else:
+            widths[cp] = min(2, alone)
+            cluster_zero[cp] = 1 if zero else 0
+
+    # `Unicode.Width` answers ASCII without the table, so the table must agree
+    # with what it answers there: the C0 controls and DEL take no cell, and every
+    # printable character one.
+    for cp in range(0x80):
+        want = 0 if cp < 0x20 or cp == 0x7F else 1
+        if widths[cp] != want:
+            raise SystemExit(f"width of U+{cp:04X} is {widths[cp]}, and Unicode.Width answers {want}")
+        if cluster_zero[cp]:
+            raise SystemExit(f"U+{cp:04X} is zero in a cluster and not alone; Unicode.Width does not ask")
+
+    runs: list[tuple[int, int, int]] = []
+    for cp in range(0x80, size):
+        w = widths[cp]
+        if w == 1:
+            continue
+        if runs and runs[-1][1] == cp - 1 and runs[-1][2] == w:
+            runs[-1] = (runs[-1][0], cp, w)
+        else:
+            runs.append((cp, cp, w))
+    zero_ranges = ranges_of([cp for cp in range(size) if cluster_zero[cp]])
+
+    bases = set()
+    for line in variation.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if line:
+            seq = line.split(";")[0].split()
+            if len(seq) != 2 or seq[1] not in ("FE0E", "FE0F"):
+                raise SystemExit(f"{variation}: a sequence that is not a base and a selector: {line}")
+            bases.add(int(seq[0], 16))
+    return runs, zero_ranges, ranges_of(sorted(bases))
+
+
+def ranges_of(codes: list[int]) -> list[tuple[int, int]]:
+    """Sorted codepoints as the ranges they make."""
+    out: list[tuple[int, int]] = []
+    for cp in codes:
+        if out and out[-1][1] == cp - 1:
+            out[-1] = (out[-1][0], cp)
+        else:
+            out.append((cp, cp))
+    return out
+
+
+def width_module(version: str, runs, cluster_zero, bases) -> str:
+    run_values = [v for lo, hi, w in runs for v in (f"0x{lo:04X}", f"0x{hi:04X}", str(w))]
+    zero_values = [v for lo, hi in cluster_zero for v in (f"0x{lo:04X}", f"0x{hi:04X}")]
+    base_values = [v for lo, hi in bases for v in (f"0x{lo:04X}", f"0x{hi:04X}")]
+    return f"""module Unicode.Width.Table exposing (clusterZeroRanges, variationBaseRanges, widthRuns)
+
+{{-| Generated by `scripts/unicode-tables.py` from the Unicode Character Database
+{version}: do not edit. `docs/m4-unicode.md` UN3 and UN4 say what the three
+tables are, and the generator's `width_tables` is the rule that made them.
+
+Ranges are flat, `[lo, hi, lo, hi, ...]`, and runs `[lo, hi, width, ...]`, as in
+`core`'s `Unicode.Tables`. ASCII is not here: `Unicode.Width` answers it
+without searching.
+
+-}}
+
+
+{literal("widthRuns", "Int", run_values, f"The runs of codepoints from U+0080 that take 0 or 2 cells, as `[lo, hi, width]`; every other codepoint takes 1. {len(runs)} runs.")}
+
+{literal("clusterZeroRanges", "Int", zero_values, f"The codepoints that take a cell alone and none inside a grapheme cluster: the emoji modifiers and the prepended marks. {len(cluster_zero)} ranges.")}
+
+{literal("variationBaseRanges", "Int", base_values, f"The codepoints `emoji-variation-sequences.txt` lists before VS15 or VS16, which a terminal honours only after one of these. {len(bases)} ranges.")}"""
+
+
 def version_module(version: str) -> str:
     return f"""module Unicode.Version exposing (version)
 
@@ -1005,6 +1160,14 @@ def modules() -> tuple[str, dict[Path, str]]:
     gr = without_hangul(gr, hangul)
     case, expected = grapheme_case(files["auxiliary/GraphemeBreakTest.txt"])
     letters = letter_ranges(cat_runs)
+    width_runs, cluster_zero, bases = width_tables(
+        cat_runs,
+        two_field_ranges(files["EastAsianWidth.txt"]),
+        prop_list_ranges(files["DerivedCoreProperties.txt"], "Default_Ignorable_Code_Point"),
+        two_field_ranges(files["auxiliary/GraphemeBreakProperty.txt"]),
+        two_field_ranges(files["emoji/emoji-data.txt"]),
+        files["emoji/emoji-variation-sequences.txt"],
+    )
     return version, {
         CORE / "Unicode" / "Version.geng": version_module(version),
         CORE / "Unicode" / "Tables.geng": tables_module(
@@ -1013,6 +1176,7 @@ def modules() -> tuple[str, dict[Path, str]]:
         ),
         COMMON / "Compiler" / "Parse" / "Letters.geng": letters_module(version, letters),
         HASKELL / "Parse" / "Letters.hs": haskell_letters_module(version, letters),
+        UNICODE / "Unicode" / "Width" / "Table.geng": width_module(version, width_runs, cluster_zero, bases),
         CASE / "src" / "Case.geng": case,
         CASE / "expected.txt": expected,
     }

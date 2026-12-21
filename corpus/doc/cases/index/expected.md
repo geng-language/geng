@@ -151,6 +151,12 @@ A TOML 1.1 parser that preserves comments and formatting
 - Toml.Literal: Writing a value that was not read from a file.
 - Toml.Table: The other layer: a TOML document as the data it describes.
 
+## unicode 0.1.0  (standard)
+
+What Unicode says beyond core: how many terminal cells text takes
+
+- Unicode.Width: How many cells of a terminal text takes.
+
 ## url 0.1.0  (standard)
 
 Create and parse URLs.

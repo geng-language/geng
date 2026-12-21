@@ -1,6 +1,7 @@
 # Survey: `std/unicode`, starting with width
 
-Status: **survey, 2026-12-21.** Nothing here is built. `docs/unicode.md` U4 is
+Status: **built, 2026-12-21 (Dgmk110, UN7).** It began as a survey the same
+day. `docs/unicode.md` U4 is
 where the package was promised: normalization, locale-aware casing,
 Unicode-aware `Char` predicates, bidi, line breaking and word segmentation,
 "when someone needs them". The first need has come: how many terminal cells a
@@ -82,7 +83,8 @@ rule. The rules, in order:
 1. `Cc`, `Cs`, `Zl`, `Zp`: 0. U+00AD: 1. `Default_Ignorable_Code_Point`: 0.
    U+2E3A: 2, U+2E3B: 3. `East_Asian_Width` `W` or `F`: 2.
    `Regional_Indicator`: 2. Otherwise 1. U+20E3 is 2 alone. This is the
-   *standalone* width.
+   *standalone* width. U+20E3 is `Me`, so rule 3 still makes it 0 as a
+   codepoint: its 2 is uucode's, and Ghostty's table does not use it.
 2. A codepoint is *zero in a cluster* if its standalone width is 0, or it is an
    `Emoji_Modifier`, `Mn`, `Me`, or `GCB` `V`, `T` or `Prepend`.
 3. A codepoint's width is 0 if it is zero in a cluster and neither an
@@ -159,15 +161,39 @@ codepoint of the generated table to them while the two are at the same version.
 `reject/bare-name-not-standard`'s message, `suites.py`, and the
 `releasing.md` list.
 
-## UN6 · Questions for Gilbert
+## UN6 · Questions for Gilbert, answered
 
-- **Q1. Ghostty's rule.** Proposed: yes, as measured (UN3), and the module's
-  documentation names it.
-- **Q2. Ambiguous width.** Proposed: always 1, as Ghostty. A `{ ambiguous = 2 }`
-  variant can come when a user's terminal needs it.
-- **Q3. Names.** `Unicode.Width.char`, `string` and `codepoints`, or other names?
-- **Q4. `argparse` in the same piece.** Proposed: yes (UN5).
+Gilbert took the four proposals as they stood (2026-12-21): Ghostty's rule,
+ambiguous characters at 1, `Unicode.Width.char`, `string` and `codepoints`, and
+`argparse` in the same piece.
 
-## UN7 · Decisions
+## UN7 · Decisions, and what was built
 
-None yet. The next is `Dgmk110`.
+**Dgmk110 · `std/unicode` is standard, and its width is Ghostty's rule**
+(Gilbert, 2026-12-21). UN5 as proposed, built the same day:
+
+- `scripts/ucd-pins.tsv` pins `EastAsianWidth.txt` and
+  `emoji/emoji-variation-sequences.txt` at 18.0.0, and
+  `scripts/unicode-tables.py`'s `width_tables` writes UN3's three rules once,
+  into `std/unicode/src/Unicode/Width/Table.geng`: 509 runs of width 0 or 2
+  from U+0080, 16 ranges that are zero only inside a cluster, and 183 ranges of
+  variation bases. `core`'s generated modules did not change.
+- **The table equals Ghostty's.** Read back out of the generated module, it
+  differs from puritty's `Vt.Width` ranges on no codepoint from U+0100 to
+  U+10FFFF.
+- `Unicode.Width.char`, `string` and `codepoints` (UN4's cluster rule, as
+  Ghostty's `graphemeWidth` has it) read it, answering ASCII without it. The
+  generator refuses a table that disagrees with that ASCII answer.
+- `std/unicode/tests`, 56 tests, and `corpus/accept/unicode-width`, 28 rows,
+  passing on geng-hs, geng-beam and geng-c. Two of the tests' first answers were
+  wrong and the code right. U+20E3 is 0 as a codepoint (rule 3, above), and an
+  unassigned tag, U+E0080, is 0, because the whole tags block is
+  `Default_Ignorable_Code_Point`.
+- `argparse` measures text in cells. `visibleWidth` takes `Unicode.Width.string`
+  of the text between escapes, the word wrapper and the indent arithmetic use
+  it, and the hard split cuts by cells between grapheme clusters, never inside
+  one. There are four new tests, and all four fail on the code before.
+- `std/unicode` is registered as `argparse` was (§RL22.22). `Help.Standard`
+  and `doc`'s index case list it, `reject/bare-name-not-standard`'s message
+  names it, and `fmt.py`, `docs.py`, `suites.py` and `THIRD-PARTY-NOTICES.md`
+  know it.

@@ -110,6 +110,7 @@ STANDARD = {
     "argparse-node": REPO / "std/argparse-node",
     "argparse-os": REPO / "std/argparse-os",
     "argparse-beam": REPO / "std/argparse-beam",
+    "unicode": REPO / "std/unicode",
 }
 
 GENG_RANGE = "0.1.0 <= v"
@@ -476,7 +477,7 @@ LLM_BUDGET = 48_000
 
 # The node packages of the standard library: the project that reaches the most
 # of them, for the budget.
-NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node"]
+NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node", "unicode"]
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the

@@ -410,8 +410,9 @@ SUITES = [
         # 151 since releasing.md §RL22.21: oneArgThenRest's five checks, and
         # a prefixed command's usage checked for the prefix; 154 since
         # §RL22.23: oneOfArgs' usage shows its branches, three checks; 156:
-        # -h and --help after -- are arguments (Dgmk72), from the cli suite.
-        [Run("Main", {"passed": 156, "failed": 0})],
+        # -h and --help after -- are arguments (Dgmk72), from the cli suite;
+        # 160 since Dgmk110: wrapping measures cells with Unicode.Width.
+        [Run("Main", {"passed": 160, "failed": 0})],
         prebuild=[
             ("std/argparse/examples/with-permissions", "Main", "app"),
             ("std/argparse/examples/root-with-permissions", "Main", "app"),
@@ -452,6 +453,14 @@ SUITES = [
             Run("Main", {"passed": 103, "failed": 0}),
             Run("Probe", {"passed": 3, "failed": 0}),
         ],
+        kind="unit-node",
+    ),
+    Suite(
+        "unicode",
+        "std/unicode/tests",
+        # 56 since Dgmk110 (docs/m4-unicode.md): Unicode.Width's rules, UN3's
+        # eight groups and UN4's clusters.
+        [Run("Main", {"passed": 56, "failed": 0})],
         kind="unit-node",
     ),
     Suite(

@@ -1,0 +1,104 @@
+module Widths exposing (widthsSuite)
+
+{-| `Unicode.Width` against the rule it documents.
+
+The answers are written from the rule, not from a run (D68):
+`docs/m4-unicode.md` UN3's eight groups, where Ghostty's rule and a plain
+UAX #11 one part, then UN4's clusters, with the cases Ghostty's own
+`graphemeWidth` tests use.
+
+@docs widthsSuite
+
+-}
+
+import Expect
+import Task
+import Test
+import Unicode.Width as Width
+
+
+{-| -}
+widthsSuite : Test.Suite
+widthsSuite =
+    Test.suite
+        { name = "Unicode.Width"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = Test.noTearDown
+        , tests =
+            Array.map
+                (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want row.got))
+                (chars ++ strings ++ codepoints)
+        }
+
+
+chars : Array { name : String, got : Int, want : Int }
+chars =
+    [ { name = "an ASCII letter is one cell", got = Width.char 'a', want = 1 }
+    , { name = "the space is one cell", got = Width.char ' ', want = 1 }
+    , { name = "a line feed is none", got = Width.char '\n', want = 0 }
+    , { name = "DEL is none", got = Width.char '\u{007F}', want = 0 }
+    , { name = "a C1 control is none", got = Width.char '\u{0085}', want = 0 }
+    , { name = "the soft hyphen is one cell", got = Width.char '\u{00AD}', want = 1 }
+    , { name = "an ideograph is two", got = Width.char '中', want = 2 }
+    , { name = "a precomposed Hangul syllable is two", got = Width.char '한', want = 2 }
+    , { name = "an East Asian ambiguous sign is one", got = Width.char '±', want = 1 }
+    , { name = "a combining accent is none", got = Width.char '\u{0301}', want = 0 }
+    , { name = "an enclosing keycap is none: a mark adds nothing (rule 3)", got = Width.char '\u{20E3}', want = 0 }
+    , { name = "zero width space is none", got = Width.char '\u{200B}', want = 0 }
+    , { name = "zero width joiner is none", got = Width.char '\u{200D}', want = 0 }
+    , { name = "a prepended concatenation mark is one, not none (UN3)", got = Width.char '\u{0600}', want = 1 }
+    , { name = "a regional indicator is two, though East Asian narrow (UN3)", got = Width.char '\u{1F1E6}', want = 2 }
+    , { name = "a Kirat Rai vowel sign, GCB V, is none (UN3)", got = Width.char '\u{16D63}', want = 0 }
+    , { name = "a Hangul medial vowel jamo is none", got = Width.char '\u{1161}', want = 0 }
+    , { name = "the Hangul choseong filler is none, though wide (UN3)", got = Width.char '\u{115F}', want = 0 }
+    , { name = "the Hangul filler is none, though wide (UN3)", got = Width.char '\u{3164}', want = 0 }
+    , { name = "the halfwidth Hangul filler is none (UN3)", got = Width.char '\u{FFA0}', want = 0 }
+    , { name = "the two-em dash is two (UN3)", got = Width.char '\u{2E3A}', want = 2 }
+    , { name = "the three-em dash is two, three capped (UN3)", got = Width.char '\u{2E3B}', want = 2 }
+    , { name = "the line separator is none (UN3)", got = Width.char '\u{2028}', want = 0 }
+    , { name = "the paragraph separator is none (UN3)", got = Width.char '\u{2029}', want = 0 }
+    , { name = "a skin tone modifier is two alone", got = Width.char '\u{1F3FD}', want = 2 }
+    , { name = "an emoji with emoji presentation is two", got = Width.char '👍', want = 2 }
+    , { name = "a heart, text presentation by default, is one", got = Width.char '❤', want = 1 }
+    , { name = "VS16 alone is none", got = Width.char '\u{FE0F}', want = 0 }
+    , { name = "a reserved codepoint in the CJK planes is two", got = Width.char '\u{2FFFD}', want = 2 }
+    , { name = "an unassigned codepoint is one", got = Width.char '\u{0378}', want = 1 }
+    , { name = "an unassigned tag is none: the block is default ignorable", got = Width.char '\u{E0080}', want = 0 }
+    , { name = "a letter new in Unicode 18.0 is one", got = Width.char '\u{A7DD}', want = 1 }
+    ]
+
+
+strings : Array { name : String, got : Int, want : Int }
+strings =
+    [ { name = "the empty string is none", got = Width.string "", want = 0 }
+    , { name = "ASCII is one cell a character", got = Width.string "abc", want = 3 }
+    , { name = "controls take nothing", got = Width.string "a\tb\r\nc", want = 3 }
+    , { name = "three ideographs are six", got = Width.string "日本語", want = 6 }
+    , { name = "e and a combining accent are one cluster of one", got = Width.string "e\u{0301}", want = 1 }
+    , { name = "Hangul jamo make one syllable of two", got = Width.string "\u{1112}\u{1161}\u{11AB}", want = 2 }
+    , { name = "a thumb with a skin tone is two: the modifier adds nothing", got = Width.string "👍🏽", want = 2 }
+    , { name = "a flag is two", got = Width.string "🇯🇵", want = 2 }
+    , { name = "a family joined by ZWJ is two", got = Width.string "👨\u{200D}👩\u{200D}👧", want = 2 }
+    , { name = "a heart with VS16 is two", got = Width.string "❤\u{FE0F}", want = 2 }
+    , { name = "x with two VS16s is one: x is no variation base", got = Width.string "x\u{FE0F}\u{FE0F}", want = 1 }
+    , { name = "a watch with VS15 then VS16 is one: the second follows a selector", got = Width.string "⌚\u{FE0E}\u{FE0F}", want = 1 }
+    , { name = "a watch with VS15 is one", got = Width.string "⌚\u{FE0E}", want = 1 }
+    , { name = "the pirate flag is two", got = Width.string "🏴\u{200D}☠\u{FE0F}", want = 2 }
+    , { name = "a keycap is two", got = Width.string "#\u{FE0F}\u{20E3}", want = 2 }
+    , { name = "a prepended mark and a letter are one cluster of two", got = Width.string "\u{0600}\u{0661}", want = 2 }
+    , { name = "a sentence with a wide word", got = Width.string "hello, 世界!", want = 12 }
+    ]
+
+
+codepoints : Array { name : String, got : Int, want : Int }
+codepoints =
+    [ { name = "by codepoint, ASCII is the same", got = Width.codepoints "abc", want = 3 }
+    , { name = "by codepoint, ideographs are the same", got = Width.codepoints "日本語", want = 6 }
+    , { name = "by codepoint, a combining accent still adds nothing", got = Width.codepoints "e\u{0301}", want = 1 }
+    , { name = "by codepoint, a thumb and a skin tone are two and two", got = Width.codepoints "👍🏽", want = 4 }
+    , { name = "by codepoint, a flag is two regional indicators", got = Width.codepoints "🇯🇵", want = 4 }
+    , { name = "by codepoint, a ZWJ family is three faces", got = Width.codepoints "👨\u{200D}👩\u{200D}👧", want = 6 }
+    , { name = "by codepoint, VS16 adds nothing", got = Width.codepoints "❤\u{FE0F}", want = 1 }
+    ]
