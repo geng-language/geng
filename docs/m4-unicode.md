@@ -387,7 +387,7 @@ such as the terminal library's text field when it has one (UN14 Q3).
 - **Names and confusables (UTS #39):** large tables, and nothing here asks for
   them.
 
-## UN14 · Proposed, and questions for Gilbert
+## UN14 · Proposed, and questions for Gilbert, answered
 
 **Proposed: two pieces, in this order**, each with its tests (a
 `std/unicode/tests` module, a corpus case, and the conformance file run as
@@ -431,3 +431,9 @@ program that wants them.
 **Q4 · The parser's message for a mark in a name** (UN9). *Proposed:* a
 register item in `open-items.md`. A name that stops at a combining mark should
 say that a name is letters, and that the file may be decomposed (NFD).
+
+**Answered** (Gilbert, 2026-12-21): all four as proposed. `isLetter` is
+`General_Category` `L*`. `Script` is opaque with a named value for each script,
+and `Category` is a custom type. Word boundaries wait for a user. The parser's
+message is a register item (`open-items.md`, M4). The two pieces go ahead in
+the proposed order.

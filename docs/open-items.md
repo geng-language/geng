@@ -11940,6 +11940,14 @@ the way to build the first Geng-written compiler from source.
       while two spellings of one value are two atoms; interning
       (§WR89, Dnene72, not built) would make it R7's hole at each wide type.
       Fix with interning: type a partner by its own operands.
+- [ ] **A combining mark in a name gets the parser's fallback message**
+      (`m4-unicode.md` UN9, UN14 Q4; Gilbert, 2026-12-21): a name is
+      letters (`Parse.Letters`), so `cafe` followed by U+0301 is refused,
+      rightly, as "I got stuck while parsing the `cafe` definition", with
+      no word about why. Text that arrives decomposed (NFD), as macOS file
+      names often do, meets it. The message should say that a name is
+      letters and that the text may be decomposed, in both parsers, with a
+      reject case.
 
 ### M7 — before the public release (D439)
 
