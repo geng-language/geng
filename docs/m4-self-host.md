@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -1500,3 +1500,102 @@ witness table); Geng's Core types have no identity. The native pass list on
 | `appends` | 11.3 s | — |
 
 At 1,024 `appends` is mostly `canHoldBuffer`, a walk of each node's type.
+
+## SH26 · Types with identity, surveyed (2026-12-21, on nene)
+
+§SH25 left `scaling`'s `type-depth` at 4,096: at depth k a node's type is k
+deep, so a pass that walks each node's type costs the sum of their sizes.
+The binary does not, since D743–D746 (`m3-sweep.md` §SW44): `Core.Type` is
+interned in one process-wide table under `unsafePerformIO` (D744), carries
+its id, its height, whether it is closed and whether it names a record
+alias, `==` is the ids' and `compare` the derived order short-cut on equal
+ids; the passes keep per-type facts by id (`InPlace`'s `_bufInfo`), and the
+encoder's table keys on the id. Geng's `Geng.Core.Type` is the five plain
+constructors. The wire decoder builds each table entry once, so within a
+module equal types are one value; across modules, and wherever a pass
+builds a type, they are separate values, and neither the derived `==` nor
+`compare` checks for one value first (read off the emitted JavaScript).
+
+**Measured: what each slow pass spends on types.** Each pass of the native
+list alone on `type-depth`'s stage, profiled, the time inside a function
+that walks a type split out (the pass's own time from the bench driver; at
+4,096 with the driver's write turned off, since the writer's type table is
+most of a profile there):
+
+| pass | 1,024 | of it, walking types | 4,096 | where |
+|---|---|---|---|---|
+| `appends` | 11.3 s | 6.6 s | — | `canHoldBuffer` |
+| `drop` | 3.7 s | 2.2 s | 39.4 s | `canHoldTransient` |
+| `inplace` | 2.0 s | 0.8 s | 14.1 s | `holdsRec` |
+| `mono` | 0.43 s | 0.2 s | 4.5 s | `FoldSpec.isClosed`, `Erase.hasAlias` (half of it) |
+| `floatin` | 0.66 s | 0.1 s | 8.0 s | `Affine.mayHold`, `Erase.hasAlias` |
+| `specialize` | 1.9 s | 0.1 s | 35.8 s | not types: see below |
+
+Two findings the plan did not have:
+
+- **`specialize` at 4,096 is not types.** It is `witOf` rebuilding a
+  witness from a nested `EWitApp` at every level: where `rewrite` (and
+  `sites`) does not rename the outer application, it recurses and builds
+  the inner one's witnesses again, n levels for each of n levels (`qual`'s
+  hashing of names, 11 s of it, since a witness carries its fingerprint).
+  A local fix: build an application's witnesses once, from its children's.
+- **The wire writer is quadratic on deep types.** Its table is a
+  `Dict Core.Type Int`, and every look-up compares whole types: writing
+  `type-depth`'s stage after `specialize` takes 128 s at 4,096. A build
+  writes a stage only when asked (`GENG_DUMP_PASSED`, `GENG_WIRE`), but
+  those are gates' variables.
+
+Every per-type question above is one the binary answers from the type's id
+or its flags: `closed` and `named` are flags (`isClosed`, `hasAlias`), and
+`canHoldBuffer`, `canHoldTransient`, `holdsRec` and `mayHold` are memos by
+id.
+
+**What it would touch.** 140 places build a type (64 in `internal/passes`,
+35 in `refine`, 16 in the BEAM backend, 15 in the C backend, 4 in
+`core-wire`, …) and 440 match one, in 43 files; 65 of the matches take
+`TVar`'s name. Geng code may write its own `Eq` and `Ord` instances (`Char`,
+`Bytes` do), and `@externPure` has `js`, `erlang` and `c` forms
+(`Inbound.check`); an extern crosses only scalars, strings, bytes, arrays
+and handles (`m1b-extern.md` H13).
+
+**The options:**
+
+- **A · Interned ids, D743's counterpart.** Each constructor's record gains
+  `meta = { id, height, closed, named }`, built by smart constructors
+  (`Core.tCon` and the rest) at the 140 sites; `TVar` becomes a record, so
+  its 65 matches change. The id comes from an `@externPure` table keyed on a
+  string of the node's shape and its children's ids, so only a `String`
+  crosses and an `Int` comes back: a JavaScript `Map` now, a C hash table
+  for the native compiler. Equal types have equal ids, exactly. `==` is the
+  ids'; `compare` is today's order, short-cut on equal ids, written by
+  hand; the passes' per-type questions become memos by id or the flags,
+  and the writer's table keys on the id. Its cost is an extern with hidden
+  state, never emptied, which no Geng package has had: D744's
+  `unsafePerformIO` in Geng's form.
+- **B · A structural hash in place of an id, no extern.** The same `meta`
+  with a 64-bit hash built from the children's. Pure, but a hash is not an
+  identity: a memo keyed on it either trusts that two types with one hash
+  are one type, which a collision would make a miscompile, or checks
+  equality on every hit, a walk of the whole type, which is the cost being
+  removed.
+- **C · Flags only.** `closed`, `named`, and what each predicate needs
+  (whether a variable, a function, an open row or which type constructors
+  are in it), built from the children's at construction; each predicate
+  answered from them. Exact and pure, but it covers only questions of the
+  form "is there such a node in it", not the writer's table or the
+  `Dict`s and `Set`s keyed by a type, and each new question needs its flag.
+
+**The lean is A.** It is the design the binary already has and was
+measured under (§SW44.7), exact, and it answers every question the same
+way; C is a subset of it, and B gives up exactness, which the corpus's
+byte-identity would not catch. Its cost is the extern, about forty lines
+for each of the two runtimes the compiler runs on, and the 140 sites.
+
+**Questions for Gilbert:**
+
+1. **A, B or C?** The lean is A.
+2. **An `@externPure` with a process-wide table**, never emptied, in
+   `core-wire`: D744 in Geng's form, the first extern with hidden state.
+   Its JavaScript form now, its C form when the compiler goes native.
+3. **`Specialize`'s rebuilt witnesses fixed first**, on their own, since
+   that fix stands whatever the answer to 1.
