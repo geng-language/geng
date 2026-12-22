@@ -594,7 +594,15 @@ configuration (`XDG_CONFIG_HOME`), so the machine's are never read. The compiled
 dependencies are shared all the same: the first case to make the build's
 directory moves it to `.harness-work/resolve-home/`, and every case links it in
 (`releasing.md` §RL22.15). `--record` writes an expectation file that is
-missing, to be read before it is committed. It takes about 12 s.
+missing, to be read before it is committed. A report's header, `-- TITLE -
+path`, is compared as one line when its path is the work directory's: the
+front end breaks a long header where the path's length puts the break, so
+where the checkout is, and `{WORK}` hides the path but not the break
+(`unwrap_headers`; an expectation file keeps the broken form it was recorded
+in). Until then the gate failed three cases in any checkout whose path was
+not as long as `/home/gram/prj/geng-lang`, this worktree,
+`geng-lang-0.1_fixes`, among them (`m3-remset.md` §RS21). It takes about
+12 s.
 
 An unfiltered run then runs `harness/bootstrap.py` (`docs/releasing.md`
 §RL22.26, Dgmk100). `compiler/bootstrap.js` builds the first front end of a
@@ -1261,7 +1269,9 @@ machine too, by ssh, with no shared filesystem:
   exactly as long as this checkout's (`/home/gram/geng-gates/ne` beside
   `/home/gram/prj/geng-lang`): `resolve`'s expectation holds a path the
   compiler wrapped at 80 columns before the harness wrote `{WORK}` over it,
-  and it wrapped elsewhere in a longer mirror.
+  and it wrapped elsewhere in a longer mirror. `resolve` now compares such
+  a header as one line ("Where packages come from"), so the length no
+  longer matters to it; the name is kept.
 - **Its own dependency cache.** Remote jobs run with `GENG_HOME` in the
   mirror's own directory, never the remote machine's `~/.cache/geng`, which
   another checkout there uses.
