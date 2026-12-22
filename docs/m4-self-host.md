@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30), for Gilbert.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197): native's list of passes takes 67.6 s, against node's 209 s.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -2013,3 +2013,78 @@ whether to carry it to `0.1_fixes` is decided once it is measured.
 
 **For Gilbert:** the index by target, with the stress check, as
 Dnene197?
+
+## SH31 · Dnene197 built: a weak object is read when a target moves (2026-12-22, on nene)
+
+**Dnene197 · A weakly remembered old object is listed under each pinned
+object it points at, and a minor reads it again only when it does not pin
+one of them** (Gilbert, 2026-12-22, on §SH30). It is in
+`internal/c-backend/runtime/geng.c`, embedded in the compiler by
+`./harness/native.py --embed`, as §SH30 proposes:
+
+- An entry is `weak_entry`: its own disappearing link, the object's
+  header, and the minor that last read it. Entries are in chunks that never
+  move, as the cells are; the cells are left to the weak slots.
+- `scan` keeps the young objects an old object still points at (`TARGET`,
+  inside `FORWARD`, a view's block and a string's buffer), and
+  `remember_again` lists the entry under each of them in `N.targets`, with
+  an index of the targets by address made again at each minor.
+- A minor, after pinning, keeps every target it pins and reads the entries
+  under each target it does not, once each whatever else they are under
+  (`weak_read`). An entry read again that still points at a pinned object
+  is listed under it again; one that does not, or whose object Boehm found
+  dead, is dropped and its place reused. A listing left in a target's list
+  for an entry dropped or reused costs a skip, or a read that is harmless,
+  when that target moves.
+- Under `GENG_GC_STRESS` (`weak_check`), after every list has been read,
+  every entry left unread is read too, and the runtime crashes if that read
+  changes a byte.
+
+**What the stress check found while it was built.** Two things, the
+second a hole in Dnene197 as first written:
+
+1. The check ran before the barrier's list of old objects to read whole,
+   and `embed`'s `json-test-suite` crashed in it, on 3 runs of 3: a
+   transient's old object, written since the last minor, is on that list
+   and is read later in the same minor. That was the check in the wrong
+   place, not a missed store. It runs last now.
+2. A layout's field that points into what the field before it points at
+   (D1014) is taken again from that field, and through an old view into a
+   young block it stays young, but `scan` neither answered young for it nor
+   named the block. Under Dnene197 an old object with such a field would not
+   be read when the block moved. The block is now a target, and the object
+   young. Before Dnene197 the same object, unless something else kept it on
+   the list, was not remembered at all; this was found by reading the code,
+   and no case was seen to fail from it.
+
+**Measured.** Natively, on the front end's Core, as in §SH28 and §SH29:
+
+| | before | Dnene197 | node |
+|---|---:|---:|---:|
+| `drop` alone | 138.5 s | 5.7 s | 17.2 s |
+| `appends` alone | over 30 min | 48.2 s | 155.9 s |
+| in native's list: `inplace` | 11.57 s | 5.63 s | 17.38 s |
+| in native's list: `drop` | 14.70 s | 5.59 s | 17.20 s |
+| in native's list: `appends` | 199.8 s | 48.6 s | 155.9 s |
+| **native's list** | **233 s** | **67.6 s** | **209 s** |
+
+The binary takes 42.5 s for that list, 26.5 s of it `appends`. Every
+pass's output is byte for byte what it was. A minor now reads 1,325,525
+weak entries in all in `drop` alone, which is the 1,325,523 reads §SH30
+counted as changing something. Peak memory: `drop` alone 1.46 GB, `appends`
+alone 3.38 GB, the whole list 3.28 GB. `remembered-pinned-copies`, built as
+the harness builds it, peaks at 36.6 MB, under its bound of 130.
+
+**The gates.** Every gate but `fmt-fuzz` passed, with `scaling` run alone
+after the rest (0 failures). `simulation`'s recording of `hello-native` was
+made again, since the program it records holds the runtime. In the full run
+`browser` failed `navigation-no-links` on WebKit, as a script, once. That
+case passed alone 3 times of 3, and the whole `browser` gate run alone
+passed (280 of 280). The browser runs JavaScript, which this change does not
+touch.
+
+**What is left.** `appends` is still 48.6 s natively against the binary's
+26.5 s, and native's list 67.6 s against 42.5 s. Natively the passes in Geng
+are now faster than on node, which is the bar (§SH28). Whether Dnene197
+goes to `0.1_fixes` is Gilbert's to decide: `runtime/` there is as it was at
+v0.1.0, so the change applies as it is.
