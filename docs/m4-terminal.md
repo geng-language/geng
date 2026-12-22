@@ -1012,3 +1012,35 @@ in its docs.
 
 **Q11. Windows' layer 3: now, or after the first release as §TU13.5 had
 it?** Proposed: now, since beelink1 can test it and the shape is known.
+
+### TU16.7 · Decided
+
+**Dgmk117.** Gilbert took the three proposals, 2026-12-22:
+- **Q9:** the devbox pin moves to OTP 28. On the BEAM, `makeRaw` refuses
+  below 28 and says why, reading `otp_release`, since 27 answers `ok` to the
+  call.
+- **Q10:** Ctrl-C is a key on the BEAM, as it is on `os` and node.
+- **Q11:** Windows' layer 3 is built now, and tested on beelink1.
+
+The pin is 28.5.0.6 (`beam28Packages.erlang` in the nixpkgs `devbox.json`
+already named, and `release/containers/otp.sh` from its source tarball). The
+minimum for BEAM output stays 27.3.4.3, or 28.1 or later on the 28 line
+(m2-beam.md §BM27), but only 28 is tested now.
+
+**The gates on 28.5.0.6**, every one but `fmt-fuzz`, nothing in Geng's
+syntax having changed. `run` 9530 pass, 66 diverge (the known ones), 0
+fail, as on 27; `optimize` the 4 known divergences; `beam` with `dialyzer`
+passes. Three failed in the full run and were run again alone:
+`simulation`'s "each way a run ends" stopped at 721 of 729 paths under
+load and passed alone, as before; `scaling`'s
+`source/declarations SHAPE=chain native-make` at 64,000 timed out beside
+the rest and passed alone. `resolve` failed three cases, alone too, and
+not for OTP: a report header holds the case's work directory, which this
+worktree's path makes nine characters longer, and the front end breaks a
+long header where the path's length puts the break, so `{WORK}` hid the
+path but not the break. It passes from `/home/gram/prj/geng-lang`, and
+fails from `geng-lang-0.1_fixes` too. `harness/resolve.py` now compares
+such a header as one line (`unwrap_headers`), on both sides, so the
+expectation files are unchanged; a changed path and a changed title in
+`package-name-mismatch`'s still fail it. `harness/wire`'s two reports move
+by the modules §TU14's and §TU15's cases added, the first `wire` run since.

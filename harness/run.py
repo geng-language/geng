@@ -1396,7 +1396,7 @@ class GengBeam(GengHaskell):
             return base
         for tool in ("erlc", "erl", "escript"):
             if not (devbox_bin() / tool).exists():
-                return f"no {tool} in the devbox profile (`devbox.json` pins OTP 27.3.4.17)"
+                return f"no {tool} in the devbox profile (`devbox.json` pins OTP 28.5.0.6)"
         return None
 
     # What the compiler writes when it will not emit a program

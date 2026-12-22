@@ -82,6 +82,7 @@ import difflib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -93,6 +94,31 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CORPUS = REPO / "corpus" / "resolve"
 WORK = REPO / ".harness-work" / "resolve"
+
+HEADER = re.compile(r"-- [A-Z][A-Z ]* - ")
+
+
+def unwrap_headers(text: str, work: str) -> str:
+    """A report's header, `-- TITLE - path`, as one line when the path is
+    the work directory's: the front end breaks a long header across lines
+    at a place that moves with the path's length, so with where the
+    checkout is, and `{WORK}` hides only the path. Its lines run to the
+    blank line after it; an expectation file keeps the broken form it was
+    recorded in, and is read the same way."""
+    lines = text.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        j = i + 1
+        if HEADER.match(lines[i]):
+            while j < len(lines) and lines[j] != "":
+                j += 1
+        joined = "".join(lines[i:j])
+        out.append(joined if j > i + 1 and work in joined else lines[i])
+        if not (j > i + 1 and work in joined):
+            j = i + 1
+        i = j
+    return "\n".join(out)
 
 # A commit's hash covers its author, committer and dates, so they are fixed.
 COMMIT_ENV = {
@@ -291,7 +317,7 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
                     f.write_text(f.read_text().replace("{GIT}", daemon.url))
 
         def normal(text: str) -> str:
-            text = harness.normalize(text)
+            text = unwrap_headers(harness.normalize(text), str(work))
             return text.replace(str(work), "{WORK}").replace(daemon.url, "{GIT}") + "\n"
 
         def compare(what: str, expected_name: str, actual: str) -> None:
@@ -302,7 +328,7 @@ def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
             if not expected_file.exists():
                 problems.append(f"step {n}: no {expected_name}; {what} was:\n{actual}")
                 return
-            expected = expected_file.read_text()
+            expected = unwrap_headers(expected_file.read_text(), "{WORK}")
             if expected != actual:
                 problems.append(f"step {n}: {what} differs from {expected_name}" + (":\n" + diff(expected, actual) if verbose else ""))
 
