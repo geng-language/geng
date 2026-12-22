@@ -134,6 +134,35 @@ the argument for U2 stated as a fact: the devbox node 22 carries ICU 78.3 and
 Unicode 17.0, and the system node 18 carries ICU 74.2 and Unicode 15.1. Two
 runtimes, one machine, two answers for `toUpper` of anything assigned since.
 
+**Dgmk109 · On JavaScript, a name past ASCII is escaped** (2026-12-20 on
+`main`, 2026-12-21 on `0.1_fixes` for 0.1.1). The same disagreement reached
+names. The JS backend wrote a Geng name into the JavaScript as it was, and
+Geng's letters are the pinned version's, while an engine's are those of its own
+ICU. A name with a letter the engine does not know is a syntax error, and the
+program does not load at all: the compiler's own devbox node 22 (ICU 76.1,
+Unicode 16.0) refuses `var $app$$Case$x꟎ = 3;`, U+A7CE being a 17.0 letter,
+and node 18 refuses `var ᲊx = 1`, a letter from 16.0. 0.1.0's notes promise
+Node.js 20, which is at 15.1. The gate had missed it because its node is at
+17.0, as the pin is, and because the shipped pipeline inlines a constant like
+`x꟎` away. `main` found it when core moved to 18.0.0 (Dgmk108, for 0.2.0).
+
+`Generate.JavaScript.Name` now writes every codepoint past ASCII in a name as
+`$u`, its hexadecimal in capitals, and `$`: `x꟎` is `x$uA7CE$`, `ᲊx` is
+`$u1C8A$x`. That applies to top-level names, their direct `name$` forms, cycle
+names, locals, labels and temporaries. A Geng name has no `$`, so an escape
+cannot meet a name. A record field past ASCII is written as a quoted key
+instead, `{ "x꟎": 1 }` and `r["x꟎"]`. The object's key is then the field's
+own name, for the kernel's value printer and for an extern's JavaScript, on
+any engine. ASCII names and fields are written exactly as before, so no other
+output changed. `--optimize`'s short field names were ASCII already.
+
+`accept/identifier-letters-past-the-engine` puts U+A7CE and U+16EBB (both
+new in 17.0) into each kind of name. Its `case.json` says `older-engine`, so
+the harness runs its JavaScript under the compiler's devbox node, at 16.0, and
+first checks that node is older than the pin: if it ever is not, the case
+fails, saying it would test nothing. (On `main`, at 18.0.0, the harness's own
+node is older already, and the case uses 18.0's letters.)
+
 A Unicode bump changes program behaviour — a new script gains case mappings,
 a new emoji sequence becomes one grapheme — so it cannot be a patch. It is
 also not a *breaking* change in the semver sense that D51's `geng diff` polices,

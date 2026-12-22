@@ -5693,3 +5693,22 @@ The shell's child takes the foreground before it runs `sleep`, so on
 `geng-c-gcc` it once answered `sh` (10 runs again: all passed). It now polls
 until the foreground is not `sh`, so a program that does report the shell
 still fails, at the last of its 40 tries.
+
+## RL23 · 0.1.x: fixes on `0.1_fixes` — **decided, 2026-12-21, on gmktec7**
+
+**Dgmk113** (Gilbert, 2026-12-21). The 0.1.x releases are made on the branch
+`0.1_fixes`, which starts at `v0.1.0`: a fix that 0.1 needs is made there and
+released from there, 0.1.1 first, before 0.2.0 and the `unicode` package.
+The work toward 0.2.0 is on `main`. `main` carries 0.2.0's work
+(Unicode 18.0.0, Dgmk108; `std/unicode`, Dgmk110 to Dgmk112), which a point
+release may not (U3: a Unicode bump is a minor version). `0.1_fixes` is not
+merged into `main` (Gilbert, 2026-12-21).
+
+What is on the branch, in order:
+
+1. **Dgmk109, a name past ASCII on JavaScript** (`unicode.md` U3). `main` made
+   the fix in 9a6e683dd together with the Unicode 18.0.0 bump; the branch takes
+   only the JS backend's four files, and the corpus case is rewritten with
+   17.0's letters, run under an engine at 16.0 (`older-engine`).
+
+The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.

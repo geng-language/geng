@@ -2289,6 +2289,45 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     )
 
 
+# An engine whose Unicode is older than core's pin (unicode.md U3, Dgmk109).
+# A case with `"older-engine": true` in its case.json runs its JavaScript under
+# the compiler's own pinned node rather than the harness's, so that a name with
+# a letter the engine does not know is in front of an engine that does not know
+# it. The harness's node is at Unicode 17.0, as 0.1's pin is, and would load
+# such a name without the fix. If the pinned engine ever catches up, the case
+# fails here, rather than passing while it tests nothing.
+OLDER_NODE = REPO / "compiler" / ".devbox" / "nix" / "profile" / "default" / "bin" / "node"
+_older_engine: tuple[str | None, str] | None = None
+
+
+def older_engine() -> tuple[str | None, str]:
+    global _older_engine
+    if _older_engine is None:
+        _older_engine = find_older_engine()
+    return _older_engine
+
+
+def find_older_engine() -> tuple[str | None, str]:
+    if not OLDER_NODE.exists():
+        return None, f"no node at {OLDER_NODE} (run `devbox install` in compiler/)"
+    pinned = re.search(r'"(\d+)\.(\d+)\.\d+"', (FORK_CORE / "src" / "Unicode" / "Version.geng").read_text())
+    if pinned is None:
+        return None, "no version in core's Unicode.Version"
+    engine = subprocess.run(
+        [str(OLDER_NODE), "-p", "process.versions.unicode"], capture_output=True, text=True
+    ).stdout.strip()
+    try:
+        older = tuple(int(n) for n in engine.split(".")[:2]) < (int(pinned[1]), int(pinned[2]))
+    except ValueError:
+        return None, f"{OLDER_NODE} gave no Unicode version ({engine!r})"
+    if not older:
+        return None, (
+            f"{OLDER_NODE} is at Unicode {engine}, not older than core's "
+            f"{pinned[1]}.{pinned[2]}: the case would test nothing"
+        )
+    return str(OLDER_NODE), ""
+
+
 def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     skipped = ws.target.skipped(case)
     if skipped is not None:
@@ -2315,6 +2354,13 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     if unrun is not None:
         return Result(case, ws.target.name, SKIP, unrun)
 
+    command = ws.target.run_cmd("app")
+    if case.meta.get("older-engine") and command[:1] == ["node"]:
+        older, why = older_engine()
+        if older is None:
+            return Result(case, ws.target.name, FAIL, why)
+        command = [older] + command[1:]
+
     recorded = case.divergence(ws.target.name)
     # A record may say this target **hangs**, which is a divergence nothing
     # else in this file can see: there is no output to compare and no status to
@@ -2325,7 +2371,7 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     hangs = recorded is not None and divergence_headers(recorded).get("hangs") == "yes"
     try:
         run = ws.sh(
-            case.measured(case.limited(ws.target.run_cmd("app") + case.args()), ws.dir / "peak-resident"),
+            case.measured(case.limited(command + case.args()), ws.dir / "peak-resident"),
             HANG_SECONDS if hangs else timeout,
             {
                 **(ws.target.measured_env() if "peak-resident-mb" in case.meta else {}),
