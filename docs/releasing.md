@@ -5710,5 +5710,8 @@ What is on the branch, in order:
    the fix in 9a6e683dd together with the Unicode 18.0.0 bump; the branch takes
    only the JS backend's four files, and the corpus case is rewritten with
    17.0's letters, run under an engine at 16.0 (`older-engine`).
+2. **Dgmk114, a nested array literal is a table in C** (`m3-sweep.md` §SW46).
+   `main` found the cost with `std/unicode` (Dgmk112) and registered it; the
+   fix is made here, and `main` does not have it.
 
 The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.

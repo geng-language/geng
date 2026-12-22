@@ -14,6 +14,7 @@ one trampoline" -- laid out as the spike laid them out:
     native/<name>/divergence            why geng-hs cannot agree, if it cannot
     native/<name>/cflags                more compile flags, if it needs them
     native/<name>/timeout               seconds each run may take, if not 600
+    native/<name>/max-c-lines           the most lines its C may have, if it says
 
 §NA16's fourth step retired the spike -- `Core.Low` and `Generate.LowC` in the
 fork, and its hand-written kernel -- once the Geng backend passed these, so
@@ -139,6 +140,10 @@ class Program:
         self.cflags = flags.read_text().split() if flags.exists() else []
         timeout = self.dir / "timeout"
         self.timeout = int(timeout.read_text()) if timeout.exists() else 600
+        # How large the C may be: a program whose subject is the shape of the
+        # C, not only its answer (`nested-literal-tables`, m3-sweep.md §SW46).
+        lines = self.dir / "max-c-lines"
+        self.max_c_lines = int(lines.read_text()) if lines.exists() else None
 
     def render(self) -> str:
         text = (self.dir / "src" / f"{self.module}.geng").read_text()
@@ -195,6 +200,11 @@ def check(c_app: Path, program: Program) -> str | None:
     )
     if backend.returncode != 0:
         return "the C backend failed:\n" + indent(backend.stdout + backend.stderr)
+    if program.max_c_lines is not None:
+        with c_file.open("rb") as c_text:
+            lines = sum(1 for _ in c_text)
+        if lines > program.max_c_lines:
+            return f"the C is {lines} lines, and max-c-lines allows {program.max_c_lines}"
 
     for label, compiler, flags in CONFIGS:
         binary = out / ("program-" + label.replace(" ", "-"))

@@ -5186,3 +5186,152 @@ items had not moved. `beam` failed beside the others on two of
 shutdown answering `{ok,done}` where it should be unreported, and passes
 alone, 111 rows of 111; the rows time the runtime itself, which this change
 does not touch, and are registered.
+
+## SW46 · A nested array literal is a table too, 2026-12-21 (for 0.1.1)
+
+**Found on `main`** (`m4-unicode.md` UN16, Dgmk112): `std/unicode`'s
+compatibility decompositions, held as `Array (Array Char)`, were one C
+function of 43,044 lines, which clang with D490's UBSan flags took 126 s and
+6 GB over. D664's table takes a literal of constants only: an array literal
+whose items are array literals was written item by item, an allocation for
+each inner literal and a store a line for each of its items. Gilbert wants
+the fix in 0.1.1, so it is made on `0.1_fixes` (`releasing.md` §RL23,
+Dgmk113).
+
+**Dgmk114 · An array literal of array literals of one item shape, whose items
+together are D664's table, is that table, the index each inner literal starts
+at, and a loop.** `Geng.C.Print.nestedTable` asks `constantTable` about the
+inner literals' items all together: at least sixteen, each a constant or one
+record or constructor of constants, of one form. Then the outer literal is
+written as
+
+    static T const geng_lit_ID[total] = { ... };
+    static int32_t const geng_lo_ID[n + 1] = { 0, ... };
+    for (geng_li_ID = 0; geng_li_ID < n; geng_li_ID++) {
+        from = geng_lo_ID[geng_li_ID]; count = geng_lo_ID[geng_li_ID + 1] - from;
+        made = geng_array_alloc(count, sizeof(T), atomic);
+        for (j = 0; j < count; j++) { made[j] = item(geng_lit_ID[from + j]); barrier }
+        outer[geng_li_ID] = made; barrier
+    }
+
+so the C no longer grows by a statement per item. As with D664, every array
+is still allocated at run time, so the collector and the in-place passes see
+what they did; only the C's size changes. An inner array of pointers is
+filled under the write barrier, as the outer one is, since a record's maker
+can start a collection in the middle of the fill. While it is filled, the
+inner array is held only by a C local, which the collector's scan of the
+stack pins. A literal three deep is written item by item at the top, and
+each of its middle literals is a table if it qualifies. Anything else is
+written as it was.
+
+**Measured** with `harness/native/nested-literal-tables`, the native gate's
+three compiles (clang `-O2`, gcc `-O2`, clang with UBSan) and runs, under
+`-DGENG_GC_STRESS=1000` (the program's `cflags`, `geng-c-gc`'s collection
+schedule), on gmktec7:
+
+| printer | C lines | the gate's program, wall | peak |
+|---|---|---|---|
+| `v0.1.0`'s | 46,932 | 195.6 s | 6.1 GB |
+| Dgmk114's | 20,372 | 14.3 s | 469 MB |
+
+What is left of the C is mostly the tables, a constant a line. Both
+printers' programs answer 765197658, which the Python below worked out
+independently, and so does `geng-hs`. The program's `max-c-lines` is 30,000,
+a new file of `harness/native.py`'s: with `v0.1.0`'s printer the gate fails,
+"the C is 46932 lines, and max-c-lines allows 30000".
+
+The program holds, in 24 nested tables: 3,000 inner arrays of 0 to 5
+characters, ASCII and CJK, some empty; 200 of records of constants, made by
+the record's maker and stored under the barrier; 40 of strings, pointers to
+static strings; 60 of Floats; and a literal three deep, `Array (Array (Array
+Int))`, whose 20 middle literals of 4 × 5 are each a table. It was written by
+
+```python
+"""Writes harness/native/nested-literal-tables: its module and its expected answer."""
+import sys, pathlib
+out = pathlib.Path(sys.argv[1])
+(out / "src").mkdir(parents=True, exist_ok=True)
+
+ROWS = 3000
+chars = [[chr(0x61 + (i * 7 + j) % 26) if (i + j) % 3 else chr(0x4E00 + (i * 31 + j) % 500) for j in range(i % 6)] for i in range(ROWS)]
+points = [[(i * 3 + j, i - j) for j in range(1 + i % 4)] for i in range(200)]
+words = [["w%d" % (i * 10 + j) for j in range(i % 3)] for i in range(40)]
+floats = [[(i * 4 + j) / 4 for j in range(2 + i % 3)] for i in range(60)]
+cube = [[[i * 100 + j * 10 + k for k in range(5)] for j in range(4)] for i in range(20)]
+
+answer = 0
+for i, row in enumerate(chars):
+    for j, c in enumerate(row):
+        answer += (i % 10 + 1) * (j + 1) * ord(c)
+answer += sum(x * y for row in points for x, y in row)
+answer += sum(len(w) for row in words for w in row) * 1000
+answer += round(sum(f for row in floats for f in row) * 4)
+answer += sum(v for a in cube for b in a for v in b)
+
+def char(c):
+    return "'%s'" % c
+
+def arr(items, ind="    "):
+    return "[ " + ", ".join(items) + " ]" if items else "[]"
+
+def block(rows):
+    return "\n    [ " + "\n    , ".join(rows) + "\n    ]\n"
+
+src = '''module NestedLiteralTables exposing (answer)
+
+{-| Array literals of array literals, which the C backend writes as one table
+of every inner literal's constants and a loop that makes each inner array
+(`docs/m3-sweep.md` §SW46). `max-c-lines` holds the C to that shape: written
+item by item, `chars` alone was a statement for each of its 3,000 inner
+arrays. Written by the Python in §SW46; `expected` is that Python's own sum.
+
+-}
+
+import Math
+
+
+{-| 3,000 inner arrays of 0 to 5 characters, ASCII and CJK. -}
+chars : Array (Array Char)
+chars =''' + block([arr([char(c) for c in row]) for row in chars]) + '''
+
+{-| Records of constants: each item is made by the record's maker, and stored
+under the write barrier into its inner array.
+-}
+points : Array (Array { x : Int, y : Int })
+points =''' + block([arr(["{ x = %d, y = %d }" % p for p in row]) for row in points]) + '''
+
+{-| Strings, which are pointers to static strings. -}
+words : Array (Array String)
+words =''' + block([arr(['"%s"' % w for w in row]) for row in words]) + '''
+
+floats : Array (Array Float)
+floats =''' + block([arr([repr(f) for f in row]) for row in floats]) + '''
+
+{-| Three levels: the inner two are each a table. -}
+cube : Array (Array (Array Int))
+cube =''' + block([arr([arr([str(v) for v in b]) for b in a]) for a in cube]) + '''
+
+answer : Int
+answer =
+    let
+        charSum =
+            Array.indexedFoldl (\\i row sum -> Array.indexedFoldl (\\j c inner -> inner + (modBy 10 i + 1) * (j + 1) * Char.toCode c) sum row) 0 chars
+
+        pointSum =
+            Array.foldl (\\row sum -> Array.foldl (\\p inner -> inner + p.x * p.y) sum row) 0 points
+
+        wordSum =
+            Array.foldl (\\row sum -> Array.foldl (\\w inner -> inner + String.count w) sum row) 0 words
+
+        floatSum =
+            Array.foldl (\\row sum -> Array.foldl (\\f inner -> inner + f) sum row) 0 floats
+
+        cubeSum =
+            Array.foldl (\\a sum -> Array.foldl (\\b mid -> Array.foldl (\\v inner -> inner + v) mid b) sum a) 0 cube
+    in
+    charSum + pointSum + wordSum * 1000 + Math.round (floatSum * 4) + cubeSum
+'''
+(out / "src" / "NestedLiteralTables.geng").write_text(src)
+(out / "expected").write_text("%d\n" % answer)
+print(answer, len(src.splitlines()))
+```
