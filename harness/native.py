@@ -540,6 +540,56 @@ def check_lines() -> str | None:
     return None
 
 
+# An application's `nursery-mib` and what each build starts with (Dnene198,
+# m4-self-host.md §SH34): bytes as `GENG_NURSERY_STATS` reports them.
+NURSERY_SCENARIOS = [
+    ("none", None, None, 4 << 20),
+    ("8 MiB", 8, None, 8 << 20),
+    ("8 MiB, GENG_NURSERY 2 MiB", 8, str(2 << 20), 2 << 20),
+]
+NURSERY_REFUSED = [0, 300]
+
+
+def check_nursery() -> str | None:
+    """`[native]`'s `nursery-mib`: the program starts with that budget, as the
+    runtime's report says; `GENG_NURSERY` still overrides it; a value outside 1
+    to 256 is refused with the manifest's error. Returns the failure, or None."""
+    target = run.TARGETS["geng-c"]
+    project = WORK / "nursery"
+    for name, mib, override, want in NURSERY_SCENARIOS:
+        shutil.rmtree(project, ignore_errors=True)
+        shutil.copytree(LINES / "src", project / "src")
+        target.write_manifest(project)
+        if mib is not None:
+            with open(project / "geng.toml", "a") as f:
+                f.write(f"\n[native]\nnursery-mib = {mib}\n")
+        made = sh(target.gren() + ["make", "Main"], project, target.env())
+        if made.returncode != 0:
+            return f"{name}: geng make refused it:\n" + indent(made.stdout + made.stderr)
+        stats = project / "stats.txt"
+        env = {**os.environ, "GENG_NURSERY_STATS": str(stats)}
+        env.pop("GENG_NURSERY", None)
+        if override is not None:
+            env["GENG_NURSERY"] = override
+        ran = sh(["./app"], project, env)
+        if ran.returncode != 0:
+            return f"{name}: ./app exited {ran.returncode}:\n" + indent(ran.stdout + ran.stderr)
+        got = [line.split()[1] for line in stats.read_text().splitlines() if line.startswith("nursery_least_bytes ")]
+        if got != [str(want)]:
+            return f"{name}: the program started with {got or 'no report'}, not {want} bytes"
+    for mib in NURSERY_REFUSED:
+        shutil.rmtree(project, ignore_errors=True)
+        shutil.copytree(LINES / "src", project / "src")
+        target.write_manifest(project)
+        with open(project / "geng.toml", "a") as f:
+            f.write(f"\n[native]\nnursery-mib = {mib}\n")
+        made = sh(target.gren() + ["make", "Main"], project, target.env())
+        said = f"{mib} is not a nursery: it is a whole number of MiB from 1 to 256"
+        if made.returncode == 0 or said not in " ".join((made.stdout + made.stderr).split()):
+            return f"nursery-mib = {mib} was not refused as {said!r}:\n" + indent(made.stdout + made.stderr)
+    return None
+
+
 PROFILE = HERE / "native-profile"
 # The line `fill`'s write is on, which the profile has to rank first, and the
 # row of its `else if`, which the C's test of `i < 0` has to carry (§PF11).
@@ -840,6 +890,14 @@ def main() -> int:
         else:
             print("[  ok  ] the C compiler without GENG_CC: " + ", ".join(
                 f"{'+'.join(p) or 'none'} -> {e or 'refused'}" for p, e in CC_SCENARIOS))
+        failure = check_nursery()
+        if failure:
+            failures += 1
+            print("[ FAIL ] [native] nursery-mib")
+            print(indent(failure))
+        else:
+            print("[  ok  ] [native] nursery-mib: " + ", ".join(f"{n} -> {w >> 20} MiB" for n, _, _, w in NURSERY_SCENARIOS)
+                  + f"; {' and '.join(str(m) for m in NURSERY_REFUSED)} refused")
         failure = check_profile()
         if failure:
             failures += 1

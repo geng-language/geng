@@ -270,9 +270,9 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  *
  * A reservation of RESERVE bytes cut into chunks of CHUNK bytes. A cycle
  * allocates by bumping a pointer through free chunks, one at a time, until it
- * has taken its budget of them (GENG_NURSERY bytes, 4 MiB unless the
- * environment says), or until as many bytes have been allocated old (D592),
- * and then a minor collection runs:
+ * has taken its budget of them (BUDGET bytes, 4 MiB unless the application
+ * or GENG_NURSERY says otherwise), or until as many bytes have been allocated
+ * old (D592), and then a minor collection runs:
  *
  *   1. Every word of the program thread's stack and registers, of the
  *      program's own static data, and of every live `ANY` object (a row's
@@ -331,7 +331,14 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
 #endif
 #define RESERVE ((size_t) (GENG_RESERVE))
 #define CHUNKS (RESERVE / CHUNK)
+/* The budget a program starts with unless GENG_NURSERY says otherwise: an
+ * application's `nursery-mib`, which its build passes as GENG_NURSERY_DEFAULT
+ * in bytes, or 4 MiB (Dnene198, m4-self-host.md §SH34). */
+#ifdef GENG_NURSERY_DEFAULT
+#define BUDGET ((size_t) (GENG_NURSERY_DEFAULT))
+#else
 #define BUDGET ((size_t) 4 << 20)
+#endif
 /* The longest string promoted with its bytes in itself (D612). 64 measured
  * no better than 32 on the sweep's probes (m3-sweep.md §SW21), and a buffer
  * shared by several strings is copied once for each, which this bounds. */
@@ -1859,6 +1866,7 @@ static void write_stats(void) {
             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
     fprintf(out, "weak_dropped %llu\ncells_most %llu\nweak_most %llu\nweak_read %llu\n", N.weak_dropped, N.cells_most, N.weak_most, N.weak_read);
     fprintf(out, "fulls_after_minor %llu\nearly_minors %llu\n", fulls_after_minor, early_minors);
+    fprintf(out, "nursery_least_bytes %zu\n", N.least * CHUNK);
     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
     fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);
     fprintf(out, "outgrown_buffers %llu\noutgrown_bytes %llu\n", outgrown_buffers, outgrown_bytes);

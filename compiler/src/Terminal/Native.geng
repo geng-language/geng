@@ -8,6 +8,7 @@ module Terminal.Native exposing
     , checkDirectories
     , expandLinked
     , isTarget
+    , nurseryOf
     , otherPlatform
     , plan
     , platformName
@@ -156,6 +157,7 @@ import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Ending as Ending
 import Terminal.Passes as Passes
+import Toml.Decode
 import WebStream
 import WebStream.Log
 
@@ -229,6 +231,8 @@ type alias Config =
     , packages : Array Path
     , linked : Array Linked
     , subsystem : String
+    -- the application's `nursery-mib` (Dnene198)
+    , nurseryMib : Maybe Int
     , sources : Array { name : String, path : String }
     }
 
@@ -2200,7 +2204,21 @@ programFlags config thePlan =
                 [ "-fstack-clash-protection" ]
            )
         ++ debugFlags config
+        ++ nurseryFlags config
         ++ maps
+
+
+{-| The application's `nursery-mib`, as the runtime's default budget in bytes,
+which `GENG_NURSERY` still overrides (Dnene198); nothing when it gives none, so
+that the build's commands are what they were. -}
+nurseryFlags : Config -> Array String
+nurseryFlags config =
+    when config.nurseryMib is
+        Just mib ->
+            [ "-DGENG_NURSERY_DEFAULT=" ++ String.fromInt (mib * 1048576) ]
+
+        Nothing ->
+            []
 
 
 debugFlags : Config -> Array String
@@ -2427,6 +2445,32 @@ readStage fs directory =
                                 |> Task.map (\data -> { name = name, data = data })
                         )
                     |> Task.sequence
+            )
+
+
+{-| An application's `[native]` `nursery-mib`, read from its manifest
+(Dnene198). `Compiler.Outline` has read and checked it already, and refuses it
+in a package and off native, but its `AppOutline` does not carry it: stage 1 of
+this compiler is built against 0.1.0's, which has no such field (geng-lang
+`m4-self-host.md` Dgmk103, §SH34). Once stage 0 is a release whose
+`AppOutline` has it, this read goes. -}
+nurseryOf : FileSystem.Permission -> Path -> Task Report (Maybe Int)
+nurseryOf fs project =
+    FileSystem.readFile fs (Path.append (Path.fromPosixString "geng.toml") project)
+        |> Task.mapError (failure "I cannot read geng.toml for its nursery-mib")
+        |> Task.andThen
+            (\data ->
+                when Bytes.toString data is
+                    Nothing ->
+                        Task.fail (failureText "I cannot read geng.toml for its nursery-mib" "It is not UTF-8.")
+
+                    Just text ->
+                        when Toml.Decode.fromString (Toml.Decode.optionalField "native" (Toml.Decode.optionalField "nursery-mib" Toml.Decode.int)) text is
+                            Ok nursery ->
+                                Task.succeed (Maybe.andThen identity nursery)
+
+                            Err error ->
+                                Task.fail (failureText "I cannot read geng.toml for its nursery-mib" (Toml.Decode.errorToString error))
             )
 
 

@@ -9009,6 +9009,25 @@ every milestone piece starts (a survey that is meant to find things):
       (§SH8); the worker's work natively is 1.35 s, which a build gets at
       the end, when the host is native (Dnene187). Nothing to do before
       then unless a build's time is held to it.
+- [ ] **The native compiler wants a 32 MiB nursery** (`m4-self-host.md`
+      §SH33, §SH34). Measured on nene, `appends` alone on the front end's Core in
+      the scratch native driver: 34.4 s with the runtime's 4 MiB budget,
+      30.5 s with `GENG_NURSERY` at 32 MiB (promoted 5.3 GB to 3.3, minors
+      40,749 to 5,086), 31.3 s at 128 MiB. The runtime's default is every
+      native program's, with its memory and its pauses, so the compiler is
+      to set its own when the host is native (Dnene187), with nothing to
+      set it in before then: the front end runs on node. Gilbert agreed to
+      the 32 MiB, 2026-12-22. An application says its nursery in
+      `[native]`'s `nursery-mib` since Dnene198 (§SH34), so what is left is
+      `nursery-mib = 32` in `compiler/geng.toml` when it is built native.
+- [ ] **The compiler reads `nursery-mib` from `geng.toml` itself**
+      (`m4-self-host.md` §SH34, Dnene198). `Compiler.Outline` checks the
+      key but its `AppOutline` does not carry it, since stage 1 is built
+      against 0.1.0's `AppOutline` (Dgmk103) and a new field breaks one of
+      stage 1 and stage 2 whichever way it is written.
+      `Terminal.Native.nurseryOf` reads the manifest a second time instead.
+      When stage 0 is a release with the field, the field replaces the
+      read.
 - [ ] **Lint refuses what `float` writes for two of the front end's
       definitions** (`m4-self-host.md` §SH20). With `GENG_CORE_LINT=1`, the
       binary stops after `float` on `compiler/`'s program: `name` shadows a

@@ -581,6 +581,35 @@ appDecoder inherited =
         |> Decode.andMap (dependenciesTableDecoder inherited)
         |> Decode.andMap sourcesTableDecoder
         |> Decode.andThen nativeOnNative
+        |> Decode.andThen nurseryOnNative
+
+
+{-| An application's `nursery-mib` (Dnene198) is read by the compiler from the
+manifest itself, and not carried in [AppOutline](#AppOutline), since stage 1 of
+the compiler is built against 0.1.0's `AppOutline` (geng-lang
+`m4-self-host.md` Dgmk103, §SH34). It is checked here all the same, so that an
+application built for another target is told, as for the rest of `[native]`.
+-}
+nurseryOnNative : AppOutline -> Decoder AppOutline
+nurseryOnNative app =
+    if app.target == "native" then
+        Decode.succeed app
+
+    else
+        Decode.optionalField "native" (Decode.optionalField "nursery-mib" Decode.int)
+            |> Decode.andThen
+                (\nursery ->
+                    when Maybe.andThen identity nursery is
+                        Just _ ->
+                            Decode.fail
+                                ("[native] is for an application built for native, and this one's target is \""
+                                    ++ app.target
+                                    ++ "\""
+                                )
+
+                        Nothing ->
+                            Decode.succeed app
+                )
 
 
 {-| D891: an application's `[native]` table is for the C a native build
@@ -601,17 +630,21 @@ nativeOnNative app =
 
 
 {-| The `[native]` table, if there is one: its `pkg-config` modules (geng-lang
-D890), its system `libraries` (Dnene36), its `subsystem` (Dnene37) and its
+D890), its system `libraries` (Dnene36), its `subsystem` (Dnene37), its
+`nursery-mib` (Dnene198) and its
 [NativeFlags](#NativeFlags) (Dgmk70). A
 module or library name is what `pkg-config` and the linker read as one, and
 one that starts with `-` would be read as an option, so letters, digits and
 `._+-`, starting with a letter or digit, are the names allowed. A name given
 twice is refused, being a mistake that says nothing. A subsystem is
-`"console"` or `"gui"`. A directory is relative to the manifest, since a
-package's is wherever it was fetched to, and a flag is any text but none:
+`"console"` or `"gui"`. A nursery is a whole number of MiB from 1 to 256: the
+runtime reserves 512 MiB for its nursery, and a budget past half of it would
+leave no room for the chunks a collection keeps. A directory is relative to
+the manifest, since a package's is wherever it was fetched to, and a flag is
+any text but none:
 each is one argument, so `-isystem` and its directory are two.
 -}
-nativeTableDecoder : Decoder { pkgConfig : Array String, libraries : Array String, subsystem : Maybe String, flags : NativeFlags }
+nativeTableDecoder : Decoder { pkgConfig : Array String, libraries : Array String, subsystem : Maybe String, nurseryMib : Maybe Int, flags : NativeFlags }
 nativeTableDecoder =
     let
         once what names =
@@ -633,6 +666,17 @@ nativeTableDecoder =
                             Decode.fail ("\"" ++ s ++ "\" is not a subsystem: it is \"console\" or \"gui\"")
                     )
 
+        nurseryDecoder =
+            Decode.int
+                |> Decode.andThen
+                    (\n ->
+                        if n >= 1 && n <= 256 then
+                            Decode.succeed n
+
+                        else
+                            Decode.fail (String.fromInt n ++ " is not a nursery: it is a whole number of MiB from 1 to 256")
+                    )
+
         directories key =
             Decode.optionalField key (Decode.array (nativeDirDecoder key))
                 |> Decode.map (Maybe.withDefault [])
@@ -643,24 +687,26 @@ nativeTableDecoder =
     in
     Decode.optionalField "native"
         (Decode.succeed
-            (\{} modules libraries subsystem includes libraryDirs cFlags cxxFlags linkFlags ->
+            (\{} modules libraries subsystem nursery includes libraryDirs cFlags cxxFlags linkFlags ->
                 { pkgConfig = Maybe.withDefault [] modules
                 , libraries = Maybe.withDefault [] libraries
                 , subsystem = subsystem
+                , nurseryMib = nursery
                 , flags = { includeDirectories = includes, libraryDirectories = libraryDirs, cFlags = cFlags, cxxFlags = cxxFlags, linkFlags = linkFlags }
                 }
             )
-            |> Decode.andMap (onlyKeys [ "pkg-config", "libraries", "subsystem", "include-directories", "library-directories", "c-flags", "cxx-flags", "link-flags" ])
+            |> Decode.andMap (onlyKeys [ "pkg-config", "libraries", "subsystem", "nursery-mib", "include-directories", "library-directories", "c-flags", "cxx-flags", "link-flags" ])
             |> Decode.andMap (Decode.optionalField "pkg-config" (Decode.array pkgConfigModuleDecoder |> Decode.andThen (once "pkg-config")))
             |> Decode.andMap (Decode.optionalField "libraries" (Decode.array (nameDecoder "a library") |> Decode.andThen (once "libraries")))
             |> Decode.andMap (Decode.optionalField "subsystem" subsystemDecoder)
+            |> Decode.andMap (Decode.optionalField "nursery-mib" nurseryDecoder)
             |> Decode.andMap (directories "include-directories")
             |> Decode.andMap (directories "library-directories")
             |> Decode.andMap (flags "c-flags")
             |> Decode.andMap (flags "cxx-flags")
             |> Decode.andMap (flags "link-flags")
         )
-        |> Decode.map (Maybe.withDefault { pkgConfig = [], libraries = [], subsystem = Nothing, flags = noNativeFlags })
+        |> Decode.map (Maybe.withDefault { pkgConfig = [], libraries = [], subsystem = Nothing, nurseryMib = Nothing, flags = noNativeFlags })
 
 
 {-| A `[native]` directory: relative to the manifest (Dgmk70). -}
@@ -960,11 +1006,14 @@ pkgDecoder inherited =
             (nativeTableDecoder
                 |> Decode.andThen
                     (\native ->
-                        when native.subsystem is
-                            Just _ ->
+                        when { subsystem = native.subsystem, nursery = native.nurseryMib } is
+                            { subsystem = Just _ } ->
                                 Decode.fail "at native.subsystem: a subsystem is an application's; a package is linked into a program, and the program says which subsystem it is"
 
-                            Nothing ->
+                            { nursery = Just _ } ->
+                                Decode.fail "at native.nursery-mib: a nursery is an application's; a package is linked into a program, and the program says how large its nursery is"
+
+                            _ ->
                                 Decode.succeed native
                     )
             )

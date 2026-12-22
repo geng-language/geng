@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -2188,3 +2188,58 @@ appends --reports ...`); the corpus on `geng-c`, `geng-c-gc` and
 A larger nursery promotes less of what dies soon after, and 32 MiB is the
 best of the three. The runtime's default is every native program's, with
 its memory and its pauses, so it stays; how a program sets its own is §SH34.
+
+## SH34 · Dnene198: an application says its nursery (2026-12-22, on nene)
+
+§SH33's nursery measurement left the size the native compiler wants, 32
+MiB, with nowhere to say it but `GENG_NURSERY` in the environment of every
+run. Gilbert chose a compiled-in default from the manifest (2026-12-22).
+
+**Dnene198 · An application's `[native]` table says its nursery, as
+`nursery-mib`,** a whole number of MiB from 1 to 256. Its build passes
+`-DGENG_NURSERY_DEFAULT=<bytes>` to the program's C, and `geng.c`'s
+`BUDGET` is that, or 4 MiB without it. `GENG_NURSERY` still decides at run
+time, so the person running a program has the last word without building
+it again; a setuid or setcap program reads none of the runtime's variables
+(N4), and starts with its compiled-in size. The rules are `subsystem`'s
+(Dnene37):
+
+- a package that says it is refused when its manifest is read, since a
+  package is linked into a program and the program says how large its
+  nursery is (`corpus/reject/native-nursery-in-package`);
+- an application built for another target that says it is told `[native]`
+  is for native, as for the table's other keys (D891);
+- a value outside 1 to 256 is refused with the value. The runtime reserves
+  512 MiB for the nursery, and a budget past half of it leaves no room for
+  the chunks a minor keeps.
+
+A build without the key passes nothing, so its commands, and every corpus
+case's, are what they were. MiB and not bytes, since the sizes worth
+choosing are whole MiB and a byte count is easy to get wrong by a factor
+of 1,024; the variable stays in bytes, as it was.
+
+**Why the compiler reads the key twice.** `Compiler.Outline` reads and
+checks the key, but `AppOutline` has no field for it. Stage 1 of the
+compiler is built against 0.1.0's standard library (Dgmk103), whose
+`AppOutline` has no such field, and stage 2 against the branch's: a record
+literal with the field breaks stage 1, and one without it breaks stage 2.
+This is the first change to `std/compiler-node` since 0.1.0, so the
+problem had not come up. `Terminal.Native.nurseryOf` reads `geng.toml` a
+second time for the key alone, and goes when stage 0 is a release whose
+`AppOutline` has it (register, M4). `toToml`, which writes a whole
+manifest, is only `geng init`'s, and the commands that change a manifest
+edit its text (`Toml.Edit`), so a manifest keeps its key through them.
+
+`GENG_NURSERY_STATS` now reports `nursery_least_bytes`, the budget the
+program started with. The `native` gate builds `harness/native-lines`
+without the key (4 MiB), with `nursery-mib = 8` (8 MiB), and with 8 and
+`GENG_NURSERY` at 2 MiB (2 MiB), and requires 0 and 300 to be refused.
+
+The nursery's comment in `geng.c` now names `BUDGET`, and
+`bench/sweep/canaries/d592.patch`, which carries that comment as context,
+carries the new one; `scaling`'s `canary/nursery-record` failed to apply
+until it did. Every gate but `fmt-fuzz` passes, `scaling` alone.
+
+`compiler/geng.toml` does not say `nursery-mib = 32` yet: the front end
+runs on node until the host is native (Dnene187), and the key is refused
+off native.

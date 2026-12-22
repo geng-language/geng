@@ -127,7 +127,7 @@ environment on.
 |---|---|---|---|
 | `GENG_LOG_LEVEL` | JS (`std/log` `Log.js`), native (`geng_log.c`) | `debug`, `info`, … | The `Log` threshold, `notice` unless set. On the BEAM, OTP's `logger` configuration decides instead (`sys.config`). |
 | `GENG_GC_PAUSES` | native runtime | file | Writes each collection's wall time at exit (`geng help native`). |
-| `GENG_NURSERY` | native runtime | bytes | The nursery budget, 4 MiB unless set. Not in help. |
+| `GENG_NURSERY` | native runtime | bytes | The nursery budget: the application's `nursery-mib` (Dnene198), or 4 MiB, unless set. Not in help. |
 | `GENG_NURSERY_STATS` | native runtime | file | Writes the nursery's counters at exit. Not in help. |
 | `GENG_EMBED_STACK` | native library (`geng_embed.c`) | bytes ≥ 1 MiB | An embedded library's stack, 1 GiB unless set; for the harness's crash tests. |
 | `GENG_SIMULATION_SEED`, `GENG_SIMULATION_LATE`, `GENG_SIMULATION_START` | JS built with `--simulate` | numbers | Seed (1), how late a timer fires in ms (0), and `Time.now` at time 0 (2030-01-01). The simulation's own config, `globalThis.__gengSimulation`, wins over these. |

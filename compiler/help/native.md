@@ -415,6 +415,21 @@ program started from the desktop has no console, so what it writes to its
 standard output goes nowhere: the write answers an error, and the program
 goes on.
 
+*A program that allocates a lot* may run faster with a larger nursery, the
+part of memory new values start in (`geng help memory`). It is 4 MiB unless
+the application says otherwise, in MiB, from 1 to 256:
+
+```toml
+[native]
+nursery-mib = 32
+```
+
+A larger nursery means fewer collections, and fewer values copied out of it
+that would have died soon after, at the cost of that much more memory and of
+a longer pause at each collection. A package cannot say it, since it is
+linked into a program. The `GENG_NURSERY` variable, in bytes, still sets it
+for one run, to measure another size without building again.
+
 *`web-streams`, `crypto` and `node` have no `c` rows*, so a native program that
 imports one is refused before any C is written, as
 `EXTERNS DO NOT SERVE THE TARGET`, naming what it reached. `node` is the

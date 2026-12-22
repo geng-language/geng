@@ -2622,28 +2622,39 @@ nativeMakeBuild context compilerPath flags resolved ordinary =
                                         |> Task.map (\_ -> exitCode)
 
                                 else
-                                    Terminal.Native.build
-                                        { fs = context.fsPermission
-                                        , cp = context.cpPermission
-                                        , stderr = context.stderr
-                                        , toString = context.pathToString
-                                        , tools = Terminal.Native.toolchain flags.platform context.envVars
-                                        , platform = flags.platform
-                                        , optimization = flags.optimization
-                                        , debugInfo = flags.debugInfo
-                                        , profile = flags.profile
-                                        , packages = beamPackages context resolved
-                                        , linked = linked
-                                        , subsystem =
-                                            when resolved.outline is
-                                                Outline.App app ->
-                                                    app.subsystem
+                                    (when resolved.outline is
+                                        Outline.App _ ->
+                                            Terminal.Native.nurseryOf context.fsPermission resolved.projectPath
 
-                                                Outline.Pkg _ ->
-                                                    "console"
-                                        , sources = nativeSources context resolved
-                                        }
-                                        thePlan
+                                        Outline.Pkg _ ->
+                                            Task.succeed Nothing
+                                    )
+                                        |> Task.andThen
+                                            (\nurseryMib ->
+                                                Terminal.Native.build
+                                                    { fs = context.fsPermission
+                                                    , cp = context.cpPermission
+                                                    , stderr = context.stderr
+                                                    , toString = context.pathToString
+                                                    , tools = Terminal.Native.toolchain flags.platform context.envVars
+                                                    , platform = flags.platform
+                                                    , optimization = flags.optimization
+                                                    , debugInfo = flags.debugInfo
+                                                    , profile = flags.profile
+                                                    , packages = beamPackages context resolved
+                                                    , linked = linked
+                                                    , subsystem =
+                                                        when resolved.outline is
+                                                            Outline.App app ->
+                                                                app.subsystem
+
+                                                            Outline.Pkg _ ->
+                                                                "console"
+                                                    , nurseryMib = nurseryMib
+                                                    , sources = nativeSources context resolved
+                                                    }
+                                                    thePlan
+                                            )
                             )
                         |> Task.onError
                             (\report ->
