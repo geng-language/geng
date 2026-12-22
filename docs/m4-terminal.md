@@ -6,8 +6,9 @@ Geng programs should be able to be written as TUIs. There are two parts. The
 first is the sequences: what a program writes, what it reads back, and what it
 can learn about the terminal it is in. The second is the loop: whether a TUI is
 a TEA program, given that bubbletea's TEA leaves too much work to the app
-writer. One decision has been taken (§TU12, Dgmk107). §TU11 has the questions
-for Gilbert. Section numbers are §TU*n*.
+writer. Decisions are in §TU12 (Dgmk107, Dgmk115). §TU11's questions are answered;
+§TU13 surveys layer 3, the terminal device, and its §TU13.5 has the next
+questions. Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
 document proposes no names.
@@ -526,3 +527,129 @@ measurement. §TU12, Dgmk115.*
   version, so layer 1 depends on `unicode` rather than carrying a table.
   Q4, the lone-ESC timeout's default, is measured over a real ssh link
   before a number is chosen, when layer 1's decoder is built.
+
+## TU13 · Layer 3, the terminal device: survey, 2026-12-21
+
+Dgmk115 builds layer 3 first, in `os` and node. This section measures what
+each has for a program's **own** terminal, and what has to be added for §TU3's
+rule: undo termios and the modes the program set on every ending it can see.
+Read from the `terminal` branch after main's merge (8b67a4d42), and measured
+on gmktec7 through a pseudo-terminal that a Python script opens, types into
+and reads (no tmux).
+
+### TU13.1 · What there is
+
+| | node | os | beam |
+|---|---|---|---|
+| is it a terminal, its size | `Terminal.initialize`, `describe` (stdin *and* stdout must be ttys) | `Os.Env.standardOutputTerminal`, `standardErrorTerminal` (`isatty`, `TIOCGWINSZ`, packed columns × 65536 + rows) | `Beam.standardOutputTerminal` (`io:getopts`, `io:columns`, `io:rows`) |
+| raw mode | `Terminal.setStdInRawMode`, `process.stdin.setRawMode` | **none**; the only `tcsetattr` is a child pty's (`geng_os_process.c:362`) | **none** |
+| reading the terminal | `stdin`, a `WebStream.Readable Bytes` over `process.stdin` | `Os.File.standardInput`; a standard handle waits in the scheduler's `poll` before it reads (`geng_os_file.c:505`), so a read never holds the program | **none**: `Beam.Environment` is `{ args, argsAsBytes }` |
+| resize | `Terminal.onResize` (`process.stdout.on("resize")`) | **none** | **none** |
+| signals | `Node.onSignalInterrupt`, `onSignalTerminate` only; the extern takes a name (`Node.js:104`) | `Os.Signal`: `Hangup`, `Interrupt`, `Quit`, `Terminate`, `User1`, `User2`, by number, through one signalfd the scheduler polls (`geng_os_signal.c`) | **none** |
+| `--simulate` | `Terminal` is "not a terminal" and stdin is empty and closed (§SM19) | — | — |
+
+**Measured, node raw input through Geng.** A program that calls
+`setStdInRawMode` and reads `stdin` (devbox node 22.23.2), typed `a`, Ctrl-C,
+Up and Return, `b` in one write: it read `61031b5b410d62` in one piece. Ctrl-C
+is the byte 03 and did not end the program; Ctrl-Z is the byte 1a. After the
+program ended, termios was `icanon echo` again: libuv's own reset, as §TU3
+found on node 18.
+
+**Measured, the BEAM** (OTP 27, devbox). `shell:start_interactive({noshell,
+raw})` answers `ok` and termios is `-icanon -echo` while it runs, but three
+ways of reading gave no byte in 4 s: `io:get_chars("", N)`,
+`io:get_chars(user, "", N)` (the eval's group leader is `user`), and
+`file:read(standard_io, N)`; `io:setopts([{binary, true}])` first changed
+nothing. Without `start_interactive`, Ctrl-C reached the emulator's `BREAK`
+menu. Geng's BEAM programs start as an escript (`-escript main geng_main`) and
+a release's `foreground` with `-noinput` (`geng_release.erl:271`). So the BEAM
+is left for after `os` and node; what it would need is not known yet.
+
+### TU13.2 · What runs at each ending
+
+`Task.finally` is not a way to restore. **Measured:** `Node.exitWithCode 3 |>
+Task.finally release` and `Os.Env.exitWithCode 3 |> Task.finally release` each
+end with status 3, and the release never runs. Both platforms end a program by
+exiting the process: node's `_TaskPrim_mainEnd` and `exitWithCode` call
+`process.exit()` (`Prim.hs:1235`, `Node.js:90`); on `os` `geng_exit` and the
+crashes (`geng_crash`, `geng_crash_todo`) call `exit()` (`geng_rt.c:1248`,
+`geng.c:1862`), the exhausted stack's handler writes its message through `geng_sys_die`,
+which calls `_exit(1)` (`geng.c:1794`, `geng_sys.c:98`, D489), so no
+`atexit` handler runs there.
+
+| ending | node: termios | node: modes | os: what could restore |
+|---|---|---|---|
+| `main` completes, `exit`, `exitWithCode` | libuv restores | nothing | an `atexit` handler |
+| a crash (`Debug.todo`, a kernel crash) | libuv restores | nothing | an `atexit` handler |
+| the stack exhausted (`os`) | — | — | the fault handler, before `_exit` |
+| `SIGTERM` not listened for | libuv restores (§TU3) | nothing | a handler, then the default action |
+| `SIGHUP`, `SIGINT`, `SIGQUIT` not listened for | not measured | nothing | the same |
+| one listened for | the program decides | the program decides | the program decides |
+| `SIGTSTP` (a raw terminal sends none for Ctrl-Z, measured above; `kill -TSTP` can) | not measured | nothing | a handler: restore, stop, re-enter on `SIGCONT` |
+| `SIGKILL` | left raw (§TU3) | nothing | nothing can |
+
+### TU13.3 · What is proposed
+
+**A restore the runtime owns, and the bytes the program gives it.** Each
+platform keeps the termios it found and a byte string the program sets: what
+undoes the modes it turned on (`CSI ? 1049 l`, `CSI ? 1000 l`, `CSI ? 2004 l`,
+the kitty keyboard's pop, a shown cursor). Layer 3 does not know what the
+modes mean; layer 1 writes the string and layer 4 keeps it current. At every
+ending in §TU13.2's table, the platform writes the bytes and puts termios back.
+On `os` that is one async-signal-safe C function (`write`, `tcsetattr`) called
+from `atexit`, from the stack fault handler and `geng_sys_die`, and from a
+handler for each of `Terminate`, `Hangup`, `Interrupt` and `Quit` while the
+terminal is raw and no listener holds it, which then restores the default
+action and raises the signal again. `Os.Signal`'s `take` and `give_back`
+already keep and restore the disposition they replace, so a listener that
+stops gives the signal back to this handler. On node it is a
+`process.on("exit")` handler writing with `fs.writeSync`, and the same four
+signals' handlers re-raising with `process.kill`.
+
+**The surface,** shaped alike on both so that layer 4 can be written once:
+
+- `os`: a module `Os.Terminal`: `initialize : Task x (Maybe Permission)`
+  (standard input and output are terminals); `raw : Permission -> Task Error
+  {}` and `restore : Permission -> Task x {}` (`cfmakeraw`'s flags;
+  `OPOST` off, so a newline is written `\r\n`);
+  `setRestoreBytes : Permission -> Bytes -> Task x {}`; `size`;
+  `onResize : Permission -> Source msg -> (Size -> msg) -> Task x Listener`,
+  `SIGWINCH` through the signalfd `Os.Signal` already has; `suspend :
+  Permission -> Task x {}`: restore, stop the process (`SIGSTOP`), and on
+  `SIGCONT` put the raw mode and the bytes' inverse back, answering when it
+  has. `Os.Signal` gains `Suspend` (`SIGTSTP`) and `Continue` (`SIGCONT`), so
+  a program can listen for them; one that does not gets the default handler
+  above.
+- node: `Terminal` gains `setRestoreBytes` and `suspend`, and `Node` gains
+  `onSignalHangup`, `onSignalQuit`, `onSignalSuspend` and `onSignalContinue`
+  beside the two it has. `setStdInRawMode` and `onResize` stay as they are.
+- `--simulate`: stand-ins that keep the bytes and the raw flag, so a
+  simulated run can say what an ending would have left.
+- Windows (`m4-windows.md`): the same surface over `SetConsoleMode` and
+  `ENABLE_VIRTUAL_TERMINAL_INPUT`, after the first release, which is Linux
+  only (`releasing.md` §RL11, Dgmk42).
+
+### TU13.4 · How it would be tested
+
+A harness piece that runs a program on a pseudo-terminal, as this section's
+measurements did, for each ending in §TU13.2's table, and checks two things
+afterwards: termios is what it was before (`icanon echo`), and the last bytes
+the program wrote are its restore bytes. Every ending is one row, on node and
+on `os`, so removing any one of the `atexit`, fault or signal calls fails a
+row. The raw bytes are checked as here: Ctrl-C, Ctrl-Z and an escape sequence
+arrive as bytes. Resize is a `TIOCSWINSZ` on the master, which the kernel
+turns into `SIGWINCH` for the program. Suspend is `SIGTSTP` from outside, then
+`SIGCONT`, with termios read in between. It never uses the user's terminal or
+tmux.
+
+### TU13.5 · Questions
+
+- **Q6. `Os.Terminal` a module of its own,** or these in `Os.Env` beside
+  `standardOutputTerminal`? Leaning: its own, since it has a permission and
+  listeners of its own, and `standardOutputTerminal` stays where it is.
+- **Q7. The default handlers.** While the terminal is raw, a signal nobody
+  listens for restores and then ends the program, where today it ends it at
+  once. Leaning: yes, always while raw, since it changes no program that does
+  not make the terminal raw, and the alternative is §TU3's broken terminal.
+- **Q8. The restore bytes in layer 3.** Leaning: a byte string, not a set of
+  typed modes, so that layer 3 does not grow with layer 1's vocabulary.
