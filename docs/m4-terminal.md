@@ -9,7 +9,8 @@ a TEA program, given that bubbletea's TEA leaves too much work to the app
 writer. Decisions are in §TU12 (Dgmk107, Dgmk115). §TU11's questions are answered;
 §TU13 surveys layer 3, the terminal device, and its §TU13.5 has the next
 questions; §TU16 looks again at the BEAM and Windows, and its §TU16.6 asks
-Q9 to Q11. Section numbers are §TU*n*.
+Q9 to Q11, which §TU16.7 answers (Dgmk117); §TU17 builds layer 3 on the
+BEAM, and §TU17.2 answers its Q12 (Dgmk118). Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
 document proposes no names.
@@ -1044,3 +1045,124 @@ such a header as one line (`unwrap_headers`), on both sides, so the
 expectation files are unchanged; a changed path and a changed title in
 `package-name-mismatch`'s still fail it. `harness/wire`'s two reports move
 by the modules §TU14's and §TU15's cases added, the first `wire` run since.
+
+## TU17 · Layer 3 on the BEAM, built, 2026-12-22
+
+§TU16.6's BEAM half, as Dgmk117 took it, in `std/beam`: a new module,
+`Beam.Terminal`, `Os.Terminal`'s twin, with `initialize`, `makeRaw`,
+`restore`, `setRestoreBytes`, `size`, `suspend`, and `onInput`, `onResize`
+and `stop`. `onInput` is the BEAM's own: there is no other way for a BEAM
+program to read its terminal a key at a time, so the reader is here, a
+process looping on `io:get_chars(standard_io, "", 1024)` that emits each
+piece into the program's `Source`. Its Erlang is
+`Ext/geng_beam_terminal.erl`.
+
+**Raw** is OTP's `shell:start_interactive({noshell, raw})`, then `stty raw
+-echo -iexten` on `/proc/<pid>/fd/0` (§TU16.2), and `SIGHUP`, `SIGQUIT`,
+`SIGTSTP` and `SIGCONT` set to `handle`. Below OTP 28 `makeRaw` fails with
+"a raw terminal needs Erlang/OTP 28 or later, and this is OTP 27", read from
+`otp_release`, as Q9 asked; that path is not run by any gate, since the
+devbox has only 28. `restore` is OTP's `{noshell, cooked}`, and the four
+signals back at `default`. OTP's cooked mode sets the whole of the modes it
+read when it started, `stty`'s changes too: with a mode printed for each,
+`isig`, `iexten`, `ixon`, `icrnl` and `opost` all came back without
+anything of `stty`'s kept, so the draft's `stty -g` save, which a mutation
+showed changed nothing, was taken out.
+
+**The endings.** `geng_rt` gains `on_ending/1` and `ending/0`, a list of
+functions in a `persistent_term`, run once: by `run_main/3` when it has
+the status, so after a crash's report, as on `os` and node, and by
+`geng_beam:exit_with_code` before it halts or stops the release.
+`Beam.Terminal` registers its restore there, which writes the restore
+bytes with `io:put_chars` and puts the modes back. The signals go through a
+`gen_event` handler of the module's own in `erl_signal_server`, added once.
+`gen_event` calls the handler added last first (measured: `[ours,
+erl_signal_handler, prim_tty_sighandler]`, and ours ran before OTP's halt),
+so:
+
+- `SIGTERM`: the restore, then OTP's handler ends the program with
+  `init:stop()`, status 0, as an escript always does, with OTP's "SIGTERM
+  received" report on standard error.
+- `SIGHUP` and `SIGQUIT` while raw: the restore, the signal set back to its
+  default and sent again, so the program ends by it, 129 and 131. An escript
+  leaves both at their defaults, so before `makeRaw` and after `restore`
+  they are the program's as they were (§TU16.2 measured `SIGQUIT` at status
+  0 under `erl -noshell`, whose default is OTP's handler; an escript is
+  killed by it). A `SIGHUP` ignored from the start, as `nohup` leaves it, is
+  not kept ignored while raw: Erlang cannot read a signal's disposition.
+- `SIGTSTP` while raw, and `suspend`: the restore, and `kill -STOP` of the
+  process. Making the terminal raw again once continued is not done there.
+  At `SIGCONT`, OTP's `prim_tty_sighandler`, after ours, sends `user_drv` a
+  message, and `prim_tty` sets its own modes again, `isig` on; a `stty` from
+  the stopped process raced it, and the first run of the case read `isig`
+  after `SIGTSTP`. So at `SIGCONT` our handler queues an event of its own to
+  `erl_signal_server`, handled after OTP's has sent its message, and makes
+  the terminal raw from there; its call reaches `user_drv` from the same
+  process, so after. `suspend` waits to be told, 2 s at the most.
+- `SIGINT` is the VM's own, and Ctrl-C typed while raw is a byte (Q10).
+
+**What is typed is decoded.** `geng_rt:setup_io` makes standard input
+`unicode`, so OTP decodes what `prim_tty` read as UTF-8, and a piece that is
+not all UTF-8 as Latin-1, every byte of it: `FF FE` and a UTF-8 `é` typed
+together arrive as `C3 BF C3 BE C3 83 C2 A9`. With the device `latin1`, an
+escript's own default, the same read gives the bytes as typed, `[255, 254,
+195, 169, 65]`, but the encoding is the device's, output's too. A terminal's
+keys are ASCII escape sequences and UTF-8 text, which arrive as typed, but
+a terminal in another encoding, EUC-KR, does not (D546's rule, bytes first,
+is not kept here). That is Q12 below.
+
+**Tested** by `corpus/accept/beam-terminal`, on `geng-beam` only, by a new
+feature, `beam`. It is the first case with a package of Erlang rows of its
+own, `packages/beam-pty`: a program run through a port, the escript's path,
+the OS pid and the modes read through `/proc`, since a child of `os:cmd` has
+no controlling terminal. `driver` is node-terminal's, with the time in an
+OTP report written `(when)`, and the modes after are `icanon`, `echo`,
+`isig` and `iexten`. Fifteen rows: a return, `exitWithCode 3`, a crash,
+`SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGHUP` after `restore` (status 129 and no
+`<R>`), `suspend`, `SIGTSTP`, a resize, Ctrl-C, Ctrl-Z, Ctrl-\ and Up typed
+(`031a1c1b5b41`), the bytes that are not UTF-8, `restore`, the size, and
+`initialize` on pipes. Lines written after a restore end `\r\r\n`: the
+terminal adds its `\r` again.
+
+The first runs found three faults in the draft: `filelib:is_file/1`
+answers `false` for a device, so `stty` was never run and Ctrl-C ended the
+program by `SIGINT`; `SIGQUIT` ended it with no `<R>`, an escript's default;
+and the `SIGCONT` race above. Each path was then taken out in turn, and
+each failed rows: the restore bytes not written (every row's `<R>`), no
+`stty` (`isig` on in three rows), `-iexten` left out, no OTP cooked mode
+(`restore` and `SIGHUP` after it), no `SIGTERM` restore, `SIGHUP` not
+handled while raw, the signals not set back at `restore`, no raw again at
+`SIGCONT`, raw again at once rather than queued (`isig` on after both
+stops), no resize sent, `exitWithCode` running no ending, and `run_main`
+running none (five rows). The case ran ten times in ten before the row of
+bytes that are not UTF-8 was added, and five in five after.
+
+The gates, with the case: `run` 9531 pass, 66 known diverges and none
+failed (one more pass than §TU16.7's 9530, the new case on `geng-beam`).
+`optimize` failed the case at first, since its crash row is a `Debug.todo`
+and `--optimize` refuses one; the case now says `"debug": true` and is
+skipped there, as the other cases that need a crash are. `optimize` then
+had its four known diverges. `core-golden`, `docs`, `beam` with `dialyzer`,
+`embed` (199 pass), `native`, `suites` (54 of 54) and `scaling` (0
+failures, run alone) pass, and so do the other gates.
+`simulation`'s "each way a run ends" failed under the full run's load, as
+in §TU16.7, and passed alone.
+
+What layer 3 lacks now: Windows (§TU18). Q12 is answered in §TU17.2.
+
+### TU17.1 · Question
+
+- **Q12. Bytes typed on the BEAM.** `onInput` gives what OTP decoded, which
+  is what was typed only for UTF-8. Proposed: leave it, documented, and keep
+  the row that holds it, since the way to bytes is the device's encoding,
+  which is the whole program's output too: `latin1` would make
+  `Console.write`'s UTF-8 binaries be written through as Latin-1
+  (`geng_rt:setup_io`'s comment). The alternative is to read the terminal some other
+  way than through OTP's `user_drv`, which `shell:start_interactive` owns.
+
+### TU17.2 · Decided
+
+**Dgmk118.** Gilbert took Q12's proposal, 2026-12-22: `onInput` on the BEAM
+stays as it is, what OTP decoded, documented in `Beam.Terminal`, and
+`beam-terminal`'s row of bytes that are not UTF-8 keeps holding it, so a
+change in OTP's decoding is seen.

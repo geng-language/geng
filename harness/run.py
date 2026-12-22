@@ -1377,8 +1377,10 @@ class GengBeam(GengHaskell):
             "crypto",
             "crypto-unreleased",
             "filehandle-metadata",
-            # `deep-stack`: a process's stack grows on the heap.
-        } | {"deep-stack"}
+            # `deep-stack`: a process's stack grows on the heap. `beam`: the
+            # `beam` package's own modules, `Beam.Terminal` among them
+            # (Dgmk117), which only a `beam` project has.
+        } | {"deep-stack", "beam"}
 
     def manifest(
         self,

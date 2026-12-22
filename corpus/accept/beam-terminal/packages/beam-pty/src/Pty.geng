@@ -1,0 +1,27 @@
+module Pty exposing (modes, osPid, run, scriptName)
+
+{-| What `beam-terminal` needs that the `beam` package does not give: a
+program started and its output read, the escript's own path, the operating
+system's process id, and the terminal's modes as `stty` reads them. -}
+
+import Task exposing (Task)
+
+
+{-| The program run with the arguments, waited for, and its standard output.
+Its standard input is a pipe. -}
+@extern(erlang, "beam_pty", "run")
+run : String -> Array String -> Task x String
+
+
+@extern(erlang, "beam_pty", "script_name")
+scriptName : Task x String
+
+
+@extern(erlang, "beam_pty", "os_pid")
+osPid : Task x String
+
+
+{-| `icanon` or `-icanon`, `echo` or `-echo`, `isig` or `-isig`, and
+`iexten` or `-iexten`, of the terminal standard input is. -}
+@extern(erlang, "beam_pty", "modes")
+modes : Task x String
