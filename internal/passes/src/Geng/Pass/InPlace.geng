@@ -5516,8 +5516,18 @@ fixFacts prog ws start =
             else
                 False
 
+        -- a walk's freshness is read only as `old && fresh`, so it is not
+        -- worked out for a definition whose `fresh` is already False, which
+        -- it stays (the Haskell pass's is lazy, and never forced there)
         walkOne facts w =
-            { def = definition prog facts False w, fresh = freshOf facts w }
+            { def = definition prog facts False w
+            , fresh =
+                if Maybe.withDefault False (Dict.get w.key facts.fresh) then
+                    freshOf facts w
+
+                else
+                    False
+            }
 
         walkAll facts =
             Dict.map (\_ w -> walkOne facts w) defMap

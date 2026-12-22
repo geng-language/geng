@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197): native's list of passes takes 67.6 s, against node's 209 s.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -2088,3 +2088,54 @@ touch.
 are now faster than on node, which is the bar (§SH28). Whether Dnene197
 goes to `0.1_fixes` is Gilbert's to decide: `runtime/` there is as it was at
 v0.1.0, so the change applies as it is.
+
+## SH32 · Native `appends`: a walk the binary never forces (2026-12-22, on nene)
+
+§SH31 left native `appends` at 48.6 s, against the binary's 26.5 s.
+
+**Where it goes.** `appends` alone natively under callgrind: 892.7 billion
+instructions, 91.7% in `appendFacts` and 85.6% in its `fixFacts`, the
+fixpoint over every definition's facts, which walks each definition
+(`definition`) once and then again whenever what it reads changed. Two
+`fixFacts` (the second after D1059's copies) take 136 rounds between them,
+and rewalk 31,863 definitions after the first 31,840; each `definition`
+walks its body 1.8 times on the mean, to its own fixpoint. The binary does
+the same walks, the same number of times. `definition` has two callers in
+`fixFacts`, and the one asking for the result's freshness (`freshOf`, a walk
+that takes every parameter as exclusive) was 42.1% of all instructions.
+
+**What the binary does not do.** A round reads a definition's freshness
+only as `old && fresh` (`next.fresh`), and `old`, once False, stays False.
+In the Haskell pass the freshness is a thunk, never forced for a definition
+whose `fresh` is already False; in Geng the record is built whole, and the
+walk ran for every definition in every round. `walkOne` now runs it only
+when the definition's `fresh` is True, which is the value the binary reads.
+A freshness kept from an earlier round (`rewalk` for a change of `excl`
+only) was worked out under facts whose `fresh` was True whenever it is now.
+
+| natively | before | now | binary |
+|---|---:|---:|---:|
+| `appends` alone | 48.2 s | 34.3 s | 26.5 s |
+| in native's list: `appends` | 48.6 s | 34.3 s | 26.5 s |
+| **native's list** | **67.6 s** | **52.8 s** | **42.5 s** |
+
+Every pass's output in native's list is byte for byte what it was, and
+`bench/passes/run.py --keep --passes appends --reports GENG_APPEND_REPORT
+GENG_DUMP_PASSED` holds `appends` to the binary on all 275 `geng-c` stages,
+its report and dumps too; `geng-c` and `geng-c-gc` over the corpus, and
+`geng-c` with `--optimize`, pass. Node's list has no `appends`, so a build
+on node does not move.
+
+**What is left**, in the same profile and still to be done, none of it a
+pass the binary skips:
+
+- About 22% of the instructions are allocating and collecting: `appends`
+  alone allocates 238 GB, 233 GB of it young, over 55,779 minors, of which
+  6.5 GB is promoted.
+- `Dict` inserts are 16.6% inclusive. The mentions and taints are keyed by
+  strings built for each one (`mentionKey`, 3.1% inclusive, `taintGroupKey`
+  1.4%, `String.fromInt` 3.2%), where the Haskell pass keys a `Set` by the
+  values' own order. A record is a `Dict` key in Geng, by the derived order
+  (fields alphabetically, constructors as declared), so the strings could
+  go, for perhaps 5%; the order a `Dict` of them is walked in changes, which
+  the byte-for-byte check would say if it matters.
