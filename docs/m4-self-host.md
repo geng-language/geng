@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30), for Gilbert.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -1894,21 +1894,24 @@ At one times the weak list is still most of what is left: 15.7 s of
 `fmt-fuzz` was run with it. `accept/remembered-pinned-copies` on `geng-c`,
 in `run` and in `optimize`, peaks at 512 MB, where the case says at most
 130 MB. That case is D766's: two folds copy an array of 12,000 records a
-step, each copy too large for the nursery and so old from birth, and each
-remembered weakly at a record pinned for the whole fold. About 3,500 of
-them are on the list at once (`cells_most` 3,530), up to 96 KB each, so the
-budget counted them whole grows the nursery to 7,928 chunks (254 MB), and
-the dead copies stay in Boehm's heap (517 MB) between the minors that are
-now rare. Built as the harness builds it, with UBSan, it is 525 MB on each
-of three runs alone; without UBSan it is 95 MB, which is why a plain build
-did not show it. The budget can buy back the list's time only with memory
-that this case bounds. The other failure, `simulation`'s recording of
-`hello-native`, is the runtime's change in the program it records. The
-budget change was taken back, and `geng.c` is as it was.
+step, each copy too large for the nursery and so allocated old, holding
+young records. Built as the harness builds it, with UBSan, it is 525 MB on
+each of three runs alone, with the nursery at 7,928 chunks (254 MB) and
+Boehm's heap at 517 MB; without UBSan it is 95 MB, which is why a plain
+build did not show it. What grew the budget is not the weak list. Counted
+in a scratch runtime without the change (§SH30), the case remembers no
+object weakly at all; what its minors read is the list of objects allocated
+old since the last minor, 39,507 copies of 3,406,886,072 bytes in all and
+up to 10,106,768 bytes in one minor. A minor reads each of those once, as
+it would copy a young object, and the change counted them as if they were
+read again at every minor; a larger nursery then holds more copies to count
+at the next. The other failure, `simulation`'s recording of `hello-native`,
+is the runtime's change in the program it records. The budget change was
+taken back, and `geng.c` is as it was.
 
-A bound on what the lists add, or leaving out the objects old from birth,
-would pass the case, but each is a tuning constant, not a rule, as four
-times is. What would take the cost away is not reading a weakly remembered
+A budget that counts only what is read again, the weak lists, would
+likely pass the case, which has no weak object; it was not tried, since at
+one times it still leaves the weak list most of the time. What would take the cost away is not reading a weakly remembered
 object again while nothing it points at has moved. A pinned object does
 not move, so an old object pointing only at pinned ones has nothing to
 update until one of them is copied, and a list that costs nothing has no
@@ -1919,3 +1922,94 @@ time for the budget to buy. That is the next piece of work, on this branch
 v0.1.0, so a change to it would apply to `0.1_fixes` as it is. It lands on
 `compiler` for 0.2.0, and whether to carry it to 0.1.x is decided when it
 is done (Gilbert, 2026-12-21).
+
+## SH30 · Not reading a weak object again while its targets stay pinned: survey (2026-12-22, on nene)
+
+§SH29 left the weak list as most of native `drop` and `appends`. This
+section measures what a minor's reads of that list do, and proposes how to
+stop the reads that do nothing. Nothing here is built yet.
+
+**What the reads do.** A scratch runtime (not committed) counted, at each
+minor, every weakly remembered old object it read: its bytes, whether
+`scan` changed any of them, and the distinct young objects its words point
+at. The same Core as §SH29, natively:
+
+| | `drop` alone | `drop`, then `appends`, one process |
+|---|---:|---:|
+| minors | 11,390 | 67,169 |
+| weak objects read | 4,460,525,108 | 8,861,900,973 |
+| bytes read | 245.6 GB | 771.3 GB |
+| reads that changed nothing | 4,459,199,585 (99.970%) | 8,857,108,940 (99.946%) |
+| young words in them | 4,748,608,320 | 13,173,718,605 |
+| distinct young targets, a minor, mean | 9.0 | 15.8 |
+| distinct young targets, a minor, most | 76 | 345 |
+| weak objects at once, most | 723,652 | 723,652 |
+
+(A young word is any word of the object that points into the nursery,
+read conservatively, so it is at least what `scan` sees.) The list is
+hundreds of thousands of old objects pointing at a handful of pinned ones:
+the nodes a deep walk promoted while a word of its stack named their
+parent. Nearly every read finds the same pinned pointers and changes
+nothing.
+
+**Why a read can be skipped.** An object is on the weak list because, after
+the minor that scanned it, it still points at a young object, and every
+young object left after a minor is a pinned one. A pinned object does not
+move. Until one of its targets is no longer pinned, a weak object's young
+words are what they were, and reading it again changes nothing, unless the
+program stored a new young pointer into it. A store into an old object goes
+through the write barrier (`geng_write_barrier`, `geng_write_barrier_slot`,
+`geng_array_written`, the transient's `geng_remember_object`), which
+remembers the slot or the object on a list of its own. So a weak object
+needs reading only at a minor where one of its targets is not pinned, and
+then that minor copies the target and the read moves the pointer.
+
+**The proposal.** Index the weak objects by target:
+
+1. When `remember_again` puts an object on the list, the words `scan` found
+   young are its targets; the entry goes under each, in a map from a
+   target's address to the entries under it, in malloc's memory as the
+   cells are, so that it keeps nothing alive.
+2. At a minor, after the pinning, each pinned object is looked up in the
+   map and its targets marked as held. Every target not held is taken out,
+   and the entries under it are read as now: forwarded, and put back under
+   whatever young targets they still have, or dropped. A held target's
+   entries are not touched. The cost is the pinned objects, the targets and
+   the entries of a target that moved, not the list.
+3. An entry under several targets (1.07 young words an object in `drop`,
+   1.49 in the chain) is read once a minor however many of its targets
+   moved: a minor stamp on the entry, as `cell_keep` stamps cells now.
+4. A cell is held while any entry of it is in the map, by a count, in place
+   of `cell_keep` touching every carried entry at every minor, which is
+   itself a pass over the whole list. A cell Boehm clears, its object dead,
+   is found when one of its targets moves, and its entries are dropped then.
+   Until then an entry costs its bytes in the map and nothing at a minor.
+5. The budget is left as D735 has it. The lists then cost what moved, which
+   is the program's own work.
+
+The weak slots, an old array's slots kept the same way, are left as they
+are: `drop` reads 253,350 remembered slots, weak and not, in all
+(§SH29), next to nothing.
+
+**How it is checked.** Today's whole read would hide a store that missed
+the barrier, for an object on the list; the index would not. Under
+`GENG_GC_STRESS`, the `geng-c-gc` target's build, every held entry is also
+read and the runtime crashes if the read changes a word, so that the corpus
+at a collection every 250 allocations holds the claim that skipping is
+safe. `remembered-pinned-copies` and the D766 cases bound the memory; the
+`scaling` gate and `drop`'s and `appends`' times, alone and in the chain,
+say what it bought.
+
+**What it should buy.** In `drop` the list is read at about 29 ns an
+entry, of 55 bytes on the mean (130.8 s over 4.46 billion reads, §SH29). The entries
+read under the index are the 0.03% whose read changed something, about
+1.3 million in `drop`, with a lookup for each pinned object (137 a minor in
+`drop`). That would take the weak list from 130.8 s to under a second in
+`drop`, and `drop` alone from 138 s to about 8 s, below node's 17.2 s; it
+is an estimate from the counts, to be measured.
+
+**Where it goes.** As §SH29: `runtime/geng.c` on `compiler`, for 0.2.0;
+whether to carry it to `0.1_fixes` is decided once it is measured.
+
+**For Gilbert:** the index by target, with the stress check, as
+Dnene197?
