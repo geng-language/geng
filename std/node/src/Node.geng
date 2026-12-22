@@ -11,7 +11,11 @@ module Node exposing
     , getEnvironment
     , getEnvironmentVariables
     , getPlatform
+    , onSignalContinue
+    , onSignalHangup
     , onSignalInterrupt
+    , onSignalQuit
+    , onSignalSuspend
     , onSignalTerminate
     , removeListener
     , setExitCode
@@ -34,7 +38,7 @@ the status set by [`setExitCode`](#setExitCode), or sooner with
 
 ## Signals
 
-@docs Listener, onSignalInterrupt, onSignalTerminate, removeListener
+@docs Listener, onSignalInterrupt, onSignalTerminate, onSignalHangup, onSignalQuit, onSignalSuspend, onSignalContinue, removeListener
 
 -}
 
@@ -334,6 +338,50 @@ signal no longer ends the program while a listener is installed.
 onSignalTerminate : Source msg -> msg -> Task x Listener
 onSignalTerminate events msg =
     onSignalExtern "SIGTERM" events msg
+        |> Task.map Listener
+
+
+{-| Deliver `msg` every time the program receives `SIGHUP`, as when its
+terminal is closed. The signal no longer ends the program while a listener is
+installed.
+-}
+onSignalHangup : Source msg -> msg -> Task x Listener
+onSignalHangup events msg =
+    onSignalExtern "SIGHUP" events msg
+        |> Task.map Listener
+
+
+{-| Deliver `msg` every time the program receives `SIGQUIT`, which is usually
+Ctrl-\\ in a terminal. The signal no longer ends the program while a listener
+is installed.
+-}
+onSignalQuit : Source msg -> msg -> Task x Listener
+onSignalQuit events msg =
+    onSignalExtern "SIGQUIT" events msg
+        |> Task.map Listener
+
+
+{-| Deliver `msg` every time the program receives `SIGTSTP`, which is usually
+Ctrl-Z in a terminal, and asks it to stop as a shell's job is. While a
+listener is installed the program is not stopped: it decides, and
+[`Terminal.suspend`](Terminal#suspend) is how one whose terminal is raw stops
+itself after putting the terminal back. A raw terminal sends no `SIGTSTP` for
+Ctrl-Z: that is a byte the program reads.
+-}
+onSignalSuspend : Source msg -> msg -> Task x Listener
+onSignalSuspend events msg =
+    onSignalExtern "SIGTSTP" events msg
+        |> Task.map Listener
+
+
+{-| Deliver `msg` every time the program receives `SIGCONT`, when it goes on
+after being stopped. The system keeps only the later of `SIGTSTP` and
+`SIGCONT`: sending one drops the other if it has not yet been delivered, so a
+program listening for both acts on the one that came last.
+-}
+onSignalContinue : Source msg -> msg -> Task x Listener
+onSignalContinue events msg =
+    onSignalExtern "SIGCONT" events msg
         |> Task.map Listener
 
 

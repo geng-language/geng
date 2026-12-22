@@ -1,0 +1,1281 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 Basics
+  3 Bytes
+  4 Maybe
+  5 Source
+  6 String
+
+-- typed
+  main
+  say
+  text
+  shell
+  modes
+  continueLater
+  raw
+  deeper
+  signalled
+  child
+  rows
+  row
+  onTerminal
+  piped
+  shown
+  driver
+
+main task
+
+
+deeper : (Basics.Int -> Basics.Int)
+deeper =
+  \n ->
+    let
+      $n0 =
+        app
+          Main.deeper
+          prim i32_add
+            n
+            1i32
+    in
+      prim i32_add
+        1i32
+        $n0
+
+driver : String.String
+driver =
+  app
+    String.join
+    "
+"
+    array
+      "import os, sys, fcntl, termios, struct, signal, select"
+      "action, cmd = sys.argv[1], sys.argv[2:]"
+      "m, s = os.openpty()"
+      "fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('4H', 24, 80, 0, 0))"
+      "pid = os.fork()"
+      "if pid == 0:"
+      "    os.close(m); os.setsid(); fcntl.ioctl(s, termios.TIOCSCTTY, 0)"
+      "    for f in (0, 1, 2): os.dup2(s, f)"
+      "    if action == 'ignore-hup': signal.signal(signal.SIGHUP, signal.SIG_IGN)"
+      "    os.execvp(cmd[0], cmd)"
+      "out, done, status = b'', False, None"
+      "while True:"
+      "    r, _, _ = select.select([m], [], [], 0.05)"
+      "    if r:"
+      "        out += os.read(m, 65536)"
+      "        if not done and b'ready' in out:"
+      "            done = True"
+      "            if action == 'resize': fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('4H', 30, 100, 0, 0))"
+      "            if action.startswith('type:'): os.write(m, bytes.fromhex(action[5:]))"
+      "    elif status is not None: break"
+      "    if status is None:"
+      "        p, st = os.waitpid(pid, os.WNOHANG)"
+      "        if p: status = os.waitstatus_to_exitcode(st)"
+      "lflag = termios.tcgetattr(m)[3]"
+      "after = ('icanon' if lflag & termios.ICANON else '-icanon') + ' ' + ('echo' if lflag & termios.ECHO else '-echo')"
+      "text = ''.join(l for l in out.decode('utf-8', 'replace').splitlines(True) if not l.startswith('    at '))"
+      "sys.stdout.write(text + 'status ' + str(128 - status if status < 0 else status) + ', after: ' + after)"
+
+foldlHelp$q410 : (Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never {  }), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q410 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q414 =
+                    prim arr_get
+                      array
+                      index
+                  $q415 =
+                    acc
+                  $q417 =
+                    app
+                      Task.andThen
+                      \$q416 ->
+                        $q414
+                      $q415
+                  $q418 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q417
+                    array
+                    $q418
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+onTerminal : ({ applicationPath : { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String }, args : Array.Array String.String, cpuArchitecture : Node.CpuArchitecture, platform : Node.Platform, stderr : WebStream.Writable Bytes.Bytes, stdin : WebStream.Readable Bytes.Bytes, stdout : WebStream.Writable Bytes.Bytes }, ChildProcess.Permission, String.String, String.String -> Task.Internal.Task Basics.Never String.String)
+onTerminal =
+  \env, cp, action, mode ->
+    app
+      Task.onError
+      \$0 ->
+        app
+          Task.succeed
+          "the driver failed"
+      app
+        Task.map
+        \ok ->
+          let
+            $n1 =
+              let
+                $m0 =
+                  prim str_utf8_valid
+                    access .stdout
+                      ok
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n0 =
+                        prim str_from_utf8
+                          access .stdout
+                            ok
+                    in
+                      $n0
+                  Basics.False#1 ->
+                    "<not UTF-8>"
+
+          in
+            app
+              String.replace
+              "
+"
+              "\n"
+              app
+                String.replace
+                ""
+                "\r"
+                $n1
+        app
+          ChildProcess.run
+          cp
+          "python3"
+          array
+            "-c"
+            Main.driver
+            action
+            "node"
+            app
+              FileSystem.Path.toPosixString
+              access .applicationPath
+                env
+            mode
+          ChildProcess.defaultRunOptions
+
+piped : ({ applicationPath : { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String }, args : Array.Array String.String, cpuArchitecture : Node.CpuArchitecture, platform : Node.Platform, stderr : WebStream.Writable Bytes.Bytes, stdin : WebStream.Readable Bytes.Bytes, stdout : WebStream.Writable Bytes.Bytes }, ChildProcess.Permission -> Task.Internal.Task Basics.Never String.String)
+piped =
+  \env, cp ->
+    app
+      Task.onError
+      \$0 ->
+        app
+          Task.succeed
+          "the run failed"
+      app
+        Task.map
+        \ok ->
+          let
+            $n1 =
+              let
+                $m0 =
+                  prim str_utf8_valid
+                    access .stdout
+                      ok
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n0 =
+                        prim str_from_utf8
+                          access .stdout
+                            ok
+                    in
+                      $n0
+                  Basics.False#1 ->
+                    "<not UTF-8>"
+
+          in
+            app
+              String.replace
+              "
+"
+              "\n"
+              app
+                String.replace
+                ""
+                "\r"
+                $n1
+        app
+          ChildProcess.run
+          cp
+          "node"
+          array
+            app
+              FileSystem.Path.toPosixString
+              access .applicationPath
+                env
+            "initialize"
+          ChildProcess.defaultRunOptions
+
+row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never {  })
+row =
+  \name, task ->
+    app
+      Task.andThen
+      \value ->
+        app
+          Console.write
+          let
+            $n0 =
+              prim str_append
+                value
+                "
+"
+            $n1 =
+              prim str_append
+                ": "
+                $n0
+          in
+            prim str_append
+              name
+              $n1
+      task
+
+rows : ({ applicationPath : { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String }, args : Array.Array String.String, cpuArchitecture : Node.CpuArchitecture, platform : Node.Platform, stderr : WebStream.Writable Bytes.Bytes, stdin : WebStream.Readable Bytes.Bytes, stdout : WebStream.Writable Bytes.Bytes }, ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
+rows =
+  \env, cp ->
+    let
+      $q405 =
+        array
+          app
+            Main.row
+            "a return"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "returns"
+          app
+            Main.row
+            "exitWithCode 3"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "exit"
+          app
+            Main.row
+            "a crash, the stack exhausted"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "crash"
+          app
+            Main.row
+            "SIGTERM"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "term"
+          app
+            Main.row
+            "SIGHUP"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "hup"
+          app
+            Main.row
+            "SIGINT"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "int"
+          app
+            Main.row
+            "SIGQUIT"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "quit"
+          app
+            Main.row
+            "SIGTERM listened for"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "listened"
+          app
+            Main.row
+            "SIGTERM after its listener was removed"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "stopped"
+          app
+            Main.row
+            "SIGHUP ignored from the start"
+            app
+              Main.onTerminal
+              env
+              cp
+              "ignore-hup"
+              "ignored"
+          app
+            Main.row
+            "suspend, then continued"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "suspend"
+          app
+            Main.row
+            "SIGTSTP nobody listens for"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "tstp"
+          app
+            Main.row
+            "a resize"
+            app
+              Main.onTerminal
+              env
+              cp
+              "resize"
+              "resize"
+          app
+            Main.row
+            "Ctrl-C, Ctrl-Z and Up typed"
+            app
+              Main.onTerminal
+              env
+              cp
+              "type:031a1b5b41"
+              "bytes"
+          app
+            Main.row
+            "setStdInRawMode False"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "restore"
+          app
+            Main.row
+            "the size"
+            app
+              Main.onTerminal
+              env
+              cp
+              "plain"
+              "size"
+          app
+            Main.row
+            "initialize on pipes"
+            app
+              Main.piped
+              env
+              cp
+    in
+      let
+        $q407 =
+          app
+            Task.succeed
+            record
+      in
+        app
+          Main.foldlHelp$q410
+          $q407
+          $q405
+          0i32
+          prim arr_length
+            $q405
+
+say : (String.String -> Task.Internal.Task x {  })
+say =
+  \s ->
+    app
+      Console.write
+      prim str_append
+        s
+        "
+"
+
+raw : (({ colorDepth : Basics.Int, columns : Basics.Int, permission : Terminal.Permission, rows : Basics.Int }, ChildProcess.Permission -> Task.Internal.Task x {  }) -> Task.Internal.Task x {  })
+raw =
+  \body ->
+    app
+      Task.andThen
+      \got ->
+        let
+          $m0 =
+            access .terminal
+              got
+        in
+          case
+            $m0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 terminal) ->
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        body
+                        terminal
+                        access .process
+                          got
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Terminal.setRestoreBytes
+                          access .permission
+                            terminal
+                          app
+                            Bytes.fromString
+                            "<R>"
+                      app
+                        Terminal.setStdInRawMode
+                        access .permission
+                          terminal
+                        Basics.True#0
+
+            Maybe.Nothing#1 ->
+              app
+                Main.say
+                "not a terminal"
+
+      app
+        Task.map2
+        \t, p ->
+          let
+            $fterminal =
+              t
+          in
+            let
+              $fprocess =
+                p
+            in
+              record
+                .process =
+                  $fprocess
+                .terminal =
+                  $fterminal
+        Terminal.initialize
+        ChildProcess.initialize
+
+shell : (ChildProcess.Permission, String.String -> Task.Internal.Task x String.String)
+shell =
+  \cp, script ->
+    app
+      Task.onError
+      \$0 ->
+        app
+          Task.succeed
+          "the shell failed"
+      app
+        Task.map
+        \ok ->
+          let
+            $n1 =
+              let
+                $m0 =
+                  prim str_utf8_valid
+                    access .stdout
+                      ok
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n0 =
+                        prim str_from_utf8
+                          access .stdout
+                            ok
+                    in
+                      $n0
+                  Basics.False#1 ->
+                    "<not UTF-8>"
+
+          in
+            app
+              String.trimRight
+              app
+                String.trimLeft
+                $n1
+        app
+          ChildProcess.run
+          cp
+          "sh"
+          array
+            "-c"
+            script
+          ChildProcess.defaultRunOptions
+
+continueLater : (ChildProcess.Permission -> Task.Internal.Task x {  })
+continueLater =
+  \cp ->
+    app
+      Task.map
+      \$0 ->
+        record
+      app
+        Main.shell
+        cp
+        "(sleep 0.5; kill -CONT $PPID) >/dev/null 2>&1 &"
+
+modes : (ChildProcess.Permission -> Task.Internal.Task x String.String)
+modes =
+  \cp ->
+    app
+      Main.shell
+      cp
+      "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+
+shown : (String.String -> String.String)
+shown =
+  \s ->
+    app
+      String.replace
+      "
+"
+      "\n"
+      app
+        String.replace
+        ""
+        "\r"
+        s
+
+signalled : (String.String -> Task.Internal.Task x {  })
+signalled =
+  \name ->
+    app
+      Main.raw
+      \$0, cp ->
+        app
+          Task.andThen
+          \$0 ->
+            app
+              Main.say
+              "not ended"
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Process.sleep
+                1000.0f64
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Main.shell
+                  cp
+                  let
+                    $n0 =
+                      prim str_append
+                        name
+                        " $PPID"
+                  in
+                    prim str_append
+                      "kill -"
+                      $n0
+              app
+                Main.say
+                "signalling"
+
+child : ({ applicationPath : { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String }, args : Array.Array String.String, cpuArchitecture : Node.CpuArchitecture, platform : Node.Platform, stderr : WebStream.Writable Bytes.Bytes, stdin : WebStream.Readable Bytes.Bytes, stdout : WebStream.Writable Bytes.Bytes }, String.String -> Task.Internal.Task Basics.Never {  })
+child =
+  \env, mode ->
+    case
+      mode
+    of
+      "returns" ->
+        app
+          Main.raw
+          \$0, cp ->
+            app
+              Task.andThen
+              \m ->
+                app
+                  Main.say
+                  prim str_append
+                    "during: "
+                    m
+              app
+                Main.shell
+                cp
+                "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+      "exit" ->
+        app
+          Main.raw
+          \$0, $1 ->
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Node.exitWithCode
+                  3i32
+              app
+                Main.say
+                "exiting"
+      "crash" ->
+        app
+          Main.raw
+          \$0, $1 ->
+            app
+              Task.map
+              \$0 ->
+                let
+                  $n0 =
+                    app
+                      Main.deeper
+                      0i32
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        0i32
+                        $n0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        record
+                      Basics.False#1 ->
+                        record
+
+              app
+                Main.say
+                "crashing"
+      "term" ->
+        app
+          Main.signalled
+          "TERM"
+      "hup" ->
+        app
+          Main.signalled
+          "HUP"
+      "int" ->
+        app
+          Main.signalled
+          "INT"
+      "quit" ->
+        app
+          Main.signalled
+          "QUIT"
+      "listened" ->
+        app
+          Main.raw
+          \$0, cp ->
+            app
+              Task.andThen
+              \source ->
+                app
+                  Task.andThen
+                  \got ->
+                    app
+                      Main.say
+                      let
+                        $n2 =
+                          case
+                            got
+                          of
+                            (Maybe.Just#0 _) ->
+                              case
+                                got
+                              of
+                                (Maybe.Just#0 $n1) ->
+                                  $n1
+
+                            Maybe.Nothing#1 ->
+                              "nothing"
+
+                      in
+                        prim str_append
+                          "got "
+                          $n2
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Task.map
+                        Array.first
+                        app
+                          Source.nextPrim
+                          source
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Main.shell
+                          cp
+                          "kill -TERM $PPID"
+                      app
+                        Node.onSignalTerminate
+                        source
+                        "Terminate"
+              Source.new
+      "stopped" ->
+        app
+          Task.andThen
+          \listener ->
+            app
+              Main.raw
+              \$0, cp ->
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Main.say
+                      "not ended"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Process.sleep
+                        1000.0f64
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Main.shell
+                          cp
+                          "kill -TERM $PPID"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            Main.say
+                            "listener removed, signalling"
+                        app
+                          Node.removeListener
+                          listener
+          app
+            Task.andThen
+            \source ->
+              app
+                Node.onSignalTerminate
+                source
+                "Terminate"
+            Source.new
+      "ignored" ->
+        app
+          Main.raw
+          \$0, cp ->
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Main.say
+                  "still here"
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Process.sleep
+                    300.0f64
+                app
+                  Main.shell
+                  cp
+                  "kill -HUP $PPID"
+      "suspend" ->
+        app
+          Main.raw
+          \terminal, cp ->
+            app
+              Task.andThen
+              \m ->
+                app
+                  Main.say
+                  prim str_append
+                    "continued, during: "
+                    m
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Main.shell
+                    cp
+                    "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Terminal.suspend
+                      access .permission
+                        terminal
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Main.say
+                        "suspending"
+                    app
+                      Main.continueLater
+                      cp
+      "tstp" ->
+        app
+          Main.raw
+          \$0, cp ->
+            app
+              Task.andThen
+              \m ->
+                app
+                  Main.say
+                  prim str_append
+                    "continued, during: "
+                    m
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Main.shell
+                    cp
+                    "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Main.shell
+                      cp
+                      "kill -TSTP $PPID"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Main.say
+                        "stopping"
+                    app
+                      Main.continueLater
+                      cp
+      "resize" ->
+        app
+          Main.raw
+          \terminal, $1 ->
+            app
+              Task.andThen
+              \source ->
+                app
+                  Task.andThen
+                  \$0 ->
+                    Node.exit
+                  app
+                    Task.andThen
+                    \got ->
+                      case
+                        got
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            got
+                          of
+                            (Maybe.Just#0 s) ->
+                              app
+                                Main.say
+                                let
+                                  $n6 =
+                                    let
+                                      $m1 =
+                                        prim i32_lt
+                                          access .columns
+                                            s
+                                          0i32
+                                    in
+                                      case
+                                        $m1
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n3 =
+                                              app
+                                                String.intDigits
+                                                access .columns
+                                                  s
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n3
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              access .columns
+                                                s
+
+                                  $n5 =
+                                    let
+                                      $m2 =
+                                        prim i32_lt
+                                          access .rows
+                                            s
+                                          0i32
+                                    in
+                                      case
+                                        $m2
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n4 =
+                                              app
+                                                String.intDigits
+                                                access .rows
+                                                  s
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n4
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              access .rows
+                                                s
+
+                                  $n7 =
+                                    prim str_append
+                                      " by "
+                                      $n5
+                                  $n8 =
+                                    prim str_append
+                                      $n6
+                                      $n7
+                                in
+                                  prim str_append
+                                    "resized to "
+                                    $n8
+
+                        Maybe.Nothing#1 ->
+                          app
+                            Main.say
+                            "no resize in 5 s"
+
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Task.race
+                          app
+                            Task.map
+                            Array.first
+                            app
+                              Source.nextPrim
+                              source
+                          array
+                            app
+                              Task.map
+                              \$0 ->
+                                Maybe.Nothing#1
+                              app
+                                Process.sleep
+                                5000.0f64
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            Main.say
+                            "ready"
+                        app
+                          Terminal.onResize
+                          access .permission
+                            terminal
+                          source
+                          Basics.identity
+              Source.new
+      "bytes" ->
+        app
+          Main.raw
+          \$0, $1 ->
+            app
+              Task.andThen
+              \$0 ->
+                Node.exit
+              app
+                Task.andThen
+                \hex ->
+                  app
+                    Main.say
+                    prim str_append
+                      "read "
+                      hex
+                app
+                  Task.onError
+                  \$0 ->
+                    app
+                      Task.succeed
+                      "the read failed"
+                  app
+                    Task.map
+                    \bytes ->
+                      app
+                        Bytes.toHexString
+                        record
+                          .padding =
+                            Basics.False#1
+                        bytes
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          WebStream.read
+                          access .stdin
+                            env
+                      app
+                        Main.say
+                        "ready"
+      "restore" ->
+        app
+          Main.raw
+          \terminal, cp ->
+            app
+              Task.andThen
+              \m ->
+                app
+                  Main.say
+                  prim str_append
+                    "after restore: "
+                    m
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Main.shell
+                    cp
+                    "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Terminal.setRestoreBytes
+                      access .permission
+                        terminal
+                      Bytes.empty
+                  app
+                    Terminal.setStdInRawMode
+                    access .permission
+                      terminal
+                    Basics.False#1
+      "size" ->
+        app
+          Main.raw
+          \terminal, $1 ->
+            app
+              Main.say
+              let
+                $n12 =
+                  let
+                    $m3 =
+                      prim i32_lt
+                        access .columns
+                          terminal
+                        0i32
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n9 =
+                            app
+                              String.intDigits
+                              access .columns
+                                terminal
+                        in
+                          prim str_append
+                            "-"
+                            $n9
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            access .columns
+                              terminal
+
+              in
+                let
+                  $n11 =
+                    let
+                      $m4 =
+                        prim i32_lt
+                          access .rows
+                            terminal
+                          0i32
+                    in
+                      case
+                        $m4
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n10 =
+                              app
+                                String.intDigits
+                                access .rows
+                                  terminal
+                          in
+                            prim str_append
+                              "-"
+                              $n10
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              access .rows
+                                terminal
+
+                  $n13 =
+                    prim str_append
+                      " by "
+                      $n11
+                in
+                  prim str_append
+                    $n12
+                    $n13
+      "initialize" ->
+        app
+          Task.andThen
+          \got ->
+            case
+              got
+            of
+              (Maybe.Just#0 _) ->
+                app
+                  Main.say
+                  "a terminal"
+              Maybe.Nothing#1 ->
+                app
+                  Main.say
+                  "not a terminal"
+
+          Terminal.initialize
+      _ ->
+        app
+          Main.say
+          prim str_append
+            "no such mode "
+            mode
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Task.andThen
+    \env ->
+      let
+        $n0 =
+          prim arr_length
+            access .args
+              env
+      in
+        let
+          $m0 =
+            prim i32_lt
+              2i32
+              $n0
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n2 =
+                  prim arr_get
+                    access .args
+                      env
+                    2i32
+              in
+                app
+                  Main.child
+                  env
+                  $n2
+            Basics.False#1 ->
+              app
+                Task.andThen
+                app
+                  Main.rows
+                  env
+                ChildProcess.initialize
+
+    Node.getEnvironment
+
+text : (Bytes.Bytes -> String.String)
+text =
+  \bytes ->
+    let
+      $m0 =
+        prim str_utf8_valid
+          bytes
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          let
+            $n2 =
+              prim str_from_utf8
+                bytes
+          in
+            $n2
+        Basics.False#1 ->
+          "<not UTF-8>"
+
+

@@ -1,0 +1,1084 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+-- typed
+  main
+  say
+  text
+  shell
+  modes
+  continueLater
+  raw
+  deeper
+  signalled
+  child
+  rows
+  row
+  onTerminal
+  piped
+  shown
+  driver
+
+main task
+
+
+deeper : (Basics.Int -> Basics.Int)
+deeper =
+  \n ->
+    app
+      Basics.$i$Num$Int$add
+      1i32
+      app
+        Main.deeper
+        app
+          Basics.$i$Num$Int$add
+          n
+          1i32
+
+driver : String.String
+driver =
+  app
+    String.join
+    "
+"
+    array
+      "import os, sys, fcntl, termios, struct, signal, select"
+      "action, cmd = sys.argv[1], sys.argv[2:]"
+      "m, s = os.openpty()"
+      "fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('4H', 24, 80, 0, 0))"
+      "pid = os.fork()"
+      "if pid == 0:"
+      "    os.close(m); os.setsid(); fcntl.ioctl(s, termios.TIOCSCTTY, 0)"
+      "    for f in (0, 1, 2): os.dup2(s, f)"
+      "    if action == 'ignore-hup': signal.signal(signal.SIGHUP, signal.SIG_IGN)"
+      "    os.execvp(cmd[0], cmd)"
+      "out, done, status = b'', False, None"
+      "while True:"
+      "    r, _, _ = select.select([m], [], [], 0.05)"
+      "    if r:"
+      "        out += os.read(m, 65536)"
+      "        if not done and b'ready' in out:"
+      "            done = True"
+      "            if action == 'resize': fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('4H', 30, 100, 0, 0))"
+      "            if action.startswith('type:'): os.write(m, bytes.fromhex(action[5:]))"
+      "    elif status is not None: break"
+      "    if status is None:"
+      "        p, st = os.waitpid(pid, os.WNOHANG)"
+      "        if p: status = os.waitstatus_to_exitcode(st)"
+      "lflag = termios.tcgetattr(m)[3]"
+      "after = ('icanon' if lflag & termios.ICANON else '-icanon') + ' ' + ('echo' if lflag & termios.ECHO else '-echo')"
+      "text = ''.join(l for l in out.decode('utf-8', 'replace').splitlines(True) if not l.startswith('    at '))"
+      "sys.stdout.write(text + 'status ' + str(128 - status if status < 0 else status) + ', after: ' + after)"
+
+row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never {  })
+row =
+  \name, task ->
+    app
+      Basics.apR
+      task
+      app
+        Task.andThen
+        \value ->
+          app
+            Console.write
+            app
+              String.$i$Appendable$String$append
+              name
+              app
+                String.$i$Appendable$String$append
+                ": "
+                app
+                  String.$i$Appendable$String$append
+                  value
+                  "
+"
+
+say : (String.String -> Task.Internal.Task x {  })
+say =
+  \s ->
+    app
+      Console.write
+      app
+        String.$i$Appendable$String$append
+        s
+        "
+"
+
+raw : (({ colorDepth : Basics.Int, columns : Basics.Int, permission : Terminal.Permission, rows : Basics.Int } as Terminal.Configuration, ChildProcess.Permission -> Task.Internal.Task x {  }) -> Task.Internal.Task x {  })
+raw =
+  \body ->
+    app
+      Basics.apR
+      app
+        Task.map2
+        \t, p ->
+          let
+            $fterminal =
+              t
+          in
+            let
+              $fprocess =
+                p
+            in
+              record
+                .process =
+                  $fprocess
+                .terminal =
+                  $fterminal
+        Terminal.initialize
+        ChildProcess.initialize
+      app
+        Task.andThen
+        \got ->
+          case
+            access .terminal
+              got
+          of
+            (Maybe.Just#0 terminal) ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Terminal.setStdInRawMode
+                    access .permission
+                      terminal
+                    Basics.True#0
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Terminal.setRestoreBytes
+                        access .permission
+                          terminal
+                        app
+                          Bytes.fromString
+                          "<R>"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      body
+                      terminal
+                      access .process
+                        got
+            Maybe.Nothing#1 ->
+              app
+                Main.say
+                "not a terminal"
+
+
+shown : (String.String -> String.String)
+shown =
+  \s ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        s
+        app
+          String.replace
+          ""
+          "\r"
+      app
+        String.replace
+        "
+"
+        "\n"
+
+text : (Bytes.Bytes -> String.String)
+text =
+  \bytes ->
+    app
+      Basics.apR
+      app
+        Bytes.toString
+        bytes
+      app
+        Maybe.withDefault
+        "<not UTF-8>"
+
+onTerminal : ({ applicationPath : { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } as FileSystem.Path.Path, args : Array.Array String.String, cpuArchitecture : Node.CpuArchitecture, platform : Node.Platform, stderr : WebStream.Writable Bytes.Bytes, stdin : WebStream.Readable Bytes.Bytes, stdout : WebStream.Writable Bytes.Bytes } as Node.Environment, ChildProcess.Permission, String.String, String.String -> Task.Internal.Task Basics.Never String.String)
+onTerminal =
+  \env, cp, action, mode ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          ChildProcess.run
+          cp
+          "python3"
+          array
+            "-c"
+            Main.driver
+            action
+            "node"
+            app
+              FileSystem.Path.toPosixString
+              access .applicationPath
+                env
+            mode
+          ChildProcess.defaultRunOptions
+        app
+          Task.map
+          \ok ->
+            app
+              Main.shown
+              app
+                Main.text
+                access .stdout
+                  ok
+      app
+        Task.onError
+        \$0 ->
+          app
+            Task.succeed
+            "the driver failed"
+
+piped : ({ applicationPath : { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } as FileSystem.Path.Path, args : Array.Array String.String, cpuArchitecture : Node.CpuArchitecture, platform : Node.Platform, stderr : WebStream.Writable Bytes.Bytes, stdin : WebStream.Readable Bytes.Bytes, stdout : WebStream.Writable Bytes.Bytes } as Node.Environment, ChildProcess.Permission -> Task.Internal.Task Basics.Never String.String)
+piped =
+  \env, cp ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          ChildProcess.run
+          cp
+          "node"
+          array
+            app
+              FileSystem.Path.toPosixString
+              access .applicationPath
+                env
+            "initialize"
+          ChildProcess.defaultRunOptions
+        app
+          Task.map
+          \ok ->
+            app
+              Main.shown
+              app
+                Main.text
+                access .stdout
+                  ok
+      app
+        Task.onError
+        \$0 ->
+          app
+            Task.succeed
+            "the run failed"
+
+rows : ({ applicationPath : { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } as FileSystem.Path.Path, args : Array.Array String.String, cpuArchitecture : Node.CpuArchitecture, platform : Node.Platform, stderr : WebStream.Writable Bytes.Bytes, stdin : WebStream.Readable Bytes.Bytes, stdout : WebStream.Writable Bytes.Bytes } as Node.Environment, ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
+rows =
+  \env, cp ->
+    app
+      Basics.apR
+      array
+        app
+          Main.row
+          "a return"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "returns"
+        app
+          Main.row
+          "exitWithCode 3"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "exit"
+        app
+          Main.row
+          "a crash, the stack exhausted"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "crash"
+        app
+          Main.row
+          "SIGTERM"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "term"
+        app
+          Main.row
+          "SIGHUP"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "hup"
+        app
+          Main.row
+          "SIGINT"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "int"
+        app
+          Main.row
+          "SIGQUIT"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "quit"
+        app
+          Main.row
+          "SIGTERM listened for"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "listened"
+        app
+          Main.row
+          "SIGTERM after its listener was removed"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "stopped"
+        app
+          Main.row
+          "SIGHUP ignored from the start"
+          app
+            Main.onTerminal
+            env
+            cp
+            "ignore-hup"
+            "ignored"
+        app
+          Main.row
+          "suspend, then continued"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "suspend"
+        app
+          Main.row
+          "SIGTSTP nobody listens for"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "tstp"
+        app
+          Main.row
+          "a resize"
+          app
+            Main.onTerminal
+            env
+            cp
+            "resize"
+            "resize"
+        app
+          Main.row
+          "Ctrl-C, Ctrl-Z and Up typed"
+          app
+            Main.onTerminal
+            env
+            cp
+            "type:031a1b5b41"
+            "bytes"
+        app
+          Main.row
+          "setStdInRawMode False"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "restore"
+        app
+          Main.row
+          "the size"
+          app
+            Main.onTerminal
+            env
+            cp
+            "plain"
+            "size"
+        app
+          Main.row
+          "initialize on pipes"
+          app
+            Main.piped
+            env
+            cp
+      app
+        Array.foldl
+        \next, acc ->
+          app
+            Basics.apR
+            acc
+            app
+              Task.andThen
+              \$0 ->
+                next
+        app
+          Task.succeed
+          record
+
+shell : (ChildProcess.Permission, String.String -> Task.Internal.Task x String.String)
+shell =
+  \cp, script ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          ChildProcess.run
+          cp
+          "sh"
+          array
+            "-c"
+            script
+          ChildProcess.defaultRunOptions
+        app
+          Task.map
+          \ok ->
+            app
+              String.trim
+              app
+                Main.text
+                access .stdout
+                  ok
+      app
+        Task.onError
+        \$0 ->
+          app
+            Task.succeed
+            "the shell failed"
+
+continueLater : (ChildProcess.Permission -> Task.Internal.Task x {  })
+continueLater =
+  \cp ->
+    app
+      Basics.apR
+      app
+        Main.shell
+        cp
+        "(sleep 0.5; kill -CONT $PPID) >/dev/null 2>&1 &"
+      app
+        Task.map
+        \$0 ->
+          record
+
+modes : (ChildProcess.Permission -> Task.Internal.Task x String.String)
+modes =
+  \cp ->
+    app
+      Main.shell
+      cp
+      "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+
+signalled : (String.String -> Task.Internal.Task x {  })
+signalled =
+  \name ->
+    app
+      Main.raw
+      \$0, cp ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Main.say
+                "signalling"
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Main.shell
+                    cp
+                    app
+                      String.$i$Appendable$String$append
+                      "kill -"
+                      app
+                        String.$i$Appendable$String$append
+                        name
+                        " $PPID"
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Process.sleep
+                  1000.0f64
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Main.say
+                "not ended"
+
+child : ({ applicationPath : { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } as FileSystem.Path.Path, args : Array.Array String.String, cpuArchitecture : Node.CpuArchitecture, platform : Node.Platform, stderr : WebStream.Writable Bytes.Bytes, stdin : WebStream.Readable Bytes.Bytes, stdout : WebStream.Writable Bytes.Bytes } as Node.Environment, String.String -> Task.Internal.Task Basics.Never {  })
+child =
+  \env, mode ->
+    case
+      mode
+    of
+      "returns" ->
+        app
+          Main.raw
+          \$0, cp ->
+            app
+              Basics.apR
+              app
+                Main.modes
+                cp
+              app
+                Task.andThen
+                \m ->
+                  app
+                    Main.say
+                    app
+                      String.$i$Appendable$String$append
+                      "during: "
+                      m
+      "exit" ->
+        app
+          Main.raw
+          \$0, $1 ->
+            app
+              Basics.apR
+              app
+                Main.say
+                "exiting"
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Node.exitWithCode
+                    3i32
+      "crash" ->
+        app
+          Main.raw
+          \$0, $1 ->
+            app
+              Basics.apR
+              app
+                Main.say
+                "crashing"
+              app
+                Task.map
+                \$0 ->
+                  case
+                    app
+                      witapp
+                        Basics.gt
+                        Basics.$i$Ord$Int
+                      app
+                        Main.deeper
+                        0i32
+                      0i32
+                  of
+                    Basics.True#0 ->
+                      record
+                    Basics.False#1 ->
+                      record
+
+      "term" ->
+        app
+          Main.signalled
+          "TERM"
+      "hup" ->
+        app
+          Main.signalled
+          "HUP"
+      "int" ->
+        app
+          Main.signalled
+          "INT"
+      "quit" ->
+        app
+          Main.signalled
+          "QUIT"
+      "listened" ->
+        app
+          Main.raw
+          \$0, cp ->
+            app
+              Basics.apR
+              Source.new
+              app
+                Task.andThen
+                \source ->
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Node.onSignalTerminate
+                          source
+                          "Terminate"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Main.shell
+                              cp
+                              "kill -TERM $PPID"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            Source.next
+                            source
+                    app
+                      Task.andThen
+                      \got ->
+                        app
+                          Main.say
+                          app
+                            String.$i$Appendable$String$append
+                            "got "
+                            app
+                              Maybe.withDefault
+                              "nothing"
+                              got
+      "stopped" ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            Source.new
+            app
+              Task.andThen
+              \source ->
+                app
+                  Node.onSignalTerminate
+                  source
+                  "Terminate"
+          app
+            Task.andThen
+            \listener ->
+              app
+                Main.raw
+                \$0, cp ->
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Node.removeListener
+                            listener
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Main.say
+                                "listener removed, signalling"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Main.shell
+                              cp
+                              "kill -TERM $PPID"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            Process.sleep
+                            1000.0f64
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Main.say
+                          "not ended"
+      "ignored" ->
+        app
+          Main.raw
+          \$0, cp ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Main.shell
+                  cp
+                  "kill -HUP $PPID"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Process.sleep
+                      300.0f64
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Main.say
+                    "still here"
+      "suspend" ->
+        app
+          Main.raw
+          \terminal, cp ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Main.continueLater
+                      cp
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Main.say
+                          "suspending"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Terminal.suspend
+                        access .permission
+                          terminal
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Main.modes
+                      cp
+              app
+                Task.andThen
+                \m ->
+                  app
+                    Main.say
+                    app
+                      String.$i$Appendable$String$append
+                      "continued, during: "
+                      m
+      "tstp" ->
+        app
+          Main.raw
+          \$0, cp ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Main.continueLater
+                      cp
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Main.say
+                          "stopping"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Main.shell
+                        cp
+                        "kill -TSTP $PPID"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Main.modes
+                      cp
+              app
+                Task.andThen
+                \m ->
+                  app
+                    Main.say
+                    app
+                      String.$i$Appendable$String$append
+                      "continued, during: "
+                      m
+      "resize" ->
+        app
+          Main.raw
+          \terminal, $1 ->
+            app
+              Basics.apR
+              Source.new
+              app
+                Task.andThen
+                \source ->
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Terminal.onResize
+                            access .permission
+                              terminal
+                            source
+                            Basics.identity
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Main.say
+                                "ready"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Task.race
+                              app
+                                Source.next
+                                source
+                              array
+                                app
+                                  Basics.apR
+                                  app
+                                    Process.sleep
+                                    5000.0f64
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      Maybe.Nothing#1
+                      app
+                        Task.andThen
+                        \got ->
+                          case
+                            got
+                          of
+                            (Maybe.Just#0 s) ->
+                              app
+                                Main.say
+                                app
+                                  String.$i$Appendable$String$append
+                                  "resized to "
+                                  app
+                                    String.$i$Appendable$String$append
+                                    app
+                                      String.fromInt
+                                      access .columns
+                                        s
+                                    app
+                                      String.$i$Appendable$String$append
+                                      " by "
+                                      app
+                                        String.fromInt
+                                        access .rows
+                                          s
+                            Maybe.Nothing#1 ->
+                              app
+                                Main.say
+                                "no resize in 5 s"
+
+                    app
+                      Task.andThen
+                      \$0 ->
+                        Node.exit
+      "bytes" ->
+        app
+          Main.raw
+          \$0, $1 ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Main.say
+                        "ready"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            WebStream.read
+                            access .stdin
+                              env
+                    app
+                      Task.map
+                      \bytes ->
+                        app
+                          Bytes.toHexString
+                          record
+                            .padding =
+                              Basics.False#1
+                          bytes
+                  app
+                    Task.onError
+                    \$0 ->
+                      app
+                        Task.succeed
+                        "the read failed"
+                app
+                  Task.andThen
+                  \hex ->
+                    app
+                      Main.say
+                      app
+                        String.$i$Appendable$String$append
+                        "read "
+                        hex
+              app
+                Task.andThen
+                \$0 ->
+                  Node.exit
+      "restore" ->
+        app
+          Main.raw
+          \terminal, cp ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Terminal.setStdInRawMode
+                    access .permission
+                      terminal
+                    Basics.False#1
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Terminal.setRestoreBytes
+                        access .permission
+                          terminal
+                        Bytes.empty
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Main.modes
+                      cp
+              app
+                Task.andThen
+                \m ->
+                  app
+                    Main.say
+                    app
+                      String.$i$Appendable$String$append
+                      "after restore: "
+                      m
+      "size" ->
+        app
+          Main.raw
+          \terminal, $1 ->
+            app
+              Main.say
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  access .columns
+                    terminal
+                app
+                  String.$i$Appendable$String$append
+                  " by "
+                  app
+                    String.fromInt
+                    access .rows
+                      terminal
+      "initialize" ->
+        app
+          Basics.apR
+          Terminal.initialize
+          app
+            Task.andThen
+            \got ->
+              case
+                got
+              of
+                (Maybe.Just#0 _) ->
+                  app
+                    Main.say
+                    "a terminal"
+                Maybe.Nothing#1 ->
+                  app
+                    Main.say
+                    "not a terminal"
+
+      _ ->
+        app
+          Main.say
+          app
+            String.$i$Appendable$String$append
+            "no such mode "
+            mode
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    Node.getEnvironment
+    app
+      Task.andThen
+      \env ->
+        case
+          app
+            Array.get
+            2i32
+            access .args
+              env
+        of
+          (Maybe.Just#0 mode) ->
+            app
+              Main.child
+              env
+              mode
+          Maybe.Nothing#1 ->
+            app
+              Basics.apR
+              ChildProcess.initialize
+              app
+                Task.andThen
+                app
+                  Main.rows
+                  env
+
+

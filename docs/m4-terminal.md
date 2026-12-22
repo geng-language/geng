@@ -738,3 +738,75 @@ pending `SIGCONT` when a stop signal is sent, and a pending stop signal when
 `SIGCONT` is. So a program that listens for both can miss one that comes
 while the other waits to be read. That is the kernel's, and a terminal
 program acts on whichever came last.
+
+## TU15 · Layer 3 on node, built, 2026-12-22
+
+§TU13.3's node half, in `std/node`. `Terminal` gains `setRestoreBytes` and
+`suspend`; `Node` gains `onSignalHangup`, `onSignalQuit`, `onSignalSuspend`
+and `onSignalContinue` beside `onSignalInterrupt` and `onSignalTerminate`.
+`setStdInRawMode` stays the raw switch, so `setStdInRawMode False` is node's
+`restore`. Each new extern has its `--simulate` stand-in
+(`Ext/Sim/Terminal.js`), which does nothing, since a simulated program has
+no terminal (§SM19).
+
+**The restore** is `Ext/Terminal.js`'s. An `"exit"` listener writes the
+restore bytes with `fs.writeSync`. `main`'s end, `exitWithCode` and a crash
+all come to `process.exit` (§TU13.2), and libuv puts the modes back after
+it. While stdin is raw, a listener for each of `SIGTERM`, `SIGHUP`, `SIGINT`
+and `SIGQUIT` writes the bytes, calls `setRawMode(false)`, takes itself and
+its kin away and sends the signal again, which with no listener left ends the
+program by it. It does nothing when the program has a listener of its own
+(`process.listenerCount` above one). `SIGTSTP` is handled the same way, by
+`suspend`'s body: the bytes, `setRawMode(false)`, `SIGSTOP` to itself, which a
+process takes before `kill` returns, and raw again once it is continued.
+
+**Measured, node's own behaviour** (devbox node 22.23.2), which fills
+§TU13.2's two "not measured" cells:
+
+- With the listeners taken out of `Ext/Terminal.js`, node by itself puts
+  termios back at `SIGTERM` and `SIGINT`, but not at `SIGHUP` or `SIGQUIT`,
+  which leave the terminal `-icanon -echo`. Once a `SIGTERM` listener has been
+  added and removed, it does not put it back at `SIGTERM` either.
+- node gives every signal its default as it starts, but for `SIGPIPE` and
+  `SIGXFSZ`, which it ignores. A node started with `SIGHUP` ignored has
+  `SigIgn: 0000000001001000` in `/proc/self/status` and is ended by a
+  `SIGHUP` it sends itself, as a Geng program is. So `os`'s rule, a signal
+  started ignored stays ignored, cannot be kept on node: the program never
+  sees the ignore. A first version read `SigIgn` to keep it, and read
+  nothing.
+- A program waiting for nothing but `Terminal.onResize` is ended with "main
+  cannot complete": a resize listener keeps nothing running. That is
+  `onResize` as it was before this work. A program that reads stdin, as a
+  terminal program does, is kept running by the read.
+
+**Tested** by `corpus/accept/node-terminal`, `os-terminal`'s twin, on every
+`geng-*` node target. `stock-gren` skips it, by the new `terminal-restore`
+feature, and so does `geng-hs-sim`, since it starts a program. node's
+`ChildProcess` has no pseudo-terminal, so the case starts itself through
+`driver`, a few lines of python3 that open one of 80 by 24, run the child on
+it as its controlling terminal, resize it or type into it when the child
+writes `ready`, and print the child's output, status and the terminal's
+modes. The driver holds the terminal's other side open until the child is
+waited for. That way the modes it reads with `tcgetattr` are the ones the
+child left, and not those of a terminal the kernel made new once its last
+side was closed. Seventeen rows, `os-terminal`'s less the exhausted stack,
+which on node is the crash: V8's `RangeError`, whose trace lines the driver
+leaves out. Two rows read differently from `os`: output keeps `\r\n` (libuv's
+raw mode keeps `ONLCR`), and `SIGHUP` ignored from the start ends by 129.
+
+Each path was taken out in turn and the case run, and each failed rows:
+without the `"exit"` listener, nine rows end with no `<R>`; without the
+signal listeners, the four signals', the removed listener's and the
+started-ignored `SIGHUP`'s, four of the six left `-icanon -echo`; without the `SIGTSTP` listener, `SIGTSTP`'s;
+and with the program's own listener not looked for, the listened row writes
+`<R>` while the program goes on. The case ran ten times in ten on `geng-hs`.
+
+Two gates move. `core-golden` gains `node-terminal`'s Core and its slice of
+the deps manifests, and `node.Node` and `node.Terminal`'s hashes change with
+the new functions. And `simulation`'s recording of `hello-native` is made
+again: its linked `app` differs from the one recorded only by §TU14's
+`geng_dying`, which the runtime now carries (the new binary has the symbol,
+the old has not). §TU14 moved it and its gates did not run `simulation`.
+
+What layer 3 still lacks: Windows' console (`SetConsoleMode`, after the
+first release), and the BEAM, whose raw reads §TU13.1 found do not arrive.

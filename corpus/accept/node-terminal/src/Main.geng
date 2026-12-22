@@ -1,0 +1,365 @@
+module Main exposing (main)
+
+{-| `Terminal`'s restore on node (`m4-terminal.md` §TU15, Dgmk116): `os-terminal`'s
+twin.
+
+Each row starts this program again under node, with a mode as its argument,
+on a pseudo-terminal that `driver`, a few lines of python3, makes, since
+node's `ChildProcess` has none. The child makes stdin raw, sets `<R>` as its
+restore bytes, and ends the way its mode says. The driver prints what the
+child wrote, its status (128 and the signal's number for a signal, as a shell
+gives it) and the terminal's modes once it has ended. The driver holds the
+terminal's other side open until then, so that the modes it reads are the
+ones the child left, not a new terminal's. node's raw mode keeps output's
+`\n` written as `\r\n`, where `os`'s does not.
+
+The rows are `os-terminal`'s: the endings, a listened signal, a stopped
+listener, a signal ignored from the start, suspend and `SIGTSTP`, a resize,
+the bytes typed, `setStdInRawMode False`, the size, and `initialize` on
+pipes. Two read differently. node's own stack is the crash: it has no
+exhausted-stack ending of its own. And `SIGHUP` ignored from the start ends
+the program by it all the same, since node gives every signal but `SIGPIPE`
+and `SIGXFSZ` its default when it starts, so the program cannot know it was
+ignored. A plain node program does the same.
+
+A program waiting for nothing but a resize is told that `main` cannot
+complete, since a resize listener keeps nothing running, so the resize row
+waits with a timer beside it.
+-}
+
+import Bytes exposing (Bytes)
+import ChildProcess
+import Console
+import FileSystem.Path as Path
+import Node
+import Process as Sleep
+import Source
+import Task exposing (Task)
+import Terminal
+import WebStream
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                when Array.get 2 env.args is
+                    Just mode ->
+                        child env mode
+
+                    Nothing ->
+                        ChildProcess.initialize |> Task.andThen (rows env)
+            )
+
+
+
+-- THE CHILD
+
+
+say : String -> Task x {}
+say s =
+    Console.write (s ++ "\n")
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+{-| `sh -c script`, waited for, its standard output. -}
+shell : ChildProcess.Permission -> String -> Task x String
+shell cp script =
+    ChildProcess.run cp "sh" [ "-c", script ] ChildProcess.defaultRunOptions
+        |> Task.map (\ok -> String.trim (text ok.stdout))
+        |> Task.onError (\_ -> Task.succeed "the shell failed")
+
+
+{-| The terminal's canonical and echo modes, as `stty` reads them on it. -}
+modes : ChildProcess.Permission -> Task x String
+modes cp =
+    shell cp "stty -a < /dev/tty | tr ' ;' '\\n\\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+
+
+{-| A shell, gone at once, whose child continues this program after a
+while. Its output is not the run's, so the run does not wait for it. -}
+continueLater : ChildProcess.Permission -> Task x {}
+continueLater cp =
+    shell cp "(sleep 0.5; kill -CONT $PPID) >/dev/null 2>&1 &" |> Task.map (\_ -> {})
+
+
+{-| stdin made raw with `<R>` to restore, then the mode's body. -}
+raw : (Terminal.Configuration -> ChildProcess.Permission -> Task x {}) -> Task x {}
+raw body =
+    Task.map2 (\t p -> { terminal = t, process = p }) Terminal.initialize ChildProcess.initialize
+        |> Task.andThen
+            (\got ->
+                when got.terminal is
+                    Just terminal ->
+                        Terminal.setStdInRawMode terminal.permission True
+                            |> Task.andThen (\_ -> Terminal.setRestoreBytes terminal.permission (Bytes.fromString "<R>"))
+                            |> Task.andThen (\_ -> body terminal got.process)
+
+                    Nothing ->
+                        say "not a terminal"
+            )
+
+
+deeper : Int -> Int
+deeper n =
+    1 + deeper (n + 1)
+
+
+signalled : String -> Task x {}
+signalled name =
+    raw
+        (\_ cp ->
+            say "signalling"
+                |> Task.andThen (\_ -> shell cp ("kill -" ++ name ++ " $PPID"))
+                |> Task.andThen (\_ -> Sleep.sleep 1000)
+                |> Task.andThen (\_ -> say "not ended")
+        )
+
+
+child : Node.Environment -> String -> Task Never {}
+child env mode =
+    when mode is
+        "returns" ->
+            raw (\_ cp -> modes cp |> Task.andThen (\m -> say ("during: " ++ m)))
+
+        "exit" ->
+            raw (\_ _ -> say "exiting" |> Task.andThen (\_ -> Node.exitWithCode 3))
+
+        "crash" ->
+            raw
+                (\_ _ ->
+                    say "crashing"
+                        |> Task.map
+                            (\_ ->
+                                if deeper 0 > 0 then
+                                    {}
+
+                                else
+                                    {}
+                            )
+                )
+
+        "term" ->
+            signalled "TERM"
+
+        "hup" ->
+            signalled "HUP"
+
+        "int" ->
+            signalled "INT"
+
+        "quit" ->
+            signalled "QUIT"
+
+        "listened" ->
+            raw
+                (\_ cp ->
+                    Source.new
+                        |> Task.andThen
+                            (\source ->
+                                Node.onSignalTerminate source "Terminate"
+                                    |> Task.andThen (\_ -> shell cp "kill -TERM $PPID")
+                                    |> Task.andThen (\_ -> Source.next source)
+                                    |> Task.andThen (\got -> say ("got " ++ Maybe.withDefault "nothing" got))
+                            )
+                )
+
+        "stopped" ->
+            Source.new
+                |> Task.andThen (\source -> Node.onSignalTerminate source "Terminate")
+                |> Task.andThen
+                    (\listener ->
+                        raw
+                            (\_ cp ->
+                                Node.removeListener listener
+                                    |> Task.andThen (\_ -> say "listener removed, signalling")
+                                    |> Task.andThen (\_ -> shell cp "kill -TERM $PPID")
+                                    |> Task.andThen (\_ -> Sleep.sleep 1000)
+                                    |> Task.andThen (\_ -> say "not ended")
+                            )
+                    )
+
+        "ignored" ->
+            raw
+                (\_ cp ->
+                    shell cp "kill -HUP $PPID"
+                        |> Task.andThen (\_ -> Sleep.sleep 300)
+                        |> Task.andThen (\_ -> say "still here")
+                )
+
+        "suspend" ->
+            raw
+                (\terminal cp ->
+                    continueLater cp
+                        |> Task.andThen (\_ -> say "suspending")
+                        |> Task.andThen (\_ -> Terminal.suspend terminal.permission)
+                        |> Task.andThen (\_ -> modes cp)
+                        |> Task.andThen (\m -> say ("continued, during: " ++ m))
+                )
+
+        "tstp" ->
+            raw
+                (\_ cp ->
+                    continueLater cp
+                        |> Task.andThen (\_ -> say "stopping")
+                        |> Task.andThen (\_ -> shell cp "kill -TSTP $PPID")
+                        |> Task.andThen (\_ -> modes cp)
+                        |> Task.andThen (\m -> say ("continued, during: " ++ m))
+                )
+
+        "resize" ->
+            raw
+                (\terminal _ ->
+                    Source.new
+                        |> Task.andThen
+                            (\source ->
+                                Terminal.onResize terminal.permission source identity
+                                    |> Task.andThen (\_ -> say "ready")
+                                    |> Task.andThen (\_ -> Task.race (Source.next source) [ Sleep.sleep 5000 |> Task.map (\_ -> Nothing) ])
+                                    |> Task.andThen
+                                        (\got ->
+                                            when got is
+                                                Just s ->
+                                                    say ("resized to " ++ String.fromInt s.columns ++ " by " ++ String.fromInt s.rows)
+
+                                                Nothing ->
+                                                    say "no resize in 5 s"
+                                        )
+                                    |> Task.andThen (\_ -> Node.exit)
+                            )
+                )
+
+        "bytes" ->
+            raw
+                (\_ _ ->
+                    say "ready"
+                        |> Task.andThen (\_ -> WebStream.read env.stdin)
+                        |> Task.map (\bytes -> Bytes.toHexString { padding = False } bytes)
+                        |> Task.onError (\_ -> Task.succeed "the read failed")
+                        |> Task.andThen (\hex -> say ("read " ++ hex))
+                        |> Task.andThen (\_ -> Node.exit)
+                )
+
+        "restore" ->
+            raw
+                (\terminal cp ->
+                    Terminal.setStdInRawMode terminal.permission False
+                        |> Task.andThen (\_ -> Terminal.setRestoreBytes terminal.permission Bytes.empty)
+                        |> Task.andThen (\_ -> modes cp)
+                        |> Task.andThen (\m -> say ("after restore: " ++ m))
+                )
+
+        "size" ->
+            raw (\terminal _ -> say (String.fromInt terminal.columns ++ " by " ++ String.fromInt terminal.rows))
+
+        "initialize" ->
+            Terminal.initialize
+                |> Task.andThen
+                    (\got ->
+                        when got is
+                            Just _ ->
+                                say "a terminal"
+
+                            Nothing ->
+                                say "not a terminal"
+                    )
+
+        _ ->
+            say ("no such mode " ++ mode)
+
+
+
+-- THE ROWS
+
+
+rows : Node.Environment -> ChildProcess.Permission -> Task Never {}
+rows env cp =
+    [ row "a return" (onTerminal env cp "plain" "returns")
+    , row "exitWithCode 3" (onTerminal env cp "plain" "exit")
+    , row "a crash, the stack exhausted" (onTerminal env cp "plain" "crash")
+    , row "SIGTERM" (onTerminal env cp "plain" "term")
+    , row "SIGHUP" (onTerminal env cp "plain" "hup")
+    , row "SIGINT" (onTerminal env cp "plain" "int")
+    , row "SIGQUIT" (onTerminal env cp "plain" "quit")
+    , row "SIGTERM listened for" (onTerminal env cp "plain" "listened")
+    , row "SIGTERM after its listener was removed" (onTerminal env cp "plain" "stopped")
+    , row "SIGHUP ignored from the start" (onTerminal env cp "ignore-hup" "ignored")
+    , row "suspend, then continued" (onTerminal env cp "plain" "suspend")
+    , row "SIGTSTP nobody listens for" (onTerminal env cp "plain" "tstp")
+    , row "a resize" (onTerminal env cp "resize" "resize")
+    , row "Ctrl-C, Ctrl-Z and Up typed" (onTerminal env cp "type:031a1b5b41" "bytes")
+    , row "setStdInRawMode False" (onTerminal env cp "plain" "restore")
+    , row "the size" (onTerminal env cp "plain" "size")
+    , row "initialize on pipes" (piped env cp)
+    ]
+        |> Array.foldl (\next acc -> acc |> Task.andThen (\_ -> next)) (Task.succeed {})
+
+
+row : String -> Task Never String -> Task Never {}
+row name task =
+    task |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+{-| The child on a terminal of 80 by 24, by the driver, with `action` done
+when it writes `ready`. Its output shown with its `\r` and `\n`. -}
+onTerminal : Node.Environment -> ChildProcess.Permission -> String -> String -> Task Never String
+onTerminal env cp action mode =
+    ChildProcess.run cp "python3" [ "-c", driver, action, "node", Path.toPosixString env.applicationPath, mode ] ChildProcess.defaultRunOptions
+        |> Task.map (\ok -> shown (text ok.stdout))
+        |> Task.onError (\_ -> Task.succeed "the driver failed")
+
+
+piped : Node.Environment -> ChildProcess.Permission -> Task Never String
+piped env cp =
+    ChildProcess.run cp "node" [ Path.toPosixString env.applicationPath, "initialize" ] ChildProcess.defaultRunOptions
+        |> Task.map (\ok -> shown (text ok.stdout))
+        |> Task.onError (\_ -> Task.succeed "the run failed")
+
+
+shown : String -> String
+shown s =
+    s |> String.replace "\u{000D}" "\\r" |> String.replace "\n" "\\n"
+
+
+{-| Runs a command on a new pseudo-terminal of 80 by 24 that is its
+controlling terminal, and prints what it wrote, then its status and the
+terminal's modes. Its first argument is what to do when the child writes
+`ready`: `resize` to 100 by 30, `type:` and the bytes in hex to type them,
+`ignore-hup` to start the child with `SIGHUP` ignored, or `plain`. The lines
+of a JavaScript stack trace are left out, since they name the workspace. -}
+driver : String
+driver =
+    String.join "\n"
+        [ "import os, sys, fcntl, termios, struct, signal, select"
+        , "action, cmd = sys.argv[1], sys.argv[2:]"
+        , "m, s = os.openpty()"
+        , "fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('4H', 24, 80, 0, 0))"
+        , "pid = os.fork()"
+        , "if pid == 0:"
+        , "    os.close(m); os.setsid(); fcntl.ioctl(s, termios.TIOCSCTTY, 0)"
+        , "    for f in (0, 1, 2): os.dup2(s, f)"
+        , "    if action == 'ignore-hup': signal.signal(signal.SIGHUP, signal.SIG_IGN)"
+        , "    os.execvp(cmd[0], cmd)"
+        , "out, done, status = b'', False, None"
+        , "while True:"
+        , "    r, _, _ = select.select([m], [], [], 0.05)"
+        , "    if r:"
+        , "        out += os.read(m, 65536)"
+        , "        if not done and b'ready' in out:"
+        , "            done = True"
+        , "            if action == 'resize': fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('4H', 30, 100, 0, 0))"
+        , "            if action.startswith('type:'): os.write(m, bytes.fromhex(action[5:]))"
+        , "    elif status is not None: break"
+        , "    if status is None:"
+        , "        p, st = os.waitpid(pid, os.WNOHANG)"
+        , "        if p: status = os.waitstatus_to_exitcode(st)"
+        , "lflag = termios.tcgetattr(m)[3]"
+        , "after = ('icanon' if lflag & termios.ICANON else '-icanon') + ' ' + ('echo' if lflag & termios.ECHO else '-echo')"
+        , "text = ''.join(l for l in out.decode('utf-8', 'replace').splitlines(True) if not l.startswith('    at '))"
+        , "sys.stdout.write(text + 'status ' + str(128 - status if status < 0 else status) + ', after: ' + after)"
+        ]

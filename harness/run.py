@@ -639,6 +639,10 @@ class GengHaskell(GrenJsTarget):
                 # Dnene132's `ChildProcess.ProgramEnding`: the fork's `node`
                 # says how a failed run ended, where stock has `exitCode`.
                 "childprocess-ending",
+                # Dgmk116: the fork's `node` writes a program's restore bytes
+                # and puts stdin back at every ending (`Terminal.setRestoreBytes`,
+                # `suspend`, m4-terminal.md §TU15); stock has neither.
+                "terminal-restore",
                 # Dnene137: a project's own module takes the name of a core
                 # module that is not a default import; stock refuses it.
                 "local-wins-over-core",
