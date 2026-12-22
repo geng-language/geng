@@ -8,7 +8,8 @@ can learn about the terminal it is in. The second is the loop: whether a TUI is
 a TEA program, given that bubbletea's TEA leaves too much work to the app
 writer. Decisions are in §TU12 (Dgmk107, Dgmk115). §TU11's questions are answered;
 §TU13 surveys layer 3, the terminal device, and its §TU13.5 has the next
-questions. Section numbers are §TU*n*.
+questions; §TU16 looks again at the BEAM and Windows, and its §TU16.6 asks
+Q9 to Q11. Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
 document proposes no names.
@@ -810,3 +811,204 @@ the old has not). §TU14 moved it and its gates did not run `simulation`.
 
 What layer 3 still lacks: Windows' console (`SetConsoleMode`, after the
 first release), and the BEAM, whose raw reads §TU13.1 found do not arrive.
+
+## TU16 · Layer 3 on the BEAM and on Windows: a second look, 2026-12-22
+
+Gilbert asked for both to be looked at again, and for the BEAM, whether any
+program already does what layer 3 does. Everything in this section was
+measured on gmktec7 (the BEAM) and on beelink1 (Windows 11, build 26300), with
+the probes in `bench/terminal-layer3/`, unless it says it was read in source.
+Two surveys read the sources of the projects named below (cloned 2026-12-22).
+
+### TU16.1 · The BEAM: why §TU13.1's reads were empty
+
+**`shell:start_interactive({noshell, raw})` came in OTP 28.0** (erlang/otp
+PR #8962, "Implement lazy-read and noshell raw mode"). Before it, the function
+has no clause for the tuple. Read in OTP 27.3.4.17's `shell.erl` and
+`user_drv.erl`: the tuple is taken for the name of an initial shell, so
+`user_drv` makes the terminal raw (`prim_tty:reinit`), prints the banner and
+starts a new `group`, which becomes the current one. `group:start_shell`
+answers `ok` for a shell it does not know, so no shell runs, and typed bytes
+go to that group, never to `user`. That is why OTP 27 printed the banner under
+`-noshell`, answered `ok`, and gave no byte to any read. **The answer `ok` cannot
+tell 27 from 28**; only `erlang:system_info(otp_release)` can.
+
+The same `erl -noshell -eval` program, typed `abc` on a pty:
+
+| OTP | `io:get_chars("", 3)` |
+|---|---|
+| 26.2.5.6 | nothing in 6 s, banner printed |
+| 27.3.4.17 (the devbox pin, `devbox.json`) | nothing in 6 s, banner printed |
+| 28.5.0.5 | `"abc"` |
+| 29.0-rc1 | `"abc"` |
+
+### TU16.2 · The BEAM on OTP 28
+
+Measured on 28.5.0.5. The reads also work from an escript (`-escript main`,
+as Geng's programs start) and under `-noinput` (as a release's `foreground`
+starts, `geng_release.erl:271`). `start_interactive` reads again even then.
+
+- **While raw**: `-icanon -echo -opost`, but **`isig` and `iexten` stay on**
+  (`prim_tty_nif.c` clears only `ICANON ECHO ICRNL ISTRIP OPOST`, read in
+  source). So Ctrl-C is a signal: under `erl`, the `BREAK` menu; under escript,
+  the program dies by `SIGINT` (status −2 from python). Output needs its own
+  `\r\n`.
+- **Ctrl-C as a byte.** `os:cmd("stty -F /proc/" ++ os:getpid() ++ "/fd/0
+  -isig -iexten")` after `start_interactive` gave `[3,26,28]` for Ctrl-C,
+  Ctrl-Z, Ctrl-\. `os:cmd`'s child has no controlling terminal
+  (`erl_child_setup` calls `setsid`), so `stty < /dev/tty` fails with "No such
+  device or address", and the device has to be named.
+- **Put back by the VM at every ending measured**: return, `halt(3)`, a crash,
+  `SIGTERM` (status 0), `SIGHUP`, `SIGQUIT`, and `SIGKILL` (read a second
+  after the kill, `icanon echo`). It also restores what `stty -isig` changed:
+  the VM restores the modes it saved at boot (`erl_child_setup.c` when the
+  beam's socket closes, `sys_tty_reset` at halt, read in source). §TU16's
+  first run read the modes at once after `SIGKILL` and saw `-icanon -echo`;
+  a second later they were back, so that was a race with `erl_child_setup`.
+  `SIGTSTP` stops the program with the terminal left raw while stopped.
+- **Resize**: after `SIGWINCH`, `io:columns()` and `io:rows()` answer the
+  new 100 and 30. On 28, `prim_tty` has already called `os:set_signal(sigwinch,
+  handle)`, so a handler added to `erl_signal_server` gets `sigwinch` (read
+  in Termite's source and measured by the survey). OTP 27's kernel has no
+  `sigwinch`.
+- **Both standard input and output must be terminals**: with stdout piped,
+  `start_interactive({noshell, raw})` answers `{error, enotsup}` (survey,
+  measured).
+- **OTP 27 can still be raw**, without `start_interactive`:
+  `os:cmd("stty -icanon -echo min 1 -F /proc/<pid>/fd/0")` and then
+  `io:get_chars("", 1)` read `"x"`, and the VM put the modes back at `halt()`.
+  Under `-noinput` the survey read it with `open_port({fd,0,1}, [in, binary,
+  stream])`. Neither gives `sigwinch` on 27.
+
+### TU16.3 · What BEAM programs do
+
+| project | OTP | raw | reading | resize | Ctrl-C, putting back |
+|---|---|---|---|---|---|
+| OTP's own guide, "Creating a terminal application" | 28+ | `start_interactive({noshell, raw})` in an escript | `io:get_chars("", 1024)` | — | `{noshell, cooked}` in `after` |
+| Termite (Breeze builds on it) | 26+ | on 28, `start_interactive`; before, the private `prim_tty:init`, with record layouts per OTP version | a reader process, `IO.getn("")` | `os:set_signal(sigwinch, handle)` and `erl_signal_server` | none of its own |
+| etui (Gleam) | 28+ | `start_interactive`, then `stty -ixon` | a registered reader process, `io:get_chars("", 128)` | polls `io:columns` | `{noshell, cooked}`, `stty sane`, and a `/bin/sh` watchdog |
+| TermUI | 28; `stty` before | `start_interactive` and `stty` anyway | a task around `io:get_chars("", 1)` | `sigwinch` handler | cooked, and a saved `stty -g` |
+| Tela | 28 | `start_interactive` | `io:get_chars("", 1024)` | `io:columns` | cooked |
+| ExRatatui, Orange | 26+ | a Rust NIF, crossterm's `enable_raw_mode` | a dirty-IO NIF | crossterm's resize event | ExRatatui parks OTP's own `user_drv_reader`, since two readers split the bytes |
+| ex_termbox (Ratatouille) | older | a C NIF, termbox (clears `ISIG` too) | a NIF thread that sends messages | termbox's `SIGWINCH` | `tb_shutdown` |
+| Garnish | — | none: an `:ssh` server channel, the client's pty is raw | ssh data messages | ssh `window_change` | the ssh client |
+
+So on 28 and later, the BEAM's TUI libraries converge on `start_interactive`,
+one reader process, and `sigwinch` through `erl_signal_server`. None of the
+libraries the surveys read turns `isig` off. etui's comment says it is off,
+which on Linux it is not (measured above).
+
+### TU16.4 · Windows: what the libraries do
+
+Read in source (libuv `src/win/tty.c`, crossterm, golang.org/x/term,
+bubbletea with ultraviolet, prompt_toolkit, Textual, microsoft/terminal's
+`src/host`, and Microsoft's console docs):
+
+- **Raw** is `SetConsoleMode` on input without `LINE`, `ECHO` and
+  `PROCESSED`, and with `ENABLE_VIRTUAL_TERMINAL_INPUT` (libuv, x/term,
+  bubbletea, prompt_toolkit, Textual; crossterm does not set VT input). Output
+  adds `ENABLE_VIRTUAL_TERMINAL_PROCESSING`, and bubbletea also adds
+  `DISABLE_NEWLINE_AUTO_RETURN`.
+- **Reading**: every library but x/term reads `INPUT_RECORD`s with
+  `ReadConsoleInputW`, even with VT input on, taking each key-down record's
+  `uChar` as one UTF-16 unit of the VT stream. Microsoft's docs say why:
+  `ReadFile` and `ReadConsole` drop the size events ("Applications that must
+  be aware of window size changes will still need to use ReadConsoleInput").
+- **Resize** is `WINDOW_BUFFER_SIZE_EVENT`, sent only with
+  `ENABLE_WINDOW_INPUT`. It carries the buffer's size, and on the classic
+  console that is the scrollback, not the window. Libraries treat it as a
+  notice and read the window from `GetConsoleScreenBufferInfo`. libuv also
+  watches `EVENT_CONSOLE_LAYOUT`, and prompt_toolkit polls every 0.5 s.
+- **No job control.** Ctrl-Z is a character, and bubbletea's
+  `suspendSupported` is false.
+- **Putting back**: only on a normal exit (libuv's `uv_tty_reset_mode`,
+  x/term's `Restore`, ratatui's panic hook). No library installs an exception
+  filter, so a crash or `TerminateProcess` leaves the console as it was.
+- **Control events** (`SetConsoleCtrlHandler`): `CTRL_BREAK` is always a
+  signal, even when raw. `CTRL_CLOSE` gives the handler 5 s. `CTRL_LOGOFF`
+  and `CTRL_SHUTDOWN` reach only services.
+- **Wine is no stand-in**: its conhost stores `ENABLE_VIRTUAL_TERMINAL_INPUT`
+  and ignores it. It turns the Unix tty's bytes into VK records, with `uChar`
+  0 for the arrows. It never turns a pty resize into a size event, and it does
+  not parse VT output (wine 8233e7e's `programs/conhost`). So the harness's
+  `geng-c-windows` cannot test layer 3. A real machine has to, through ConPTY,
+  as `bench/windows-kit` already does.
+
+### TU16.5 · Windows, measured on beelink1
+
+`host.exe` ran each child on an 80 by 24 pseudo console (ConPTY), and the
+child set input to `ENABLE_WINDOW_INPUT | ENABLE_VIRTUAL_TERMINAL_INPUT`
+(`0208`) and added `VT_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN` to output.
+Before it, input was `01f7` and output `0007`.
+
+| case | what the child read or did | modes the next program saw |
+|---|---|---|
+| typed `a`, Ctrl-C, Up | key records with `uChar` `0061`, `0003`, `001b 005b 0041`; Ctrl-C was a byte, not an event | — |
+| resized to 100 by 30 | one size event, `100x30`, and the window `100x30` (a pseudo console's buffer is its window) | — |
+| restored, then exited | — | `01f7` / `0007`, as before |
+| exited without restoring | — | `0017` / `000f` |
+| crashed (access violation, `c0000005`) | — | `0017` / `000f` |
+| `TerminateProcess` | — | `0017` / `000f` |
+| under `cmd /c`, without restoring | — | `01f7` / `0007` inside cmd, right after: cmd puts both back |
+| under `powershell -Command` (5.1), without restoring | — | **`0208`** / `0007` inside PowerShell: input left raw for the next program |
+| the console closed while raw | the handler got `CTRL_CLOSE_EVENT` (2) | — |
+
+Two things only measurement showed. The console does not fully keep a mode
+left behind: input came back as `0017` (line, echo, processed, mouse; VT input
+gone). Whether the pseudo console or the next attach does that is not known.
+But output kept `DISABLE_NEWLINE_AUTO_RETURN`, so the next program's `\n`
+does not return the cursor. And PowerShell 5.1 does not put the input mode
+back between the programs it runs, as cmd does, so a program that crashes
+while raw leaves PowerShell's next program reading a raw console. That is
+what github/copilot-cli#1424 reports.
+
+### TU16.6 · What it means, and the questions
+
+**For the BEAM**, layer 3 is buildable on OTP 28 the way the BEAM's own
+libraries do it. That means `start_interactive({noshell, raw})`, one reader
+process, `sigwinch` through `erl_signal_server`, and `{noshell, cooked}` as
+`restore`. The VM already puts the terminal back at every ending measured,
+`SIGKILL` included, which neither `os` nor node does; only the restore bytes
+need writing, at `init:stop` and in the crash path. Two things differ from
+`os` and node:
+
+- `isig` stays on. For Ctrl-C to be a key, as it is on `os` and node, the
+  runtime runs `stty -F /proc/<pid>/fd/0 -isig -iexten`. That path is
+  Linux-only (macOS has no `/proc/<pid>/fd`), and the VM undoes it at exit.
+- `SIGTSTP` stops the program raw. A handler in `erl_signal_server` can put
+  the terminal back before stopping, as on `os`. Measuring that is left for
+  the build.
+
+**For Windows**, the shape is the libraries', with the endings `os` already
+has on Linux:
+
+- raw: `SetConsoleMode` (`0208` in, plus VT processing out);
+- reading: `ReadConsoleInputW` once the console is raw, the key records'
+  `uChar`s as UTF-8 bytes, and the size events as `onResize` (the window read
+  from `GetConsoleScreenBufferInfo`);
+- putting back: an `atexit` handler, `geng_dying`, and an unhandled-exception
+  filter for the crash, which the measurements show leaves output wrong. Then
+  a console control handler for `CTRL_BREAK` and `CTRL_CLOSE`;
+- `suspend` refused, as `Suspend` and `Continue` already are (§TU14).
+
+The harness cannot run it under Wine, so its test would be a
+`bench/windows-kit` probe on beelink1.
+
+**Q9. Which OTP does the BEAM's layer 3 need?**
+- (a) Move the devbox pin to OTP 28 and refuse `Beam.Terminal` below 28,
+  read from `otp_release`.
+- (b) Also support 26 and 27 through `stty` on the process's own fd 0, with
+  no resize events.
+
+Proposed: (a). It is what the BEAM's libraries settled on, and (b) is a
+second path, Linux-only and with no resize. The pin moves everything the BEAM
+target builds, so the move would land as its own commit with its gates.
+
+**Q10. On the BEAM, does Ctrl-C become a key, through `stty -isig`?** The
+choice is between the same behaviour as `os` and node, and a mechanism that
+is Linux-only, a `stty` child, and outside OTP's own raw mode. Proposed:
+yes, on Linux. Where `/proc` is missing, `makeRaw` keeps `isig` on and says so
+in its docs.
+
+**Q11. Windows' layer 3: now, or after the first release as §TU13.5 had
+it?** Proposed: now, since beelink1 can test it and the shape is known.
