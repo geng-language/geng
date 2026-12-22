@@ -527,6 +527,15 @@ measurement. §TU12, Dgmk115.*
   version, so layer 1 depends on `unicode` rather than carrying a table.
   Q4, the lone-ESC timeout's default, is measured over a real ssh link
   before a number is chosen, when layer 1's decoder is built.
+- **Dgmk116 · Layer 3 is `Os.Terminal` and node's `Terminal`, a restore the
+  runtime owns, and restore bytes the program hands it** (Gilbert,
+  2026-12-21; §TU13.5 Q6 to Q8). `os` gets a module of its own, `Os.Terminal`,
+  and `Os.Env.standardOutputTerminal` stays. While the terminal is raw, a
+  terminating signal nobody listens for (`Terminate`, `Hangup`, `Interrupt`,
+  `Quit`) restores the terminal and then ends the program, always, with no
+  call to turn it on; a program that never makes its terminal raw is
+  unchanged. What undoes the program's modes is a byte string layer 3 writes
+  as it was given, so layer 3 does not grow with layer 1's vocabulary.
 
 ## TU13 · Layer 3, the terminal device: survey, 2026-12-21
 
@@ -643,6 +652,8 @@ turns into `SIGWINCH` for the program. Suspend is `SIGTSTP` from outside, then
 tmux.
 
 ### TU13.5 · Questions
+
+*Answered 2026-12-21 as leaned: §TU12, Dgmk116.*
 
 - **Q6. `Os.Terminal` a module of its own,** or these in `Os.Env` beside
   `standardOutputTerminal`? Leaning: its own, since it has a permission and
