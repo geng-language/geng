@@ -476,6 +476,10 @@ the platform runtime.
 
 ## TU11 · Questions for Gilbert
 
+*Answered 2026-12-21: Q1 to Q3 as leaned, with one new repository,
+`geng-language/terminal`; Q5 by `std/unicode` on `main`; Q4 waits for its
+measurement. §TU12, Dgmk115.*
+
 - **Q1. Layer 1, standard from the start or hosted until it settles?**
   Leaning: hosted, and promoted once its API has had a real program against
   it. That is the path argparse took before Dgmk97.
@@ -508,3 +512,17 @@ the platform runtime.
   AnyWidget s`) would keep the state a value. They are held in the register
   (`open-items.md`, "Existential types"), with the design sketched and what
   they need first.
+- **Dgmk115 · Layer 3 is built first, in the platform packages; layers 1, 2
+  and 4 are hosted, together, in `geng-language/terminal`** (Gilbert,
+  2026-12-21; §TU11 Q1 to Q3). The order is bottom up: layer 3 for `os` and
+  node, then layer 1's decoder with `vt`'s round trip (§TU10), then layer 2
+  with `vt` as the terminal under test, and only then the framework, against
+  one real program. Layer 1 is hosted until such a program has used its API,
+  as argparse was before Dgmk97, and is promoted then if it earns it. The
+  three hosted layers share one repository while they move together, and
+  split later if they need to.
+  Q5 is settled on `main`: the width table is `std/unicode`'s
+  `Unicode.Width` (`m4-unicode.md` UN7, Dgmk110), at `core`'s Unicode
+  version, so layer 1 depends on `unicode` rather than carrying a table.
+  Q4, the lone-ESC timeout's default, is measured over a real ssh link
+  before a number is chosen, when layer 1's decoder is built.
