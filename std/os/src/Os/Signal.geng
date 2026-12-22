@@ -35,8 +35,8 @@ from a shell, whatever this one listens for.
 On Windows, which has no signals one program sends another, these are a
 console's control events: Ctrl-C and Ctrl-Break are `Interrupt`, the console
 closing and the system shutting down are `Terminate`, and the user logging off
-is `Hangup`. `Quit`, `User1` and `User2` have no event, and listening for one
-fails, naming it. Windows ends a program a few seconds after its console
+is `Hangup`. `Quit`, `User1`, `User2`, `WindowChange`, `Suspend` and
+`Continue` have no event, and listening for one fails, naming it. Windows ends a program a few seconds after its console
 closes, or after it is told of a shut-down or a log-off, whatever it does, so a
 program listening for `Terminate` or `Hangup` has that long to finish.
 
@@ -69,7 +69,22 @@ initialize =
 
 
 {-| The signals a program can listen for, by their POSIX names: `SIGHUP`,
-`SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1` and `SIGUSR2`.
+`SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1` and `SIGUSR2`, and three a
+terminal's program has: `SIGWINCH`, `WindowChange`, when its terminal changes
+size; `SIGTSTP`, `Suspend`, when it is asked to stop, as a shell's job is; and
+`SIGCONT`, `Continue`, when it goes on after being stopped.
+
+`WindowChange` and `Continue` end no program that does not listen for them,
+and `Suspend` stops one until it is continued. A program listening for
+`Suspend` is not stopped: it arrives in the source, and the program decides.
+[`Os.Terminal.suspend`](Os.Terminal#suspend) is how a program that has made
+its terminal raw stops itself after putting the terminal back. A terminal in
+raw mode sends no `Suspend` for Ctrl-Z: that is a byte the program reads.
+
+The system keeps only the later of `Suspend` and `Continue`: sending one drops
+the other if it has not yet been read. A program that listens for both acts on
+the one that came last, and may not see a `Suspend` that was followed at once
+by a `Continue`.
 
 `SIGKILL` and `SIGSTOP` cannot be listened for, on any system. `SIGCHLD` is
 not here, since `Os.Process.waitForExit` waits for a child without it, and
@@ -82,6 +97,9 @@ type Signal
     | Terminate
     | User1
     | User2
+    | WindowChange
+    | Suspend
+    | Continue
 
 
 {-| Listening for some signals, until [`stop`](#stop).
@@ -139,6 +157,15 @@ number signal =
         User2 ->
             12
 
+        WindowChange ->
+            28
+
+        Suspend ->
+            20
+
+        Continue ->
+            18
+
 
 {-| The C row emits only the numbers `number` gives, Linux's. -}
 fromNumber : Int -> Signal
@@ -158,6 +185,15 @@ fromNumber n =
 
         12 ->
             User2
+
+        18 ->
+            Continue
+
+        20 ->
+            Suspend
+
+        28 ->
+            WindowChange
 
         _ ->
             Terminate

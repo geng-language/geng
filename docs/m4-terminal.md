@@ -664,3 +664,77 @@ tmux.
   not make the terminal raw, and the alternative is §TU3's broken terminal.
 - **Q8. The restore bytes in layer 3.** Leaning: a byte string, not a set of
   typed modes, so that layer 3 does not grow with layer 1's vocabulary.
+
+## TU14 · Layer 3 on `os`, built, 2026-12-21
+
+§TU13.3's proposal for `os` on Linux, as Dgmk116 took it. node's half, the
+`--simulate` stand-ins and Windows' console are still to come; BEAM's layer 3
+waits for §TU13.1's finding (no raw reads) to be answered.
+
+**`Os.Signal`** gains `WindowChange` (`SIGWINCH`, 28), `Suspend` (`SIGTSTP`,
+20) and `Continue` (`SIGCONT`, 18). `Suspend` listened for does not stop the
+program: it is the program's to act on, with `Os.Terminal.suspend`. On Windows
+each is refused by name, as `Quit` and the user signals are.
+
+**`Os.Terminal`** (`std/os/src/Os/Terminal.geng`) is the surface §TU13.3
+gave, with two changes made while writing it. `raw` is `makeRaw`, since the
+name is a verb beside `restore`. `onResize` is `Task Error Listener`, not
+`Task x`, since it opens `Os.Signal`'s signalfd, which can fail as
+`Signal.listen` can. A resize listener is one of `Os.Signal`'s listeners
+(`geng_os_signal_listen_resize`), whose message is made of the size read when
+the signal is read, so changes close together arrive as one with the last
+size.
+
+**The restore** is `geng_os_terminal.c`'s `restore_now`: the restore bytes,
+copied outside the heap, written to standard output, then the termios
+`makeRaw` first found put back, with `write` and `tcsetattr` only. It is
+called:
+
+| ending | from |
+|---|---|
+| `main` completes, `exit`, `exitWithCode`, a crash | `atexit`, registered by the first `makeRaw` or `setRestoreBytes` |
+| the stack exhausted | `geng_dying`, a hook the runtime gained: `geng_sys_die` calls it before `_exit` (`internal/c-backend/runtime/geng.h`) |
+| `SIGTERM`, `SIGHUP`, `SIGINT`, `SIGQUIT` while raw, unlistened | a handler that restores, gives the signal its default and raises it again, so the status still says the signal |
+| `SIGTSTP` while raw, unlistened | a handler that restores, stops the process, and makes the terminal raw again when it is continued |
+
+A signal the program was started with ignored keeps its `SIG_IGN`: the
+handler is not put in. While a listener holds a signal, the handler is kept
+in `Os.Signal`'s `before`, which `give_back` puts back when the last listener
+stops (`geng_os_signal_fallback`). `restore` takes the handlers away with the
+raw mode; the restore bytes are still written at the end, raw or not.
+
+**Tested** by `corpus/accept/os-terminal`, whose program starts itself again
+on a pseudo-terminal of its own (`Os.Process`'s `Terminal`), under `sh -c`,
+with the ending as its argument, and has python3 wait for it and print its
+status, then `stty` print the terminal's modes. Eighteen rows: the eight
+endings above; a listened `SIGTERM`, which is the program's; a listener
+stopped, which gives `SIGTERM` back to the restore; `SIGHUP` ignored from the
+start, which stays ignored; `suspend` and an unlistened `SIGTSTP`, each
+continued by a shell the program started, with the modes raw again after;
+a resize to 100 by 30 read as `onResize`'s message; Ctrl-C, Ctrl-Z and Up
+typed, read as the bytes `031a1b5b41`; `restore`; the size; and
+`initialize` on pipes, `Nothing`. Each row's output shows the restore bytes,
+`<R>`, where the platform wrote them, and `icanon echo` after. The shell
+does not wait for the child itself because its message for a child ended by
+`SIGQUIT` adds "(core dumped)" or not as the machine has cores taken, which
+was measured here with `ulimit -c 0`.
+
+Each path was taken out in turn and the case run, and each failed rows:
+without the `atexit` call, the return, `exitWithCode`, crash, listened,
+ignored, suspend, `SIGTSTP`, resize, bytes and size rows end raw with no
+`<R>`; without `geng_dying`, the exhausted stack's; without the ending
+handlers, the four signals' and the stopped listener's; without the
+`SIGTSTP` handler, `SIGTSTP`'s, which stops with no `<R>` first; and with a
+started-ignored `SIGHUP` given the handler anyway, that row ends by 129. The
+case ran ten times in ten on `geng-c`, and passes on `geng-c-gc` and
+`geng-c-gcc`.
+
+`os-signal` gains a row in which the three new signals are listened for and
+read back, and `os-signal-windows` a row in which they are refused. The row
+sends each and reads it before sending the next. Its first version sent all
+three in one shell. It hung on all three native targets in the harness, and
+ran to its end once by hand and five times under strace: the kernel drops a
+pending `SIGCONT` when a stop signal is sent, and a pending stop signal when
+`SIGCONT` is. So a program that listens for both can miss one that comes
+while the other waits to be read. That is the kernel's, and a terminal
+program acts on whichever came last.

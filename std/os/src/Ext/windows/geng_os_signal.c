@@ -4,8 +4,8 @@
  * events, which the system hands a handler on a thread of its own, and those
  * are `Os.Signal`'s on Windows: Ctrl-C and Ctrl-Break are `Interrupt`, the
  * console closing and the system shutting down are `Terminate`, and the user
- * logging off is `Hangup`. `Quit`, `User1` and `User2` have no event, and
- * listening for one fails, naming it.
+ * logging off is `Hangup`. `Quit`, `User1`, `User2`, `WindowChange`, `Suspend`
+ * and `Continue` have no event, and listening for one fails, naming it.
  *
  * While anything listens, one handler is installed. An event a listener
  * wants is added to `pending`, and the first one since the loop last read it

@@ -1,0 +1,218 @@
+module Os.Terminal exposing
+    ( Listener
+    , Permission
+    , Size
+    , initialize
+    , makeRaw
+    , onResize
+    , restore
+    , setRestoreBytes
+    , size
+    , stop
+    , suspend
+    )
+
+{-| The program's own terminal: its standard input and output, made raw for a
+program that reads every key as it is typed, and put back as they were.
+
+    Os.Terminal.initialize
+        |> Task.andThen
+            (\maybe ->
+                when maybe is
+                    Just terminal ->
+                        Os.Terminal.makeRaw terminal
+                            |> Task.andThen (\_ -> Os.Terminal.setRestoreBytes terminal leaveAlternateScreen)
+                            |> Task.andThen (\_ -> run terminal)
+
+                    Nothing ->
+                        notATerminal
+            )
+
+**The terminal is put back however the program ends.** Whatever the program
+last gave [`setRestoreBytes`](#setRestoreBytes) is written to standard output,
+and the terminal's modes are put back as [`makeRaw`](#makeRaw) found them,
+when `main` completes, when [`Os.Env.exit`](Os.Env#exit) or
+[`Os.Env.exitWithCode`](Os.Env#exitWithCode) ends it, when it crashes, and
+when its stack is exhausted. That is done by the platform, not by a
+`Task.finally`, which none of those endings run. While the terminal is raw it
+is done too for `Terminate`, `Hangup`, `Interrupt` and `Quit` that the program
+does not listen for (`Os.Signal`), which then end the program as they would
+have; a signal the program was started with ignored stays ignored. Only
+`SIGKILL` ends a program with nothing put back.
+
+The restore bytes are whatever undoes what the program turned on, such as the
+alternate screen, mouse reporting or the keyboard protocol: this module writes
+them as they are, and does not know what they mean.
+
+On Windows, [`initialize`](#initialize) answers `Nothing` for now: its console
+is not yet a terminal this module can make raw.
+
+`docs/m4-terminal.md` §TU13 and Dgmk116 are the design.
+
+@docs Permission, initialize, Size, size
+@docs makeRaw, restore, setRestoreBytes
+@docs Listener, onResize, stop
+@docs suspend
+
+-}
+
+import Bytes exposing (Bytes)
+import Extern
+import Os.Error exposing (Error)
+import Os.Internal.Row as Row
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| The right to change the program's terminal. A terminal belongs to the
+whole program, so a package may not change it without being handed this.
+-}
+type Permission
+    = Permission
+
+
+{-| The `Permission`, when both standard input and standard output are a
+terminal, and `Nothing` otherwise, as when either is redirected to a file or
+a pipe. Only the application may call this, not a package it depends on.
+-}
+@capability
+initialize : Task x (Maybe Permission)
+initialize =
+    isTerminal
+        |> Task.map
+            (\yes ->
+                if yes == 1 then
+                    Just Permission
+
+                else
+                    Nothing
+            )
+
+
+{-| A terminal's size, in character cells.
+-}
+type alias Size =
+    { columns : Int
+    , rows : Int
+    }
+
+
+{-| The terminal's size now. A terminal that does not say its size is 0 by 0.
+-}
+size : Permission -> Task x Size
+size _ =
+    sizeExtern |> Task.map unpack
+
+
+unpack : Int -> Size
+unpack packed =
+    { columns = packed // 65536, rows = modBy 65536 packed }
+
+
+{-| Make the terminal raw: every byte typed is read as it is typed, none is
+echoed, and Ctrl-C, Ctrl-Z and Ctrl-\\ are bytes the program reads rather than
+signals. Output is written as it is, so a new line is `"\r\n"`.
+
+The first call keeps the terminal's modes as they are, which is what every
+ending puts back; calling it again changes nothing.
+-}
+makeRaw : Permission -> Task Error {}
+makeRaw _ =
+    makeRawExtern
+        |> Row.attempt "make the terminal raw" Nothing
+
+
+{-| Put the terminal's modes back as [`makeRaw`](#makeRaw) found them. The
+restore bytes are not written: the program writes what it wants then. A
+terminal that is not raw is left as it is.
+-}
+restore : Permission -> Task x {}
+restore _ =
+    restoreExtern
+
+
+{-| What to write to standard output when the program ends, to undo what it
+turned on, in place of what was given before. `Bytes.empty` writes nothing.
+It is written at every ending, raw or not.
+-}
+setRestoreBytes : Permission -> Bytes -> Task x {}
+setRestoreBytes _ bytes =
+    setRestoreBytesExtern bytes
+
+
+{-| Being told of the terminal's changes of size, until [`stop`](#stop).
+-}
+type Listener
+    = Listener Extern.Handle
+
+
+{-| Deliver the terminal's size into the source, made into a message, each
+time it changes (`SIGWINCH`), until the listener is stopped or the source is
+closed. Changes that come close together may arrive as one, which has the
+size after the last.
+
+It fails when the system will not open the descriptor signals are read from,
+as when the program has as many files open as it may.
+-}
+onResize : Permission -> Source msg -> (Size -> msg) -> Task Error Listener
+onResize _ events toMsg =
+    onResizeExtern events (\packed -> toMsg (unpack packed))
+        |> Row.attempt "listen for the terminal's size" Nothing
+        |> Task.map Listener
+
+
+{-| Stop a listener. Stopping one twice is not an error.
+-}
+stop : Listener -> Task x {}
+stop (Listener handle) =
+    stopExtern handle
+
+
+{-| Stop the program as a shell's Ctrl-Z would, until it is continued: the
+restore bytes are written and the terminal's modes put back first, and when
+the program is continued (`SIGCONT`, as a shell's `fg` sends) the terminal is
+made raw again if it was, and this answers. The program then writes again
+whatever its restore bytes undid, and draws its screen again.
+
+A program that listens for `Os.Signal.Suspend` calls this when one comes. One
+that does not is stopped the same way while its terminal is raw, but is not
+told when it is continued.
+-}
+suspend : Permission -> Task x {}
+suspend _ =
+    suspendExtern
+
+
+-- EXTERNS
+
+
+@extern(c, "geng_os_terminal_is")
+isTerminal : Task x Int
+
+
+@extern(c, "geng_os_terminal_size")
+sizeExtern : Task x Int
+
+
+@extern(c, "geng_os_terminal_make_raw")
+makeRawExtern : Task Int {}
+
+
+@extern(c, "geng_os_terminal_restore")
+restoreExtern : Task x {}
+
+
+@extern(c, "geng_os_terminal_set_restore_bytes")
+setRestoreBytesExtern : Bytes -> Task x {}
+
+
+@extern(c, "geng_os_terminal_suspend")
+suspendExtern : Task x {}
+
+
+@extern(c, "geng_os_signal_listen_resize")
+onResizeExtern : Source msg -> (Int -> msg) -> Task Int Extern.Handle
+
+
+@extern(c, "geng_os_signal_stop")
+stopExtern : Extern.Handle -> Task x {}
