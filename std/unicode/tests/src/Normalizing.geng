@@ -1,0 +1,88 @@
+module Normalizing exposing (normalizingSuite)
+
+{-| `Unicode.Normalize` against `UnicodeData.txt`'s decompositions and classes,
+`DerivedNormalizationProps.txt` and rows of `NormalizationTest.txt` at the
+pinned version. `corpus/accept/unicode-normalize-conformance` runs the whole
+of that file.
+
+The answers are read from the files, not from a run (D68). `docs/m4-unicode.md`
+UN16.
+
+@docs normalizingSuite
+
+-}
+
+import Expect
+import Task
+import Test
+import Unicode.Normalize as Normalize
+
+
+{-| -}
+normalizingSuite : Test.Suite
+normalizingSuite =
+    Test.suite
+        { name = "Unicode.Normalize"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = Test.noTearDown
+        , tests =
+            Array.map
+                (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want row.got))
+                forms
+                ++ Array.map
+                    (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want row.got))
+                    checks
+        }
+
+
+forms : Array { name : String, got : String, want : String }
+forms =
+    [ { name = "nfc composes e and an acute", got = Normalize.nfc "e\u{0301}", want = "\u{00E9}" }
+    , { name = "nfd decomposes é", got = Normalize.nfd "\u{00E9}", want = "e\u{0301}" }
+    , { name = "nfc composes A and a ring", got = Normalize.nfc "A\u{030A}", want = "\u{00C5}" }
+    , { name = "nfc maps the angstrom sign onto Å", got = Normalize.nfc "\u{212B}", want = "\u{00C5}" }
+    , { name = "nfd decomposes the angstrom sign fully", got = Normalize.nfd "\u{212B}", want = "A\u{030A}" }
+    , { name = "nfc maps the ohm sign onto omega", got = Normalize.nfc "\u{2126}", want = "\u{03A9}" }
+    , { name = "nfc composes a Hangul LV syllable", got = Normalize.nfc "\u{1100}\u{1161}", want = "\u{AC00}" }
+    , { name = "nfc composes a Hangul LVT syllable", got = Normalize.nfc "\u{1100}\u{1161}\u{11A8}", want = "\u{AC01}" }
+    , { name = "nfc composes an LV syllable with a trailing consonant", got = Normalize.nfc "\u{AC00}\u{11A8}", want = "\u{AC01}" }
+    , { name = "nfd decomposes an LVT syllable", got = Normalize.nfd "\u{AC01}", want = "\u{1100}\u{1161}\u{11A8}" }
+    , { name = "nfd decomposes the last syllable", got = Normalize.nfd "\u{D7A3}", want = "\u{1112}\u{1175}\u{11C2}" }
+    , { name = "nfd puts a mark below before one above", got = Normalize.nfd "a\u{0301}\u{0323}", want = "a\u{0323}\u{0301}" }
+    , { name = "nfd keeps two marks of one class in their order", got = Normalize.nfd "a\u{0301}\u{0300}", want = "a\u{0301}\u{0300}" }
+    , { name = "nfc composes after reordering", got = Normalize.nfc "a\u{0302}\u{0323}", want = "\u{1EAD}" }
+    , { name = "NormalizationTest.txt: nfc of Ḋ and a dot below", got = Normalize.nfc "\u{1E0A}\u{0323}", want = "\u{1E0C}\u{0307}" }
+    , { name = "NormalizationTest.txt: nfd of Ḋ and a dot below", got = Normalize.nfd "\u{1E0A}\u{0323}", want = "D\u{0323}\u{0307}" }
+    , { name = "nfc does not compose an excluded composite", got = Normalize.nfc "\u{0958}", want = "\u{0915}\u{093C}" }
+    , { name = "nfc leaves a mark at the start alone", got = Normalize.nfc "\u{0301}e", want = "\u{0301}e" }
+    , { name = "nfc leaves ASCII alone", got = Normalize.nfc "hello", want = "hello" }
+    , { name = "nfkd of the empty string", got = Normalize.nfkd "", want = "" }
+    , { name = "nfc keeps the fi ligature", got = Normalize.nfc "\u{FB01}", want = "\u{FB01}" }
+    , { name = "nfkc unfolds the fi ligature", got = Normalize.nfkc "\u{FB01}", want = "fi" }
+    , { name = "nfkd unfolds the fi ligature", got = Normalize.nfkd "\u{FB01}", want = "fi" }
+    , { name = "nfkc maps a superscript two onto 2", got = Normalize.nfkc "x\u{00B2}", want = "x2" }
+    , { name = "nfkc maps a circled one onto 1", got = Normalize.nfkc "\u{2460}", want = "1" }
+    , { name = "nfkc maps a fullwidth A onto A", got = Normalize.nfkc "\u{FF21}", want = "A" }
+    , { name = "nfkc maps a no-break space onto a space", got = Normalize.nfkc "a\u{00A0}b", want = "a b" }
+    , { name = "nfkd decomposes dz with caron through two mappings", got = Normalize.nfkd "\u{01C6}", want = "dz\u{030C}" }
+    , { name = "NormalizationTest.txt: nfc of ẛ", got = Normalize.nfc "\u{1E9B}", want = "\u{1E9B}" }
+    , { name = "NormalizationTest.txt: nfd of ẛ", got = Normalize.nfd "\u{1E9B}", want = "\u{017F}\u{0307}" }
+    , { name = "NormalizationTest.txt: nfkc of ẛ", got = Normalize.nfkc "\u{1E9B}", want = "\u{1E61}" }
+    , { name = "NormalizationTest.txt: nfkd of ẛ", got = Normalize.nfkd "\u{1E9B}", want = "s\u{0307}" }
+    ]
+
+
+checks : Array { name : String, got : Bool, want : Bool }
+checks =
+    [ { name = "é is NFC", got = Normalize.isNfc "\u{00E9}", want = True }
+    , { name = "e and an acute is not NFC", got = Normalize.isNfc "e\u{0301}", want = False }
+    , { name = "ASCII is NFC", got = Normalize.isNfc "hello", want = True }
+    , { name = "the empty string is NFC", got = Normalize.isNfc "", want = True }
+    , { name = "an excluded composite is not NFC", got = Normalize.isNfc "\u{0958}", want = False }
+    , { name = "marks out of order are not NFC", got = Normalize.isNfc "a\u{0301}\u{0323}", want = False }
+    , { name = "a mark that might compose and does not is NFC", got = Normalize.isNfc "\u{0915}\u{0301}", want = True }
+    , { name = "decomposed Hangul is not NFC", got = Normalize.isNfc "\u{1100}\u{1161}", want = False }
+    , { name = "a Hangul syllable is NFC", got = Normalize.isNfc "\u{AC00}", want = True }
+    ]

@@ -1,0 +1,164 @@
+module Unicode.Width exposing (char, codepoints, string)
+
+{-| How many cells of a terminal text takes.
+
+Width is not a Unicode property. [UAX #11](https://www.unicode.org/reports/tr11/)
+gives each character an East Asian width and says it is not a width, and every
+terminal builds its own rule on top. This module's rule is Ghostty's: uucode's
+`Wcwidth` rules, applied to the Unicode Character Database at
+`Geng.unicodeVersion`. Geng's terminal emulator, puritty, uses the same rule, so
+the two agree on every codepoint. Another terminal may disagree with it on some
+characters.
+
+East Asian *ambiguous* characters, which some CJK terminals draw in two cells,
+take one here, as in Ghostty.
+
+A terminal either gives each codepoint its own width or, with mode 2027, gives
+each grapheme cluster one width. [`string`](#string) measures the second way and
+[`codepoints`](#codepoints) the first. Text that is all ASCII and printable
+measures the same both ways: one cell a character.
+
+Control characters take no cells, and an escape sequence is text to this
+module: a caller that writes `"\u{001b}[1m"` skips it before measuring.
+
+@docs char, string, codepoints
+
+-}
+
+import Unicode.Ranges as Ranges
+import Unicode.Width.Table as Table
+
+
+{-| How many cells a codepoint takes alone: 0, 1 or 2.
+
+    char 'a' == 1
+
+    char '中' == 2
+
+    char '\u{0301}' == 0 -- a combining acute accent
+
+    char '\n' == 0
+
+-}
+char : Char -> Int
+char c =
+    widthOf (Char.toCode c)
+
+
+{-| How many cells a string takes in a terminal that measures each grapheme
+cluster as one (mode 2027), which is how a reader sees it.
+
+    string "abc" == 3
+
+    string "日本語" == 6
+
+    string "e\u{0301}" == 1 -- e and a combining accent: one cluster
+
+    string "👍🏽" == 2 -- a thumb and a skin tone: one cluster
+
+    string "❤\u{FE0F}" == 2 -- a heart with VS16, the emoji style
+
+A cluster is as wide as its first codepoint, and two cells as soon as a later
+codepoint has a width of its own, as the parts of a family emoji do. VS16
+(U+FE0F) makes it two cells and VS15 (U+FE0E) one, after a character that
+Unicode lists with them; after any other, a selector changes nothing.
+
+-}
+string : String -> Int
+string text =
+    String.foldlGraphemes (\cluster total -> total + clusterWidth cluster) 0 text
+
+
+{-| How many cells a string takes in a terminal that gives every codepoint its
+own width: the sum of [`char`](#char) over its codepoints.
+
+    codepoints "日本語" == 6
+
+    codepoints "e\u{0301}" == 1
+
+    codepoints "👍🏽" == 4 -- the thumb, then the skin tone in a cell pair of its own
+
+-}
+codepoints : String -> Int
+codepoints text =
+    String.foldl (\c total -> total + char c) 0 text
+
+
+-- CLUSTERS
+
+
+{-| One grapheme cluster's width, as Ghostty's `graphemeWidth` measures it:
+the first codepoint's width, then each later one's effect. `prev` is the last
+codepoint that was not an ignored selector, which is what the next selector is
+checked against.
+-}
+clusterWidth : String -> Int
+clusterWidth cluster =
+    let
+        step c state =
+            let
+                code =
+                    Char.toCode c
+            in
+            if state.first then
+                { first = False, width = widthOf code, prev = code }
+
+            else if code == 0xFE0F || code == 0xFE0E then
+                if Ranges.within state.prev Table.variationBaseRanges then
+                    { state
+                        | width =
+                            if code == 0xFE0F then
+                                2
+
+                            else
+                                1
+                        , prev = code
+                    }
+
+                else
+                    state
+
+            else if zeroInCluster code then
+                { state | prev = code }
+
+            else
+                { state | width = 2, prev = code }
+    in
+    (String.foldl step { first = True, width = 0, prev = 0 } cluster).width
+
+
+{-| Whether a codepoint adds nothing to a cluster's width: one that takes no
+cell alone, or an emoji modifier or prepended mark, which take one alone.
+-}
+zeroInCluster : Int -> Bool
+zeroInCluster code =
+    widthOf code == 0 || (code >= 0x80 && Ranges.within code Table.clusterZeroRanges)
+
+
+-- THE TABLE
+
+
+widthOf : Int -> Int
+widthOf code =
+    if code < 0x80 then
+        if code < 0x20 || code == 0x7F then
+            0
+
+        else
+            1
+
+    else
+        let
+            run =
+                Ranges.find code Table.widthRuns 3
+        in
+        if run < 0 then
+            1
+
+        else
+            when Array.get (run * 3 + 2) Table.widthRuns is
+                Just w ->
+                    w
+
+                Nothing ->
+                    1

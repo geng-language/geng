@@ -1,0 +1,228 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  hex
+  base16
+  fold
+  yes
+  results
+
+base16 : (Basics.Int -> String.String)
+base16 =
+  \n ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        n
+        16i32
+    of
+      Basics.True#0 ->
+        app
+          String.slice
+          n
+          app
+            Basics.$i$Num$Int$add
+            n
+            1i32
+          "0123456789ABCDEF"
+      Basics.False#1 ->
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.base16
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              16i32
+          app
+            String.slice
+            app
+              Basics.$i$Integral$Int$modBy
+              16i32
+              n
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Integral$Int$modBy
+                16i32
+                n
+              1i32
+            "0123456789ABCDEF"
+
+
+hex : (String.String -> String.String)
+hex =
+  \string ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          String.toArray
+          string
+        app
+          Array.map
+          \c ->
+            app
+              String.padLeft
+              4i32
+              char#48
+              app
+                Case.base16
+                app
+                  Char.toCode
+                  c
+      app
+        String.join
+        " "
+
+fold : (String.String, String.String -> { name : String.String, value : String.String })
+fold =
+  \name, s ->
+    record
+      .name =
+        app
+          String.$i$Appendable$String$append
+          "fold "
+          name
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            s
+
+yes : (String.String, Basics.Bool -> { name : String.String, value : String.String })
+yes =
+  \name, b ->
+    record
+      .name =
+        name
+      .value =
+        case
+          b
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.fold
+      "MASSE"
+      "MASSE"
+    app
+      Case.fold
+      "Maße"
+      "Maße"
+    app
+      Case.fold
+      "U+1E9E, the capital sharp s"
+      "ẞ"
+    app
+      Case.fold
+      "ΣΟΦΟΣ"
+      "ΣΟΦΟΣ"
+    app
+      Case.fold
+      "σοφος"
+      "σοφος"
+    app
+      Case.fold
+      "U+FB00, the ff ligature"
+      "ﬀ"
+    app
+      Case.fold
+      "U+0130, I with a dot above"
+      "İ"
+    app
+      Case.fold
+      "U+0131, the dotless i"
+      "ı"
+    app
+      Case.fold
+      "U+00B5, the micro sign"
+      "µ"
+    app
+      Case.fold
+      "U+AB70, a small Cherokee letter"
+      "ꭰ"
+    app
+      Case.fold
+      "U+13A0, its capital"
+      "Ꭰ"
+    app
+      Case.fold
+      "U+1F80, alpha with psili and ypogegrammeni"
+      "ᾀ"
+    app
+      Case.yes
+      "equal Straße STRASSE"
+      app
+        Unicode.Case.equal
+        "Straße"
+        "STRASSE"
+    app
+      Case.yes
+      "equal José, composed and decomposed"
+      app
+        Unicode.Case.equal
+        "José"
+        "JOSÉ"
+    app
+      Case.yes
+      "equal U+1FB3 and alpha with U+0345"
+      app
+        Unicode.Case.equal
+        "ᾳ"
+        "ᾳ"
+    app
+      Case.yes
+      "equal x² x2"
+      app
+        Unicode.Case.equal
+        "x²"
+        "x2"
+    app
+      Case.yes
+      "isNfc é"
+      app
+        Unicode.Normalize.isNfc
+        "é"
+    app
+      Case.yes
+      "isNfc e and an acute"
+      app
+        Unicode.Normalize.isNfc
+        "é"
+    app
+      Case.yes
+      "isNfc U+0958, an excluded composite"
+      app
+        Unicode.Normalize.isNfc
+        "क़"
+    app
+      Case.yes
+      "isNfc ka and an acute, a maybe that is"
+      app
+        Unicode.Normalize.isNfc
+        "क́"
+    app
+      Case.yes
+      "isNfc marks out of order"
+      app
+        Unicode.Normalize.isNfc
+        "ạ́"
+

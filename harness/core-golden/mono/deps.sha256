@@ -22,6 +22,7 @@
 439d8ebd2e660928784c2be63ed57347cbee76b1ff6102a1c672ce0a0226fa42  core.Array  array-empty-build
 45f15ecb9cdf4cd927915b41d02d5d49525c41cbed0961615354c7dfec6b4e8d  core.Array  eq-at-a-record
 49dc92ff84ea98b819e37fe1a56ff295e1252defd7d1def87c241916b7d88269  core.Array  string-front-built-reads
+4dfe64b8cb9e94f55407451470374654f11c0abcab0e4d0533131a9faad1f442  core.Array  unicode-normalize-conformance
 502bfc0c97db67af8a705a0418726feffbdeff0a3c51fe5abcf8983c60e91778  core.Array  expression-annotation
 505c28cd9127f3d42dd78d45fdc6507d6a1756f239929a63fb979595e36de3de  core.Array  narrow-integer-widths
 5311ba9c663b57a04b3cfcc187642c0bbbaa856e9924dba8a050c7e2ccb0573f  core.Array  float-transcendentals
@@ -66,6 +67,7 @@ c1dd72e616200abcc589cee5c94783a30cc44bae8feb6c8884e6d77ba0cb998f  core.Array  no
 c4e771d9a77e8176608a69b5d3e9593d2589b173e529353708bbfe8c5906bb81  core.Array  array-edges
 c9c3a57c3c8d12c59ac013b6624f9dd387e222d792278428e41d7d0d2559b98a  core.Array  array-repeat-initialize-flatten
 cc28e75cf3e06f8b6be1770091681c78b74f3db1042d16c6397e39949f7e585b  core.Array  append-fold-partial
+ce3a96017afe5248c3ed61bbca66b68793b8e8ec90692ce872f62081bb9d0e95  core.Array  unicode-case-fold unicode-category-script unicode-width
 d105d1abd0201cb13803089b24cf3c9dca3aca10d318bc578542358e21495ad7  core.Array  time-zone-rules
 d4a7ed378c9b05fa1400fc4b4201256c2934e9c81f7e78dde282022f3f2e838b  core.Array  array-transient
 d7ef7201b5ebd554f279cd578fda58c4fa3f93541667fb2efaa28639e0978cab  core.Array  protobuf-wire
@@ -105,7 +107,7 @@ baef43f8da418e434f769c597e31602050b25aa75edcf7034b092fb77a75f8e4  core.Array.Bui
 ca1c61d4d907be37599a9122bc82350c4563a65d808ed68516cf5367de6f946d  core.Array.Builder  drop-over-set
 dc688320e330e301d0856b4cd14d6907c99eb8658b2a0da3c83df91dfba8ce42  core.Array.Builder  prim-coverage
 3bda4fccaf3284c17e609205f4705750710c245e0a61ec66c65c81c2c9559d87  core.Array.Transient  *
-0e806bf0d031f3d91354c16a7f94a053249cdddf74f8b147dcf8d0493726935f  core.Array.Transient  append-accumulator builder-read-beside-write drop-builder flat-ctor-update-in-place string-front-built-reads update-in-place
+0e806bf0d031f3d91354c16a7f94a053249cdddf74f8b147dcf8d0493726935f  core.Array.Transient  append-accumulator builder-read-beside-write drop-builder flat-ctor-update-in-place string-front-built-reads unicode-normalize-conformance update-in-place
 10f27e1fdc45a1d74facb12480c6a3a9b0b21f8b08c3afbfadaed8efe2e5b276  core.Array.Transient  literal-at-a-type-variable time-every
 2610b940dba602d53234f6e232408d46f265e582fe07fa79b7cf8f00200982a2  core.Array.Transient  builder-outgrown
 39dfe6be74a0e73fb9a012fddd1aa1c12efd1bb6591f61c36c03618f2211ba48  core.Array.Transient  nested-type-long
@@ -134,6 +136,7 @@ e8194f6e3411722cabeb549b116a9c68e368ee2a4b4a216a78631e2d58a13e05  core.Array.Tra
 106942309b4fdf8ef9d65284ae56867f740b2f90aff24fd39d2488feb528092c  core.Basics  node-childprocess node-childprocess-ending node-childprocess-spawn node-filehandle-metadata node-filepath node-filesystem node-httpclient node-httpclient-for-host node-process node-signals
 12b852bae32d9bff53ab63a70d2647cbb632747ff5d06f84b785fdd89c9127f9  core.Basics  node-filesystem-watch
 175ed04997e3aa57ba4a43bc5dfa6018038270fcd2260e433d169aee9234ee0c  core.Basics  node-http-server
+19a1d1aaa4cc239a94f828e20bfe1d098386dccf0c5483ce877adc949e0b385b  core.Basics  unicode-normalize-conformance
 1f5522fdcac65045dde9fc6507c9de7eea15a22b0c99b76109e9bd670815d5ce  core.Basics  protobuf-messages
 31ab8475fe01ccc3bc8ff4c1366df33f2473138efb7a252dabe1bf26446dbcc6  core.Basics  partial-application
 32040082cf2ff710d725ca0056517ccfe1319eaaff9daa80e4731ffa85d6c348  core.Basics  flat-constructor-uses
@@ -214,6 +217,7 @@ b9bbcb87b8dea658b5ca327f67f08f5cc98b298a9ec48d4b783334af58de0394  core.Dict  *
 3f04de4c1971187b43e4e79ec577fff2745358e0ac6714d8f5e50801292ba3c6  core.Dict  local-module-over-core
 460f0f3b26ac3c5b9fe0203bc6bb82c44ed50339c9eda93e6eb4a2a897b7bc62  core.Dict  inspect-annotated-arrays
 4ab0e9bce97f60da601e5c95240ea57de95ff7b88be237a167f0f6e085f5c884  core.Dict  builder-read-beside-write drop-builder
+53e972c659713d759dace8eda31f2b3a04bf04a36ee7526c7c4e639b34d90978  core.Dict  unicode-normalize-conformance
 54b0e2691b364576922d17e189a698482442382ab4001984288c69e3c7d57835  core.Dict  long-tail-split
 591d8afe421268200dfaac1dc724de329f9aa76e8564935628c219f9198ef47d  core.Dict  array-transient
 5c049639106c8ee503bc5352feceb140c17a22c5f207f0601e5c98955c60f4eb  core.Dict  inspect-format
@@ -242,7 +246,7 @@ d369c08a1f1bcc1e5603cd0233584234f6f31dbe02be73532901b6d75eaaf2ac  core.Dict  deb
 d40547755888a5d0c0c4b1c731f79e8cc4b22d7ab739c610ffb59b526948b190  core.Dict  local-constrained
 da9a8229055a2bd8eb064a28493abfe7e4b071f86b981bcdeab61bcad72db6b1  core.Dict  json-instances
 dabc160ea4a516e815596e30c7d864650aa9766235123eedd949766170700a8f  core.Dict  fold-captured-row
-df65539936afe2d79009b90e877e194f85f8900fa66fb01cfc4704cb3d601c2d  core.Dict  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+df65539936afe2d79009b90e877e194f85f8900fa66fb01cfc4704cb3d601c2d  core.Dict  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 e999581827f68c080f5ba54ed302044d3bbed319ae54b4430d345b0e389e477b  core.Dict  log-lines
 f00909196737c61830d062854fa8df3024aa5d7afaf1fec5477388a8f27bfeb3  core.Dict  task-context
 f11d8790df08e018bbb15a91283533b26ec5ade772096691976de8c7455079cb  core.Dict  node-process
@@ -260,7 +264,7 @@ fd8d7e5e8d10aca58ffdf5b52b305f6d7c218172916c629b7151e9bc874b1e75  core.Dict  gc-
 ff40cf45da09ecad29b18241110a3fb8b224ac0eeab50551ed8d604d52781755  core.Dict  append-accumulator
 ad58ea8ea35dc8866612248643aaa6d3185a3388c5289aa17bc4106c36d149bc  core.Extern  *
 dbbdd0fb4590c76290072d47692d8c590e016538ba6feb6101d3ab283843606d  core.Float32  *
-c7c498b6943d2f8c09a07e6ed6705f255a3563d53c1b85c81a403a3184946259  core.Geng  *
+87810fbffe182a65294aa5c848b579d0d2570db94ab070a82129ac9070c61f03  core.Geng  *
 a02a8c296ddbbedc1f8930cd13c7d52119e1258b7e97473ebcf20f8eb7becf5f  core.Inbound  *
 1923090ce5bc8e09616ff2b61540ef84aa440ffd5492eabba7f5fef5dcdbc33f  core.Inspect  *
 053ae476379ca5f408a10e5d7aca61dcba82f15f5c27f8df8b81173e790d0e6f  core.Inspect  bytes-decode-slice-bounds bytes-flatten-slices extern-builder-unboxed flat-constructor-uses source-fan-in time-every
@@ -273,6 +277,7 @@ a02a8c296ddbbedc1f8930cd13c7d52119e1258b7e97473ebcf20f8eb7becf5f  core.Inbound  
 18f01c2d4f457b1682fff180eda64aaa526d6800c23b199875328d4ded9cde0a  core.Inspect  json-instances
 1ade43ad866c1239cfacc4b18c3303c9f5ba2d9b7268480d8c8594d1fb6703bf  core.Inspect  array-set-transient
 1fd18c087408b0d0d29ec7a07708ba960e7cdddef980c9b289af1fb3d61ca000  core.Inspect  node-filehandle-metadata node-filesystem-watch
+21cd93d7b13d4053f0c96a57310447564372c889304bf112c617d3913a963823  core.Inspect  unicode-normalize-conformance
 246906da6252e62d663dc3995ff468f416af24518a373ecb6fd0ea1ef7adb68e  core.Inspect  string-join-sized
 24cafdf65d2e8c2ef4c0aaae35270508c74c8774cd7e116f7f9fa41438bf1b1b  core.Inspect  literal-at-a-type-variable
 2b72b10461eed4fad45fe34123c820a06c5aac0424d7dcb6656389d71cb682a4  core.Inspect  protobuf-edges
@@ -316,7 +321,7 @@ c0c59df933b93dff0b788a1746f799661db550b101610ddde651a31427d14319  core.Inspect  
 c70f75e81f9847fc4dbb420adf8fd4f0240461047879e504db418c0028e1cd0a  core.Inspect  local-constrained
 c94beb2f99191e7bad05666f51ccadd2ea1d47e1f8095e6ce8fb39d60446ea87  core.Inspect  array-builder-huge-hint
 cae64b48df746932ac8fd4dea778b43d540de22a530888668a66be50a08351be  core.Inspect  nested-type-shapes
-ce4c20ebcbb221ea426f1306277f8840b6cf0e70618dc3af5f61bb37aa31d270  core.Inspect  append-class bigint-literal-table record-update-of-a-call task-combinators
+ce4c20ebcbb221ea426f1306277f8840b6cf0e70618dc3af5f61bb37aa31d270  core.Inspect  append-class bigint-literal-table identifier-letters-past-the-engine record-update-of-a-call task-combinators
 cf4be293025fd4467f5087cfb4e0d8c05e3f125b9c750d6afffeafa7189adbf8  core.Inspect  ffi-task-shapes
 cfd1159dd54506b8d62967832528e66677abaf1cc32d87802aac031e60dd4fa5  core.Inspect  task-context
 d4d377f6d58cfaf3c2c21a40edc2b0f6a11558e1bc63d55fe88dea289f9ecd8a  core.Inspect  dict-transient
@@ -336,7 +341,7 @@ fcac4ea1acee828b98b5f22c37605820188c6f01833a04560b676649d9793b31  core.Inspect  
 c54a0791b5c254332a9edf8dab289214a934e9f9ad1435721356022d9951db06  core.Int64  *
 18bd42bec9971d0100269ff18c5d11b1047b0dca5c454f8a67a2ca6e12d6abca  core.Int8  *
 3fa0a225a3058fea14ce42eb30d099450b4f2b772751fcdc964b965b62216731  core.Json.Decode  *
-0002f3ee5d7b356fe2eb1362b2c6adfae52ba16c54994e3a4408968d5d5df85d  core.Json.Decode  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+0002f3ee5d7b356fe2eb1362b2c6adfae52ba16c54994e3a4408968d5d5df85d  core.Json.Decode  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 190994ebf5515f14a7af3ede3082fd584a6946141a44a92cf5139a2a21d3b1d9  core.Json.Decode  bitwise-primitives flat-ctor-update-in-place local-generic-copied task-parallel
 1ad7241f2a1484aeeb60c659881e1a16e6e41c1a5d1a4bd6ed38811aa1cbad19  core.Json.Decode  append-by-field
 1b5beb182493623cf70093321bb418986b679e1e5e90b2008c7728f0642e7145  core.Json.Decode  derive-ord inspect-builder
@@ -370,6 +375,7 @@ b987fd120e17514fedb10cd3c094bae61390af43b00b9400a8447954fe78c7d5  core.Json.Deco
 bab6c637bc88301721608d3f202a21c45de77439e3e24552e961422eed03bda1  core.Json.Decode  crypto-crash-in-continuation inspect-core-types json-deep json-deep-order json-test-suite json-test-suite-messages string-index-surrogate-half
 bc7b38a7564c2fc7a15bd3d8134129103eee3495ddb9ffe3dc4962b4f7869737  core.Json.Decode  string-front-built-reads
 bd4e479fb1784d9d3b8f1ffd9f83703ae966db7e5cee46c8c1d4cc21c659a383  core.Json.Decode  node-httpclient-for-host
+be43706e9e8ba7cf2ba1f3cea10b43ee11fe9afc13e942cf1127db777b9e967b  core.Json.Decode  unicode-normalize-conformance
 c3dadd1e452e4901da2be4e48024068fd51d5bedf05834c8d4c8db93fc92e27a  core.Json.Decode  httpclient-crash-in-continuation
 cd1324bfae69c0cb4d2ad966265b7153310ba15eb262438a764b8dd8e2022950  core.Json.Decode  builder-outgrown
 d5c1e4d0c893b33182b28fb572bb95d1145aa6a59f04327d339bca0462746dab  core.Json.Decode  node-httpclient
@@ -399,6 +405,7 @@ f9b9aef7e1c241d2738b48d8a4d10402d3b2b9667239188f430e359521cfb0c9  core.Json.Deco
 5938b94782b9e133d41f300e92fa7e1b5350e46fb97b866d8601f2e76401670b  core.Json.Encode  gc-deep-views
 5c19440452843afbd13cd74cd298b77347cd6d3c333cd148f10860db839ddadd  core.Json.Encode  append-fold-partial
 6938500193ae07096b2363d524c50665394370de8b639db30428cd5c770a7cfa  core.Json.Encode  task-context
+731513d68fa24ae6e4bb8c291efaf9ff8f5175ce66e80b1ccc667dd7635de551  core.Json.Encode  unicode-normalize-conformance
 81a0164bda79fa973502cd7b1edd7a36383ca3574f5ea468b02031286eaf344a  core.Json.Encode  json-kernel-edges
 81db984d0192b0e6519751eb71ad1254f64d515cc1973d2b3a796c543aa9c1c6  core.Json.Encode  gc-wide-layouts large-pointer-literal protobuf-messages
 82f34df01d87e8c62233f30aa9404771b812c42dcdc1b3289250d4ea45af8bd4  core.Json.Encode  builder-runs bytes-widths inferred-constraint
@@ -418,7 +425,7 @@ cddc12170f7cafc9837615781f63404f4aa46ba357cdb3d75befc61532a8e6db  core.Json.Enco
 d35c7f44660e911c9b5ad9b45e5c9b2bd688fffd1cdfd5d140a2d28af1b6e77d  core.Json.Encode  bytes-decode-slice-bounds bytes-flatten-slices extern-builder-unboxed flat-constructor-uses source-fan-in time-every
 de098664426aea23c8085ba916d136cc4da8b59e67c74969fe6d18aa89441c49  core.Json.Encode  core-crypto core-crypto-unreleased drop-nested-loop
 e26d52eb269fa67c87d0d66c3dbda6fdb49a1574883dd16781c44419679e5e4f  core.Json.Encode  string-promoted
-e366a1ac5d89f56ca5b0eef98eeebef9c1f04220b4fdf638d4691987f2452355  core.Json.Encode  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+e366a1ac5d89f56ca5b0eef98eeebef9c1f04220b4fdf638d4691987f2452355  core.Json.Encode  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 eb066a795834f06c3d5ee29c3d9f1702650f384c0f44f5c3bb22f698e54366ef  core.Json.Encode  array-transient
 ee86d0f830b419e3131df0eee28b6f8ac6ce56ed2566e743c90d977159f34346  core.Json.Encode  json-instances
 f6565825c745d4060f04bdcc549dc69337eb0d5a032b51acf7562ad752eea58e  core.Json.Encode  builder-outgrown
@@ -449,8 +456,9 @@ fc338c9ab712d8c666f07f616ed3655ae739b50a3c12a5cb249ee07851f2c375  core.Json.Enco
 876e978e67427f294270e74863caa9f8fb3f054448531fac1c4d7fe80ab94f9f  core.Json.Value  append-accumulator
 96e36671a6328753c0a112914c492cb44b447ff093d65c93e1408284f28c0b5a  core.Json.Value  array-set-transient
 9b8b08025bd673c72b296dad81f3047a5195b670da72b0aa204f817475c2e882  core.Json.Value  append-loop-entry
-a1d2606ce150985733679c1db2122808cabdb8362234cfeb143013aeb50d090a  core.Json.Value  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+a1d2606ce150985733679c1db2122808cabdb8362234cfeb143013aeb50d090a  core.Json.Value  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 b1b8bd0697d5a3c3cf92ac900248fb2e4447cf6d53c4a013ecf123da5b0b84da  core.Json.Value  string-append-shared
+b36dfde2157d1873f0db985d7e30947f861cc6b0fd7de97ed04caa83d5b106ab  core.Json.Value  unicode-normalize-conformance
 b377bac353a6f9b5e35c59bd00160dfbab48dd778765c600f703568beb3082dd  core.Json.Value  gc-deep-views json-kernel-edges
 b3e38a2b736aef4e22c0fd849da59e11606ae38423e6d12d3a3639935f3d29be  core.Json.Value  bool-short-circuit
 b74a6319f65cde48c008c3445d77e08cef0bbe1f933fc3d8da42bb3f2a5b027f  core.Json.Value  append-fold-partial
@@ -481,7 +489,7 @@ d02eae3f44c2bf4ccc023e08324df776dd159b81f690a7f001d920d88db3ad82  core.Math.Fdli
 5c7e8daae722ae7b7e3e4c044230d597c971111a7c496415932932bd9d879d09  core.Math.Fdlibm  array-set-transient
 64d49f4b955c5392b20a5a9ea2216d8f33c6a2365f988c6857f7909f39e47a87  core.Math.Fdlibm  builder-read-beside-write drop-builder
 69009feb5cb473efa1d39ecb90b5239a32aa2d05bd0debed048975fde394a9b3  core.Math.Fdlibm  log-lines
-735438ca3130859c0ca4c852f1889096e1863d935e68f2e92d4bc79084d117a0  core.Math.Fdlibm  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+735438ca3130859c0ca4c852f1889096e1863d935e68f2e92d4bc79084d117a0  core.Math.Fdlibm  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 784ce409ba5d0dc29bcd3755a4f13e9f1552246347add49589df55730917a254  core.Math.Fdlibm  node-filesystem
 81ffd305e3b59cde711b12a46d2b8c8dfcf3d88759a46b641e3e9da6b591d37e  core.Math.Fdlibm  bytes-decode-slice-bounds bytes-flatten-slices extern-builder-unboxed flat-constructor-uses source-fan-in time-every
 83b1d63ec8687a466d35478c8a1e4d5b8c4b32b80cf3bf45e378524fd592d936  core.Math.Fdlibm  bitwise-primitives flat-ctor-update-in-place local-generic-copied task-parallel
@@ -500,6 +508,7 @@ b6d86033cfc07c2de6246b55e17f951a916e457336c8277c7b4ea058450d775d  core.Math.Fdli
 c079b0862569083d92675d03064efe85d20f7657838768f0bb7a7c6618262491  core.Math.Fdlibm  string-front-built-reads
 c42270913cef00f8e8fe10adcd309be4de476fc4205a955680bdbcdf6da1e480  core.Math.Fdlibm  bytes-builder node-filehandle-metadata node-filesystem-watch set-transient
 c8cb509e5621de4a05dbbc5701daddd6401e33807eb2576923d6098c95e5b153  core.Math.Fdlibm  remembered-pinned-copies
+ce5e56fe808029e6d7081d6f100f8597e4f4db5081f313b58b7e37d6540dc341  core.Math.Fdlibm  unicode-normalize-conformance
 d333013bcce0cbe85e3204718e4d374cabb4b5611fdb65c8c341c103f999ebb5  core.Math.Fdlibm  dict-transient gc-leftover-words
 d335f03c5b017f963af08b62d3a20d07ef3216c17aa8b4a0be87850f244827c1  core.Math.Fdlibm  task-map2-settled
 d6b309872b9c07c260f94eb789c09997fc3875e609a2bd650ae35a42eb877564  core.Math.Fdlibm  append-fold-partial
@@ -510,7 +519,9 @@ ed8e972c04b5b6f7359a5076de4003efdc1a824506755b93467273cc74cb155d  core.Math.Fdli
 fce630797757477c8794d9affa3c732943033f028506fb82838daa5dddd62b5a  core.Math.Fdlibm  one-constructor-untagged
 f6dc3e9f59eee82d710cf118f083dbffebdbc9afea6410b193dbef9a762ba725  core.Maybe  *
 10f225432e3a502b8f23fc3b8c2af0be2f14cf0a995690f9cad5d1f80ce69c5b  core.Maybe  protobuf-edges
+1974ef937039703a7253d8de30a7276ebd63bb0bfb3824ed2618e17e57ec14b8  core.Maybe  unicode-category-script
 369e99388286bdf1acce7aeb981bbe9239d9c52621d58c32b80328c474babb06  core.Maybe  deep-type-eq
+46290eae2bb1d3f6eb63ba74f69c82e69777ad00343ddfa5b6d09d6378786da2  core.Maybe  unicode-case-fold unicode-width
 5207d4d9eb08f58f9a6ff5712a86ff9445bcbbef45ddd516becf11bc226c30c7  core.Maybe  derive-ord
 53cd78077b5b6d8b51527af7efe1f55d0a8395d2ee7b40313d15fc51b0c542bd  core.Maybe  meant
 5d1bafcc888cb54459151e1c73fc8050d63bdde9b6685f7740b9fac4b23d01a7  core.Maybe  time-zone-rules
@@ -518,6 +529,7 @@ f6dc3e9f59eee82d710cf118f083dbffebdbc9afea6410b193dbef9a762ba725  core.Maybe  *
 673c62b8cbcb99ee327ec7db21cddcbffdb0f2c5ff69f1c442984ee31236ce10  core.Maybe  eq-at-a-record
 70bda54a87b9723a5be82949be8026e196b8162980bab2f79c9b5d2028c54355  core.Maybe  bytes-builder
 753c657fdd726c26e57af4364f4576cdc45723b9f78c381f7133350694b1e046  core.Maybe  core-crypto core-crypto-unreleased crypto-crash-in-continuation inspect-core-types string-kernel-edges
+7b42541bdeb6b8de9623a13cd84462ae45c87dba5a1ffc91202535dc533e1a4f  core.Maybe  unicode-normalize-conformance
 a5e650403b4b950f345728aea5e2644987c8405897573c2fe05627836f8e394c  core.Maybe  protobuf-messages
 ab002801992838244c1ebd77c092ec22a3769186d667da168f0cc17ac9e9df55  core.Maybe  httpclient-crash-in-continuation node-childprocess node-childprocess-ending node-childprocess-spawn node-filehandle-metadata node-filepath node-filesystem node-filesystem-watch node-http-server node-httpclient node-httpclient-for-host node-process node-signals
 b054ce782e9b5957c27b9492866e13375d7f41292323419ed12c06d166cf979e  core.Maybe  case-of-known-constructor-field
@@ -554,7 +566,7 @@ e6a59aafdba6835eac2d420495981bb983050339ff3959d1aa0c861a32c31d58  core.Process  
 4d7428b99bfffed9717186cfbe64993d26499f1906508b2ea5d21f891570e011  core.Random  log-lines
 4dfa758ed0cd24ec09659aa10e1ad0692c70127155d5e418735e114b301efa71  core.Random  protobuf-edges
 5391f3a0204e1f75ed22ef891c7a18443203fd9db9acc28686dd25dce46b9f0c  core.Random  string-front-built-reads
-5ba09ffde554b8696ba0c1dd199a4d7d10b641c4627a09b2300301eb15f274f7  core.Random  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+5ba09ffde554b8696ba0c1dd199a4d7d10b641c4627a09b2300301eb15f274f7  core.Random  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 60072daa882274da75c9b496a66b1656cc521419f3f61efaf70fba44bd0722bc  core.Random  long-tail-split
 62ea2223cfe9bbc4bd815743ba533ae300b0c5d6503573685ec9792d168ba9b0  core.Random  derive-ord inspect-builder
 64bbf9ba1b225fff7d29eb456c65c0fb3c8c05090cf53bb704165a2a712f4286  core.Random  array-set-transient
@@ -574,6 +586,7 @@ c113d509612b8e2a633287a342efd62f69a7114cc22b7762a643fb6e294e0894  core.Random  a
 c4a7d559a174f95a77a912509dc5348805686cf8301642be25c930067b4c3428  core.Random  random-generate
 c71038218b2a4a2af7d49f79bb35f38e475b35c31ce0ccd18360db271711d3db  core.Random  remembered-pinned-copies
 c98b18423e5335984b018cb05fd718759d96d35fcde9da988174024fdc02e69e  core.Random  string-promoted
+d031c03e56c154c8dc9bae134b337a95f8b337005ddc716889db0e3c56ea0178  core.Random  unicode-normalize-conformance
 d040fd4d6eef2b92a8b6e5dd8e77a411b63c0c6e0d3b6252ad9506a26cddb5b9  core.Random  append-accumulator
 d05342015e1a9bf42b8449330e5d5ba57a676ee97675a369e3de637a7540009c  core.Random  append-loop-entry
 d0da6c6b1d88f53baa6c44118559be254942a3dad9c6348584978031468c1185  core.Random  dict-transient gc-leftover-words
@@ -610,8 +623,9 @@ deb6965e3ad79a8397d0d87d66ed4fec6afb1549eab883c8265f37ebcf48db29  core.Result  c
 5a9be938303919e8296e2e57fd013707c5b11a2c9b090e989930b73a81fe1ad5  core.Set  bytes-builder
 5d2e3209ae80a9c8c22bf66d790eeb6fab829e3738e701ae20fa53442526daf9  core.Set  bigint char-compare-codepoint-order debug-log-barrier deep-else-if-chain partial-application string-compare-codepoint-order
 5e9d3cbe015ca30ab19617f5a37e37bb46bbe6054fdfdeed2410c25d1a8ed084  core.Set  task-map2-settled
+6305d5045c4c4b1f8889bfc4f6b3773b131d527c755003d1b4268df4f394f530  core.Set  unicode-normalize-conformance
 65a8496a7ddeb5548f57e8b8baa8966297ab463a0f24349bdeb27719c7aa83a1  core.Set  log-lines
-68294f636caeccb2ee6acbbf58f1c618f8c9a8536d7a2327ffcd509250480ccf  core.Set  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+68294f636caeccb2ee6acbbf58f1c618f8c9a8536d7a2327ffcd509250480ccf  core.Set  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 6bcdacf28b5b601df26fc3c55eddcb94049ab24a7ffedc8c3dbc8c2c9df48a54  core.Set  node-httpclient
 6d37efab5ea2b618caab4747fe77ebf00e13f4525338ee5637a9c7fd80ed8748  core.Set  gc-deep-views
 74aaafe5a26c3e30b6e2219790e9b544b475b91cdcb56af6b28f4fe036e69e80  core.Set  dict-transient
@@ -664,12 +678,12 @@ a5a437e6ad6bceba26981470fc898340b638ed45eb4ea078d9c9c5734e1a1e67  core.Source  p
 aeeca9fbc81742479a2ba67ef0fb30976992af060e1ccc02aec92bdc86637d28  core.Source  source-emit-checked
 e08195d11e3f36143a216a6c1c6d0d537a16cfecff917b83e9eb977101078566  core.Source  source-race-shapes
 e369e46b0096fa7204edbed7d536e57d9c7e7c0c8c36a2bccc2f648c3400a9dc  core.Source  source-abandoned-readers
-4eed23d80ca12cd0cda24bfac66ba5aba4a13355ee9a1143f38d89b195fcbf79  core.String  *
-50523c7da387209c3767bb98ff1143a8f4406c108b110adce53f7bb93acca153  core.String  float-fdlibm float-shortest-digits json-encode-floats
-618198c318eea0dff447332a7fc0fb7e4607479bff1e451c25abd2fa85ce142e  core.String  string-front-built-reads
-8b5aeae35b4b53a1792d86954fd47893333ebc62082eafe3fd17940817103496  core.String  append-accumulator append-by-field append-loop-entry eq-at-a-primitive string-join-sized
-9284a2b535bfb1debfd5cceaa8208fb909a279e0e8938bc93c1f9d8332282693  core.String  prim-coverage
-a3d17107eea210b71747844d3b642a6d71f98fe928d87798bc25c1be7bb18bc3  core.String  string-kernel-edges
+2845eb8c28c9034a2e9a7199c1c1755f5c51e036bcdf0cbd2ce9dba92ff2d4fc  core.String  *
+35788cce957cb256bb53027b2f75e3acbf8b63ad14ab55556d97b461a611eb20  core.String  prim-coverage
+895d2659c2b16bd4961105265c7145b5c3d2400d11a22e4925369b3b0d9b9d07  core.String  append-accumulator append-by-field append-loop-entry eq-at-a-primitive string-join-sized unicode-case-fold unicode-category-script unicode-normalize-conformance unicode-width
+b224e853782be48b2b01097c4e0df56afcaeac68ac686af8e2929bf66b54651c  core.String  string-front-built-reads
+d7c28cb21595002652517c9da89def219da8a593c4a583d8a8b90191f804c839  core.String  string-kernel-edges
+e0f0f4ab9eed3d6e79b3461f9c5d746a3e988f17bef8479b5e5d43225ec719fb  core.String  float-fdlibm float-shortest-digits json-encode-floats
 5880ed4c44901bc22dea9623c8dbf76a273c06afc8c9d020153f357c7f23b687  core.String.Parser  *
 8cfae0d02ccddbca3bc8c7a4da69b97fedbfadf8b403ad90b252ad678a35e521  core.String.Parser  parser-keyword-boundary
 fb3c92272cadea111f0a980d783de02045b35480ab01a929c3f21617aaff9dcb  core.String.Parser  parser-codepoint-offsets
@@ -697,6 +711,7 @@ f4218968b89583361c653eec8b721812965816980421e5525c509d0b32099723  core.String.Pa
 52b31c12a26bf3a911e3e4332cff396efdf15ba7cbc6d8d61b66aed7bea22964  core.String.Parser.Advanced  local-module-over-core
 547af0ebc73ddb4a2960f07732193737d4fa8bfd7930369aebc64a3b68c089cb  core.String.Parser.Advanced  gc-leftover-words
 62cd67b0239d24798662969e2b11f3ad4aa520f47a6101f5eb989083ec0c5862  core.String.Parser.Advanced  string-append-shared
+6879a219d6b09b39109a366ad691c53a8eec087a6326537df6a5597a32003a18  core.String.Parser.Advanced  unicode-normalize-conformance
 6eb2bbb5b9598b0fe9a51dd20d1035697a6086ff3dd8715b5d4294a3d349c7c8  core.String.Parser.Advanced  string-promoted
 6f6d0902d35b99be380dc027686da4c20bf32a9045a8a677b3f7590fc0a0d5fd  core.String.Parser.Advanced  append-by-field
 73ee4d2f5fc0335cae0530218612a747aed6199ce6971bafdc90e6cb95611cd2  core.String.Parser.Advanced  protobuf-messages
@@ -718,7 +733,7 @@ c3126c3190921846a4b2e2fdfc50a1ef26618faaf10812e5290be9ca180ed327  core.String.Pa
 cb517c7c669de679613debc85e4ddb65ff1aad603f6f7e0fb581dcccb7d6bd98  core.String.Parser.Advanced  fold-captured-row
 d020d336ef8ecfb92017ed404e4b4ccf1c6bf541433b32ce2ad2f65fc77c9aad  core.String.Parser.Advanced  task-map2-settled
 d4c73dd5474920c6b784d75e80483c7a584c880455f6d85530f1c64bd298bff4  core.String.Parser.Advanced  inferred-constraint
-d7e08dcf832c35c8ec0ee2d128f8d71dcce4f81e7bcf6375757b4f3c2884ab04  core.String.Parser.Advanced  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+d7e08dcf832c35c8ec0ee2d128f8d71dcce4f81e7bcf6375757b4f3c2884ab04  core.String.Parser.Advanced  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 df7fc70e5ab799d39b5bf3fefa35f636bb2d606fa3cdf804b2d3e51f6073b2bc  core.String.Parser.Advanced  eq-at-a-dict random-is-the-documented-pcg
 dfc23422df806117edf41eb5e0e28c6e60c2372e5b05089a4c356e44ec652c0b  core.String.Parser.Advanced  bytes-decode-slice-bounds bytes-flatten-slices extern-builder-unboxed flat-constructor-uses source-fan-in time-every
 e013319b8cd4f679967de4519df68affb028d34f5a7661929587b9b2db585074  core.String.Parser.Advanced  derive-ord inspect-builder
@@ -788,6 +803,7 @@ f4bffefb87600064f28930bbf98439d287daf6753fb37b3608496ff0e4b68731  core.Task  tim
 014a2faa7612418ece5b71c0517f30af1e232db868a862702f348b53afe78f7d  core.Task.Context  log-lines
 01c7ff6d121187b6fa9ce4fe3ee93b63835d8e1dda2bd0b7922a1190b698d65d  core.Task.Context  protobuf-edges
 0604adf197fe833055a8c3725003f59aaa9ce00f8eecf3b953da6b85fd2ab8ee  core.Task.Context  append-loop-entry
+0b3f253ec67f1f24055aa14cbbd80fa1f7a5520a8f3b43c33cfe0735f8adb149  core.Task.Context  unicode-normalize-conformance
 22b558f6e4b7220f721c6a1e8cd464e232a74aade2ace5397faaf6ae3532457e  core.Task.Context  protobuf-wire
 24b2ebc39ed9ea2e1e117ca40f4be34b80a53214ad8c280f7baf0cfc66cd7906  core.Task.Context  node-filehandle-metadata node-filesystem-watch
 27dca066a0d3cf3897da5c9ed0c7013a9273d63f3df7044ee5806ffcc58d72c0  core.Task.Context  gc-wide-layouts large-pointer-literal
@@ -834,7 +850,7 @@ ee3975e45ff3288421358335c7f379d3a5b832fd8551478c86326031ac26ac0e  core.Task.Cont
 ef79da4babf2c47abe87a23535c9ef81aeab113093f8c47480d8ef23cddfa92f  core.Task.Context  process-work
 f17eab89cbb77515b4965429a19a7b7f441c4d8e81cfd911a163fa64e90b5ed5  core.Task.Context  json-kernel-edges
 f34a913cc19650ab9b39d3aa54a283f9d446cc519b5f05f2aa94bc9002973e49  core.Task.Context  httpclient-crash-in-continuation node-childprocess node-childprocess-ending node-childprocess-spawn node-filepath node-http-server node-httpclient-for-host node-process node-signals
-f42ae85b4052d8dd3995291b250156817e13fcae5f7090bd7fd848bb5de14510  core.Task.Context  append-class bigint-literal-table ownership-marks record-update-of-a-call task-combinators
+f42ae85b4052d8dd3995291b250156817e13fcae5f7090bd7fd848bb5de14510  core.Task.Context  append-class bigint-literal-table identifier-letters-past-the-engine ownership-marks record-update-of-a-call task-combinators
 f6b237c470ab7a2e0ee204ab1b1d6ce707a01972abec63bde23d37211e547269  core.Task.Context  local-module-over-core
 f6f84b5ca8f8e4f8592c96e817b410a2a1c52d16a73104d800b890e6a2fc7cd1  core.Task.Context  local-constrained
 f1a96b9a2403786a05e100a4e4a748d7e0e9a4d20c7242fd8fe4e8b0e85f4dfe  core.Task.Internal  *
@@ -845,7 +861,7 @@ c187d071c937418fb9ec8958a9d8ee333b14bd0d1ee087d7237a29bcc2d37deb  core.Time  *
 0819375f5c3e5e4b7152228e40ba102b03a72779d2ce86e1368da9d603ae0424  core.Time  time-every-closed-source
 08ce25bc462def3f12ac143b964027ba2a2f06676e8de1adb4fa8d339a4a8b56  core.Time  inferred-constraint remembered-pinned-copies
 163dd53bb5db73465586b176eefe40e7acc82a78fa2001bffdc42e2a786fc148  core.Time  bool-short-circuit
-200995de0a0bf5583660ee9b36e804307caebcdbefafe6a70b01f5ec1adc38d9  core.Time  append-class bigint-literal-table local-module-over-core ownership-marks record-update-of-a-call task-combinators
+200995de0a0bf5583660ee9b36e804307caebcdbefafe6a70b01f5ec1adc38d9  core.Time  append-class bigint-literal-table identifier-letters-past-the-engine local-module-over-core ownership-marks record-update-of-a-call task-combinators
 2092a77d5a3b21a10f96e7d5b4eb068f41b8238ac833821205cfb64e8b88e5b6  core.Time  append-accumulator
 2587a7804ad17b43dbe605aa16312287b5c99b08a5b29e54f32f95f8e17b0da0  core.Time  array-transient
 2ded7152de0d3c6c87ea8fc8ba59e4a7926452c6bd16c22faa8ebe3aba6984a2  core.Time  one-constructor-untagged
@@ -882,6 +898,7 @@ c52ca89abe7c60574b665218d103e503106eeacd678fe8b122e8bf253e13c95c  core.Time  big
 c56ca78ba0ca549309e0a0fecac8fba063ebb3ace36308e7083dddc1bcee51bc  core.Time  source-emit-from-geng
 cbc0400e4d72d0366727f6def38aa23354356b954b7ae1945080e6971b12eab0  core.Time  node-httpclient
 d8e0bab2fe1ee210fbf5cdf6306d86ede393e2698ae981e4f7ba876ecd43fda5  core.Time  builder-runs bytes-widths
+db32ba257b632d0186e2399dc364751d2526cb6639600e5f4c4b11263cdd86d0  core.Time  unicode-normalize-conformance
 dc3e3cfa4153feaffeb252373d6c3ba2bd7dcfeb9eb12a9b0c8ecdc836efc4d9  core.Time  append-by-field
 e39bd41468c383ce95cb6919a14c68f6659fb25e0d2416791239c5e55774d66d  core.Time  task-map2-settled
 f822b1a8ab9e24dac1caa7549a7a0de7b35879867067538f81723048f48db9ca  core.Time  time-every-many
@@ -892,10 +909,10 @@ b663d99929a201eb87459b25a6b268cedd53400158547abc788ae23f38199775  core.UInt16  *
 184b2900fc7ca203c49b258a483f843b0d08a883b10b8d97762c9448fd0f5e7a  core.UInt32  *
 4661d1122ad8cdbad22a7d5b20d1c60cfc2b39ba16f5b73f6f8335791be5f6dc  core.UInt64  *
 cf3d034b7a7353d457287de74914b7940a5ea823c5f5e6d231597f49b2173d1d  core.UInt8  *
-54031e2602059a9b8f8278846bfd299451d4e4b78d47ed661c3c52a2ecb93357  core.Unicode.Grapheme  *
+b7e966c3d32fe5d21ad7609f5ec98f16daf34c8958108baf41b283b4982f434f  core.Unicode.Grapheme  *
 9fa49a43bf2e9565dc1dc661ea2e25154e9b41a5b7b840014256ebb7a8dcb287  core.Unicode.Lookup  *
-5ec584d09355a972dabb9efc88c9472101d34b7c6fbc8e1316e79e3f5e69eee3  core.Unicode.Tables  *
-49099accd84ca5d1d0e8db7e994de05acc11f32513569e2ede0f038d8fb5bcb1  core.Unicode.Version  *
+9e75f3a3de64328b47d7a11befe34e7451a1d1647266429f3d88b2cc0521ed33  core.Unicode.Tables  *
+b32b65933d07f39e26dc2b248a5e83428b71eaa7ba85cd203781c45538f7db14  core.Unicode.Version  *
 07ad54bf60841551bd82064e42f732095c0657c7c989110891766ca6f807fe3e  crypto.Crypto  *
 a29f7b1ed117a9b45665cf239c714c1dfe647b5174182eac69e82a57e544a19f  crypto.Crypto  crypto-crash-in-continuation
 e1361c9a4092b2ee9d4c51b5394bc0bdb7cf0b748ffbaafadbff26803e478fcb  crypto.Crypto  core-crypto-unreleased
@@ -959,6 +976,18 @@ edaabc31d1bbfd3bca7a93f8083a385cf13d33aab071088da9163be32ad686e8  node.WebSocket
 0f03121e042e81f9e58704b8df87b0428a8d23189c7ecc045d70c5643a0fa379  protobuf.Protobuf.Wire  *
 5fca340c2db5c20f352ef2f16c68f6197d1f25d17f8d4f576e16eb318ac314de  protobuf.Protobuf.Wire  protobuf-wire
 eaabd197966abab8fde84aa8e6da737fb5ed5c7a29e21a34f2373b88c1c93462  protobuf.Protobuf.Wire  protobuf-messages
+0471204e9428249bb5ed2e28a8064ecd154bf926578d2413aae07d6ccf24e468  unicode.Unicode.Case  *
+28101a34ac300f3e6b06b846bb70d07378b9660ca73e634963775a4e58ba750e  unicode.Unicode.Case.Table  *
+0c57043a39330ee34635aef499ac442f686ff4d670a301c11420774cfe738c4b  unicode.Unicode.Category  *
+24c0cd8e4841a70f9216c6f8cdb7fdb3694b46b6e303c4b8a2ac0b1851252143  unicode.Unicode.Category.Table  *
+1fad2a78d6f6ce9391e4fac4b974300976afe2f0d748c45a427dbdd126005d9f  unicode.Unicode.Normalize  *
+b9f955c78f258f6c7809d8c11ac904be96e63e56fca780c3fc62a187e73ee4b4  unicode.Unicode.Normalize  unicode-normalize-conformance
+ebb26e4bc7a24aed8ba09910c9848941da9278b4834a39ca35f511e12bbaf98d  unicode.Unicode.Normalize.Table  *
+e149bc426433ce4a99be6eab350114076bd19400b2902f96df8334056b285e81  unicode.Unicode.Ranges  *
+ae2f7db2c75ea27ae730f8b0f0b35640e56ede1d90cd76a4c5973275f18394db  unicode.Unicode.Script  *
+2d8c289f44b8408d35e184f6612304ae475a393c280f30f71ae6e86342a670d9  unicode.Unicode.Script.Table  *
+1b654b78b0531b4a523c4a0e5dde772041660e9115bcfb6bf0c720f7c0a14a6a  unicode.Unicode.Width  *
+063515331cfd2d196fc4ace6eaff7ed7151b28ec47e97357c531cea3855b69e4  unicode.Unicode.Width.Table  *
 a79f3f8c42ac1ee997b5c71aaa3009b470199d2a0fdbc87a2bceac0d524c9d57  url.Url  *
 3d97704a20c094ec3bda566520311e5e99ee479a29d7f6f56c0641a6af2a6c6f  url.Url  url-percent
 49185385e5056fd957ac06f44e424ae50dca0ba67e38d4026d9311db52e414b2  url.Url  node-filehandle-metadata node-filesystem-watch

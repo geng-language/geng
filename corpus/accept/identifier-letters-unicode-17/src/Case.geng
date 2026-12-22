@@ -3,9 +3,10 @@ module Case exposing (results)
 {-| Letters assigned after Unicode 15.1, in names.
 
 `docs/m1b-str.md` §T23. What a letter is comes from `core`'s pinned Unicode
-version (D161: 17.0.0) in both of the fork's frontends. Before, the Haskell
+version (D161: 17.0.0, then 18.0.0 for 0.2.0) in both of the fork's frontends. Before, the Haskell
 frontend asked GHC's `Data.Char`, which is Unicode 15, so a letter assigned in
-16.0 or 17.0 was a letter to the formatter and not to the compiler.
+16.0 or 17.0 was a letter to the formatter and not to the compiler. The
+case's name is its history: 18.0's row came with the bump.
 
 `requires: unicode-version`, because stock's compiler asks its own GHC and does
 not compile this at all: there is no answer of stock's to record.
@@ -32,6 +33,14 @@ x꟎ =
     2
 
 
+{-| U+A7DD LATIN CAPITAL LETTER CLOSED OMEGA, `Lu`, new in Unicode 18.0, after
+an ASCII letter.
+-}
+x꟝ : Int
+x꟝ =
+    3
+
+
 describe : ᲉA -> String
 describe a =
     when a is
@@ -43,5 +52,6 @@ results : Array { name : String, value : String }
 results =
     [ { name = "ᲊx (Ll, 16.0)", value = String.fromInt ᲊx }
     , { name = "x꟎ (Lu, 17.0)", value = String.fromInt x꟎ }
+    , { name = "x꟝ (Lu, 18.0)", value = String.fromInt x꟝ }
     , { name = "type and constructor ᲉA (Lu, 16.0)", value = describe ᲉA }
     ]

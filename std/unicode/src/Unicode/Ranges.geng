@@ -1,0 +1,72 @@
+module Unicode.Ranges exposing (find, within)
+
+{-| The search every table of this package is read with: sorted, flat blocks
+of `stride` numbers, each a range from its first number to its second, or, at a
+stride of 1, single codepoints, found by halving. It is `core`'s
+`Unicode.Lookup.halve`, which `core` does not expose.
+
+Not exposed: `geng.toml` does not list it.
+
+@docs find, within
+
+-}
+
+
+{-| The index of the block holding `code`, or `-1`.
+
+    find 0x0301 [ 0x0300, 0x036F, 5 ] 3 == 0
+
+    find 0x00C1 [ 0x00C0, 0x00C1 ] 1 == 1
+
+-}
+find : Int -> Array Int -> Int -> Int
+find code table stride =
+    halve code table stride 0 (Array.length table // stride - 1)
+
+
+{-| Whether `code` is in one of a table's `[lo, hi]` ranges.
+-}
+within : Int -> Array Int -> Bool
+within code table =
+    find code table 2 >= 0
+
+
+halve : Int -> Array Int -> Int -> Int -> Int -> Int
+halve code table stride low high =
+    if low > high then
+        -1
+
+    else
+        let
+            mid =
+                low + (high - low) // 2
+
+            at =
+                mid * stride
+        in
+        when Array.get at table is
+            Just first ->
+                if code < first then
+                    halve code table stride low (mid - 1)
+
+                else if stride == 1 then
+                    if code > first then
+                        halve code table stride (mid + 1) high
+
+                    else
+                        mid
+
+                else
+                    when Array.get (at + 1) table is
+                        Just end ->
+                            if code > end then
+                                halve code table stride (mid + 1) high
+
+                            else
+                                mid
+
+                        Nothing ->
+                            -1
+
+            Nothing ->
+                -1

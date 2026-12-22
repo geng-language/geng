@@ -1,0 +1,79 @@
+module Case exposing (results)
+
+{-| A letter Geng knows and the JavaScript engine does not, in every kind of
+name the JS backend writes.
+
+`docs/unicode.md` U3, Dgmk109. U+A7DD LATIN CAPITAL LETTER CLOSED OMEGA is
+`Lu`, new in Unicode 18.0, and U+1DF41 LATIN SMALL LETTER BARRED A is `Ll`, new
+in 18.0 too. `core` pins 18.0.0, and node 22's ICU is at Unicode 17.0, so a name
+with either, written into the JavaScript as it is, was a syntax error in the
+whole program (and node 18, at 15.1, refused 16.0's letters already). The JS
+backend now writes such a name as an identifier with the codepoint escaped
+(`x$uA7DD$`) and such a field as a quoted key (`{ "x꟝": 3 }`, `r["x꟝"]`), so
+the field's name is still its own.
+
+The other backends print the same lines; the case is for what JS makes of the
+names.
+
+-}
+
+
+{-| An upper-case name that starts with the new letter: type and constructor. -}
+type ꟝Shape
+    = ꟝Round Int
+    | Flat
+
+
+{-| A top-level value. -}
+x꟝ : Int
+x꟝ =
+    3
+
+
+{-| A function of two arguments, which the JS backend also writes as a direct
+`name$`.
+-}
+add꟝ : Int -> Int -> Int
+add꟝ a b꟝ =
+    a + b꟝
+
+
+{-| U+1DF41, astral, starting a lower-case name. -}
+𝽁rec : { x꟝ : Int, 𝽁 : String }
+𝽁rec =
+    { x꟝ = 1, 𝽁 = "astral" }
+
+
+describe : ꟝Shape -> String
+describe shape =
+    when shape is
+        ꟝Round r꟝ ->
+            "round " ++ String.fromInt r꟝
+
+        Flat ->
+            "flat"
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        local꟝ =
+            x꟝ + 1
+
+        updated =
+            { 𝽁rec | x꟝ = 7 }
+
+        fromPattern =
+            (\{ x꟝ = n꟝, 𝽁 } -> String.fromInt n꟝ ++ " " ++ 𝽁) updated
+    in
+    [ { name = "a top-level value", value = String.fromInt x꟝ }
+    , { name = "a local", value = String.fromInt local꟝ }
+    , { name = "a two-argument function, saturated", value = String.fromInt (add꟝ 2 x꟝) }
+    , { name = "a two-argument function, partly applied", value = String.fromInt (Array.foldl add꟝ 0 [ 1, 2, 3 ]) }
+    , { name = "a field", value = String.fromInt 𝽁rec.x꟝ ++ " " ++ 𝽁rec.𝽁 }
+    , { name = "a field through an accessor", value = String.join "," (Array.map .𝽁 [ 𝽁rec, updated ]) }
+    , { name = "an updated field", value = String.fromInt updated.x꟝ }
+    , { name = "a record pattern", value = fromPattern }
+    , { name = "a constructor and its pattern", value = describe (꟝Round x꟝) ++ ", " ++ describe Flat }
+    , { name = "inspect of the record", value = inspect updated }
+    ]

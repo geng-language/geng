@@ -39,6 +39,23 @@ Two indent primitives, exactly as elm-format:
 
 Nothing here is gren-format-specific; it mirrors the Haskell 1:1 so the
 first-slice comparison is against elm's actual arithmetic, not an approximation.
+
+**A column is a codepoint, not a cell, and that is on purpose.** Every width
+here is `String.count`, and `Unicode.Width` (`std/unicode`) is not used, though
+a CJK character takes two cells in most editors and a combining accent none. A
+column in Geng source belongs to the language, not to the display. Both parsers
+count one column per codepoint, and a multi-line string loses exactly as many
+leading spaces on each line as there are columns before its opening quotes
+(geng-lang D603, `docs/m1a-fmt.md`). `prefix` pads continuation lines, and a
+multi-line string glued after a prefix (`"日本" ++ """…"""`) gets that padding.
+Padded by cells, the string's lines would carry spaces the parser keeps as
+content, so formatting would change what the program says. Cells would also tie
+the output to one terminal's width rule and to the Unicode version, and editors
+do not agree on such rules. The cost is that a continuation after a wide prefix
+looks a little short in an editor that draws wide characters in two columns.
+gofmt's `text/tabwriter` makes the same choice and documents it.
+`Unicode.Width` is for text shown on a screen: `argparse`'s help and a
+terminal's cells (geng-lang `docs/m4-unicode.md`).
 -}
 
 import Array.Builder as Builder exposing (Builder)

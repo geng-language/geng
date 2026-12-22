@@ -1,0 +1,69 @@
+module Folding exposing (foldingSuite)
+
+{-| `Unicode.Case` against `CaseFolding.txt` and `UnicodeData.txt` at the
+pinned version.
+
+The answers are read from the files, not from a run (D68). `docs/m4-unicode.md`
+UN16.
+
+@docs foldingSuite
+
+-}
+
+import Expect
+import Task
+import Test
+import Unicode.Case as Case
+
+
+{-| -}
+foldingSuite : Test.Suite
+foldingSuite =
+    Test.suite
+        { name = "Unicode.Case"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = Test.noTearDown
+        , tests =
+            Array.map
+                (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want row.got))
+                folds
+                ++ Array.map
+                    (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want row.got))
+                    matches
+        }
+
+
+folds : Array { name : String, got : String, want : String }
+folds =
+    [ { name = "ASCII folds to lowercase", got = Case.fold "MASSE", want = "masse" }
+    , { name = "ß folds to ss", got = Case.fold "Maße", want = "masse" }
+    , { name = "the capital sharp s folds to ss", got = Case.fold "\u{1E9E}", want = "ss" }
+    , { name = "a capital sigma folds to σ", got = Case.fold "ΣΟΦΟΣ", want = "σοφοσ" }
+    , { name = "a final sigma folds to σ", got = Case.fold "σοφος", want = "σοφοσ" }
+    , { name = "the ff ligature folds to ff", got = Case.fold "\u{FB00}", want = "ff" }
+    , { name = "I folds to i, without locale", got = Case.fold "I", want = "i" }
+    , { name = "İ folds to i and a dot above", got = Case.fold "\u{0130}", want = "i\u{0307}" }
+    , { name = "the dotless ı folds to itself", got = Case.fold "\u{0131}", want = "\u{0131}" }
+    , { name = "the micro sign folds to μ", got = Case.fold "\u{00B5}", want = "\u{03BC}" }
+    , { name = "the long s folds to s", got = Case.fold "\u{017F}", want = "s" }
+    , { name = "a small Cherokee letter folds to its capital", got = Case.fold "\u{AB70}", want = "\u{13A0}" }
+    , { name = "a capital Cherokee letter folds to itself", got = Case.fold "\u{13A0}", want = "\u{13A0}" }
+    , { name = "a small Cherokee ye folds to its capital", got = Case.fold "\u{13F8}", want = "\u{13F0}" }
+    , { name = "an iota subscript folds to an iota after", got = Case.fold "\u{1F80}", want = "\u{1F00}\u{03B9}" }
+    , { name = "the empty string folds to itself", got = Case.fold "", want = "" }
+    ]
+
+
+matches : Array { name : String, got : Bool, want : Bool }
+matches =
+    [ { name = "Straße matches STRASSE", got = Case.equal "Straße" "STRASSE", want = True }
+    , { name = "ΣΟΦΟΣ matches σοφος", got = Case.equal "ΣΟΦΟΣ" "σοφος", want = True }
+    , { name = "José matches JOSE with a combining acute", got = Case.equal "Jos\u{00E9}" "JOSE\u{0301}", want = True }
+    , { name = "Å matches a and a ring", got = Case.equal "\u{00C5}" "a\u{030A}", want = True }
+    , { name = "İ matches i and a dot above", got = Case.equal "\u{0130}" "i\u{0307}", want = True }
+    , { name = "an alpha with ypogegrammeni matches alpha and the combining mark", got = Case.equal "\u{1FB3}" "\u{03B1}\u{0345}", want = True }
+    , { name = "a superscript two does not match 2", got = Case.equal "x\u{00B2}" "x2", want = False }
+    , { name = "hello does not match world", got = Case.equal "hello" "world", want = False }
+    ]

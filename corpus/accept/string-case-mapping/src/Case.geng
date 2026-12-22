@@ -17,6 +17,12 @@ it is *astral*, so those rows ask two things at once: whether the table has the
 version's newest mappings in it, and whether a mapping works on a character
 stored as two code units. `\u{A7CE}` is the same question inside the BMP.
 
+The bump to 18.0.0 (for 0.2.0) added two more. U+1DF40 LATIN CAPITAL LETTER
+BARRED A is new in 18.0 and astral. U+0277 LATIN SMALL LETTER CLOSED OMEGA is
+the other kind of change a bump makes: it has been assigned since Unicode 1.1,
+with no uppercase, and 18.0 gave it one (U+A7DD, new), so the same call on the
+same old character answers differently across the bump.
+
 A host built against an older Unicode gets these two rows wrong and every other
 row right, which is U2's argument in two rows. It is not hypothetical: on the
 machine this was written on, node 22 lowercases `\u{16EA0}` to `\u{16EBB}` and
@@ -39,6 +45,8 @@ results =
     , row "toUpper \"ﬁ\" (ligature)" (String.toUpper "\u{FB01}")
     , row "toLower U+A7CE (new in 17.0)" (String.toLower "\u{A7CE}")
     , row "toLower U+16EA0 (new in 17.0, astral)" (String.toLower "\u{16EA0}")
+    , row "toUpper U+0277 (a mapping new in 18.0)" (String.toUpper "\u{0277}")
+    , row "toLower U+1DF40 (new in 18.0, astral)" (String.toLower "\u{1DF40}")
     ]
 
 

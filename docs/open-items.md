@@ -11940,6 +11940,25 @@ the way to build the first Geng-written compiler from source.
       while two spellings of one value are two atoms; interning
       (§WR89, Dnene72, not built) would make it R7's hole at each wide type.
       Fix with interning: type a partner by its own operands.
+- [ ] **A combining mark in a name gets the parser's fallback message**
+      (`m4-unicode.md` UN9, UN14 Q4; Gilbert, 2026-12-21): a name is
+      letters (`Parse.Letters`), so `cafe` followed by U+0301 is refused,
+      rightly, as "I got stuck while parsing the `cafe` definition", with
+      no word about why. Text that arrives decomposed (NFD), as macOS file
+      names often do, meets it. The message should say that a name is
+      letters and that the text may be decomposed, in both parsers, with a
+      reject case.
+- [ ] **A nested array literal is code, not a table, in the C backend**
+      (`m4-unicode.md` UN16, Dgmk112): a literal of sixteen or more constants
+      is a static table and a loop (D664), but an array of arrays is an
+      allocation and a store for each inner array's items, in one function.
+      `std/unicode`'s compatibility decompositions held that way were a
+      function of 43,044 lines, and clang with D490's UBSan flags took 126 s
+      and 6 GB over the program. The package now holds them flat (1.9 s).
+      Gilbert wants the fix in 0.1.1, so it is made on the branch
+      `0.1_fixes` (its `releasing.md` §RL23, Dgmk113, and `m3-sweep.md`
+      §SW46, Dgmk114), which is not merged into `main`: on `main` the item
+      stays open.
 
 ### M7 — before the public release (D439)
 
