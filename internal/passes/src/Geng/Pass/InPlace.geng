@@ -1346,6 +1346,24 @@ maxPartDepth =
 
 normalExcl : Array (Array Step) -> Excl
 normalExcl ps =
+    -- none or one path, as most are, is its own normal form, and is not
+    -- sorted twice and keyed by strings to find that out
+    if Array.length ps == 0 then
+        ps
+
+    else if Array.length ps == 1 then
+        if Array.all (\q -> Array.length q <= maxPartDepth) ps then
+            ps
+
+        else
+            []
+
+    else
+        normalExclMany ps
+
+
+normalExclMany : Array (Array Step) -> Excl
+normalExclMany ps =
     let
         sorted =
             Array.sortBy Array.length (Array.keepIf (\p -> Array.length p <= maxPartDepth) ps)
@@ -3595,15 +3613,21 @@ letsS env live mt e binds body =
             else
                 co
 
+        -- the flow as it is when nothing in it is bound here, which is most
+        -- of the time, and not rebuilt of an array for each place in it
         flowOut i rv flow =
-            Array.mapAndFlatten
-                (\p ->
-                    if p.root == i then
-                        rv.flow
+            if Array.any (\p -> p.root == i) flow then
+                Array.mapAndFlatten
+                    (\p ->
+                        if p.root == i then
+                            rv.flow
 
-                    else
-                        [ p ]
-                )
+                        else
+                            [ p ]
+                    )
+                    flow
+
+            else
                 flow
 
         pre =

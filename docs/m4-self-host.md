@@ -2139,3 +2139,52 @@ pass the binary skips:
   (fields alphabetically, constructors as declared), so the strings could
   go, for perhaps 5%; the order a `Dict` of them is walked in changes, which
   the byte-for-byte check would say if it matters.
+
+## SH33 · Native `appends`: what it allocates (2026-12-22, on nene)
+
+§SH32 left a fifth of native `appends` in allocating and collecting. Its
+young allocation, `GENG_NURSERY_STATS`, alone on the front end's Core: 233
+GB before §SH32 and 170 GB after it, of which 5.3 GB is promoted, over
+40,749 minors.
+
+**Who allocates.** The allocator's fast path is inlined, and its slow path
+(`geng_alloc_slow`) runs once a 32 KB chunk, so its callers in §SH32's
+callgrind run say who allocates the bytes: arrays (`geng_array_alloc`) 15%,
+string appends 12%, `Dict`'s nodes (`balance`, `setHelpT`) 13%, and the
+rest the walk's own records, spread thin. Of the 1.09 billion arrays, two
+shapes stood out:
+
+- `letsS`'s `flowOut`, which rebuilds a `let`'s flow for each place it
+  binds, every element not bound there its own one-element array: 118
+  million arrays from 6.5 million calls, 5.1% of the instructions, when the
+  flow holds no place bound there almost every time.
+- `normalExcl`, 27 million calls, each filtering, sorting by length,
+  building and sorting again by a string key for each path (`pathKey`),
+  where nearly every set of paths is empty or one path, its own normal form.
+
+Both now return what they were given in those cases, which is what the
+whole computation returns there. The string keys of `mentionKey` and
+`taintGroupKey`, the rest of the string bytes, are as they were (§SH32).
+
+| `appends` alone, natively | young | time |
+|---|---:|---:|
+| §SH32 | 170 GB | 34.4 s |
+| `flowOut` and `normalExcl` | 161 GB | 32.8 s |
+
+The pass check holds `inplace`, `drop` and `appends`, which share both, to
+the binary on all 263 `geng-hs` and 825 `geng-c` stages, with their
+reports and dumps (`bench/passes/run.py --keep --passes inplace drop
+appends --reports ...`); the corpus on `geng-c`, `geng-c-gc` and
+`geng-hs`, and with `--optimize` on `geng-c` and `geng-hs`, passes.
+
+**The nursery.** The same pass with `GENG_NURSERY` set, before these two:
+
+| nursery | time | minors | promoted | full collections |
+|---|---:|---:|---:|---:|
+| 4 MiB, the runtime's | 34.4 s | 40,749 | 5.3 GB | 18 |
+| 32 MiB | 30.5 s | 5,086 | 3.3 GB | 12 |
+| 128 MiB | 31.3 s | 1,269 | 2.2 GB | 7 |
+
+A larger nursery promotes less of what dies soon after, and 32 MiB is the
+best of the three. The runtime's default is every native program's, with
+its memory and its pauses, so it stays; how a program sets its own is §SH34.
