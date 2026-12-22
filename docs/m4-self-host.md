@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -1836,3 +1836,86 @@ the ratio between Geng and the Haskell, as large as it is because
 **What is open.** Native `inplace`, `drop` and `appends` (§SH29), and
 `Specialize`'s string witness keys (§SH27). The `precut` worktree is kept
 until §SH29, since it is what "before the cut" is measured with.
+
+## SH29 · Native `drop` and `appends`: the minors' weak list (2026-12-21, on nene)
+
+§SH28 found `inplace`, `drop` and `appends` no faster natively than on node.
+They are not slow natively. What is slow is the native runtime's minor
+collection, in one of its steps.
+
+**Alone, cold.** In §SH28 each pass ran in one process after the ones before
+it. Run first in a process of its own, natively, `drop` takes 138 s (15 to
+22 s in the chain) and `appends` runs past 30 minutes (200 s in the
+chain). On node the two times are the same either way. The runtime's
+reports for `drop` then `appends` in one process (`GENG_GC_PAUSES`,
+`GENG_NURSERY_STATS`): 67,169 minors, 276 s of the run's 320 s, and 27
+full collections, 5 s. The early minors take 10 to 16 ms each while
+promoting about 150 KB, and at the most 723,694 objects are remembered
+weakly at once (`cells_most`).
+
+**Which step.** `minor_scan` timed by step, in a scratch build of the
+runtime, `drop` alone:
+
+| step | time | items |
+|---|---:|---:|
+| the stack, the statics and the `ANY` objects | 0.19 s | |
+| the pinned candidates | 0.25 s | |
+| scanning the pinned objects | 0.09 s | 1,560,669 |
+| the remembered slots, weak and not | 0.01 s | 253,350 |
+| **the old objects remembered weakly** | **130.8 s** | **4,460,555,794** |
+| the old objects the barrier remembered | 0.01 s | 1,263 |
+| what was copied | 2.28 s | |
+
+D766 remembers an old object weakly when, after it is scanned, it still
+points at a pinned young object. A pinned object stays pinned as long as a
+word of the stack names it, which is the whole of a deep walk, and every
+object promoted meanwhile that points at it joins the list. Every minor
+reads every object on the list whole, whatever it frees. D735 sized the
+nursery so that what a minor scans in any case, the stack and the pinned
+objects, is at most what the program allocates before the next minor. The
+remembered lists were left out of that.
+
+**Tried: the budget counts what the remembered lists make a minor read**,
+every remembered slot's word and every remembered old object's bytes, weak
+or not, beside D735's roots and pinned bytes, at one times, as D735 has
+it. The change was the budget's sum in `minor_scan`, in `geng.c`, embedded
+by `./harness/native.py --embed`. Each pass alone, on the front end's Core,
+the same bytes:
+
+| alone, natively | before | the budget counts the lists | 4 times the rescanned bytes | node |
+|---|---:|---:|---:|---:|
+| `drop` | 138.5 s | 21.2 s | 9.5 s | 17.2 s |
+| `appends` | over 30 min | 188 s | 79.6 s, 5.0 GB peak | 156 s |
+
+At one times the weak list is still most of what is left: 15.7 s of
+`drop`'s 21.2 s and 142 s of `appends`' 188 s.
+
+**It is not taken: the gates refuse it.** Every gate but `scaling` and
+`fmt-fuzz` was run with it. `accept/remembered-pinned-copies` on `geng-c`,
+in `run` and in `optimize`, peaks at 512 MB, where the case says at most
+130 MB. That case is D766's: two folds copy an array of 12,000 records a
+step, each copy too large for the nursery and so old from birth, and each
+remembered weakly at a record pinned for the whole fold. About 3,500 of
+them are on the list at once (`cells_most` 3,530), up to 96 KB each, so the
+budget counted them whole grows the nursery to 7,928 chunks (254 MB), and
+the dead copies stay in Boehm's heap (517 MB) between the minors that are
+now rare. Built as the harness builds it, with UBSan, it is 525 MB on each
+of three runs alone; without UBSan it is 95 MB, which is why a plain build
+did not show it. The budget can buy back the list's time only with memory
+that this case bounds. The other failure, `simulation`'s recording of
+`hello-native`, is the runtime's change in the program it records. The
+budget change was taken back, and `geng.c` is as it was.
+
+A bound on what the lists add, or leaving out the objects old from birth,
+would pass the case, but each is a tuning constant, not a rule, as four
+times is. What would take the cost away is not reading a weakly remembered
+object again while nothing it points at has moved. A pinned object does
+not move, so an old object pointing only at pinned ones has nothing to
+update until one of them is copied, and a list that costs nothing has no
+time for the budget to buy. That is the next piece of work, on this branch
+(Gilbert, 2026-12-21), surveyed first.
+
+**Where it goes.** `internal/c-backend/runtime/` is unchanged since
+v0.1.0, so a change to it would apply to `0.1_fixes` as it is. It lands on
+`compiler` for 0.2.0, and whether to carry it to 0.1.x is decided when it
+is done (Gilbert, 2026-12-21).
