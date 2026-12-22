@@ -2,7 +2,8 @@
 # Push every repository this project has commits in, for backup.
 #
 # The work is spread over several git repositories that are not submodules and
-# do not know about each other: this one, the vendored forks under `vendor/`,
+# do not know about each other: this one (the branch checked out, and the
+# others `branches` names below), the vendored forks under `vendor/`,
 # puritty, the Story Point Saloon, Oh No! Type! and the project's web site.
 # `~/prj/gren-bug-reports`, the standalone upstream reproductions, is pushed by
 # hand and is not listed here. `scripts/vendor.sh` can rebuild a
@@ -33,6 +34,12 @@ backup_remote="gilramir"
 # apps are built against this repository's compiler, and the site, geng-language.github.io,
 # whose pages document it, and packages.geng-lang.org, the standard library's
 # documentation; `scripts/pull.sh` pulls the same list.
+# This repository's branches beside the one checked out, pushed by name: the
+# 0.1.x releases' `0.1_fixes` (`releasing.md` §RL23 on that branch, Dgmk113),
+# and `terminal` (`m4-terminal.md`). A branch is listed here rather than every
+# local branch pushed, so that a scratch branch never goes out by accident.
+branches=("0.1_fixes" "terminal")
+
 siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
 
 dry_run=0
@@ -41,7 +48,7 @@ for arg in "$@"; do
     case "$arg" in
         --dry-run) dry_run=1 ;;
         --no-siblings) do_siblings=0 ;;
-        -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'; exit 0 ;;
+        -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'; exit 0 ;;
         *) echo "unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
@@ -53,11 +60,13 @@ dirty=()
 
 say() { printf '%s\n' "$*"; }
 
-# push <dir> <remote> <branch> <label>
+# push <dir> <remote> <branch> <label> [not-checked-out]
 push_branch() {
-    local dir="$1" remote="$2" branch="$3" label="$4"
+    local dir="$1" remote="$2" branch="$3" label="$4" elsewhere="${5:-}"
 
-    if [ -n "$(git -C "$dir" status --porcelain)" ]; then
+    # A branch that is not the one checked out has no working tree here to be
+    # dirty: its own (a worktree, for `0.1_fixes`) is not what is pushed.
+    if [ -z "$elsewhere" ] && [ -n "$(git -C "$dir" status --porcelain)" ]; then
         dirty+=("$label")
     fi
 
@@ -125,7 +134,16 @@ push_branch() {
 }
 
 say "This repository"
-push_branch "$root" origin "$(git -C "$root" rev-parse --abbrev-ref HEAD)" "geng-lang"
+current="$(git -C "$root" rev-parse --abbrev-ref HEAD)"
+push_branch "$root" origin "$current" "geng-lang"
+for branch in "${branches[@]}"; do
+    [ "$branch" = "$current" ] && continue
+    if ! git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
+        printf '  %-30s no such branch here\n' "geng-lang $branch"
+        continue
+    fi
+    push_branch "$root" origin "$branch" "geng-lang $branch" not-checked-out
+done
 
 say
 say "Vendored checkouts with work on their branch (geng, or main for a separate package)"
