@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), with five questions.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -2456,7 +2456,7 @@ The three §SH8 named, and two more:
 Each step measures itself on node and natively, as P1 to P3 did, and the
 largest of them, steps 2 and 5, can be broken up by module of the Haskell.
 
-### Questions for Gilbert
+### Questions for Gilbert (decided in §SH37)
 
 1. **Interfaces as a `.proto` schema** compiled by `geng generate
    protobuf`, held by `core-golden` and `cache` rather than compared
@@ -2469,3 +2469,39 @@ largest of them, steps 2 and 5, can be broken up by module of the Haskell.
    one cut?
 5. **The front runs in the worker**, handing the checkers and the passes
    Core in memory, so the handshake and the wire between them go?
+
+## SH37 · P4's five questions decided (2026-12-22, on nene)
+
+Gilbert took all five leanings of §SH36 (2026-12-22):
+
+- **Dnene199 · A module's interface is a `.proto` schema** compiled by
+  `geng generate protobuf`, as Core's and the solve dump's are, in place of
+  the `.greni`'s `Data.Binary`, and so is the dependencies' cache. The
+  `.grenc` stays as it is. No gate compares the new interface with the old;
+  the gate is that a module built against a dependency read back from its
+  interface gives the same Core (`core-golden`) and the same errors, which
+  `cache` already holds the binary to.
+- **Dnene200 · P4 builds modules one at a time**, on one thread. The
+  front's work on `compiler/` is about 4 s natively by §SH36's ratios, the
+  largest module is one module, and a build's time is the passes'. A
+  measurement that asks for parallel builds reopens it.
+- **Dnene201 · Dgmk102 holds for syntax errors too.** Before the parser's
+  errors are ported, corpus cases pin the Haskell's messages, one for every
+  `Error/Syntax` constructor the parser can reach; then the Geng parser's
+  errors are refined to carry the same contexts, and the renderer is ported
+  and held to the cases. Better messages still wait until the Haskell is
+  gone.
+- **Dnene202 · P4 is built in the pipeline's order, each piece held to its
+  oracle in a bench before the one cut:** syntax errors pinned;
+  canonicalize and constraints held to the constraint dump; instances,
+  nitpick and lowering held to `core-golden`'s `accept/`; interfaces and the
+  dependency cache with the module graph; the reports held to the reject
+  cases; `docs.json` and the package commands held to `docs` and the semver
+  cases; then the cut, after which `geng make` no longer starts the binary.
+- **Dnene203 · After the cut the front runs in the worker**
+  (`Terminal.BackendWorker`), which already has the 1 GiB stack the solver
+  needs on node (§SH12), and hands the checkers and the passes Core in
+  memory. The refinement handshake (`GENG_REFINE_*`) and the wire between
+  the front and the passes go with the binary; the command line's thread
+  stays as it is. Once the host is native (Dnene187) a native program's own
+  stack is that size, and the worker is no longer needed for it.

@@ -9106,6 +9106,10 @@ every milestone piece starts (a survey that is meant to find things):
       collector. Five questions wait for Gilbert: the interface format,
       parallel builds, syntax errors and Dgmk102, the order, and the front
       in the worker.*
+      *2026-12-22, on nene (`m4-self-host.md` §SH37): Gilbert took all five
+      leanings, Dnene199 to Dnene203: interfaces as a `.proto` schema, one
+      module at a time, Dgmk102 for syntax errors too, the pipeline's order
+      with each piece held to its oracle, and the front in the worker.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is
