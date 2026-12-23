@@ -1,0 +1,3346 @@
+module Geng.Front.Canonicalize.Type exposing
+    ( FieldElementSrc
+    , Signature
+    , addFreeVars
+    , aliasFieldElements
+    , boolPath
+    , canonicalize
+    , canonicalizeAliasBody
+    , canonicalizeFieldElement
+    , canonicalizeVariantArg
+    , elementAliasesPlain
+    , equatesConditions
+    , isMeasure
+    , operators
+    , toAnnotation
+    , toSignature
+    )
+
+{-| `Canonicalize/Type.hs`: a type as written, canonicalized, with its
+refinements (geng-lang `m4-self-host.md` §SH40).
+
+A refinement's place, as `Error.RefinementPlace` names it, is its
+constructor's name (`InAlias`, `InTypeArgument`, …), since an error shows
+it so. `checkBody` comes with `NodeId`, which it reads.
+
+@docs Signature, toAnnotation, toSignature, canonicalize, canonicalizeAliasBody, FieldElementSrc, aliasFieldElements, elementAliasesPlain, canonicalizeFieldElement, canonicalizeVariantArg, addFreeVars, equatesConditions, boolPath, isMeasure, operators
+
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonicalize.Binops as Binops
+import Geng.Front.Canonicalize.Dups as Dups
+import Geng.Front.Canonicalize.Environment as Env exposing (Env)
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R
+import Geng.Front.Src as Src
+import Set exposing (Set)
+
+
+type alias Res w a =
+    R.Result w Error a
+
+
+core : String -> Can.ModuleName
+core name =
+    { package = "core", module_ = name }
+
+
+isCore : String -> Can.ModuleName -> Bool
+isCore name home =
+    home.package == "core" && home.module_ == name
+
+
+sameHome : Can.ModuleName -> Can.ModuleName -> Bool
+sameHome a b =
+    a.package == b.package && a.module_ == b.module_
+
+
+pairs : Dict String a -> Array { key : String, value : a }
+pairs d =
+    Dict.foldl (\k v acc -> Array.pushLast { key = k, value = v } acc) [] d
+
+
+lookupPair : String -> Array { key : String, value : a } -> Maybe a
+lookupPair key entries =
+    find (\e -> e.key == key) entries |> Maybe.map .value
+
+
+find : (a -> Bool) -> Array a -> Maybe a
+find test items =
+    Array.findFirst test items |> Maybe.map .value
+
+
+withoutLast : Array a -> Array a
+withoutLast items =
+    Array.dropLast 1 items
+
+
+isPrefixOf : Eq a => Array a -> Array a -> Bool
+isPrefixOf prefix whole =
+    Array.length prefix <= Array.length whole && Array.takeFirst (Array.length prefix) whole == prefix
+
+
+-- TO ANNOTATION
+
+
+{-| -}
+toAnnotation : String -> Env -> Maybe (Array (Can.Located Src.Constraint)) -> Src.Type -> Res w Can.Annotation
+toAnnotation place env maybeContext srcType =
+    canonicalize place env srcType
+        |> R.andThen
+            (\tipe ->
+                addContext env (rowsOnly tipe) (addFreeVars Dict.empty tipe) maybeContext
+                    |> R.map (\freeVars -> { freeVars = pairs freeVars, type_ = tipe })
+            )
+
+
+-- CONTEXT
+
+
+addContext : Env -> Set String -> Dict String (Array Can.Class) -> Maybe (Array (Can.Located Src.Constraint)) -> Res w (Dict String (Array Can.Class))
+addContext env rows freeVars maybeContext =
+    when maybeContext is
+        Nothing ->
+            R.ok freeVars
+
+        Just entries ->
+            R.foldM (addConstraint env rows) freeVars entries
+
+
+addConstraint : Env -> Set String -> Dict String (Array Can.Class) -> Can.Located Src.Constraint -> Res w (Dict String (Array Can.Class))
+addConstraint env rows freeVars entry =
+    let
+        found =
+            when entry.value is
+                Src.Constraint c ->
+                    Env.findClass entry.region env c.class
+                        |> R.map (\cls -> { className = c.class, cls = cls, var = c.var })
+
+                Src.ConstraintQual c ->
+                    Env.findClassQual entry.region env c.qualifier c.class
+                        |> R.map (\cls -> { className = c.class, cls = cls, var = c.var })
+    in
+    found
+        |> R.andThen
+            (\f ->
+                when Dict.get f.var.value freeVars is
+                    Nothing ->
+                        R.throw (Error.ConstraintVarUnbound { region = f.var.region, name = f.className, name2 = f.var.value })
+
+                    Just classes ->
+                        if Set.member f.var.value rows then
+                            R.throw (Error.ConstraintOnRow { region = f.var.region, name = f.className, name2 = f.var.value })
+
+                        else if Array.member f.cls classes then
+                            R.throw (Error.ConstraintDuplicate { region = entry.region, name = f.className, name2 = f.var.value })
+
+                        else
+                            R.ok (Dict.set f.var.value (Array.pushLast f.cls classes) freeVars)
+            )
+
+
+rowsOnly : Can.Type -> Set String
+rowsOnly tipe =
+    let
+        found =
+            uses Dict.empty tipe { rows = Set.empty, types = Set.empty }
+    in
+    Set.diff found.rows found.types
+
+
+type alias Uses =
+    { rows : Set String, types : Set String }
+
+
+uses : Dict String Can.Type -> Can.Type -> Uses -> Uses
+uses table tipe acc =
+    when tipe is
+        Can.TLambda l ->
+            uses table l.result (uses table l.argument acc)
+
+        Can.TVar x ->
+            when Dict.get x table is
+                Just outer ->
+                    uses Dict.empty outer acc
+
+                Nothing ->
+                    { rows = acc.rows, types = Set.set x acc.types }
+
+        Can.TType t ->
+            Array.foldr (uses table) acc t.args
+
+        Can.TRecord r ->
+            let
+                inner =
+                    Array.foldr (\f a -> uses table f.value.type_ a) acc r.fields
+            in
+            when r.extension is
+                Nothing ->
+                    inner
+
+                Just e ->
+                    when Dict.get e table is
+                        Nothing ->
+                            { rows = Set.set e inner.rows, types = inner.types }
+
+                        Just (Can.TVar v) ->
+                            { rows = Set.set v inner.rows, types = inner.types }
+
+                        Just outer ->
+                            uses Dict.empty outer inner
+
+        Can.TAlias a ->
+            let
+                innerTable =
+                    Array.foldl (\arg d -> Dict.set arg.name (resolve table arg.type_) d) Dict.empty a.args
+            in
+            when a.aliasType is
+                Can.Holey h ->
+                    uses innerTable h.type_ acc
+
+                Can.Filled f ->
+                    uses table f.type_ acc
+
+
+resolve : Dict String Can.Type -> Can.Type -> Can.Type
+resolve table tipe =
+    when tipe is
+        Can.TLambda l ->
+            Can.TLambda { argument = resolve table l.argument, result = resolve table l.result }
+
+        Can.TVar x ->
+            Dict.get x table |> Maybe.withDefault tipe
+
+        Can.TType t ->
+            Can.TType { home = t.home, name = t.name, args = Array.map (resolve table) t.args }
+
+        Can.TRecord r ->
+            Can.TRecord
+                { fields = Array.map (\f -> { key = f.key, value = { order = f.value.order, type_ = resolve table f.value.type_ } }) r.fields
+                , extension =
+                    when Maybe.andThen (\e -> Dict.get e table) r.extension is
+                        Just (Can.TVar v) ->
+                            Just v
+
+                        _ ->
+                            r.extension
+                }
+
+        Can.TAlias a ->
+            Can.TAlias { home = a.home, name = a.name, args = Array.map (\arg -> { name = arg.name, type_ = resolve table arg.type_ }) a.args, aliasType = a.aliasType }
+
+
+-- CANONICALIZE TYPES
+
+
+{-| -}
+canonicalize : String -> Env -> Src.Type -> Res w Can.Type
+canonicalize place env srcType =
+    let
+        typeRegion =
+            srcType.region
+    in
+    when srcType.value is
+        Src.TVar x ->
+            R.ok (Can.TVar x)
+
+        Src.TType t ->
+            Env.findType t.region env t.name
+                |> R.andThen (canonicalizeType env typeRegion t.name t.args)
+                |> R.andThen (refuseRefined place typeRegion t.name)
+
+        Src.TTypeQual t ->
+            Env.findTypeQual t.region env t.qualifier t.name
+                |> R.andThen (canonicalizeType env typeRegion t.name t.args)
+                |> R.andThen (refuseRefined place typeRegion t.name)
+
+        Src.TLambda l ->
+            R.map2 (\a b -> Can.TLambda { argument = a, result = b })
+                (canonicalize place env l.argument)
+                (canonicalize place env l.result)
+
+        Src.TRecord r ->
+            if Array.any hasWhere r.fields then
+                when r.extension is
+                    Just _ ->
+                        R.throw (Error.FieldRefinementExtensible typeRegion)
+
+                    Nothing ->
+                        R.throw (Error.FieldRefinementMisplaced { region = typeRegion, shown = place })
+
+            else
+                Dups.checkFields (canonicalizeFields env r.fields)
+                    |> R.andThen (R.traverseDict (\_ v -> v))
+                    |> R.map (\cfields -> Can.TRecord { fields = cfields, extension = Maybe.map .value r.extension })
+
+        Src.TParens inner ->
+            canonicalize place env inner
+
+        Src.TNamed n ->
+            R.throw (Error.RefinementMisplaced { region = typeRegion, flag = n.predicate /= Nothing, shown = place })
+
+        Src.TWhere _ ->
+            R.throw (Error.RefinementMisplaced { region = typeRegion, flag = True, shown = place })
+
+
+refuseRefined : String -> Can.Region -> String -> { type_ : Can.Type, refinement : Maybe Can.AliasRefinement } -> Res w Can.Type
+refuseRefined place region name found =
+    when found.refinement is
+        Nothing ->
+            R.ok found.type_
+
+        Just _ ->
+            when found.type_ is
+                Can.TAlias a ->
+                    when a.aliasType is
+                        Can.Holey h ->
+                            when h.type_ is
+                                Can.TRecord r ->
+                                    if Array.isEmpty a.args && r.extension == Nothing then
+                                        R.ok found.type_
+
+                                    else
+                                        R.throw (Error.RefinedAliasMisplaced { region = region, name = name, shown = place })
+
+                                _ ->
+                                    R.throw (Error.RefinedAliasMisplaced { region = region, name = name, shown = place })
+
+                        _ ->
+                            R.throw (Error.RefinedAliasMisplaced { region = region, name = name, shown = place })
+
+                _ ->
+                    R.throw (Error.RefinedAliasMisplaced { region = region, name = name, shown = place })
+
+
+type alias Refined =
+    { type_ : Can.Type, refinement : Can.AliasRefinement }
+
+
+type alias MaybeRefined =
+    { type_ : Can.Type, refinement : Maybe Can.AliasRefinement }
+
+
+{-| -}
+canonicalizeAliasBody : Bool -> Env -> String -> Src.Type -> Res w MaybeRefined
+canonicalizeAliasBody readPredicate env alias srcType =
+    refinedAliasAt env srcType
+        |> R.andThen
+            (\same ->
+                when same is
+                    Just r ->
+                        R.ok { type_ = r.type_, refinement = Just r.refinement }
+
+                    Nothing ->
+                        hasRefinedField env srcType
+                            |> R.andThen (recordOrPlain readPredicate env alias srcType)
+            )
+
+
+recordOrPlain : Bool -> Env -> String -> Src.Type -> Bool -> Res w MaybeRefined
+recordOrPlain readPredicate env alias srcType nested =
+    if nested then
+        recordRefinementAs readPredicate (Just (lowerFirst alias)) env srcType
+            |> R.andThen
+                (\refined ->
+                    when refined is
+                        Just r ->
+                            R.ok { type_ = r.type_, refinement = Just r.refinement }
+
+                        Nothing ->
+                            aliasBody readPredicate env alias srcType
+                )
+
+    else
+        aliasBody readPredicate env alias srcType
+
+
+hasRefinedField : Env -> Src.Type -> Res w Bool
+hasRefinedField env srcType =
+    when srcType.value is
+        Src.TParens inner ->
+            hasRefinedField env inner
+
+        Src.TRecord r ->
+            if r.extension == Nothing then
+                R.traverse (\field -> refinedPositionAt env (withoutWhere field).type_ |> R.map (\found -> found /= Nothing)) r.fields
+                    |> R.map (Array.any identity)
+
+            else
+                R.ok False
+
+        _ ->
+            R.ok False
+
+
+aliasBody : Bool -> Env -> String -> Src.Type -> Res w MaybeRefined
+aliasBody readPredicate env alias srcType =
+    let
+        region =
+            srcType.region
+
+        named =
+            when srcType.value is
+                Src.TNamed n ->
+                    Just n
+
+                _ ->
+                    Nothing
+
+        parenNamed =
+            when srcType.value is
+                Src.TParens inner ->
+                    if isNamed inner then
+                        Just inner
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        namedFields =
+            named
+                |> Maybe.andThen (\n -> fieldPredicates n.name.value n.type_ |> Maybe.map (\fp -> { n = n, fp = fp }))
+    in
+    when parenNamed is
+        Just inner ->
+            aliasBody readPredicate env alias inner
+
+        Nothing ->
+            when namedFields is
+                Just found ->
+                    checkFieldNames found.n.type_
+                        |> R.andThen
+                            (\_ ->
+                                canonicalizeAliasBody readPredicate
+                                    env
+                                    alias
+                                    { region = region
+                                    , value =
+                                        Src.TNamed
+                                            { colon = found.n.colon
+                                            , name = found.n.name
+                                            , type_ = found.fp.type_
+                                            , predicate =
+                                                Just
+                                                    (when found.n.predicate is
+                                                        Nothing ->
+                                                            found.fp.predicate
+
+                                                        Just written ->
+                                                            andAlso region written found.fp.predicate
+                                                    )
+                                            }
+                                    }
+                            )
+
+                Nothing ->
+                    when (if named == Nothing then
+                            fieldPredicates (lowerFirst alias) srcType
+
+                          else
+                            Nothing
+                         ) is
+                        Just fp ->
+                            checkFieldNames srcType
+                                |> R.andThen
+                                    (\_ ->
+                                        canonicalizeAliasBody readPredicate
+                                            env
+                                            alias
+                                            { region = region
+                                            , value = Src.TNamed { colon = Nothing, name = { region = region, value = lowerFirst alias }, type_ = fp.type_, predicate = Just fp.predicate }
+                                            }
+                                    )
+
+                        Nothing ->
+                            when named is
+                                Just n ->
+                                    (when n.colon is
+                                        Just at ->
+                                            R.throw (Error.TakenMisplaced { region = at, shown = "TakenInAlias" })
+
+                                        Nothing ->
+                                            R.ok {}
+                                    )
+                                        |> R.andThen (\_ -> canonicalize "InAlias" env n.type_)
+                                        |> R.andThen
+                                            (\innerType ->
+                                                when n.predicate is
+                                                    Nothing ->
+                                                        R.throw (Error.RefinementNameUnused { region = n.name.region, name = n.name.value })
+
+                                                    Just p ->
+                                                        if readPredicate then
+                                                            let
+                                                                self =
+                                                                    { region = region, path = [ Can.Result ], name = n.name, type_ = innerType, predicate = Just p.expr, source = p.source, alias = Nothing, bare = False, taken = Nothing }
+                                                            in
+                                                            canonicalizePredicate env { self = self, named = [ self ], enclosing = [] } p.expr
+                                                                |> R.map (\cpredicate -> { type_ = innerType, refinement = Just { name = n.name.value, predicate = cpredicate, source = p.source } })
+
+                                                        else
+                                                            R.ok { type_ = innerType, refinement = Just { name = n.name.value, predicate = Can.at region (Can.Int "0"), source = p.source } }
+                                            )
+
+                                Nothing ->
+                                    canonicalize "InAlias" env srcType
+                                        |> R.map (\t -> { type_ = t, refinement = Nothing })
+
+
+{-| -}
+canonicalizeVariantArg : Env -> Src.Type -> Res w { type_ : Can.Type, refinement : Maybe Can.AliasRefinement, elements : Array Can.Refinement }
+canonicalizeVariantArg env srcType =
+    refinedPositionAt env srcType
+        |> R.andThen
+            (\refined ->
+                (if isRecord srcType then
+                    recordElements env [ Can.Arg 0 ] srcType
+
+                 else
+                    R.ok []
+                )
+                    |> R.andThen
+                        (\named ->
+                            (if Array.isEmpty named then
+                                R.ok []
+
+                             else
+                                refine env named |> R.map .refinements
+                            )
+                                |> R.andThen
+                                    (\elements ->
+                                        when refined is
+                                            Just r ->
+                                                R.ok { type_ = r.type_, refinement = Just r.refinement, elements = elements }
+
+                                            Nothing ->
+                                                if Array.isEmpty named then
+                                                    canonicalize "InConstructor" env srcType
+                                                        |> R.map (\t -> { type_ = t, refinement = Nothing, elements = [] })
+
+                                                else
+                                                    containerElement env [ Can.Arg 0 ] srcType
+                                                        |> R.andThen
+                                                            (\found ->
+                                                                when found is
+                                                                    Just f ->
+                                                                        R.ok { type_ = f.type_, refinement = Nothing, elements = elements }
+
+                                                                    Nothing ->
+                                                                        canonicalize "InConstructor" env srcType
+                                                                            |> R.map (\t -> { type_ = t, refinement = Nothing, elements = [] })
+                                                            )
+                                    )
+                        )
+            )
+
+
+isRecord : Src.Type -> Bool
+isRecord srcType =
+    when srcType.value is
+        Src.TParens inner ->
+            isRecord inner
+
+        Src.TRecord r ->
+            r.extension == Nothing
+
+        _ ->
+            False
+
+
+refinedAliasAt : Env -> Src.Type -> Res w (Maybe Refined)
+refinedAliasAt env srcType =
+    let
+        resolved info =
+            when info is
+                Env.Alias a ->
+                    when a.refinement is
+                        Nothing ->
+                            False
+
+                        Just _ ->
+                            when a.type_ is
+                                Can.TRecord r ->
+                                    not (a.arity == 0 && r.extension == Nothing)
+
+                                _ ->
+                                    True
+
+                Env.Union _ ->
+                    False
+
+        expand name args info =
+            canonicalizeType env srcType.region name args info
+                |> R.map (\found -> Maybe.map (\r -> { type_ = found.type_, refinement = r }) found.refinement)
+    in
+    when srcType.value is
+        Src.TParens inner ->
+            refinedAliasAt env inner
+
+        Src.TType t ->
+            Env.findType t.region env t.name
+                |> R.andThen
+                    (\info ->
+                        if resolved info then
+                            expand t.name t.args info
+
+                        else
+                            R.ok Nothing
+                    )
+
+        Src.TTypeQual t ->
+            Env.findTypeQual t.region env t.qualifier t.name
+                |> R.andThen
+                    (\info ->
+                        if resolved info then
+                            expand t.name t.args info
+
+                        else
+                            R.ok Nothing
+                    )
+
+        _ ->
+            R.ok Nothing
+
+
+canonicalizeFields : Env -> Array { name : Can.Located String, type_ : Src.Type } -> Array { name : Can.Located String, value : Res w Can.FieldType }
+canonicalizeFields env fields =
+    Array.indexedMap
+        (\index field ->
+            { name = field.name
+            , value = canonicalize "InRecordField" env field.type_ |> R.map (\t -> { order = index, type_ = t })
+            }
+        )
+        fields
+
+
+-- SIGNATURES
+
+
+{-| -}
+type alias Signature =
+    { annotation : Can.Annotation
+    , refinements : Array Can.Refinement
+    , bodyEnv : Env
+    , defName : String
+    , unread : Array (Can.Located String)
+    }
+
+
+{-| -}
+toSignature : Env -> String -> Maybe (Array (Can.Located Src.Constraint)) -> Src.Type -> Res w Signature
+toSignature env defName maybeContext srcType =
+    spine env [] srcType
+        |> R.andThen
+            (\sp ->
+                addContext env (rowsOnly sp.type_) (addFreeVars Dict.empty sp.type_) maybeContext
+                    |> R.andThen
+                        (\freeVars ->
+                            refine env sp.named
+                                |> R.map
+                                    (\refined ->
+                                        let
+                                            enclosing =
+                                                Array.map (\n -> { def = defName, name = n.name, path = n.path, type_ = n.type_ }) sp.named
+                                        in
+                                        { annotation = { freeVars = pairs freeVars, type_ = sp.type_ }
+                                        , refinements = refined.refinements
+                                        , bodyEnv = { env | signatures = env.signatures ++ enclosing }
+                                        , defName = defName
+                                        , unread = refined.unread
+                                        }
+                                    )
+                        )
+            )
+
+
+type alias Named =
+    { region : Can.Region
+    , path : Array Can.RefinementStep
+    , name : Can.Located String
+    , type_ : Can.Type
+    , predicate : Maybe Src.Expr
+    , source : String
+    , alias : Maybe Can.AliasRefinement
+    , bare : Bool
+    , taken : Maybe Can.Region
+    }
+
+
+type alias Positioned =
+    { type_ : Can.Type, named : Array Named }
+
+
+spine : Env -> Array Can.RefinementStep -> Src.Type -> Res w Positioned
+spine env prefix srcType =
+    spineAt env prefix 0 srcType
+
+
+spineAt : Env -> Array Can.RefinementStep -> Int -> Src.Type -> Res w Positioned
+spineAt env prefix index srcType =
+    when srcType.value is
+        Src.TLambda l ->
+            position env (Array.pushLast (Can.Arg index) prefix) l.argument
+                |> R.andThen
+                    (\arg ->
+                        spineAt env prefix (index + 1) l.result
+                            |> R.map (\rest -> { type_ = Can.TLambda { argument = arg.type_, result = rest.type_ }, named = arg.named ++ rest.named })
+                    )
+
+        Src.TParens inner ->
+            if isArrow inner then
+                spineAt env prefix index inner
+
+            else
+                position env (Array.pushLast Can.Result prefix) srcType
+
+        _ ->
+            position env (Array.pushLast Can.Result prefix) srcType
+
+
+predicateExpr : Maybe { expr : Src.Expr, source : String } -> Maybe Src.Expr
+predicateExpr p =
+    Maybe.map .expr p
+
+
+predicateSource : Maybe { expr : Src.Expr, source : String } -> String
+predicateSource p =
+    Maybe.map .source p |> Maybe.withDefault ""
+
+
+position : Env -> Array Can.RefinementStep -> Src.Type -> Res w Positioned
+position env path srcType =
+    let
+        region =
+            srcType.region
+
+        plain _ =
+            refinedPositionAt env srcType
+                |> R.andThen
+                    (\aliased ->
+                        when aliased is
+                            Just r ->
+                                recordElements env path srcType
+                                    |> R.map
+                                        (\elements ->
+                                            { type_ = r.type_
+                                            , named = Array.pushFirst { region = region, path = path, name = { region = region, value = r.refinement.name }, type_ = r.type_, predicate = Nothing, source = "", alias = Just r.refinement, bare = True, taken = Nothing } elements
+                                            }
+                                        )
+
+                            Nothing ->
+                                positionType env path srcType
+                    )
+    in
+    when srcType.value is
+        Src.TNamed n ->
+            refinedPositionAt env n.type_
+                |> R.andThen
+                    (\aliased ->
+                        when aliased is
+                            Just r ->
+                                recordElements env path n.type_
+                                    |> R.map
+                                        (\elements ->
+                                            { type_ = r.type_
+                                            , named = Array.pushFirst { region = region, path = path, name = n.name, type_ = r.type_, predicate = predicateExpr n.predicate, source = predicateSource n.predicate, alias = Just r.refinement, bare = False, taken = n.colon } elements
+                                            }
+                                        )
+
+                            Nothing ->
+                                positionType env path n.type_
+                                    |> R.map
+                                        (\inner ->
+                                            { type_ = inner.type_
+                                            , named = Array.pushFirst { region = region, path = path, name = n.name, type_ = inner.type_, predicate = predicateExpr n.predicate, source = predicateSource n.predicate, alias = Nothing, bare = False, taken = n.colon } inner.named
+                                            }
+                                        )
+                    )
+
+        Src.TParens inner ->
+            if isNamed inner then
+                position env path inner
+
+            else
+                plain {}
+
+        _ ->
+            plain {}
+
+
+recordElements : Env -> Array Can.RefinementStep -> Src.Type -> Res w (Array Named)
+recordElements env path srcType =
+    if namesElement srcType then
+        containerElement env path srcType |> R.map (\found -> Maybe.map .named found |> Maybe.withDefault [])
+
+    else
+        R.ok []
+
+
+refinedPositionAt : Env -> Src.Type -> Res w (Maybe Refined)
+refinedPositionAt env srcType =
+    refinedAliasAt env srcType
+        |> R.andThen
+            (\aliased ->
+                when aliased is
+                    Just _ ->
+                        R.ok aliased
+
+                    Nothing ->
+                        recordRefinementAs True Nothing env srcType
+            )
+
+
+recordRefinementAs : Bool -> Maybe String -> Env -> Src.Type -> Res w (Maybe Refined)
+recordRefinementAs readOwn named env srcType =
+    let
+        region =
+            srcType.region
+    in
+    when srcType.value is
+        Src.TParens inner ->
+            recordRefinementAs readOwn named env inner
+
+        Src.TRecord r ->
+            if r.extension /= Nothing && Array.any hasWhere r.fields then
+                R.ok Nothing
+
+            else
+                checkFieldNames srcType
+                    |> R.andThen (\_ -> R.traverse (\f -> fieldOf env f) (Array.map withoutWhere r.fields))
+                    |> R.andThen (\typedFields -> refinedRecord readOwn named env srcType r.extension typedFields)
+
+        _ ->
+            R.ok Nothing
+
+
+type alias TypedField =
+    { name : Can.Located String, type_ : Can.Type, refinement : Maybe Can.AliasRefinement }
+
+
+fieldOf : Env -> { name : Can.Located String, type_ : Src.Type } -> Res w TypedField
+fieldOf env field =
+    refinedPositionAt env field.type_
+        |> R.andThen
+            (\aliased ->
+                when aliased is
+                    Just r ->
+                        R.ok { name = field.name, type_ = r.type_, refinement = Just r.refinement }
+
+                    Nothing ->
+                        (if namesElement field.type_ then
+                            containerElement env [] field.type_
+
+                         else
+                            R.ok Nothing
+                        )
+                            |> R.andThen
+                                (\found ->
+                                    when found is
+                                        Just f ->
+                                            R.ok f.type_
+
+                                        Nothing ->
+                                            canonicalize "InRecordField" env field.type_
+                                )
+                            |> R.map (\t -> { name = field.name, type_ = t, refinement = Nothing })
+            )
+
+
+refinedRecord : Bool -> Maybe String -> Env -> Src.Type -> Maybe (Can.Located String) -> Array TypedField -> Res w (Maybe Refined)
+refinedRecord readOwn named env srcRecord extension typedFields =
+    let
+        region =
+            srcRecord.region
+
+        refinedFields =
+            Array.mapAndKeepJust (\f -> Maybe.map (\r -> { field = f.name.value, refinement = r }) f.refinement) typedFields
+
+        base =
+            when named is
+                Just n ->
+                    n
+
+                Nothing ->
+                    when Array.first refinedFields is
+                        Just first ->
+                            first.refinement.name
+
+                        Nothing ->
+                            "record"
+
+        written =
+            fieldPredicates base srcRecord
+    in
+    if Array.isEmpty refinedFields && written == Nothing then
+        R.ok Nothing
+
+    else
+        Dups.checkFields (Array.indexedMap (\index f -> { name = f.name, value = { order = index, type_ = f.type_ } }) typedFields)
+            |> R.andThen
+                (\cfields ->
+                    let
+                        recordType =
+                            Can.TRecord { fields = cfields, extension = Maybe.map .value extension }
+                    in
+                    predicateOperator env region "&&"
+                        |> R.andThen
+                            (\binop ->
+                                (when written is
+                                    Nothing ->
+                                        R.ok []
+
+                                    Just w ->
+                                        if not readOwn then
+                                            R.ok [ { predicate = Can.at region (Can.Int "0"), source = "" } ]
+
+                                        else
+                                            let
+                                                self =
+                                                    { region = region, path = [ Can.Result ], name = { region = region, value = base }, type_ = recordType, predicate = Just w.predicate.expr, source = w.predicate.source, alias = Nothing, bare = False, taken = Nothing }
+                                            in
+                                            canonicalizePredicate env { self = self, named = [ self ], enclosing = [] } w.predicate.expr
+                                                |> R.map (\cpredicate -> [ { predicate = cpredicate, source = w.predicate.source } ])
+                                )
+                                    |> R.map
+                                        (\own ->
+                                            let
+                                                piece f =
+                                                    { predicate = throughField f.refinement.name base f.field region f.refinement.predicate
+                                                    , source = renameSource f.refinement.name (base ++ "." ++ f.field) f.refinement.source
+                                                    }
+
+                                                joined p1 p2 =
+                                                    { predicate = Can.at region (Can.Binop { op = binop.op, target = binop.target, annotation = binop.annotation, left = p1.predicate, right = p2.predicate })
+                                                    , source = p1.source ++ " && " ++ p2.source
+                                                    }
+
+                                                pieces =
+                                                    Array.map piece refinedFields ++ own
+                                            in
+                                            when Array.popFirst pieces is
+                                                Nothing ->
+                                                    Nothing
+
+                                                Just split ->
+                                                    let
+                                                        whole =
+                                                            if Array.isEmpty split.rest then
+                                                                split.first
+
+                                                            else
+                                                                Array.foldl (\p acc -> joined acc p) (grouped split.first) (Array.map grouped split.rest)
+                                                    in
+                                                    Just { type_ = recordType, refinement = { name = base, predicate = whole.predicate, source = whole.source } }
+                                        )
+                            )
+                )
+
+
+grouped : { predicate : a, source : String } -> { predicate : a, source : String }
+grouped p =
+    { predicate = p.predicate, source = groupedSource p.source }
+
+
+groupedSource : String -> String
+groupedSource text =
+    if String.contains "||" text then
+        "(" ++ text ++ ")"
+
+    else
+        text
+
+
+throughField : String -> String -> String -> Can.Region -> Can.Expr -> Can.Expr
+throughField from record field region e =
+    let
+        go =
+            throughField from record field region
+
+        keepId v =
+            { id = e.id, region = region, value = v }
+    in
+    when e.value is
+        Can.VarLocal name ->
+            if name == from then
+                Can.at region (Can.Access { record = Can.at region (Can.VarLocal record), field = { region = region, value = field } })
+
+            else
+                keepId e.value
+
+        Can.Negate inner ->
+            keepId (Can.Negate (go inner))
+
+        Can.Call c ->
+            keepId (Can.Call { function = go c.function, args = Array.map go c.args })
+
+        Can.Binop b ->
+            keepId (Can.Binop { op = b.op, target = b.target, annotation = b.annotation, left = go b.left, right = go b.right })
+
+        Can.Access a ->
+            keepId (Can.Access { record = go a.record, field = a.field })
+
+        other ->
+            keepId other
+
+
+type alias SrcPredicate =
+    { expr : Src.Expr, source : String }
+
+
+fieldPredicates : String -> Src.Type -> Maybe { type_ : Src.Type, predicate : SrcPredicate }
+fieldPredicates base srcType =
+    when srcType.value is
+        Src.TParens inner ->
+            fieldPredicates base inner
+
+        Src.TRecord r ->
+            if r.extension /= Nothing then
+                Nothing
+
+            else
+                let
+                    names =
+                        Array.map (\f -> f.name.value) r.fields
+
+                    written =
+                        Array.mapAndKeepJust
+                            (\f ->
+                                when f.type_.value is
+                                    Src.TWhere w ->
+                                        Just w.predicate
+
+                                    _ ->
+                                        Nothing
+                            )
+                            r.fields
+
+                    piece p =
+                        { expr = throughRecord base names p.expr, source = prefixFields base names p.source }
+                in
+                when Array.popFirst (Array.map piece written) is
+                    Nothing ->
+                        Nothing
+
+                    Just split ->
+                        Just
+                            { type_ = { region = srcType.region, value = Src.TRecord { fields = Array.map withoutWhere r.fields, extension = Nothing } }
+                            , predicate = Array.foldl (\p acc -> andAlso srcType.region acc p) split.first split.rest
+                            }
+
+        _ ->
+            Nothing
+
+
+checkFieldNames : Src.Type -> Res w {}
+checkFieldNames srcType =
+    when srcType.value is
+        Src.TParens inner ->
+            checkFieldNames inner
+
+        Src.TRecord r ->
+            let
+                names =
+                    Array.map (\f -> f.name.value) r.fields
+
+                written =
+                    Array.mapAndKeepJust
+                        (\f ->
+                            when f.type_.value is
+                                Src.TWhere w ->
+                                    Just w.predicate.expr
+
+                                _ ->
+                                    Nothing
+                        )
+                        r.fields
+            in
+            when find (\at -> not (Array.member at.value names)) (Array.mapAndFlatten bareNames written) is
+                Nothing ->
+                    R.ok {}
+
+                Just at ->
+                    R.throw (Error.FieldRefinementUnknown { region = at.region, name = at.value, names = names })
+
+        _ ->
+            R.ok {}
+
+
+bareNames : Src.Expr -> Array (Can.Located String)
+bareNames e =
+    when e.value is
+        Src.Var v ->
+            if v.varType == Src.LowVar then
+                [ { region = e.region, value = v.name } ]
+
+            else
+                []
+
+        Src.Negate inner ->
+            bareNames inner
+
+        Src.Binops b ->
+            Array.mapAndFlatten (\s -> bareNames s.expr) b.segments ++ bareNames b.final
+
+        Src.Call c ->
+            Array.mapAndFlatten bareNames c.args
+
+        Src.Access a ->
+            bareNames a.record
+
+        Src.Parens inner ->
+            bareNames inner
+
+        _ ->
+            []
+
+
+hasWhere : { name : Can.Located String, type_ : Src.Type } -> Bool
+hasWhere field =
+    when field.type_.value is
+        Src.TWhere _ ->
+            True
+
+        _ ->
+            False
+
+
+withoutWhere : { name : Can.Located String, type_ : Src.Type } -> { name : Can.Located String, type_ : Src.Type }
+withoutWhere field =
+    when field.type_.value is
+        Src.TWhere w ->
+            { name = field.name, type_ = w.type_ }
+
+        _ ->
+            field
+
+
+andAlso : Can.Region -> SrcPredicate -> SrcPredicate -> SrcPredicate
+andAlso region left right =
+    let
+        group p =
+            if String.contains "||" p.source then
+                { expr = { region = p.expr.region, value = Src.Parens p.expr }, source = "(" ++ p.source ++ ")" }
+
+            else
+                p
+
+        l =
+            group left
+
+        rr =
+            group right
+    in
+    { expr = { region = region, value = Src.Binops { segments = [ { expr = l.expr, op = { region = region, value = "&&" } } ], final = rr.expr } }
+    , source = l.source ++ " && " ++ rr.source
+    }
+
+
+throughRecord : String -> Array String -> Src.Expr -> Src.Expr
+throughRecord base names e =
+    let
+        go =
+            throughRecord base names
+
+        region =
+            e.region
+    in
+    { region = region
+    , value =
+        when e.value is
+            Src.Var v ->
+                if v.varType == Src.LowVar && Array.member v.name names then
+                    Src.Access { record = { region = region, value = Src.Var { varType = Src.LowVar, name = base } }, field = { region = region, value = v.name } }
+
+                else
+                    e.value
+
+            Src.Negate inner ->
+                Src.Negate (go inner)
+
+            Src.Binops b ->
+                Src.Binops { segments = Array.map (\s -> { expr = go s.expr, op = s.op }) b.segments, final = go b.final }
+
+            Src.Call c ->
+                Src.Call { function = go c.function, args = Array.map go c.args }
+
+            Src.Access a ->
+                Src.Access { record = go a.record, field = a.field }
+
+            Src.Parens inner ->
+                Src.Parens (go inner)
+
+            other ->
+                other
+    }
+
+
+{-| Haskell's `Char.isAlphaNum` is Unicode's; a character past ASCII is
+taken as a letter here.
+-}
+isNameChar : Char -> Bool
+isNameChar c =
+    Char.isAlphaNum c || c == '_' || Char.toCode c > 127
+
+
+{-| The text in words, each with the character before it.
+-}
+rewriteWords : (Char -> String -> String) -> String -> String
+rewriteWords rewrite text =
+    let
+        chars =
+            String.toArray text
+
+        count =
+            Array.length chars
+
+        wordEnd i =
+            when Array.get i chars is
+                Just c ->
+                    if isNameChar c then
+                        wordEnd (i + 1)
+
+                    else
+                        i
+
+                Nothing ->
+                    i
+
+        go before i acc =
+            when Array.get i chars is
+                Nothing ->
+                    acc
+
+                Just c ->
+                    if isNameChar c then
+                        let
+                            end =
+                                wordEnd i
+
+                            word =
+                                String.fromArray (Array.slice i end chars)
+
+                            lastChar =
+                                Array.get (end - 1) chars |> Maybe.withDefault ' '
+                        in
+                        go lastChar end (acc ++ rewrite before word)
+
+                    else
+                        go c (i + 1) (acc ++ String.fromChar c)
+    in
+    if count == 0 then
+        ""
+
+    else
+        go ' ' 0 ""
+
+
+prefixFields : String -> Array String -> String -> String
+prefixFields base names text =
+    rewriteWords
+        (\before word ->
+            if Array.member word names && before /= '.' && not (isNameChar before) then
+                base ++ "." ++ word
+
+            else
+                word
+        )
+        text
+
+
+renameSource : String -> String -> String -> String
+renameSource from to text =
+    rewriteWords
+        (\before word ->
+            if word == from && before /= '.' then
+                to
+
+            else
+                word
+        )
+        text
+
+
+lowerFirst : String -> String
+lowerFirst name =
+    when String.popFirst name is
+        Just split ->
+            String.toLower (String.fromChar split.first) ++ split.rest
+
+        Nothing ->
+            name
+
+
+-- FIELD ELEMENTS
+
+
+{-| -}
+type FieldElementSrc
+    = FieldElementSrc { field : String, record : String, name : Can.Located String, type_ : Src.Type, predicate : SrcPredicate }
+    | FieldElementAliased { field : String, record : String, arg : Src.Type, refinement : Can.AliasRefinement }
+
+
+unparen : Src.Type -> Src.Type
+unparen whole =
+    when whole.value is
+        Src.TParens inner ->
+            unparen inner
+
+        _ ->
+            whole
+
+
+{-| -}
+aliasFieldElements : Env -> Int -> String -> Src.Type -> Res w { type_ : Src.Type, elements : Array FieldElementSrc }
+aliasFieldElements env arity alias srcType =
+    if arity /= 0 then
+        R.ok { type_ = srcType, elements = [] }
+
+    else
+        elementsIn env srcType (lowerFirst alias) srcType
+
+
+elementsIn : Env -> Src.Type -> String -> Src.Type -> Res w { type_ : Src.Type, elements : Array FieldElementSrc }
+elementsIn env top base whole =
+    let
+        region =
+            whole.region
+    in
+    when whole.value is
+        Src.TParens inner ->
+            elementsIn env top base inner
+                |> R.map (\found -> { type_ = { region = region, value = Src.TParens found.type_ }, elements = found.elements })
+
+        Src.TNamed n ->
+            elementsIn env top n.name.value n.type_
+                |> R.map (\found -> { type_ = { region = region, value = Src.TNamed { colon = n.colon, name = n.name, type_ = found.type_, predicate = n.predicate } }, elements = found.elements })
+
+        Src.TRecord r ->
+            if r.extension /= Nothing then
+                R.ok { type_ = whole, elements = [] }
+
+            else
+                let
+                    names =
+                        Array.map (\f -> f.name.value) r.fields
+                in
+                R.traverse (elementField env top base names) r.fields
+                    |> R.map
+                        (\found ->
+                            { type_ = { region = region, value = Src.TRecord { fields = Array.map .field found, extension = Nothing } }
+                            , elements = Array.mapAndFlatten .elements found
+                            }
+                        )
+
+        _ ->
+            R.ok { type_ = whole, elements = [] }
+
+
+elementField : Env -> Src.Type -> String -> Array String -> { name : Can.Located String, type_ : Src.Type } -> Res w { field : { name : Can.Located String, type_ : Src.Type }, elements : Array FieldElementSrc }
+elementField env top base names field =
+    when field.type_.value is
+        Src.TWhere w ->
+            elementOf env top base names field.name.value w.type_
+                |> R.map
+                    (\found ->
+                        when found is
+                            Just f ->
+                                { field = { name = field.name, type_ = { region = field.type_.region, value = Src.TWhere { type_ = f.plain, predicate = w.predicate } } }, elements = [ f.element ] }
+
+                            Nothing ->
+                                { field = field, elements = [] }
+                    )
+
+        _ ->
+            elementOf env top base names field.name.value field.type_
+                |> R.map
+                    (\found ->
+                        when found is
+                            Just f ->
+                                { field = { name = field.name, type_ = f.plain }, elements = [ f.element ] }
+
+                            Nothing ->
+                                { field = field, elements = [] }
+                    )
+
+
+elementOf : Env -> Src.Type -> String -> Array String -> String -> Src.Type -> Res w (Maybe { plain : Src.Type, element : FieldElementSrc })
+elementOf env top base names fieldName srcType =
+    let
+        region =
+            srcType.region
+
+        -- the container's last argument, and the type rebuilt with another
+        lastArg args =
+            if Array.length args == 1 || Array.length args == 2 then
+                Array.last args
+
+            else
+                Nothing
+
+        withLast args plain =
+            Array.dropLast 1 args |> Array.pushLast plain
+
+        attempt arg rebuild name info =
+            if isNamed arg then
+                container env base names fieldName arg rebuild name info
+
+            else
+                aliasedElement env top base fieldName arg name srcType info
+    in
+    when srcType.value is
+        Src.TParens inner ->
+            elementOf env top base names fieldName inner
+
+        Src.TType t ->
+            when lastArg t.args is
+                Just arg ->
+                    Env.findType t.region env t.name
+                        |> R.andThen (attempt arg (\plain -> { region = region, value = Src.TType { region = t.region, name = t.name, args = withLast t.args plain } }) t.name)
+
+                Nothing ->
+                    R.ok Nothing
+
+        Src.TTypeQual t ->
+            when lastArg t.args is
+                Just arg ->
+                    Env.findTypeQual t.region env t.qualifier t.name
+                        |> R.andThen (attempt arg (\plain -> { region = region, value = Src.TTypeQual { region = t.region, qualifier = t.qualifier, name = t.name, args = withLast t.args plain } }) t.name)
+
+                Nothing ->
+                    R.ok Nothing
+
+        _ ->
+            R.ok Nothing
+
+
+aliasedElement : Env -> Src.Type -> String -> String -> Src.Type -> String -> Src.Type -> Env.Type -> Res w (Maybe { plain : Src.Type, element : FieldElementSrc })
+aliasedElement env top base fieldName arg name whole info =
+    if not (fieldContainer name info) then
+        R.ok Nothing
+
+    else
+        refinedAliasAt env arg
+            |> R.map
+                (\aliased ->
+                    when aliased is
+                        Just r ->
+                            if not (usedAsField top (namedAlias arg)) then
+                                Just { plain = whole, element = FieldElementAliased { field = fieldName, record = base, arg = arg, refinement = r.refinement } }
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+                )
+
+
+usedAsField : Src.Type -> Maybe { qualifier : Maybe String, name : String } -> Bool
+usedAsField top wanted =
+    let
+        anyField fields =
+            Array.any (\f -> namedAlias f.type_ == wanted && wanted /= Nothing) fields
+    in
+    when (unparen top).value is
+        Src.TRecord r ->
+            r.extension == Nothing && anyField r.fields
+
+        Src.TNamed n ->
+            when n.type_.value is
+                Src.TRecord r ->
+                    r.extension == Nothing && anyField r.fields
+
+                _ ->
+                    False
+
+        _ ->
+            False
+
+
+container : Env -> String -> Array String -> String -> Src.Type -> (Src.Type -> Src.Type) -> String -> Env.Type -> Res w (Maybe { plain : Src.Type, element : FieldElementSrc })
+container env base names fieldName arg rebuild name info =
+    when (unparen arg).value is
+        Src.TNamed n ->
+            if not (fieldContainer name info) then
+                R.ok Nothing
+
+            else
+                (when n.colon is
+                    Just at ->
+                        R.throw (Error.TakenMisplaced { region = at, shown = "TakenInAlias" })
+
+                    Nothing ->
+                        R.ok {}
+                )
+                    |> R.andThen
+                        (\_ ->
+                            when n.predicate is
+                                Nothing ->
+                                    R.throw (Error.RefinementNameUnused { region = n.name.region, name = n.name.value })
+
+                                Just p ->
+                                    let
+                                        fields =
+                                            Array.keepIf (\f -> f /= n.name.value) names
+                                    in
+                                    when find (\at -> not (Array.member at.value (Array.pushFirst n.name.value fields))) (bareNames p.expr) is
+                                        Just at ->
+                                            R.throw (Error.FieldRefinementUnknown { region = at.region, name = at.value, names = fields })
+
+                                        Nothing ->
+                                            R.ok
+                                                (Just
+                                                    { plain = rebuild n.type_
+                                                    , element = FieldElementSrc { field = fieldName, record = base, name = n.name, type_ = n.type_, predicate = { expr = throughRecord base fields p.expr, source = prefixFields base fields p.source } }
+                                                    }
+                                                )
+                        )
+
+        _ ->
+            R.ok Nothing
+
+
+namedAlias : Src.Type -> Maybe { qualifier : Maybe String, name : String }
+namedAlias srcType =
+    when srcType.value is
+        Src.TParens inner ->
+            namedAlias inner
+
+        Src.TType t ->
+            if Array.isEmpty t.args then
+                Just { qualifier = Nothing, name = t.name }
+
+            else
+                Nothing
+
+        Src.TTypeQual t ->
+            if Array.isEmpty t.args then
+                Just { qualifier = Just t.qualifier, name = t.name }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| -}
+elementAliasesPlain : Array FieldElementSrc -> Env -> Env
+elementAliasesPlain elements env =
+    let
+        unrefine info =
+            when info is
+                Env.Specific s ->
+                    when s.value is
+                        Env.Alias a ->
+                            if a.refinement /= Nothing then
+                                Env.Specific { home = s.home, value = Env.Alias { a | refinement = Nothing } }
+
+                            else
+                                info
+
+                        _ ->
+                            info
+
+                _ ->
+                    info
+
+        plain wanted e =
+            when wanted.qualifier is
+                Nothing ->
+                    { e | types = Dict.update wanted.name (Maybe.map unrefine) e.types }
+
+                Just home ->
+                    { e | qTypes = Dict.update home (Maybe.map (\inner -> Dict.update wanted.name (Maybe.map unrefine) inner)) e.qTypes }
+
+        aliasNames =
+            Array.mapAndKeepJust
+                (\element ->
+                    when element is
+                        FieldElementAliased a ->
+                            namedAlias a.arg
+
+                        _ ->
+                            Nothing
+                )
+                elements
+    in
+    Array.foldr plain env aliasNames
+
+
+{-| -}
+canonicalizeFieldElement : Env -> Can.Type -> FieldElementSrc -> Res w Can.FieldElement
+canonicalizeFieldElement env recordType element =
+    when element is
+        FieldElementAliased a ->
+            canonicalize "InTypeArgument" (elementAliasesPlain [ element ] env) a.arg
+                |> R.map (\elementType -> { field = a.field, record = a.record, name = a.refinement.name, type_ = elementType, predicate = a.refinement.predicate, source = a.refinement.source })
+
+        FieldElementSrc f ->
+            canonicalize "InTypeArgument" env f.type_
+                |> R.andThen
+                    (\elementType ->
+                        let
+                            region =
+                                f.name.region
+
+                            record =
+                                { region = region, path = [ Can.Result ], name = { region = region, value = f.record }, type_ = recordType, predicate = Nothing, source = "", alias = Nothing, bare = False, taken = Nothing }
+
+                            self =
+                                { region = region, path = [ Can.Result, Can.Element ], name = f.name, type_ = elementType, predicate = Just f.predicate.expr, source = f.predicate.source, alias = Nothing, bare = False, taken = Nothing }
+                        in
+                        canonicalizePredicate env { self = self, named = [ record, self ], enclosing = [] } f.predicate.expr
+                            |> R.map (\cpredicate -> { field = f.field, record = f.record, name = f.name.value, type_ = elementType, predicate = cpredicate, source = f.predicate.source })
+                    )
+
+
+-- POSITIONS
+
+
+positionType : Env -> Array Can.RefinementStep -> Src.Type -> Res w Positioned
+positionType env path srcType =
+    if isArrow srcType then
+        spine env path srcType
+
+    else
+        containerElement env path srcType
+            |> R.andThen
+                (\found ->
+                    when found is
+                        Just answer ->
+                            R.ok answer
+
+                        Nothing ->
+                            canonicalize "InTypeArgument" env srcType |> R.map (\t -> { type_ = t, named = [] })
+                )
+
+
+containerElement : Env -> Array Can.RefinementStep -> Src.Type -> Res w (Maybe Positioned)
+containerElement env path srcType =
+    let
+        withDict name key value info =
+            when info is
+                Env.Union u ->
+                    if u.arity == 2 && isCore "Dict" u.home && name == "Dict" then
+                        elementPosition env (Array.pushLast Can.Key path) key
+                            |> R.andThen
+                                (\keyFound ->
+                                    elementPosition env (Array.pushLast Can.Element path) value
+                                        |> R.andThen
+                                            (\valueFound ->
+                                                if keyFound == Nothing && valueFound == Nothing then
+                                                    R.ok Nothing
+
+                                                else
+                                                    orCanonical env key keyFound
+                                                        |> R.andThen
+                                                            (\keyType ->
+                                                                orCanonical env value valueFound
+                                                                    |> R.map
+                                                                        (\valueType ->
+                                                                            Just
+                                                                                { type_ = Can.TType { home = u.home, name = name, args = [ keyType, valueType ] }
+                                                                                , named = (Maybe.map .named keyFound |> Maybe.withDefault []) ++ (Maybe.map .named valueFound |> Maybe.withDefault [])
+                                                                                }
+                                                                        )
+                                                            )
+                                            )
+                                )
+
+                    else if u.arity == 2 && isCore "Result" u.home && name == "Result" then
+                        elementPosition env (Array.pushLast Can.Element path) value
+                            |> R.andThen
+                                (\found ->
+                                    when found is
+                                        Nothing ->
+                                            R.ok Nothing
+
+                                        Just f ->
+                                            canonicalize "InTypeArgument" env key
+                                                |> R.map (\errorType -> Just { type_ = Can.TType { home = u.home, name = name, args = [ errorType, f.type_ ] }, named = f.named })
+                                )
+
+                    else
+                        R.ok Nothing
+
+                _ ->
+                    R.ok Nothing
+
+        withContainer name arg info =
+            when containerOf name info is
+                Nothing ->
+                    R.ok Nothing
+
+                Just wrap ->
+                    elementPosition env (Array.pushLast Can.Element path) arg
+                        |> R.map (Maybe.map (\f -> { type_ = wrap f.type_, named = f.named }))
+
+        byArgs name args info =
+            when args is
+                [ arg ] ->
+                    withContainer name arg info
+
+                [ key, value ] ->
+                    withDict name key value info
+
+                _ ->
+                    R.ok Nothing
+
+        twoOrOne args =
+            Array.length args == 1 || Array.length args == 2
+    in
+    when srcType.value is
+        Src.TParens inner ->
+            containerElement env path inner
+
+        Src.TType t ->
+            if twoOrOne t.args then
+                Env.findType t.region env t.name |> R.andThen (byArgs t.name t.args)
+
+            else
+                R.ok Nothing
+
+        Src.TTypeQual t ->
+            if twoOrOne t.args then
+                Env.findTypeQual t.region env t.qualifier t.name |> R.andThen (byArgs t.name t.args)
+
+            else
+                R.ok Nothing
+
+        Src.TRecord r ->
+            if r.extension == Nothing && Array.any (\f -> namesElement f.type_) r.fields then
+                R.traverse
+                    (\f -> containerElement env (Array.pushLast (Can.Field f.name.value) path) f.type_ |> R.map (\element -> { name = f.name, type_ = f.type_, element = element }))
+                    (Array.map withoutWhere r.fields)
+                    |> R.andThen
+                        (\found ->
+                            R.traverse
+                                (\entry ->
+                                    when entry.value.element is
+                                        Just e ->
+                                            R.ok { key = entry.value.name.value, value = { order = entry.index, type_ = e.type_ } }
+
+                                        Nothing ->
+                                            plainField env entry.value.type_ |> R.map (\ct -> { key = entry.value.name.value, value = { order = entry.index, type_ = ct } })
+                                )
+                                (Array.indexedMap (\i v -> { index = i, value = v }) found)
+                                |> R.map
+                                    (\ctypes ->
+                                        Just
+                                            { type_ = Can.TRecord { fields = pairs (Array.foldl (\c d -> Dict.set c.key c.value d) Dict.empty ctypes), extension = Nothing }
+                                            , named = Array.mapAndFlatten (\entry -> Maybe.map .named entry.element |> Maybe.withDefault []) found
+                                            }
+                                    )
+                        )
+
+            else
+                R.ok Nothing
+
+        _ ->
+            R.ok Nothing
+
+
+orCanonical : Env -> Src.Type -> Maybe Positioned -> Res w Can.Type
+orCanonical env srcType found =
+    when found is
+        Just f ->
+            R.ok f.type_
+
+        Nothing ->
+            canonicalize "InTypeArgument" env srcType
+
+
+plainField : Env -> Src.Type -> Res w Can.Type
+plainField env t =
+    refinedPositionAt env t
+        |> R.andThen
+            (\aliased ->
+                when aliased is
+                    Just r ->
+                        R.ok r.type_
+
+                    Nothing ->
+                        canonicalize "InRecordField" env t
+            )
+
+
+fieldContainer : String -> Env.Type -> Bool
+fieldContainer name info =
+    when containerOf name info is
+        Just _ ->
+            True
+
+        Nothing ->
+            when info is
+                Env.Union u ->
+                    u.arity == 2 && isCore "Dict" u.home && name == "Dict"
+
+                _ ->
+                    False
+
+
+containerOf : String -> Env.Type -> Maybe (Can.Type -> Can.Type)
+containerOf name info =
+    when info is
+        Env.Union u ->
+            if u.arity == 1 && ((isCore "Array" u.home && name == "Array") || (isCore "Set" u.home && name == "Set") || (isCore "Maybe" u.home && name == "Maybe")) then
+                Just (\element -> Can.TType { home = u.home, name = name, args = [ element ] })
+
+            else
+                Nothing
+
+        Env.Alias a ->
+            when a.vars is
+                [ var ] ->
+                    if a.arity == 1 && a.refinement == Nothing && isCore "Array.Builder" a.home && name == "Builder" then
+                        Just (\element -> Can.TAlias { home = a.home, name = name, args = [ { name = var, type_ = element } ], aliasType = Can.Holey { nominal = a.nominal, type_ = a.type_ } })
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+
+elementPosition : Env -> Array Can.RefinementStep -> Src.Type -> Res w (Maybe Positioned)
+elementPosition env path srcType =
+    let
+        region =
+            srcType.region
+
+        otherwise _ =
+            refinedPositionAt env srcType
+                |> R.map
+                    (\aliased ->
+                        Maybe.map
+                            (\r ->
+                                { type_ = r.type_
+                                , named = [ { region = region, path = path, name = { region = region, value = r.refinement.name }, type_ = r.type_, predicate = Nothing, source = "", alias = Just r.refinement, bare = True, taken = Nothing } ]
+                                }
+                            )
+                            aliased
+                    )
+    in
+    when srcType.value is
+        Src.TParens inner ->
+            if isNamed inner then
+                elementPosition env path inner
+
+            else
+                otherwise {}
+
+        Src.TNamed n ->
+            refinedPositionAt env n.type_
+                |> R.andThen
+                    (\aliased ->
+                        (when aliased is
+                            Just r ->
+                                R.ok r.type_
+
+                            Nothing ->
+                                canonicalize "InTypeArgument" env n.type_
+                        )
+                            |> R.map
+                                (\innerType ->
+                                    Just
+                                        { type_ = innerType
+                                        , named = [ { region = region, path = path, name = n.name, type_ = innerType, predicate = predicateExpr n.predicate, source = predicateSource n.predicate, alias = Maybe.map .refinement aliased, bare = False, taken = n.colon } ]
+                                        }
+                                )
+                    )
+
+        _ ->
+            otherwise {}
+
+
+namesElement : Src.Type -> Bool
+namesElement srcType =
+    when srcType.value is
+        Src.TParens inner ->
+            namesElement inner
+
+        Src.TWhere w ->
+            namesElement w.type_
+
+        Src.TType t ->
+            Array.any isNamed t.args
+
+        Src.TTypeQual t ->
+            Array.any isNamed t.args
+
+        Src.TRecord r ->
+            r.extension == Nothing && Array.any (\f -> namesElement f.type_) r.fields
+
+        _ ->
+            False
+
+
+isElement : Array Can.RefinementStep -> Bool
+isElement path =
+    when Array.last path is
+        Just Can.Element ->
+            True
+
+        Just Can.Key ->
+            True
+
+        _ ->
+            False
+
+
+containerPath : Array Can.RefinementStep -> Array Can.RefinementStep
+containerPath path =
+    if isElement path then
+        withoutLast path
+
+    else
+        path
+
+
+isArrow : Src.Type -> Bool
+isArrow srcType =
+    when srcType.value is
+        Src.TLambda _ ->
+            True
+
+        Src.TParens inner ->
+            isArrow inner
+
+        _ ->
+            False
+
+
+isNamed : Src.Type -> Bool
+isNamed srcType =
+    when srcType.value is
+        Src.TNamed _ ->
+            True
+
+        Src.TParens inner ->
+            isNamed inner
+
+        _ ->
+            False
+
+
+-- REFINE
+
+
+refine : Env -> Array Named -> Res w { refinements : Array Can.Refinement, unread : Array (Can.Located String) }
+refine env given =
+    let
+        named =
+            distinctAliasNames env.signatures (Dict.keys env.vars) given
+    in
+    checkDuplicates named
+        |> R.andThen (\_ -> R.traverse checkTaken named)
+        |> R.andThen (\_ -> R.traverse (checkShadows env.signatures) named)
+        |> R.andThen (\_ -> R.traverse (refineOne env named) named)
+        |> R.andThen
+            (\refinements ->
+                let
+                    readNames =
+                        Array.mapAndFlatten (\r -> Maybe.map predicateLocals r.predicate |> Maybe.withDefault []) refinements
+                in
+                R.traverse (checkRead readNames) named
+                    |> R.map (\unread -> { refinements = refinements, unread = Array.flatten unread })
+            )
+
+
+checkDuplicates : Array Named -> Res w {}
+checkDuplicates named =
+    let
+        byName =
+            Array.foldl
+                (\n d -> Dict.update n.name.value (\old -> Just (Array.pushLast n.name.region (Maybe.withDefault [] old))) d)
+                Dict.empty
+                named
+    in
+    R.traverse
+        (\entry ->
+            when Array.takeFirst 2 entry.value is
+                [ first, second ] ->
+                    R.throw (Error.RefinementNameDuplicate { name = entry.key, region = first, region2 = second })
+
+                _ ->
+                    R.ok {}
+        )
+        (pairs byName)
+        |> R.map (\_ -> {})
+
+
+checkTaken : Named -> Res w {}
+checkTaken n =
+    when n.taken is
+        Nothing ->
+            R.ok {}
+
+        Just at ->
+            when n.path is
+                [ Can.Arg _ ] ->
+                    R.ok {}
+
+                [ Can.Result ] ->
+                    R.throw (Error.TakenMisplaced { region = at, shown = "TakenOnResult" })
+
+                _ ->
+                    if isElement n.path then
+                        R.throw (Error.TakenMisplaced { region = at, shown = "TakenOnElement" })
+
+                    else
+                        R.throw (Error.TakenMisplaced { region = at, shown = "TakenInCallback" })
+
+
+checkRead : Array String -> Named -> Res w (Array (Can.Located String))
+checkRead readNames n =
+    if n.predicate /= Nothing || n.alias /= Nothing || n.taken /= Nothing then
+        R.ok []
+
+    else if Array.member n.name.value readNames then
+        R.ok []
+
+    else if isOutermostArg n.path then
+        R.ok [ n.name ]
+
+    else
+        R.throw (Error.RefinementNameUnused { region = n.name.region, name = n.name.value })
+
+
+isOutermostArg : Array Can.RefinementStep -> Bool
+isOutermostArg path =
+    when path is
+        [ Can.Arg _ ] ->
+            True
+
+        _ ->
+            False
+
+
+checkShadows : Array Can.Enclosing -> Named -> Res w {}
+checkShadows enclosing n =
+    when find (\e -> e.name.value == n.name.value) enclosing is
+        Just outer ->
+            R.throw (Error.RefinementNameShadows { name = n.name.value, region = outer.name.region, region2 = n.name.region })
+
+        Nothing ->
+            R.ok {}
+
+
+refineOne : Env -> Array Named -> Named -> Res w Can.Refinement
+refineOne env named n =
+    let
+        enclosing =
+            env.signatures
+    in
+    (when n.predicate is
+        Just p ->
+            canonicalizePredicate env { self = n, named = named, enclosing = enclosing } p |> R.map Just
+
+        Nothing ->
+            R.ok Nothing
+    )
+        |> R.andThen (withAlias env n)
+        |> R.map
+            (\found ->
+                let
+                    readNames =
+                        Maybe.map predicateLocals found.predicate |> Maybe.withDefault []
+                in
+                { region = n.region
+                , path = n.path
+                , name = n.name
+                , type_ = n.type_
+                , predicate = found.predicate
+                , source = found.source
+                , taken = n.taken /= Nothing
+                , enclosing = Array.keepIf (\e -> Array.member e.name.value readNames) enclosing
+                }
+            )
+
+
+withAlias : Env -> Named -> Maybe Can.Expr -> Res w { predicate : Maybe Can.Expr, source : String }
+withAlias env n written =
+    when n.alias is
+        Nothing ->
+            R.ok { predicate = written, source = n.source }
+
+        Just a ->
+            let
+                region =
+                    n.name.region
+
+                own =
+                    renamePredicate a.name n.name.value region a.predicate
+
+                ownSource =
+                    renameSource a.name n.name.value a.source
+            in
+            when written is
+                Nothing ->
+                    R.ok { predicate = Just own, source = ownSource }
+
+                Just more ->
+                    predicateOperator env region "&&"
+                        |> R.map
+                            (\binop ->
+                                { predicate = Just (Can.at region (Can.Binop { op = binop.op, target = binop.target, annotation = binop.annotation, left = own, right = more }))
+                                , source = groupedSource ownSource ++ " && " ++ groupedSource n.source
+                                }
+                            )
+
+
+renamePredicate : String -> String -> Can.Region -> Can.Expr -> Can.Expr
+renamePredicate from to region e =
+    let
+        go =
+            renamePredicate from to region
+    in
+    { id = e.id
+    , region = region
+    , value =
+        when e.value is
+            Can.VarLocal name ->
+                if name == from then
+                    Can.VarLocal to
+
+                else
+                    e.value
+
+            Can.Negate inner ->
+                Can.Negate (go inner)
+
+            Can.Call c ->
+                Can.Call { function = go c.function, args = Array.map go c.args }
+
+            Can.Binop b ->
+                Can.Binop { op = b.op, target = b.target, annotation = b.annotation, left = go b.left, right = go b.right }
+
+            Can.Access a ->
+                Can.Access { record = go a.record, field = a.field }
+
+            other ->
+                other
+    }
+
+
+distinctAliasNames : Array Can.Enclosing -> Array String -> Array Named -> Array Named
+distinctAliasNames enclosing values named =
+    let
+        written =
+            Array.mapAndKeepJust
+                (\n ->
+                    if n.bare then
+                        Nothing
+
+                    else
+                        Just n.name.value
+                )
+                named
+                ++ Array.map (\e -> e.name.value) enclosing
+                ++ values
+
+        fresh taken base =
+            let
+                numbered i =
+                    if i == 1 then
+                        base
+
+                    else
+                        base ++ String.fromInt i
+
+                search i =
+                    if Array.member (numbered i) taken then
+                        search (i + 1)
+
+                    else
+                        numbered i
+            in
+            search 1
+
+        step n acc =
+            if n.bare then
+                let
+                    fresher =
+                        fresh acc.taken n.name.value
+                in
+                { taken = Array.pushFirst fresher acc.taken, out = Array.pushLast { n | name = { region = n.name.region, value = fresher } } acc.out }
+
+            else
+                { taken = acc.taken, out = Array.pushLast n acc.out }
+    in
+    (Array.foldl step { taken = written, out = [] } named).out
+
+
+predicateLocals : Can.Expr -> Array String
+predicateLocals e =
+    when e.value is
+        Can.VarLocal name ->
+            [ name ]
+
+        Can.Negate inner ->
+            predicateLocals inner
+
+        Can.Binop b ->
+            predicateLocals b.left ++ predicateLocals b.right
+
+        Can.Call c ->
+            Array.mapAndFlatten predicateLocals (Array.pushFirst c.function c.args)
+
+        Can.Access a ->
+            predicateLocals a.record
+
+        _ ->
+            []
+
+
+-- SCOPE
+
+
+type alias Scope =
+    { self : Named, named : Array Named, enclosing : Array Can.Enclosing }
+
+
+type Seen
+    = Seen Can.Type
+    | SeenOnlyByResult
+    | SeenOnlyInCallback
+    | SeenOnlyByElement
+    | Unknown (Array String)
+
+
+lookupName : Scope -> String -> Seen
+lookupName scope name =
+    when find (\n -> n.name.value == name) scope.named is
+        Just other ->
+            if other.path == scope.self.path then
+                Seen other.type_
+
+            else if isElement other.path then
+                SeenOnlyByElement
+
+            else
+                let
+                    otherPath =
+                        other.path
+
+                    selfPath =
+                        containerPath scope.self.path
+                in
+                if not (isPrefixOf (withoutLast otherPath) (withoutLast selfPath)) then
+                    SeenOnlyInCallback
+
+                else if Array.last otherPath == Just Can.Result && otherPath /= selfPath then
+                    SeenOnlyByResult
+
+                else
+                    Seen other.type_
+
+        Nothing ->
+            when find (\e -> e.name.value == name) scope.enclosing is
+                Just outer ->
+                    if isOutermostArg outer.path then
+                        Seen outer.type_
+
+                    else if isElement outer.path then
+                        SeenOnlyByElement
+
+                    else if Array.last outer.path == Just Can.Result then
+                        SeenOnlyByResult
+
+                    else
+                        SeenOnlyInCallback
+
+                Nothing ->
+                    let
+                        candidates =
+                            Array.map (\n -> n.name.value) scope.named ++ Array.map (\e -> e.name.value) scope.enclosing
+                    in
+                    Unknown (Array.keepIf (\other -> isSeen (lookupName scope other)) candidates)
+
+
+isSeen : Seen -> Bool
+isSeen seen =
+    when seen is
+        Seen _ ->
+            True
+
+        _ ->
+            False
+
+
+-- PREDICATES
+
+
+callee : Src.Expr -> Maybe { region : Can.Region, qualifier : Maybe String, name : String }
+callee function =
+    when function.value is
+        Src.VarQual v ->
+            if v.varType == Src.LowVar then
+                Just { region = function.region, qualifier = Just v.qualifier, name = v.name }
+
+            else
+                Nothing
+
+        Src.Var v ->
+            if v.varType == Src.LowVar then
+                Just { region = function.region, qualifier = Nothing, name = v.name }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+isTopLevel : Env -> String -> Bool
+isTopLevel env name =
+    when Dict.get name env.vars is
+        Just (Env.TopLevel _) ->
+            True
+
+        _ ->
+            False
+
+
+qualified : Dict String (Dict String (Env.Info a)) -> String -> String -> Maybe (Env.Info a)
+qualified table prefix name =
+    Dict.get prefix table |> Maybe.andThen (Dict.get name)
+
+
+canonicalizePredicate : Env -> Scope -> Src.Expr -> Res w Can.Expr
+canonicalizePredicate env scope e =
+    let
+        region =
+            e.region
+
+        intPath _ =
+            predicatePath scope e
+                |> R.andThen
+                    (\found ->
+                        if isInteger found.type_ || isBool found.type_ then
+                            R.ok found.expr
+
+                        else
+                            R.throw (Error.RefinementNameNotInt { region = region, name = pathText e })
+                    )
+    in
+    when e.value is
+        Src.Int i ->
+            R.ok (Can.at region (Can.Int i.value))
+
+        Src.Negate inner ->
+            canonicalizePredicate env scope inner |> R.map (\c -> Can.at region (Can.Negate c))
+
+        Src.Parens inner ->
+            canonicalizePredicate env scope inner
+
+        Src.Var v ->
+            if v.varType == Src.LowVar then
+                intPath {}
+
+            else
+                Env.findCtor region env v.name
+                    |> R.andThen
+                        (\ctor ->
+                            if isCore "Basics" ctor.home && ctor.type_ == "Bool" then
+                                let
+                                    vars =
+                                        ctor.union.vars
+
+                                    tipe =
+                                        Array.foldr (\arg result -> Can.TLambda { argument = arg, result = result }) (Can.TType { home = ctor.home, name = ctor.type_, args = Array.map Can.TVar vars }) ctor.args
+                                in
+                                R.ok (Can.at region (Can.VarCtor { opts = ctor.union.opts, home = ctor.home, name = v.name, index = ctor.index, annotation = { freeVars = Array.map (\var -> { key = var, value = [] }) (Array.sort vars), type_ = tipe } }))
+
+                            else
+                                R.throw (Error.RefinementNotCore { region = region, name = v.name })
+                        )
+
+        Src.Access _ ->
+            intPath {}
+
+        Src.Call c ->
+            when callee c.function is
+                Just f ->
+                    predicateCall env scope region f c.args
+
+                Nothing ->
+                    R.throw (Error.RefinementNotCore { region = region, name = "?" })
+
+        Src.Binops b ->
+            R.map2 (\ops final -> Binops.More { pairs = ops, final = final })
+                (R.traverse
+                    (\s ->
+                        R.map2 (\ce op -> { expr = ce, op = op })
+                            (canonicalizePredicate env scope s.expr)
+                            (predicateOperator env s.op.region s.op.value)
+                    )
+                    b.segments
+                )
+                (canonicalizePredicate env scope b.final)
+                |> R.andThen (Binops.run region)
+                |> R.andThen (foldExponents env)
+                |> R.andThen (\folded -> checkShape (scopeBool scope) folded |> R.map (\_ -> folded))
+
+        _ ->
+            R.throw (Error.RefinementNotCore { region = region, name = "?" })
+
+
+{-| A call in a predicate: the Haskell's cases in its order, each one's
+guards, then the next.
+-}
+predicateCall : Env -> Scope -> Can.Region -> { region : Can.Region, qualifier : Maybe String, name : String } -> Array Src.Expr -> Res w Can.Expr
+predicateCall env scope region f args =
+    let
+        funcRegion =
+            f.region
+
+        name =
+            f.name
+
+        own =
+            env.home.module_
+
+        call func cargs =
+            Can.at region (Can.Call { function = Can.at funcRegion func, args = cargs })
+
+        allArgs _ =
+            R.traverse (canonicalizePredicate env scope) args
+
+        single =
+            when args is
+                [ arg ] ->
+                    Just arg
+
+                _ ->
+                    Nothing
+
+        singlePath =
+            single
+                |> Maybe.andThen
+                    (\arg ->
+                        if isPath arg then
+                            Just arg
+
+                        else
+                            Nothing
+                    )
+
+        -- 1. one of `BigInt`'s own functions, in `BigInt`
+        ownBigInt =
+            when f.qualifier is
+                Just prefix ->
+                    if isCore "BigInt" env.home && prefix == own && isTopLevel env name && lookupArity name bigIntFunctions == Just (Array.length args) then
+                        bigIntAnnotation name
+                            |> Maybe.map (\annotation -> allArgs {} |> R.map (\cargs -> call (Can.VarForeign { home = core "BigInt", name = name, annotation = annotation }) cargs))
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        -- 2. a measure of the module's own, written qualified
+        ownMeasure =
+            when { q = f.qualifier, arg = singlePath } is
+                { q = Just prefix, arg = Just arg } ->
+                    if prefix == own && isTopLevel env name && isMeasure env.home name then
+                        Just
+                            (predicatePath scope arg
+                                |> R.andThen
+                                    (\found ->
+                                        when Dealias.iteratedDealias found.type_ is
+                                            Can.TType t ->
+                                                if ownsType env.home t.home then
+                                                    let
+                                                        vars =
+                                                            Array.mapAndKeepJust
+                                                                (\a ->
+                                                                    when a is
+                                                                        Can.TVar v ->
+                                                                            Just v
+
+                                                                        _ ->
+                                                                            Nothing
+                                                                )
+                                                                t.args
+                                                                |> Array.foldl (\v d -> Dict.set v [] d) Dict.empty
+
+                                                        answer =
+                                                            if Array.any (\m -> sameHome m.home env.home && m.name == name) boolMeasures then
+                                                                "Bool"
+
+                                                            else
+                                                                "Int"
+                                                    in
+                                                    R.ok (call (Can.VarForeign { home = env.home, name = name, annotation = { freeVars = pairs vars, type_ = Can.TLambda { argument = found.type_, result = Can.TType { home = core "Basics", name = answer, args = [] } } } }) [ found.expr ])
+
+                                                else
+                                                    R.throw (Error.RefinementNotMeasure { region = funcRegion, name = prefix, name2 = name })
+
+                                            _ ->
+                                                R.throw (Error.RefinementNotMeasure { region = funcRegion, name = prefix, name2 = name })
+                                    )
+                            )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        -- 3. a `@measure` of the module's own
+        localMeasure =
+            when { q = f.qualifier, arg = singlePath } is
+                { q = Nothing, arg = Just arg } ->
+                    if isTopLevel env name then
+                        Dict.get (Env.measureKey env.home name) env.measures
+                            |> Maybe.map
+                                (\m ->
+                                    predicatePath scope arg
+                                        |> R.andThen
+                                            (\found ->
+                                                if measures_ env.home m.name found.type_ then
+                                                    let
+                                                        answer =
+                                                            if m.answersBool then
+                                                                "Bool"
+
+                                                            else
+                                                                "Int"
+                                                    in
+                                                    R.ok (call (Can.VarForeign { home = env.home, name = name, annotation = { freeVars = [], type_ = Can.TLambda { argument = found.type_, result = Can.TType { home = core "Basics", name = answer, args = [] } } } }) [ found.expr ])
+
+                                                else
+                                                    R.throw (Error.RefinementNotMeasure { region = funcRegion, name = "", name2 = name })
+                                            )
+                                )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        -- 4. a remainder, `modBy d n`: taken whatever it is
+        remainder =
+            when { q = f.qualifier, args = args } is
+                { q = Nothing, args = [ divisor, dividend ] } ->
+                    Just
+                        (when Dict.get name env.methods is
+                            Just (Env.Specific s) ->
+                                if isCore "Basics" s.home && Array.member name remainders then
+                                    -- a `do`: the dividend only if the divisor succeeded
+                                    canonicalizePredicate env scope divisor
+                                        |> R.andThen
+                                            (\cd ->
+                                                canonicalizePredicate env scope dividend
+                                                    |> R.map (\cn -> call (Can.VarMethod { class = { home = s.home, name = s.value.class }, param = s.value.param, name = name, annotation = s.value.annotation }) [ cd, cn ])
+                                            )
+
+                                else
+                                    R.throw (Error.RefinementNotCore { region = funcRegion, name = name })
+
+                            _ ->
+                                R.throw (Error.RefinementNotCore { region = funcRegion, name = name })
+                        )
+
+                _ ->
+                    Nothing
+
+        -- 5. one of `Bitwise`'s methods
+        bitwise =
+            when f.qualifier is
+                Just prefix ->
+                    when qualified env.qMethods prefix name is
+                        Just (Env.Specific s) ->
+                            if isCore "Bitwise" s.home && lookupArity name bitsMethods == Just (Array.length args) then
+                                Just (allArgs {} |> R.map (\cargs -> call (Can.VarMethod { class = { home = s.home, name = s.value.class }, param = s.value.param, name = name, annotation = s.value.annotation }) cargs))
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        -- 6. one argument, unqualified: taken whatever it is
+        unqualifiedOne =
+            when { q = f.qualifier, arg = single } is
+                { q = Nothing, arg = Just arg } ->
+                    Just
+                        (when Dict.get name env.vars is
+                            Just (Env.Foreign v) ->
+                                if isCore "Basics" v.home && name == "not" then
+                                    canonicalizePredicate env scope arg |> R.map (\carg -> call (Can.VarForeign { home = v.home, name = name, annotation = v.annotation }) [ carg ])
+
+                                else if Dict.member (Env.measureKey v.home name) env.measures && isPath arg then
+                                    predicatePath scope arg |> R.map (\found -> call (Can.VarForeign { home = v.home, name = name, annotation = v.annotation }) [ found.expr ])
+
+                                else
+                                    R.throw (Error.RefinementNotMeasure { region = funcRegion, name = v.home.module_, name2 = name })
+
+                            Just (Env.TopLevel _) ->
+                                R.throw (Error.RefinementNotMeasure { region = funcRegion, name = "", name2 = name })
+
+                            _ ->
+                                when Dict.get name env.methods is
+                                    Just (Env.Specific s) ->
+                                        R.throw (Error.RefinementNotMeasure { region = funcRegion, name = s.home.module_, name2 = name })
+
+                                    _ ->
+                                        R.throw (Error.RefinementNotCore { region = funcRegion, name = name })
+                        )
+
+                _ ->
+                    Nothing
+
+        -- 7. a container's `member`
+        member =
+            when f.qualifier is
+                Just prefix ->
+                    when qualified env.qVars prefix name is
+                        Just (Env.Specific s) ->
+                            if (isCore "Array" s.home || isCore "Set" s.home || isCore "Dict" s.home) && name == "member" then
+                                Just
+                                    (when args is
+                                        [ value, containerArg ] ->
+                                            if isPath value && isPath containerArg then
+                                                predicatePath scope value
+                                                    |> R.andThen
+                                                        (\cvalue ->
+                                                            predicatePath scope containerArg
+                                                                |> R.map
+                                                                    (\ccontainer ->
+                                                                        call (Can.VarForeign { home = s.home, name = name, annotation = { freeVars = Array.map (\fv -> { key = fv.key, value = [] }) s.value.freeVars, type_ = s.value.type_ } }) [ cvalue.expr, ccontainer.expr ]
+                                                                    )
+                                                        )
+
+                                            else
+                                                R.throw (Error.RefinementMemberArguments { region = funcRegion, name = prefix, name2 = name })
+
+                                        _ ->
+                                            R.throw (Error.RefinementMemberArguments { region = funcRegion, name = prefix, name2 = name })
+                                    )
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        -- 8. one of `BigInt`'s functions
+        bigInt =
+            when f.qualifier is
+                Just prefix ->
+                    when qualified env.qVars prefix name is
+                        Just (Env.Specific s) ->
+                            if isCore "BigInt" s.home then
+                                Just
+                                    (if lookupArity name bigIntFunctions == Just (Array.length args) then
+                                        allArgs {} |> R.map (\cargs -> call (Can.VarForeign { home = s.home, name = name, annotation = s.value }) cargs)
+
+                                     else
+                                        R.throw (Error.RefinementBigIntFunction { region = funcRegion, name = prefix, name2 = name })
+                                    )
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        -- 9. a measure, written qualified
+        qualifiedMeasure =
+            when { q = f.qualifier, arg = singlePath } is
+                { q = Just prefix, arg = Just arg } ->
+                    Just
+                        ((when qualified env.qVars prefix name is
+                            Just (Env.Specific s) ->
+                                if isMeasure s.home name || Dict.member (Env.measureKey s.home name) env.measures then
+                                    R.ok (Can.at funcRegion (Can.VarForeign { home = s.home, name = name, annotation = s.value }))
+
+                                else
+                                    R.throw (Error.RefinementNotMeasure { region = funcRegion, name = prefix, name2 = name })
+
+                            _ ->
+                                R.throw (Error.RefinementNotMeasure { region = funcRegion, name = prefix, name2 = name })
+                         )
+                            |> R.andThen (\func -> predicatePath scope arg |> R.map (\found -> Can.at region (Can.Call { function = func, args = [ found.expr ] })))
+                        )
+
+                _ ->
+                    Nothing
+
+        cases =
+            [ \_ -> ownBigInt
+            , \_ -> ownMeasure
+            , \_ -> localMeasure
+            , \_ -> remainder
+            , \_ -> bitwise
+            , \_ -> unqualifiedOne
+            , \_ -> member
+            , \_ -> bigInt
+            , \_ -> qualifiedMeasure
+            ]
+    in
+    firstCase cases
+        |> Maybe.withDefault (R.throw (Error.RefinementNotCore { region = region, name = "?" }))
+
+
+firstCase : Array ({} -> Maybe a) -> Maybe a
+firstCase cases =
+    when Array.popFirst cases is
+        Nothing ->
+            Nothing
+
+        Just split ->
+            when split.first {} is
+                Just found ->
+                    Just found
+
+                Nothing ->
+                    firstCase split.rest
+
+
+lookupArity : String -> Array { name : String, arity : Int } -> Maybe Int
+lookupArity name table =
+    find (\entry -> entry.name == name) table |> Maybe.map .arity
+
+
+predicatePath : Scope -> Src.Expr -> Res w { expr : Can.Expr, type_ : Can.Type }
+predicatePath scope e =
+    let
+        region =
+            e.region
+    in
+    when e.value is
+        Src.Access a ->
+            predicatePath scope a.record
+                |> R.andThen
+                    (\found ->
+                        when Dealias.iteratedDealias found.type_ is
+                            Can.TRecord r ->
+                                when lookupPair a.field.value r.fields is
+                                    Just fieldType ->
+                                        R.ok { expr = Can.at region (Can.Access { record = found.expr, field = a.field }), type_ = fieldType.type_ }
+
+                                    Nothing ->
+                                        R.throw (Error.RefinementNoSuchField { region = a.field.region, name = pathText a.record, name2 = a.field.value, names = Array.map .key r.fields })
+
+                            _ ->
+                                R.throw (Error.RefinementNoSuchField { region = a.field.region, name = pathText a.record, name2 = a.field.value, names = [] })
+                    )
+
+        Src.Var v ->
+            if v.varType == Src.LowVar then
+                findName region scope v.name |> R.map (\tipe -> { expr = Can.at region (Can.VarLocal v.name), type_ = tipe })
+
+            else
+                R.throw (Error.RefinementNotCore { region = region, name = "?" })
+
+        _ ->
+            R.throw (Error.RefinementNotCore { region = region, name = "?" })
+
+
+isPath : Src.Expr -> Bool
+isPath e =
+    when e.value is
+        Src.Var v ->
+            v.varType == Src.LowVar
+
+        Src.Access a ->
+            isPath a.record
+
+        _ ->
+            False
+
+
+pathText : Src.Expr -> String
+pathText e =
+    when e.value is
+        Src.Var v ->
+            v.name
+
+        Src.Access a ->
+            pathText a.record ++ "." ++ a.field.value
+
+        _ ->
+            "?"
+
+
+findName : Can.Region -> Scope -> String -> Res w Can.Type
+findName region scope name =
+    when lookupName scope name is
+        Seen tipe ->
+            R.ok tipe
+
+        SeenOnlyByResult ->
+            R.throw (Error.RefinementNameOutOfScope { region = region, name = name, flag = True })
+
+        SeenOnlyInCallback ->
+            R.throw (Error.RefinementNameOutOfScope { region = region, name = name, flag = False })
+
+        SeenOnlyByElement ->
+            R.throw (Error.RefinementElementOutOfScope { region = region, name = name })
+
+        Unknown seen ->
+            R.throw (Error.RefinementNameUnknown { region = region, name = name, names = seen })
+
+
+isInteger : Can.Type -> Bool
+isInteger tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TType t ->
+            isCore "Basics" t.home && Array.isEmpty t.args && Array.member t.name [ "Int", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64", "BigInt" ]
+
+        _ ->
+            False
+
+
+isBool : Can.Type -> Bool
+isBool tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TType t ->
+            isCore "Basics" t.home && Array.isEmpty t.args && t.name == "Bool"
+
+        _ ->
+            False
+
+
+measures_ : Can.ModuleName -> Maybe String -> Can.Type -> Bool
+measures_ home measured tipe =
+    when measured is
+        Just name ->
+            when tipe is
+                Can.TType t ->
+                    sameHome t.home home && t.name == name
+
+                Can.TAlias a ->
+                    sameHome a.home home && a.name == name
+
+                _ ->
+                    False
+
+        Nothing ->
+            False
+
+
+ownsType : Can.ModuleName -> Can.ModuleName -> Bool
+ownsType home typeHome =
+    sameHome typeHome home || (isCore "Array.Builder" home && isCore "Array.Transient" typeHome)
+
+
+measureTable : Array { home : Can.ModuleName, name : String }
+measureTable =
+    [ { home = core "Array", name = "length" }
+    , { home = core "Bytes", name = "length" }
+    , { home = core "String", name = "count" }
+    , { home = core "Dict", name = "count" }
+    , { home = core "Set", name = "count" }
+    , { home = core "Bytes.Owned", name = "length" }
+    , { home = core "Array.Transient", name = "length" }
+    , { home = core "Array.Builder", name = "length" }
+    , { home = core "Bytes.Transient", name = "length" }
+    ]
+        ++ boolMeasures
+
+
+{-| Whether a home's name is one of the measures a predicate may call
+(`measures`).
+-}
+isMeasure : Can.ModuleName -> String -> Bool
+isMeasure home name =
+    Array.any (\m -> sameHome m.home home && m.name == name) measureTable
+
+
+boolMeasures : Array { home : Can.ModuleName, name : String }
+boolMeasures =
+    [ { home = core "Maybe", name = "isJust" }
+    , { home = core "Result", name = "isOk" }
+    ]
+
+
+predicateOperator : Env -> Can.Region -> String -> Res w Env.Binop
+predicateOperator env region op =
+    Env.findBinop region env op
+        |> R.andThen
+            (\binop ->
+                let
+                    home =
+                        when binop.target is
+                            Can.OpValue v ->
+                                v.home
+
+                            Can.OpMethod m ->
+                                m.class.home
+                in
+                if isCore "Basics" home && Array.member op operators then
+                    R.ok binop
+
+                else
+                    R.throw (Error.RefinementNotCore { region = region, name = op })
+            )
+
+
+{-| -}
+operators : Array String
+operators =
+    [ "+", "-", "*", "//", "^", "<", "<=", ">", ">=", "==", "/=", "&&", "||" ]
+
+
+foldExponents : Env -> Can.Expr -> Res w Can.Expr
+foldExponents env e =
+    let
+        rebuilt v =
+            { id = e.id, region = e.region, value = v }
+    in
+    when e.value is
+        Can.Binop b ->
+            foldExponents env b.left
+                |> R.andThen
+                    (\l ->
+                        foldExponents env b.right
+                            |> R.andThen
+                                (\r ->
+                                    if b.op /= "^" then
+                                        R.ok (rebuilt (Can.Binop { b | left = l, right = r }))
+
+                                    else
+                                        when literalValue l is
+                                            Nothing ->
+                                                R.throw (Error.RefinementExponent { region = l.region, shown = "ExponentBaseNotLiteral" })
+
+                                            Just base ->
+                                                when literalValue r is
+                                                    Just ex ->
+                                                        if BigInt.isNegative ex then
+                                                            R.throw (Error.RefinementExponent { region = r.region, shown = "ExponentNegative" })
+
+                                                        else if BigInt.compare ex (BigInt.fromInt largestExponent) == GT && BigInt.compare (BigInt.abs base) (BigInt.fromInt 1) == GT then
+                                                            R.throw (Error.RefinementExponent { region = r.region, shown = "ExponentTooLarge" })
+
+                                                        else
+                                                            R.ok (rebuilt (Can.Int (BigInt.toString (power base ex))))
+
+                                                    Nothing ->
+                                                        if BigInt.compare base (BigInt.fromInt 2) == LT then
+                                                            R.throw (Error.RefinementExponent { region = l.region, shown = "ExponentBaseBelowTwo" })
+
+                                                        else
+                                                            when Dict.get "fromInt" env.methods is
+                                                                Just (Env.Specific s) ->
+                                                                    if isCore "Basics" s.home then
+                                                                        let
+                                                                            rr =
+                                                                                r.region
+
+                                                                            widened =
+                                                                                Can.at rr (Can.Call { function = Can.at rr (Can.VarMethod { class = { home = s.home, name = s.value.class }, param = s.value.param, name = "fromInt", annotation = s.value.annotation }), args = [ r ] })
+                                                                        in
+                                                                        R.ok (rebuilt (Can.Binop { b | left = l, right = widened }))
+
+                                                                    else
+                                                                        R.throw (Error.RefinementNotCore { region = e.region, name = b.op })
+
+                                                                _ ->
+                                                                    R.throw (Error.RefinementNotCore { region = e.region, name = b.op })
+                                )
+                    )
+
+        Can.Negate inner ->
+            foldExponents env inner |> R.map (\i -> rebuilt (Can.Negate i))
+
+        Can.Call c ->
+            R.traverse (foldExponents env) c.args |> R.map (\args -> rebuilt (Can.Call { function = c.function, args = args }))
+
+        _ ->
+            R.ok e
+
+
+{-| `base ^ ex`, where `ex` may be past an `Int` only when the base is 0,
+1 or -1.
+-}
+power : BigInt -> BigInt -> BigInt
+power base ex =
+    if BigInt.isZero ex then
+        BigInt.fromInt 1
+
+    else
+        when BigInt.toInt ex is
+            Just small ->
+                BigInt.powBy small base
+
+            Nothing ->
+                if BigInt.isNegative base && BigInt.isOdd ex then
+                    base
+
+                else
+                    BigInt.abs base
+
+
+largestExponent : Int
+largestExponent =
+    4096
+
+
+literalValue : Can.Expr -> Maybe BigInt
+literalValue e =
+    when e.value is
+        Can.Int n ->
+            BigInt.fromString n
+
+        Can.Negate inner ->
+            literalValue inner |> Maybe.map BigInt.negate
+
+        _ ->
+            Nothing
+
+
+bitsMethods : Array { name : String, arity : Int }
+bitsMethods =
+    [ { name = "and", arity = 2 }
+    , { name = "or", arity = 2 }
+    , { name = "xor", arity = 2 }
+    , { name = "complement", arity = 1 }
+    , { name = "popCount", arity = 1 }
+    , { name = "shiftLeftBy", arity = 2 }
+    , { name = "shiftRightBy", arity = 2 }
+    , { name = "shiftRightZfBy", arity = 2 }
+    ]
+
+
+bigIntFunctions : Array { name : String, arity : Int }
+bigIntFunctions =
+    [ { name = "add", arity = 2 }
+    , { name = "mul", arity = 2 }
+    , { name = "subBy", arity = 2 }
+    , { name = "negate", arity = 1 }
+    , { name = "abs", arity = 1 }
+    , { name = "min", arity = 2 }
+    , { name = "max", arity = 2 }
+    , { name = "fromInt", arity = 1 }
+    , { name = "fromInt64", arity = 1 }
+    , { name = "isZero", arity = 1 }
+    , { name = "isNegative", arity = 1 }
+    , { name = "isEven", arity = 1 }
+    , { name = "isOdd", arity = 1 }
+    , { name = "fitsSigned", arity = 2 }
+    , { name = "fitsUnsigned", arity = 2 }
+    , { name = "and", arity = 2 }
+    , { name = "or", arity = 2 }
+    , { name = "xor", arity = 2 }
+    , { name = "complement", arity = 1 }
+    , { name = "shiftLeftBy", arity = 2 }
+    , { name = "shiftRightBy", arity = 2 }
+    , { name = "maskTo", arity = 2 }
+    , { name = "toSigned", arity = 2 }
+    ]
+
+
+bigIntTests : Array String
+bigIntTests =
+    [ "isZero", "isNegative", "isEven", "isOdd", "fitsSigned", "fitsUnsigned" ]
+
+
+bigIntAnnotation : String -> Maybe Can.Annotation
+bigIntAnnotation name =
+    let
+        basic n =
+            Can.TType { home = core "Basics", name = n, args = [] }
+
+        big =
+            basic "BigInt"
+
+        int =
+            basic "Int"
+
+        bool =
+            basic "Bool"
+
+        fn types =
+            when Array.popLast types is
+                Just split ->
+                    Just { freeVars = [], type_ = Array.foldr (\t acc -> Can.TLambda { argument = t, result = acc }) split.last split.initial }
+
+                Nothing ->
+                    Nothing
+    in
+    if name == "fromInt" then
+        fn [ int, big ]
+
+    else if name == "fromInt64" then
+        fn [ basic "Int64", big ]
+
+    else if Array.member name [ "negate", "abs", "complement" ] then
+        fn [ big, big ]
+
+    else if Array.member name [ "add", "mul", "subBy", "min", "max", "and", "or", "xor" ] then
+        fn [ big, big, big ]
+
+    else if Array.member name [ "isZero", "isNegative", "isEven", "isOdd" ] then
+        fn [ big, bool ]
+
+    else if Array.member name [ "fitsSigned", "fitsUnsigned" ] then
+        fn [ int, big, bool ]
+
+    else if Array.member name [ "shiftLeftBy", "shiftRightBy", "maskTo", "toSigned" ] then
+        fn [ int, big, big ]
+
+    else
+        Nothing
+
+
+remainders : Array String
+remainders =
+    [ "modBy", "divFloor", "remainderBy" ]
+
+
+checkShape : (Can.Expr -> Bool) -> Can.Expr -> Res w {}
+checkShape boolAt e =
+    let
+        checkSum operand =
+            if isCondition boolAt operand then
+                R.throw (Error.RefinementComparesConditions operand.region)
+
+            else
+                R.ok {}
+    in
+    when e.value is
+        Can.Binop b ->
+            checkShape boolAt b.left
+                |> R.andThen (\_ -> checkShape boolAt b.right)
+                |> R.andThen
+                    (\_ ->
+                        if b.op == "*" && degree b.left + degree b.right > 2 then
+                            R.throw (Error.RefinementNonlinear e.region)
+
+                        else
+                            R.ok {}
+                    )
+                |> R.andThen
+                    (\_ ->
+                        if Array.member b.op comparisons && not (equatesConditions boolAt b.op b.left b.right) then
+                            R.traverse checkSum [ b.left, b.right ] |> R.map (\_ -> {})
+
+                        else
+                            R.ok {}
+                    )
+
+        Can.Negate inner ->
+            checkShape boolAt inner
+
+        Can.Call c ->
+            R.traverse (checkShape boolAt) c.args |> R.map (\_ -> {})
+
+        _ ->
+            R.ok {}
+
+
+{-| -}
+boolPath : Dict String Can.Type -> Can.Expr -> Bool
+boolPath types e =
+    pathTypeIn types e |> Maybe.map isBool |> Maybe.withDefault False
+
+
+pathTypeIn : Dict String Can.Type -> Can.Expr -> Maybe Can.Type
+pathTypeIn types e =
+    when e.value is
+        Can.VarLocal name ->
+            Dict.get name types
+
+        Can.Access a ->
+            when Maybe.map Dealias.iteratedDealias (pathTypeIn types a.record) is
+                Just (Can.TRecord r) ->
+                    lookupPair a.field.value r.fields |> Maybe.map .type_
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+scopeBool : Scope -> Can.Expr -> Bool
+scopeBool scope e =
+    when root e is
+        Just name ->
+            when lookupName scope name is
+                Seen t ->
+                    boolPath (Dict.singleton name t) e
+
+                _ ->
+                    False
+
+        Nothing ->
+            False
+
+
+root : Can.Expr -> Maybe String
+root e =
+    when e.value is
+        Can.VarLocal n ->
+            Just n
+
+        Can.Access a ->
+            root a.record
+
+        _ ->
+            Nothing
+
+
+comparisons : Array String
+comparisons =
+    [ "<", "<=", ">", ">=", "==", "/=" ]
+
+
+{-| -}
+equatesConditions : (Can.Expr -> Bool) -> String -> Can.Expr -> Can.Expr -> Bool
+equatesConditions boolAt op left right =
+    Array.member op [ "==", "/=" ] && isCondition boolAt left && isCondition boolAt right
+
+
+isCondition : (Can.Expr -> Bool) -> Can.Expr -> Bool
+isCondition boolAt e =
+    boolAt e
+        || (when e.value is
+                Can.Binop b ->
+                    Array.member b.op ([ "&&", "||" ] ++ comparisons)
+
+                Can.Call c ->
+                    when c.function.value is
+                        Can.VarForeign v ->
+                            (isCore "Basics" v.home && v.name == "not")
+                                || Array.any (\m -> sameHome m.home v.home && m.name == v.name) boolMeasures
+                                || (isCore "BigInt" v.home && Array.member v.name bigIntTests)
+
+                        _ ->
+                            False
+
+                Can.VarCtor _ ->
+                    True
+
+                _ ->
+                    False
+           )
+
+
+degree : Can.Expr -> Int
+degree e =
+    if isLiteral e then
+        0
+
+    else
+        when e.value is
+            Can.Binop b ->
+                if b.op == "*" then
+                    degree b.left + degree b.right
+
+                else if b.op == "+" || b.op == "-" then
+                    max (degree b.left) (degree b.right)
+
+                else
+                    1
+
+            Can.Negate inner ->
+                degree inner
+
+            _ ->
+                1
+
+
+isLiteral : Can.Expr -> Bool
+isLiteral e =
+    when e.value is
+        Can.Int _ ->
+            True
+
+        Can.Negate inner ->
+            isLiteral inner
+
+        _ ->
+            False
+
+
+-- TYPE NAMES
+
+
+canonicalizeType : Env -> Can.Region -> String -> Array Src.Type -> Env.Type -> Res w MaybeRefined
+canonicalizeType env region name args info =
+    R.traverse (canonicalize "InTypeArgument" env) args
+        |> R.andThen
+            (\cargs ->
+                when info is
+                    Env.Alias a ->
+                        checkArity a.arity
+                            region
+                            name
+                            args
+                            { type_ = Can.TAlias { home = a.home, name = name, args = Array.map2 (\n t -> { name = n, type_ = t }) a.vars cargs, aliasType = Can.Holey { nominal = a.nominal, type_ = a.type_ } }
+                            , refinement = a.refinement
+                            }
+
+                    Env.Union u ->
+                        checkArity u.arity
+                            region
+                            name
+                            args
+                            { type_ = Can.TType { home = u.home, name = name, args = cargs }, refinement = Nothing }
+            )
+
+
+checkArity : Int -> Can.Region -> String -> Array arg -> answer -> Res w answer
+checkArity expected region name args answer =
+    let
+        actual =
+            Array.length args
+    in
+    if expected == actual then
+        R.ok answer
+
+    else
+        R.throw (Error.BadArity { region = region, shown = "TypeArity", name = name, int = expected, int2 = actual })
+
+
+{-| -}
+addFreeVars : Dict String (Array Can.Class) -> Can.Type -> Dict String (Array Can.Class)
+addFreeVars freeVars tipe =
+    when tipe is
+        Can.TLambda l ->
+            addFreeVars (addFreeVars freeVars l.result) l.argument
+
+        Can.TVar var ->
+            Dict.set var [] freeVars
+
+        Can.TType t ->
+            Array.foldl (\arg acc -> addFreeVars acc arg) freeVars t.args
+
+        Can.TRecord r ->
+            let
+                withExt =
+                    when r.extension is
+                        Just ext ->
+                            Dict.set ext [] freeVars
+
+                        Nothing ->
+                            freeVars
+            in
+            Array.foldl (\f acc -> addFreeVars acc f.value.type_) withExt r.fields
+
+        Can.TAlias a ->
+            Array.foldl (\arg acc -> addFreeVars acc arg.type_) freeVars a.args

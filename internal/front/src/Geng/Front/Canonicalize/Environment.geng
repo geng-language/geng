@@ -18,6 +18,7 @@ module Geng.Front.Canonicalize.Environment exposing
     , findCtorQual
     , findType
     , findTypeQual
+    , measureKey
     , mergeInfo
     , toPossibleNames
     )
@@ -25,7 +26,7 @@ module Geng.Front.Canonicalize.Environment exposing
 {-| `Canonicalize/Environment.hs`: what a name means where canonicalize
 meets it (geng-lang `m4-self-host.md` §SH40).
 
-@docs Env, Exposed, Qualified, Info, mergeInfo, Var, Type, Ctor, Method, Binop, addLocals, findClass, findClassQual, findClassDecl, findClassDeclQual, findType, findTypeQual, findCtor, findCtorQual, findBinop, toPossibleNames
+@docs Env, Exposed, Qualified, Info, measureKey, mergeInfo, Var, Type, Ctor, Method, Binop, addLocals, findClass, findClassQual, findClassDecl, findClassDeclQual, findType, findTypeQual, findCtor, findCtorQual, findBinop, toPossibleNames
 
 -}
 
@@ -72,6 +73,13 @@ type Info a
     | Ambiguous { home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
 
 
+{-| The key of `measures`: a home and a name.
+-}
+measureKey : Can.ModuleName -> String -> String
+measureKey home name =
+    home.module_ ++ "\u{0000}" ++ home.package ++ "\u{0000}" ++ name
+
+
 sameHome : Can.ModuleName -> Can.ModuleName -> Bool
 sameHome a b =
     a.package == b.package && a.module_ == b.module_
@@ -111,11 +119,11 @@ type Var
 
 
 {-| An alias: its arity, home, variables and body, its predicate, and
-whether it refines (a predicate or a field's); or a union: its arity and
+whether it is nominal; or a union: its arity and
 home.
 -}
 type Type
-    = Alias { arity : Int, home : Can.ModuleName, vars : Array String, type_ : Can.Type, refinement : Maybe Can.AliasRefinement, refines : Bool }
+    = Alias { arity : Int, home : Can.ModuleName, vars : Array String, type_ : Can.Type, refinement : Maybe Can.AliasRefinement, nominal : Bool }
     | Union { arity : Int, home : Can.ModuleName }
 
 

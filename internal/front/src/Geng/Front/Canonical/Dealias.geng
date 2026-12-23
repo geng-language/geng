@@ -1,0 +1,72 @@
+module Geng.Front.Canonical.Dealias exposing (dealias, deepDealias, iteratedDealias)
+
+{-| `AST.Utils.Type`'s dealiasing.
+
+@docs dealias, deepDealias, iteratedDealias
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+
+
+{-| An alias's body with its parameters filled.
+-}
+dealias : Array { name : String, type_ : Can.Type } -> Can.AliasType -> Can.Type
+dealias args aliasType =
+    when aliasType is
+        Can.Holey h ->
+            dealiasHelp (Array.foldl (\a d -> Dict.set a.name a.type_ d) Dict.empty args) h.type_
+
+        Can.Filled f ->
+            f.type_
+
+
+dealiasHelp : Dict String Can.Type -> Can.Type -> Can.Type
+dealiasHelp table tipe =
+    when tipe is
+        Can.TLambda l ->
+            Can.TLambda { argument = dealiasHelp table l.argument, result = dealiasHelp table l.result }
+
+        Can.TVar x ->
+            Dict.get x table |> Maybe.withDefault tipe
+
+        Can.TRecord r ->
+            Can.TRecord { fields = Array.map (\f -> { key = f.key, value = { order = f.value.order, type_ = dealiasHelp table f.value.type_ } }) r.fields, extension = r.extension }
+
+        Can.TAlias a ->
+            Can.TAlias { home = a.home, name = a.name, args = Array.map (\arg -> { name = arg.name, type_ = dealiasHelp table arg.type_ }) a.args, aliasType = a.aliasType }
+
+        Can.TType t ->
+            Can.TType { home = t.home, name = t.name, args = Array.map (dealiasHelp table) t.args }
+
+
+{-| -}
+deepDealias : Can.Type -> Can.Type
+deepDealias tipe =
+    when tipe is
+        Can.TLambda l ->
+            Can.TLambda { argument = deepDealias l.argument, result = deepDealias l.result }
+
+        Can.TVar _ ->
+            tipe
+
+        Can.TRecord r ->
+            Can.TRecord { fields = Array.map (\f -> { key = f.key, value = { order = f.value.order, type_ = deepDealias f.value.type_ } }) r.fields, extension = r.extension }
+
+        Can.TAlias a ->
+            deepDealias (dealias a.args a.aliasType)
+
+        Can.TType t ->
+            Can.TType { home = t.home, name = t.name, args = Array.map deepDealias t.args }
+
+
+{-| -}
+iteratedDealias : Can.Type -> Can.Type
+iteratedDealias tipe =
+    when tipe is
+        Can.TAlias a ->
+            iteratedDealias (dealias a.args a.aliasType)
+
+        _ ->
+            tipe

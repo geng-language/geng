@@ -2918,5 +2918,16 @@ character, `\u{…}` as `\uXXXX` in capitals or a surrogate pair, a
 multi-line string's lines without the opening `"""`'s indentation, joined
 by `\n`); an integer's decimal text is `BigInt`'s.
 
-Still to port: `Local`, `Expression`, `Pattern`, `Type`, `Module`,
-`NodeId`, and the instances, derivations and checks.
+`Canonicalize.Type` is ported whole, refinements and predicates with it,
+beside `Dups`, `Binops` and `AST.Utils.Type`'s dealiasing
+(`Canonical.Dealias`); `checkBody` waits for `NodeId`, which it reads.
+`ToSrc` now gives a predicate its text, from its start to its region's
+end, as Parse/Type.hs's `withText` does. A `Dups.detect`, like every
+`Map.traverseWithKey` and a map's `sequenceA`, joins its errors as a
+list's, in key order, not by `Data.Map`'s tree: the two differ only when
+more than one entry fails. A refinement's source text is rewritten word by
+word (`prefixFields`, `renameSource`) with a character past ASCII taken as
+a letter, where the Haskell asks Unicode's `isAlphaNum`.
+
+Still to port: `Local`, `Expression`, `Pattern`, `Module`, `NodeId`, and
+the instances, derivations and checks.

@@ -143,8 +143,8 @@ createInitialEnv home ifaces imports =
 {-| The key `Env.measures` is ordered by.
 -}
 measureKey : Can.ModuleName -> String -> String
-measureKey home name =
-    home.module_ ++ "\u{0000}" ++ home.package ++ "\u{0000}" ++ name
+measureKey =
+    Env.measureKey
 
 
 importedMeasures : Dict String Interface -> Dict String { answersBool : Bool, name : Maybe String }
@@ -370,7 +370,7 @@ aliasToType home alias =
             , vars = alias.vars
             , type_ = alias.type_
             , refinement = alias.refinement
-            , refines = Maybe.isJust alias.refinement || not (Array.isEmpty alias.elements)
+            , nominal = Maybe.isJust alias.refinement || not (Array.isEmpty alias.elements)
             }
     , ctors = Dict.empty
     }

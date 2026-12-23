@@ -57,6 +57,13 @@ zero =
 -- THE MODULE
 
 
+{-| The source, and its lines, which a doc comment's and a predicate's
+text are cut from.
+-}
+type alias Text =
+    { source : String, lines : Array String }
+
+
 type Decl
     = DValue (Located Src.Value)
     | DClass (Located Src.Class)
@@ -69,26 +76,29 @@ type Decl
 module_ : String -> AST.Module -> Src.Module
 module_ source m =
     let
+        txt =
+            { source = source, lines = String.lines source }
+
         valueDecls =
-            Array.map (\d -> { start = d.start, decl = DValue (at d (value d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.values
+            Array.map (\d -> { start = d.start, decl = DValue (at d (value txt d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.values
 
         primDecls =
-            Array.map (\d -> { start = d.start, decl = DValue (at d (prim d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.prims
+            Array.map (\d -> { start = d.start, decl = DValue (at d (prim txt d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.prims
 
         externDecls =
-            Array.map (\d -> { start = d.start, decl = DValue (at d (extern d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.externs
+            Array.map (\d -> { start = d.start, decl = DValue (at d (extern txt d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.externs
 
         classDecls =
-            Array.map (\d -> { start = d.start, decl = DClass (at d (class source d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = d.value.value.methods }) m.classes
+            Array.map (\d -> { start = d.start, decl = DClass (at d (class txt d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = d.value.value.methods }) m.classes
 
         instanceDecls =
-            Array.map (\d -> { start = d.start, decl = DInstance (at d (instance d.value.value)), docs = d.value.docs, name = "", methods = [] }) m.instances
+            Array.map (\d -> { start = d.start, decl = DInstance (at d (instance txt d.value.value)), docs = d.value.docs, name = "", methods = [] }) m.instances
 
         unionDecls =
-            Array.map (\d -> { start = d.start, decl = DUnion (at d (union source d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.unions
+            Array.map (\d -> { start = d.start, decl = DUnion (at d (union txt d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.unions
 
         aliasDecls =
-            Array.map (\d -> { start = d.start, decl = DAlias (at d (alias d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.aliases
+            Array.map (\d -> { start = d.start, decl = DAlias (at d (alias txt d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.aliases
 
         decls =
             (valueDecls ++ primDecls ++ externDecls ++ classDecls ++ instanceDecls ++ unionDecls ++ aliasDecls)
@@ -129,7 +139,7 @@ module_ source m =
 
             Just overview ->
                 Src.YesDocs
-                    { overview = docComment source overview
+                    { overview = docComment txt overview
                     , named =
                         Array.foldl
                             (\d acc ->
@@ -137,7 +147,7 @@ module_ source m =
                                     withDecl =
                                         when d.docs is
                                             Just doc ->
-                                                Array.pushFirst { name = d.name, comment = docComment source doc } acc
+                                                Array.pushFirst { name = d.name, comment = docComment txt doc } acc
 
                                             Nothing ->
                                                 acc
@@ -148,7 +158,7 @@ module_ source m =
                                     (\method inner ->
                                         when method.value.doc is
                                             Just doc ->
-                                                Array.pushFirst { name = method.value.name.value, comment = docComment source doc } inner
+                                                Array.pushFirst { name = method.value.name.value, comment = docComment txt doc } inner
 
                                             Nothing ->
                                                 inner
@@ -163,7 +173,7 @@ module_ source m =
                             (\d ->
                                 when d.decl is
                                     DInstance i ->
-                                        Maybe.map (\doc -> { region = i.region, comment = docComment source doc }) d.docs
+                                        Maybe.map (\doc -> { region = i.region, comment = docComment txt doc }) d.docs
 
                                     _ ->
                                         Nothing
@@ -196,7 +206,7 @@ module_ source m =
             |> Array.mapAndKeepJust
                 (\d ->
                     if d.value.value.measure then
-                        Just { name = located d.value.value.name, source = measureSource source d }
+                        Just { name = located d.value.value.name, source = measureSource txt d }
 
                     else
                         Nothing
@@ -268,18 +278,18 @@ isInstance d =
 {-| A `@measure`'s text, which the binary keeps: from the declaration's
 start to its end, as the source has it.
 -}
-measureSource : String -> AST.ModuleDeclaration AST.Value -> String
-measureSource source d =
-    slice source d.start d.end
+measureSource : Text -> AST.ModuleDeclaration AST.Value -> String
+measureSource txt d =
+    slice txt d.start d.end
 
 
 {-| The source between two positions, rows and columns counted from 1.
 -}
-slice : String -> SourcePosition.Position -> SourcePosition.Position -> String
-slice source start end =
+slice : Text -> SourcePosition.Position -> SourcePosition.Position -> String
+slice txt start end =
     let
         lines =
-            String.lines source
+            txt.lines
 
         line n =
             Array.get (n - 1) lines |> Maybe.withDefault ""
@@ -304,8 +314,8 @@ slice source start end =
 {-| The bytes between `{-|` and `-}`, where they start in the file, and the
 row and column they start at.
 -}
-docComment : String -> SourcePosition.Located String -> Src.DocComment
-docComment source doc =
+docComment : Text -> SourcePosition.Located String -> Src.DocComment
+docComment txt doc =
     let
         contentStart =
             { row = doc.start.row, col = doc.start.col + 3 }
@@ -314,10 +324,10 @@ docComment source doc =
             { row = doc.end.row, col = doc.end.col - 2 }
 
         content =
-            slice source contentStart contentEnd
+            slice txt contentStart contentEnd
 
         before =
-            slice source { row = 1, col = 1 } contentStart
+            slice txt { row = 1, col = 1 } contentStart
 
         latin1 s =
             String.foldl (\c acc -> acc ++ (utf8 (Char.toCode c) |> Array.map (\b -> Char.fromCode b |> Maybe.withDefault Char.replacementChar))) [] s
@@ -436,29 +446,29 @@ infix i =
 -- DECLARATIONS
 
 
-value : AST.Value -> Src.Value
-value v =
+value : Text -> AST.Value -> Src.Value
+value txt v =
     { name = located v.name
     , args = Array.map pattern v.args
-    , body = expr v.body
+    , body = expr txt v.body
     , annotation =
         Maybe.map
-            (\s -> { context = context s.constraints, type_ = type_ s.type_ })
+            (\s -> { context = context s.constraints, type_ = type_ txt s.type_ })
             v.signature
     }
 
 
-prim : AST.Prim -> Src.Value
-prim p =
+prim : Text -> AST.Prim -> Src.Value
+prim txt p =
     { name = located p.name
     , args = []
     , body = at p.primName (Src.Prim (located p.primName))
-    , annotation = Just { context = Nothing, type_ = type_ p.signature }
+    , annotation = Just { context = Nothing, type_ = type_ txt p.signature }
     }
 
 
-extern : AST.Extern -> Src.Value
-extern e =
+extern : Text -> AST.Extern -> Src.Value
+extern txt e =
     let
         impls =
             Array.map
@@ -477,57 +487,57 @@ extern e =
             |> Maybe.withDefault []
     , body =
         { region = region e.name
-        , value = Src.Extern { impls = impls, body = Maybe.map (\d -> expr d.body) e.definition }
+        , value = Src.Extern { impls = impls, body = Maybe.map (\d -> expr txt d.body) e.definition }
         }
-    , annotation = Just { context = Nothing, type_ = type_ e.signature }
+    , annotation = Just { context = Nothing, type_ = type_ txt e.signature }
     }
 
 
-class : String -> AST.Class -> Src.Class
-class source c =
+class : Text -> AST.Class -> Src.Class
+class txt c =
     { name = located c.name
     , param = located c.var
     , methods =
         Array.map
             (\m ->
-                { doc = Maybe.map (docComment source) m.value.doc
+                { doc = Maybe.map (docComment txt) m.value.doc
                 , name = located m.value.name
-                , annotation = annotation m.value.signature
+                , annotation = annotation txt m.value.signature
                 }
             )
             c.methods
     }
 
 
-instance : AST.Instance -> Src.Instance
-instance i =
+instance : Text -> AST.Instance -> Src.Instance
+instance txt i =
     { context = context i.constraints
-    , head = type_ i.head
-    , methods = Array.map (\m -> at m (define m.value)) i.methods
+    , head = type_ txt i.head
+    , methods = Array.map (\m -> at m (define txt m.value)) i.methods
     }
 
 
-define : AST.DefineRecord -> Src.Value
-define d =
+define : Text -> AST.DefineRecord -> Src.Value
+define txt d =
     { name = located d.name
     , args = Array.map pattern d.args
-    , body = expr d.body
-    , annotation = Maybe.map annotation d.typeSignature
+    , body = expr txt d.body
+    , annotation = Maybe.map (annotation txt) d.typeSignature
     }
 
 
-union : String -> AST.Union -> Src.Union
-union source u =
+union : Text -> AST.Union -> Src.Union
+union txt u =
     { name = located u.name
     , vars = Array.map located u.vars
     , variants =
         Array.map
             (\v ->
-                { doc = Maybe.map (docComment source) v.value.doc
+                { doc = Maybe.map (docComment txt) v.value.doc
                 , name = located v.value.name
                 , args =
                     v.value.payload
-                        |> Maybe.map (\t -> [ type_ t ])
+                        |> Maybe.map (\t -> [ type_ txt t ])
                         |> Maybe.withDefault []
                 }
             )
@@ -536,17 +546,17 @@ union source u =
     }
 
 
-alias : AST.Alias -> Src.Alias
-alias a =
+alias : Text -> AST.Alias -> Src.Alias
+alias txt a =
     { name = located a.name
     , vars = Array.map located a.vars
-    , type_ = type_ a.type_
+    , type_ = type_ txt a.type_
     }
 
 
-annotation : AST.Annotation -> Src.Annotation
-annotation a =
-    { context = context a.constraints, type_ = type_ a.type_ }
+annotation : Text -> AST.Annotation -> Src.Annotation
+annotation txt a =
+    { context = context a.constraints, type_ = type_ txt a.type_ }
 
 
 context : Array AST.Constraint -> Maybe (Array (Located Src.Constraint))
@@ -579,8 +589,8 @@ context constraints =
 -- EXPRESSIONS
 
 
-expr : AST.Expression -> Src.Expr
-expr e =
+expr : Text -> AST.Expression -> Src.Expr
+expr txt e =
     at e
         (when e.value is
             AST.CharLiteral c ->
@@ -607,41 +617,41 @@ expr e =
                 Src.VarQual { varType = varType v.varType, qualifier = v.qualifier, name = v.name }
 
             AST.ArrayLiteral items ->
-                Src.Array (Array.map expr items)
+                Src.Array (Array.map (expr txt) items)
 
             AST.Record fields ->
-                Src.Record (Array.map (\f -> { field = located f.field, value = expr f.value }) fields)
+                Src.Record (Array.map (\f -> { field = located f.field, value = expr txt f.value }) fields)
 
             AST.Update u ->
-                Src.Update { record = expr u.record, fields = Array.map (\f -> { field = located f.field, value = expr f.value }) u.newValues }
+                Src.Update { record = expr txt u.record, fields = Array.map (\f -> { field = located f.field, value = expr txt f.value }) u.newValues }
 
             AST.Operator op ->
                 Src.Op op
 
             AST.Negate a ->
-                Src.Negate (expr a)
+                Src.Negate (expr txt a)
 
             AST.Binops _ ->
                 let
                     chain =
-                        flatten e
+                        flatten txt e
                 in
-                Src.Binops { segments = chain.segments, final = expr chain.final }
+                Src.Binops { segments = chain.segments, final = expr txt chain.final }
 
             AST.Lambda l ->
-                Src.Lambda { patterns = Array.map pattern l.patterns, body = expr l.body }
+                Src.Lambda { patterns = Array.map pattern l.patterns, body = expr txt l.body }
 
             AST.Call c ->
-                Src.Call { function = expr c.fn, args = Array.map expr c.args }
+                Src.Call { function = expr txt c.fn, args = Array.map (expr txt) c.args }
 
             AST.Let l ->
-                Src.Let { defs = Array.map (\d -> at d (def d.value)) l.defs, body = expr l.body }
+                Src.Let { defs = Array.map (\d -> at d (def txt d.value)) l.defs, body = expr txt l.body }
 
             AST.If i ->
-                Src.If { branches = Array.map (\b -> { condition = expr b.test, branch = expr b.body }) i.branches, final = expr i.elseBranch }
+                Src.If { branches = Array.map (\b -> { condition = expr txt b.test, branch = expr txt b.body }) i.branches, final = expr txt i.elseBranch }
 
             AST.When w ->
-                Src.Case { subject = expr w.expression, branches = Array.map (\b -> { pattern = pattern b.pattern, body = expr b.body }) w.branches }
+                Src.Case { subject = expr txt w.expression, branches = Array.map (\b -> { pattern = pattern b.pattern, body = expr txt b.body }) w.branches }
 
             AST.Accessor field ->
                 Src.Accessor field
@@ -649,15 +659,15 @@ expr e =
             AST.Access a ->
                 -- the field's region is the expression's last characters
                 Src.Access
-                    { record = expr a.expression
+                    { record = expr txt a.expression
                     , field = { region = { start = { row = e.end.row, col = e.end.col - String.count a.accessor }, end = e.end }, value = a.accessor }
                     }
 
             AST.Parens inner ->
-                Src.Parens (expr inner)
+                Src.Parens (expr txt inner)
 
             AST.Annotated a ->
-                Src.Annotated { expr = expr a.expression, type_ = type_ a.annotation }
+                Src.Annotated { expr = expr txt a.expression, type_ = type_ txt a.annotation }
 
             AST.Meant m ->
                 Src.Meant
@@ -674,7 +684,7 @@ expr e =
                                 Nothing ->
                                     { qualifier = Nothing, name = m.reason.value }
                             )
-                    , expr = expr m.expression
+                    , expr = expr txt m.expression
                     }
         )
 
@@ -682,15 +692,15 @@ expr e =
 {-| The left-nested chain as the binary's flat one: every operand but the
 last, each with the operator after it, and the last.
 -}
-flatten : AST.Expression -> { segments : Array { expr : Src.Expr, op : Located String }, final : AST.Expression }
-flatten e =
+flatten : Text -> AST.Expression -> { segments : Array { expr : Src.Expr, op : Located String }, final : AST.Expression }
+flatten txt e =
     when e.value is
         AST.Binops b ->
             let
                 inner =
-                    flatten b.left
+                    flatten txt b.left
             in
-            { segments = Array.pushLast { expr = expr inner.final, op = located b.operator } inner.segments
+            { segments = Array.pushLast { expr = expr txt inner.final, op = located b.operator } inner.segments
             , final = b.right
             }
 
@@ -708,14 +718,14 @@ varType v =
             Src.CapVar
 
 
-def : AST.Def -> Src.Def
-def d =
+def : Text -> AST.Def -> Src.Def
+def txt d =
     when d is
         AST.Define r ->
-            Src.Define { name = located r.name, args = Array.map pattern r.args, body = expr r.body, annotation = Maybe.map annotation r.typeSignature }
+            Src.Define { name = located r.name, args = Array.map pattern r.args, body = expr txt r.body, annotation = Maybe.map (annotation txt) r.typeSignature }
 
         AST.Destruct r ->
-            Src.Destruct { pattern = pattern r.pattern, body = expr r.body }
+            Src.Destruct { pattern = pattern r.pattern, body = expr txt r.body }
 
 
 {-| An integer's decimal text, from its source text (`0x` for hex).
@@ -794,21 +804,21 @@ pattern p =
 -- TYPES
 
 
-type_ : AST.Type -> Src.Type
-type_ t =
+type_ : Text -> AST.Type -> Src.Type
+type_ txt t =
     at t
         (when t.value is
             AST.TLambda l ->
-                Src.TLambda { argument = type_ l.from, result = type_ l.to }
+                Src.TLambda { argument = type_ txt l.from, result = type_ txt l.to }
 
             AST.TVar name ->
                 Src.TVar name
 
             AST.TType tt ->
-                Src.TType { region = region tt.name, name = tt.name.value, args = Array.map type_ tt.args }
+                Src.TType { region = region tt.name, name = tt.name.value, args = Array.map (type_ txt) tt.args }
 
             AST.TTypeQual q ->
-                Src.TTypeQual { region = region q.varRegion, qualifier = q.qualifier, name = q.name, args = Array.map type_ q.args }
+                Src.TTypeQual { region = region q.varRegion, qualifier = q.qualifier, name = q.name, args = Array.map (type_ txt) q.args }
 
             AST.TRecord r ->
                 Src.TRecord
@@ -819,11 +829,11 @@ type_ t =
                                 , type_ =
                                     when f.refinement is
                                         Nothing ->
-                                            type_ f.signature
+                                            type_ txt f.signature
 
                                         Just refinement ->
                                             { region = region f.signature
-                                            , value = Src.TWhere { type_ = type_ f.signature, predicate = { expr = expr refinement.predicate, source = "" } }
+                                            , value = Src.TWhere { type_ = type_ txt f.signature, predicate = { expr = expr txt refinement.predicate, source = slice txt refinement.predicate.start refinement.predicate.end } }
                                             }
                                 }
                             )
@@ -832,14 +842,14 @@ type_ t =
                     }
 
             AST.TParens inner ->
-                Src.TParens (type_ inner)
+                Src.TParens (type_ txt inner)
 
             AST.TNamed n ->
                 Src.TNamed
                     { colon = Maybe.map (\p -> { start = p, end = p }) n.takenAt
                     , name = located n.name
-                    , type_ = type_ n.type_
-                    , predicate = Maybe.map (\r -> { expr = expr r.predicate, source = "" }) n.refinement
+                    , type_ = type_ txt n.type_
+                    , predicate = Maybe.map (\r -> { expr = expr txt r.predicate, source = slice txt r.predicate.start r.predicate.end }) n.refinement
                     }
         )
 
