@@ -1,0 +1,1420 @@
+module Geng.Front.Canonicalize.Module exposing (canonicalize)
+
+{-| `Canonicalize/Module.hs`: a module's source tree made its canonical one
+(geng-lang `m4-self-host.md` §SH40).
+
+What is not ported yet is refused with `Error.NotPorted`, naming it, and
+only where a module needs it: deriving and writing instances, the implicit
+instances of a module with unions, a closed class's coverage, `@measure`'s
+and `@candidate`'s checks, and the needs an `import … exposing (..)` is
+told of. An extern's type is not asked whether it crosses to JavaScript
+(`Core.Extern.classify`): every one is taken as crossing.
+
+@docs canonicalize
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
+import Geng.Front.Canonicalize.Environment as Env exposing (Env)
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Canonicalize.Expression as Expr
+import Geng.Front.Canonicalize.Foreign as Foreign
+import Geng.Front.Canonicalize.Local as Local
+import Geng.Front.Canonicalize.Pattern as Pattern
+import Geng.Front.Canonicalize.Type as Type
+import Geng.Front.Graph as Graph
+import Geng.Front.Interface as I exposing (Interface)
+import Geng.Front.Result as R exposing (Outcome(..))
+import Geng.Front.Src as Src
+import Geng.Front.State as S
+import Geng.Front.Warning as W exposing (Warning)
+
+
+type alias Res a =
+    R.Result Warning Error a
+
+
+{-| A stateful computation run where nothing reads the state.
+-}
+run : S.State {} Warning Error a -> Res a
+run s =
+    let
+        step =
+            s {}
+    in
+    { warnings = step.warnings, outcome = step.outcome }
+
+
+fromPairs : Array { key : String, value : a } -> Dict String a
+fromPairs entries =
+    Array.foldl (\e acc -> Dict.set e.key e.value acc) Dict.empty entries
+
+
+toPairs : Dict String a -> Array { key : String, value : a }
+toPairs d =
+    Dict.foldl (\k v acc -> Array.pushLast { key = k, value = v } acc) [] d
+
+
+{-| A set of names, as `Set.toList` gives it.
+-}
+nameSet : Array String -> Array String
+nameSet names =
+    Dict.keys (Array.foldl (\n acc -> Dict.set n {} acc) Dict.empty names)
+
+
+notPorted : String -> Res a
+notPorted what =
+    R.throw (Error.NotPorted what)
+
+
+isCore : String -> Can.ModuleName -> Bool
+isCore name home =
+    home.package == "core" && home.module_ == name
+
+
+-- CANONICALIZE
+
+
+{-| The module of a package, with the interfaces of what it imports, keyed
+by their names.
+-}
+canonicalize : String -> Dict String Interface -> Src.Module -> Res Can.Module
+canonicalize pkg ifaces modul =
+    when Array.popFirst (exposingEverything modul) is
+        Nothing ->
+            canonicalizeBody pkg ifaces modul
+
+        Just split ->
+            Array.foldl (\err acc -> R.keep acc (R.throw err)) (R.throw split.first) split.rest
+
+
+exposingEverything : Src.Module -> Array Error
+exposingEverything modul =
+    let
+        header =
+            when modul.name is
+                Just name ->
+                    when modul.exports.value is
+                        Src.Open ->
+                            [ Error.ModuleExposesEverything { region = modul.exports.region, name = name.value, names = declaredNames modul } ]
+
+                        _ ->
+                            []
+
+                Nothing ->
+                    []
+
+        imports =
+            Array.mapAndKeepJust
+                (\imp ->
+                    if imp.written && imp.exposing_ == Src.Open then
+                        Just (Error.NotPorted "the needs of an import exposing (..)")
+
+                    else
+                        Nothing
+                )
+                modul.imports
+    in
+    header ++ imports
+
+
+declaredNames : Src.Module -> Array String
+declaredNames modul =
+    let
+        types =
+            (Array.map (\u -> { order = u.order, name = u.value.value.name.value ++ "(..)" }) modul.unions
+                ++ Array.map (\a -> { order = a.order, name = a.value.value.name.value }) modul.aliases
+                ++ Array.map (\c -> { order = c.order, name = c.value.value.name.value }) modul.classes
+            )
+                |> Array.sortBy .order
+
+        values =
+            Array.map (\v -> { order = v.order, name = v.value.value.name.value }) modul.values
+                |> Array.sortBy .order
+
+        ops =
+            Array.map (\b -> "(" ++ b.value.op ++ ")") modul.binops
+    in
+    Array.map .name types ++ Array.map .name values ++ ops
+
+
+canonicalizeBody : String -> Dict String Interface -> Src.Module -> Res Can.Module
+canonicalizeBody pkg ifaces modul =
+    let
+        values =
+            Array.map .value modul.values
+
+        measureNames =
+            Array.map .name modul.measures
+
+        home =
+            { package = pkg, module_ = Src.getName modul }
+
+        cbinops =
+            Array.foldl (\b acc -> Dict.set b.value.op { associativity = b.value.associativity, precedence = b.value.precedence, name = b.value.name } acc) Dict.empty modul.binops
+    in
+    checkClassesAreFirstParty pkg (Array.map .value modul.classes)
+        |> R.andThen (\_ -> checkInlinesAreCore pkg modul.inlines)
+        |> R.andThen (\_ -> Foreign.createInitialEnv home ifaces (Array.map foreignImport modul.imports))
+        |> R.andThen (\env0 -> Local.add modul (withOwnMeasures home measureNames values env0))
+        |> R.andThen
+            (\added ->
+                let
+                    env =
+                        added.env
+                in
+                R.listen (canonicalizeValues env values)
+                    |> R.andThen
+                        (\listened ->
+                            let
+                                cvalues =
+                                    listened.value
+                            in
+                            measureCheck measureNames
+                                |> R.andThen (\_ -> canonicalizeExports values added.unions added.aliases added.classes cbinops modul.exports)
+                                |> R.andThen
+                                    (\cexports ->
+                                        deriveInstances (Array.map .value modul.unions)
+                                            |> R.andThen (\_ -> canonicalizeInstances (Array.map .value modul.instances))
+                                            |> R.andThen
+                                                (\_ ->
+                                                    implicitInstances added.unions
+                                                        |> R.andThen (\_ -> checkClosedClassesCovered added.classes)
+                                                        |> R.andThen (\_ -> candidateCheck modul.candidates)
+                                                        |> R.map
+                                                            (\_ ->
+                                                                { name = home
+                                                                , exports = cexports
+                                                                , docs = docs modul.docs
+                                                                , decls = cvalues
+                                                                , unions = toPairs added.unions
+                                                                , aliases = toPairs added.aliases
+                                                                , classes = toPairs added.classes
+                                                                , instances = []
+                                                                , binops = toPairs cbinops
+                                                                , externBodies = externBodies values
+                                                                , capabilities = nameSet (Array.map .value modul.capabilities)
+                                                                , inlines = nameSet (Array.map .value modul.inlines)
+                                                                , affines = nameSet (Array.map .value modul.affines)
+                                                                , ctorRefinements = toPairs added.ctorRefinements
+                                                                , measures = toPairs (Array.foldl (\m acc -> Dict.set m.name.value m.source acc) Dict.empty modul.measures)
+                                                                , meants = meants listened.warnings
+                                                                , ctorDocs = toPairs (ctorDocs (Array.map .value modul.unions))
+                                                                , candidates = nameSet (Array.map .value modul.candidates)
+                                                                , ctorElements = toPairs added.ctorElements
+                                                                }
+                                                            )
+                                                )
+                                    )
+                        )
+            )
+
+
+meants : Array Warning -> Array Can.Meant
+meants warnings =
+    warnings
+        |> Array.mapAndKeepJust
+            (\w ->
+                when w is
+                    W.Meant m ->
+                        Just m
+
+                    _ ->
+                        Nothing
+            )
+        |> Array.sortBy (\m -> m.region.start.row * 65536 + m.region.start.col)
+
+
+foreignImport : Src.Import -> Foreign.Import
+foreignImport imp =
+    { name = imp.name
+    , alias = imp.alias
+    , exposing_ =
+        when imp.exposing_ is
+            Src.Open ->
+                Foreign.Open
+
+            Src.Explicit items ->
+                Foreign.Explicit
+                    (Array.map
+                        (\item ->
+                            when item is
+                                Src.Lower name ->
+                                    Foreign.Lower name
+
+                                Src.Upper u ->
+                                    Foreign.Upper
+                                        { name = u.name
+                                        , privacy =
+                                            when u.privacy is
+                                                Src.Public r ->
+                                                    Foreign.Public r
+
+                                                Src.Private ->
+                                                    Foreign.Private
+                                        }
+
+                                Src.Operator o ->
+                                    Foreign.Operator o
+                        )
+                        items
+                    )
+    , written = imp.written
+    }
+
+
+docs : Src.Docs -> Can.Docs
+docs d =
+    when d is
+        Src.NoDocs region ->
+            Can.NoDocs region
+
+        Src.YesDocs y ->
+            Can.YesDocs { overview = y.overview, named = y.named, regioned = y.regioned }
+
+
+-- STAND-INS
+
+
+deriveInstances : Array (Can.Located Src.Union) -> Res {}
+deriveInstances unions =
+    if Array.all (\u -> Array.isEmpty u.value.derives) unions then
+        R.ok {}
+
+    else
+        notPorted "deriving"
+
+
+canonicalizeInstances : Array (Can.Located Src.Instance) -> Res {}
+canonicalizeInstances instances =
+    if Array.isEmpty instances then
+        R.ok {}
+
+    else
+        notPorted "instances"
+
+
+implicitInstances : Dict String Can.Union -> Res {}
+implicitInstances unions =
+    if Dict.isEmpty unions then
+        R.ok {}
+
+    else
+        notPorted "implicit instances"
+
+
+checkClosedClassesCovered : Dict String Can.ClassDecl -> Res {}
+checkClosedClassesCovered classes =
+    if Dict.isEmpty classes then
+        R.ok {}
+
+    else
+        notPorted "closed classes"
+
+
+measureCheck : Array (Can.Located String) -> Res {}
+measureCheck measures =
+    if Array.isEmpty measures then
+        R.ok {}
+
+    else
+        notPorted "measures"
+
+
+candidateCheck : Array (Can.Located String) -> Res {}
+candidateCheck candidates =
+    if Array.isEmpty candidates then
+        R.ok {}
+
+    else
+        notPorted "candidates"
+
+
+-- CHECKS
+
+
+checkClassesAreFirstParty : String -> Array (Can.Located Src.Class) -> Res {}
+checkClassesAreFirstParty pkg classes =
+    if isFirstParty pkg then
+        R.ok {}
+
+    else
+        when Array.first classes is
+            Nothing ->
+                R.ok {}
+
+            Just c ->
+                R.throw (Error.ClassDeclThirdParty { region = c.region, name = c.value.name.value })
+
+
+isFirstParty : String -> Bool
+isFirstParty pkg =
+    pkg == "core" || isStandardName pkg || String.startsWith "github.com/geng-language/" pkg
+
+
+isStandardName : String -> Bool
+isStandardName chars =
+    not (String.isEmpty chars)
+        && String.all (\c -> Char.isLower c || Char.isDigit c || c == '-') chars
+        && not (String.startsWith "-" chars)
+        && not (String.endsWith "-" chars)
+        && chars /= "app"
+        && chars /= "kernel"
+
+
+checkInlinesAreCore : String -> Array (Can.Located String) -> Res {}
+checkInlinesAreCore pkg inlines =
+    if pkg == "core" then
+        R.ok {}
+
+    else
+        when Array.first inlines is
+            Nothing ->
+                R.ok {}
+
+            Just i ->
+                R.throw (Error.InlineOutsideCore { region = i.region, name = i.value })
+
+
+withOwnMeasures : Can.ModuleName -> Array (Can.Located String) -> Array (Can.Located Src.Value) -> Env -> Env
+withOwnMeasures home measures values env =
+    let
+        named =
+            Array.map .value measures
+
+        own =
+            Array.foldl
+                (\v acc ->
+                    if Array.member v.value.name.value named then
+                        Dict.set (Env.measureKey home v.value.name.value)
+                            (when v.value.annotation is
+                                Just a ->
+                                    { answersBool = writesBool a.type_, name = measuredName a.type_ }
+
+                                Nothing ->
+                                    { answersBool = False, name = Nothing }
+                            )
+                            acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                values
+    in
+    { env | measures = Dict.foldl (\k v acc -> Dict.set k v acc) env.measures own }
+
+
+measuredName : Src.Type -> Maybe String
+measuredName t =
+    let
+        typeName inner =
+            when inner.value is
+                Src.TType tt ->
+                    Just tt.name
+
+                Src.TTypeQual tt ->
+                    Just tt.name
+
+                Src.TParens p ->
+                    typeName p
+
+                Src.TNamed n ->
+                    typeName n.type_
+
+                _ ->
+                    Nothing
+    in
+    when t.value is
+        Src.TLambda l ->
+            typeName l.argument
+
+        Src.TParens inner ->
+            measuredName inner
+
+        _ ->
+            Nothing
+
+
+writesBool : Src.Type -> Bool
+writesBool t =
+    when t.value is
+        Src.TLambda l ->
+            writesBool l.result
+
+        Src.TParens inner ->
+            writesBool inner
+
+        Src.TNamed n ->
+            writesBool n.type_
+
+        Src.TType tt ->
+            tt.name == "Bool" && Array.isEmpty tt.args
+
+        Src.TTypeQual tt ->
+            tt.name == "Bool" && Array.isEmpty tt.args
+
+        _ ->
+            False
+
+
+{-| A constructor's doc comment, its text trimmed.
+-}
+ctorDocs : Array (Can.Located Src.Union) -> Dict String String
+ctorDocs unions =
+    Array.foldl
+        (\u acc ->
+            Array.foldl
+                (\variant inner ->
+                    when variant.doc is
+                        Just doc ->
+                            Dict.set variant.name.value (String.trim (fromLatin1Utf8 doc.bytes)) inner
+
+                        Nothing ->
+                            inner
+                )
+                acc
+                u.value.variants
+        )
+        Dict.empty
+        unions
+
+
+{-| A snippet's bytes, each a character, read as UTF-8.
+-}
+fromLatin1Utf8 : String -> String
+fromLatin1Utf8 bytes =
+    let
+        codes =
+            Array.map Char.toCode (String.toArray bytes)
+
+        byte i =
+            Array.get i codes |> Maybe.withDefault 0
+
+        decode i acc =
+            if i >= Array.length codes then
+                acc
+
+            else
+                let
+                    b0 =
+                        byte i
+                in
+                if b0 < 0x80 then
+                    decode (i + 1) (Array.pushLast b0 acc)
+
+                else if b0 < 0xE0 then
+                    decode (i + 2) (Array.pushLast ((b0 - 0xC0) * 64 + (byte (i + 1) - 0x80)) acc)
+
+                else if b0 < 0xF0 then
+                    decode (i + 3) (Array.pushLast ((b0 - 0xE0) * 4096 + (byte (i + 1) - 0x80) * 64 + (byte (i + 2) - 0x80)) acc)
+
+                else
+                    decode (i + 4) (Array.pushLast ((b0 - 0xF0) * 262144 + (byte (i + 1) - 0x80) * 4096 + (byte (i + 2) - 0x80) * 64 + (byte (i + 3) - 0x80)) acc)
+    in
+    decode 0 []
+        |> Array.map (\c -> Char.fromCode c |> Maybe.withDefault Char.replacementChar)
+        |> String.fromArray
+
+
+-- VALUES
+
+
+type alias NodeTwo =
+    { def : Can.Def, name : String, direct : Array String }
+
+
+canonicalizeValues : Env -> Array (Can.Located Src.Value) -> Res Can.Decls
+canonicalizeValues env values =
+    R.traverse (toNodeOne env) values
+        |> R.andThen (\nodes -> detectCycles (Graph.stronglyConnComp nodes))
+
+
+detectCycles : Array (Graph.Scc NodeTwo) -> Res Can.Decls
+detectCycles sccs =
+    when Array.popFirst sccs is
+        Nothing ->
+            R.ok Can.SaveTheEnvironment
+
+        Just split ->
+            when split.first is
+                Graph.AcyclicScc node ->
+                    detectCycles split.rest |> R.map (\rest -> Can.Declare { def = node.def, rest = rest })
+
+                Graph.CyclicScc subNodes ->
+                    R.traverse detectBadCycles
+                        (Graph.stronglyConnComp
+                            (Array.map
+                                (\n ->
+                                    let
+                                        through =
+                                            throughCalls subNodes n
+                                    in
+                                    { node = through.def, key = through.name, edges = through.direct }
+                                )
+                                subNodes
+                            )
+                        )
+                        |> R.andThen
+                            (\checked ->
+                                let
+                                    order =
+                                        asBefore subNodes
+
+                                    defs =
+                                        Array.sortBy order (Array.flatten checked)
+                                in
+                                when Array.popFirst defs is
+                                    Nothing ->
+                                        detectCycles split.rest
+
+                                    Just d ->
+                                        detectCycles split.rest |> R.map (\rest -> Can.DeclareRec { def = d.first, defs = d.rest, rest = rest })
+                            )
+
+
+throughCalls : Array NodeTwo -> NodeTwo -> NodeTwo
+throughCalls group node =
+    let
+        arities =
+            Array.foldl (\n acc -> Dict.set n.name (defArity n.def) acc) Dict.empty group
+
+        isFunction n =
+            Dict.get n arities |> Maybe.map (\a -> a > 0) |> Maybe.withDefault False
+
+        called =
+            appliedIn 0 (defBody node.def)
+                |> Array.mapAndKeepJust
+                    (\applied ->
+                        when Dict.get applied.name arities is
+                            Just arity ->
+                                if arity > 0 && applied.given >= arity then
+                                    Just applied.name
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                Nothing
+                    )
+    in
+    { def = node.def, name = node.name, direct = Array.keepIf (\n -> not (isFunction n)) node.direct ++ called }
+
+
+appliedIn : Int -> Can.Expr -> Array { name : String, given : Int }
+appliedIn k e =
+    let
+        at0 =
+            appliedIn 0
+
+        letDef d =
+            if defArity d > 0 then
+                []
+
+            else
+                appliedIn 0 (defBody d)
+    in
+    when e.value is
+        Can.VarTopLevel v ->
+            if k > 0 then
+                [ { name = v.name, given = k } ]
+
+            else
+                []
+
+        Can.Call c ->
+            appliedIn (k + Array.length c.args) c.function ++ Array.mapAndFlatten at0 c.args
+
+        Can.Binop b ->
+            when b.target is
+                Can.OpValue t ->
+                    if isCore "Basics" t.home && t.name == "apR" then
+                        at0 b.left ++ appliedIn (k + 1) b.right
+
+                    else if isCore "Basics" t.home && t.name == "apL" then
+                        appliedIn (k + 1) b.left ++ at0 b.right
+
+                    else
+                        Array.pushFirst { name = t.name, given = k + 2 } (at0 b.left ++ at0 b.right)
+
+                _ ->
+                    at0 b.left ++ at0 b.right
+
+        Can.Lambda l ->
+            if k >= Array.length l.patterns then
+                at0 l.body
+
+            else
+                []
+
+        Can.Annotated a ->
+            appliedIn k a.expr
+
+        Can.Array es ->
+            Array.mapAndFlatten at0 es
+
+        Can.Negate inner ->
+            at0 inner
+
+        Can.If i ->
+            Array.mapAndFlatten (\b -> at0 b.condition ++ at0 b.branch) i.branches ++ at0 i.final
+
+        Can.Let l ->
+            letDef l.def ++ appliedIn k l.body
+
+        Can.LetRec l ->
+            Array.mapAndFlatten letDef l.defs ++ appliedIn k l.body
+
+        Can.LetDestruct l ->
+            at0 l.value ++ appliedIn k l.body
+
+        Can.Case c ->
+            at0 c.subject ++ Array.mapAndFlatten (\b -> appliedIn k b.body) c.branches
+
+        Can.Access a ->
+            at0 a.record
+
+        Can.Update u ->
+            at0 u.record ++ Array.mapAndFlatten (\f -> at0 f.value.value) u.fields
+
+        Can.Record fields ->
+            Array.mapAndFlatten (\f -> at0 f.value) fields
+
+        _ ->
+            []
+
+
+defArity : Can.Def -> Int
+defArity def =
+    when def is
+        Can.Def d ->
+            Array.length d.patterns
+
+        Can.TypedDef d ->
+            Array.length d.args
+
+
+defBody : Can.Def -> Can.Expr
+defBody def =
+    when def is
+        Can.Def d ->
+            d.body
+
+        Can.TypedDef d ->
+            d.body
+
+
+defName : Can.Def -> Can.Located String
+defName def =
+    when def is
+        Can.Def d ->
+            d.name
+
+        Can.TypedDef d ->
+            d.name
+
+
+asBefore : Array NodeTwo -> Can.Def -> Int
+asBefore group =
+    let
+        before =
+            Graph.flatten
+                (Graph.stronglyConnComp
+                    (Array.map
+                        (\n ->
+                            { node = n.name
+                            , key = n.name
+                            , edges =
+                                if defArity n.def > 0 then
+                                    []
+
+                                else
+                                    n.direct
+                            }
+                        )
+                        group
+                    )
+                )
+    in
+    \d ->
+        let
+            name =
+                (defName d).value
+        in
+        Array.findFirst (\n -> n == name) before
+            |> Maybe.map .index
+            |> Maybe.withDefault (Array.length before)
+
+
+detectBadCycles : Graph.Scc Can.Def -> Res (Array Can.Def)
+detectBadCycles scc =
+    when scc is
+        Graph.AcyclicScc def ->
+            R.ok [ def ]
+
+        Graph.CyclicScc defs ->
+            when Array.findFirst (\d -> defArity d == 0) defs is
+                Nothing ->
+                    R.ok defs
+
+                Just found ->
+                    let
+                        located =
+                            defName found.value
+
+                        names =
+                            defs
+                                |> Array.map (\d -> (defName d).value)
+                                |> Array.keepIf (\n -> n /= located.value)
+                    in
+                    R.throw (Error.RecursiveDecl { region = located.region, name = located.value, names = names })
+
+
+toNodeOne : Env -> Can.Located Src.Value -> Res { node : NodeTwo, key : String, edges : Array String }
+toNodeOne env located =
+    let
+        value =
+            located.value
+
+        aname =
+            value.name
+
+        name =
+            aname.value
+
+        node def freeLocals =
+            { node = toNodeTwo name def freeLocals, key = name, edges = Dict.keys freeLocals }
+    in
+    when value.annotation is
+        Nothing ->
+            run
+                (Pattern.verify (funcArgs name) (S.traverse (Pattern.canonicalize env) value.args)
+                    |> S.andThen
+                        (\verified ->
+                            S.lift (Env.addLocals verified.bindings env)
+                                |> S.andThen (\newEnv -> Expr.verifyBindings W.Pattern verified.bindings (Expr.canonicalize newEnv value.body))
+                                |> S.map
+                                    (\body ->
+                                        node (Can.Def { id = Can.unnumbered, name = aname, patterns = verified.value, body = body.value }) body.freeLocals
+                                    )
+                        )
+                )
+
+        Just annotation ->
+            when value.body.value is
+                Src.Extern ext ->
+                    when ext.body is
+                        Nothing ->
+                            Type.toAnnotation "InExtern" env annotation.context annotation.type_
+                                |> R.andThen
+                                    (\canAnnotation ->
+                                        externChecks env aname ext.impls canAnnotation.type_
+                                            |> R.map
+                                                (\_ ->
+                                                    let
+                                                        cbody =
+                                                            Can.at value.body.region
+                                                                (Can.VarExtern
+                                                                    { name = name
+                                                                    , impls = canonicalImpls ext.impls
+                                                                    , pure = Array.any .pure ext.impls
+                                                                    , annotation = canAnnotation
+                                                                    }
+                                                                )
+                                                    in
+                                                    { node = toNodeTwo name (Can.TypedDef { name = aname, freeVars = canAnnotation.freeVars, args = [], body = cbody, result = canAnnotation.type_, refinements = [] }) Dict.empty
+                                                    , key = name
+                                                    , edges = []
+                                                    }
+                                                )
+                                    )
+
+                        Just geng ->
+                            typedValue env value annotation (\tipe -> externChecks env aname ext.impls tipe) geng
+
+                _ ->
+                    typedValue env value annotation (\_ -> R.ok {}) value.body
+
+
+typedValue : Env -> Src.Value -> Src.Annotation -> (Can.Type -> Res {}) -> Src.Expr -> Res { node : NodeTwo, key : String, edges : Array String }
+typedValue env value annotation checks body =
+    let
+        aname =
+            value.name
+
+        name =
+            aname.value
+    in
+    Type.toSignature env name annotation.context annotation.type_
+        |> R.andThen
+            (\signature ->
+                checks signature.annotation.type_
+                    |> R.andThen
+                        (\_ ->
+                            run
+                                (Pattern.verify (funcArgs name) (Expr.gatherTypedArgs env name value.args signature.annotation.type_ 0 [])
+                                    |> S.andThen
+                                        (\verified ->
+                                            S.lift (Env.addLocals verified.bindings signature.bodyEnv)
+                                                |> S.andThen (\newEnv -> Expr.verifyBindings W.Pattern verified.bindings (Expr.canonicalize newEnv body))
+                                                |> S.andThen
+                                                    (\cbody ->
+                                                        S.lift (Type.checkBody signature cbody.value)
+                                                            |> S.map
+                                                                (\_ ->
+                                                                    { node =
+                                                                        toNodeTwo name
+                                                                            (Can.TypedDef
+                                                                                { name = aname
+                                                                                , freeVars = signature.annotation.freeVars
+                                                                                , args = verified.value.args
+                                                                                , body = cbody.value
+                                                                                , result = verified.value.result
+                                                                                , refinements = signature.refinements
+                                                                                }
+                                                                            )
+                                                                            cbody.freeLocals
+                                                                    , key = name
+                                                                    , edges = Dict.keys cbody.freeLocals
+                                                                    }
+                                                                )
+                                                    )
+                                        )
+                                )
+                        )
+            )
+
+
+funcArgs : String -> String
+funcArgs name =
+    "(DPFuncArgs \"" ++ name ++ "\")"
+
+
+toNodeTwo : String -> Can.Def -> Expr.FreeLocals -> NodeTwo
+toNodeTwo name def freeLocals =
+    { def = def
+    , name = name
+    , direct =
+        Dict.foldr
+            (\k uses acc ->
+                if uses.direct > 0 then
+                    Array.pushFirst k acc
+
+                else
+                    acc
+            )
+            []
+            freeLocals
+    }
+
+
+-- EXTERNS
+
+
+canonicalImpls : Array Src.ExternImpl -> Array Can.ExternImpl
+canonicalImpls impls =
+    impls
+        |> Array.map canonicalImpl
+        |> Array.sortBy
+            (\i ->
+                when i.language is
+                    Can.ExternJs ->
+                        0
+
+                    Can.ExternErlang ->
+                        1
+
+                    Can.ExternC ->
+                        2
+            )
+
+
+canonicalImpl : Src.ExternImpl -> Can.ExternImpl
+canonicalImpl impl =
+    { language =
+        if impl.language.value == "erlang" then
+            Can.ExternErlang
+
+        else if impl.language.value == "c" then
+            Can.ExternC
+
+        else
+            Can.ExternJs
+    , names = Array.map .value impl.names
+    }
+
+
+externBodies : Array (Can.Located Src.Value) -> Array { key : String, value : Can.ExternBody }
+externBodies values =
+    values
+        |> Array.foldl
+            (\v acc ->
+                when v.value.body.value is
+                    Src.Extern ext ->
+                        if ext.body /= Nothing then
+                            Dict.set v.value.name.value { impls = canonicalImpls ext.impls, pure = Array.any .pure ext.impls } acc
+
+                        else
+                            acc
+
+                    _ ->
+                        acc
+            )
+            Dict.empty
+        |> toPairs
+
+
+externChecks : Env -> Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
+externChecks env aname impls tipe =
+    checkExtern aname impls tipe
+        |> R.andThen (\_ -> checkJsExtern impls)
+        |> R.andThen (\_ -> checkErlangExtern impls)
+        |> R.andThen (\_ -> checkCExtern impls)
+        |> R.andThen (\_ -> checkErlangVariables env.home aname impls tipe)
+
+
+externLanguages : Array { name : String, count : Int }
+externLanguages =
+    [ { name = "js", count = 2 }, { name = "erlang", count = 2 }, { name = "c", count = 1 } ]
+
+
+checkExtern : Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
+checkExtern aname impls tipe =
+    let
+        checkImpl impl =
+            when Array.findFirst (\l -> l.name == impl.language.value) externLanguages is
+                Nothing ->
+                    R.throw (Error.ExternUnknownLanguage { region = impl.language.region, name = impl.language.value })
+
+                Just wanted ->
+                    if Array.length impl.names /= wanted.value.count then
+                        R.throw (Error.ExternNames { region = impl.language.region, name = impl.language.value, int = wanted.value.count, int2 = Array.length impl.names })
+
+                    else
+                        R.ok {}
+
+        checkDuplicate seen impl =
+            when Dict.get impl.language.value seen is
+                Just first ->
+                    R.throw (Error.ExternDuplicateLanguage { region = impl.language.region, name = impl.language.value, region2 = first })
+
+                Nothing ->
+                    R.ok (Dict.set impl.language.value impl.language.region seen)
+    in
+    R.foldM (\_ impl -> checkImpl impl) {} impls
+        |> R.andThen (\_ -> R.foldM checkDuplicate Dict.empty impls)
+        |> R.andThen
+            (\_ ->
+                when Array.popFirst impls is
+                    Just split ->
+                        when Array.findFirst (\i -> i.pure /= split.first.pure) split.rest is
+                            Just mixed ->
+                                R.throw (Error.ExternMixedPurity { region = mixed.value.language.region, name = aname.value })
+
+                            Nothing ->
+                                if not split.first.pure && not (endsInTask tipe) then
+                                    R.throw (Error.ExternNotTask { region = aname.region, name = aname.value, type_ = tipe })
+
+                                else
+                                    R.ok {}
+
+                    Nothing ->
+                        R.ok {}
+            )
+
+
+endsInTask : Can.Type -> Bool
+endsInTask tipe =
+    when tipe is
+        Can.TLambda l ->
+            endsInTask l.result
+
+        Can.TType t ->
+            isCore "Task.Internal" t.home && t.name == "Task"
+
+        Can.TAlias a ->
+            when a.aliasType is
+                Can.Holey h ->
+                    endsInTask h.type_
+
+                Can.Filled f ->
+                    endsInTask f.type_
+
+        _ ->
+            False
+
+
+namesFor : String -> Array Src.ExternImpl -> Array (Array (Can.Located String))
+namesFor language impls =
+    impls
+        |> Array.keepIf (\i -> i.language.value == language)
+        |> Array.map .names
+
+
+isAsciiUpper : Char -> Bool
+isAsciiUpper c =
+    Char.toCode c >= 65 && Char.toCode c <= 90
+
+
+isAsciiLower : Char -> Bool
+isAsciiLower c =
+    Char.toCode c >= 97 && Char.toCode c <= 122
+
+
+isAsciiDigit : Char -> Bool
+isAsciiDigit c =
+    Char.toCode c >= 48 && Char.toCode c <= 57
+
+
+isAsciiAlphaNum : Char -> Bool
+isAsciiAlphaNum c =
+    isAsciiUpper c || isAsciiLower c || isAsciiDigit c
+
+
+firstAndRest : String -> (Char -> Bool) -> (Char -> Bool) -> Bool
+firstAndRest chars first rest =
+    when String.popFirst chars is
+        Just split ->
+            first split.first && String.all rest split.rest
+
+        Nothing ->
+            False
+
+
+{-| The module and function names of a JavaScript extern. Whether its type
+crosses (`Core.Extern.classify`) is not asked.
+-}
+checkJsExtern : Array Src.ExternImpl -> Res {}
+checkJsExtern impls =
+    when namesFor "js" impls is
+        [ [ modul, function ] ] ->
+            (if firstAndRest modul.value isAsciiUpper isAsciiAlphaNum then
+                R.ok {}
+
+             else
+                R.throw (Error.ExternJsModule { region = modul.region, name = modul.value })
+            )
+                |> R.andThen
+                    (\_ ->
+                        if firstAndRest function.value (\c -> isAsciiUpper c || isAsciiLower c || c == '_' || c == '$') (\c -> isAsciiAlphaNum c || c == '_' || c == '$') then
+                            R.ok {}
+
+                        else
+                            R.throw (Error.ExternJsFunction { region = function.region, name = function.value })
+                    )
+
+        _ ->
+            R.ok {}
+
+
+checkErlangExtern : Array Src.ExternImpl -> Res {}
+checkErlangExtern impls =
+    let
+        isBareAtom also chars =
+            firstAndRest chars isAsciiLower (\c -> isAsciiAlphaNum c || c == '_' || also c)
+                && not (Array.member chars erlangReservedWords)
+    in
+    when namesFor "erlang" impls is
+        [ [ modul, function ] ] ->
+            (if isBareAtom (\_ -> False) modul.value then
+                R.ok {}
+
+             else
+                R.throw (Error.ExternErlangModule { region = modul.region, name = modul.value })
+            )
+                |> R.andThen
+                    (\_ ->
+                        if isBareAtom (\c -> c == '@') function.value then
+                            R.ok {}
+
+                        else
+                            R.throw (Error.ExternErlangFunction { region = function.region, name = function.value })
+                    )
+
+        _ ->
+            R.ok {}
+
+
+checkCExtern : Array Src.ExternImpl -> Res {}
+checkCExtern impls =
+    when namesFor "c" impls is
+        [ [ symbol ] ] ->
+            if firstAndRest symbol.value (\c -> isAsciiUpper c || isAsciiLower c || c == '_') (\c -> isAsciiAlphaNum c || c == '_') && not (Array.member symbol.value cKeywords) then
+                R.ok {}
+
+            else
+                R.throw (Error.ExternCName { region = symbol.region, name = symbol.value })
+
+        _ ->
+            R.ok {}
+
+
+cKeywords : Array String
+cKeywords =
+    [ "alignas", "alignof", "auto", "bool", "break", "case", "char", "const", "constexpr", "continue", "default", "do", "double", "else", "enum", "extern", "false", "float", "for", "goto", "if", "inline", "int", "long", "nullptr", "register", "restrict", "return", "short", "signed", "sizeof", "static", "static_assert", "struct", "switch", "thread_local", "true", "typedef", "typeof", "typeof_unqual", "union", "unsigned", "void", "volatile", "while", "_Alignas", "_Alignof", "_Atomic", "_BitInt", "_Bool", "_Complex", "_Decimal128", "_Decimal32", "_Decimal64", "_Generic", "_Imaginary", "_Noreturn", "_Static_assert", "_Thread_local" ]
+
+
+erlangReservedWords : Array String
+erlangReservedWords =
+    [ "after", "and", "andalso", "band", "begin", "bnot", "bor", "bsl", "bsr", "bxor", "case", "catch", "cond", "div", "else", "end", "fun", "if", "let", "maybe", "not", "of", "or", "orelse", "receive", "rem", "try", "when", "xor" ]
+
+
+checkErlangVariables : Can.ModuleName -> Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
+checkErlangVariables home aname impls tipe =
+    if not (Array.any (\i -> i.language.value == "erlang") impls) then
+        R.ok {}
+
+    else if isCore "Inbound" home && aname.value == "check" then
+        R.ok {}
+
+    else if isCore "Migrate" home && aname.value == "check" then
+        R.ok {}
+
+    else
+        let
+            isPure =
+                Array.any .pure impls
+
+            split =
+                arrows tipe
+
+            places =
+                resultsOf isPure split.result
+
+            produced =
+                Array.mapAndFlatten produces split.args
+
+            counted =
+                Array.foldl (\v acc -> Dict.update v (\old -> Just (Maybe.withDefault 0 old + 1)) acc) Dict.empty (allVars tipe)
+
+            neverRight place =
+                if isPure then
+                    False
+
+                else
+                    when Dealias.iteratedDealias place is
+                        Can.TVar v ->
+                            not (Array.member v produced) && Dict.get v counted == Just 1
+
+                        _ ->
+                            False
+
+            refused =
+                places
+                    |> Array.keepIf (\place -> not (neverRight place))
+                    |> Array.mapAndFlatten inbound
+                    |> Array.keepIf (\v -> not (Array.member v produced))
+        in
+        when Array.first refused is
+            Just v ->
+                R.throw (Error.ExternErlangVariable { region = aname.region, name = aname.value, name2 = v })
+
+            Nothing ->
+                R.ok {}
+
+
+resultsOf : Bool -> Can.Type -> Array Can.Type
+resultsOf isPure result =
+    if isPure then
+        [ result ]
+
+    else
+        when Dealias.iteratedDealias result is
+            Can.TType t ->
+                when t.args is
+                    [ failure, value ] ->
+                        [ failure, value ]
+
+                    _ ->
+                        []
+
+            _ ->
+                []
+
+
+fieldTypes : Array { key : String, value : Can.FieldType } -> Array Can.Type
+fieldTypes fields =
+    Array.map (\f -> f.value.type_) fields
+
+
+inbound : Can.Type -> Array String
+inbound tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TVar v ->
+            [ v ]
+
+        Can.TLambda l ->
+            inbound l.result
+
+        Can.TType t ->
+            Array.mapAndFlatten inbound t.args
+
+        Can.TRecord r ->
+            Array.mapAndFlatten inbound (fieldTypes r.fields)
+
+        Can.TAlias _ ->
+            []
+
+
+produces : Can.Type -> Array String
+produces tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TVar v ->
+            [ v ]
+
+        Can.TLambda l ->
+            produces l.result
+
+        Can.TRecord r ->
+            Array.mapAndFlatten produces (fieldTypes r.fields)
+
+        Can.TType t ->
+            if t.home.package == "core" && Array.member t.name [ "Array", "Maybe", "Result", "Dict", "Set" ] then
+                Array.mapAndFlatten produces t.args
+
+            else
+                []
+
+        _ ->
+            []
+
+
+allVars : Can.Type -> Array String
+allVars tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TVar v ->
+            [ v ]
+
+        Can.TLambda l ->
+            allVars l.argument ++ allVars l.result
+
+        Can.TType t ->
+            Array.mapAndFlatten allVars t.args
+
+        Can.TRecord r ->
+            Array.mapAndFlatten allVars (fieldTypes r.fields)
+
+        Can.TAlias _ ->
+            []
+
+
+arrows : Can.Type -> { args : Array Can.Type, result : Can.Type }
+arrows tipe =
+    when Dealias.iteratedDealias tipe is
+        Can.TLambda l ->
+            let
+                rest =
+                    arrows l.result
+            in
+            { args = Array.pushFirst l.argument rest.args, result = rest.result }
+
+        other ->
+            { args = [], result = other }
+
+
+-- EXPORTS
+
+
+canonicalizeExports :
+    Array (Can.Located Src.Value)
+    -> Dict String Can.Union
+    -> Dict String Can.Alias
+    -> Dict String Can.ClassDecl
+    -> Dict String Can.Binop
+    -> Can.Located Src.Exposing
+    -> Res Can.Exports
+canonicalizeExports values unions aliases classes binops exports =
+    when exports.value is
+        Src.Open ->
+            R.ok (Can.ExportEverything exports.region)
+
+        Src.Explicit exposeds ->
+            let
+                names =
+                    Array.foldl (\v acc -> Dict.set v.value.name.value {} acc) Dict.empty values
+            in
+            R.traverse (checkExposed names unions aliases classes binops) exposeds
+                |> R.andThen (\infos -> Dups.detect (\name r1 r2 -> Error.ExportDuplicate { name = name, region = r1, region2 = r2 }) (Dups.unions infos))
+                |> R.map Can.Export
+
+
+checkExposed :
+    Dict String {}
+    -> Dict String Can.Union
+    -> Dict String Can.Alias
+    -> Dict String Can.ClassDecl
+    -> Dict String Can.Binop
+    -> Src.Exposed
+    -> Res (Dups (Can.Located Can.Export))
+checkExposed values unions aliases classes binops exposed =
+    let
+        typeNames =
+            Dict.keys unions ++ Dict.keys aliases ++ Dict.keys classes
+
+        found name region export =
+            R.ok (Dups.one name region { region = region, value = export })
+    in
+    when exposed is
+        Src.Lower l ->
+            if Dict.member l.value values then
+                found l.value l.region Can.ExportValue
+
+            else
+                when classOf l.value classes is
+                    Just className ->
+                        R.throw (Error.ExportMethodByName { region = l.region, name = l.value, name2 = className })
+
+                    Nothing ->
+                        R.throw (Error.ExportNotFound { region = l.region, shown = "BadVar", name = l.value, names = Dict.keys values })
+
+        Src.Operator o ->
+            if Dict.member o.name binops then
+                found o.name o.region Can.ExportBinop
+
+            else
+                R.throw (Error.ExportNotFound { region = o.region, shown = "BadOp", name = o.name, names = Dict.keys binops })
+
+        Src.Upper u ->
+            let
+                name =
+                    u.name.value
+
+                region =
+                    u.name.region
+            in
+            when u.privacy is
+                Src.Public dotDotRegion ->
+                    if Dict.member name unions then
+                        found name region Can.ExportUnionOpen
+
+                    else if Dict.member name aliases then
+                        R.throw (Error.ExportOpenAlias { region = dotDotRegion, name = name })
+
+                    else if Dict.member name classes then
+                        R.throw (Error.ExportOpenClass { region = dotDotRegion, name = name })
+
+                    else
+                        R.throw (Error.ExportNotFound { region = region, shown = "BadType", name = name, names = typeNames })
+
+                Src.Private ->
+                    if Dict.member name unions then
+                        found name region Can.ExportUnionClosed
+
+                    else if Dict.member name aliases then
+                        found name region Can.ExportAlias
+
+                    else if Dict.member name classes then
+                        found name region Can.ExportClass
+
+                    else
+                        R.throw (Error.ExportNotFound { region = region, shown = "BadType", name = name, names = typeNames })
+
+
+classOf : String -> Dict String Can.ClassDecl -> Maybe String
+classOf name classes =
+    toPairs classes
+        |> Array.findFirst (\c -> Array.any (\m -> m.key == name) c.value.methods)
+        |> Maybe.map (\found -> found.value.key)

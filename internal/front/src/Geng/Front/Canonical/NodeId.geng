@@ -1,0 +1,330 @@
+module Geng.Front.Canonical.NodeId exposing (number)
+
+{-| `Canonicalize/NodeId.hs`'s `number`: every expression and every untyped
+definition of a module given its id, from 1, in the order the Haskell's
+`State` traversal visits them (geng-lang `m4-self-host.md` §SH40). A map
+is visited in its keys' order, as `Map.traverseWithKey` does.
+
+@docs number
+
+-}
+
+import Geng.Front.Canonical as Can
+
+
+type alias Numbered a =
+    { next : Int, value : a }
+
+
+{-| -}
+number : Can.Module -> Can.Module
+number modul =
+    let
+        ds =
+            decls 0 modul.decls
+
+        insts =
+            each (\n entry -> instance_ n entry.value |> keyed entry.key) ds.next modul.instances
+
+        cs =
+            each (\n entry -> aliasRefinement n entry.value |> keyed entry.key) insts.next modul.ctorRefinements
+
+        as1 =
+            each (\n entry -> aliasInvariant n entry.value |> keyed entry.key) cs.next modul.aliases
+
+        es =
+            each (\n entry -> each refinement n entry.value |> keyed entry.key) as1.next modul.ctorElements
+
+        as2 =
+            each (\n entry -> aliasPredicate n entry.value |> keyed entry.key) es.next as1.value
+    in
+    { modul
+        | decls = ds.value
+        , instances = insts.value
+        , ctorRefinements = cs.value
+        , aliases = as2.value
+        , ctorElements = es.value
+    }
+
+
+keyed : k -> Numbered a -> Numbered { key : k, value : a }
+keyed key numbered =
+    { next = numbered.next, value = { key = key, value = numbered.value } }
+
+
+each : (Int -> a -> Numbered b) -> Int -> Array a -> Numbered (Array b)
+each f start items =
+    Array.foldl
+        (\item acc ->
+            let
+                one =
+                    f acc.next item
+            in
+            { next = one.next, value = Array.pushLast one.value acc.value }
+        )
+        { next = start, value = [] }
+        items
+
+
+{-| `Can.aliasInvariant`: a record alias of no variables with a refinement.
+-}
+invariantOf : Can.Alias -> Maybe Can.AliasRefinement
+invariantOf alias =
+    when alias.type_ is
+        Can.TRecord r ->
+            if Array.isEmpty alias.vars && r.extension == Nothing then
+                alias.refinement
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+aliasPredicate : Int -> Can.Alias -> Numbered Can.Alias
+aliasPredicate n alias =
+    when invariantOf alias is
+        Nothing ->
+            when alias.refinement is
+                Just r ->
+                    aliasRefinement n r |> mapValue (\numbered -> { alias | refinement = Just numbered })
+
+                Nothing ->
+                    { next = n, value = alias }
+
+        Just _ ->
+            { next = n, value = alias }
+
+
+aliasInvariant : Int -> Can.Alias -> Numbered Can.Alias
+aliasInvariant n alias =
+    let
+        invariant =
+            when invariantOf alias is
+                Just r ->
+                    aliasRefinement n r |> mapValue Just
+
+                Nothing ->
+                    { next = n, value = alias.refinement }
+
+        elements =
+            each (\m fe -> expr m fe.predicate |> mapValue (\p -> { fe | predicate = p })) invariant.next alias.elements
+    in
+    { next = elements.next, value = { alias | refinement = invariant.value, elements = elements.value } }
+
+
+mapValue : (a -> b) -> Numbered a -> Numbered b
+mapValue f numbered =
+    { next = numbered.next, value = f numbered.value }
+
+
+aliasRefinement : Int -> Can.AliasRefinement -> Numbered Can.AliasRefinement
+aliasRefinement n r =
+    expr n r.predicate |> mapValue (\p -> { r | predicate = p })
+
+
+instance_ : Int -> Can.Instance -> Numbered Can.Instance
+instance_ n i =
+    each (\m entry -> def m entry.value |> keyed entry.key) n i.methods
+        |> mapValue (\methods -> { i | methods = methods })
+
+
+decls : Int -> Can.Decls -> Numbered Can.Decls
+decls n ds =
+    when ds is
+        Can.Declare d ->
+            let
+                first =
+                    def n d.def
+
+                rest =
+                    decls first.next d.rest
+            in
+            { next = rest.next, value = Can.Declare { def = first.value, rest = rest.value } }
+
+        Can.DeclareRec d ->
+            let
+                first =
+                    def n d.def
+
+                others =
+                    each def first.next d.defs
+
+                rest =
+                    decls others.next d.rest
+            in
+            { next = rest.next, value = Can.DeclareRec { def = first.value, defs = others.value, rest = rest.value } }
+
+        Can.SaveTheEnvironment ->
+            { next = n, value = ds }
+
+
+def : Int -> Can.Def -> Numbered Can.Def
+def n d =
+    when d is
+        Can.Def u ->
+            let
+                id =
+                    n + 1
+
+                body =
+                    expr id u.body
+            in
+            { next = body.next, value = Can.Def { u | id = id, body = body.value } }
+
+        Can.TypedDef t ->
+            let
+                body =
+                    expr n t.body
+
+                rs =
+                    each refinement body.next t.refinements
+            in
+            { next = rs.next, value = Can.TypedDef { t | body = body.value, refinements = rs.value } }
+
+
+refinement : Int -> Can.Refinement -> Numbered Can.Refinement
+refinement n r =
+    when r.predicate is
+        Just p ->
+            expr n p |> mapValue (\numbered -> { r | predicate = Just numbered })
+
+        Nothing ->
+            { next = n, value = r }
+
+
+expr : Int -> Can.Expr -> Numbered Can.Expr
+expr n e =
+    let
+        id =
+            n + 1
+
+        inner =
+            expr_ id e.value
+    in
+    { next = inner.next, value = { e | id = id, value = inner.value } }
+
+
+expr_ : Int -> Can.Expr_ -> Numbered Can.Expr_
+expr_ n e =
+    when e is
+        Can.Array items ->
+            each expr n items |> mapValue Can.Array
+
+        Can.Negate inner ->
+            expr n inner |> mapValue Can.Negate
+
+        Can.Annotated a ->
+            expr n a.expr |> mapValue (\x -> Can.Annotated { a | expr = x })
+
+        Can.Binop b ->
+            let
+                left =
+                    expr n b.left
+
+                right =
+                    expr left.next b.right
+            in
+            { next = right.next, value = Can.Binop { b | left = left.value, right = right.value } }
+
+        Can.Lambda l ->
+            expr n l.body |> mapValue (\body -> Can.Lambda { l | body = body })
+
+        Can.Call c ->
+            let
+                function =
+                    expr n c.function
+
+                args =
+                    each expr function.next c.args
+            in
+            { next = args.next, value = Can.Call { function = function.value, args = args.value } }
+
+        Can.If i ->
+            let
+                branches =
+                    each
+                        (\m b ->
+                            let
+                                condition =
+                                    expr m b.condition
+
+                                branch =
+                                    expr condition.next b.branch
+                            in
+                            { next = branch.next, value = { condition = condition.value, branch = branch.value } }
+                        )
+                        n
+                        i.branches
+
+                final =
+                    expr branches.next i.final
+            in
+            { next = final.next, value = Can.If { branches = branches.value, final = final.value } }
+
+        Can.Let l ->
+            let
+                d =
+                    def n l.def
+
+                body =
+                    expr d.next l.body
+            in
+            { next = body.next, value = Can.Let { def = d.value, body = body.value } }
+
+        Can.LetRec l ->
+            let
+                ds =
+                    each def n l.defs
+
+                body =
+                    expr ds.next l.body
+            in
+            { next = body.next, value = Can.LetRec { defs = ds.value, body = body.value } }
+
+        Can.LetDestruct l ->
+            let
+                value =
+                    expr n l.value
+
+                body =
+                    expr value.next l.body
+            in
+            { next = body.next, value = Can.LetDestruct { l | value = value.value, body = body.value } }
+
+        Can.Case c ->
+            let
+                subject =
+                    expr n c.subject
+
+                branches =
+                    each (\m b -> expr m b.body |> mapValue (\body -> { b | body = body })) subject.next c.branches
+            in
+            { next = branches.next, value = Can.Case { subject = subject.value, branches = branches.value } }
+
+        Can.Access a ->
+            expr n a.record |> mapValue (\record -> Can.Access { a | record = record })
+
+        Can.Update u ->
+            let
+                record =
+                    expr n u.record
+
+                fields =
+                    each
+                        (\m f ->
+                            expr m f.value.value
+                                |> mapValue (\v -> { key = f.key, value = { region = f.value.region, value = v } })
+                        )
+                        record.next
+                        u.fields
+            in
+            { next = fields.next, value = Can.Update { record = record.value, fields = fields.value } }
+
+        Can.Record fields ->
+            each (\m f -> expr m f.value |> mapValue (\v -> { key = f.key, value = v })) n fields
+                |> mapValue Can.Record
+
+        _ ->
+            { next = n, value = e }

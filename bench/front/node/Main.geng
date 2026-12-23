@@ -1,0 +1,117 @@
+module Main exposing (main)
+
+{-| `FrontAll` on node. `FRONT_LIST` names a file of lines `<package> TAB
+<Module>`; each module's dumps are read from below the directory
+`FRONT_IN` names (`<package>/<Module>.source.geng` and `.imports.pb`, and
+`<home>/<name>.iface.pb` for each name it may import), and what the port
+makes of it is written below `FRONT_OUT`, as `<package>/<Module>` and the
+suffix `FrontAll.canonicalize` gives.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path
+import FrontAll
+import Node
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironmentVariables
+        |> Task.andThen (\vars -> Task.await FileSystem.initialize (run vars))
+        |> Task.onError
+            (\problem ->
+                Console.writeErr (problem ++ "\n")
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+            )
+
+
+run : Dict String String -> FileSystem.Permission -> Task String {}
+run vars fs =
+    let
+        var name =
+            Dict.get name vars |> Maybe.withDefault ""
+
+        from =
+            var "FRONT_IN"
+
+        to =
+            var "FRONT_OUT"
+    in
+    Task.await (readText fs (var "FRONT_LIST")) <| \list ->
+        list
+            |> String.lines
+            |> Array.keepIf (\line -> not (String.isEmpty line))
+            |> Array.map (one fs from to)
+            |> Task.sequence
+            |> Task.map (\_ -> {})
+
+
+one : FileSystem.Permission -> String -> String -> String -> Task String {}
+one fs from to line =
+    when String.split "\t" line is
+        [ package, name ] ->
+            let
+                base =
+                    package ++ "/" ++ name
+            in
+            Task.await (readText fs (from ++ "/" ++ base ++ ".source.geng")) <| \source ->
+            Task.await (read fs (from ++ "/" ++ base ++ ".imports.pb")) <| \importBytes ->
+            Task.await (fromResult base (FrontAll.importsOf importBytes)) <| \imports ->
+            Task.await (imports |> Array.map (iface fs from) |> Task.sequence) <| \ifaces ->
+                let
+                    made =
+                        FrontAll.canonicalize
+                            { package = package
+                            , source = source
+                            , ifaces = Array.foldl (\i acc -> Dict.set i.name i.iface acc) Dict.empty ifaces
+                            }
+                in
+                Task.await (FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString (to ++ "/" ++ package)) |> Task.mapError FileSystem.errorToString) <| \_ ->
+                    FileSystem.writeFile fs (Bytes.fromString made.text) (Path.fromPosixString (to ++ "/" ++ base ++ made.suffix))
+                        |> Task.mapError FileSystem.errorToString
+                        |> Task.map (\_ -> {})
+
+        _ ->
+            Task.fail ("FRONT_LIST: not a package and a module: " ++ line)
+
+
+iface : FileSystem.Permission -> String -> { name : String, home : String } -> Task String { name : String, iface : FrontAll.Interface }
+iface fs from imported =
+    let
+        file =
+            imported.home ++ "/" ++ imported.name ++ ".iface.pb"
+    in
+    Task.await (read fs (from ++ "/" ++ file)) <| \data ->
+        fromResult file (FrontAll.decodeInterface data)
+            |> Task.map (\decoded -> { name = imported.name, iface = decoded })
+
+
+fromResult : String -> Result String a -> Task String a
+fromResult where_ result =
+    when result is
+        Ok a ->
+            Task.succeed a
+
+        Err problem ->
+            Task.fail (where_ ++ ": " ++ problem)
+
+
+read : FileSystem.Permission -> String -> Task String Bytes
+read fs file =
+    FileSystem.readFile fs (Path.fromPosixString file)
+        |> Task.mapError FileSystem.errorToString
+
+
+readText : FileSystem.Permission -> String -> Task String String
+readText fs file =
+    Task.await (read fs file) <| \data ->
+        when Bytes.toString data is
+            Just text ->
+                Task.succeed text
+
+            Nothing ->
+                Task.fail (file ++ ": not UTF-8")

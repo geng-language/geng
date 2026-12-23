@@ -213,6 +213,9 @@ type Error
     | Shadowing { name : String, region : Can.Region, region2 : Can.Region }
     | TypeVarsUnboundInUnion { region : Can.Region, name : String, names : Array String, binding : { name : String, region : Can.Region }, bindings : Array { name : String, region : Can.Region } }
     | TypeVarsMessedUpInAlias { region : Can.Region, name : String, names : Array String, bindings : Array { name : String, region : Can.Region }, bindings2 : Array { name : String, region : Can.Region } }
+    -- Not the Haskell's: what the port cannot do yet, named, so that a
+    -- module needing it fails where it would otherwise diverge.
+    | NotPorted String
 
 
 {-| The `Show` the binary derives. -}
@@ -539,3 +542,6 @@ show error =
 
         TypeVarsMessedUpInAlias x ->
             S.constructor "TypeVarsMessedUpInAlias" [ region x.region, S.utf8 x.name, names x.names, (\xs -> S.list (Array.map nameRegion xs)) x.bindings, (\xs -> S.list (Array.map nameRegion xs)) x.bindings2 ]
+
+        NotPorted what ->
+            S.constructor "NotPorted" [ S.haskellString what ]

@@ -2939,5 +2939,26 @@ reads the state is a `Geng.Front.Result` that `State.lift` makes one. A
 and `RecursiveAlias` shows its `Src.Type` as `<Src.Type>`, since nothing
 writes the Haskell's `Show` of the source tree.
 
-Still to port: `Module`, `NodeId`, `Prim`, and the instances, derivations
-and checks.
+**The first modules the same.** `Canonicalize.Module` is ported, and
+`Canonical.NodeId`, the numbering the dump is written after. What it
+cannot do yet it refuses with an error of the port's own, `NotPorted`,
+naming it, and only where a module needs it: deriving, written instances,
+the implicit instances any module with a union has, a closed class's
+coverage, `@measure`'s and `@candidate`'s checks, and the needs an
+`import … exposing (..)` is told of. An extern's type is not asked whether
+it crosses to JavaScript (`Core.Extern.classify`).
+
+`bench/front/run.py` dumps the cases with `GENG_DUMP_CANONICAL` and
+`GENG_DUMP_INTERFACE` into one directory each and runs the port, on node,
+on every module the binary canonicalized, holding its file to the
+binary's by name and bytes. On `_warm` and `reject/import-exposing-all`,
+59 modules: 10 the same, the two milestones (`Warm`, `Unused`) and eight of
+`core`'s (`Console`, `Geng`, `Json.Encode`, `String.Ryu`,
+`String.Ryu.Tables`, `Unicode.Lookup`, `Unicode.Tables`,
+`Unicode.Version`), 14 s with the driver's build. Of the 49 others, 31
+stop at a `prim` (Prim.hs's table), 10 at the implicit instances, 3 at a
+closed class, 2 at deriving, 2 at instances and 1 at an `exposing (..)`'s
+needs.
+
+Still to port: `Prim`, `Implicit`, `Instance`, `Derive`, `Measure`,
+`Candidate` and the needs of `exposing (..)`.
