@@ -20,11 +20,16 @@ It is to hold three of the four layers geng-lang's `docs/m4-terminal.md`
 ## What is here
 
 - `ansi/`, the package `github.com/geng-language/terminal/ansi`, layer 1.
-  So far it has the decoder: `Ansi.Decode` reads keys, text, the mouse,
-  pastes and focus from what a terminal sends, into `Ansi.Event`s, in xterm's
-  key encodings, `modifyOtherKeys` and kitty's protocol.
+  It has the decoder: `Ansi.Decode` reads keys, text, the mouse, pastes and
+  focus from what a terminal sends, into `Ansi.Event`s, in xterm's key
+  encodings, `modifyOtherKeys` and kitty's protocol. And the writer:
+  `Ansi.Style` (SGR, and the shortest change from one style to the next),
+  `Ansi.Cursor`, `Ansi.Edit`, `Ansi.Mode` (DEC's private modes and the
+  keyboard protocols) and `Ansi.Osc` (the title, links, the clipboard and
+  notifications). The probe is next.
 - `tests/`, its tests, which read back everything puritty's terminal core
-  (`vt`) sends for a key, a mouse report and a paste. They reach `vt` by a
+  (`vt`) sends for a key, a mouse report and a paste, and feed it what the
+  writer writes and read the screen, the modes and the rest back. They reach `vt` by a
   path, `../../../../../puritty/vt`, so puritty has to be checked out beside
   geng-lang, as `scripts/pull.sh` there does.
 

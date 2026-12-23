@@ -1,0 +1,202 @@
+module Ansi.Osc exposing
+    ( Clipboard(..)
+    , hyperlink
+    , notify
+    , setClipboard
+    , title
+    , tmuxPassthrough
+    )
+
+{-| Operating System Commands: the window's title, links, the clipboard and
+notifications.
+
+Each ends with ST, `ESC \`, which every terminal that reads OSC takes. What a
+program gives is made safe to put inside: a control character in a title or a
+notification is left out, since it would end the command or begin another,
+and a link's address is percent-encoded past what OSC 8 allows.
+
+Under tmux, a clipboard request or a notification has to be wrapped in
+`tmuxPassthrough` to reach the terminal tmux runs in; tmux keeps a title and
+a link for its own panes.
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import UInt8
+
+
+osc : String
+osc =
+    "\u{001B}]"
+
+
+st : String
+st =
+    "\u{001B}\\"
+
+
+{-| OSC 2: the window's title. -}
+title : String -> String
+title text =
+    osc ++ "2;" ++ printable text ++ st
+
+
+{-| OSC 8: `text` as a link to `url`. Links with the same `id` are one link,
+underlined together on hover, as a link split over two rows wants. A
+terminal without links shows the text alone. -}
+hyperlink : { url : String, id : Maybe String } -> String -> String
+hyperlink link text =
+    let
+        params =
+            when link.id is
+                Just id ->
+                    "id=" ++ String.fromArray (Array.keepIf idChar (String.toArray id))
+
+                Nothing ->
+                    ""
+    in
+    osc ++ "8;" ++ params ++ ";" ++ uri link.url ++ st ++ printable text ++ osc ++ "8;;" ++ st
+
+
+idChar : Char -> Bool
+idChar c =
+    let
+        n =
+            Char.toCode c
+    in
+    n > 0x20 && n < 0x7F && c /= ':' && c /= ';'
+
+
+{-| The address with every byte that is not printable ASCII percent-encoded,
+which OSC 8 asks for; `%` itself is kept, so an address already encoded
+stays as it was. -}
+uri : String -> String
+uri url =
+    let
+        bytes =
+            Bytes.fromString url
+
+        encode i acc =
+            when Bytes.get i bytes is
+                Just b ->
+                    let
+                        n =
+                            UInt8.toInt b
+                    in
+                    if n > 0x20 && n < 0x7F then
+                        encode (i + 1) (Array.pushLast (String.fromChar (Maybe.withDefault ' ' (Char.fromCode n))) acc)
+
+                    else
+                        encode (i + 1) (Array.pushLast ("%" ++ hexDigit (Bitwise.shiftRightZfBy 4 n) ++ hexDigit (Bitwise.and n 15)) acc)
+
+                Nothing ->
+                    acc
+    in
+    String.join "" (encode 0 [])
+
+
+hexDigit : Int -> String
+hexDigit n =
+    String.slice n (n + 1) "0123456789ABCDEF"
+
+
+{-| Which of the terminal's clipboards. -}
+type Clipboard
+    = SystemClipboard
+    | PrimarySelection
+
+
+{-| OSC 52: the clipboard set to the text. Most terminals take it; reading
+the clipboard back is refused by most, and is not offered here. -}
+setClipboard : Clipboard -> String -> String
+setClipboard which text =
+    let
+        target =
+            when which is
+                SystemClipboard ->
+                    "c"
+
+                PrimarySelection ->
+                    "p"
+    in
+    osc ++ "52;" ++ target ++ ";" ++ base64 (Bytes.fromString text) ++ st
+
+
+{-| OSC 777: a notification, as Ghostty, WezTerm, foot and urxvt show it. A
+`;` in the title is written as `,`, since it would end the title. -}
+notify : { title : String, body : String } -> String
+notify note =
+    osc ++ "777;notify;" ++ String.replace ";" "," (printable note.title) ++ ";" ++ printable note.body ++ st
+
+
+{-| A sequence wrapped for tmux to pass to the terminal it runs in: `DCS tmux ;`,
+the sequence with each ESC doubled, and ST. tmux passes it only where its
+option `allow-passthrough` is on. -}
+tmuxPassthrough : String -> String
+tmuxPassthrough sequence =
+    "\u{001B}Ptmux;" ++ String.replace "\u{001B}" "\u{001B}\u{001B}" sequence ++ st
+
+
+{-| The text without the controls that would end an OSC or begin another:
+C0, DEL and C1. -}
+printable : String -> String
+printable text =
+    String.fromArray (Array.keepIf (\c -> not (isControl (Char.toCode c))) (String.toArray text))
+
+
+isControl : Int -> Bool
+isControl n =
+    n < 0x20 || (n >= 0x7F && n <= 0x9F)
+
+
+-- BASE64
+
+
+base64 : Bytes -> String
+base64 bytes =
+    let
+        length =
+            Bytes.length bytes
+
+        at i =
+            when Bytes.get i bytes is
+                Just b ->
+                    UInt8.toInt b
+
+                Nothing ->
+                    0
+
+        go i acc =
+            if i >= length then
+                acc
+
+            else
+                let
+                    left =
+                        length - i
+
+                    n =
+                        Bitwise.or (Bitwise.shiftLeftBy 16 (at i)) (Bitwise.or (Bitwise.shiftLeftBy 8 (at (i + 1))) (at (i + 2)))
+
+                    sextet k =
+                        letter (Bitwise.and 63 (Bitwise.shiftRightZfBy (18 - 6 * k) n))
+
+                    quad =
+                        if left >= 3 then
+                            sextet 0 ++ sextet 1 ++ sextet 2 ++ sextet 3
+
+                        else if left == 2 then
+                            sextet 0 ++ sextet 1 ++ sextet 2 ++ "="
+
+                        else
+                            sextet 0 ++ sextet 1 ++ "=="
+                in
+                go (i + 3) (Array.pushLast quad acc)
+    in
+    String.join "" (go 0 [])
+
+
+letter : Int -> String
+letter n =
+    String.slice n (n + 1) "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
