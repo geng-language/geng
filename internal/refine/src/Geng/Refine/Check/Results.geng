@@ -7,6 +7,7 @@ module Geng.Refine.Check.Results exposing
     , isCandidate
     , isFallback
     , isInvariantLost
+    , isTermination
     , isTopLevel
     , isUnusedReason
     , mergeRepeats
@@ -438,6 +439,18 @@ isInvariantLost : About -> Bool
 isInvariantLost about =
     when about is
         InvariantLost _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a goal is the termination report's (`m4-lemmas.md` §LM8), which
+refuses nothing until its step 2. -}
+isTermination : About -> Bool
+isTermination about =
+    when about is
+        Termination _ ->
             True
 
         _ ->

@@ -33,8 +33,9 @@ leaves `Int`, `rewrite` a form that says the same and stays inside it.
 (§WR11; added at version 1). `about.kind` is
 one of `argument`, `result`, `callback-result`, `callback`, `refinements`,
 `own-refinements`, `loop-invariant`, `type-invariant`, `arithmetic`,
-`fallback`, `not-a-fallback`, `unused-reason` and `reason-without-words`,
-with the fields each names, and `about.text` the report's words for it.
+`fallback`, `not-a-fallback`, `unused-reason`, `reason-without-words` and
+`termination` (`through`, the function the recursion goes through; added at
+version 1, `m4-lemmas.md` §LM8), with the fields each names, and `about.text` the report's words for it.
 
 A field is added with the version unchanged; one removed or changed in
 meaning raises it.
@@ -238,6 +239,9 @@ about a =
         ReasonWithoutWords text ->
             kind "reason-without-words" [ { key = "reason", value = text } ]
 
+        Termination callee ->
+            kind "termination" [ { key = "through", value = callee } ]
+
 
 {-| The goals of a document `json` wrote, or why it is not one: of another
 version, or not of this schema. -}
@@ -403,6 +407,9 @@ aboutDecoder =
 
                     "reason-without-words" ->
                         D.map ReasonWithoutWords (s "reason")
+
+                    "termination" ->
+                        D.map Termination (s "through")
 
                     _ ->
                         D.fail ("no about of kind " ++ kind)

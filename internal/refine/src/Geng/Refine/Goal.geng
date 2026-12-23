@@ -58,7 +58,10 @@ invariant, where it is inferred and at each call; and arithmetic's
 obligation (D799), by its kind (`the sum`) and as written; and a sum that
 may wrap where a loop's invariant was inferred, which cost the loop the
 candidates its requirement names (`m4-refine-wrap.md` §WR99): a question
-`geng report proofs` asks, which never refuses a program.
+`geng report proofs` asks, which never refuses a program; and that a
+recursion through a function whose result refinement a call inside it
+assumes ends (`m4-lemmas.md` §LM8), which the termination report asks and,
+for now, refuses nothing.
 -}
 type About
     = Argument { callee : String, name : String }
@@ -75,6 +78,7 @@ type About
     | NotAFallback String
     | UnusedReason { reason : String, words : String }
     | ReasonWithoutWords String
+    | Termination String
 
 
 {-| The report's words for what a goal is about. -}
@@ -122,6 +126,9 @@ aboutText about =
 
         ReasonWithoutWords reason ->
             "the reason " ++ reason ++ " has a doc comment"
+
+        Termination callee ->
+            "the recursion through " ++ callee ++ " ends"
 
 
 {-| `Refuted` carries the values that break the goal, each named as the

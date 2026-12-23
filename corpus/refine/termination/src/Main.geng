@@ -1,0 +1,174 @@
+module Main exposing (main, down, upTo, size, drop, isEven, ping, loopBack, climb, bounded, plain, handed)
+
+{-| The termination report (`m4-lemmas.md` §LM10): whether each recursion
+whose result refinement a call inside it assumes ends. Each function here
+but `plain` promises something of its result, so each call inside its own
+group owes that the recursion ends; the report says what goes down there, or
+why it cannot tell. It refuses nothing yet.
+-}
+
+import Task exposing (Task)
+
+
+{-| An `Int` that goes down, held at least 0 by the test: ends. -}
+down : Int -> (r : Int where r >= 0)
+down n =
+    if n <= 0 then
+        0
+
+    else
+        down (n - 1)
+
+
+{-| Counting up to a bound: `n - i` goes down. Ends. -}
+upTo : Int -> Int -> (r : Int where r >= 0)
+upTo i n =
+    if i < n then
+        upTo (i + 1) n
+
+    else
+        0
+
+
+type Tree
+    = Leaf
+    | Node { left : Tree, value : Int, right : Tree }
+
+
+{-| On the parts of the value matched: ends. -}
+size : Tree -> (r : Int where r >= 0)
+size tree =
+    when tree is
+        Leaf ->
+            0
+
+        Node { left, right } ->
+            let
+                l =
+                    size left
+
+                rr =
+                    size right
+            in
+            if l < 1000000 && rr < 1000000 then
+                l + rr + 1
+
+            else
+                0
+
+
+{-| An array that gets shorter: ends. -}
+drop : Array Int -> (r : Int where r >= 0)
+drop a =
+    if Array.length a == 0 then
+        0
+
+    else
+        drop (Array.dropFirst 1 a)
+
+
+{-| Two functions that call each other on a smaller number: ends. -}
+isEven : Int -> (r : Int where r >= 0)
+isEven n =
+    if n <= 0 then
+        1
+
+    else
+        isOdd (n - 1)
+
+
+isOdd : Int -> (r : Int where r >= 0)
+isOdd n =
+    if n <= 0 then
+        0
+
+    else
+        isEven (n - 1)
+
+
+{-| §LM4's pair: nothing goes down, and its promise is about `n`, which
+holds after the call whether or not the call answers. Not shown to end. -}
+ping : (n : Int) -> (r : {} where 0 <= n && n < 3)
+ping n =
+    pong n
+
+
+pong : (n : Int) -> (r : {} where 0 <= n && n < 3)
+pong n =
+    ping n
+
+
+{-| A call written with `|>`, read as the call it is: the same array goes
+round, so not shown to end, and it does not when the array is long. -}
+loopBack : (t : Array Int) -> (r : Array Int where Array.length r == Array.length t)
+loopBack t =
+    Array.map (\x -> x) t |> keep
+
+
+keep : (t : Array Int) -> (r : Array Int where Array.length r == Array.length t)
+keep t =
+    if Array.length t > 100 then
+        loopBack t
+
+    else
+        t
+
+
+{-| Counts up with no bound: nothing goes down. Not shown to end. -}
+climb : Int -> (r : Int where r >= 0)
+climb i =
+    if i > 0 && i < 2000000000 then
+        climb (i + 1)
+
+    else
+        0
+
+
+{-| Counts up to a bound written as a number, not a parameter: it ends, but
+`1000 - i` is not one of its quantities, so not shown to. -}
+bounded : Int -> (r : Int where r >= 0)
+bounded i =
+    if i < 1000 then
+        bounded (i + 1)
+
+    else
+        0
+
+
+{-| Itself handed to another function as a value: its calls there are not
+seen, so not shown to end, though the one written out goes down. -}
+handed : Array Int -> (r : Int where r >= 0)
+handed xs =
+    if Array.length xs == 0 then
+        0
+
+    else
+        let
+            rest =
+                handed (Array.dropFirst 1 xs)
+        in
+        if applyTo handed xs > 0 then
+            rest
+
+        else
+            0
+
+
+applyTo : (Array Int -> Int) -> Array Int -> Int
+applyTo f xs =
+    f xs
+
+
+{-| No result refinement: owes nothing, and has no line. -}
+plain : Int -> Int
+plain n =
+    if n <= 0 then
+        0
+
+    else
+        plain (n - 1)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

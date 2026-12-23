@@ -1,0 +1,829 @@
+module Geng.Refine.Check.Recursion exposing
+    ( groupsOf
+    , owingGroups
+    , promisesResult
+    , recordCall
+    , report
+    , valueUses
+    )
+
+{-| The termination report (`m4-lemmas.md` §LM8, Dbee5, Dbee6): whether each
+recursion whose result refinement the checker assumes at a call inside it
+ends.
+
+A call's result refinement is a fact wherever its value goes, and a fact
+about an argument, `(r : {} where 0 <= n)`, holds after the call whether or
+not the result is used. A recursion that never answers can promise any such
+fact, and the backend drops a pure call nothing reads, so the code after it
+runs on a fact nothing showed (§LM4). A recursion that ends answers, and its
+promise is then shown by induction on the calls: so every call inside a
+recursive group, where a result refinement of the group is assumed, owes
+that the recursion ends.
+
+**The groups** are the strongly connected components of the calls among a
+module's top-level functions (`groupsOf`): a module cannot call into another
+that calls back, so a recursion is within one module.
+
+**The size-change principle** (Lee, Jones and Ben-Amram, 2001) decides it.
+Each function has quantities, read off its parameters' types: an `Int`
+parameter, the difference of two `Int` parameters (`n - i`, for a loop that
+counts up), a container's measure (`Array.length a`), and the size of a
+container, record or custom value, which every part of it is below. At each
+call inside the group the walk asks, under the facts there, which of the
+callee's quantities is below one of the caller's, an `Int` held at least 0
+where it is the larger, and which is at most one (`recordCall`): its arcs. A
+part's key is its whole's key and the path to it, so an argument that is a
+part of a parameter is one whose key starts with the parameter's. The
+recursion ends when every way of going round the group, closed under
+composition, has a quantity that goes down on its way back to itself
+(`report`). A function of the group used as a value, whose calls the walk does
+not see, is a call with no arcs.
+
+The report is asked for (`GENG_REFINE_RECURSION`), and refuses nothing yet
+(§LM8 step 1).
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Step(..))
+import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Check.Calls exposing (piped, stripLambda)
+import Geng.Refine.Check.Elements exposing (hasPredicate)
+import Geng.Refine.Check.Facts exposing (newGoal, qualKey, spanText, stripTypes)
+import Geng.Refine.Check.Goals exposing (holdsQuietly)
+import Geng.Refine.Check.Loops exposing (refs)
+import Geng.Refine.Check.Types exposing (Env, Kind(..), Recursion, RecursiveCall, SizeArc, State, Value(..))
+import Geng.Refine.Check.Values exposing (containerOrInt, measureOf)
+import Geng.Refine.Formula as F
+import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+
+
+-- GROUPS
+
+
+{-| The module's top-level functions that are in a recursive group, by key:
+each strongly connected component of their calls with more than one function
+in it, or one that calls itself, numbered by its first function's place in
+the module. -}
+groupsOf : Core.ModuleName -> Array Core.Bind -> Dict String Recursion
+groupsOf home defs =
+    let
+        keyOf bind =
+            qualKey { home = home, name = bind.binder.name }
+
+        keys =
+            Array.map keyOf defs
+
+        byRef =
+            Array.foldl (\k acc -> Dict.set ("g:" ++ k) k acc) Dict.empty keys
+
+        callsOf =
+            Array.foldl
+                (\bind acc ->
+                    Dict.set (keyOf bind)
+                        (refs bind.value Dict.empty |> Dict.keys |> Array.mapAndKeepJust (\r -> Dict.get r byRef))
+                        acc
+                )
+                Dict.empty
+                defs
+
+        reaches =
+            Array.foldl (\k acc -> Dict.set k (reachable callsOf (Dict.get k callsOf |> Maybe.withDefault []) Dict.empty) acc) Dict.empty keys
+
+        reachesTo a b =
+            Dict.get a reaches |> Maybe.map (Dict.member b) |> Maybe.withDefault False
+    in
+    Array.indexedMap (\i bind -> { i = i, bind = bind }) defs
+        |> Array.foldl
+            (\{ i, bind } acc ->
+                let
+                    k =
+                        keyOf bind
+                in
+                if reachesTo k k then
+                    let
+                        group =
+                            Array.findFirst (\j -> reachesTo j k && reachesTo k j) keys
+                                |> Maybe.map .index
+                                |> Maybe.withDefault i
+                    in
+                    Dict.set k
+                        { group = group
+                        , params = Array.map (\b -> { name = b.name, type_ = b.type_ }) (stripLambda bind.value).binders
+                        , name = bind.binder.name
+                        }
+                        acc
+
+                else
+                    acc
+            )
+            Dict.empty
+
+
+reachable : Dict String (Array String) -> Array String -> Dict String {} -> Dict String {}
+reachable callsOf todo seen =
+    when Array.popFirst todo is
+        Nothing ->
+            seen
+
+        Just { first, rest } ->
+            if Dict.member first seen then
+                reachable callsOf rest seen
+
+            else
+                reachable callsOf (rest ++ (Dict.get first callsOf |> Maybe.withDefault [])) (Dict.set first {} seen)
+
+
+{-| Whether a name of a signature refines its result, or a part of its
+result: what a call of it assumes. -}
+promisesResult : Core.Named -> Bool
+promisesResult named =
+    when Array.first named.path is
+        Just StepResult ->
+            hasPredicate named
+
+        _ ->
+            False
+
+
+{-| The groups some function of which promises something of its result, by
+number: only a call of one of these assumes a result refinement of its own
+group (Dbee5). `promises` says whether a function's signature refines its
+result. -}
+owingGroups : (String -> Bool) -> Dict String Recursion -> Dict Int {}
+owingGroups promises groups =
+    Dict.foldl
+        (\k r acc ->
+            if promises k then
+                Dict.set r.group {} acc
+
+            else
+                acc
+        )
+        Dict.empty
+        groups
+
+
+{-| Each place in `e` where a function of a recursive group is used as a
+value, not called with all its arguments: the termination report cannot see
+its calls, so the recursion through it is not shown to end. A partial
+application is a lambda in Core (C3), so a call is a full one, and a call
+written with `|>` or `<|` is read as the call it is. -}
+valueUses : Core.ModuleName -> Dict String Recursion -> Expr -> Array { callee : String, span : Core.Span }
+valueUses home groups e =
+    let
+        go =
+            valueUses home groups
+
+        many items =
+            Array.mapAndFlatten go items
+
+        member expr =
+            when (stripTypes expr).node is
+                EGlobal q ->
+                    if q.home == home then
+                        Dict.get (qualKey q) groups |> Maybe.map (\r -> { key = qualKey q, r = r })
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        binds bs =
+            Array.mapAndFlatten (\b -> go b.value) bs
+    in
+    when e.node is
+        EGlobal _ ->
+            when member e is
+                Just found ->
+                    [ { callee = found.key, span = e.span } ]
+
+                Nothing ->
+                    []
+
+        EApp { fn, args } ->
+            when piped fn args e is
+                Just direct ->
+                    go direct
+
+                Nothing ->
+                    when member fn is
+                        Just found ->
+                            if Array.length args >= Array.length found.r.params then
+                                many args
+
+                            else
+                                Array.pushFirst { callee = found.key, span = e.span } (many args)
+
+                        Nothing ->
+                            go fn ++ many args
+
+        EVar _ ->
+            []
+
+        ELit _ ->
+            []
+
+        ELam { body } ->
+            go body
+
+        ELet { binds = bs, body } ->
+            binds bs ++ go body
+
+        ELetRec { binds = bs, body } ->
+            binds bs ++ go body
+
+        EJoin { binds = bs, body } ->
+            binds bs ++ go body
+
+        ECase { scrutinee, alts, fallback } ->
+            go scrutinee
+                ++ Array.mapAndFlatten (\alt -> go alt.body) alts
+                ++ (fallback |> Maybe.map go |> Maybe.withDefault [])
+
+        ECtor { args } ->
+            many args
+
+        ERecord { fields } ->
+            Array.mapAndFlatten (\f -> go f.value) fields
+
+        EUpdate { base, fields } ->
+            go base ++ Array.mapAndFlatten (\f -> go f.value) fields
+
+        EAccess { base } ->
+            go base
+
+        EArray { items } ->
+            many items
+
+        EPrim { args } ->
+            many args
+
+        EJump { args } ->
+            many args
+
+        ETyLam { body } ->
+            go body
+
+        ETyApp { fn } ->
+            go fn
+
+        EWitLam { body } ->
+            go body
+
+        EWitApp { fn, args } ->
+            go fn ++ many args
+
+        ECrash (Core.Todo { message }) ->
+            go message
+
+        ECrash _ ->
+            []
+
+
+
+-- QUANTITIES
+
+
+{-| What a function's quantities are, from its parameters' types alone, so
+that the same quantity has the same place at every call: an `Int` parameter,
+a container's measure, a value's size, and for two to `differencesUpTo`
+`Int` parameters the difference of each two. -}
+type Quantity
+    = QInt Int
+    | QMeasure { at : Int, measure : String }
+    | QSize Int
+    | QDiff { hi : Int, lo : Int }
+
+
+quantities : Array { name : String, type_ : Core.Type } -> Array Quantity
+quantities params =
+    let
+        indexed =
+            Array.indexedMap (\i p -> { i = i, type_ = p.type_ }) params
+
+        isInt p =
+            when containerOrInt p.type_ is
+                IsInt ->
+                    True
+
+                _ ->
+                    False
+
+        ints =
+            Array.keepIf isInt indexed |> Array.map .i
+
+        own =
+            Array.mapAndFlatten
+                (\p ->
+                    when containerOrInt p.type_ is
+                        IsInt ->
+                            [ QInt p.i ]
+
+                        IsContainer ->
+                            Array.pushFirst (QSize p.i) (measureOf p.type_ |> Maybe.map (\m -> [ QMeasure { at = p.i, measure = m } ]) |> Maybe.withDefault [])
+
+                        IsRecord ->
+                            [ QSize p.i ]
+
+                        IsCustom ->
+                            [ QSize p.i ]
+
+                        _ ->
+                            []
+                )
+                indexed
+
+        diffs =
+            if Array.length ints > 1 && Array.length ints <= differencesUpTo then
+                Array.mapAndFlatten (\hi -> Array.mapAndFlatten (\lo -> if hi /= lo then [ QDiff { hi = hi, lo = lo } ] else []) ints) ints
+
+            else
+                []
+    in
+    own ++ diffs
+
+
+{-| The most `Int` parameters whose differences are quantities: a function
+with `n` has `n * (n - 1)` of them, each asked at each call of itself, and
+only there, since a call of another function of the group compares no
+difference. Six covers `core`'s loops that count one index up to another
+among many (`mergeRuns`'s `hi - out`, `continuations`'s `count - taken`). -}
+differencesUpTo : Int
+differencesUpTo =
+    6
+
+
+quantityText : Array { name : String, type_ : Core.Type } -> Quantity -> String
+quantityText params q =
+    let
+        name i =
+            Array.get i params |> Maybe.map .name |> Maybe.withDefault ("argument " ++ String.fromInt (i + 1))
+    in
+    when q is
+        QInt i ->
+            name i
+
+        QMeasure { at, measure } ->
+            measure ++ " " ++ name at
+
+        QSize i ->
+            "the size of " ++ name i
+
+        QDiff { hi, lo } ->
+            name hi ++ " - " ++ name lo
+
+
+isDiff : Quantity -> Bool
+isDiff q =
+    when q is
+        QDiff _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| A quantity's value: a number, or the key of a value whose size it is. -}
+type Measured
+    = Number Lin
+    | Size String
+
+
+valueOf : Array Value -> Quantity -> Maybe Measured
+valueOf values q =
+    let
+        int i =
+            when Array.get i values is
+                Just (VInt l) ->
+                    Just l
+
+                _ ->
+                    Nothing
+    in
+    when q is
+        QInt i ->
+            int i |> Maybe.map Number
+
+        QMeasure { at, measure } ->
+            when Array.get at values is
+                Just (VContainer k) ->
+                    Just (Number (Lin.variable (measureKey measure k)))
+
+                _ ->
+                    Nothing
+
+        QSize i ->
+            when Array.get i values is
+                Just (VContainer k) ->
+                    Just (Size k)
+
+                Just (VRecord r) ->
+                    Just (Size r.key)
+
+                Just (VCustom c) ->
+                    Just (Size c.key)
+
+                _ ->
+                    Nothing
+
+        QDiff { hi, lo } ->
+            when { hi = int hi, lo = int lo } is
+                { hi = Just h, lo = Just l } ->
+                    Just (Number (Lin.sub h l))
+
+                _ ->
+                    Nothing
+
+
+
+-- A CALL
+
+
+{-| A call inside a recursive group, its arcs asked under the facts here:
+for each of the caller's quantities and each of the callee's of the same
+kind (only the same one, when a function calls itself), whether the callee's
+is below the caller's, the caller's at least 0, or at most it. -}
+recordCall :
+    Env
+    -> { callerKey : String, caller : Recursion, calleeKey : String, callee : Recursion, span : Core.Span, assumes : Bool, args : Array Value }
+    -> State
+    -> State
+recordCall env c state =
+    let
+        callerQs =
+            quantities c.caller.params
+
+        calleeQs =
+            quantities c.callee.params
+
+        self =
+            c.callerKey == c.calleeKey
+
+        made arcs unseen st =
+            { st
+                | recursiveCalls =
+                    Array.pushLast
+                        { caller = c.callerKey
+                        , callee = c.calleeKey
+                        , definition = env.definition
+                        , span = c.span
+                        , assumes = c.assumes
+                        , arcs = arcs
+                        , callerQuantities = Array.map (quantityText c.caller.params) callerQs
+                        , calleeQuantities = Array.map (quantityText c.callee.params) calleeQs
+                        , unseen = unseen
+                        }
+                        st.recursiveCalls
+            }
+    in
+    when Dict.get c.callerKey state.recursiveParams is
+        Nothing ->
+            made [] ("the parameters of " ++ c.caller.name ++ " were not bound") state
+
+        Just bound ->
+            if Array.length c.args < Array.length c.callee.params then
+                made [] "the call gives fewer arguments than the function takes" state
+
+            else
+                let
+                    callerValues =
+                        Array.map .value bound
+
+                    pairs =
+                        Array.indexedMap (\i q -> { i = i, q = q }) callerQs
+                            |> Array.mapAndFlatten
+                                (\from ->
+                                    Array.indexedMap (\j q -> { j = j, q = q }) calleeQs
+                                        |> Array.keepIf
+                                            (\to ->
+                                                if self then
+                                                    from.i == to.j
+
+                                                else
+                                                    Basics.not (isDiff from.q) && Basics.not (isDiff to.q)
+                                            )
+                                        |> Array.map (\to -> { from = from, to = to })
+                                )
+
+                    asked =
+                        Array.foldl
+                            (\pair acc ->
+                                when { a = valueOf callerValues pair.from.q, b = valueOf c.args pair.to.q } is
+                                    { a = Just a, b = Just b } ->
+                                        let
+                                            found =
+                                                arcBetween env a b acc.state
+                                        in
+                                        { state = found.state
+                                        , arcs =
+                                            when found.arc is
+                                                Just strict ->
+                                                    Array.pushLast { from = pair.from.i, to = pair.to.j, strict = strict } acc.arcs
+
+                                                Nothing ->
+                                                    acc.arcs
+                                        }
+
+                                    _ ->
+                                        acc
+                            )
+                            { state = state, arcs = [] }
+                            pairs
+                in
+                made asked.arcs "" asked.state
+
+
+{-| The arc from a caller's quantity `a` to a callee's `b`: `Just True` when
+`b < a` and `0 <= a`, `Just False` when `b <= a`, else none. A size goes down
+from a value to any part of it, every value being finite. -}
+arcBetween : Env -> Measured -> Measured -> State -> { arc : Maybe Bool, state : State }
+arcBetween env a b state =
+    when { a = a, b = b } is
+        { a = Size whole, b = Size part } ->
+            if part == whole then
+                { arc = Just False, state = state }
+
+            else if String.startsWith (whole ++ ".") part then
+                { arc = Just True, state = state }
+
+            else
+                { arc = Nothing, state = state }
+
+        { a = Number x, b = Number y } ->
+            if Lin.toString x == Lin.toString y then
+                { arc = Just False, state = state }
+
+            else
+                let
+                    strict =
+                        holdsQuietly env state (F.all [ F.le (Lin.fromInt 0) x, F.lt y x ])
+                in
+                if strict.holds then
+                    { arc = Just True, state = strict.state }
+
+                else
+                    let
+                        weak =
+                            holdsQuietly env strict.state (F.le y x)
+                    in
+                    if weak.holds then
+                        { arc = Just False, state = weak.state }
+
+                    else
+                        { arc = Nothing, state = weak.state }
+
+        _ ->
+            { arc = Nothing, state = state }
+
+
+
+-- THE REPORT
+
+
+{-| A size-change graph: from one function to another, its arcs, and the
+calls, by their place in the report's array, that made it. -}
+type alias Graph =
+    { from : String
+    , to : String
+    , arcs : Array SizeArc
+    , via : Array Int
+    }
+
+
+{-| The most graphs the closure makes before it says it could not decide:
+a group's graphs grow with its calls and quantities, and a group past this
+is one to look at. -}
+graphBudget : Int
+graphBudget =
+    4000
+
+
+{-| The report's line at each call inside a group whose result refinement it
+assumes: proved when the group's recursion ends, saying what goes down at
+this call; undecided otherwise, with the way round the group on which nothing
+does, or why the walk could not see a call. -}
+report : Dict String Recursion -> Array RecursiveCall -> Array Goal
+report groups calls =
+    let
+        groupOf key =
+            Dict.get key groups |> Maybe.map .group |> Maybe.withDefault (-1)
+
+        indexed =
+            Array.indexedMap (\i c -> { i = i, c = c }) calls
+
+        byGroup =
+            Array.foldl
+                (\x acc -> Dict.update (groupOf x.c.caller) (\found -> Just (Array.pushLast x (Maybe.withDefault [] found))) acc)
+                Dict.empty
+                indexed
+
+        nameOf key =
+            Dict.get key groups |> Maybe.map .name |> Maybe.withDefault key
+
+        placeOf c =
+            nameOf c.caller ++ " " ++ spanText c.span
+
+        lines members =
+            if Basics.not (Array.any (\x -> x.c.assumes) members) then
+                []
+
+            else
+                let
+                    graphs =
+                        Array.map (\x -> { from = x.c.caller, to = x.c.callee, arcs = x.c.arcs, via = [ x.i ] }) members
+
+                    verdict =
+                        closure graphs
+
+                    outcome =
+                        when verdict is
+                            Ends ->
+                                Proved
+
+                            Loops via ->
+                                let
+                                    cycle =
+                                        Array.mapAndKeepJust (\i -> Array.get i calls) via
+
+                                    unseen =
+                                        Array.findFirst (\c -> c.unseen /= "") cycle
+                                in
+                                when unseen is
+                                    Just found ->
+                                        Undecided ("at " ++ placeOf found.value ++ ", " ++ found.value.unseen)
+
+                                    Nothing ->
+                                        Undecided ("nothing is shown to go down on the way round through " ++ String.join ", then " (Array.map placeOf cycle))
+
+                            TooMany ->
+                                Undecided ("the group's calls make more than " ++ String.fromInt graphBudget ++ " ways round")
+                in
+                members
+                    |> Array.keepIf (\x -> x.c.assumes)
+                    |> Array.map
+                        (\x ->
+                            newGoal x.c.definition x.c.span (Termination (nameOf x.c.callee)) (downAt x.c) outcome
+                        )
+    in
+    Dict.foldl (\_ members acc -> acc ++ lines members) [] byGroup
+
+
+{-| What goes down at a call, as the report shows it: each of the callee's
+quantities below a caller's, or "" when none does here. -}
+downAt : RecursiveCall -> String
+downAt c =
+    c.arcs
+        |> Array.keepIf .strict
+        |> Array.map
+            (\arc ->
+                let
+                    to =
+                        Array.get arc.to c.calleeQuantities |> Maybe.withDefault "?"
+
+                    from =
+                        Array.get arc.from c.callerQuantities |> Maybe.withDefault "?"
+                in
+                if to == from then
+                    to ++ " goes down"
+
+                else
+                    to ++ " is below " ++ from
+            )
+        |> String.join ", "
+
+
+type Verdict
+    = Ends
+    | Loops (Array Int)
+    | TooMany
+
+
+{-| The size-change closure: every composition of the group's graphs, and for
+each that goes from a function back to itself and is its own square, an arc
+from a quantity to itself that goes down. -}
+closure : Array Graph -> Verdict
+closure base =
+    grow base base Dict.empty
+
+
+grow : Array Graph -> Array Graph -> Dict String Graph -> Verdict
+grow base todo seen =
+    if Dict.count seen > graphBudget then
+        TooMany
+
+    else
+        when Array.popFirst todo is
+            Nothing ->
+                checkAll (Dict.values seen)
+
+            Just { first, rest } ->
+                let
+                    key =
+                        graphKey first
+                in
+                if Dict.member key seen then
+                    grow base rest seen
+
+                else
+                    let
+                        next =
+                            Array.mapAndKeepJust
+                                (\g ->
+                                    if first.to == g.from then
+                                        Just (compose first g)
+
+                                    else
+                                        Nothing
+                                )
+                                base
+                    in
+                    grow base (rest ++ next) (Dict.set key first seen)
+
+
+checkAll : Array Graph -> Verdict
+checkAll graphs =
+    let
+        failing =
+            Array.findFirst
+                (\g ->
+                    g.from == g.to
+                        && graphKey (compose g g) == graphKey g
+                        && Basics.not (Array.any (\arc -> arc.strict && arc.from == arc.to) g.arcs)
+                )
+                graphs
+    in
+    when failing is
+        Just found ->
+            Loops found.value.via
+
+        Nothing ->
+            Ends
+
+
+compose : Graph -> Graph -> Graph
+compose g h =
+    let
+        joined =
+            Array.mapAndFlatten
+                (\a ->
+                    Array.mapAndKeepJust
+                        (\b ->
+                            if a.to == b.from then
+                                Just { from = a.from, to = b.to, strict = a.strict || b.strict }
+
+                            else
+                                Nothing
+                        )
+                        h.arcs
+                )
+                g.arcs
+    in
+    { from = g.from, to = h.to, arcs = strongest joined, via = g.via ++ h.via }
+
+
+{-| One arc for each pair of quantities, the strict one where there are both,
+in order, so that two graphs with the same arcs have the same key. -}
+strongest : Array SizeArc -> Array SizeArc
+strongest arcs =
+    arcs
+        |> Array.foldl
+            (\arc acc ->
+                Dict.update (String.fromInt arc.from ++ ">" ++ String.fromInt arc.to)
+                    (\found ->
+                        when found is
+                            Just old ->
+                                Just { old | strict = old.strict || arc.strict }
+
+                            Nothing ->
+                                Just arc
+                    )
+                    acc
+            )
+            Dict.empty
+        |> Dict.values
+        |> Array.sortBy (\arc -> arc.from * 100000 + arc.to)
+
+
+graphKey : Graph -> String
+graphKey g =
+    g.from
+        ++ " "
+        ++ g.to
+        ++ " "
+        ++ String.join ","
+            (Array.map
+                (\arc ->
+                    String.fromInt arc.from
+                        ++ ">"
+                        ++ String.fromInt arc.to
+                        ++ (if arc.strict then
+                                "!"
+
+                            else
+                                ""
+                           )
+                )
+                (strongest g.arcs)
+            )

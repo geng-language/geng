@@ -303,7 +303,8 @@ nothing, and neither does a call out of its group.
 
 **The steps, each measured before the next:**
 
-1. **A report, not yet a refusal.** The checker finds each recursive group
+1. **A report, not yet a refusal** (built, §LM10, with what it leaves out
+   of this). The checker finds each recursive group
    in Core (top-level and `let` functions, a strongly connected component
    of the calls) and, at each call inside its own group where it assumes a
    result refinement, writes a report line saying what decreases there:
@@ -362,6 +363,105 @@ nothing, and neither does a call out of its group.
   result refinement waits for step 1's counts.
 - **Dbee8 · `@trusted` is the standard packages' only** until `@lemma`,
   then anyone's, each listed by `geng report proofs` and `geng checks`.
+
+## LM10 · The termination report, built (step 1)
+
+`GENG_REFINE_RECURSION` has the checker write a line at each call inside a
+recursive group where it assumes a result refinement of the group (Dbee5):
+`the recursion through f ends`, proved with what goes down there, or
+undecided with the way round on which nothing does. It refuses nothing, and
+with the variable unset the checker's goals are the same as before.
+`make` and `geng checks` read it; `harness/refine.py` sets it for a case
+with a `recursion` file.
+
+**What it does** (`internal/refine` `Check/Recursion.geng`):
+
+- **Groups.** The strongly connected components of the calls among a
+  module's top-level functions (a module cannot call into one that calls
+  back). A group is followed when a function of it refines its result, and
+  then every function of it is walked, signature or not, its parameters
+  bound so that its calls can be compared with them.
+- **Quantities**, read off each function's parameter types (Dbee6): an
+  `Int`; a container's measure (`Array.length a`); the size of a container,
+  record or custom value; and, for up to six `Int` parameters, the
+  difference of each two (`n - i`). Differences are compared only at a call
+  of the function itself.
+- **Arcs.** At each call the walk asks, under the facts there, for each
+  caller's quantity `a` and callee's `b`: `0 <= a && b < a` (strict) or
+  `b <= a` (weak), with the solver, quietly, and with every sum the question
+  reaches held inside its type, as an arithmetic goal's is. A size goes down
+  from a value to any part of it: a part's key is its whole's and the path
+  to it (`v3.Node.0`, `v3.left`), and every value is finite.
+- **Size-change closure** (Lee, Jones and Ben-Amram): the group's graphs
+  composed until no new one comes, at most 4,000; the recursion ends when
+  each graph from a function to itself that is its own square has a strict
+  arc from a quantity to itself.
+- **Unseen calls.** A function of the group used as a value, not called
+  with all its arguments, is a call with no arcs, and its line names it.
+  A call written with `|>` or `<|` is the call it is.
+
+**What step 1 planned and this does not do yet:** a `let` function's own
+recursion is not followed (a call inside one to a top-level function of
+the group is, compared with the top-level function's parameters); a member
+of an array field handed to a callback (`Array.map f node.children`) is not
+a part; and a bound written as a number (`i < 1000`) is not a quantity, so
+`bounded` in the case is undecided though it ends.
+
+**Measured** (2026-12-23, Beelink1's WSL):
+
+| where | functions refining their result that recurse | lines | proved | undecided |
+|---|---|---|---|---|
+| `core` (`GENG_REFINE_CORE`) | 11 groups | 14 | 13 | 1 |
+| the other 17 `any` and `node` packages, 79 modules (`GENG_REFINE_EVERY_MODULE`) | 0 | 0 | | |
+| `internal`, the front end | 0 | 0 | | |
+| `corpus/refine`, its 137 cases | 0 (besides `core`) | 0 | | |
+
+Every `std` function outside `core` whose signature refines its result was
+read by a scan as well: none names itself, and the front end refines no
+result. `core`'s 13 are its loops: `mapHelp`, `keepIfHelp` and the other
+index loops by `len - index`, `reverseHelp` by `index`, the merge sort's
+`sortPasses`, `mergePass` and `mergeRuns` by `len - width`, `len - lo` and
+`hi - out` (its four calls), and `Bytes`'s `continuations` by
+`count - taken`. The two last needed the cap on differences at six `Int`
+parameters, not four. The one undecided is `String.splitHelp`, which goes
+on from `Offset (found + sepEnd)`, where `found` is
+`primFind string sep start`. It ends because three things hold that nothing
+states: `primFind` answers at least `start` or below 0; `sepEnd`, which is
+`primEnd sep`, is at least 1, since `split` takes the empty separator
+another way; and so `primEnd string - start` goes down, which is not one of
+`splitHelp`'s quantities, `start` being inside an `Offset` and the end a
+primitive's answer. A `core` build with the report took
+7.8 s against 7.0 s without, one run each.
+
+`corpus/refine/termination` is the report's case: an `Int` held at least 0,
+`n - i`, a tree's parts, an array that shortens and two functions calling
+each other, proved; §LM4's pair, a loop through `|>`, a count with no
+bound, a bound written as a number and a function handed as a value,
+undecided. `core`'s case has a `recursion` file too, so its 14 lines are
+held. §LM4's `hole-mutual` probe is undecided at both calls.
+
+**For Dbee7's question**, what the counts say: no standard package has a
+function that loops on purpose and refines its result. The one line step 2
+would refuse is `splitHelp`, and it needs a fact about `primFind`, not a
+way to mark a loop.
+
+## LM11 · Questions for Gilbert
+
+1. **Step 2 now**: refuse an undecided termination line, as an error naming
+   the call and what was compared, since `core` has one and the rest of the
+   tree none? `splitHelp` would first need the three facts §LM10
+   names: `primFind`'s result refined (`r < 0 || start <= r`, trusted as
+   `@prim`s are), `sepEnd` refined at least 1, and its loop counting
+   `start` up to the string's end as an `Int`. Leaning: yes, with
+   `splitHelp` rewritten that way in the same step.
+2. **`let` functions' own recursion** before step 2, or after? A `let`
+   function with a refined result inside a top-level one is as unsound as
+   §LM4's pair. Leaning: before, since step 2 should not refuse less than
+   it means to.
+3. **The written form** (Dbee6) for a bound that is a number, as `bounded`'s
+   `1000 - i`: add constants of the function's own comparisons as
+   quantities (`1000 - i` from `i < 1000`), or wait for a call the corpus
+   needs it for? Leaning: wait; none does yet.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

@@ -117,6 +117,7 @@ environment on.
 | `GENG_OWN_REPORT` | FE, BE | file | Appends the ownership checker's lines. In the backend, it also stages every build for the check. Not in help. |
 | `GENG_REFINE_CORE` | FE, BE | set | Checks `core`'s goals too, and stages all of `core`. |
 | `GENG_REFINE_EVERY_MODULE` | FE, BE | set | Checks every module, not only those that owe a check. |
+| `GENG_REFINE_RECURSION` | FE | set | Adds the termination report's lines: whether each recursion whose result refinement a call inside it assumes ends (`m4-lemmas.md` §LM10). They refuse nothing yet. `make` and `geng checks` read it. Not in help. |
 | `GENG_UNCHECKED_REFINEMENTS` | FE, BE | set | A goal the checker didn't prove no longer stops the build, and stderr says so on every build. It never lets an ownership refusal through (D977). |
 
 ## EV5 · What a built program reads at run time

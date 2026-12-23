@@ -11818,7 +11818,9 @@ the way to build the first Geng-written compiler from source.
       `proof = claimPing x`, the backend drops the unused pure call, and
       node prints `0`. The checker has no termination check, and reads a
       self-recursive function as a loop only for some predicates.
-      §LM6 item 1 has the two fixes.
+      §LM6 item 1 has the two fixes. Step 1 of the fix (§LM8, §LM10) is
+      built: `GENG_REFINE_RECURSION` reports both calls undecided, with
+      nothing going down on the way round; nothing is refused until step 2.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300

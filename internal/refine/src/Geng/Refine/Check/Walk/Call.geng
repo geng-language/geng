@@ -26,6 +26,7 @@ import Geng.Refine.Check.Facts exposing (define, enter, headOf, isCore, isJust, 
 import Geng.Refine.Check.Goals exposing (decide, decideQuietly, defaultValueSpan, markTaken, meantReason, require)
 import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed)
 import Geng.Refine.Check.Ops exposing (operation)
+import Geng.Refine.Check.Recursion exposing (promisesResult, recordCall)
 import Geng.Refine.Check.Results exposing (requires)
 import Geng.Refine.Check.Show exposing (callArgShown, displayOf)
 import Geng.Refine.Check.Table as Table
@@ -715,8 +716,14 @@ callUnknown ctx env e head args state =
 
                 Nothing ->
                     freshFor ("the call at " ++ spanText e.span) e.type_ walked.state
+
+        -- a call of a function of its own recursive group with no
+        -- signature, which assumes nothing of its result but is a call the
+        -- termination report follows (`m4-lemmas.md` §LM8)
+        noted =
+            noteRecursion ctx env e False walked.values made.state
     in
-    { made | state = elementTable ctx env e args walked.values made.value made.state }
+    { made | state = elementTable ctx env e args walked.values made.value noted }
 
 
 {-| A call of a function with names: its plain arguments walked first, then
@@ -939,8 +946,52 @@ callRefined ctx env e callable args state =
                 )
                 known
                 callable.named
+
+        -- a call inside its own recursive group, which the termination
+        -- report follows; it assumes the callee's result refinement when the
+        -- callee has one (`m4-lemmas.md` §LM8, Dbee5)
+        noted =
+            noteRecursion ctx env e (Array.any promisesResult callable.named) plain.values withElements
     in
-    { made | state = elementTable ctx env e args plain.values made.value withElements }
+    { made | state = elementTable ctx env e args plain.values made.value noted }
+
+
+{-| A call of a function of the caller's own recursive group, recorded for the
+termination report (`m4-lemmas.md` §LM8): not in the walk that infers loops'
+invariants, nor in a measure's unfolding, which are not the program's calls. -}
+noteRecursion : Context -> Env -> Expr -> Bool -> Array Value -> State -> State
+noteRecursion ctx env e assumes values state =
+    if Dict.isEmpty ctx.recursion || state.probing || Basics.not (Array.isEmpty state.unfolding) then
+        state
+
+    else
+        when e.node is
+            EApp app ->
+                when (headOf app.fn).fn.node is
+                    EGlobal q ->
+                        let
+                            calleeKey =
+                                qualKey q
+
+                            callerKey =
+                                qualKey { home = ctx.home, name = String.split "." env.definition |> Array.first |> Maybe.withDefault env.definition }
+                        in
+                        when { callee = Dict.get calleeKey ctx.recursion, caller = Dict.get callerKey ctx.recursion } is
+                            { callee = Just callee, caller = Just caller } ->
+                                if q.home == ctx.home && callee.group == caller.group then
+                                    recordCall env { callerKey = callerKey, caller = caller, calleeKey = calleeKey, callee = callee, span = e.span, assumes = assumes, args = values } state
+
+                                else
+                                    state
+
+                            _ ->
+                                state
+
+                    _ ->
+                        state
+
+            _ ->
+                state
 
 
 {-| The checks report's question at `Maybe.withDefault d m`,

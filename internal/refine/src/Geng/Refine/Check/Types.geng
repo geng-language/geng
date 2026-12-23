@@ -30,6 +30,9 @@ module Geng.Refine.Check.Types exposing
     , PrimWrapper
     , Readers
     , Record
+    , Recursion
+    , RecursiveCall
+    , SizeArc
     , State
     , Sum
     , SumUse(..)
@@ -222,6 +225,53 @@ type alias Context =
     , rowResults : Dict String {}
     -- the walk's own `eval` and `definition`, for the modules split from it
     , walker : Walker
+    -- each top-level function of a recursive group whose calls inside the
+    -- group are recorded for the termination report, by its key
+    -- (`m4-lemmas.md` §LM8): empty unless the report is asked for
+    , recursion : Dict String Recursion
+    }
+
+
+{-| A function of a recursive group the termination report follows
+(`m4-lemmas.md` §LM8): its group, which is the same number for every function
+of one strongly connected component of the module's calls, the types of the
+parameters its definition binds, which say what its quantities are at every
+call alike, and its name as the report shows it.
+-}
+type alias Recursion =
+    { group : Int
+    , params : Array { name : String, type_ : Core.Type }
+    , name : String
+    }
+
+
+{-| A call inside a recursive group, as the termination report reads it
+(`m4-lemmas.md` §LM8): who calls whom, where, whether the checker assumed the
+callee's result refinement there, and the size-change arcs the facts at the
+call show, from the caller's quantities to the callee's. `callerQuantities`
+and `calleeQuantities` name each side's, for the report. A call whose
+arguments the walk does not see, a function of the group used as a value,
+has no arcs, and `unseen` says why.
+-}
+type alias RecursiveCall =
+    { caller : String
+    , callee : String
+    , definition : String
+    , span : Core.Span
+    , assumes : Bool
+    , arcs : Array SizeArc
+    , callerQuantities : Array String
+    , calleeQuantities : Array String
+    , unseen : String
+    }
+
+
+{-| One size-change arc (Lee, Jones and Ben-Amram's): the callee's quantity
+`to` is at most the caller's quantity `from`, and below it when `strict`. -}
+type alias SizeArc =
+    { from : Int
+    , to : Int
+    , strict : Bool
     }
 
 
@@ -361,6 +411,11 @@ type alias State =
     -- holds: always at the end it pushed onto, and at the other end where the
     -- array it was given was empty (§WR98)
     , ends : Dict String { first : Maybe { value : Value, holds : Formula }, last : Maybe { value : Value, holds : Formula } }
+    -- the calls inside recursive groups, for the termination report
+    -- (`m4-lemmas.md` §LM8), and each such function's parameters as its
+    -- definition bound them, with their types, by its key
+    , recursiveCalls : Array RecursiveCall
+    , recursiveParams : Dict String (Array { name : String, value : Value, type_ : Core.Type })
     }
 
 

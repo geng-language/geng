@@ -81,6 +81,8 @@ emptyState recording explaining =
     , madeContainers = Dict.empty
     , literalElements = Dict.empty
     , ends = Dict.empty
+    , recursiveCalls = []
+    , recursiveParams = Dict.empty
     }
 
 
@@ -134,7 +136,14 @@ definition ctx outer0 bind state0 =
     else
         when { sig = Dict.get (binderKey bind.binder) ctx.local, loop = loopOf ctx outer bind } is
             { sig = Nothing, loop = Nothing } ->
-                (eval ctx env Nothing bind.value state).state
+                if outer.definition == "" && Dict.member (qualKey { home = ctx.home, name = bind.binder.name }) ctx.recursion then
+                    -- a function of a recursive group the termination report
+                    -- follows has its parameters bound, so that its calls can
+                    -- be compared with them (`m4-lemmas.md` §LM8)
+                    refined ctx env [] Nothing bind state
+
+                else
+                    (eval ctx env Nothing bind.value state).state
 
             { sig = sig, loop = loop } ->
                 refined ctx env (sig |> Maybe.map .named |> Maybe.withDefault []) loop bind state
@@ -249,6 +258,25 @@ refined ctx env written loopInfo bind state =
                 _ ->
                     bound.state
 
+        -- a function of a recursive group the termination report follows:
+        -- its parameters as bound here, which each call inside the group is
+        -- compared with (`m4-lemmas.md` §LM8)
+        recorded =
+            let
+                key =
+                    qualKey { home = ctx.home, name = bind.binder.name }
+            in
+            if env.definition == bind.binder.name && Dict.member key ctx.recursion then
+                { reported
+                    | recursiveParams =
+                        Dict.set key
+                            (Array.map2 (\b v -> { name = b.name, value = v, type_ = b.type_ }) binders bound.values)
+                            reported.recursiveParams
+                }
+
+            else
+                reported
+
         valueAt i =
             Array.get i bound.values |> Maybe.withDefault VOther
 
@@ -318,7 +346,7 @@ refined ctx env written loopInfo bind state =
         -- the argument refinements as facts, and the measures they read
         -- defined (`m4-refine-t1.md` TO14)
         argued =
-            argumentFacts origin names sig.named env.facts reported
+            argumentFacts origin names sig.named env.facts recorded
 
         facts =
             argued.facts
@@ -353,7 +381,7 @@ refined ctx env written loopInfo bind state =
             }
     in
     if tooFew then
-        notChecked env sig.binder.span (OwnRefinements env.definition) "" ("its definition does not name every argument a refinement is on; name them where it is defined, as in `" ++ String.join " " ([ bind.binder.name ] ++ argumentsWritten) ++ " = …`") reported
+        notChecked env sig.binder.span (OwnRefinements env.definition) "" ("its definition does not name every argument a refinement is on; name them where it is defined, as in `" ++ String.join " " ([ bind.binder.name ] ++ argumentsWritten) ++ " = …`") recorded
 
     else
         argued.state

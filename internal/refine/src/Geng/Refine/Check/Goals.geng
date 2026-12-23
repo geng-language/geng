@@ -10,6 +10,7 @@ module Geng.Refine.Check.Goals exposing
     , fallbackKind
     , gather
     , gatherFrom
+    , holdsQuietly
     , isProved
     , markTaken
     , meantReason
@@ -2188,6 +2189,76 @@ owePowerLater sum later state =
 forgetLater : String -> State -> State
 forgetLater key state =
     { state | sums = Dict.update key (Maybe.map (\sum -> { sum | power = Maybe.map (\power -> { power | later = [] }) sum.power })) state.sums }
+
+
+{-| Whether `goal` follows from the facts here, raising no goal: the
+termination report's question at a recursive call (`m4-lemmas.md` §LM8). A
+question assumes that each sum it reaches stays within its type, as every
+problem does, so it holds only when each of those sums is shown to, under the
+facts where it was done, as `oweSum` asks, and each sum those questions reach
+in turn: `go (i + 1)` decreases `n - i` only where `i + 1` does not wrap. A
+product of two values or a power is not shown to fit here, so a question that
+reaches one does not hold. -}
+holdsQuietly : Env -> State -> Formula -> { holds : Bool, state : State }
+holdsQuietly env unindexed goal =
+    let
+        state =
+            indexKnown unindexed
+
+        problem =
+            gatherFrom (questionIndex env state) state goal
+
+        asked =
+            solve "termination" env.definition problem goal state
+    in
+    if isProved asked.outcome then
+        sumsFit problem.sums Dict.empty asked.state
+
+    else
+        { holds = False, state = asked.state }
+
+
+{-| Each of `keys`' sums within its type under the facts where it was done,
+and the sums those questions reach, each asked once (`holdsQuietly`). -}
+sumsFit : Array String -> Dict String {} -> State -> { holds : Bool, state : State }
+sumsFit keys seen state =
+    when Array.popFirst keys is
+        Nothing ->
+            { holds = True, state = state }
+
+        Just { first, rest } ->
+            if Dict.member first seen then
+                sumsFit rest seen state
+
+            else
+                when Dict.get first state.sums is
+                    Nothing ->
+                        sumsFit rest (Dict.set first {} seen) state
+
+                    Just sum ->
+                        when { exact = sum.exact, power = sum.power } is
+                            { exact = Just l, power = Nothing } ->
+                                let
+                                    indexed =
+                                        indexKnown state
+
+                                    within =
+                                        Width.within sum.width l
+
+                                    problem =
+                                        gatherFrom (sumIndex sum indexed) indexed within
+
+                                    solved =
+                                        solve "termination" sum.definition problem within indexed
+                                in
+                                if isProved solved.outcome then
+                                    sumsFit (rest ++ problem.sums) (Dict.set first {} seen) solved.state
+
+                                else
+                                    { holds = False, state = solved.state }
+
+                            _ ->
+                                { holds = False, state = state }
 
 
 {-| A sum's obligation (D799): its exact value within `Int`, under the facts
