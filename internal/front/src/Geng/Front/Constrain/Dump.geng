@@ -42,6 +42,7 @@ type alias St =
     , cans : Dict String Int
     , canList : Dict Int V1.CanType
     , conList : Dict Int V1.Constraint
+    , reals : Dict String Int
     , nStrings : Int
     , nModules : Int
     , nVars : Int
@@ -126,6 +127,7 @@ dump input =
             , cans = Dict.empty
             , canList = Dict.empty
             , conList = Dict.empty
+            , reals = Dict.empty
             , nStrings = 0
             , nModules = 0
             , nVars = 0
@@ -315,7 +317,7 @@ typ t =
                                                 traverse (\x -> typ x.tipe) a.args
                                                     |> andThen
                                                         (\types ->
-                                                            typ a.real
+                                                            real (keyOf "A" ([ h, nm, Array.length names ] ++ names ++ types)) a.real
                                                                 |> andThen
                                                                     (\r ->
                                                                         pushType (keyOf "A" ([ h, nm, r, Array.length names ] ++ names ++ types))
@@ -363,6 +365,33 @@ typ t =
                                             )
                                 )
                     )
+
+
+{-| An alias's expansion, walked the first time the alias is met with these
+arguments. The expansion is the alias's body with the arguments put in, so
+the same alias with arguments that encode the same expands the same, and
+its index is the one the first walk gave it; the first walk met every
+string, module and variable in it, so nothing is left to be numbered. The
+Haskell's `StableName` memo walks a shared value once in the same way;
+without it puritty's `Main` walks 112 million type nodes for 53,176
+distinct types (§SH41).
+-}
+real : String -> T.Type -> Enc Int
+real key t =
+    \st ->
+        when Dict.get key st.reals is
+            Just index ->
+                { st = st, value = index }
+
+            Nothing ->
+                let
+                    made =
+                        typ t st
+
+                    after =
+                        made.st
+                in
+                { st = { after | reals = Dict.set key made.value after.reals }, value = made.value }
 
 
 closureEnc : T.Closure -> Enc { key : Array Int, value : V1.Closure }

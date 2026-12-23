@@ -3090,21 +3090,39 @@ module the binary solved.
 
 A module with no constraint is one the binary refused before it solved:
 canonicalize's errors, or `checkCapabilities`'. The comparison on kept
-dumps, puritty included, takes 10 min 31 s; with the dumps, 31 min 56 s.
+dumps, puritty included, took 10 min 31 s, and 6 min 54 s once the encoder
+keeps alias expansions (below); with the dumps, 31 min 56 s.
 (The corpus counts one module more than §SH40's 1,076, with the same
 dumps' rules; not looked into.) Step 4 is done: the constraint in Geng is
 the binary's byte for byte on all of it, and `Geng.Solve` given it directly
 solves it to the binary's text.
 
-**Where puritty's `Main` spends.** The driver on it alone: 2 min 44 s and
-18.5 GB with canonicalize only (§SH40); 2 min 52 s and 19.2 GB with the
-constraint made and not encoded; 10 min 31 s and 19.1 GB with it encoded;
-8 min 54 s and 19.4 GB with it encoded and solved, the canonical text
-written before the constraint is made so that it is not held beside the
-solve (held beside it, the driver ran out of a 20 GB heap). So making the
-constraint takes about 8 s, and the 6 to 7½ minutes are the encoder: like
-the `Show`, it walks each alias's expansion every time a type names it,
-where the Haskell's `StableName` memo walks each shared value once. The
+**Where puritty's `Main` spends.** Six builds of the driver, each leaving
+one part of the encoder out, run one after another on puritty's `Main`
+alone (the driver writes the canonical text before it makes the
+constraint, so that the text is not held beside the solve: held beside it,
+the driver ran out of a 20 GB heap):
+
+| driver | time | so |
+|---|---:|---|
+| the constraint made, not encoded | 187 s | canonicalize, the text and the constraint |
+| the constraint encoded | 375 s | the encoder takes 188 s |
+| canonical types left out of the walk | 375 s | they cost nothing: 631,721 nodes |
+| the dump made, not written as bytes | 368 s | writing the protobuf takes about 7 s |
+| the walk with no dedup keys made | 285 s | the keys take 83 s; the walk itself 98 s |
+
+The walk visits 112,421,481 type nodes for 53,176 distinct types in the
+dump, some 2,100 visits for each: it walked an alias's expansion every
+time a type named the alias, where the Haskell's `StableName` memo walks a
+shared value once. (Two earlier single runs, 10 min 31 s encoded and
+8 min 54 s encoded and solved, had put the encoder at 6 to 7½ minutes;
+those were wrong.) The encoder now keeps each alias's expansion by the
+alias and the indices its arguments were given, and walks it only the
+first time: the same alias with arguments that encode the same is the same
+body with the same arguments put in, which the bytes confirm, 1,215 of
+1,215 still the binary's. On puritty's `Main` the encoder then takes 3.4 s
+(186 s without it, 190 s with it, 18.5 GB either way), and the comparison
+on kept dumps, puritty included, 6 min 54 s where it took 10 min 31 s. The
 encoder is the bench's oracle only; the compiler will give the constraint
 to the solver as it is.
 

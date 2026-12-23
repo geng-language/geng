@@ -25,8 +25,8 @@ it on every module the binary canonicalized; and holds each module's file to
 the Haskell's: the same name and the same bytes. `--keep` reuses the dumps;
 `--only accept/NAME …` dumps only those cases. `--puritty CHECKOUT` dumps
 puritty's `Main` too, from the checkout's last commit: its canonical text is
-664 MB, and the driver takes 19.4 GB and 8 min 54 s on it, its constraint
-encoded and solved.
+664 MB, and the driver takes 18.5 GB and 3 min 10 s on it with its
+constraint made and encoded (§SH41).
 
 The canonical text is written in pieces (`Geng.Front.Show`'s `Text`), each
 at most 16M characters, since a module's can be longer than one of node's

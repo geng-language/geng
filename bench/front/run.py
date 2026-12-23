@@ -16,7 +16,7 @@ Haskell's, over the corpus, the standard packages and, if asked, puritty.
    dumped by several is compared once. With `--puritty`, the checkout's
    last commit is exported (`git archive`), and its `Main` built and dumped
    below `puritty/app`: its `Main` shows as 664 MB, which with its
-   constraint takes the driver 19.4 GB and 9 minutes, so it is not dumped
+   constraint takes the driver some 19 GB and several minutes, so it is not dumped
    unless asked.
 2. **Canonicalize.** `node/Main.geng` reads each directory's modules and
    writes what the port makes of each, below `OUT`.
@@ -236,7 +236,7 @@ def canonicalize(node: list[str], case: Path, entries: list[tuple[str, str]]) ->
     listing.write_text("".join(f"{p}\t{m}\n" for p, m in entries))
     env = {**os.environ, "FRONT_IN": str(case), "FRONT_OUT": str(out), "FRONT_LIST": str(listing)}
     # puritty's `Main` shows as 664 MB of text, which with its constraint
-    # takes 19.4 GB.
+    # solved takes 19.4 GB.
     if case.parent == DUMPS / "puritty":
         env["FRONT_BRIEF"] = "1"
         cmd = capped(driver(node, 20000), "24G")
