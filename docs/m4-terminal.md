@@ -11,7 +11,8 @@ writer. Decisions are in §TU12 (Dgmk107, Dgmk115). §TU11's questions are answe
 questions; §TU16 looks again at the BEAM and Windows, and its §TU16.6 asks
 Q9 to Q11, which §TU16.7 answers (Dgmk117); §TU17 builds layer 3 on the
 BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
-§TU19 surveys layer 1, measures §TU11's Q4, and asks Q13 to Q15.
+§TU19 surveys layer 1, measures §TU11's Q4, and asks Q13 to Q15; §TU19.6
+answers Q13 and Q14 (Dgmk119).
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -1418,8 +1419,14 @@ What that means for the decoder:
   charmbracelet's ultraviolet picks by default (`decoder.go:97`): Tab, not
   ctrl+I; Enter, not ctrl+M; Escape, not ctrl+[.
 - **Only kitty's protocol is lossless**, and also the only one that reports
-  releases and repeats. The library should ask for it wherever the probe
-  says the terminal has it, as bubbletea v2 does (§TU5.2).
+  releases and repeats. A program turns it on by writing `CSI > flags u` to
+  the user's terminal, which switches if it has the protocol and ignores the
+  request if it does not, so it is asked for only where the probe says yes,
+  and the decoder is told which encoding is in effect. Layer 1 gives the
+  request, the probe and a decoder for both; a program that uses layer 1
+  alone decides. The framework asks by default where the probe says yes, as
+  bubbletea v2 does (§TU5.2), and an app can choose otherwise through the
+  keyboard mode its view declares (§TU8.2).
 
 ### TU19.3 · How far apart a sequence's bytes arrive, measured (Q4)
 
@@ -1536,3 +1543,35 @@ This document proposes no names (its header), so Q13 asks for them.
   Leaning: 50 ms, measured as ample (§TU19.3). For the long wait, 1 s, which
   is many round trips on any link people type over. Both can be changed by
   the program.
+
+### TU19.6 · Decided
+
+**Dgmk119 · Layer 1's modules are `Ansi.*`, layer 2's `TermUi.Screen`, and
+layer 4's `TermUi`, one package per layer** (Gilbert, 2026-12-23; Q13 and
+Q14). Gilbert first suggested `TermUi.Seq`, `TermUi.Screen` and `TermUi.Tui`.
+Three problems were found with that:
+- layer 1 is not UI, and may be promoted alone;
+- `Seq` reads as a lazy sequence of items;
+- `TermUi.Tui` says "UI" twice.
+
+He took these instead:
+- **Layer 1** is `Ansi.*`: `Ansi.Style`, `Ansi.Decode`, `Ansi.Probe` and so
+  on, in the package `github.com/geng-language/terminal/ansi`. The name is
+  what charmbracelet's Go package for the same layer is called
+  (`github.com/charmbracelet/x/ansi`, which has the parser, styles, modes,
+  kitty and widths). It is not strictly accurate, since DEC's private modes,
+  OSC and kitty's protocol are not in the ANSI standard.
+- **Layer 2** is `TermUi.Screen`, for `Buffer`, layout and the diff, in
+  `github.com/geng-language/terminal/screen`.
+- **Layer 4** is `TermUi` itself, so a program calls `TermUi.element`, as
+  it calls `Browser.element`. Its widgets are `TermUi.*`, in
+  `github.com/geng-language/terminal/ui`.
+
+Layers 2 and 4 are two packages that share the prefix `TermUi`. That was
+checked with this branch's compiler before it was taken: a workspace with
+`TermUi.Screen` in one package and `TermUi` in another, which imports it,
+and an application that imports both, built and ran.
+
+Q15, the two waits, is open. Neither wait is needed until the loop that
+uses them is built, because `pending` says which wait applies and the loop
+chooses the time. So the decoder is built first.
