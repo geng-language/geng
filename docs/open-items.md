@@ -9094,6 +9094,11 @@ every milestone piece starts (a survey that is meant to find things):
       nested witness once. `scaling` passes, `type-depth` at 4,096 too;
       what still grows faster than the program is `Specialize`'s string
       witness keys (D746's ids would end it).*
+      *2026-12-22, on nene (`m4-self-host.md` §SH28 to §SH35): P3 is done.
+      Native `inplace`, `drop` and `appends`, step 7's question, were the
+      minors' weak list (Dnene197) and work the binary's lazy fields never
+      do; natively native's list of passes takes 49.8 s, the binary 42.5 s,
+      node 155.1 s, every output byte for byte.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

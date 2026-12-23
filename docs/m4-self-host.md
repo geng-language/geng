@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -2243,3 +2243,36 @@ until it did. Every gate but `fmt-fuzz` passes, `scaling` alone.
 `compiler/geng.toml` does not say `nursery-mib = 32` yet: the front end
 runs on node until the host is native (Dnene187), and the key is refused
 off native.
+
+## SH35 · P3 done (2026-12-22, on nene)
+
+P3 was to be done when every build stops the binary at Core as lowered
+(§SH8). It has since the cut (§SH25, Dnene193): the binary stops at `front`
+for every target, and the worker runs the passes, the link and the reports
+in Geng, each held to the binary's bytes by `core-golden`'s `passed/`,
+`mono/` and `link/` and every other gate. What step 7 asked for (§SH28) was
+native `inplace`, `drop` and `appends`, which ran no faster natively than on
+node. §SH29 to §SH33 found why and fixed it.
+
+**Measured**, native's list of passes on the front end's own Core, in the
+scratch drivers §SH20 made (the native one under the devbox's clang), each
+pass's time by the drivers' own clocks and the outputs compared byte for byte
+with the binary's at every stage:
+
+| pass | binary (§SH28) | Geng native, §SH28 | Geng native, now | Geng node, §SH28 | Geng node, now |
+|---|---:|---:|---:|---:|---:|
+| `inplace` | 5.19 | 11.57 | 5.17 | 17.38 | 15.99 |
+| `drop` | 5.26 | 14.70 | 5.28 | 17.20 | 15.91 |
+| `appends` | 26.50 | 199.8 | 33.39 | 155.9 | 103.6 |
+| **native's list** | **42.5** | **233** | **49.8** | **209** | **155.1** |
+
+Natively the list takes 1.17 times the binary's time, and every pass is
+about three times faster than on node; `inplace` and `drop` take the
+binary's own time. `appends` is the gap that is left, 6.9 s, in the
+allocation and the string keys §SH32 and §SH33 describe, which wait until
+the host is native, when a build's time is held to it.
+
+**Left from P3, in the register:** the lint question about `float`
+(§SH20), `Specialize`'s string witness keys (§SH27), the compiler's
+`nursery-mib` read (§SH34), and `nursery-mib = 32` for `compiler/` when the
+host is native (§SH33). None is P3's done-when, and none blocks P4.
