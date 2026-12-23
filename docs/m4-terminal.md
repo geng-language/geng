@@ -13,7 +13,7 @@ Q9 to Q11, which §TU16.7 answers (Dgmk117); §TU17 builds layer 3 on the
 BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
 §TU19 surveys layer 1, measures §TU11's Q4, and asks Q13 to Q15; §TU19.6
 answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
-answered (Dgmk120), and §TU21 its writer.
+answered (Dgmk120), §TU21 its writer, and §TU22 its probe.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -1878,4 +1878,130 @@ The probe (§TU19.4): queries, then DA1, with the replies read through the
 decoder into *yes*, *no* and *unknown*, checked against `Vt.takeReplies` and
 tmux 3.4. With it come the palette and default-colour queries and sets
 (OSC 4, 10, 11, 12), which the writer left for it.
+
+
+## TU22 · Layer 1's probe, built, 2026-12-23
+
+### TU22.1 · What `vt` answers, measured first
+
+Each query was fed to a new `vt` of 80 × 24 cells, 9 × 18 pixels a cell,
+and its replies printed:
+
+| query | `vt`'s reply |
+|---|---|
+| DA1 `CSI c` | `CSI ? 62 ; 22 c` |
+| DA2 `CSI > c` | `CSI > 1 ; 0 ; 0 c` |
+| XTVERSION `CSI > 0 q` | `DCS > \| puritty ST` |
+| kitty `CSI ? u` | `CSI ? 0 u`; `CSI ? 15 u` after a push of 15 |
+| DECRQM 2026, 2004, 9999 | `CSI ? 2026 ; 2 $ y`, `… 2004 ; 2 …`, `… 9999 ; 0 …` |
+| CPR `CSI 6 n` | `CSI 1 ; 1 R`; `CSI 2 ; 5 R` after `CSI 2 ; 5 H` |
+| 14t, 16t, 18t | `CSI 4 ; 432 ; 720 t`, `CSI 6 ; 18 ; 9 t`, `CSI 8 ; 24 ; 80 t` |
+| `CSI ? 996 n` | none, until a background is set |
+| OSC 10, 11, 12 `?` | none, until the colour is set; then `rgb:1212/3434/7878` for `rgb:12/3456/789` |
+| OSC 4 `1;?`, `200;?` | `rgb:cccc/6666/6666`, `rgb:ffff/0000/d7d7` |
+
+`vt` keeps a colour in 8 bits and answers it in 16. So a reply is read as 1
+to 4 hex digits a channel, scaled to 0–255 and rounded.
+
+### TU22.2 · What was built
+
+- **`Ansi.Event.Reply`**, an event of its own, with a constructor for each
+  answer:
+  - DA1, DA2 and XTVERSION;
+  - DECRQM's, for private and ANSI modes;
+  - kitty's flags;
+  - the three XTWINOPS sizes;
+  - the colour scheme;
+  - a colour of a `Slot` (foreground, background, cursor, or a palette
+    entry);
+  - the cursor's position, counted from 0.
+- **`Ansi.Decode` reads them.** An OSC or DCS string that is not a reply
+  still comes out whole, as before.
+
+  `CSI r ; c R` is a position, except `CSI 1 ; m R`, which xterm sends for
+  F3 with a modifier. That one is read as a position only while the
+  options' new `expectPosition` is set, and as F3 otherwise. Before, the
+  decoder read neither. CPR is kept out of the probe's queries for this
+  reason: `positionQuery` is apart, and says to set `expectPosition` with
+  it.
+- **`Ansi.Osc.setColor` and `resetColor`**: OSC 10, 11, 12 and 4, and
+  110, 111, 112 and 104.
+- **`Ansi.Probe`**:
+  - `start` writes the queries and then DA1.
+  - `read` is handed every event the decoder gives. It keeps the replies,
+    and hands back the rest, in order, for the program to act on.
+  - DA1's reply finishes the probe. `giveUp` finishes it for a terminal
+    that never answers.
+  - Answers are `Yes` with what was said, `No`, or `Unknown`.
+
+**The rule for silence.** It is chosen here, from §TU5.3's measurement.
+- A query that DA1's reply overtook is `Unknown`. tmux 3.4 implements
+  bracketed paste and answers no DECRQM, so silence cannot mean *no*.
+- Only kitty's keyboard protocol takes silence as `No`, since its
+  specification says that is how to detect it.
+- A query not asked, or not answered before `giveUp`, is `Unknown`.
+
+**DECRQM's states.** 1 and 3 are `Yes`, set. 2 is `Yes`, reset. 0 (not
+known) and 4 (always reset) are `No`. alacritty and WezTerm answer 2 for
+2026 whatever its state (§TU4.1). So `Yes` means the terminal knows the
+mode, and `set` is only a hint.
+
+### TU22.3 · Tests, and what they caught
+
+The suite is now 88 tests: 42 for the decoder, 35 for the writer and 11
+for the probe.
+
+- **The decoder's reply cases.** The old case for replies kept whole is
+  gone. It held DA1, OSC 11 and XTVERSION as `NotDecoded`. In its place:
+  - tmux 3.4's replies as §TU5.3 recorded them;
+  - DECRQM's, private and not;
+  - kitty's flags and both schemes;
+  - each kind of colour reply: 4 hex digits, 2, 1, and an OSC ended by BEL;
+  - CPR against F3, with `expectPosition` and without;
+  - a colour of 3 and 4 digits a channel, where rounding and cutting
+    differ;
+  - strings that are not replies, kept whole: APC graphics, OSC 52, a
+    colour written `#123456`, XTGETTCAP.
+- **The probe against `vt`.**
+  - A new `vt`'s answers to every query.
+  - What the writer sets read back: kitty's flags pushed, three modes
+    changed, and three colours set with `Osc.setColor`.
+  - `vt`'s scheme against the background it is given.
+  - A colour reset no longer answered, and a palette entry reset to its
+    default.
+  - The position, asked with `positionQuery`.
+- **The probe alone.**
+  - tmux 3.4's replies: `Unknown` for modes, colours and the scheme, `No`
+    for kitty.
+  - Before DA1, and after `giveUp`, nothing is settled.
+  - A key typed while the probe waits is handed back in order.
+  - DECRQM's five states.
+  - A reply that comes twice is read as the later one.
+  - A query not asked is `Unknown`.
+  - The queries are sent in order, DA1 last.
+
+Nineteen mutations were made to `Ansi.Probe`, to the decoder's reply
+reading and to `Osc.setColor`/`resetColor`, one at a time. Seventeen were
+caught at first. The two that lived were "the first of two replies wins"
+and "a channel's scale cut and not rounded": no test had a reply twice,
+and every colour in the tests scaled exactly. With the two tests for them,
+all nineteen are caught.
+
+The suite passes under `suites.py` on node, the BEAM and native
+(`terminal-ansi`, `-beam`, `-native`).
+
+### TU22.4 · What is left of layer 1
+
+- **XTGETTCAP**, `DCS + q … ST`, to read terminfo capabilities from the
+  terminal: not built, since no query here needs it yet. Its answer is
+  kept whole.
+- **The probe's wait.** How long to wait for DA1 before `giveUp` is not
+  decided. Dgmk120's waits are the decoder's, for a sequence begun. The
+  probe has no clock, so the program's loop keeps that time. Layer 4 will
+  keep it for a TUI, and its value is a question for then.
+- **The terminals the probe was measured against** are `vt`, and tmux 3.4
+  by its recorded replies. Ghostty, kitty, WezTerm, alacritty, foot and
+  xterm are read from their sources in §TU4 and §TU5, not run.
+
+Layer 2, `TermUi.Screen`, is next.
 
