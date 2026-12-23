@@ -89,8 +89,8 @@ import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Ops exposing (primOperation, primWrapper)
-import Geng.Refine.Check.Recursion exposing (groupsOf, owingGroups, promisesResult, report, valueUses)
-import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTermination, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
+import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
+import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
 import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, Operation(..), PrimWrapper, Walker(..))
 import Geng.Refine.Check.Values exposing (measureNames)
@@ -304,17 +304,15 @@ read for their signatures.
 -}
 check : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
 check own modules =
-    (checkWith { recording = False, everyModule = False, explain = False, fallbacks = False, recursion = False } own modules).goals
+    (checkWith { recording = False, everyModule = False, explain = False, fallbacks = False } own modules).goals
 
 
 {-| `check`, and with `recording` every question it put to the solver. With
 `everyModule` it walks each module `own` accepts, not only those with a
 signature or a call to a refined function, so that a gate can put the
-questions a whole package's loops raise to the oracle. With `recursion` it
-writes the termination report's lines (`m4-lemmas.md` §LM8), which refuse
-nothing yet.
+questions a whole package's loops raise to the oracle.
 -}
-checkWith : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool, recursion : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
+checkWith : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
 checkWith options own modules =
     let
         globals =
@@ -591,11 +589,6 @@ refused goals =
                 -- nothing it says is relied on, and nothing in it runs
                 False
 
-            else if isTermination g.about then
-                -- the termination report (`m4-lemmas.md` §LM8) refuses
-                -- nothing until its step 2
-                False
-
             else if isInvariantLost g.about then
                 -- a sum that cost a loop an inferred invariant (geng-lang
                 -- m4-refine-wrap.md §WR99): nothing written asked for it,
@@ -628,8 +621,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool, recursion : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule, explain, fallbacks, recursion } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults } m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -660,29 +653,25 @@ checkModule { recording, everyModule, explain, fallbacks, recursion } { ctorDocs
             else
                 owingDefs globals ctorContracts { invariants = invariants, rowResults = rowResults } local allTops m
 
-        -- The termination report (`m4-lemmas.md` §LM8): the module's
-        -- recursive groups in which some function promises something of its
-        -- result, since only a call of one assumes a result refinement of its
-        -- own group (Dbee5). Every function of such a group is walked, so
-        -- that every call around it is seen.
-        recursionAll =
-            if recursion then
-                groupsOf m.name m.defs
-
-            else
-                Dict.empty
-
-        promises k =
-            Dict.get k globals |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False
-
-        owingGroupsHere =
-            owingGroups promises recursionAll
+        -- The termination report (`m4-lemmas.md` §LM8, §LM12): the module's
+        -- recursive groups, top-level and each `let`'s, in which some
+        -- function promises something of its result, since only a call of one
+        -- assumes a result refinement of its own group (Dbee5). Every
+        -- top-level function of such a group, or with such a `let` group in
+        -- it, is walked, so that every call around it is seen.
+        followedHere =
+            follow
+                { home = m.name
+                , promises = \k -> Dict.get k globals |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False
+                , promisesLocal = \b -> Dict.get (binderKey b) local |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False
+                }
+                m.defs
 
         followed =
-            Dict.keepIf (\_ r -> Dict.member r.group owingGroupsHere) recursionAll
+            followedHere.recursion
 
         defs =
-            if Dict.isEmpty followed then
+            if Dict.isEmpty followedHere.walk then
                 baseDefs
 
             else
@@ -690,39 +679,12 @@ checkModule { recording, everyModule, explain, fallbacks, recursion } { ctorDocs
                     walked =
                         Array.foldl (\bind acc -> Dict.set bind.binder.name {} acc) Dict.empty baseDefs
                 in
-                Array.keepIf (\bind -> Dict.member bind.binder.name walked || Dict.member (qualKey { home = m.name, name = bind.binder.name }) followed) m.defs
+                Array.keepIf (\bind -> Dict.member bind.binder.name walked || Dict.member bind.binder.name followedHere.walk) m.defs
 
         -- each place a followed function is used as a value inside its own
         -- group, whose calls the walk does not see
         valueCalls =
-            Array.mapAndFlatten
-                (\bind ->
-                    let
-                        key =
-                            qualKey { home = m.name, name = bind.binder.name }
-                    in
-                    when Dict.get key followed is
-                        Just caller ->
-                            valueUses m.name followed bind.value
-                                |> Array.keepIf (\use -> Dict.get use.callee followed |> Maybe.map (\r -> r.group == caller.group) |> Maybe.withDefault False)
-                                |> Array.map
-                                    (\use ->
-                                        { caller = key
-                                        , callee = use.callee
-                                        , definition = bind.binder.name
-                                        , span = use.span
-                                        , assumes = False
-                                        , arcs = []
-                                        , callerQuantities = []
-                                        , calleeQuantities = []
-                                        , unseen = "it is used as a value, so its calls there are not seen"
-                                        }
-                                    )
-
-                        Nothing ->
-                            []
-                )
-                m.defs
+            followedHere.unseen
 
         tops =
             Array.foldl
@@ -813,6 +775,7 @@ checkModule { recording, everyModule, explain, fallbacks, recursion } { ctorDocs
             , rowResults = rowResults
             , walker = Walker { eval = eval, definition = definition }
             , recursion = followed
+            , indirect = followedHere.indirect
             }
 
         initial =

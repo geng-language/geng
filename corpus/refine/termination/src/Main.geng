@@ -1,10 +1,10 @@
-module Main exposing (main, down, upTo, size, drop, isEven, ping, loopBack, climb, bounded, plain, handed)
+module Main exposing (main, down, upTo, size, drop, isEven, ping, loopBack, climb, bounded, plain, handed, countDown, localHole, Rose(..), count)
 
-{-| The termination report (`m4-lemmas.md` §LM10): whether each recursion
-whose result refinement a call inside it assumes ends. Each function here
-but `plain` promises something of its result, so each call inside its own
-group owes that the recursion ends; the report says what goes down there, or
-why it cannot tell. It refuses nothing yet.
+{-| The termination check (`m4-lemmas.md` §LM10, §LM12): whether each
+recursion whose result refinement a call inside it assumes ends. Each
+function here but `plain` promises something of its result, so each call
+inside its own group owes that the recursion ends; the report says what goes
+down there, and a call where nothing is shown to is refused, saying why.
 -}
 
 import Task exposing (Task)
@@ -157,6 +157,53 @@ handed xs =
 applyTo : (Array Int -> Int) -> Array Int -> Int
 applyTo f xs =
     f xs
+
+
+{-| A `let` loop that counts down: ends. -}
+countDown : Int -> Int
+countDown start =
+    let
+        go : Int -> (r : Int where r >= 0)
+        go k =
+            if k <= 0 then
+                0
+
+            else
+                go (k - 1)
+    in
+    go start
+
+
+{-| §LM4's pair inside a `let`: not shown to end. -}
+localHole : Int -> Int
+localHole n =
+    let
+        claimPing : (m : Int) -> (r : {} where 0 <= m && m < 3)
+        claimPing m =
+            claimPong m
+
+        claimPong : (m : Int) -> (r : {} where 0 <= m && m < 3)
+        claimPong m =
+            claimPing m
+    in
+    when claimPing n is
+        {} ->
+            n
+
+
+type Rose
+    = Rose (Array Rose)
+
+
+{-| Its calls are made inside a lambda, which may run after `count` has
+answered for all the walk can tell: not shown to end, though it does. -}
+count : Rose -> (r : Int where r >= 1)
+count (Rose kids) =
+    if Array.isEmpty (Array.map (\k -> count k) kids) then
+        1
+
+    else
+        2
 
 
 {-| No result refinement: owes nothing, and has no line. -}

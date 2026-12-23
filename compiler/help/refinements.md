@@ -1028,6 +1028,36 @@ and what is inside it by refining the payload: a helper that answers
 `Maybe (i : Int where 0 <= i && i < Array.length a)` keeps what it tested
 for its caller, known where a match finds `Just`.
 
+### A recursion that relies on its own promise
+
+A call's result refinement is taken as true where the call is, and that is
+only so of a call that answers. Two functions that call each other forever
+could promise anything, and a promise about an argument, `(r : {} where
+0 <= n)`, would hold after the call whether or not the call answered. So
+where a call relies on the result refinement of a function in a recursion
+with it, top-level or inside a `let`, the checker asks that the recursion
+ends, and refuses the call otherwise (`RECURSION MAY NOT END`).
+
+It ends when something goes down at each call on every way round, and
+nothing goes down forever:
+
+- an `Int` that the path to the call holds at least 0, as `n` in
+  `if n <= 0 then 0 else down (n - 1)`;
+- the difference of two `Int` parameters, as `n - i` in a loop counting `i`
+  up to `n`, or an array's length less one, `Array.length items - at`; a
+  `let` function's loop may count up to a value it reads from outside it,
+  which is the same at every call;
+- an array's length, as in `drop (Array.dropFirst 1 a)`;
+- a part of the value matched, as `left` in `Node { left, right } -> size left`.
+
+A recursion whose functions refine no result owes nothing, and neither does
+a call out of the recursion. A call written inside a lambda, or inside a
+`let` function used as a value, may run after the function it is written in
+has answered, so nothing is known to go down there; nor at a function of the
+recursion handed somewhere as a value. A bound written as a number,
+`if i < 1000 then up (i + 1)`, is not yet one: give the loop the bound as a
+parameter.
+
 ## `core`'s refined functions
 
 `core` has two reads with a refined index and no test of it:

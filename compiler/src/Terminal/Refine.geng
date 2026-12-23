@@ -184,7 +184,7 @@ checks config skip report runHeld =
                         |> Dict.set "GENG_REFINE_EVERY_MODULE" "1"
                         |> Dict.union (Terminal.Own.checkerVariables config.envVars config.script)
                     )
-                    (checkStage config { everyModule = True, fallbacks = True, explain = False, queries = Dict.member "GENG_REFINE_QUERIES" config.envVars, profile = False, core = False, skip = skip, recursion = Dict.member "GENG_REFINE_RECURSION" config.envVars } dir
+                    (checkStage config { everyModule = True, fallbacks = True, explain = False, queries = Dict.member "GENG_REFINE_QUERIES" config.envVars, profile = False, core = False, skip = skip } dir
                         |> Task.andThen (\checked -> writeQueries config checked.queries |> Task.map (\_ -> checked))
                         |> Task.andThen
                             (\checked ->
@@ -595,7 +595,6 @@ goalErrors config dir =
                     , profile = asked "GENG_REFINE_PROFILE"
                     , core = unproved || asked "GENG_REFINE_CORE" || asked "GENG_REFINE_EVERY_MODULE"
                     , skip = []
-                    , recursion = asked "GENG_REFINE_RECURSION"
                     }
                     dir
             )
@@ -632,7 +631,6 @@ type alias Ask =
     , profile : Bool
     , core : Bool
     , skip : Array String
-    , recursion : Bool
     }
 
 
@@ -662,7 +660,6 @@ checkStage config ask dir =
                 , { key = "profile", value = Encode.bool ask.profile }
                 , { key = "core", value = Encode.bool ask.core }
                 , { key = "skip", value = Encode.array Encode.string ask.skip }
-                , { key = "recursion", value = Encode.bool ask.recursion }
                 ]
 
         answered =
@@ -721,7 +718,7 @@ serve fs fromString value =
             Decode.field name Decode.bool
 
         askDecoder =
-            Decode.map8 (\everyModule fallbacks explain queries profile core skip recursion -> { everyModule = everyModule, fallbacks = fallbacks, explain = explain, queries = queries, profile = profile, core = core, skip = skip, recursion = recursion })
+            Decode.map7 (\everyModule fallbacks explain queries profile core skip -> { everyModule = everyModule, fallbacks = fallbacks, explain = explain, queries = queries, profile = profile, core = core, skip = skip })
                 (flag "everyModule")
                 (flag "fallbacks")
                 (flag "explain")
@@ -729,7 +726,6 @@ serve fs fromString value =
                 (flag "profile")
                 (flag "core")
                 (Decode.field "skip" (Decode.array Decode.string))
-                (flag "recursion")
 
         requestDecoder =
             Decode.oneOf
@@ -770,7 +766,6 @@ serveStage fs dir ask =
                                 , everyModule = ask.everyModule
                                 , explain = ask.explain
                                 , fallbacks = ask.fallbacks
-                                , recursion = ask.recursion
                                 }
                                 (\name -> (ask.core || name.package /= "core") && Basics.not (Array.member name.package ask.skip))
                                 modules

@@ -225,22 +225,32 @@ type alias Context =
     , rowResults : Dict String {}
     -- the walk's own `eval` and `definition`, for the modules split from it
     , walker : Walker
-    -- each top-level function of a recursive group whose calls inside the
-    -- group are recorded for the termination report, by its key
-    -- (`m4-lemmas.md` §LM8): empty unless the report is asked for
+    -- each function of a recursive group whose calls inside the group are
+    -- recorded for the termination report, by its key: a top-level one's
+    -- qualified name, a `let` one's `l:` and its binder's key
+    -- (`m4-lemmas.md` §LM8, §LM12): empty unless the report is asked for
     , recursion : Dict String Recursion
+    -- the calls of a function of a followed group made inside a function
+    -- value, a lambda or a `let` function used as a value, which may run
+    -- after the group's function that made it has answered: each by its
+    -- span and the callee's group, a call with no arcs (§LM12)
+    , indirect : Dict String {}
     }
 
 
 {-| A function of a recursive group the termination report follows
-(`m4-lemmas.md` §LM8): its group, which is the same number for every function
-of one strongly connected component of the module's calls, the types of the
+(`m4-lemmas.md` §LM8): its group, which is the same for every function of one
+strongly connected component of the module's calls or of one `let`'s, the types of the
 parameters its definition binds, which say what its quantities are at every
-call alike, and its name as the report shows it.
+call alike; for a `let` function, the `Int` and container values its group
+reads from outside it, the same at every call inside the group, which its
+quantities may be measured against (`m4-lemmas.md` §LM12, Dbee12); and its
+name as the report shows it.
 -}
 type alias Recursion =
-    { group : Int
+    { group : String
     , params : Array { name : String, type_ : Core.Type }
+    , captured : Array { name : String, type_ : Core.Type }
     , name : String
     }
 
@@ -334,6 +344,11 @@ type alias Env =
     , inLoops : Dict String {}
     , notes : Array String
     , scope : Array Int
+    -- the functions of followed recursive groups the walk is inside, the
+    -- innermost last, and the `let` ones in scope by name, for the
+    -- termination report (`m4-lemmas.md` §LM12)
+    , recursing : Array String
+    , recursiveLocals : Dict String String
     }
 
 
@@ -416,6 +431,9 @@ type alias State =
     -- definition bound them, with their types, by its key
     , recursiveCalls : Array RecursiveCall
     , recursiveParams : Dict String (Array { name : String, value : Value, type_ : Core.Type })
+    -- a followed `let` group's captured values, as they are where the `let`
+    -- is, by the group (§LM12)
+    , recursiveCaptured : Dict String (Array Value)
     }
 
 

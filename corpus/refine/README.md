@@ -20,13 +20,12 @@ is to be proved. When it passes, `refine.py` records the fingerprint of the
 `core` it proved in the fork's `core-proved`, and a build whose `core` is not
 that one checks `core`'s goals itself (`m4-refine-wrap.md` §WR94, Dnene73).
 
-A case with a `recursion` file is built with `GENG_REFINE_RECURSION`, so its
-report holds the termination report's lines (`docs/m4-lemmas.md` §LM10): one
-at each call inside a recursive group where the checker assumes a result
-refinement of the group, proved when the recursion is shown to end, with
-what goes down there. `termination/` is the report's own case, one recursion
-of each kind it tells apart; `core/` has the file too, so `core`'s 14 lines
-are held with its other goals.
+`termination/` is the termination check's case (`docs/m4-lemmas.md` §LM10,
+§LM12): a line at each call inside a recursive group, top-level or a `let`'s,
+where the checker assumes a result refinement of the group, proved when the
+recursion is shown to end, with what goes down there, and refused otherwise.
+It has one recursion of each kind the check tells apart; `core`'s 14 such
+calls are among its goals.
 
 `core-unproved/Main.geng` is not a case of its own (it has no `src/`): it
 trusts `Array.findIndex`'s result refinement, and `refine.py` builds it

@@ -463,6 +463,103 @@ way to mark a loop.
    quantities (`1000 - i` from `i < 1000`), or wait for a call the corpus
    needs it for? Leaning: wait; none does yet.
 
+*Answered 2026-12-23 (Gilbert): all three as leaned; question 3 is to be
+looked into later.*
+
+- **Dbee9 · Step 2 refuses an undecided termination line**, with
+  `primFind`'s result refined and `splitHelp` rewritten to show it ends in
+  the same step.
+- **Dbee10 · A `let` function's own recursion is followed before step 2
+  refuses anything**, so that step 2 refuses all it means to.
+- **Dbee11 · A bound written as a number waits**: no call in the tree needs
+  it yet; it is an open question to come back to, not a no.
+
+## LM12 · Step 2: the termination check refuses (Dbee9, Dbee10)
+
+The termination report is no longer asked for: every checked build follows
+each recursive group a result refinement of which is assumed inside it, and
+a call the report cannot show ends is refused, `RECURSION MAY NOT END`, with
+the reason and what would show it. `GENG_REFINE_RECURSION` is gone, and so is
+the `recursion` file of a corpus case. What changed since §LM10:
+
+- **`let` groups are followed** (Dbee10). The strongly connected components
+  of each `let`'s functions are groups of their own, keyed by binder
+  (`l:name@file:span`), followed when one function of the group has a
+  signature that refines its result. Every top-level function with such a
+  group in it is walked. The walk keeps the followed functions it is inside,
+  the innermost last, and the `let` ones in scope by name; a call's caller is
+  the innermost of those in the callee's group, so a `let` function's call of
+  the top-level function it is in is compared with that function's
+  parameters, as it was.
+- **A call inside a function value has no arcs.** §LM10 compared a call in a
+  lambda with the parameters of the function the lambda is written in. That
+  holds only while that function has not answered, and a closure may be
+  called later from anywhere, so size-change on the first-order call graph
+  is not known to be sound for it. Before the walk, each followed function's
+  body is read for its own group's functions: one used as a value, as before,
+  and now one called inside a lambda, or inside a `let` function used as a
+  value anywhere it is in scope, is a call with no arcs. A `let` function
+  only ever called, and a join point, run while the function they are in has
+  not answered. `count`'s `Array.map (\k -> count k) kids` in the corpus case
+  is refused for this, though it ends; none of `core`'s 14 calls was in one.
+- **Captured values are quantities of a `let` group** (Dbee12): an `Int` or
+  a container with a measure that the group's functions read from outside
+  the `let`, taken where the `let` is walked, the same on both sides of every
+  call inside the group, since its functions are one closure. And a
+  container's measure less an `Int` is a quantity, `Array.length items - at`,
+  for top-level functions too. Four `let` loops of `std/toml`'s `Toml.Edit`
+  count an index up to `Array.length` of an array they capture, and two of
+  them were undecided without it.
+- **The report names one quantity** that goes down at each call, the first.
+- **`String.splitHelp` ends, shown** (Dbee9). `primFind` promises
+  `r < 0 || start <= r || String.count sub == 0`, trusted as a `@prim`'s
+  refinement is (D847): every backend clamps `start` to the string, finds a
+  non-empty needle at or after it, and finds the empty one at the clamped
+  offset, which for a `start` past the end is before it (JavaScript's
+  `indexOf`, which `geng_prim:str_find` copies, and `geng_prim_str_find` in
+  C, read for it). `split` tests `primEnd sep == 0`, which `primEnd`'s
+  refinement ties to `String.count sep == 0`, and hands `splitHelp` the
+  separator known not empty, its end, the string's end and `start` as `Int`s.
+  `splitHelp` also stops at a `start` past the end and at a match that would
+  end past it, two tests that never hold for what `split` gives: the first
+  shows `end - start` at least 0, the second keeps `found + sepEnd` inside
+  `Int`, since no contract says a match ends inside the string. Its line is
+  `end - start goes down`. On JavaScript and the BEAM `split` is the host's;
+  natively the body runs, and a probe of ten cases (multi-byte separators,
+  a separator longer than the string, one at both ends) printed what
+  Python's `str.split` gives.
+
+**Measured** (2026-12-23, Beelink1's WSL):
+
+| where | lines | proved | refused |
+|---|---|---|---|
+| `core` | 14 | 14 | 0 |
+| `std/toml` (`let` loops) | 4 | 4 | 0 |
+| the other 16 `any` and `node` packages, 79 modules in all | 0 | | |
+| the front end, built checked by `build_front_end.sh` | 0 refused | | |
+| `corpus/refine`, 138 cases | `termination`'s 18 lines, 8 proved and 10 refused as written | | |
+
+The refine gate passes 138/138; the `core`, `refine` suites pass, 1060 and
+318; `toml`'s passes but for the 8 tests that read `vendor/toml-test`, which
+the WSL clone has not got. A build that checks `core` took 7.5 s, twice,
+against §LM10's 7.0 s without the report and 7.8 s with it.
+
+**Not run here:** the gates that need the BEAM, clang or a browser, which
+the WSL toolchain has not got. The `simulation` gate's recordings
+(`harness/simulation/backend/recordings/`) hold `core.String`'s staged Core,
+which the `split` rewrite changes, so they must be recorded again on a
+machine with devbox's toolchain (`harness/simulation/backend/record.sh` for
+each, or `check.sh`'s own run), as must any golden file holding `core`'s
+`String`.
+
+- **Dbee12 · A `let` group's captured values are quantities**, and so is a
+  container's measure less an `Int`. Claude's, taken while doing Dbee10,
+  for Gilbert to see: without it, following `let` groups would have refused
+  two of `std/toml`'s loops that end, the most common shape of a `let` loop
+  (`go i` up to the length of an array the function was given). A captured
+  value is the same at every call inside the group, so it is a constant, as
+  a number is; Dbee11's bound written as a number is still open.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third

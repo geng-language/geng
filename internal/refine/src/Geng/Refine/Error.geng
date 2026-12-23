@@ -66,6 +66,9 @@ title goal =
         { about = ReasonWithoutWords _, outcome = _ } ->
             "REASON WITHOUT WORDS"
 
+        { about = Termination _, outcome = _ } ->
+            "RECURSION MAY NOT END"
+
         _ ->
             titleOf goal
 
@@ -115,6 +118,25 @@ blocks source goal =
                 , [ Prose ("A reason says why a fallback runs, in words the checks report shows beside each `meant`. Give `" ++ name ++ "` a doc comment where its type declares it:")
                   , Code [ "type Reason", "    = {-| what tmux, a file or the network sent was short or missing -}", "      " ++ name ]
                   ]
+                ]
+
+        Termination callee ->
+            -- m4-lemmas.md §LM12, Dbee9: a promise a recursion relies on is
+            -- only true of a recursion that answers
+            Array.flatten
+                [ [ Prose ("This call relies on what `" ++ callee ++ "` promises of its result, inside a recursion through it that I cannot show ends:") ]
+                , shown
+                , when goal.outcome is
+                    Undecided reason ->
+                        if reason == "" then
+                            []
+
+                        else
+                            [ Prose ("The reason: " ++ reason ++ ".") ]
+
+                    _ ->
+                        []
+                , [ Prose "A recursion that never answers could promise anything, and a promise about an argument would hold after the call whether or not it answered. Make something go down at each call on the way round: an `Int` the path to the call holds at least 0, the difference of two `Int` parameters, an array's length, or a part of the value matched. Or take out the result refinement the call relies on." ]
                 ]
 
         _ ->

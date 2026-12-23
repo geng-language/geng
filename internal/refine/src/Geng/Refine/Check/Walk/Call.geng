@@ -26,7 +26,7 @@ import Geng.Refine.Check.Facts exposing (define, enter, headOf, isCore, isJust, 
 import Geng.Refine.Check.Goals exposing (decide, decideQuietly, defaultValueSpan, markTaken, meantReason, require)
 import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed)
 import Geng.Refine.Check.Ops exposing (operation)
-import Geng.Refine.Check.Recursion exposing (promisesResult, recordCall)
+import Geng.Refine.Check.Recursion exposing (indirectKey, promisesResult, recordCall)
 import Geng.Refine.Check.Results exposing (requires)
 import Geng.Refine.Check.Show exposing (callArgShown, displayOf)
 import Geng.Refine.Check.Table as Table
@@ -956,9 +956,12 @@ callRefined ctx env e callable args state =
     { made | state = elementTable ctx env e args plain.values made.value noted }
 
 
-{-| A call of a function of the caller's own recursive group, recorded for the
-termination report (`m4-lemmas.md` §LM8): not in the walk that infers loops'
-invariants, nor in a measure's unfolding, which are not the program's calls. -}
+{-| A call of a function of a recursive group the termination report follows,
+made inside a function of the same group, recorded for it (`m4-lemmas.md`
+§LM8, §LM12): its caller is the innermost such function the walk is in, and
+a call written inside a function value has no arcs. Not in the walk that
+infers loops' invariants, nor in a measure's unfolding, which are not the
+program's calls. -}
 noteRecursion : Context -> Env -> Expr -> Bool -> Array Value -> State -> State
 noteRecursion ctx env e assumes values state =
     if Dict.isEmpty ctx.recursion || state.probing || Basics.not (Array.isEmpty state.unfolding) then
@@ -967,27 +970,46 @@ noteRecursion ctx env e assumes values state =
     else
         when e.node is
             EApp app ->
-                when (headOf app.fn).fn.node is
-                    EGlobal q ->
-                        let
-                            calleeKey =
-                                qualKey q
-
-                            callerKey =
-                                qualKey { home = ctx.home, name = String.split "." env.definition |> Array.first |> Maybe.withDefault env.definition }
-                        in
-                        when { callee = Dict.get calleeKey ctx.recursion, caller = Dict.get callerKey ctx.recursion } is
-                            { callee = Just callee, caller = Just caller } ->
-                                if q.home == ctx.home && callee.group == caller.group then
-                                    recordCall env { callerKey = callerKey, caller = caller, calleeKey = calleeKey, callee = callee, span = e.span, assumes = assumes, args = values } state
+                let
+                    calleeKey =
+                        when (headOf app.fn).fn.node is
+                            EGlobal q ->
+                                if q.home == ctx.home then
+                                    Just (qualKey q)
 
                                 else
-                                    state
+                                    Nothing
+
+                            EVar name ->
+                                Dict.get name env.recursiveLocals
 
                             _ ->
-                                state
+                                Nothing
 
-                    _ ->
+                    found =
+                        calleeKey
+                            |> Maybe.andThen (\k -> Dict.get k ctx.recursion |> Maybe.map (\r -> { key = k, r = r }))
+                            |> Maybe.andThen
+                                (\callee ->
+                                    Array.findLast (\k -> Dict.get k ctx.recursion |> Maybe.map (\r -> r.group == callee.r.group) |> Maybe.withDefault False) env.recursing
+                                        |> Maybe.andThen (\c -> Dict.get c.value ctx.recursion |> Maybe.map (\r -> { callee = callee, callerKey = c.value, caller = r }))
+                                )
+                in
+                when found is
+                    Just f ->
+                        recordCall env
+                            { callerKey = f.callerKey
+                            , caller = f.caller
+                            , calleeKey = f.callee.key
+                            , callee = f.callee.r
+                            , span = e.span
+                            , assumes = assumes
+                            , args = values
+                            , inside = Dict.member (indirectKey e.span f.callee.r.group) ctx.indirect
+                            }
+                            state
+
+                    Nothing ->
                         state
 
             _ ->

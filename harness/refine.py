@@ -36,10 +36,6 @@ and those must equal the case's `errors.txt`. The case's `src/` is copied into
 the work directory, so an error's header names `src/Main.geng` as an
 application's would.
 
-A case with a `recursion` file is built with `GENG_REFINE_RECURSION`, so its
-report holds the termination report's lines (`m4-lemmas.md` §LM10); the
-variable is taken out of every other case's environment.
-
 Builds go to `.harness-work/refine/<case>/`, with a `GENG_HOME` of the gate's
 own so a user's cache is not touched, shared by the cases so `core` is built once.
 
@@ -103,7 +99,7 @@ source-directories = ["{src}"]
 """
 
 
-def env(work: Path, with_core: bool = False, explain: bool = False, recursion: bool = False) -> dict[str, str]:
+def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str, str]:
     e = dict(os.environ)
     if with_core:
         e["GENG_REFINE_CORE"] = "1"
@@ -112,12 +108,6 @@ def env(work: Path, with_core: bool = False, explain: bool = False, recursion: b
     # goal was let go of (m4-investigate.md I5).
     if explain:
         e["GENG_REFINE_EXPLAIN"] = "1"
-    # A case with a `recursion` file has the termination report's lines too
-    # (m4-lemmas.md LM10), which no other case's report holds.
-    if recursion:
-        e["GENG_REFINE_RECURSION"] = "1"
-    else:
-        e.pop("GENG_REFINE_RECURSION", None)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_STD"] = str(REPO / "std")
@@ -161,7 +151,7 @@ def report(case: Path) -> tuple[str | None, str]:
     proc = subprocess.run(
         ["node", str(FORK / "app"), "make", "Main", "--output=app"],
         cwd=work,
-        env=env(work, (case / "checks-core").exists(), (case / "explain").exists(), (case / "recursion").exists()),
+        env=env(work, (case / "checks-core").exists(), (case / "explain").exists()),
         capture_output=True,
         timeout=600,
     )
@@ -198,7 +188,7 @@ def every_module(case: Path) -> str | None:
     work.mkdir(parents=True)
     shutil.copytree(case / "src", work / "src")
     (work / "geng.toml").write_text(MANIFEST.format(src="src"))
-    e = env(work, (case / "checks-core").exists(), (case / "explain").exists(), (case / "recursion").exists())
+    e = env(work, (case / "checks-core").exists(), (case / "explain").exists())
     e["GENG_REFINE_EVERY_MODULE"] = "1"
     proc = subprocess.run(
         ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
