@@ -1,0 +1,297 @@
+module Geng.Front.Src exposing
+    ( Alias
+    , Annotation
+    , Class
+    , ClassMethod
+    , Constraint(..)
+    , Def(..)
+    , DocComment
+    , Docs(..)
+    , Exposed(..)
+    , Exposing(..)
+    , Expr
+    , Expr_(..)
+    , ExternImpl
+    , Import
+    , Infix
+    , Instance
+    , IntFormat(..)
+    , Module
+    , Pattern
+    , Pattern_(..)
+    , Privacy(..)
+    , RecordFieldPattern
+    , Type
+    , Type_(..)
+    , Union
+    , UnionVariant
+    , Value
+    , VarType(..)
+    , getName
+    )
+
+{-| The binary's source tree, `AST/Source.hs`, without the comments the
+formatter keeps: what canonicalize reads (geng-lang `m4-self-host.md`
+§SH40). `Geng.Front.ToSrc` makes it from the front's parser's tree; every
+way the two trees differ is there, and canonicalize's port reads this one
+as the Haskell reads its own.
+
+A string or a character is its `ES.String`, the escaped text the binary
+keeps; an integer its decimal text; a float its text.
+
+@docs Module, getName, Import, Exposing, Exposed, Privacy, Docs, DocComment, Value, Class, ClassMethod, Instance, Union, UnionVariant, Alias, Infix, Expr, Expr_, VarType, ExternImpl, Def, Pattern, Pattern_, RecordFieldPattern, IntFormat, Type, Type_, Annotation, Constraint
+
+-}
+
+import Geng.Front.Canonical as Can exposing (Located, Region)
+
+
+{-| The declarations are in the order `categorizeDecls` leaves them: each
+list in the reverse of the source's, each with its place in the source.
+-}
+type alias Module =
+    { name : Maybe (Located String)
+    , exports : Located Exposing
+    , docs : Docs
+    , imports : Array Import
+    , values : Array { order : Int, value : Located Value }
+    , classes : Array { order : Int, value : Located Class }
+    , instances : Array { order : Int, value : Located Instance }
+    , unions : Array { order : Int, value : Located Union }
+    , aliases : Array { order : Int, value : Located Alias }
+    , binops : Array (Located Infix)
+    , capabilities : Array (Located String)
+    , inlines : Array (Located String)
+    , affines : Array (Located String)
+    , measures : Array { name : Located String, source : String }
+    , candidates : Array (Located String)
+    }
+
+
+{-| -}
+getName : Module -> String
+getName m =
+    m.name |> Maybe.map .value |> Maybe.withDefault "Main"
+
+
+{-| `written` is what the Haskell's exposing comments say: the module wrote
+it, rather than it being one of the defaults.
+-}
+type alias Import =
+    { name : Located String
+    , alias : Maybe String
+    , exposing_ : Exposing
+    , written : Bool
+    }
+
+
+{-| -}
+type Exposing
+    = Open
+    | Explicit (Array Exposed)
+
+
+{-| -}
+type Exposed
+    = Lower (Located String)
+    | Upper { name : Located String, privacy : Privacy }
+    | Operator { region : Region, name : String }
+
+
+{-| -}
+type Privacy
+    = Public Region
+    | Private
+
+
+{-| -}
+type Docs
+    = NoDocs Region
+    | YesDocs { overview : DocComment, named : Array { name : String, comment : DocComment }, regioned : Array { region : Region, comment : DocComment } }
+
+
+{-| -}
+type alias DocComment =
+    Can.DocComment
+
+
+{-| -}
+type alias Value =
+    { name : Located String
+    , args : Array Pattern
+    , body : Expr
+    , annotation : Maybe Annotation
+    }
+
+
+{-| -}
+type alias Class =
+    { name : Located String
+    , param : Located String
+    , methods : Array ClassMethod
+    }
+
+
+{-| -}
+type alias ClassMethod =
+    { doc : Maybe DocComment
+    , name : Located String
+    , annotation : Annotation
+    }
+
+
+{-| -}
+type alias Instance =
+    { context : Maybe (Array (Located Constraint))
+    , head : Type
+    , methods : Array (Located Value)
+    }
+
+
+{-| -}
+type alias Union =
+    { name : Located String
+    , vars : Array (Located String)
+    , variants : Array UnionVariant
+    , derives : Array (Located String)
+    }
+
+
+{-| -}
+type alias UnionVariant =
+    { doc : Maybe DocComment
+    , name : Located String
+    , args : Array Type
+    }
+
+
+{-| -}
+type alias Alias =
+    { name : Located String
+    , vars : Array (Located String)
+    , type_ : Type
+    }
+
+
+{-| -}
+type alias Infix =
+    { op : String
+    , associativity : Can.Associativity
+    , precedence : Int
+    , name : String
+    }
+
+
+{-| -}
+type alias Expr =
+    Located Expr_
+
+
+{-| -}
+type Expr_
+    = Chr String
+    | Str String
+    | Int { value : String, format : IntFormat }
+    | Float String
+    | Var { varType : VarType, name : String }
+    | VarQual { varType : VarType, qualifier : String, name : String }
+    | Array (Array Expr)
+    | Op String
+    | Negate Expr
+    | Binops { segments : Array { expr : Expr, op : Located String }, final : Expr }
+    | Lambda { patterns : Array Pattern, body : Expr }
+    | Call { function : Expr, args : Array Expr }
+    | If { branches : Array { condition : Expr, branch : Expr }, final : Expr }
+    | Meant { reason : Located { qualifier : Maybe String, name : String }, expr : Expr }
+    | Let { defs : Array (Located Def), body : Expr }
+    | Case { subject : Expr, branches : Array { pattern : Pattern, body : Expr } }
+    | Accessor String
+    | Access { record : Expr, field : Located String }
+    | Update { record : Expr, fields : Array { field : Located String, value : Expr } }
+    | Record (Array { field : Located String, value : Expr })
+    | Parens Expr
+    | Annotated { expr : Expr, type_ : Type }
+    | Prim (Located String)
+    | Extern { impls : Array ExternImpl, body : Maybe Expr }
+
+
+{-| -}
+type VarType
+    = LowVar
+    | CapVar
+
+
+{-| -}
+type alias ExternImpl =
+    { pure : Bool
+    , language : Located String
+    , names : Array (Located String)
+    }
+
+
+{-| -}
+type Def
+    = Define { name : Located String, args : Array Pattern, body : Expr, annotation : Maybe Annotation }
+    | Destruct { pattern : Pattern, body : Expr }
+
+
+{-| -}
+type alias Pattern =
+    Located Pattern_
+
+
+{-| -}
+type Pattern_
+    = PAnything String
+    | PVar String
+    | PRecord (Array RecordFieldPattern)
+    | PAlias { pattern : Pattern, name : Located String }
+    | PCtor { region : Region, name : String, args : Array Pattern }
+    | PCtorQual { region : Region, qualifier : String, name : String, args : Array Pattern }
+    | PArray (Array Pattern)
+    | PChr String
+    | PStr String
+    | PInt { value : String, format : IntFormat }
+
+
+{-| `RFPattern`.
+-}
+type alias RecordFieldPattern =
+    Located { field : Located String, pattern : Pattern }
+
+
+{-| -}
+type IntFormat
+    = DecimalInt
+    | HexInt
+
+
+{-| -}
+type alias Type =
+    Located Type_
+
+
+{-| A predicate is its expression and its text as written.
+-}
+type Type_
+    = TLambda { argument : Type, result : Type }
+    | TVar String
+    | TType { region : Region, name : String, args : Array Type }
+    | TTypeQual { region : Region, qualifier : String, name : String, args : Array Type }
+    | TRecord { fields : Array { name : Located String, type_ : Type }, extension : Maybe (Located String) }
+    | TParens Type
+    | TNamed { colon : Maybe Region, name : Located String, type_ : Type, predicate : Maybe { expr : Expr, source : String } }
+    | TWhere { type_ : Type, predicate : { expr : Expr, source : String } }
+
+
+{-| -}
+type alias Annotation =
+    { context : Maybe (Array (Located Constraint))
+    , type_ : Type
+    }
+
+
+{-| -}
+type Constraint
+    = Constraint { region : Region, class : String, var : Located String }
+    | ConstraintQual { region : Region, qualifier : String, class : String, var : Located String }

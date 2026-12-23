@@ -2898,5 +2898,13 @@ order they were found, as `accumArray (flip (:))` builds them. Held to
 self-edges and edges to missing keys: the same components in the same
 order, all 400.
 
-Still to port: `Local`, `Expression`, `Pattern`, `Type`, `Module`,
-`NodeId`, and the instances, derivations and checks.
+Canonicalize reads `Geng.Front.Src`, the binary's `AST/Source.hs` without
+the formatter's comments, and not the parser's tree: a converter,
+`Geng.Front.ToSrc`, makes one from the other, and every difference §SH39
+found between the two trees is there (the declarations in
+`categorizeDecls`'s reversed lists, the default imports, a flat chain of
+operators, a string's escaped text, the regions the parser's tree does not
+keep), so that canonicalize's port is the Haskell's read line for line.
+
+Still to port: `ToSrc`, `Local`, `Expression`, `Pattern`, `Type`,
+`Module`, `NodeId`, and the instances, derivations and checks.
