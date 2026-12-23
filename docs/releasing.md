@@ -5751,5 +5751,28 @@ What is on the branch, in order:
    `geng-beam` (315 runs, the same two), `beam`, and `suites` (52 of 53
    beside the other three gates; `core-integration`'s timed test took
    2616 ms against 2410, and passed alone, 23 of 23).
+5. **An accessor whose field is a function crashed Core's lowering.**
+   nene's work on the `compiler` branch found it, as `|> .gen` on a record
+   whose `gen` is a function. Its report is in `open-items.md` there. The
+   program typechecks, and then `geng make` stops with "an accessor is not
+   a one-argument function", with 0.1.0 and on this branch. Core's arrows
+   are n-ary and flatten a curried one. So `.f` at
+   `{ f : Int -> Int } -> Int -> Int` has the type `TFun [record, Int] Int`,
+   and `accessor` took only a `TFun` of one argument.
+
+   It is now eta-expanded over the field's arguments, as `ctorValue` is over
+   a constructor's: `\$r $0 … -> ($r.f) $0 …`. The read is typed as the
+   field's own function and applied to the rest. `Core.Lint` takes that
+   `EApp` as any call of a function value.
+
+   `accept/accessor-of-a-function-field` covers:
+   - the report's `apply = .f`;
+   - a field of two arguments;
+   - `|> .gen`;
+   - `Array.map .f`, where the accessor's result is a function;
+   - an extensible record.
+
+   With 0.1.0's lowering the case crashes. It passes on every ready target,
+   and with `--optimize` on `geng-hs`, `geng-beam` and `geng-c`.
 
 The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.

@@ -1,0 +1,396 @@
+module Main
+
+-- exports
+  Main.main
+
+-- aliases
+  Main.Rules = { gen : (Basics.Int -> { high : Basics.Int, low : Basics.Int }), name : String.String }
+
+-- files
+  0 Main
+  1 Array
+  2 Basics
+  3 String
+
+-- typed
+  apply
+  combine
+  range
+  extensible
+  around
+  main
+
+main task
+
+
+apply : ({ f : (Basics.Int -> Basics.Int) }, Basics.Int -> Basics.Int)
+apply =
+  \$r, $0 ->
+    app
+      access .f
+        $r
+      $0
+
+around : { gen : (Basics.Int -> { high : Basics.Int, low : Basics.Int }), name : String.String }
+around =
+  record
+    .gen =
+      \n ->
+        let
+          $flow$1 =
+            prim i32_sub
+              n
+              1i32
+        in
+          let
+            $fhigh$1 =
+              prim i32_add
+                n
+                1i32
+          in
+            record
+              .high =
+                $fhigh$1
+              .low =
+                $flow$1
+    .name =
+      "around"
+
+combine : ({ op : (Basics.Int, Basics.Int -> Basics.Int) }, Basics.Int, Basics.Int -> Basics.Int)
+combine =
+  \$r, $0, $1 ->
+    app
+      access .op
+        $r
+      $0
+      $1
+
+extensible : ({ r | step : (Basics.Int -> Basics.Int) }, Basics.Int -> Basics.Int)
+extensible =
+  \$r, $0 ->
+    app
+      access .step
+        $r
+      $0
+
+range : ({ gen : (Basics.Int -> { high : Basics.Int, low : Basics.Int }), name : String.String }, Basics.Int -> { high : Basics.Int, low : Basics.Int })
+range =
+  \rules ->
+    app
+      \$r, $0 ->
+        app
+          access .gen
+            $r
+          $0
+      rules
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  let
+    r =
+      app
+        Main.range
+        Main.around
+        10i32
+  in
+    let
+      $n0 =
+        array
+          record
+            .f =
+              \x ->
+                prim i32_mul
+                  x
+                  2i32
+          record
+            .f =
+              \x ->
+                prim i32_add
+                  x
+                  100i32
+      $n1 =
+        prim arr_length
+          $n0
+      $n2 =
+        app
+          Array.mapHelp
+          \$r, $0 ->
+            app
+              access .f
+                $r
+              $0
+          $n0
+          0i32
+          $n1
+          prim tr_new
+            $n1
+      fields =
+        prim tr_to_array
+          $n2
+    in
+      let
+        $n3 =
+          prim arr_length
+            fields
+        $n4 =
+          app
+            Array.mapHelp
+            \g ->
+              app
+                g
+                5i32
+            fields
+            0i32
+            $n3
+            prim tr_new
+              $n3
+        applied =
+          prim tr_to_array
+            $n4
+      in
+        app
+          Console.write
+          let
+            $n26 =
+              app
+                String.join
+                "
+"
+                array
+                  let
+                    $n5 =
+                      record
+                        .f =
+                          \x ->
+                            prim i32_add
+                              x
+                              1i32
+                    $n6 =
+                      app
+                        access .f
+                          $n5
+                        2i32
+                  in
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n6
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n7 =
+                              app
+                                String.intDigits
+                                $n6
+                          in
+                            prim str_append
+                              "-"
+                              $n7
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n6
+
+                  let
+                    $n9 =
+                      record
+                        .op =
+                          \a, b ->
+                            let
+                              $n8 =
+                                prim i32_mul
+                                  a
+                                  10i32
+                            in
+                              prim i32_add
+                                $n8
+                                b
+                    $n10 =
+                      app
+                        access .op
+                          $n9
+                        4i32
+                        7i32
+                  in
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $n10
+                          0i32
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n11 =
+                              app
+                                String.intDigits
+                                $n10
+                          in
+                            prim str_append
+                              "-"
+                              $n11
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n10
+
+                  let
+                    $n18 =
+                      access .name
+                        Main.around
+                  in
+                    let
+                      $n15 =
+                        let
+                          $m2 =
+                            prim i32_lt
+                              access .low
+                                r
+                              0i32
+                        in
+                          case
+                            $m2
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n12 =
+                                  app
+                                    String.intDigits
+                                    access .low
+                                      r
+                              in
+                                prim str_append
+                                  "-"
+                                  $n12
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  access .low
+                                    r
+
+                      $n14 =
+                        let
+                          $m3 =
+                            prim i32_lt
+                              access .high
+                                r
+                              0i32
+                        in
+                          case
+                            $m3
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n13 =
+                                  app
+                                    String.intDigits
+                                    access .high
+                                      r
+                              in
+                                prim str_append
+                                  "-"
+                                  $n13
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  access .high
+                                    r
+
+                      $n16 =
+                        prim str_append
+                          " "
+                          $n14
+                      $n17 =
+                        prim str_append
+                          $n15
+                          $n16
+                      $n19 =
+                        prim str_append
+                          " "
+                          $n17
+                    in
+                      prim str_append
+                        $n18
+                        $n19
+                  app
+                    String.join
+                    " "
+                    let
+                      $n20 =
+                        String.fromInt
+                    in
+                      let
+                        $n21 =
+                          prim arr_length
+                            applied
+                      in
+                        let
+                          $n22 =
+                            app
+                              Array.mapHelp
+                              $n20
+                              applied
+                              0i32
+                              $n21
+                              prim tr_new
+                                $n21
+                        in
+                          prim tr_to_array
+                            $n22
+                  let
+                    $n23 =
+                      record
+                        .other =
+                          "unused"
+                        .step =
+                          \x ->
+                            prim i32_sub
+                              x
+                              3i32
+                    $n24 =
+                      app
+                        access .step
+                          $n23
+                        10i32
+                  in
+                    let
+                      $m4 =
+                        prim i32_lt
+                          $n24
+                          0i32
+                    in
+                      case
+                        $m4
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n25 =
+                              app
+                                String.intDigits
+                                $n24
+                          in
+                            prim str_append
+                              "-"
+                              $n25
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n24
+
+          in
+            prim str_append
+              $n26
+              "
+"
+

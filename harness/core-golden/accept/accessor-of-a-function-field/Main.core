@@ -1,0 +1,211 @@
+module Main
+
+-- exports
+  Main.main
+
+-- aliases
+  Main.Rules = { gen : (Basics.Int -> { high : Basics.Int, low : Basics.Int }), name : String.String }
+
+-- files
+  0 Main
+
+-- typed
+  apply
+  combine
+  range
+  extensible
+  around
+  main
+
+main task
+
+
+apply : ({ f : (Basics.Int -> Basics.Int) }, Basics.Int -> Basics.Int)
+apply =
+  \$r, $0 ->
+    app
+      access .f
+        $r
+      $0
+
+around : { gen : (Basics.Int -> { high : Basics.Int, low : Basics.Int }), name : String.String } as Main.Rules
+around =
+  record
+    .gen =
+      \n ->
+        let
+          $flow$1 =
+            app
+              Basics.$i$Num$Int$sub
+              n
+              1i32
+        in
+          let
+            $fhigh$1 =
+              app
+                Basics.$i$Num$Int$add
+                n
+                1i32
+          in
+            record
+              .high =
+                $fhigh$1
+              .low =
+                $flow$1
+    .name =
+      "around"
+
+combine : ({ op : (Basics.Int, Basics.Int -> Basics.Int) }, Basics.Int, Basics.Int -> Basics.Int)
+combine =
+  \$r, $0, $1 ->
+    app
+      access .op
+        $r
+      $0
+      $1
+
+extensible : ({ r | step : (Basics.Int -> Basics.Int) }, Basics.Int -> Basics.Int)
+extensible =
+  \$r, $0 ->
+    app
+      access .step
+        $r
+      $0
+
+range : ({ gen : (Basics.Int -> { high : Basics.Int, low : Basics.Int }), name : String.String } as Main.Rules, Basics.Int -> { high : Basics.Int, low : Basics.Int })
+range =
+  \rules ->
+    app
+      Basics.apR
+      rules
+      \$r, $0 ->
+        app
+          access .gen
+            $r
+          $0
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  let
+    r =
+      app
+        Main.range
+        Main.around
+        10i32
+  in
+    let
+      fields =
+        app
+          Array.map
+          \$r, $0 ->
+            app
+              access .f
+                $r
+              $0
+          array
+            record
+              .f =
+                \x ->
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+            record
+              .f =
+                \x ->
+                  app
+                    Basics.$i$Num$Int$add
+                    x
+                    100i32
+    in
+      let
+        applied =
+          app
+            Array.map
+            \g ->
+              app
+                g
+                5i32
+            fields
+      in
+        app
+          Console.write
+          app
+            String.$i$Appendable$String$append
+            app
+              String.join
+              "
+"
+              array
+                app
+                  String.fromInt
+                  app
+                    Main.apply
+                    record
+                      .f =
+                        \x ->
+                          app
+                            Basics.$i$Num$Int$add
+                            x
+                            1i32
+                    2i32
+                app
+                  String.fromInt
+                  app
+                    Main.combine
+                    record
+                      .op =
+                        \a, b ->
+                          app
+                            Basics.$i$Num$Int$add
+                            app
+                              Basics.$i$Num$Int$mul
+                              a
+                              10i32
+                            b
+                    4i32
+                    7i32
+                app
+                  String.$i$Appendable$String$append
+                  access .name
+                    Main.around
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        access .low
+                          r
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.fromInt
+                          access .high
+                            r
+                app
+                  String.join
+                  " "
+                  app
+                    Array.map
+                    String.fromInt
+                    applied
+                app
+                  String.fromInt
+                  app
+                    Main.extensible
+                    record
+                      .other =
+                        "unused"
+                      .step =
+                        \x ->
+                          app
+                            Basics.$i$Num$Int$sub
+                            x
+                            3i32
+                    10i32
+            "
+"
+
