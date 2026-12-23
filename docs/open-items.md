@@ -9036,7 +9036,9 @@ every milestone piece starts (a survey that is meant to find things):
       every node type, so `Main`'s dumped constraint solves in 24.5 s natively
       where it took 14.9 s before `32f384140` (bisected); with no id worked
       out it takes 16.0 s, and with the table answering at once and the keys
-      still built, 25.5 s. The way out is a key that is not a string: the
+      still built, 25.5 s; `perf` puts 48.8% of the run under the key
+      helpers and the table, half of it collections. The way out is a key
+      that is not a string: the
       tag, the names and the children's ids handed to the table as they
       are, hashed there, and copied only the first time.
 - [ ] **An accessor whose field is a function crashes Core's lowering**

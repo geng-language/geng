@@ -3218,6 +3218,22 @@ The table costs nothing. The keys cost about 9 s: `tCon`, `tFun`,
 `tRecord` and the rest build each node's key as a string, a tag, every
 child's id in decimal and the qualified name, joined, and the solver's
 `Names` makes a Core type for every node type, which on `Main` are records
-of hundreds of fields. Taken from the binary (`32f384140`'s commit message
+of hundreds of fields.
+
+**Profiled** (`perf record -e cycles:u --call-graph fp`, once nene's
+`perf_event_paranoid` was 1; at 2 no call graph and no hardware counter
+could be opened), HEAD on the same input, 24,876 samples:
+
+- 82.6% is under `Names.typeToBoth`, the node types made for the result,
+  canonical and Core both; the unification, `Solve.solve`, is 1.2%;
+- 48.8% passes through `Geng.Core`'s key helpers (`ids`, `str`, `qual`,
+  the constructors) or the C table, half of that (24.0% of all) in a
+  collection those allocations started; the leaves are the string appends
+  (7.1%), `memmove` (8.7%), `String.intDigits` writing the ids in decimal
+  (3.5%) and the table (4.5%);
+- collections are 42.3% in all.
+
+It agrees with the ablation, which saves 8.5 s net (the inclusive 12 s
+counts collections that would partly come anyway). Taken from the binary (`32f384140`'s commit message
 says every gate passed), the passes on the front end's Core were not
 measured for it; the solver is where it shows. It is in the register.
