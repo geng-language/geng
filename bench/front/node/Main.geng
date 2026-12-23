@@ -45,13 +45,13 @@ run vars fs =
         list
             |> String.lines
             |> Array.keepIf (\line -> not (String.isEmpty line))
-            |> Array.map (one fs from to)
+            |> Array.map (one fs (var "FRONT_BRIEF" /= "") from to)
             |> Task.sequence
             |> Task.map (\_ -> {})
 
 
-one : FileSystem.Permission -> String -> String -> String -> Task String {}
-one fs from to line =
+one : FileSystem.Permission -> Bool -> String -> String -> String -> Task String {}
+one fs brief from to line =
     when String.split "\t" line is
         [ package, name ] ->
             let
@@ -69,14 +69,42 @@ one fs from to line =
                             , source = source
                             , ifaces = Array.foldl (\i acc -> Dict.set i.name i.iface acc) Dict.empty ifaces
                             }
+
+                    -- only this is kept past the text's writing, so that a
+                    -- large module's text can be collected before the
+                    -- constraint is made
+                    canonical =
+                        made.canonical
+
+                    suffix =
+                        made.suffix
+
+                    text =
+                        Bytes.flatten (Array.map Bytes.fromString made.text)
                 in
                 Task.await (FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString (to ++ "/" ++ package)) |> Task.mapError FileSystem.errorToString) <| \_ ->
-                    FileSystem.writeFile fs (Bytes.flatten (Array.map Bytes.fromString made.text)) (Path.fromPosixString (to ++ "/" ++ base ++ made.suffix))
-                        |> Task.mapError FileSystem.errorToString
-                        |> Task.map (\_ -> {})
+                Task.await (write fs text (to ++ "/" ++ base ++ suffix)) <| \_ ->
+                    when canonical is
+                        Just numbered ->
+                            let
+                                solve =
+                                    FrontAll.constrainAndSolve brief numbered
+                            in
+                            Task.await (write fs solve.dump (to ++ "/" ++ base ++ ".solve.pb")) <| \_ ->
+                                write fs (Bytes.fromString solve.solved) (to ++ "/" ++ base ++ ".solved.txt")
+
+                        Nothing ->
+                            Task.succeed {}
 
         _ ->
             Task.fail ("FRONT_LIST: not a package and a module: " ++ line)
+
+
+write : FileSystem.Permission -> Bytes -> String -> Task String {}
+write fs data path =
+    FileSystem.writeFile fs data (Path.fromPosixString path)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\_ -> {})
 
 
 iface : FileSystem.Permission -> String -> { name : String, home : String } -> Task String { name : String, iface : FrontAll.Interface }

@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -3047,3 +3047,67 @@ takes 2 min 44 s and 18.5 GB resident; the run gives it 24 GB.
 The whole run with puritty takes 8 min 11 s on nene, the dumps included.
 Step 3 is done: canonicalize and numbering in Geng give the binary's
 canonical module, or its errors, byte for byte, on all of it.
+
+## SH41 · P4 step 4: constraints in Geng (2026-12-23, on nene)
+
+`Type/Constrain/` is ported into `internal/front` as `Geng.Front.Constrain`
+(`Type`, `Pattern`, `Expression`, `Module`), building `internal/solve`'s
+constraint (`Geng.Solve.Type`) from the numbered canonical module, with its
+variables, as `Geng.Solve.Read.Input`: what the solver takes from a dump.
+The front now depends on `github.com/geng-language/solve`.
+
+- **Variables.** The Haskell's are union-find points made in `IO`. Here a
+  variable is a number and its content, made through a small state (`Gen`)
+  and numbered in the order made. The dump numbers them in the order its
+  encoder meets them, so which number a variable is made with reaches
+  neither the dump nor, as measured below, the solve.
+- **`Instantiate.fromSrcType`** is a pure function here, a variable the names
+  do not hold a `PlaceHolder` where the Haskell's `!` would crash.
+- **A prim's name.** `CForeign` names a `@prim` by `Core.Prim.primName`, the
+  name it was written under. The front's `VarPrim` kept only the op's
+  `Show`, so it keeps the written name too, in a field the dump does not
+  show (`prim`).
+- **`Geng.Front.Constrain.Dump`** is `Type.SolveDump.writeConstraint`'s walk,
+  over the same tables in the same order, written with the generated
+  `Geng.Solve.V1.encodeDump`: a string, a module and a variable numbered
+  when first met, a type and a canonical type once for each distinct entry
+  (keyed by the fields that make its bytes), a constraint every time. The
+  generated encoder writes what the Haskell's hand-written one does
+  (implicit fields left out at their default, a set oneof and a message
+  always written, repeated scalars packed), which the bytes confirm.
+
+`bench/front` now dumps with `GENG_DUMP_SOLVE` too (`GENG_DUMP_SOLVE_BRIEF`
+for puritty, whose `Main` solved in full is gigabytes of text), and the
+driver writes, for each module canonicalize accepts, its `.solve.pb` and
+what `Geng.Solve` makes of the front's constraint, given it directly and not
+through the dump, as `.solved.txt`. Each is held to the binary's, for every
+module the binary solved.
+
+| what | modules | canonical the same | constraints | the same | solves the same |
+|---|---:|---:|---:|---:|---:|
+| the corpus and every standard package | 1,077 | 1,077 | 948 | 948 | 948 |
+| and puritty's `Main` (puritty `47300b21`) | 1,344 | 1,344 | 1,215 | 1,215 | 1,215 |
+
+A module with no constraint is one the binary refused before it solved:
+canonicalize's errors, or `checkCapabilities`'. The comparison on kept
+dumps, puritty included, takes 10 min 31 s; with the dumps, 31 min 56 s.
+(The corpus counts one module more than §SH40's 1,076, with the same
+dumps' rules; not looked into.) Step 4 is done: the constraint in Geng is
+the binary's byte for byte on all of it, and `Geng.Solve` given it directly
+solves it to the binary's text.
+
+**Where puritty's `Main` spends.** The driver on it alone: 2 min 44 s and
+18.5 GB with canonicalize only (§SH40); 2 min 52 s and 19.2 GB with the
+constraint made and not encoded; 10 min 31 s and 19.1 GB with it encoded;
+8 min 54 s and 19.4 GB with it encoded and solved, the canonical text
+written before the constraint is made so that it is not held beside the
+solve (held beside it, the driver ran out of a 20 GB heap). So making the
+constraint takes about 8 s, and the 6 to 7½ minutes are the encoder: like
+the `Show`, it walks each alias's expansion every time a type names it,
+where the Haskell's `StableName` memo walks each shared value once. The
+encoder is the bench's oracle only; the compiler will give the constraint
+to the solver as it is.
+
+**Found on the way.** An accessor whose field is a function crashes Core's
+lowering, in the tree and in 0.1.0 (`open-items.md`); `Constrain.Pattern`
+writes a lambda for now.

@@ -1,0 +1,916 @@
+module Geng.Front.Constrain.Dump exposing (dump, encode)
+
+{-| A constraint written as `GENG_DUMP_SOLVE` writes it, the binary's
+`Type.SolveDump.writeConstraint`, for the front's constraint to be held to
+the binary's byte for byte (geng-lang `m4-self-host.md` §SH41).
+
+The walk is the Haskell's: the module first, then the constraint, each
+part after what it names. A string, a module and a variable are numbered
+the first time they are met; a type and a canonical type are written once
+for every distinct entry, as the Haskell's bytes are compared; a
+constraint is written every time.
+
+@docs encode, dump
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Solve.Read as Read
+import Geng.Solve.Type as T
+import Geng.Solve.V1 as V1
+import Protobuf.Encode
+import UInt32
+
+
+{-| The `.solve.pb` the binary writes for this constraint. -}
+encode : Read.Input -> Bytes
+encode input =
+    Protobuf.Encode.encode V1.encodeDump (dump input)
+
+
+type alias St =
+    { contents : Array T.Content
+    , strings : Dict String Int
+    , stringList : Dict Int String
+    , modules : Dict String Int
+    , moduleList : Dict Int V1.ModuleRef
+    , vars : Dict Int Int
+    , varList : Dict Int V1.Variable
+    , types : Dict String Int
+    , typeList : Dict Int V1.Type
+    , cans : Dict String Int
+    , canList : Dict Int V1.CanType
+    , conList : Dict Int V1.Constraint
+    , nStrings : Int
+    , nModules : Int
+    , nVars : Int
+    , nTypes : Int
+    , nCans : Int
+    , nCons : Int
+    }
+
+
+type alias Enc a =
+    St -> { st : St, value : a }
+
+
+ok : a -> Enc a
+ok a =
+    \st -> { st = st, value = a }
+
+
+andThen : (a -> Enc b) -> Enc a -> Enc b
+andThen f enc =
+    \st ->
+        let
+            made =
+                enc st
+        in
+        f made.value made.st
+
+
+map : (a -> b) -> Enc a -> Enc b
+map f enc =
+    andThen (\a -> ok (f a)) enc
+
+
+traverse : (a -> Enc b) -> Array a -> Enc (Array b)
+traverse f items =
+    \st ->
+        let
+            done =
+                Array.foldl
+                    (\item acc ->
+                        let
+                            made =
+                                f item acc.st
+                        in
+                        { st = made.st, values = Array.pushLast made.value acc.values }
+                    )
+                    { st = st, values = [] }
+                    items
+        in
+        { st = done.st, value = done.values }
+
+
+u : Int -> UInt32
+u =
+    UInt32.fromInt
+
+
+us : Array Int -> Array UInt32
+us =
+    Array.map UInt32.fromInt
+
+
+keyOf : String -> Array Int -> String
+keyOf kind ints =
+    kind ++ String.join "," (Array.map String.fromInt ints)
+
+
+{-| The `Dump` message. -}
+dump : Read.Input -> V1.Dump
+dump input =
+    let
+        start =
+            { contents = input.variables
+            , strings = Dict.empty
+            , stringList = Dict.empty
+            , modules = Dict.empty
+            , moduleList = Dict.empty
+            , vars = Dict.empty
+            , varList = Dict.empty
+            , types = Dict.empty
+            , typeList = Dict.empty
+            , cans = Dict.empty
+            , canList = Dict.empty
+            , conList = Dict.empty
+            , nStrings = 0
+            , nModules = 0
+            , nVars = 0
+            , nTypes = 0
+            , nCans = 0
+            , nCons = 0
+            }
+
+        made =
+            (moduleRef input.home |> andThen (\m -> con input.constraint |> map (\_ -> m))) start
+
+        st =
+            made.st
+    in
+    V1.Dump
+        { strings = Dict.values st.stringList
+        , modules = Dict.values st.moduleList
+        , module_ = u made.value
+        , variables = Dict.values st.varList
+        , types = Dict.values st.typeList
+        , canTypes = Dict.values st.canList
+        , constraints = Dict.values st.conList
+        , unknown_fields = []
+        }
+
+
+-- STRINGS, MODULES AND VARIABLES
+
+
+str : String -> Enc Int
+str s =
+    \st ->
+        when Dict.get s st.strings is
+            Just i ->
+                { st = st, value = i }
+
+            Nothing ->
+                let
+                    i =
+                        st.nStrings + 1
+                in
+                { st = { st | strings = Dict.set s i st.strings, stringList = Dict.set i s st.stringList, nStrings = i }, value = i }
+
+
+maybeName : Maybe String -> Enc Int
+maybeName m =
+    when m is
+        Just s ->
+            str s
+
+        Nothing ->
+            ok 0
+
+
+moduleRef : T.ModuleName -> Enc Int
+moduleRef home =
+    str home.package
+        |> andThen
+            (\p ->
+                str home.module_
+                    |> andThen
+                        (\n ->
+                            \st ->
+                                let
+                                    key =
+                                        keyOf "" [ p, n ]
+                                in
+                                when Dict.get key st.modules is
+                                    Just i ->
+                                        { st = st, value = i }
+
+                                    Nothing ->
+                                        let
+                                            i =
+                                                st.nModules + 1
+                                        in
+                                        { st =
+                                            { st
+                                                | nModules = i
+                                                , modules = Dict.set key i st.modules
+                                                , moduleList = Dict.set i (V1.ModuleRef { package = u p, name = u n, unknown_fields = [] }) st.moduleList
+                                            }
+                                        , value = i
+                                        }
+                        )
+            )
+
+
+classNames : T.Classes -> Array V1.ClassName
+classNames cs =
+    Array.map
+        (\c ->
+            if c == T.num then
+                V1.ClassNameNum
+
+            else if c == T.integral then
+                V1.ClassNameIntegral
+
+            else if c == T.fractional then
+                V1.ClassNameFractional
+
+            else
+                V1.ClassNameBits
+        )
+        (T.classList cs)
+
+
+var : T.Var -> Enc Int
+var v =
+    \st ->
+        when Dict.get v st.vars is
+            Just i ->
+                { st = st, value = i }
+
+            Nothing ->
+                let
+                    entry =
+                        when Array.get v st.contents is
+                            Just (T.FlexVar n) ->
+                                maybeName n |> map (\nameIndex -> { kind = V1.VariableKindFlex, name = nameIndex, classes = [] })
+
+                            Just (T.FlexSuper s) ->
+                                maybeName s.name |> map (\nameIndex -> { kind = V1.VariableKindFlexSuper, name = nameIndex, classes = classNames s.classes })
+
+                            Just (T.RigidVar n) ->
+                                str n |> map (\nameIndex -> { kind = V1.VariableKindRigid, name = nameIndex, classes = [] })
+
+                            Just (T.RigidSuper s) ->
+                                str s.name |> map (\nameIndex -> { kind = V1.VariableKindRigidSuper, name = nameIndex, classes = classNames s.classes })
+
+                            _ ->
+                                ok { kind = V1.VariableKindFlex, name = 0, classes = [] }
+
+                    made =
+                        entry st
+
+                    after =
+                        made.st
+
+                    i =
+                        after.nVars
+                in
+                { st =
+                    { after
+                        | nVars = i + 1
+                        , vars = Dict.set v i after.vars
+                        , varList = Dict.set i (V1.Variable { kind = made.value.kind, name = u made.value.name, classes = made.value.classes, unknown_fields = [] }) after.varList
+                    }
+                , value = i
+                }
+
+
+-- TYPES
+
+
+pushType : String -> V1.Type_Type -> Enc Int
+pushType key entry =
+    \st ->
+        when Dict.get key st.types is
+            Just i ->
+                { st = st, value = i }
+
+            Nothing ->
+                let
+                    i =
+                        st.nTypes
+                in
+                { st = { st | nTypes = i + 1, types = Dict.set key i st.types, typeList = Dict.set i (V1.Type { type_ = Just entry, unknown_fields = [] }) st.typeList }, value = i }
+
+
+typ : T.Type -> Enc Int
+typ t =
+    when t is
+        T.PlaceHolder n ->
+            str n |> andThen (\i -> pushType (keyOf "P" [ i ]) (V1.Type_Placeholder (u i)))
+
+        T.AliasN a ->
+            moduleRef a.home
+                |> andThen
+                    (\h ->
+                        str a.name
+                            |> andThen
+                                (\nm ->
+                                    traverse (\x -> str x.name) a.args
+                                        |> andThen
+                                            (\names ->
+                                                traverse (\x -> typ x.tipe) a.args
+                                                    |> andThen
+                                                        (\types ->
+                                                            typ a.real
+                                                                |> andThen
+                                                                    (\r ->
+                                                                        pushType (keyOf "A" ([ h, nm, r, Array.length names ] ++ names ++ types))
+                                                                            (V1.Type_Alias (V1.AliasN { home = u h, name = u nm, argNames = us names, argTypes = us types, real = u r, unknown_fields = [] }))
+                                                                    )
+                                                        )
+                                            )
+                                )
+                    )
+
+        T.VarN v ->
+            var v |> andThen (\i -> pushType (keyOf "V" [ i ]) (V1.Type_Var (u i)))
+
+        T.AppN a ->
+            moduleRef a.home
+                |> andThen
+                    (\h ->
+                        str a.name
+                            |> andThen
+                                (\nm ->
+                                    traverse typ a.args
+                                        |> andThen (\args -> pushType (keyOf "C" ([ h, nm ] ++ args)) (V1.Type_App (V1.AppN { home = u h, name = u nm, args = us args, unknown_fields = [] })))
+                                )
+                    )
+
+        T.FunN f ->
+            typ f.arg
+                |> andThen (\x -> typ f.result |> andThen (\y -> pushType (keyOf "F" [ x, y ]) (V1.Type_Fun (V1.FunN { arg = u x, result = u y, unknown_fields = [] }))))
+
+        T.EmptyRecordN closure ->
+            closureEnc closure |> andThen (\c -> pushType (keyOf "E" c.key) (V1.Type_EmptyRecord c.value))
+
+        T.RecordN r ->
+            traverse str (Dict.keys r.fields)
+                |> andThen
+                    (\names ->
+                        traverse typ (Dict.values r.fields)
+                            |> andThen
+                                (\types ->
+                                    typ r.ext
+                                        |> andThen
+                                            (\e ->
+                                                pushType (keyOf "R" ([ e, Array.length names ] ++ names ++ types))
+                                                    (V1.Type_Record (V1.RecordN { fieldNames = us names, fieldTypes = us types, ext = u e, unknown_fields = [] }))
+                                            )
+                                )
+                    )
+
+
+closureEnc : T.Closure -> Enc { key : Array Int, value : V1.Closure }
+closureEnc closure =
+    let
+        wrap c =
+            V1.Closure { closure = Just c, unknown_fields = [] }
+    in
+    when closure is
+        T.Born ->
+            ok { key = [ 1 ], value = wrap (V1.Closure_Born True) }
+
+        T.Written ->
+            ok { key = [ 2 ], value = wrap (V1.Closure_Written True) }
+
+        T.Refined r ->
+            moduleRef r.home
+                |> andThen (\h -> str r.name |> map (\nm -> { key = [ 3, h, nm ], value = wrap (V1.Closure_Refined (V1.Refined { home = u h, name = u nm, unknown_fields = [] })) }))
+
+
+pushCan : String -> V1.CanType_Type -> Enc Int
+pushCan key entry =
+    \st ->
+        when Dict.get key st.cans is
+            Just i ->
+                { st = st, value = i }
+
+            Nothing ->
+                let
+                    i =
+                        st.nCans
+                in
+                { st = { st | nCans = i + 1, cans = Dict.set key i st.cans, canList = Dict.set i (V1.CanType { type_ = Just entry, unknown_fields = [] }) st.canList }, value = i }
+
+
+canType : T.CanType -> Enc Int
+canType t =
+    when t is
+        T.TLambda l ->
+            canType l.arg
+                |> andThen (\x -> canType l.result |> andThen (\y -> pushCan (keyOf "L" [ x, y ]) (V1.CanType_Lambda (V1.TLambda { arg = u x, result = u y, unknown_fields = [] }))))
+
+        T.TVar n ->
+            str n |> andThen (\i -> pushCan (keyOf "V" [ i ]) (V1.CanType_Var (u i)))
+
+        T.TType x ->
+            moduleRef x.home
+                |> andThen
+                    (\h ->
+                        str x.name
+                            |> andThen
+                                (\nm ->
+                                    traverse canType x.args
+                                        |> andThen (\args -> pushCan (keyOf "T" ([ h, nm ] ++ args)) (V1.CanType_Con (V1.TType { home = u h, name = u nm, args = us args, unknown_fields = [] })))
+                                )
+                    )
+
+        T.TRecord r ->
+            let
+                fields =
+                    Dict.values r.fields
+
+                orders =
+                    Array.map .order fields
+            in
+            traverse str (Dict.keys r.fields)
+                |> andThen
+                    (\names ->
+                        traverse (\f -> canType f.tipe) fields
+                            |> andThen
+                                (\types ->
+                                    maybeName r.ext
+                                        |> andThen
+                                            (\e ->
+                                                pushCan (keyOf "R" ([ e, Array.length names ] ++ names ++ orders ++ types))
+                                                    (V1.CanType_Record (V1.TRecord { fieldNames = us names, fieldOrders = us orders, fieldTypes = us types, ext = u e, unknown_fields = [] }))
+                                            )
+                                )
+                    )
+
+        T.TAlias a ->
+            let
+                body =
+                    when a.aliasType is
+                        T.Holey h ->
+                            { filled = False, nominal = h.nominal, tipe = h.tipe }
+
+                        T.Filled f ->
+                            { filled = True, nominal = f.nominal, tipe = f.tipe }
+            in
+            moduleRef a.home
+                |> andThen
+                    (\h ->
+                        str a.name
+                            |> andThen
+                                (\nm ->
+                                    traverse (\x -> str x.name) a.args
+                                        |> andThen
+                                            (\names ->
+                                                traverse (\x -> canType x.tipe) a.args
+                                                    |> andThen
+                                                        (\types ->
+                                                            canType body.tipe
+                                                                |> andThen
+                                                                    (\b ->
+                                                                        pushCan (keyOf "A" ([ h, nm, b, flag body.filled, flag body.nominal, Array.length names ] ++ names ++ types))
+                                                                            (V1.CanType_Alias
+                                                                                (V1.TAlias { home = u h, name = u nm, argNames = us names, argTypes = us types, filled = body.filled, nominal = body.nominal, body = u b, unknown_fields = [] })
+                                                                            )
+                                                                    )
+                                                        )
+                                            )
+                                )
+                    )
+
+
+flag : Bool -> Int
+flag b =
+    if b then
+        1
+
+    else
+        0
+
+
+annotationEnc : T.Annotation -> Enc V1.Annotation
+annotationEnc a =
+    traverse
+        (\v ->
+            str v.name
+                |> andThen
+                    (\nm ->
+                        traverse (\c -> moduleRef c.home |> andThen (\h -> str c.name |> map (\cn -> V1.ClassRef { home = u h, name = u cn, unknown_fields = [] }))) v.classes
+                            |> map (\cs -> V1.FreeVar { name = u nm, classes = cs, unknown_fields = [] })
+                    )
+        )
+        a.vars
+        |> andThen (\vars -> canType a.tipe |> map (\i -> V1.Annotation { vars = vars, type_ = u i, unknown_fields = [] }))
+
+
+-- CONSTRAINTS
+
+
+region : T.Region -> Maybe V1.Region
+region r =
+    Just (regionMsg r)
+
+
+regionMsg : T.Region -> V1.Region
+regionMsg r =
+    V1.Region { startRow = u r.startRow, startCol = u r.startCol, endRow = u r.endRow, endCol = u r.endCol, unknown_fields = [] }
+
+
+pushCon : V1.Constraint_Constraint -> Enc Int
+pushCon entry =
+    \st ->
+        let
+            i =
+                st.nCons
+        in
+        { st = { st | nCons = i + 1, conList = Dict.set i (V1.Constraint { constraint = Just entry, unknown_fields = [] }) st.conList }, value = i }
+
+
+con : T.Constraint -> Enc Int
+con c =
+    when c is
+        T.CTrue ->
+            pushCon (V1.Constraint_True True)
+
+        T.CSaveTheEnvironment ->
+            pushCon (V1.Constraint_SaveTheEnvironment True)
+
+        T.CEqual e ->
+            categoryEnc e.category
+                |> andThen
+                    (\cat ->
+                        typ e.tipe
+                            |> andThen
+                                (\ti ->
+                                    expectedEnc e.expected
+                                        |> andThen
+                                            (\ex ->
+                                                pushCon (V1.Constraint_Equal (V1.CEqual { region = region e.region, category = Just cat, type_ = u ti, expected = Just ex, unknown_fields = [] }))
+                                            )
+                                )
+                    )
+
+        T.CLocal l ->
+            str l.name
+                |> andThen
+                    (\nm ->
+                        expectedEnc l.expected
+                            |> andThen (\ex -> pushCon (V1.Constraint_Local (V1.CLocal { region = region l.region, name = u nm, expected = Just ex, unknown_fields = [] })))
+                    )
+
+        T.CForeign f ->
+            str f.name
+                |> andThen
+                    (\nm ->
+                        annotationEnc f.annotation
+                            |> andThen
+                                (\an ->
+                                    expectedEnc f.expected
+                                        |> andThen
+                                            (\ex ->
+                                                pushCon (V1.Constraint_Foreign (V1.CForeign { region = region f.region, name = u nm, annotation = Just an, expected = Just ex, unknown_fields = [] }))
+                                            )
+                                )
+                    )
+
+        T.CPattern p ->
+            pCategoryEnc p.category
+                |> andThen
+                    (\cat ->
+                        typ p.tipe
+                            |> andThen
+                                (\ti ->
+                                    pExpectedEnc p.expected
+                                        |> andThen
+                                            (\ex ->
+                                                pushCon (V1.Constraint_Pattern (V1.CPattern { region = region p.region, category = Just cat, type_ = u ti, expected = Just ex, unknown_fields = [] }))
+                                            )
+                                )
+                    )
+
+        T.CNode n ->
+            typ n.tipe |> andThen (\ti -> pushCon (V1.Constraint_Node (V1.CNode { id = u n.id, region = region n.region, type_ = u ti, unknown_fields = [] })))
+
+        T.CLiteral l ->
+            typ l.tipe
+                |> andThen
+                    (\ti ->
+                        pushCon
+                            (V1.Constraint_Literal
+                                (V1.CLiteral { inPattern = l.site == T.InPattern, region = region l.region, value = l.value, type_ = u ti, unknown_fields = [] })
+                            )
+                    )
+
+        T.CRestrict inner ->
+            con inner |> andThen (\i -> pushCon (V1.Constraint_Restrict (u i)))
+
+        T.CAnd cs ->
+            traverse con cs |> andThen (\ids -> pushCon (V1.Constraint_And (V1.CAnd { constraints = us ids, unknown_fields = [] })))
+
+        T.CLet l ->
+            traverse var l.rigids
+                |> andThen
+                    (\rs ->
+                        traverse var l.flexes
+                            |> andThen
+                                (\fs ->
+                                    traverse
+                                        (\h ->
+                                            str h.name
+                                                |> andThen (\nm -> typ h.tipe |> map (\ti -> V1.HeaderEntry { name = u nm, region = region h.region, type_ = u ti, unknown_fields = [] }))
+                                        )
+                                        l.header
+                                        |> andThen
+                                            (\hs ->
+                                                con l.headerCon
+                                                    |> andThen
+                                                        (\h ->
+                                                            con l.bodyCon
+                                                                |> andThen
+                                                                    (\b ->
+                                                                        pushCon
+                                                                            (V1.Constraint_Let
+                                                                                (V1.CLet { rigids = us rs, flexes = us fs, header = hs, headerCon = u h, bodyCon = u b, unknown_fields = [] })
+                                                                            )
+                                                                    )
+                                                        )
+                                            )
+                                )
+                    )
+
+
+expectedEnc : T.Expected T.Type -> Enc V1.Expected
+expectedEnc expected =
+    let
+        wrap e =
+            V1.Expected { expected = Just e, unknown_fields = [] }
+    in
+    when expected is
+        T.NoExpectation t ->
+            typ t |> map (\i -> wrap (V1.Expected_NoExpectation (u i)))
+
+        T.FromContext f ->
+            contextEnc f.context
+                |> andThen
+                    (\cx ->
+                        typ f.tipe |> map (\i -> wrap (V1.Expected_FromContext (V1.FromContext { region = region f.region, context = Just cx, type_ = u i, unknown_fields = [] })))
+                    )
+
+        T.FromAnnotation a ->
+            str a.name
+                |> andThen
+                    (\nm ->
+                        typ a.tipe
+                            |> map
+                                (\i ->
+                                    let
+                                        sub =
+                                            when a.sub is
+                                                T.TypedIfBranch ix ->
+                                                    V1.SubContext_TypedIfBranch (u ix)
+
+                                                T.TypedCaseBranch ix ->
+                                                    V1.SubContext_TypedCaseBranch (u ix)
+
+                                                T.TypedBody ->
+                                                    V1.SubContext_TypedBody True
+                                    in
+                                    wrap
+                                        (V1.Expected_FromAnnotation
+                                            (V1.FromAnnotation
+                                                { name = u nm
+                                                , arity = u a.arity
+                                                , sub = Just (V1.SubContext { sub = Just sub, unknown_fields = [] })
+                                                , type_ = u i
+                                                , unknown_fields = []
+                                                }
+                                            )
+                                        )
+                                )
+                    )
+
+
+contextEnc : T.Context -> Enc V1.Context
+contextEnc context =
+    let
+        wrap c =
+            V1.Context { context = Just c, unknown_fields = [] }
+
+        named make n =
+            str n |> map (\i -> wrap (make (u i)))
+    in
+    when context is
+        T.ArrayEntry ix ->
+            ok (wrap (V1.Context_ArrayEntry (u ix)))
+
+        T.Negate ->
+            ok (wrap (V1.Context_Negate True))
+
+        T.OpLeft n ->
+            named V1.Context_OpLeft n
+
+        T.OpRight n ->
+            named V1.Context_OpRight n
+
+        T.IfCondition ->
+            ok (wrap (V1.Context_IfCondition True))
+
+        T.IfBranch ix ->
+            ok (wrap (V1.Context_IfBranch (u ix)))
+
+        T.CaseBranch ix ->
+            ok (wrap (V1.Context_CaseBranch (u ix)))
+
+        T.CallArity c ->
+            maybeNameEnc c.callee |> map (\m -> wrap (V1.Context_CallArity (V1.CallArity { callee = Just m, arity = u c.arity, unknown_fields = [] })))
+
+        T.CallArg c ->
+            maybeNameEnc c.callee |> map (\m -> wrap (V1.Context_CallArg (V1.CallArg { callee = Just m, index = u c.index, unknown_fields = [] })))
+
+        T.RecordAccess r ->
+            maybeName r.record
+                |> andThen
+                    (\rec ->
+                        str r.field
+                            |> map
+                                (\f ->
+                                    wrap
+                                        (V1.Context_RecordAccess
+                                            (V1.RecordAccess { recordRegion = region r.recordRegion, record = u rec, fieldRegion = region r.fieldRegion, field = u f, unknown_fields = [] })
+                                        )
+                                )
+                    )
+
+        T.RecordUpdateKeys keys ->
+            traverse (\k -> str k.name) keys
+                |> map
+                    (\names ->
+                        wrap
+                            (V1.Context_RecordUpdateKeys
+                                (V1.RecordUpdateKeys { names = us names, regions = Array.map (\k -> regionMsg k.region) keys, unknown_fields = [] })
+                            )
+                    )
+
+        T.RecordUpdateValue n ->
+            named V1.Context_RecordUpdateValue n
+
+        T.Destructure ->
+            ok (wrap (V1.Context_Destructure True))
+
+        T.AnnotationContext ->
+            ok (wrap (V1.Context_Annotation True))
+
+        T.Refinement n ->
+            named V1.Context_Refinement n
+
+
+maybeNameEnc : T.MaybeName -> Enc V1.MaybeName
+maybeNameEnc m =
+    let
+        wrap n =
+            V1.MaybeName { name = Just n, unknown_fields = [] }
+    in
+    when m is
+        T.FuncName n ->
+            str n |> map (\i -> wrap (V1.MaybeName_FuncName (u i)))
+
+        T.CtorName n ->
+            str n |> map (\i -> wrap (V1.MaybeName_CtorName (u i)))
+
+        T.OpName n ->
+            str n |> map (\i -> wrap (V1.MaybeName_OpName (u i)))
+
+        T.NoName ->
+            ok (wrap (V1.MaybeName_NoName True))
+
+
+categoryEnc : T.Category -> Enc V1.Category
+categoryEnc category =
+    let
+        wrap c =
+            V1.Category { category = Just c, unknown_fields = [] }
+
+        plain c =
+            ok (wrap c)
+
+        named make n =
+            str n |> map (\i -> wrap (make (u i)))
+    in
+    when category is
+        T.CatArray ->
+            plain (V1.Category_Array True)
+
+        T.CatNumber ->
+            plain (V1.Category_Number True)
+
+        T.CatFloat ->
+            plain (V1.Category_Float True)
+
+        T.CatString ->
+            plain (V1.Category_String True)
+
+        T.CatChar ->
+            plain (V1.Category_Char True)
+
+        T.CatIf ->
+            plain (V1.Category_If True)
+
+        T.CatCase ->
+            plain (V1.Category_Case True)
+
+        T.CallResult m ->
+            maybeNameEnc m |> map (\n -> wrap (V1.Category_CallResult n))
+
+        T.CatLambda ->
+            plain (V1.Category_Lambda True)
+
+        T.Accessor n ->
+            named V1.Category_Accessor n
+
+        T.Access n ->
+            named V1.Category_Access n
+
+        T.CatRecord ->
+            plain (V1.Category_Record True)
+
+        T.Effects ->
+            plain (V1.Category_Effects True)
+
+        T.Local n ->
+            named V1.Category_Local n
+
+        T.Foreign n ->
+            named V1.Category_Foreign n
+
+        T.Annotated ->
+            plain (V1.Category_Annotated True)
+
+
+pExpectedEnc : T.PExpected T.Type -> Enc V1.PExpected
+pExpectedEnc expected =
+    let
+        wrap e =
+            V1.PExpected { expected = Just e, unknown_fields = [] }
+    in
+    when expected is
+        T.PNoExpectation t ->
+            typ t |> map (\i -> wrap (V1.PExpected_NoExpectation (u i)))
+
+        T.PFromContext f ->
+            pContextEnc f.context
+                |> andThen
+                    (\cx ->
+                        typ f.tipe |> map (\i -> wrap (V1.PExpected_FromContext (V1.PFromContext { region = region f.region, context = Just cx, type_ = u i, unknown_fields = [] })))
+                    )
+
+
+pContextEnc : T.PContext -> Enc V1.PContext
+pContextEnc context =
+    let
+        wrap c =
+            V1.PContext { context = Just c, unknown_fields = [] }
+
+        named make n ix =
+            str n |> map (\i -> wrap (make (V1.PNamedIndex { name = u i, index = u ix, unknown_fields = [] })))
+    in
+    when context is
+        T.PTypedArg a ->
+            named V1.PContext_TypedArg a.name a.index
+
+        T.PCaseMatch ix ->
+            ok (wrap (V1.PContext_CaseMatch (u ix)))
+
+        T.PCtorArg a ->
+            named V1.PContext_CtorArg a.name a.index
+
+        T.PArrayEntry ix ->
+            ok (wrap (V1.PContext_ArrayEntry (u ix)))
+
+
+pCategoryEnc : T.PCategory -> Enc V1.PCategory
+pCategoryEnc category =
+    let
+        wrap c =
+            ok (V1.PCategory { category = Just c, unknown_fields = [] })
+    in
+    when category is
+        T.PRecord ->
+            wrap (V1.PCategory_Record True)
+
+        T.PArray ->
+            wrap (V1.PCategory_Array True)
+
+        T.PCtor n ->
+            str n |> andThen (\i -> wrap (V1.PCategory_Ctor (u i)))
+
+        T.PInt ->
+            wrap (V1.PCategory_Int True)
+
+        T.PStr ->
+            wrap (V1.PCategory_Str True)
+
+        T.PChr ->
+            wrap (V1.PCategory_Chr True)
+
+        T.PBool ->
+            wrap (V1.PCategory_Bool True)

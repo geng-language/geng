@@ -1,0 +1,357 @@
+module Geng.Front.Constrain.Type exposing
+    ( Gen
+    , Header
+    , Vars
+    , andThen
+    , annotation
+    , arrayType
+    , bool
+    , canType
+    , char
+    , emptyVars
+    , exists
+    , flexFractional
+    , flexNumber
+    , flexVar
+    , fromSrcType
+    , headerOf
+    , indexedTraverse
+    , map
+    , map2
+    , nameToFlex
+    , nameToRigid
+    , ok
+    , region
+    , run
+    , string
+    , traverse
+    , traverseDict
+    )
+
+{-| What `Type/Constrain` takes from `Type.Type` and `Type.Instantiate`
+(geng-lang `m4-self-host.md` §SH41): the variables a constraint is made
+with, the types it names, and a canonical type made the solver's.
+
+A variable is a number and its content, as `Geng.Solve.Read` gives the
+solver one. The Haskell's are union-find points made in `IO`; which number
+each gets does not reach the dump, which numbers them in the order it
+meets them, so here they are numbered in the order they are made.
+
+@docs Gen, Vars, emptyVars, run, ok, map, map2, andThen, traverse, indexedTraverse, traverseDict, flexVar, flexNumber, flexFractional, nameToFlex, nameToRigid, exists, Header, headerOf, fromSrcType, annotation, canType, region, arrayType, bool, char, string
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Solve.Type as T
+
+
+-- VARIABLES
+
+
+{-| The variables made so far, each with its content. -}
+type alias Vars =
+    { next : Int
+    , contents : Dict Int T.Content
+    }
+
+
+{-| -}
+emptyVars : Vars
+emptyVars =
+    { next = 0, contents = Dict.empty }
+
+
+{-| Something made with new variables. -}
+type alias Gen a =
+    Vars -> { vars : Vars, value : a }
+
+
+{-| -}
+run : Gen a -> { variables : Array T.Content, value : a }
+run gen =
+    let
+        made =
+            gen emptyVars
+    in
+    { variables = Dict.values made.vars.contents, value = made.value }
+
+
+{-| -}
+ok : a -> Gen a
+ok a =
+    \vars -> { vars = vars, value = a }
+
+
+{-| -}
+map : (a -> b) -> Gen a -> Gen b
+map f gen =
+    \vars ->
+        let
+            made =
+                gen vars
+        in
+        { vars = made.vars, value = f made.value }
+
+
+{-| -}
+map2 : (a -> b -> c) -> Gen a -> Gen b -> Gen c
+map2 f ga gb =
+    ga |> andThen (\a -> gb |> map (\b -> f a b))
+
+
+{-| -}
+andThen : (a -> Gen b) -> Gen a -> Gen b
+andThen f gen =
+    \vars ->
+        let
+            made =
+                gen vars
+        in
+        f made.value made.vars
+
+
+{-| Each in order. -}
+traverse : (a -> Gen b) -> Array a -> Gen (Array b)
+traverse f items =
+    indexedTraverse (\_ a -> f a) items
+
+
+{-| Each in order, with its place. -}
+indexedTraverse : (Int -> a -> Gen b) -> Array a -> Gen (Array b)
+indexedTraverse f items =
+    \vars ->
+        let
+            done =
+                Array.foldl
+                    (\item acc ->
+                        let
+                            made =
+                                f acc.index item acc.vars
+                        in
+                        { index = acc.index + 1, vars = made.vars, values = Array.pushLast made.value acc.values }
+                    )
+                    { index = 0, vars = vars, values = [] }
+                    items
+        in
+        { vars = done.vars, value = done.values }
+
+
+{-| Each value in key order, as `Map.traverseWithKey` goes. -}
+traverseDict : (String -> a -> Gen b) -> Dict String a -> Gen (Dict String b)
+traverseDict f dict =
+    traverse (\pair -> f pair.key pair.value |> map (\b -> { key = pair.key, value = b })) (Dict.foldr (\k v acc -> Array.pushFirst { key = k, value = v } acc) [] dict)
+        |> map (\pairs -> Array.foldl (\p acc -> Dict.set p.key p.value acc) Dict.empty pairs)
+
+
+fresh : T.Content -> Gen T.Var
+fresh content =
+    \vars ->
+        { vars = { next = vars.next + 1, contents = Dict.set vars.next content vars.contents }
+        , value = vars.next
+        }
+
+
+{-| `mkFlexVar`. -}
+flexVar : Gen T.Var
+flexVar =
+    fresh (T.FlexVar Nothing)
+
+
+{-| `mkFlexNumber`. -}
+flexNumber : Gen T.Var
+flexNumber =
+    fresh (T.FlexSuper { classes = T.num, name = Nothing })
+
+
+{-| `mkFlexFractional`. -}
+flexFractional : Gen T.Var
+flexFractional =
+    fresh (T.FlexSuper { classes = T.fractional, name = Nothing })
+
+
+classesOf : Array Can.Class -> T.Classes
+classesOf classes =
+    T.classesOf (Array.map (\c -> { home = c.home, name = c.name }) classes)
+
+
+{-| `nameToFlex`: a class the solver knows makes it a super. -}
+nameToFlex : String -> Array Can.Class -> Gen T.Var
+nameToFlex name classes =
+    let
+        cs =
+            classesOf classes
+    in
+    if cs == 0 then
+        fresh (T.FlexVar (Just name))
+
+    else
+        fresh (T.FlexSuper { classes = cs, name = Just name })
+
+
+{-| `nameToRigid`. -}
+nameToRigid : String -> Array Can.Class -> Gen T.Var
+nameToRigid name classes =
+    let
+        cs =
+            classesOf classes
+    in
+    if cs == 0 then
+        fresh (T.RigidVar name)
+
+    else
+        fresh (T.RigidSuper { classes = cs, name = name })
+
+
+{-| `exists`. -}
+exists : Array T.Var -> T.Constraint -> T.Constraint
+exists flexes constraint =
+    T.CLet { rigids = [], flexes = flexes, header = [], headerCon = constraint, bodyCon = T.CTrue }
+
+
+{-| A `CLet`'s header while it is made, by name. -}
+type alias Header =
+    Dict String { region : T.Region, tipe : T.Type }
+
+
+{-| The header in name order, as the solver takes it. -}
+headerOf : Header -> Array T.HeaderEntry
+headerOf header =
+    Dict.foldr (\name h acc -> Array.pushFirst { name = name, region = h.region, tipe = h.tipe } acc) [] header
+
+
+-- TYPES
+
+
+{-| -}
+region : Can.Region -> T.Region
+region r =
+    { startRow = r.start.row, startCol = r.start.col, endRow = r.end.row, endCol = r.end.col }
+
+
+{-| `Array a`. -}
+arrayType : T.Type -> T.Type
+arrayType entry =
+    T.AppN { home = T.arrayHome, name = "Array", args = [ entry ] }
+
+
+{-| -}
+bool : T.Type
+bool =
+    T.AppN { home = T.basics, name = "Bool", args = [] }
+
+
+{-| -}
+char : T.Type
+char =
+    T.AppN { home = T.charHome, name = "Char", args = [] }
+
+
+{-| -}
+string : T.Type
+string =
+    T.AppN { home = T.stringHome, name = "String", args = [] }
+
+
+{-| `Instantiate.fromSrcType`. A variable the names do not hold, which the
+Haskell's `!` would crash on, is a `PlaceHolder`.
+-}
+fromSrcType : Dict String T.Type -> Can.Type -> T.Type
+fromSrcType freeVars source =
+    when source is
+        Can.TLambda l ->
+            T.FunN { arg = fromSrcType freeVars l.argument, result = fromSrcType freeVars l.result }
+
+        Can.TVar name ->
+            Dict.get name freeVars |> Maybe.withDefault (T.PlaceHolder name)
+
+        Can.TType t ->
+            T.AppN { home = t.home, name = t.name, args = Array.map (fromSrcType freeVars) t.args }
+
+        Can.TAlias a ->
+            let
+                args =
+                    Array.map (\x -> { name = x.name, tipe = fromSrcType freeVars x.type_ }) a.args
+
+                body =
+                    when a.aliasType is
+                        Can.Filled f ->
+                            { nominal = f.nominal, real = fromSrcType freeVars f.type_ }
+
+                        Can.Holey h ->
+                            { nominal = h.nominal, real = fromSrcType (Array.foldl (\x acc -> Dict.set x.name x.tipe acc) Dict.empty args) h.type_ }
+            in
+            T.AliasN { home = a.home, name = a.name, args = args, real = nominalBody a.home a.name body.nominal body.real }
+
+        Can.TRecord r ->
+            T.RecordN
+                { fields = Array.foldl (\f acc -> Dict.set f.key (fromSrcType freeVars f.value.type_) acc) Dict.empty r.fields
+                , ext =
+                    when r.extension is
+                        Nothing ->
+                            T.EmptyRecordN T.Written
+
+                        Just ext ->
+                            Dict.get ext freeVars |> Maybe.withDefault (T.PlaceHolder ext)
+                }
+
+
+nominalBody : Can.ModuleName -> String -> Bool -> T.Type -> T.Type
+nominalBody home name nominal real =
+    if nominal then
+        when real is
+            T.RecordN r ->
+                when r.ext is
+                    T.EmptyRecordN _ ->
+                        T.RecordN { fields = r.fields, ext = T.EmptyRecordN (T.Refined { home = home, name = name }) }
+
+                    _ ->
+                        real
+
+            _ ->
+                real
+
+    else
+        real
+
+
+{-| A canonical annotation, the solver's. -}
+annotation : Can.Annotation -> T.Annotation
+annotation a =
+    { vars = Array.map (\v -> { name = v.key, classes = Array.map (\c -> { home = c.home, name = c.name }) v.value }) a.freeVars
+    , tipe = canType a.type_
+    }
+
+
+{-| A canonical type, the solver's. -}
+canType : Can.Type -> T.CanType
+canType t =
+    when t is
+        Can.TLambda l ->
+            T.TLambda { arg = canType l.argument, result = canType l.result }
+
+        Can.TVar name ->
+            T.TVar name
+
+        Can.TType x ->
+            T.TType { home = x.home, name = x.name, args = Array.map canType x.args }
+
+        Can.TRecord r ->
+            T.TRecord
+                { fields = Array.foldl (\f acc -> Dict.set f.key { order = f.value.order, tipe = canType f.value.type_ } acc) Dict.empty r.fields
+                , ext = r.extension
+                }
+
+        Can.TAlias a ->
+            T.TAlias
+                { home = a.home
+                , name = a.name
+                , args = Array.map (\x -> { name = x.name, tipe = canType x.type_ }) a.args
+                , aliasType =
+                    when a.aliasType is
+                        Can.Holey h ->
+                            T.Holey { nominal = h.nominal, tipe = canType h.type_ }
+
+                        Can.Filled f ->
+                            T.Filled { nominal = f.nominal, tipe = canType f.type_ }
+                }

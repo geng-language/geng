@@ -9028,6 +9028,15 @@ every milestone piece starts (a survey that is meant to find things):
       `Terminal.Native.nurseryOf` reads the manifest a second time instead.
       When stage 0 is a release with the field, the field replaces the
       read.
+- [ ] **An accessor whose field is a function crashes Core's lowering**
+      (found in `m4-self-host.md` §SH41, 2026-12-23). `apply : { f : Int ->
+      Int } -> Int -> Int` with `apply = .f` typechecks, then the compiler
+      stops with `Core.Lower.Expression: an accessor is not a one-argument
+      function`, in the tree and in 0.1.0: Core flattens the accessor's type
+      to `TFun [record, Int] Int`, and `accessor` takes only `TFun [record]
+      result`. The fix is to eta-expand over the rest, `\r a -> r.f a`, as
+      `ctorValue` does for a constructor. `internal/front`'s
+      `Constrain.Pattern` writes `\acc -> acc.gen` until then.
 - [ ] **The Geng parser refuses a two-argument variant the binary parses**
       (`m4-self-host.md` §SH40). `type T = T Int Int` is a parse error in
       `std/compiler`'s parser and `CustomTypeTooManyParams` in canonicalize

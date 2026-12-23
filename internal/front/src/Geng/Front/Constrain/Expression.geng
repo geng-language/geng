@@ -1,0 +1,1158 @@
+module Geng.Front.Constrain.Expression exposing
+    ( constrain
+    , constrainCtorElement
+    , constrainCtorRefinement
+    , constrainDef
+    , constrainFieldElement
+    , constrainRecursiveDefs
+    )
+
+{-| `Type/Constrain/Expression.hs`: the constraint an expression makes, and
+a definition's (geng-lang `m4-self-host.md` §SH41).
+
+@docs constrain, constrainDef, constrainRecursiveDefs, constrainCtorRefinement, constrainFieldElement, constrainCtorElement
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Type as CanType
+import Geng.Front.Constrain.Pattern as Pattern
+import Geng.Front.Constrain.Type as G exposing (Gen)
+import Geng.Solve.Type as T
+
+
+{-| The rigid variables of the signatures around, by name. -}
+type alias Rtv =
+    Dict String T.Type
+
+
+{-| -}
+constrain : Rtv -> Can.Expr -> T.Expected T.Type -> Gen T.Constraint
+constrain rtv expr expected =
+    constrainHelp rtv expr.region expr.value expected
+        |> G.map (\c -> T.CAnd [ T.CNode { id = expr.id, region = G.region expr.region, tipe = expectedType expected }, c ])
+
+
+recordDefType : Int -> Can.Region -> T.Type -> T.Constraint -> T.Constraint
+recordDefType nid region tipe constraint =
+    T.CAnd [ T.CNode { id = nid, region = G.region region, tipe = tipe }, constraint ]
+
+
+{-| A literal directly under a `Negate`, with the sign in it. -}
+foldNegation : Can.Expr -> Can.Expr
+foldNegation expr =
+    when expr.value is
+        Can.Int value ->
+            { expr | value = Can.Int (negateText value) }
+
+        _ ->
+            expr
+
+
+negateText : String -> String
+negateText value =
+    if value == "0" then
+        value
+
+    else if String.startsWith "-" value then
+        String.dropFirst 1 value
+
+    else
+        "-" ++ value
+
+
+expectedType : T.Expected T.Type -> T.Type
+expectedType expected =
+    when expected is
+        T.NoExpectation t ->
+            t
+
+        T.FromContext c ->
+            c.tipe
+
+        T.FromAnnotation a ->
+            a.tipe
+
+
+foreign : T.Region -> String -> Can.Annotation -> T.Expected T.Type -> Gen T.Constraint
+foreign region name annotation expected =
+    G.ok (T.CForeign { region = region, name = name, annotation = G.annotation annotation, expected = expected })
+
+
+constrainHelp : Rtv -> Can.Region -> Can.Expr_ -> T.Expected T.Type -> Gen T.Constraint
+constrainHelp rtv canRegion expression expected =
+    let
+        region =
+            G.region canRegion
+    in
+    when expression is
+        Can.VarLocal name ->
+            G.ok (T.CLocal { region = region, name = name, expected = expected })
+
+        Can.VarTopLevel v ->
+            G.ok (T.CLocal { region = region, name = v.name, expected = expected })
+
+        Can.VarKernel _ ->
+            G.ok T.CTrue
+
+        Can.VarPrim v ->
+            foreign region v.prim v.annotation expected
+
+        Can.VarExtern v ->
+            foreign region v.name v.annotation expected
+
+        Can.VarForeign v ->
+            foreign region v.name v.annotation expected
+
+        Can.VarMethod v ->
+            foreign region v.name v.annotation expected
+
+        Can.VarCtor v ->
+            foreign region v.name v.annotation expected
+
+        Can.VarDebug v ->
+            foreign region v.name v.annotation expected
+
+        Can.VarOperator v ->
+            foreign region v.op v.annotation expected
+
+        Can.Str _ ->
+            G.ok (T.CEqual { region = region, category = T.CatString, tipe = G.string, expected = expected })
+
+        Can.Chr _ ->
+            G.ok (T.CEqual { region = region, category = T.CatChar, tipe = G.char, expected = expected })
+
+        Can.Int value ->
+            G.flexNumber
+                |> G.map
+                    (\var ->
+                        G.exists [ var ]
+                            (T.CAnd
+                                [ T.CEqual { region = region, category = T.CatNumber, tipe = T.VarN var, expected = expected }
+                                , T.CLiteral { site = T.InExpression, region = region, value = value, tipe = T.VarN var }
+                                ]
+                            )
+                    )
+
+        Can.Float _ ->
+            G.flexFractional
+                |> G.map (\var -> G.exists [ var ] (T.CEqual { region = region, category = T.CatFloat, tipe = T.VarN var, expected = expected }))
+
+        Can.Array elements ->
+            constrainList rtv region elements expected
+
+        Can.Annotated a ->
+            constrainAnnotated rtv region a.expr a.annotation.freeVars a.annotation.type_ expected
+
+        Can.Negate inner ->
+            G.flexNumber
+                |> G.andThen
+                    (\numberVar ->
+                        let
+                            numberType =
+                                T.VarN numberVar
+                        in
+                        constrain rtv (foldNegation inner) (T.FromContext { region = region, context = T.Negate, tipe = numberType })
+                            |> G.map
+                                (\numberCon ->
+                                    G.exists [ numberVar ]
+                                        (T.CAnd [ numberCon, T.CEqual { region = region, category = T.CatNumber, tipe = numberType, expected = expected } ])
+                                )
+                    )
+
+        Can.Binop b ->
+            constrainBinop rtv region b.op b.annotation b.left b.right expected
+
+        Can.Lambda l ->
+            constrainLambda rtv region l.patterns l.body expected
+
+        Can.Call c ->
+            constrainCall rtv region c.function c.args expected
+
+        Can.If i ->
+            constrainIf rtv region i.branches i.final expected
+
+        Can.Case c ->
+            constrainCase rtv region c.subject c.branches expected
+
+        Can.Let l ->
+            constrain rtv l.body expected |> G.andThen (constrainDef rtv l.def)
+
+        Can.LetRec l ->
+            constrain rtv l.body expected |> G.andThen (constrainRecursiveDefs rtv l.defs)
+
+        Can.LetDestruct l ->
+            constrain rtv l.body expected |> G.andThen (constrainDestruct rtv region l.pattern l.value)
+
+        Can.Accessor field ->
+            G.map2
+                (\extVar fieldVar ->
+                    let
+                        fieldType =
+                            T.VarN fieldVar
+
+                        recordType =
+                            T.RecordN { fields = Dict.singleton field fieldType, ext = T.VarN extVar }
+                    in
+                    G.exists [ fieldVar, extVar ]
+                        (T.CEqual { region = region, category = T.Accessor field, tipe = T.FunN { arg = recordType, result = fieldType }, expected = expected })
+                )
+                G.flexVar
+                G.flexVar
+
+        Can.Access a ->
+            G.map2 (\extVar fieldVar -> { extVar = extVar, fieldVar = fieldVar }) G.flexVar G.flexVar
+                |> G.andThen
+                    (\v ->
+                        G.flexVar
+                            |> G.andThen
+                                (\recordVar ->
+                                    let
+                                        field =
+                                            a.field.value
+
+                                        fieldType =
+                                            T.VarN v.fieldVar
+
+                                        recordType =
+                                            T.RecordN { fields = Dict.singleton field fieldType, ext = T.VarN v.extVar }
+
+                                        context =
+                                            T.RecordAccess { recordRegion = G.region a.record.region, record = getAccessName a.record, fieldRegion = G.region a.field.region, field = field }
+                                    in
+                                    constrain rtv a.record (T.FromContext { region = region, context = context, tipe = T.VarN recordVar })
+                                        |> G.map
+                                            (\recordCon ->
+                                                G.exists [ v.fieldVar, v.extVar, recordVar ]
+                                                    (T.CAnd
+                                                        [ T.CEqual { region = region, category = T.CatRecord, tipe = T.VarN recordVar, expected = T.NoExpectation recordType }
+                                                        , recordCon
+                                                        , T.CEqual { region = region, category = T.Access field, tipe = fieldType, expected = expected }
+                                                        ]
+                                                    )
+                                            )
+                                )
+                    )
+
+        Can.Update u ->
+            constrainUpdate rtv region u.record u.fields expected
+
+        Can.Record fields ->
+            constrainRecord rtv region fields expected
+
+
+-- ANNOTATED
+
+
+newNamesOf : Rtv -> Can.FreeVars -> Can.FreeVars
+newNamesOf rtv freeVars =
+    Array.keepIf (\v -> not (Dict.member v.key rtv)) freeVars
+
+
+makeVars : (String -> Array Can.Class -> Gen T.Var) -> Can.FreeVars -> Gen (Array { name : String, var : T.Var })
+makeVars make names =
+    G.traverse (\v -> make v.key v.value |> G.map (\var -> { name = v.key, var = var })) names
+
+
+withVars : Rtv -> Array { name : String, var : T.Var } -> Rtv
+withVars rtv vars =
+    Array.foldl
+        (\v acc ->
+            if Dict.member v.name acc then
+                acc
+
+            else
+                Dict.set v.name (T.VarN v.var) acc
+        )
+        rtv
+        vars
+
+
+constrainAnnotated : Rtv -> T.Region -> Can.Expr -> Can.FreeVars -> Can.Type -> T.Expected T.Type -> Gen T.Constraint
+constrainAnnotated rtv region inner freeVars srcType expected =
+    let
+        newNames =
+            newNamesOf rtv freeVars
+    in
+    makeVars G.nameToRigid newNames
+        |> G.andThen
+            (\newRigids ->
+                let
+                    newRtv =
+                        withVars rtv newRigids
+
+                    tipe =
+                        G.fromSrcType newRtv srcType
+                in
+                constrain newRtv inner (T.FromContext { region = region, context = T.AnnotationContext, tipe = tipe })
+                    |> G.andThen
+                        (\innerCon ->
+                            if Array.isEmpty newRigids then
+                                G.ok (T.CAnd [ innerCon, T.CEqual { region = region, category = T.Annotated, tipe = tipe, expected = expected } ])
+
+                            else
+                                makeVars G.nameToFlex newNames
+                                    |> G.map
+                                        (\newFlexes ->
+                                            T.CAnd
+                                                [ T.CLet { rigids = Array.map .var newRigids, flexes = [], header = [], headerCon = innerCon, bodyCon = T.CTrue }
+                                                , G.exists (Array.map .var newFlexes)
+                                                    (T.CEqual { region = region, category = T.Annotated, tipe = G.fromSrcType (withVars rtv newFlexes) srcType, expected = expected })
+                                                ]
+                                        )
+                        )
+            )
+
+
+-- LAMBDA
+
+
+patternLet : Pattern.State -> T.Constraint -> T.Constraint
+patternLet state bodyCon =
+    T.CLet { rigids = [], flexes = state.vars, header = G.headerOf state.headers, headerCon = T.CAnd (Array.reverse state.revCons), bodyCon = bodyCon }
+
+
+constrainLambda : Rtv -> T.Region -> Array Can.Pattern -> Can.Expr -> T.Expected T.Type -> Gen T.Constraint
+constrainLambda rtv region args body expected =
+    argsHelp args Pattern.emptyState
+        |> G.andThen
+            (\a ->
+                constrain rtv body (T.NoExpectation a.result)
+                    |> G.map
+                        (\bodyCon ->
+                            G.exists a.vars
+                                (T.CAnd
+                                    [ patternLet a.state bodyCon
+                                    , T.CEqual { region = region, category = T.CatLambda, tipe = a.tipe, expected = expected }
+                                    ]
+                                )
+                        )
+            )
+
+
+-- CALL
+
+
+constrainCall : Rtv -> T.Region -> Can.Expr -> Array Can.Expr -> T.Expected T.Type -> Gen T.Constraint
+constrainCall rtv region func args expected =
+    let
+        maybeName =
+            getName func
+    in
+    G.map2 (\funcVar resultVar -> { funcVar = funcVar, resultVar = resultVar }) G.flexVar G.flexVar
+        |> G.andThen
+            (\v ->
+                let
+                    funcType =
+                        T.VarN v.funcVar
+
+                    resultType =
+                        T.VarN v.resultVar
+                in
+                constrain rtv func (T.NoExpectation funcType)
+                    |> G.andThen
+                        (\funcCon ->
+                            G.indexedTraverse
+                                (\index arg ->
+                                    G.flexVar
+                                        |> G.andThen
+                                            (\argVar ->
+                                                constrain rtv arg (T.FromContext { region = region, context = T.CallArg { callee = maybeName, index = index }, tipe = T.VarN argVar })
+                                                    |> G.map (\argCon -> { var = argVar, con = argCon })
+                                            )
+                                )
+                                args
+                                |> G.map
+                                    (\made ->
+                                        let
+                                            arityType =
+                                                Array.foldr (\a acc -> T.FunN { arg = T.VarN a.var, result = acc }) resultType made
+
+                                            category =
+                                                T.CallResult maybeName
+                                        in
+                                        G.exists ([ v.funcVar, v.resultVar ] ++ Array.map .var made)
+                                            (T.CAnd
+                                                [ funcCon
+                                                , T.CEqual
+                                                    { region = G.region func.region
+                                                    , category = category
+                                                    , tipe = funcType
+                                                    , expected = T.FromContext { region = region, context = T.CallArity { callee = maybeName, arity = Array.length args }, tipe = arityType }
+                                                    }
+                                                , T.CAnd (Array.map .con made)
+                                                , T.CEqual { region = region, category = category, tipe = resultType, expected = expected }
+                                                ]
+                                            )
+                                    )
+                        )
+            )
+
+
+getName : Can.Expr -> T.MaybeName
+getName expr =
+    when expr.value is
+        Can.VarLocal name ->
+            T.FuncName name
+
+        Can.VarTopLevel v ->
+            T.FuncName v.name
+
+        Can.VarForeign v ->
+            T.FuncName v.name
+
+        Can.VarMethod v ->
+            T.FuncName v.name
+
+        Can.VarCtor v ->
+            T.CtorName v.name
+
+        Can.VarOperator v ->
+            T.OpName v.op
+
+        Can.VarKernel v ->
+            T.FuncName v.name
+
+        _ ->
+            T.NoName
+
+
+getAccessName : Can.Expr -> Maybe String
+getAccessName expr =
+    when expr.value is
+        Can.VarLocal name ->
+            Just name
+
+        Can.VarTopLevel v ->
+            Just v.name
+
+        Can.VarForeign v ->
+            Just v.name
+
+        _ ->
+            Nothing
+
+
+-- BINOP
+
+
+constrainBinop : Rtv -> T.Region -> String -> Can.Annotation -> Can.Expr -> Can.Expr -> T.Expected T.Type -> Gen T.Constraint
+constrainBinop rtv region op annotation left right expected =
+    G.map2 (\l r -> { l = l, r = r }) G.flexVar G.flexVar
+        |> G.andThen
+            (\lr ->
+                G.flexVar
+                    |> G.andThen
+                        (\answerVar ->
+                            let
+                                leftType =
+                                    T.VarN lr.l
+
+                                rightType =
+                                    T.VarN lr.r
+
+                                answerType =
+                                    T.VarN answerVar
+
+                                opCon =
+                                    T.CForeign
+                                        { region = region
+                                        , name = op
+                                        , annotation = G.annotation annotation
+                                        , expected = T.NoExpectation (T.FunN { arg = leftType, result = T.FunN { arg = rightType, result = answerType } })
+                                        }
+                            in
+                            G.map2
+                                (\leftCon rightCon ->
+                                    G.exists [ lr.l, lr.r, answerVar ]
+                                        (T.CAnd
+                                            [ opCon
+                                            , leftCon
+                                            , rightCon
+                                            , T.CEqual { region = region, category = T.CallResult (T.OpName op), tipe = answerType, expected = expected }
+                                            ]
+                                        )
+                                )
+                                (constrain rtv left (T.FromContext { region = region, context = T.OpLeft op, tipe = leftType }))
+                                (constrain rtv right (T.FromContext { region = region, context = T.OpRight op, tipe = rightType }))
+                        )
+            )
+
+
+-- ARRAYS
+
+
+constrainList : Rtv -> T.Region -> Array Can.Expr -> T.Expected T.Type -> Gen T.Constraint
+constrainList rtv region entries expected =
+    G.flexVar
+        |> G.andThen
+            (\entryVar ->
+                let
+                    entryType =
+                        T.VarN entryVar
+                in
+                G.indexedTraverse (\index e -> constrain rtv e (T.FromContext { region = region, context = T.ArrayEntry index, tipe = entryType })) entries
+                    |> G.map
+                        (\entryCons ->
+                            G.exists [ entryVar ]
+                                (T.CAnd
+                                    [ T.CAnd entryCons
+                                    , T.CEqual { region = region, category = T.CatArray, tipe = G.arrayType entryType, expected = expected }
+                                    ]
+                                )
+                        )
+            )
+
+
+-- IF
+
+
+constrainIf : Rtv -> T.Region -> Array { condition : Can.Expr, branch : Can.Expr } -> Can.Expr -> T.Expected T.Type -> Gen T.Constraint
+constrainIf rtv region branches final expected =
+    let
+        boolExpect =
+            T.FromContext { region = region, context = T.IfCondition, tipe = G.bool }
+
+        exprs =
+            Array.pushLast final (Array.map .branch branches)
+    in
+    G.traverse (\b -> constrain rtv b.condition boolExpect) branches
+        |> G.andThen
+            (\condCons ->
+                when expected is
+                    T.FromAnnotation a ->
+                        G.indexedTraverse (\index e -> constrain rtv e (T.FromAnnotation { name = a.name, arity = a.arity, sub = T.TypedIfBranch index, tipe = a.tipe })) exprs
+                            |> G.map (\branchCons -> T.CAnd [ T.CAnd condCons, T.CAnd branchCons ])
+
+                    _ ->
+                        G.flexVar
+                            |> G.andThen
+                                (\branchVar ->
+                                    let
+                                        branchType =
+                                            T.VarN branchVar
+                                    in
+                                    G.indexedTraverse (\index e -> constrain rtv e (T.FromContext { region = region, context = T.IfBranch index, tipe = branchType })) exprs
+                                        |> G.map
+                                            (\branchCons ->
+                                                G.exists [ branchVar ]
+                                                    (T.CAnd
+                                                        [ T.CAnd condCons
+                                                        , T.CAnd branchCons
+                                                        , T.CEqual { region = region, category = T.CatIf, tipe = branchType, expected = expected }
+                                                        ]
+                                                    )
+                                            )
+                                )
+            )
+
+
+-- CASE
+
+
+constrainCase : Rtv -> T.Region -> Can.Expr -> Array Can.CaseBranch -> T.Expected T.Type -> Gen T.Constraint
+constrainCase rtv region subject branches expected =
+    G.flexVar
+        |> G.andThen
+            (\ptrnVar ->
+                let
+                    ptrnType =
+                        T.VarN ptrnVar
+
+                    pExpect index =
+                        T.PFromContext { region = region, context = T.PCaseMatch index, tipe = ptrnType }
+                in
+                constrain rtv subject (T.NoExpectation ptrnType)
+                    |> G.andThen
+                        (\exprCon ->
+                            when expected is
+                                T.FromAnnotation a ->
+                                    G.indexedTraverse
+                                        (\index b -> constrainCaseBranch rtv b (pExpect index) (T.FromAnnotation { name = a.name, arity = a.arity, sub = T.TypedCaseBranch index, tipe = a.tipe }))
+                                        branches
+                                        |> G.map (\branchCons -> G.exists [ ptrnVar ] (T.CAnd (Array.pushFirst exprCon branchCons)))
+
+                                _ ->
+                                    G.flexVar
+                                        |> G.andThen
+                                            (\branchVar ->
+                                                let
+                                                    branchType =
+                                                        T.VarN branchVar
+                                                in
+                                                G.indexedTraverse
+                                                    (\index b -> constrainCaseBranch rtv b (pExpect index) (T.FromContext { region = region, context = T.CaseBranch index, tipe = branchType }))
+                                                    branches
+                                                    |> G.map
+                                                        (\branchCons ->
+                                                            G.exists [ ptrnVar, branchVar ]
+                                                                (T.CAnd
+                                                                    [ exprCon
+                                                                    , T.CAnd branchCons
+                                                                    , T.CEqual { region = region, category = T.CatCase, tipe = branchType, expected = expected }
+                                                                    ]
+                                                                )
+                                                        )
+                                            )
+                        )
+            )
+
+
+constrainCaseBranch : Rtv -> Can.CaseBranch -> T.PExpected T.Type -> T.Expected T.Type -> Gen T.Constraint
+constrainCaseBranch rtv branch pExpect bExpect =
+    Pattern.add branch.pattern pExpect Pattern.emptyState
+        |> G.andThen (\state -> constrain rtv branch.body bExpect |> G.map (patternLet state))
+
+
+-- RECORDS
+
+
+constrainRecord : Rtv -> T.Region -> Array { key : Can.Located String, value : Can.Expr } -> T.Expected T.Type -> Gen T.Constraint
+constrainRecord rtv region fields expected =
+    G.traverse
+        (\f ->
+            G.flexVar
+                |> G.andThen (\var -> constrain rtv f.value (T.NoExpectation (T.VarN var)) |> G.map (\con -> { name = f.key.value, var = var, con = con }))
+        )
+        fields
+        |> G.map
+            (\made ->
+                let
+                    recordType =
+                        T.RecordN { fields = Array.foldl (\m acc -> Dict.set m.name (T.VarN m.var) acc) Dict.empty made, ext = T.EmptyRecordN T.Born }
+                in
+                G.exists (Array.map .var made)
+                    (T.CAnd (Array.pushLast (T.CEqual { region = region, category = T.CatRecord, tipe = recordType, expected = expected }) (Array.map .con made)))
+            )
+
+
+constrainUpdate : Rtv -> T.Region -> Can.Expr -> Array { key : Can.Located String, value : Can.FieldUpdate } -> T.Expected T.Type -> Gen T.Constraint
+constrainUpdate rtv region expr fields expected =
+    G.flexVar
+        |> G.andThen
+            (\extVar ->
+                G.traverse
+                    (\f ->
+                        G.flexVar
+                            |> G.andThen
+                                (\var ->
+                                    constrain rtv f.value.value (T.FromContext { region = region, context = T.RecordUpdateValue f.key.value, tipe = T.VarN var })
+                                        |> G.map (\con -> { name = f.key.value, var = var, con = con })
+                                )
+                    )
+                    fields
+                    |> G.andThen
+                        (\made ->
+                            G.flexVar
+                                |> G.andThen
+                                    (\recordVar ->
+                                        let
+                                            recordType =
+                                                T.VarN recordVar
+
+                                            fieldsType =
+                                                T.RecordN { fields = Array.foldl (\m acc -> Dict.set m.name (T.VarN m.var) acc) Dict.empty made, ext = T.VarN extVar }
+
+                                            fieldsCon =
+                                                T.CEqual { region = region, category = T.CatRecord, tipe = recordType, expected = T.NoExpectation fieldsType }
+
+                                            recordCon =
+                                                T.CEqual { region = region, category = T.CatRecord, tipe = recordType, expected = expected }
+
+                                            keys =
+                                                Array.map (\f -> { name = f.key.value, region = G.region f.value.region }) fields
+                                        in
+                                        constrain rtv expr (T.FromContext { region = region, context = T.RecordUpdateKeys keys, tipe = recordType })
+                                            |> G.map
+                                                (\con ->
+                                                    G.exists (Array.map .var made ++ [ recordVar, extVar ])
+                                                        (T.CAnd ([ fieldsCon, con ] ++ Array.map .con made ++ [ recordCon ]))
+                                                )
+                                    )
+                        )
+            )
+
+
+-- DESTRUCTURES
+
+
+constrainDestruct : Rtv -> T.Region -> Can.Pattern -> Can.Expr -> T.Constraint -> Gen T.Constraint
+constrainDestruct rtv region pattern expr bodyCon =
+    G.flexVar
+        |> G.andThen
+            (\patternVar ->
+                let
+                    patternType =
+                        T.VarN patternVar
+                in
+                Pattern.add pattern (T.PNoExpectation patternType) Pattern.emptyState
+                    |> G.andThen
+                        (\state ->
+                            constrain rtv expr (T.FromContext { region = region, context = T.Destructure, tipe = patternType })
+                                |> G.map
+                                    (\exprCon ->
+                                        T.CRestrict
+                                            (T.CLet
+                                                { rigids = []
+                                                , flexes = Array.pushFirst patternVar state.vars
+                                                , header = G.headerOf state.headers
+                                                , headerCon = T.CAnd (Array.pushLast exprCon (Array.reverse state.revCons))
+                                                , bodyCon = bodyCon
+                                                }
+                                            )
+                                    )
+                        )
+            )
+
+
+-- DEFINITIONS
+
+
+singleHeader : Can.Located String -> T.Type -> Array T.HeaderEntry
+singleHeader name tipe =
+    [ { name = name.value, region = G.region name.region, tipe = tipe } ]
+
+
+{-| -}
+constrainDef : Rtv -> Can.Def -> T.Constraint -> Gen T.Constraint
+constrainDef rtv def bodyCon =
+    when def is
+        Can.Def d ->
+            argsHelp d.patterns Pattern.emptyState
+                |> G.andThen
+                    (\a ->
+                        constrain rtv d.body (T.NoExpectation a.result)
+                            |> G.map
+                                (\exprCon ->
+                                    let
+                                        letCon =
+                                            T.CLet { rigids = [], flexes = a.vars, header = singleHeader d.name a.tipe, headerCon = patternLet a.state exprCon, bodyCon = bodyCon }
+                                    in
+                                    recordDefType d.id
+                                        d.name.region
+                                        a.tipe
+                                        (if Array.isEmpty d.patterns then
+                                            T.CRestrict letCon
+
+                                         else
+                                            letCon
+                                        )
+                                )
+                    )
+
+        Can.TypedDef d ->
+            typedDef rtv d
+                |> G.map
+                    (\t ->
+                        T.CLet { rigids = t.rigids, flexes = [], header = singleHeader d.name t.tipe, headerCon = t.defCon, bodyCon = bodyCon }
+                    )
+
+
+{-| A signature's definition: its new rigid variables, its type, and its
+constraint, the arguments' `CLet` beside the refinements'.
+-}
+typedDef :
+    Rtv
+    -> { name : Can.Located String, freeVars : Can.FreeVars, args : Array { pattern : Can.Pattern, type_ : Can.Type }, body : Can.Expr, result : Can.Type, refinements : Array Can.Refinement }
+    -> Gen { rigids : Array T.Var, tipe : T.Type, defCon : T.Constraint }
+typedDef rtv d =
+    makeVars G.nameToRigid (newNamesOf rtv d.freeVars)
+        |> G.andThen
+            (\newRigids ->
+                let
+                    newRtv =
+                        withVars rtv newRigids
+                in
+                typedArgsHelp newRtv d.name.value 0 d.args d.result Pattern.emptyState
+                    |> G.andThen
+                        (\t ->
+                            G.map2
+                                (\exprCon refinementCon ->
+                                    { rigids = Array.map .var newRigids
+                                    , tipe = t.tipe
+                                    , defCon = T.CAnd [ patternLet t.state exprCon, refinementCon ]
+                                    }
+                                )
+                                (constrain newRtv d.body (T.FromAnnotation { name = d.name.value, arity = Array.length d.args, sub = T.TypedBody, tipe = t.result }))
+                                (constrainRefinements newRtv d.refinements)
+                        )
+            )
+
+
+constrainRefinements : Rtv -> Array Can.Refinement -> Gen T.Constraint
+constrainRefinements rtv refinements =
+    if Array.isEmpty refinements then
+        G.ok T.CTrue
+
+    else
+        let
+            bound =
+                Array.map (\r -> { name = r.name, type_ = r.type_ }) refinements
+                    ++ Array.mapAndFlatten (\r -> Array.map (\e -> { name = e.name, type_ = e.type_ }) r.enclosing) refinements
+
+            renamed predicate =
+                Array.foldr (\b p -> renameLocal b.name.value (signatureName b.name.value) p) predicate bound
+
+            types =
+                Array.foldl (\b acc -> Dict.set (signatureName b.name.value) b.type_ acc) Dict.empty bound
+
+            header =
+                Array.foldl (\b acc -> Dict.set (signatureName b.name.value) { region = G.region b.name.region, tipe = G.fromSrcType rtv b.type_ } acc) Dict.empty bound
+        in
+        G.traverse
+            (\r ->
+                when r.predicate is
+                    Nothing ->
+                        G.ok T.CTrue
+
+                    Just predicate ->
+                        constrain rtv
+                            (atInt types (renamed predicate))
+                            (T.FromContext { region = G.region predicate.region, context = T.Refinement r.name.value, tipe = G.bool })
+            )
+            refinements
+            |> G.map (\cons -> T.CLet { rigids = [], flexes = [], header = G.headerOf header, headerCon = T.CTrue, bodyCon = T.CAnd cons })
+
+
+freeVarNames : Can.Type -> Array String
+freeVarNames tipe =
+    Dict.keys (CanType.addFreeVars Dict.empty tipe)
+
+
+flexesFor : Array String -> Gen { flexes : Array T.Var, rtv : Rtv }
+flexesFor names =
+    G.traverse (\v -> G.nameToFlex v []) names
+        |> G.map
+            (\flexes ->
+                { flexes = flexes
+                , rtv = Array.foldl (\pair acc -> Dict.set pair.name (T.VarN pair.var) acc) Dict.empty (Array.map2 (\n v -> { name = n, var = v }) names flexes)
+                }
+            )
+
+
+{-| A constructor's contract, or a refined alias's predicate. -}
+constrainCtorRefinement : Can.Type -> Can.AliasRefinement -> Gen T.Constraint
+constrainCtorRefinement argType refinement =
+    let
+        region =
+            G.region refinement.predicate.region
+
+        self =
+            "$refined$" ++ refinement.name
+
+        predicate =
+            renameLocal refinement.name self refinement.predicate
+    in
+    flexesFor (freeVarNames argType)
+        |> G.andThen
+            (\f ->
+                constrain f.rtv (atInt (Dict.singleton self argType) predicate) (T.FromContext { region = region, context = T.Refinement refinement.name, tipe = G.bool })
+                    |> G.map
+                        (\predicateCon ->
+                            T.CLet
+                                { rigids = []
+                                , flexes = f.flexes
+                                , header = [ { name = self, region = region, tipe = G.fromSrcType f.rtv argType } ]
+                                , headerCon = T.CTrue
+                                , bodyCon = predicateCon
+                                }
+                        )
+            )
+
+
+{-| An element a record alias's field names. -}
+constrainFieldElement : Can.Type -> Can.FieldElement -> Gen T.Constraint
+constrainFieldElement recordType fe =
+    let
+        region =
+            G.region fe.predicate.region
+
+        self =
+            "$refined$" ++ fe.record
+
+        element =
+            "$element$" ++ fe.name
+
+        predicate =
+            renameLocal fe.name element (renameLocal fe.record self fe.predicate)
+
+        types =
+            Dict.empty |> Dict.set self recordType |> Dict.set element fe.type_
+
+        header =
+            Dict.empty
+                |> Dict.set self { region = region, tipe = G.fromSrcType Dict.empty recordType }
+                |> Dict.set element { region = region, tipe = G.fromSrcType Dict.empty fe.type_ }
+    in
+    constrain Dict.empty (atInt types predicate) (T.FromContext { region = region, context = T.Refinement fe.name, tipe = G.bool })
+        |> G.map (\predicateCon -> T.CLet { rigids = [], flexes = [], header = G.headerOf header, headerCon = T.CTrue, bodyCon = predicateCon })
+
+
+{-| An element a constructor's record's field names. -}
+constrainCtorElement : Can.Refinement -> Gen T.Constraint
+constrainCtorElement r =
+    when r.predicate is
+        Nothing ->
+            G.ok T.CTrue
+
+        Just predicate0 ->
+            let
+                region =
+                    G.region predicate0.region
+
+                element =
+                    "$element"
+
+                predicate =
+                    renameLocal r.name.value element predicate0
+            in
+            flexesFor (freeVarNames r.type_)
+                |> G.andThen
+                    (\f ->
+                        constrain f.rtv (atInt (Dict.singleton element r.type_) predicate) (T.FromContext { region = region, context = T.Refinement r.name.value, tipe = G.bool })
+                            |> G.map
+                                (\predicateCon ->
+                                    T.CLet
+                                        { rigids = []
+                                        , flexes = f.flexes
+                                        , header = [ { name = element, region = region, tipe = G.fromSrcType f.rtv r.type_ } ]
+                                        , headerCon = T.CTrue
+                                        , bodyCon = predicateCon
+                                        }
+                                )
+                    )
+
+
+signatureName : String -> String
+signatureName n =
+    "$sig$" ++ n
+
+
+renameLocal : String -> String -> Can.Expr -> Can.Expr
+renameLocal from to expr =
+    let
+        go =
+            renameLocal from to
+    in
+    { expr
+        | value =
+            when expr.value is
+                Can.VarLocal n ->
+                    if n == from then
+                        Can.VarLocal to
+
+                    else
+                        expr.value
+
+                Can.Negate inner ->
+                    Can.Negate (go inner)
+
+                Can.Call c ->
+                    Can.Call { function = go c.function, args = Array.map go c.args }
+
+                Can.Binop b ->
+                    Can.Binop { b | left = go b.left, right = go b.right }
+
+                Can.Access a ->
+                    Can.Access { a | record = go a.record }
+
+                other ->
+                    other
+    }
+
+
+atInt : Dict String Can.Type -> Can.Expr -> Can.Expr
+atInt types expr =
+    { expr
+        | value =
+            when expr.value is
+                Can.Binop b ->
+                    if CanType.equatesConditions (CanType.boolPath types) b.op b.left b.right then
+                        Can.Binop { b | annotation = boolSignature, left = atInt types b.left, right = atInt types b.right }
+
+                    else
+                        Can.Binop
+                            { b
+                                | annotation =
+                                    if b.op == "&&" || b.op == "||" then
+                                        boolSignature
+
+                                    else
+                                        b.annotation
+                                , left = atInt types b.left
+                                , right = atInt types b.right
+                            }
+
+                Can.Negate inner ->
+                    Can.Negate (atInt types inner)
+
+                Can.Call c ->
+                    Can.Call { c | args = Array.map (atInt types) c.args }
+
+                other ->
+                    other
+    }
+
+
+boolSignature : Can.Annotation
+boolSignature =
+    let
+        canBool =
+            Can.TType { home = T.basics, name = "Bool", args = [] }
+    in
+    { freeVars = [], type_ = Can.TLambda { argument = canBool, result = Can.TLambda { argument = canBool, result = canBool } } }
+
+
+-- RECURSIVE DEFINITIONS
+
+
+type alias Info =
+    { vars : Array T.Var
+    , cons : Array T.Constraint
+    , headers : G.Header
+    }
+
+
+emptyInfo : Info
+emptyInfo =
+    { vars = [], cons = [], headers = Dict.empty }
+
+
+{-| -}
+constrainRecursiveDefs : Rtv -> Array Can.Def -> T.Constraint -> Gen T.Constraint
+constrainRecursiveDefs rtv defs bodyCon =
+    let
+        argumentless def =
+            when def is
+                Can.Def d ->
+                    Array.isEmpty d.patterns
+
+                Can.TypedDef _ ->
+                    False
+    in
+    recDefsWith (Array.any argumentless defs) rtv defs bodyCon emptyInfo emptyInfo
+
+
+recDefsWith : Bool -> Rtv -> Array Can.Def -> T.Constraint -> Info -> Info -> Gen T.Constraint
+recDefsWith restricted rtv defs bodyCon rigidInfo flexInfo =
+    when Array.popFirst defs is
+        Nothing ->
+            let
+                flexHeader =
+                    G.headerOf flexInfo.headers
+
+                inner =
+                    T.CLet
+                        { rigids = []
+                        , flexes = flexInfo.vars
+                        , header = flexHeader
+                        , headerCon = T.CLet { rigids = [], flexes = [], header = flexHeader, headerCon = T.CTrue, bodyCon = T.CAnd flexInfo.cons }
+                        , bodyCon = T.CAnd [ T.CAnd rigidInfo.cons, bodyCon ]
+                        }
+            in
+            G.ok
+                (T.CLet
+                    { rigids = rigidInfo.vars
+                    , flexes = []
+                    , header = G.headerOf rigidInfo.headers
+                    , headerCon = T.CTrue
+                    , bodyCon =
+                        if restricted then
+                            T.CRestrict inner
+
+                        else
+                            inner
+                    }
+                )
+
+        Just split ->
+            when split.first is
+                Can.Def d ->
+                    argsHelp d.patterns Pattern.emptyState
+                        |> G.andThen
+                            (\a ->
+                                constrain rtv d.body (T.NoExpectation a.result)
+                                    |> G.andThen
+                                        (\exprCon ->
+                                            recDefsWith restricted
+                                                rtv
+                                                split.rest
+                                                bodyCon
+                                                rigidInfo
+                                                { vars = a.vars ++ flexInfo.vars
+                                                , cons = Array.pushFirst (recordDefType d.id d.name.region a.tipe (patternLet a.state exprCon)) flexInfo.cons
+                                                , headers = Dict.set d.name.value { region = G.region d.name.region, tipe = a.tipe } flexInfo.headers
+                                                }
+                                        )
+                            )
+
+                Can.TypedDef d ->
+                    typedDef rtv d
+                        |> G.andThen
+                            (\t ->
+                                recDefsWith restricted
+                                    rtv
+                                    split.rest
+                                    bodyCon
+                                    { vars = t.rigids ++ rigidInfo.vars
+                                    , cons = Array.pushFirst (T.CLet { rigids = t.rigids, flexes = [], header = [], headerCon = t.defCon, bodyCon = T.CTrue }) rigidInfo.cons
+                                    , headers = Dict.set d.name.value { region = G.region d.name.region, tipe = t.tipe } rigidInfo.headers
+                                    }
+                                    flexInfo
+                            )
+
+
+-- ARGUMENTS
+
+
+type alias Args =
+    { vars : Array T.Var
+    , tipe : T.Type
+    , result : T.Type
+    , state : Pattern.State
+    }
+
+
+argsHelp : Array Can.Pattern -> Pattern.State -> Gen Args
+argsHelp args state =
+    when Array.popFirst args is
+        Nothing ->
+            G.flexVar
+                |> G.map (\resultVar -> { vars = [ resultVar ], tipe = T.VarN resultVar, result = T.VarN resultVar, state = state })
+
+        Just split ->
+            G.flexVar
+                |> G.andThen
+                    (\argVar ->
+                        let
+                            argType =
+                                T.VarN argVar
+                        in
+                        Pattern.add split.first (T.PNoExpectation argType) state
+                            |> G.andThen (argsHelp split.rest)
+                            |> G.map (\a -> { a | vars = Array.pushFirst argVar a.vars, tipe = T.FunN { arg = argType, result = a.tipe } })
+                    )
+
+
+typedArgsHelp : Rtv -> String -> Int -> Array { pattern : Can.Pattern, type_ : Can.Type } -> Can.Type -> Pattern.State -> Gen { tipe : T.Type, result : T.Type, state : Pattern.State }
+typedArgsHelp rtv name index args srcResultType state =
+    when Array.popFirst args is
+        Nothing ->
+            let
+                resultType =
+                    G.fromSrcType rtv srcResultType
+            in
+            G.ok { tipe = resultType, result = resultType, state = state }
+
+        Just split ->
+            let
+                argType =
+                    G.fromSrcType rtv split.first.type_
+
+                expected =
+                    T.PFromContext { region = G.region split.first.pattern.region, context = T.PTypedArg { name = name, index = index }, tipe = argType }
+            in
+            Pattern.add split.first.pattern expected state
+                |> G.andThen (typedArgsHelp rtv name (index + 1) split.rest srcResultType)
+                |> G.map (\t -> { t | tipe = T.FunN { arg = argType, result = t.tipe } })

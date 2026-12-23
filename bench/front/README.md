@@ -1,4 +1,4 @@
-# Canonicalize in Geng against the Haskell's
+# Canonicalize and constraints in Geng against the Haskell's
 
 `docs/m4-self-host.md` §SH40, P4 step 2 of the compiler in Geng. The Haskell
 compiler, under `GENG_DUMP_INTERFACE=DIR`, writes each module's source
@@ -13,6 +13,11 @@ canonicalize ported to Geng, and the driver here runs them on the dumps.
 | `src/` | `FrontAll`: one module parsed, made the binary's source tree, canonicalized, numbered and written |
 | `node/` | the driver on node, through `FileSystem` |
 
+For each module canonicalize accepts, the driver also makes its constraint
+(`Geng.Front.Constrain`) and writes it as the binary's `GENG_DUMP_SOLVE`
+does, `.solve.pb`, and what `Geng.Solve` makes of it, given it directly, as
+`.solved.txt` (§SH41); both are held to the binary's.
+
 `./run.py` dumps the corpus (every accept and reject case, and the standard
 packages they compile, in a `GENG_HOME` of its own) and every standard
 package, each built as `harness/docs.py` builds it; builds the driver; runs
@@ -20,7 +25,8 @@ it on every module the binary canonicalized; and holds each module's file to
 the Haskell's: the same name and the same bytes. `--keep` reuses the dumps;
 `--only accept/NAME …` dumps only those cases. `--puritty CHECKOUT` dumps
 puritty's `Main` too, from the checkout's last commit: its canonical text is
-664 MB, and the driver takes 18.5 GB and nearly three minutes on it.
+664 MB, and the driver takes 19.4 GB and 8 min 54 s on it, its constraint
+encoded and solved.
 
 The canonical text is written in pieces (`Geng.Front.Show`'s `Text`), each
 at most 16M characters, since a module's can be longer than one of node's

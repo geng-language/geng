@@ -1,24 +1,32 @@
-module FrontAll exposing (Interface, Module, canonicalize, decodeInterface, importsOf)
+module FrontAll exposing (Interface, Module, canonicalize, constrainAndSolve, decodeInterface, importsOf)
 
 {-| What the driver runs on one module's dumps (geng-lang `m4-self-host.md`
 §SH40): its source parsed by the front's parser, made the binary's source
 tree, canonicalized with its imports' interfaces, numbered, and written as
 the binary writes `GENG_DUMP_CANONICAL`'s `.can.txt`, or its errors as
-`.can-errors.txt`.
+`.can-errors.txt`; and a canonical module's constraint as `GENG_DUMP_SOLVE`
+writes it, `.solve.pb`, and what `Geng.Solve` makes of it as the binary
+writes `.solved.txt` (§SH41). The constraint is made once the canonical
+text is written, so that a large module's text is not held beside it.
 -}
 
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
 import Geng.Front.Canonical.NodeId as NodeId
 import Geng.Front.Canonical.Show as CanShow
 import Geng.Front.Canonicalize.Error as Error
 import Geng.Front.Canonicalize.Module as Module
+import Geng.Front.Constrain.Dump as Dump
+import Geng.Front.Constrain.Module as Constrain
 import Geng.Front.Interface as I
 import Geng.Front.Parse.Context as Context
 import Geng.Front.Parse.Module as PM
 import Geng.Front.Result as R
 import Geng.Front.ToSrc as ToSrc
 import Geng.Interface.V1 as V1
+import Geng.Solve as Solve
+import Geng.Solve.Render as Render
 import Protobuf.Decode as Decode
 import String.Parser.Advanced as Parser
 
@@ -48,11 +56,11 @@ importsOf data =
 {-| The file's suffix and its text, in strings one after another: a large
 module's canonical text is longer than one string can be.
 -}
-canonicalize : Module -> { suffix : String, text : Array String }
+canonicalize : Module -> { suffix : String, text : Array String, canonical : Maybe Can.Module }
 canonicalize m =
     when Parser.run PM.parser Context.empty m.source is
         Err deadEnds ->
-            { suffix = ".parse-errors.txt", text = [ PM.errorsToString m.source deadEnds ] }
+            { suffix = ".parse-errors.txt", text = [ PM.errorsToString m.source deadEnds ], canonical = Nothing }
 
         Ok ast ->
             let
@@ -61,10 +69,28 @@ canonicalize m =
             in
             when result.outcome is
                 R.Good canonical ->
-                    { suffix = ".can.txt", text = Array.pushLast "\n" (CanShow.module_ (NodeId.number canonical)) }
+                    let
+                        numbered =
+                            NodeId.number canonical
+                    in
+                    { suffix = ".can.txt", text = Array.pushLast "\n" (CanShow.module_ numbered), canonical = Just numbered }
 
                 R.Bad errors ->
-                    { suffix = ".can-errors.txt", text = [ Error.showErrors errors ++ "\n" ] }
+                    { suffix = ".can-errors.txt", text = [ Error.showErrors errors ++ "\n" ], canonical = Nothing }
+
+
+{-| The constraint as the binary dumps it, and solved straight from what
+`Constrain` made, its variables numbered as they were made.
+-}
+constrainAndSolve : Bool -> Can.Module -> { dump : Bytes, solved : String }
+constrainAndSolve brief canonical =
+    let
+        input =
+            Constrain.constrain canonical
+    in
+    { dump = Dump.encode input
+    , solved = Render.result brief (Solve.run input.variables input.constraint)
+    }
 
 
 decodeInterface : Bytes -> Result String I.Interface

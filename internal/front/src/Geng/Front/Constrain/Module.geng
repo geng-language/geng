@@ -1,0 +1,149 @@
+module Geng.Front.Constrain.Module exposing (constrain)
+
+{-| `Type/Constrain/Module.hs`: a numbered canonical module's constraint,
+as the solver reads it (geng-lang `m4-self-host.md` §SH41).
+
+@docs constrain
+
+-}
+
+import Dict
+import Geng.Front.Canonical as Can
+import Geng.Front.Constrain.Expression as Expr
+import Geng.Front.Constrain.Type as G exposing (Gen)
+import Geng.Solve.Read as Read
+import Geng.Solve.Type as T
+
+
+{-| The module's constraint, with its variables, as `Geng.Solve.Read`
+gives the solver a dump's.
+-}
+constrain : Can.Module -> Read.Input
+constrain modul =
+    let
+        made =
+            G.run (constrainModule modul)
+    in
+    { home = modul.name, variables = made.variables, constraint = made.value }
+
+
+constrainModule : Can.Module -> Gen T.Constraint
+constrainModule modul =
+    let
+        aliases =
+            Array.map .value modul.aliases
+
+        contracts =
+            Array.mapAndFlatten
+                (\u ->
+                    Array.mapAndFlatten
+                        (\ctor ->
+                            when ctor.args is
+                                [ argType ] ->
+                                    when lookup ctor.name modul.ctorRefinements is
+                                        Just refinement ->
+                                            [ Expr.constrainCtorRefinement argType refinement ]
+
+                                        Nothing ->
+                                            []
+
+                                _ ->
+                                    []
+                        )
+                        u.value.alts
+                )
+                modul.unions
+
+        invariants =
+            Array.mapAndFlatten
+                (\a ->
+                    when invariantOf a is
+                        Just r ->
+                            [ Expr.constrainCtorRefinement a.type_ r ]
+
+                        Nothing ->
+                            []
+                )
+                aliases
+
+        predicates =
+            Array.mapAndFlatten
+                (\a ->
+                    when { refinement = a.refinement, invariant = invariantOf a } is
+                        { refinement = Just r, invariant = Nothing } ->
+                            [ Expr.constrainCtorRefinement a.type_ r ]
+
+                        _ ->
+                            []
+                )
+                aliases
+
+        elements =
+            Array.mapAndFlatten
+                (\a ->
+                    if Array.isEmpty a.vars then
+                        Array.map (Expr.constrainFieldElement a.type_) a.elements
+
+                    else
+                        []
+                )
+                aliases
+
+        ctorElements =
+            Array.mapAndFlatten (\e -> Array.map Expr.constrainCtorElement e.value) modul.ctorElements
+    in
+    G.map2
+        (\inner all ->
+            if Array.isEmpty all then
+                inner
+
+            else
+                T.CAnd (Array.pushLast inner all)
+        )
+        (constrainInstances modul.instances)
+        (G.traverse identity (contracts ++ invariants ++ predicates ++ elements ++ ctorElements))
+        |> G.andThen (constrainDecls modul.decls)
+
+
+lookup : String -> Array { key : String, value : v } -> Maybe v
+lookup key pairs =
+    Array.findFirst (\p -> p.key == key) pairs |> Maybe.map (\found -> found.value.value)
+
+
+{-| `Can.aliasInvariant`: a record alias of no variables with a refinement. -}
+invariantOf : Can.Alias -> Maybe Can.AliasRefinement
+invariantOf alias =
+    when alias.type_ is
+        Can.TRecord r ->
+            if Array.isEmpty alias.vars && r.extension == Nothing then
+                alias.refinement
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+constrainInstances : Array { key : Can.InstanceKey, value : Can.Instance } -> Gen T.Constraint
+constrainInstances instances =
+    when Array.mapAndFlatten (\i -> Array.map .value i.value.methods) instances is
+        [] ->
+            G.ok T.CSaveTheEnvironment
+
+        methods ->
+            G.traverse (\d -> Expr.constrainDef Dict.empty d T.CTrue) methods
+                |> G.map (\cons -> T.CAnd (Array.pushLast T.CSaveTheEnvironment cons))
+
+
+constrainDecls : Can.Decls -> T.Constraint -> Gen T.Constraint
+constrainDecls decls final =
+    when decls is
+        Can.Declare d ->
+            constrainDecls d.rest final |> G.andThen (Expr.constrainDef Dict.empty d.def)
+
+        Can.DeclareRec d ->
+            constrainDecls d.rest final |> G.andThen (Expr.constrainRecursiveDefs Dict.empty (Array.pushFirst d.def d.defs))
+
+        Can.SaveTheEnvironment ->
+            G.ok final

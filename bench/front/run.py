@@ -15,8 +15,9 @@ Haskell's, over the corpus, the standard packages and, if asked, puritty.
    a `GENG_HOME` of its own, and dumped below `std/<name>`; a dependency
    dumped by several is compared once. With `--puritty`, the checkout's
    last commit is exported (`git archive`), and its `Main` built and dumped
-   below `puritty/app`: its `Main` shows as 664 MB, which takes the driver
-   18.5 GB and nearly three minutes, so it is not dumped unless asked.
+   below `puritty/app`: its `Main` shows as 664 MB, which with its
+   constraint takes the driver 19.4 GB and 9 minutes, so it is not dumped
+   unless asked.
 2. **Canonicalize.** `node/Main.geng` reads each directory's modules and
    writes what the port makes of each, below `OUT`.
 3. **Compare.** Each module's file has to be the Haskell's, the same name and
@@ -48,7 +49,11 @@ import run  # noqa: E402
 WORK = REPO / ".harness-work" / "bench-front"
 DUMPS = WORK / "dumps"
 OUT = WORK / "out"
-PACKAGES = {"github.com/geng-language/front": REPO / "internal" / "front"}
+PACKAGES = {
+    "github.com/geng-language/front": REPO / "internal" / "front",
+    "github.com/geng-language/solve": REPO / "internal" / "solve",
+    "github.com/geng-language/core-wire": run.WIRE_PKG,
+}
 RESULTS = (".can.txt", ".can-errors.txt")
 
 
@@ -83,6 +88,10 @@ def dump_puritty(checkout: Path) -> str:
         "GENG_HOME": str(run.geng_home(home)),
         "GENG_DUMP_CANONICAL": where,
         "GENG_DUMP_INTERFACE": where,
+        # The solved text of puritty's `Main` in full is gigabytes; only the
+        # constraint is compared.
+        "GENG_DUMP_SOLVE": where,
+        "GENG_DUMP_SOLVE_BRIEF": "1",
     }
     done = subprocess.run(
         capped(["node", str(docs.FORK / "app"), "make", "Main", "--output=/dev/null"], "28G"),
@@ -99,6 +108,7 @@ def dump(jobs: int, only: list[str], puritty: Path | None) -> None:
     # The workspaces' warming builds dump too, into a directory of their own.
     os.environ["GENG_DUMP_CANONICAL"] = str(DUMPS / "_warm")
     os.environ["GENG_DUMP_INTERFACE"] = str(DUMPS / "_warm")
+    os.environ["GENG_DUMP_SOLVE"] = str(DUMPS / "_warm")
     run.WORK = WORK / "corpus"
     target = run.TARGETS["geng-hs"]
     cases = [c for c in run.load_cases(["accept", "reject"]) if not only or c.id in only]
@@ -117,7 +127,7 @@ def dump(jobs: int, only: list[str], puritty: Path | None) -> None:
             shutil.rmtree(here.dir / ".geng", ignore_errors=True)
             root = case.root_module if case.kind == "reject" else case.entry_module
             where = str(DUMPS / case.kind / case.name)
-            env = {**(case.meta.get("build-env") or {}), "GENG_DUMP_CANONICAL": where, "GENG_DUMP_INTERFACE": where}
+            env = {**(case.meta.get("build-env") or {}), "GENG_DUMP_CANONICAL": where, "GENG_DUMP_INTERFACE": where, "GENG_DUMP_SOLVE": where}
             try:
                 here.compile(root, "/dev/null", 600, env)
             except subprocess.TimeoutExpired:
@@ -166,6 +176,7 @@ def dump_standard(package: tuple[str, Path]) -> str:
         "GENG_HOME": str(run.geng_home(home)),
         "GENG_DUMP_CANONICAL": where,
         "GENG_DUMP_INTERFACE": where,
+        "GENG_DUMP_SOLVE": where,
     }
     done = subprocess.run(
         capped(["node", str(docs.FORK / "app"), "generate", "docs", f"--output={work / 'docs.json'}"]),
@@ -200,7 +211,7 @@ def modules() -> list[tuple[Path, str, str]]:
 
 
 def build() -> list[str]:
-    for var in ("GENG_HOME", "GENG_DUMP_CANONICAL", "GENG_DUMP_INTERFACE"):
+    for var in ("GENG_HOME", "GENG_DUMP_CANONICAL", "GENG_DUMP_INTERFACE", "GENG_DUMP_SOLVE"):
         os.environ.pop(var, None)
     js = run.TARGETS["geng-hs"]
     where = WORK / "node"
@@ -224,8 +235,10 @@ def canonicalize(node: list[str], case: Path, entries: list[tuple[str, str]]) ->
     listing = out / "modules.tsv"
     listing.write_text("".join(f"{p}\t{m}\n" for p, m in entries))
     env = {**os.environ, "FRONT_IN": str(case), "FRONT_OUT": str(out), "FRONT_LIST": str(listing)}
-    # puritty's `Main` shows as 664 MB of text, which takes 18.5 GB to make.
+    # puritty's `Main` shows as 664 MB of text, which with its constraint
+    # takes 19.4 GB.
     if case.parent == DUMPS / "puritty":
+        env["FRONT_BRIEF"] = "1"
         cmd = capped(driver(node, 20000), "24G")
     else:
         cmd = capped(driver(node, 6144))
@@ -245,13 +258,23 @@ def first_difference(want: bytes, got: bytes) -> str:
     return f"line {n + 1}, column {c + 1}\n   haskell …{w[lo:c + 100]}\n   geng    …{g[lo:c + 100]}"
 
 
-def compare(cmd: list[str], jobs: int) -> tuple[int, list[str]]:
+def first_byte(want: bytes, got: bytes) -> str:
+    n = next((i for i in range(min(len(want), len(got))) if want[i] != got[i]), min(len(want), len(got)))
+    return f"{len(want)} bytes, the port's {len(got)}, first apart at byte {n}"
+
+
+def compare(cmd: list[str], jobs: int) -> tuple[tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]]]:
+    """The canonical modules, the constraints of those the binary solved, and
+    what `Geng.Solve` made of the port's constraint: each how many are the
+    same, and what differs."""
     by_case = collections.defaultdict(list)
     for case, package, name in modules():
         by_case[case].append((package, name))
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
         failed = dict(zip(by_case, ex.map(lambda c: canonicalize(cmd, c, by_case[c]), by_case)))
     same, differ = 0, []
+    solved, unsolved = 0, []
+    right, wrong = 0, []
     for case, entries in by_case.items():
         if failed[case]:
             differ.append(f"{case.relative_to(DUMPS)}: the driver failed: {failed[case][:400]}")
@@ -269,7 +292,25 @@ def compare(cmd: list[str], jobs: int) -> tuple[int, list[str]]:
                 differ.append(f"{label}{want.name[len(name):]}: {first_difference(want.read_bytes(), made[0].read_bytes())}")
             else:
                 same += 1
-    return same, differ
+            constraint = case / package / (name + ".solve.pb")
+            if constraint.exists():
+                mine = out / package / (name + ".solve.pb")
+                if not mine.exists():
+                    unsolved.append(f"{label}.solve.pb: nothing written")
+                elif mine.read_bytes() != constraint.read_bytes():
+                    unsolved.append(f"{label}.solve.pb: {first_byte(constraint.read_bytes(), mine.read_bytes())}")
+                else:
+                    solved += 1
+                text = case / package / (name + ".solved.txt")
+                mine = out / package / (name + ".solved.txt")
+                if text.exists():
+                    if not mine.exists():
+                        wrong.append(f"{label}.solved.txt: nothing written")
+                    elif mine.read_bytes() != text.read_bytes():
+                        wrong.append(f"{label}.solved.txt: {first_difference(text.read_bytes(), mine.read_bytes())}")
+                    else:
+                        right += 1
+    return (same, differ), (solved, unsolved), (right, wrong)
 
 
 def main() -> int:
@@ -284,11 +325,17 @@ def main() -> int:
     if not args.keep:
         dump(args.jobs, args.only, args.puritty)
     cmd = build()
-    same, differ = compare(cmd, args.jobs)
+    (same, differ), (solved, unsolved), (right, wrong) = compare(cmd, args.jobs)
     print(f"{same} of {same + len(differ)} modules the same")
     for d in differ[: args.show]:
         print(f"  {d}")
-    return 1 if differ else 0
+    print(f"{solved} of {solved + len(unsolved)} constraints the same")
+    for d in unsolved[: args.show]:
+        print(f"  {d}")
+    print(f"{right} of {right + len(wrong)} solves the same")
+    for d in wrong[: args.show]:
+        print(f"  {d}")
+    return 1 if differ or unsolved or wrong else 0
 
 
 if __name__ == "__main__":
