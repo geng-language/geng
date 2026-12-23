@@ -14,7 +14,7 @@ BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
 §TU19 surveys layer 1, measures §TU11's Q4, and asks Q13 to Q15; §TU19.6
 answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
 answered (Dgmk120), §TU21 its writer, and §TU22 its probe. §TU23 surveys
-layer 2, the screen, and asks Q16 to Q19.
+layer 2, the screen, and asks Q16 to Q19, which §TU23.7 answers (Dgmk121).
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -2319,3 +2319,22 @@ rule with 2027 has none yet.
   Leaning: the second. One rule, with an oracle, is the guarantee. A
   family emoji then shows as three faces, as it does in every terminal
   without 2027.
+
+### TU23.7 · Decided
+
+**Dgmk121 · Layer 2 as proposed** (Gilbert, 2026-12-23; Q16 to Q19, each
+as leaned):
+- **Q16.** Every frame is wrapped in synchronized output (2026) unless the
+  probe says `No`.
+- **Q17.** Layout is the direct procedure of §TU23.4, with its own rules,
+  written down. Gilbert: the aim is to learn from ratatui and the others,
+  not to copy them. So ratatui's layouts carrying over cell for cell is
+  not a goal.
+- **Q18.** The first version renders both into the whole alternate screen
+  and inline, into rows of the main screen.
+- **Q19.** Widths are measured by codepoints everywhere, and mode 2027 is
+  not turned on, until `vt` implements Ghostty's 2027 path and so gives
+  the rule with 2027 an oracle. The buffer is built with both width rules
+  in mind, so that adding 2027 later changes the measure and not the
+  cells.
+
