@@ -45,12 +45,14 @@ importsOf data =
             Err "not a geng.interface.v1.Imports"
 
 
-{-| The file's suffix and its text. -}
-canonicalize : Module -> { suffix : String, text : String }
+{-| The file's suffix and its text, in strings one after another: a large
+module's canonical text is longer than one string can be.
+-}
+canonicalize : Module -> { suffix : String, text : Array String }
 canonicalize m =
     when Parser.run PM.parser Context.empty m.source is
         Err deadEnds ->
-            { suffix = ".parse-errors.txt", text = PM.errorsToString m.source deadEnds }
+            { suffix = ".parse-errors.txt", text = [ PM.errorsToString m.source deadEnds ] }
 
         Ok ast ->
             let
@@ -59,10 +61,10 @@ canonicalize m =
             in
             when result.outcome is
                 R.Good canonical ->
-                    { suffix = ".can.txt", text = CanShow.module_ (NodeId.number canonical) ++ "\n" }
+                    { suffix = ".can.txt", text = Array.pushLast "\n" (CanShow.module_ (NodeId.number canonical)) }
 
                 R.Bad errors ->
-                    { suffix = ".can-errors.txt", text = Error.showErrors errors ++ "\n" }
+                    { suffix = ".can-errors.txt", text = [ Error.showErrors errors ++ "\n" ] }
 
 
 decodeInterface : Bytes -> Result String I.Interface

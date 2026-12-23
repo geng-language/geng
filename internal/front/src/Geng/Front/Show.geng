@@ -1,5 +1,6 @@
 module Geng.Front.Show exposing
     ( Shows
+    , Text
     , bool
     , char
     , constructor
@@ -8,8 +9,10 @@ module Geng.Front.Show exposing
     , list
     , map
     , maybe
+    , pieces
     , record
     , render
+    , renderAt
     , set
     , text
     , tuple
@@ -23,7 +26,12 @@ A value is shown at a precedence: a constructor's argument at 11, where a
 constructor with arguments, a negative number, a map or a set is put in
 parentheses, and anything else at 0. `render` shows at 0, as `show` does.
 
-@docs Shows, render, constructor, record, list, tuple, map, set, maybe, bool, int, utf8, haskellString, char, text
+What is shown is one string until it is longer than `limit`, then the
+strings it is made of: the binary's `show` of a module can be longer than
+the longest string node has (664 MB for puritty's `Main`), and `pieces`
+gives it in strings each below that.
+
+@docs Shows, Text, render, renderAt, pieces, constructor, record, list, tuple, map, set, maybe, bool, int, utf8, haskellString, char, text
 
 -}
 
@@ -31,14 +39,87 @@ parentheses, and anything else at 0. `render` shows at 0, as `show` does.
 {-| A value to be shown, at the precedence it is given.
 -}
 type alias Shows =
-    Int -> String
+    Int -> Text
 
 
-{-| `show`.
+{-| Shown text: one string, with its length, or the texts it is made of,
+once that would be longer than `limit`.
 -}
+type Text
+    = Flat { text : String, size : Int }
+    | Big (Array Text)
+
+
+limit : Int
+limit =
+    16777216
+
+
+flat : String -> Text
+flat s =
+    Flat { text = s, size = String.count s }
+
+
+{-| Texts one after another. -}
+concat : Array Text -> Text
+concat parts =
+    let
+        joined =
+            Array.foldl
+                (\part acc ->
+                    when acc is
+                        Just j ->
+                            when part is
+                                Flat f ->
+                                    if j.size + f.size <= limit then
+                                        Just { text = j.text ++ f.text, size = j.size + f.size }
+
+                                    else
+                                        Nothing
+
+                                Big _ ->
+                                    Nothing
+
+                        Nothing ->
+                            Nothing
+                )
+                (Just { text = "", size = 0 })
+                parts
+    in
+    when joined is
+        Just j ->
+            Flat j
+
+        Nothing ->
+            Big parts
+
+
+{-| `show`. -}
 render : Shows -> String
 render shows =
-    shows 0
+    String.join "" (pieces shows)
+
+
+{-| `showsPrec d`, for a `Show` written into another as it is. -}
+renderAt : Int -> Shows -> String
+renderAt d shows =
+    String.join "" (textPieces (shows d))
+
+
+{-| `show`, as strings each no longer than `limit`, one after another. -}
+pieces : Shows -> Array String
+pieces shows =
+    textPieces (shows 0)
+
+
+textPieces : Text -> Array String
+textPieces t =
+    when t is
+        Flat f ->
+            [ f.text ]
+
+        Big parts ->
+            Array.mapAndFlatten textPieces parts
 
 
 {-| A constructor and its arguments, as `showsPrec` derives it.
@@ -46,12 +127,12 @@ render shows =
 constructor : String -> Array Shows -> Shows
 constructor name args =
     if Array.isEmpty args then
-        \_ -> name
+        text name
 
     else
         \d ->
             parenthesize (d >= 11)
-                (name ++ String.join "" (Array.map (\arg -> " " ++ arg 11) args))
+                (Array.pushFirst (flat name) (Array.mapAndFlatten (\arg -> [ flat " ", arg 11 ]) args))
 
 
 {-| A constructor written with record syntax: `Name {a = 1, b = 2}`.
@@ -60,25 +141,39 @@ record : String -> Array { field : String, value : Shows } -> Shows
 record name fields =
     \d ->
         parenthesize (d >= 11)
-            (name
-                ++ " {"
-                ++ String.join ", " (Array.map (\f -> f.field ++ " = " ++ f.value 0) fields)
-                ++ "}"
+            ([ flat (name ++ " {") ]
+                ++ separated ", " (Array.map (\f -> concat [ flat (f.field ++ " = "), f.value 0 ]) fields)
+                ++ [ flat "}" ]
             )
+
+
+{-| The texts with a separator between each two. -}
+separated : String -> Array Text -> Array Text
+separated between texts =
+    Array.indexedMap
+        (\i t ->
+            if i == 0 then
+                [ t ]
+
+            else
+                [ flat between, t ]
+        )
+        texts
+        |> Array.flatten
 
 
 {-| `showList`: `[a,b]`, no spaces.
 -}
 list : Array Shows -> Shows
 list items =
-    \_ -> "[" ++ String.join "," (Array.map (\item -> item 0) items) ++ "]"
+    \_ -> concat ([ flat "[" ] ++ separated "," (Array.map (\item -> item 0) items) ++ [ flat "]" ])
 
 
 {-| A tuple: `(a,b)`.
 -}
 tuple : Array Shows -> Shows
 tuple items =
-    \_ -> "(" ++ String.join "," (Array.map (\item -> item 0) items) ++ ")"
+    \_ -> concat ([ flat "(" ] ++ separated "," (Array.map (\item -> item 0) items) ++ [ flat ")" ])
 
 
 {-| `Data.Map`'s `Show`: `fromList` and the pairs in key order, which is the
@@ -88,14 +183,14 @@ map : Array { key : Shows, value : Shows } -> Shows
 map pairs =
     \d ->
         parenthesize (d > 10)
-            ("fromList " ++ list (Array.map (\p -> tuple [ p.key, p.value ]) pairs) 0)
+            [ flat "fromList ", list (Array.map (\p -> tuple [ p.key, p.value ]) pairs) 0 ]
 
 
 {-| `Data.Set`'s `Show`, the members in order.
 -}
 set : Array Shows -> Shows
 set members =
-    \d -> parenthesize (d > 10) ("fromList " ++ list members 0)
+    \d -> parenthesize (d > 10) [ flat "fromList ", list members 0 ]
 
 
 {-| -}
@@ -103,7 +198,7 @@ maybe : (a -> Shows) -> Maybe a -> Shows
 maybe show value =
     when value is
         Nothing ->
-            \_ -> "Nothing"
+            text "Nothing"
 
         Just a ->
             constructor "Just" [ show a ]
@@ -113,10 +208,10 @@ maybe show value =
 bool : Bool -> Shows
 bool b =
     if b then
-        \_ -> "True"
+        text "True"
 
     else
-        \_ -> "False"
+        text "False"
 
 
 {-| An `Int` or `Integer`: a negative one is in parentheses above 6.
@@ -124,10 +219,10 @@ bool b =
 int : Int -> Shows
 int n =
     if n < 0 then
-        \d -> parenthesize (d > 6) (String.fromInt n)
+        \d -> parenthesize (d > 6) [ flat (String.fromInt n) ]
 
     else
-        \_ -> String.fromInt n
+        text (String.fromInt n)
 
 
 {-| A `Utf8`: a `Name`, an `ES.String` or a float, whose `Show` is its
@@ -135,14 +230,18 @@ characters between quotes, as they are.
 -}
 utf8 : String -> Shows
 utf8 s =
-    \_ -> "\"" ++ s ++ "\""
+    text ("\"" ++ s ++ "\"")
 
 
 {-| Text as it is, at any precedence.
 -}
 text : String -> Shows
 text s =
-    \_ -> s
+    let
+        t =
+            flat s
+    in
+    \_ -> t
 
 
 {-| A Haskell `String`, as `showLitString` escapes it.
@@ -177,7 +276,7 @@ haskellString s =
                 { text = "", numeric = False, shiftOut = False }
                 s
     in
-    \_ -> "\"" ++ escaped.text ++ "\""
+    text ("\"" ++ escaped.text ++ "\"")
 
 
 {-| A Haskell `Char`, as `showLitChar` escapes it between single quotes.
@@ -189,13 +288,13 @@ char c =
             Char.toCode c
     in
     if c == '\'' then
-        \_ -> "'\\''"
+        text "'\\''"
 
     else if c == '"' then
-        \_ -> "'\"'"
+        text "'\"'"
 
     else
-        \_ -> "'" ++ escapeChar code ++ "'"
+        text ("'" ++ escapeChar code ++ "'")
 
 
 escapeChar : Int -> String
@@ -258,10 +357,10 @@ controlName code =
         |> Maybe.withDefault "?"
 
 
-parenthesize : Bool -> String -> String
-parenthesize yes s =
+parenthesize : Bool -> Array Text -> Text
+parenthesize yes parts =
     if yes then
-        "(" ++ s ++ ")"
+        concat (Array.pushFirst (flat "(") (Array.pushLast (flat ")") parts))
 
     else
-        s
+        concat parts

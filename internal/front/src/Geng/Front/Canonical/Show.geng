@@ -20,10 +20,10 @@ import Geng.Front.Canonical as Can
 import Geng.Front.Show as S exposing (Shows)
 
 
-{-| -}
-module_ : Can.Module -> String
+{-| The module's `show`, in strings each short enough for one string. -}
+module_ : Can.Module -> Array String
 module_ m =
-    S.render
+    S.pieces
         (S.record "Module"
             [ { field = "_name", value = moduleName m.name }
             , { field = "_exports", value = exports m.exports }
@@ -215,7 +215,7 @@ exprValue e =
             S.constructor "VarKernel" [ S.utf8 x.module_, S.utf8 x.name ]
 
         Can.VarPrim x ->
-            S.constructor "VarPrim" [ \d -> parenthesizeIfSpaced d x.op, annotation x.annotation ]
+            S.constructor "VarPrim" [ \d -> S.text (parenthesizeIfSpaced d x.op) d, annotation x.annotation ]
 
         Can.VarExtern x ->
             S.constructor "VarExtern" [ S.utf8 x.name, S.list (Array.map externImpl x.impls), S.bool x.pure, annotation x.annotation ]
@@ -315,10 +315,10 @@ integer n =
     if String.startsWith "-" n then
         \d ->
             if d > 6 then
-                "(" ++ n ++ ")"
+                S.text ("(" ++ n ++ ")") d
 
             else
-                n
+                S.text n d
 
     else
         S.text n

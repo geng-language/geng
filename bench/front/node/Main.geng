@@ -71,7 +71,7 @@ one fs from to line =
                             }
                 in
                 Task.await (FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString (to ++ "/" ++ package)) |> Task.mapError FileSystem.errorToString) <| \_ ->
-                    FileSystem.writeFile fs (Bytes.fromString made.text) (Path.fromPosixString (to ++ "/" ++ base ++ made.suffix))
+                    FileSystem.writeFile fs (Bytes.flatten (Array.map Bytes.fromString made.text)) (Path.fromPosixString (to ++ "/" ++ base ++ made.suffix))
                         |> Task.mapError FileSystem.errorToString
                         |> Task.map (\_ -> {})
 

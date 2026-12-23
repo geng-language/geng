@@ -14,10 +14,17 @@ canonicalize ported to Geng, and the driver here runs them on the dumps.
 | `node/` | the driver on node, through `FileSystem` |
 
 `./run.py` dumps the corpus (every accept and reject case, and the standard
-packages they compile, in a `GENG_HOME` of its own), builds the driver, runs
-it on every module the binary canonicalized, and holds each module's file to
+packages they compile, in a `GENG_HOME` of its own) and every standard
+package, each built as `harness/docs.py` builds it; builds the driver; runs
+it on every module the binary canonicalized; and holds each module's file to
 the Haskell's: the same name and the same bytes. `--keep` reuses the dumps;
-`--only accept/NAME …` dumps only those cases.
+`--only accept/NAME …` dumps only those cases. `--puritty CHECKOUT` dumps
+puritty's `Main` too, from the checkout's last commit: its canonical text is
+664 MB, and the driver takes 18.5 GB and nearly three minutes on it.
+
+The canonical text is written in pieces (`Geng.Front.Show`'s `Text`), each
+at most 16M characters, since a module's can be longer than one of node's
+strings.
 
 `FRONT_IN`, `FRONT_OUT` and `FRONT_LIST` name the directory of a case's
 dumps, the directory to write to, and a file of lines `<package> TAB
