@@ -29,14 +29,20 @@ It is to hold three of the four layers geng-lang's `docs/m4-terminal.md`
   notifications and the colours). And the probe: `Ansi.Probe` writes its
   queries and DA1 after them, reads the replies the decoder gives as
   `Reply` events, and answers each query `Yes`, `No` or `Unknown`.
+- `screen/`, the package `github.com/geng-language/terminal/screen`, layer
+  2: `TermUi.Screen.Buffer`, the cells a frame is drawn into, with the rules
+  for wide characters; `TermUi.Screen.Render`, which writes one frame over
+  the last in few bytes, on the alternate screen or inline; `Rect`; and
+  `TermUi.Screen.Layout`, which splits a rectangle by constraints.
 - `tests/`, its tests, which read back everything puritty's terminal core
   (`vt`) sends for a key, a mouse report and a paste, and feed it what the
   writer writes and read the screen, the modes and the rest back, and
-  probe it, and tmux 3.4's recorded replies. They reach `vt` by a
+  probe it, and tmux 3.4's recorded replies; and that check what the screen
+  renders in `vt` against a slow reference writer. They reach `vt` by a
   path, `../../../../../puritty/vt`, so puritty has to be checked out beside
   geng-lang, as `scripts/pull.sh` there does.
 
-Layer 2 is to be `screen/` (`TermUi.Screen`), and layer 4 `ui/` (`TermUi`).
+Layer 4 is to be `ui/` (`TermUi`).
 
 Layer 3, the terminal device itself (raw mode, its size, and putting it back however
 the program ends) is in the platform packages: `Os.Terminal`, node's

@@ -1,6 +1,8 @@
 module Ansi.Osc exposing
     ( Clipboard(..)
     , hyperlink
+    , linkEnd
+    , linkStart
     , notify
     , resetColor
     , setClipboard
@@ -50,6 +52,14 @@ underlined together on hover, as a link split over two rows wants. A
 terminal without links shows the text alone. -}
 hyperlink : { url : String, id : Maybe String } -> String -> String
 hyperlink link text =
+    linkStart link ++ printable text ++ linkEnd
+
+
+{-| OSC 8's opening alone: what is written after it, until `linkEnd`, is
+the link. A screen that writes a link's cells apart, as a redraw does, opens
+and ends it around each run. -}
+linkStart : { url : String, id : Maybe String } -> String
+linkStart link =
     let
         params =
             when link.id is
@@ -59,7 +69,13 @@ hyperlink link text =
                 Nothing ->
                     ""
     in
-    osc ++ "8;" ++ params ++ ";" ++ uri link.url ++ st ++ printable text ++ osc ++ "8;;" ++ st
+    osc ++ "8;" ++ params ++ ";" ++ uri link.url ++ st
+
+
+{-| OSC 8 with no address: the end of a link. -}
+linkEnd : String
+linkEnd =
+    osc ++ "8;;" ++ st
 
 
 idChar : Char -> Bool
