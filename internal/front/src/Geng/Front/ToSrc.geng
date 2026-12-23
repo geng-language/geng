@@ -664,7 +664,7 @@ expr txt e =
                     }
 
             AST.Parens inner ->
-                Src.Parens (expr txt inner)
+                Src.Parens (parenthesizedNegate { row = e.start.row, col = e.start.col + 2 } (expr txt inner))
 
             AST.Annotated a ->
                 Src.Annotated { expr = expr txt a.expression, type_ = type_ txt a.annotation }
@@ -687,6 +687,60 @@ expr txt e =
                     , expr = expr txt m.expression
                     }
         )
+
+
+{-| Parse/Expression.hs's `parenthesizedExpr` parses a `(` followed by `-`
+on a path of its own, which starts the negation, and the chain it begins,
+two columns after the `(`, past the `-` when nothing is between them.
+-}
+parenthesizedNegate : SourcePosition.Position -> Src.Expr -> Src.Expr
+parenthesizedNegate start e =
+    let
+        from inner =
+            { region = { start = start, end = inner.region.end }, value = inner.value }
+    in
+    if not (leftmostIsNegate e) then
+        e
+
+    else
+        when e.value is
+            Src.Negate _ ->
+                from e
+
+            Src.Binops b ->
+                when Array.popFirst b.segments is
+                    Just split ->
+                        from { e | value = Src.Binops { b | segments = Array.pushFirst { expr = parenthesizedNegate start split.first.expr, op = split.first.op } split.rest } }
+
+                    Nothing ->
+                        e
+
+            Src.Annotated a ->
+                from { e | value = Src.Annotated { a | expr = parenthesizedNegate start a.expr } }
+
+            _ ->
+                e
+
+
+leftmostIsNegate : Src.Expr -> Bool
+leftmostIsNegate e =
+    when e.value is
+        Src.Negate _ ->
+            True
+
+        Src.Binops b ->
+            when Array.first b.segments is
+                Just first ->
+                    leftmostIsNegate first.expr
+
+                Nothing ->
+                    False
+
+        Src.Annotated a ->
+            leftmostIsNegate a.expr
+
+        _ ->
+            False
 
 
 {-| The left-nested chain as the binary's flat one: every operand but the

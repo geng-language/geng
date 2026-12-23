@@ -24,6 +24,7 @@ import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
 import Geng.Front.Canonicalize.Environment as Env exposing (Env)
 import Geng.Front.Canonicalize.Error as Error exposing (Error)
 import Geng.Front.Canonicalize.Pattern as Pattern
+import Geng.Front.Canonicalize.Prim as Prim
 import Geng.Front.Canonicalize.Type as Type
 import Geng.Front.Graph as Graph
 import Geng.Front.Result as R exposing (Outcome(..))
@@ -293,7 +294,15 @@ canonicalizePrim env primName =
         S.throw (Error.PrimOutsideCore { region = primName.region, name = primName.value })
 
     else
-        S.throw (Error.PrimUnknown { region = primName.region, name = primName.value })
+        when Prim.lookup primName.value is
+            Prim.Unknown ->
+                S.throw (Error.PrimUnknown { region = primName.region, name = primName.value })
+
+            Prim.NoTypeYet ->
+                S.throw (Error.PrimHasNoTypeYet { region = primName.region, name = primName.value })
+
+            Prim.Found found ->
+                S.ok (Can.VarPrim { op = found.op, annotation = found.annotation })
 
 
 canonicalizeCaseBranch : Env -> { pattern : Src.Pattern, body : Src.Expr } -> Canon FreeLocals Can.CaseBranch

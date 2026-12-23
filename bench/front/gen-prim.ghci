@@ -1,0 +1,86 @@
+:set -XOverloadedStrings
+import qualified Core.Prim as P
+import qualified Canonicalize.Prim as CP
+import qualified AST.Canonical as Can
+import qualified Gren.ModuleName as MN
+import qualified Gren.Package as Pkg
+import qualified Data.Name as Name
+import qualified Data.Text as T
+import qualified Data.Map as Map
+import Data.List (intercalate)
+:{
+str :: String -> String
+str s = show s
+home :: MN.Canonical -> String
+home (MN.Canonical pkg m) = "{ package = " ++ str (Pkg.toChars pkg) ++ ", module_ = " ++ str (Name.toChars m) ++ " }"
+ty :: Can.Type -> String
+ty t = case t of
+  Can.TVar v -> "(Can.TVar " ++ str (Name.toChars v) ++ ")"
+  Can.TLambda a b -> "(Can.TLambda { argument = " ++ ty a ++ ", result = " ++ ty b ++ " })"
+  Can.TType h n as -> "(Can.TType { home = " ++ home h ++ ", name = " ++ str (Name.toChars n) ++ ", args = [ " ++ intercalate ", " (map ty as) ++ " ] })"
+  Can.TRecord fs ext -> "(Can.TRecord { fields = [ " ++ intercalate ", " [ "{ key = " ++ str (Name.toChars k) ++ ", value = { order = " ++ show o ++ ", type_ = " ++ ty ft ++ " } }" | (k, Can.FieldType o ft) <- Map.toList fs ] ++ " ], extension = " ++ maybe "Nothing" (\e -> "(Just " ++ str (Name.toChars e) ++ ")") ext ++ " })"
+  _ -> error ("unexpected type: " ++ show t)
+row :: P.PrimOp -> String
+row op = case CP.lookup (Name.fromChars (T.unpack (P.primName op))) of
+  CP.Found _ (Can.Forall fv t) -> "    , { name = " ++ str (T.unpack (P.primName op)) ++ ", shown = " ++ str (show op) ++ ", vars = [ " ++ intercalate ", " (map (str . Name.toChars) (Map.keys fv)) ++ " ], type_ = Just " ++ ty t ++ " }"
+  CP.NoTypeYet -> "    , { name = " ++ str (T.unpack (P.primName op)) ++ ", shown = " ++ str (show op) ++ ", vars = [], type_ = Nothing }"
+  CP.Unknown -> error "unknown"
+:}
+:{
+header :: String
+header = unlines
+  [ "module Geng.Front.Canonicalize.Prim exposing (Lookup(..), lookup)"
+  , ""
+  , "{-| `Canonicalize/Prim.hs`: a `@prim`'s operation and its type. Generated"
+  , "from the Haskell's `Core.Prim.allPrims` and `Canonicalize.Prim.lookup` by"
+  , "geng-lang `bench/front/gen-prim.ghci`; do not edit it by hand (`m4-self-host.md`"
+  , "§SH40). An operation is its constructor's `Show`, as the dump writes it."
+  , ""
+  , "@docs Lookup, lookup"
+  , ""
+  , "-}"
+  , ""
+  , "import Dict exposing (Dict)"
+  , "import Geng.Front.Canonical as Can"
+  , ""
+  , ""
+  , "{-| -}"
+  , "type Lookup"
+  , "    = Unknown"
+  , "    | NoTypeYet"
+  , "    | Found { op : String, annotation : Can.Annotation }"
+  , ""
+  , ""
+  , "{-| -}"
+  , "lookup : String -> Lookup"
+  , "lookup name ="
+  , "    when Dict.get name table is"
+  , "        Nothing ->"
+  , "            Unknown"
+  , ""
+  , "        Just entry ->"
+  , "            when entry.type_ is"
+  , "                Nothing ->"
+  , "                    NoTypeYet"
+  , ""
+  , "                Just t ->"
+  , "                    Found { op = entry.shown, annotation = { freeVars = Array.map (\\v -> { key = v, value = [] }) entry.vars, type_ = t } }"
+  , ""
+  , ""
+  , "table : Dict String { shown : String, vars : Array String, type_ : Maybe Can.Type }"
+  , "table ="
+  , "    Array.foldl (\\e acc -> Dict.set e.name { shown = e.shown, vars = e.vars, type_ = e.type_ } acc) Dict.empty rows"
+  , ""
+  , ""
+  , "rows : Array { name : String, shown : String, vars : Array String, type_ : Maybe Can.Type }"
+  , "rows ="
+  ]
+:}
+:{
+body :: [String]
+body = case map row P.allPrims of
+  (r : rs) -> ("    [" ++ drop 5 r) : rs
+  [] -> []
+:}
+writeFile "/home/gram/prj/geng-lang/internal/front/src/Geng/Front/Canonicalize/Prim.geng" (header ++ unlines body ++ "    ]\n")
+:quit

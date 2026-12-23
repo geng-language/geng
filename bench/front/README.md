@@ -22,3 +22,8 @@ the Haskell's: the same name and the same bytes. `--keep` reuses the dumps;
 `FRONT_IN`, `FRONT_OUT` and `FRONT_LIST` name the directory of a case's
 dumps, the directory to write to, and a file of lines `<package> TAB
 <Module>`, for the driver run by hand.
+
+`internal/front`'s `Geng.Front.Canonicalize.Prim` is generated, from the
+Haskell's `Core.Prim` and `Canonicalize.Prim`, by `gen-prim.ghci`: run
+`devbox run -- cabal repl gren:common -v0 < ../bench/front/gen-prim.ghci`
+in `compiler/`, then `geng fmt` the module it writes.

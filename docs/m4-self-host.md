@@ -2960,5 +2960,17 @@ stop at a `prim` (Prim.hs's table), 10 at the implicit instances, 3 at a
 closed class, 2 at deriving, 2 at instances and 1 at an `exposing (..)`'s
 needs.
 
-Still to port: `Prim`, `Implicit`, `Instance`, `Derive`, `Measure`,
-`Candidate` and the needs of `exposing (..)`.
+`Canonicalize.Prim` is generated from the Haskell's own table:
+`bench/front/gen-prim.ghci`, run in `cabal repl gren:common`, writes each
+of `Core.Prim.allPrims`' 240 operations with its name, its constructor's
+`Show` and the type `Canonicalize.Prim.lookup` gives it (six have none
+yet), and `geng fmt` formats the module after. A `(` followed by `-` is a
+path of its own in Parse/Expression.hs, which starts the negation and the
+chain it begins two columns after the `(`, past the `-`; `ToSrc` gives
+them that start. With both, 24 of the 59 modules are the binary's, and
+each of the 35 others stops at a `NotPorted`: 18 at the implicit
+instances, 11 at written instances, 3 at a closed class, 2 at deriving and
+1 at an `exposing (..)`'s needs.
+
+Still to port: `Implicit`, `Instance`, `Derive`, `Measure`, `Candidate`
+and the needs of `exposing (..)`.
