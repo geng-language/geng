@@ -217,7 +217,25 @@ data Snippet = Snippet
     _offRow :: Row,
     _offCol :: Col
   }
-  deriving (Show)
+
+-- | The snippet's bytes, each shown as the character of its value, in place
+-- of the pointer they are read through, which moves from run to run:
+-- @GENG_DUMP_CANONICAL@ shows a module's docs (geng-lang @m4-self-host.md@
+-- §SH39), and a dump has to be the same text every time.
+instance Show Snippet where
+  showsPrec d (Snippet fptr offset length row col) =
+    showParen (d >= 11) $
+      showString "Snippet {_bytes = "
+        . shows (B.unpackChars (B.fromForeignPtr fptr offset length))
+        . showString ", _offset = "
+        . shows offset
+        . showString ", _length = "
+        . shows length
+        . showString ", _offRow = "
+        . shows row
+        . showString ", _offCol = "
+        . shows col
+        . showString "}"
 
 fromSnippet :: Parser x a -> (Row -> Col -> x) -> Snippet -> Either x a
 fromSnippet (Parser parser) toBadEnd (Snippet fptr offset length row col) =

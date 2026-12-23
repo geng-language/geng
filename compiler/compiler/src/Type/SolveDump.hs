@@ -18,6 +18,9 @@ module Type.SolveDump
     timesOnly,
     writeConstraint,
     solveTimed,
+    canonicalDirectory,
+    writeCanonical,
+    writeCanonicalErrors,
   )
 where
 
@@ -85,6 +88,34 @@ fileOf dir (ModuleName.Canonical pkg modName) ext =
     let folder = dir </> Pkg.toChars pkg
     Dir.createDirectoryIfMissing True folder
     return (folder </> Name.toChars modName <.> ext)
+
+-- THE CANONICAL MODULE
+
+-- | @GENG_DUMP_CANONICAL@, read once: where each module's canonical form is
+-- written, numbered, as @<dir>/<author>/<project>/<Module>.can.txt@ (geng-lang
+-- @m4-self-host.md@ §SH39). It is the derived 'Show', which escapes every
+-- character outside ASCII, so the file is ASCII and a port writes the same
+-- text by writing 'Show''s rules; it holds canonicalize before a constraint
+-- is made, and what the constraint does not carry.
+canonicalDirectory :: Maybe FilePath
+canonicalDirectory =
+  unsafePerformIO (Environment.lookup "GENG_DUMP_CANONICAL")
+{-# NOINLINE canonicalDirectory #-}
+
+writeCanonical :: FilePath -> Can.Module -> IO ()
+writeCanonical dir canonical =
+  do
+    path <- fileOf dir (Can._name canonical) "can.txt"
+    writeFile path (show canonical ++ "\n")
+
+-- | What canonicalize refused instead, beside where the module would be, as
+-- @<Module>.can-errors.txt@: the errors' tree as it was accumulated, since
+-- that is the order the report reads them in.
+writeCanonicalErrors :: Show e => FilePath -> ModuleName.Canonical -> e -> IO ()
+writeCanonicalErrors dir home errors =
+  do
+    path <- fileOf dir home "can-errors.txt"
+    writeFile path (show errors ++ "\n")
 
 -- THE CONSTRAINT
 

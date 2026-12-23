@@ -460,6 +460,7 @@ data Module = Module
     -- the constructor's contract, as '_ctorRefinements' is.
     _ctorElements :: Map.Map Name [Refinement]
   }
+  deriving (Show)
 
 -- | A fallback marked as meant (geng-lang @m4-refine-t1.md@ TO23): the
 -- region of the whole @meant Reason expr@, which is the region its

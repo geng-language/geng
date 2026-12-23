@@ -163,6 +163,7 @@ data Error
   | Shadowing Name.Name A.Region A.Region
   | TypeVarsUnboundInUnion A.Region Name.Name [Name.Name] (Name.Name, A.Region) [(Name.Name, A.Region)]
   | TypeVarsMessedUpInAlias A.Region Name.Name [Name.Name] [(Name.Name, A.Region)] [(Name.Name, A.Region)]
+  deriving (Show)
 
 -- | Where a named or refined type was written that is not a value's
 -- signature (geng-lang @m4-refine.md@ §RF17).
@@ -175,6 +176,7 @@ data RefinementPlace
   | InExtern
   | InTypeArgument
   | InRecordField
+  deriving (Show)
 
 -- | Where @taken@ was written that is not an argument of a signature's own
 -- arrows (geng-lang @m4-own.md@ D943).
@@ -201,10 +203,12 @@ data TakenPlace
   | TakenInCallback
   | TakenInAlias
   | TakenOnElement
+  deriving (Show)
 
 data BadArityContext
   = TypeArity
   | PatternArity
+  deriving (Show)
 
 data DuplicatePatternContext
   = DPLambdaArgs
@@ -212,11 +216,13 @@ data DuplicatePatternContext
   | DPCaseBranch
   | DPLetBinding
   | DPDestruct
+  deriving (Show)
 
 data PossibleNames = PossibleNames
   { _locals :: Set.Set Name.Name,
     _quals :: Map.Map Name.Name (Set.Set Name.Name)
   }
+  deriving (Show)
 
 -- KIND
 
@@ -225,6 +231,7 @@ data VarKind
   | BadVar
   | BadPattern
   | BadType
+  deriving (Show)
 
 toKindInfo :: VarKind -> Name.Name -> (Doc, Doc, Doc)
 toKindInfo kind name =

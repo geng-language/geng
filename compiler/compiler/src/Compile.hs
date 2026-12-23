@@ -66,6 +66,7 @@ compile platform application pkg ifaces modul =
     -- the checker records a type per node id (`docs/m1a-node-types.md`) and
     -- everything downstream of it must see the same ids.
     canonical <- NodeId.number <$> canonicalize pkg ifaces modul
+    () <- dumpCanonical canonical
     () <- checkCapabilities application pkg ifaces canonical
     Type.Solved solved nodeTypes coreNodeTypes defaults literalWidths <- typeCheck ifaces modul canonical
     () <- checkNodeTypes canonical nodeTypes
@@ -150,7 +151,12 @@ canonicalize pkg ifaces modul =
     Right canonical ->
       Right canonical
     Left errors ->
-      Left $ E.BadNames errors
+      unsafePerformIO $
+        do
+          case SolveDump.canonicalDirectory of
+            Nothing -> return ()
+            Just dir -> SolveDump.writeCanonicalErrors dir (ModuleName.Canonical pkg (Src.getName modul)) errors
+          return (Left (E.BadNames errors))
 
 typeCheck :: Map.Map ModuleName.Raw I.Interface -> Src.Module -> Can.Module -> Either E.Error Type.Solved
 typeCheck ifaces modul canonical =
@@ -369,6 +375,19 @@ nodeTypeCheckEnabled :: Bool
 nodeTypeCheckEnabled =
   unsafePerformIO (maybe False (/= "") <$> Environment.lookup "GENG_CHECK_NODE_TYPES")
 {-# NOINLINE nodeTypeCheckEnabled #-}
+
+-- | Write the module's canonical form, numbered, if @GENG_DUMP_CANONICAL@
+-- names a directory (geng-lang @m4-self-host.md@ §SH39).
+dumpCanonical :: Can.Module -> Either E.Error ()
+dumpCanonical canonical =
+  case SolveDump.canonicalDirectory of
+    Nothing ->
+      Right ()
+    Just dir ->
+      unsafePerformIO $
+        do
+          SolveDump.writeCanonical dir canonical
+          return (Right ())
 
 -- | Write every module's Core to a directory, if @GENG_DUMP_IR@ names one.
 --

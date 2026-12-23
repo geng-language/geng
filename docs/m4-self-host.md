@@ -2705,7 +2705,7 @@ make it usable:
   constraints are made, and holds what the constraint does not carry
   (exports, unions, binops, docs, the attributes' sets), which step 3
   lowers. Not measured yet: how large it is on puritty's `Main`.
-- **Canonicalize's errors.** `Error/Canonicalize` has 65 constructors, and
+- **Canonicalize's errors.** `Error/Canonicalize` has 107 constructors, and
   the reject cases reach 32 of its titles (§SH36). As step 1 did for syntax
   (Dnene204), the binary writes the `show` of each error under a dump of its
   own, and reject cases pin every constructor it can reach. Their messages
@@ -2739,3 +2739,26 @@ tables included (they are not exposed by `std/compiler`, 11,654 lines in
 all), renamed and otherwise as they were. `Compiler.ModuleName` is read from
 the standard package, since nothing in it changes. It builds with stage 0
 and with the workspace's compiler, 14 modules each.
+
+## SH40 · P4 step 2.1: the binary's dumps (2026-12-23, on nene)
+
+**The canonical module.** `GENG_DUMP_CANONICAL=<dir>` writes each module's
+`Can.Module`, after numbering, as the derived `Show` writes it, to
+`<dir>/<author>/<project>/<Module>.can.txt` (`Type.SolveDump`, beside the
+constraint's dump, and going with it). `Can.Module` had no `Show`; it has
+one now, and everything inside it already had one but `Parse.Primitives`'
+`Snippet`, a doc comment's text, whose derived `Show` printed the pointer it
+is read through. Its `Show` is written by hand: the bytes, each as the
+character of its value, then the offset, length, row and column. Two runs
+from an empty `GENG_HOME` write the same files.
+
+A module canonicalize refuses writes `<Module>.can-errors.txt` instead: the
+errors' `OneOrMore` tree as `Show` writes it, which is the order they were
+accumulated in. `Error/Canonicalize`'s types and `OneOrMore` derive `Show`
+for it.
+
+Every accept and reject case on `geng-hs`, 16 at a time, from an empty
+`GENG_HOME`: 852 cases, 56 s, 688 canonical modules (the standard packages'
+included), 42.8 MB in all; the largest is `core`'s `Json.Value`, 889 KB.
+65 cases are refused by canonicalize, and they reach 46 of the 107
+constructors.
