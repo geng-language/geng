@@ -22,3 +22,8 @@ them).
 - `widths/` makes 5,000 random strings of one to eight pieces, from the
   codepoints widths go wrong on. It compares how far `vt` moves the cursor
   with `Unicode.Width.codepoints` and with `Unicode.Width.string`.
+- `bytes/` counts what `TermUi.Screen.Render.render` writes for the changes
+  a TUI makes on an 80 × 24 screen: a whole frame, one cell, a status line,
+  a list scrolled by a row (and what a scroll region would cost instead),
+  an area given a background, and a list cleared. It reaches the screen
+  package by `vendor/`.

@@ -15,6 +15,7 @@ BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
 answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
 answered (Dgmk120), §TU21 its writer, and §TU22 its probe. §TU23 surveys
 layer 2, the screen, and asks Q16 to Q19, which §TU23.7 answers (Dgmk121).
+§TU24 builds layer 2.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -2337,4 +2338,167 @@ as leaned):
   the rule with 2027 an oracle. The buffer is built with both width rules
   in mind, so that adding 2027 later changes the measure and not the
   cells.
+
+## TU24 · Layer 2, the screen, built, 2026-12-23
+
+### TU24.1 · What was built
+
+In `geng-language/terminal`, the package
+`github.com/geng-language/terminal/screen` 0.1.0, unpublished, with four
+modules. It is pure and imports `ansi` and `std/unicode`.
+
+- **`TermUi.Screen.Rect`**: `Rect` with `right`, `bottom`, `isEmpty`,
+  `contains`, `intersect` and `inner`. A negative width or height is read
+  as 0, and none is made.
+- **`TermUi.Screen.Buffer`**:
+  - `Cell`: a character, the zero-width ones after it, a style, a link and
+    a width of 1, 2, or 0 for a wide cell's second column.
+  - `Buffer`: the cells, written in place: a `Builder` under ownership.
+  - `write` into a rectangle, `writeAt`, `fill` and `clear`.
+  - `cell`, `cells` (the whole buffer as an `Array`, row after row) and
+    `measure`.
+
+  The rules of §TU23.3 are the buffer's:
+  - half of a wide character overwritten leaves the other half a blank in
+    its style;
+  - a wide character that does not fit is a blank, and writing stops;
+  - controls are left out;
+  - a zero-width character joins the cell before it, up to 32 codepoints;
+  - text from left of the buffer is cut there.
+
+  Widths are by codepoint (Dgmk121).
+- **`TermUi.Screen.Render`**:
+  - **`render terminal before after`** writes what changed, cell by cell
+    and left to right.
+  - **Cursor moves** are the shortest of CUP, CHA, CUF, CUB, CR, CR LF,
+    and writing again the narrow cells in between in the pen's style.
+    After the last column, the cursor's column is taken as unknown, and
+    only CHA, CR or CUP move it.
+  - **Erases.** EL clears a blank tail of four cells or more. ECH clears a
+    run of blanks longer than its own bytes and the move past it. Both are
+    used only over cells in the terminal's own colours, with the pen plain
+    first. A coloured blank is written as a space, so a terminal without
+    background-colour erase draws the same.
+  - **Styles and links.** The style changes by `Ansi.Style.change`, and a
+    link by `Ansi.Osc.linkStart` and `linkEnd`, which this section added
+    to `Ansi.Osc`. A link can span cells written apart.
+  - **The bottom-right cell** is written with autowrap off around it.
+  - **No frame before**, or one of another size, erases from the frame's
+    top first.
+  - **The cursor** goes where the frame puts it, with its shape, shown or
+    hidden. Without synchronized output, a shown cursor is hidden while a
+    frame draws.
+  - **Wrapping and placement.** The frame is wrapped in 2026 when
+    `Terminal.synchronized` is set; `synchronizes` reads that from a
+    probe, `True` unless `No` (Dgmk121). `Terminal.top` places the frame:
+    0 on the alternate screen, or a row of the main one. `makeRoom` finds
+    that row from the cursor's, and scrolls with line feeds when the frame
+    does not fit below it.
+- **`TermUi.Screen.Layout.split`**: §TU23.4's procedure, with `Length`,
+  `Min`, `Max`, `Percentage`, `Ratio` and `Fill`, spacing, and the flex
+  modes `Start`, `End`, `Center` and `SpaceBetween`. Gaps that do not fit
+  narrow evenly, the first keeping the most. The module's doc says the
+  steps.
+
+`Ansi.Style.Color` now derives `Inspect` as well as `Eq`, so that a test
+can show a style.
+
+### TU24.2 · How it is tested
+
+There are 35 tests in three suites, beside layer 1's 88.
+
+- **The renderer is held to a reference writer.** The reference writes
+  each cell after its own CUP, with its whole SGR from nothing, its link,
+  and the bottom-right cell with autowrap off: slow, and plainly right.
+  Random buffers are made from writes and fills of narrow, wide, joined,
+  emoji, control and blank pieces, in six styles and three links. They
+  come in sizes 12 × 4, 1 × 1, 1 × 5, 9 × 1 and 30 × 3. Two properties,
+  over 150 seeded cases each:
+  - `render Nothing B`, fed to a `vt`, gives the screen `reference B`
+    gives;
+  - `render Nothing A` and then `render (Just A) B` give it too.
+
+  "The screen" is `Vt.dump` without its cursor line, and the link of
+  every cell from `Vt.linkAt`. Spaces at a row's end are not counted: an
+  erased cell and a plain space look the same, and the dump writes the
+  first as nothing.
+
+  A failure reports the first failing case: its size, the operations, both
+  dumps and the bytes.
+- **Named render cases**:
+  - a frame over itself writes nothing;
+  - one changed cell is a CUP and the cell, 7 bytes;
+  - EL and ECH, and a coloured blank never erased;
+  - the bottom-right cell, with nothing scrolled;
+  - a frame drawn from nothing over old text erases it;
+  - moves starting from the last frame's cursor, with the cells in between
+    written again;
+  - the cursor's place, shape and visibility, back from the last column;
+  - hidden while drawing without 2026, and the 2026 wrap;
+  - inline frames after a prompt, where `makeRoom` scrolls and the frame
+    lands on the right rows.
+- **The buffer's rules**, each by name, and `measure`.
+- **Layout**:
+  - the example given to Gilbert for Q17, 80 wide, `[Length 20, Fill 1,
+    Percentage 25, Fill 2]` with a gap of 1, gives 20, 13, 19 and 25;
+  - the leftover cell from percentages that do not divide;
+  - the shrinking order;
+  - ratatui's doubted `[Min 1, Length 0, Min 1]`, which gives 5, 0 and 5;
+  - `Fill 0`, each flex mode, and vertical splits;
+  - over 400 random layouts, no size below 0, as many parts as
+    constraints, never more than the room, and all of it given out when
+    something grows.
+
+**The first runs** failed only on the tests' own expectations: a count of
+trailing blanks, a prompt with no line feed after it, and the spaces at a
+row's end above.
+
+**26 mutations** were made to the buffer, the renderer and the layout. 21
+were caught at first. Of the five that lived:
+- **"no blank for a wide character across the left edge"** lived because
+  its test wrote into blank cells. The test now writes over text.
+- **"a placeholder's change ignored"** removed a clause that can never
+  decide anything, since a wide cell's placeholder carries its style and
+  link. The clause is gone, and with it that mutation.
+- **"relative moves from a pending wrap"** matters only for the cursor's
+  last move, back a short way from the last column. A test does that now.
+- **"no erase when drawing from nothing"** lived because each `vt` started
+  blank. A test draws over old text now.
+- **"`top` ignored"** lived because the inline test never needed an
+  absolute move. Its frame now has a cell that only CUP reaches.
+
+With the four tests added, all 25 left are caught.
+
+### TU24.3 · Bytes, measured
+
+`bench/terminal-layer2/bytes` measures an 80 × 24 screen: a title, a list
+of 22 lines, each unlike its neighbours, and a coloured status line. Every
+count includes the 16 bytes of the 2026 wrap.
+
+| change | bytes |
+|---|---|
+| the whole frame, from nothing | 1289 |
+| one cell | 24 |
+| the status line's text | 58 |
+| the list scrolled by one row | 1147 |
+| …with a scroll region instead, estimated | 84 |
+| a 40 × 10 area given a background | 507 |
+| the list cleared, the status line kept | 234 |
+
+Scrolling a list by a row costs nearly a whole frame. That is because
+every row's cells change, and the renderer has no hard scroll (§TU23.3).
+A scroll region would write the region, SU, its reset and the one new row:
+about 84 bytes, a fourteenth of it. The estimate adds those sequences' bytes
+to what drawing only the new row costs.
+
+### TU24.4 · What is left
+
+- **Hard scroll.** §TU24.3 measures what it would save on a scrolled list.
+  ultraviolet keeps it off because of a Windows Terminal DECSTBM bug
+  (microsoft/terminal#19016), so it wants a test against that terminal
+  too. It is the first thing to add when a TUI scrolls.
+- **Mode 2027**, when `vt` has Ghostty's 2027 path (Dgmk121).
+- **More flex modes** and wrapping parts, when layer 4 needs them.
+
+Layer 4, `TermUi`, is next.
 

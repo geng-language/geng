@@ -356,10 +356,11 @@ SUITES = [
     # m4-terminal.md §TU20, §TU21: geng-language/terminal's `Ansi.Decode`,
     # named cases and every key, mouse report and paste puritty's `vt` sends,
     # read back; its writer, fed to `vt` and read back from it; and its
-    # probe, against `vt` and tmux 3.4's replies. 42 for the decoder, 35 for
-    # the writer, 11 for the probe. Its tests reach `vt` by a path, so
-    # puritty is checked out beside this tree.
-    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 88, "failed": 0})], beam=True, native=True),
+    # probe, against `vt` and tmux 3.4's replies; and layer 2's screen, its
+    # renderer held to a reference writer in `vt`. 42 for the decoder, 35 for
+    # the writer, 11 for the probe, 35 for the screen. Its tests reach `vt` by
+    # a path, so puritty is checked out beside this tree.
+    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 123, "failed": 0})], beam=True, native=True),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
