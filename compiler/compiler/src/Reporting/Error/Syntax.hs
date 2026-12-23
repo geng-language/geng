@@ -48,6 +48,8 @@ module Reporting.Error.Syntax
   )
 where
 
+import Data.ByteString.Builder qualified as B
+import Data.ByteString.Lazy qualified as BL
 import Data.Char qualified as Char
 import Data.Name qualified as Name
 import Data.Word (Word16)
@@ -69,14 +71,15 @@ import Prelude hiding (Char, String)
 -- line to the file: its path, a tab, and the error as @show@ writes it, so
 -- that a corpus case says which constructor it reaches (geng-lang
 -- @m4-self-host.md@ §SH38, Dnene201). The port's parser is held to the same
--- constructors before its messages are.
+-- constructors before its messages are. The line is UTF-8 whatever the
+-- locale says.
 dump :: FilePath -> Error -> IO ()
 dump path err =
   do
     file <- Environment.lookupEnv "GENG_DUMP_SYNTAX"
     case file of
       Nothing -> return ()
-      Just f -> appendFile f (path ++ "\t" ++ show err ++ "\n")
+      Just f -> BL.appendFile f (B.toLazyByteString (B.stringUtf8 (path ++ "\t" ++ show err ++ "\n")))
 
 -- ALL SYNTAX ERRORS
 

@@ -2752,6 +2752,13 @@ is read through. Its `Show` is written by hand: the bytes, each as the
 character of its value, then the offset, length, row and column. Two runs
 from an empty `GENG_HOME` write the same files.
 
+`Show` does not escape a name or a string (`Utf8`'s writes its characters as
+they are), so 29 of the corpus's `.can.txt` files hold characters past
+ASCII. The file is written as UTF-8 whatever the locale, as step 1's
+`GENG_DUMP_SYNTAX` line now is too: `"café 한국"` dumps byte for byte the same
+under `LC_ALL=C` and `C.UTF-8`, and a `Snippet` byte past 127, a character
+of that value, is its two bytes of UTF-8.
+
 A module canonicalize refuses writes `<Module>.can-errors.txt` instead: the
 errors' `OneOrMore` tree as `Show` writes it, which is the order they were
 accumulated in. `Error/Canonicalize`'s types and `OneOrMore` derive `Show`
@@ -2832,3 +2839,11 @@ number of arguments and refuses more than one after.
 front's parser has to parse it, and the register holds that. The 61 cases:
 `run.py -t geng-hs -f canonicalize-`, 61 pass; `fmt.py -f
 reject/canonicalize-`, 90 files, none changed, one not parsed.
+
+**The gates.** Every gate but `fmt-fuzz` (no syntax changed) and `scaling`,
+on `4b18749a8`: 20 of 21 pass in 8,185 s, `run` with 11,561 case-runs
+(9,835 pass, 1,660 skip, 66 diverges, as recorded) and `optimize` with 939
+(745 pass, 190 skip, 4 diverges). `fmt` failed on three modules of
+`internal/front` whose imports the rename to `Geng.Front.*` had left out of
+order; formatted, it passes. After the UTF-8 change, `run.py -t geng-hs -k
+reject`: 600 case-runs, 592 pass, 8 skip.

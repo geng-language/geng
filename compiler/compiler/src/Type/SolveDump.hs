@@ -93,10 +93,11 @@ fileOf dir (ModuleName.Canonical pkg modName) ext =
 
 -- | @GENG_DUMP_CANONICAL@, read once: where each module's canonical form is
 -- written, numbered, as @<dir>/<author>/<project>/<Module>.can.txt@ (geng-lang
--- @m4-self-host.md@ §SH39). It is the derived 'Show', which escapes every
--- character outside ASCII, so the file is ASCII and a port writes the same
--- text by writing 'Show''s rules; it holds canonicalize before a constraint
--- is made, and what the constraint does not carry.
+-- @m4-self-host.md@ §SH39). It is the derived 'Show', and a port writes the
+-- same text by writing 'Show''s rules; it holds canonicalize before a
+-- constraint is made, and what the constraint does not carry. A name or a
+-- string shows its characters as they are (Utf8's 'Show' does not escape),
+-- so the file is written as UTF-8 whatever the locale says.
 canonicalDirectory :: Maybe FilePath
 canonicalDirectory =
   unsafePerformIO (Environment.lookup "GENG_DUMP_CANONICAL")
@@ -106,7 +107,7 @@ writeCanonical :: FilePath -> Can.Module -> IO ()
 writeCanonical dir canonical =
   do
     path <- fileOf dir (Can._name canonical) "can.txt"
-    writeFile path (show canonical ++ "\n")
+    writeUtf8 path (show canonical ++ "\n")
 
 -- | What canonicalize refused instead, beside where the module would be, as
 -- @<Module>.can-errors.txt@: the errors' tree as it was accumulated, since
@@ -115,7 +116,11 @@ writeCanonicalErrors :: Show e => FilePath -> ModuleName.Canonical -> e -> IO ()
 writeCanonicalErrors dir home errors =
   do
     path <- fileOf dir home "can-errors.txt"
-    writeFile path (show errors ++ "\n")
+    writeUtf8 path (show errors ++ "\n")
+
+writeUtf8 :: FilePath -> [Char] -> IO ()
+writeUtf8 path text =
+  BL.writeFile path (B.toLazyByteString (B.stringUtf8 text))
 
 -- THE CONSTRAINT
 
