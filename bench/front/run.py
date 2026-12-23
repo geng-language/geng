@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""docs/m4-self-host.md §SH40: canonicalize ported to Geng, against the
-Haskell's, over the corpus, the standard packages and, if asked, puritty.
+"""docs/m4-self-host.md §SH40 to §SH42: the front ported to Geng, against
+the Haskell's, over the corpus, the standard packages and, if asked,
+puritty.
 
     ./run.py [--jobs N] [--keep] [--only KIND/NAME ...] [--show N] [--puritty CHECKOUT]
+             [--native] [--times [--keep-times]]
 
 1. **Dump.** Every accept and reject case is compiled by the tree's compiler
    with `GENG_DUMP_CANONICAL` and `GENG_DUMP_INTERFACE` naming one directory
@@ -18,14 +20,21 @@ Haskell's, over the corpus, the standard packages and, if asked, puritty.
    below `puritty/app`: its `Main` shows as 664 MB, which with its
    constraint takes the driver some 19 GB and several minutes, so it is not dumped
    unless asked.
-2. **Canonicalize.** `node/Main.geng` reads each directory's modules and
-   writes what the port makes of each, below `OUT`.
+2. **The front.** `node/Main.geng`, and with `--native` `native/Main.geng`
+   too, read each directory's modules and write what the front makes of
+   each below `OUT/<driver>`: the canonical text or its errors, and for a
+   canonical module its constraint's dump and its solve (§SH41), and each
+   phase's milliseconds, `.times.txt`.
 3. **Compare.** Each module's file has to be the Haskell's, the same name and
    the same bytes. The run prints how many are, and the first `--show`
    (default 20) that are not, each with the first line that differs and
    where in it.
 
 `--keep` reuses the dumps of an earlier run, for work on the Geng side only.
+`--times` (§SH42) builds everything again with only `GENG_DUMP_FRONT_TIMES`,
+below `times/`, one build at a time, runs both drivers one directory at a
+time, and prints each group's phases, the binary's beside the drivers';
+`--keep-times` reuses that build.
 Every build and run is in an 8 GB scope but puritty's: 28 GB for its
 build, 24 GB for the driver on it.
 """
@@ -48,7 +57,22 @@ import run  # noqa: E402
 
 WORK = REPO / ".harness-work" / "bench-front"
 DUMPS = WORK / "dumps"
+TIMES = WORK / "times"
 OUT = WORK / "out"
+# Where the dumps go and what is dumped: the binary's dumps, or, for
+# `--times`, only its front's times (`GENG_DUMP_FRONT_TIMES`), from a build
+# that writes nothing else, since the dumps slow it.
+ROOT = DUMPS
+DUMP_VARS = ("GENG_DUMP_CANONICAL", "GENG_DUMP_INTERFACE", "GENG_DUMP_SOLVE")
+
+
+def dump_env(where: str, brief: bool = False) -> dict[str, str]:
+    if ROOT == TIMES:
+        return {"GENG_DUMP_FRONT_TIMES": where}
+    env = {var: where for var in DUMP_VARS}
+    if brief:
+        env["GENG_DUMP_SOLVE_BRIEF"] = "1"
+    return env
 PACKAGES = {
     "github.com/geng-language/front": REPO / "internal" / "front",
     "github.com/geng-language/solve": REPO / "internal" / "solve",
@@ -80,19 +104,12 @@ def dump_puritty(checkout: Path) -> str:
     work.mkdir(parents=True)
     tree = subprocess.run(["git", "-C", str(checkout), "archive", "HEAD"], capture_output=True, check=True).stdout
     subprocess.run(["tar", "-x", "-C", str(work)], input=tree, check=True)
-    where = str(DUMPS / "puritty" / "app")
+    where = str(ROOT / "puritty" / "app")
     home = WORK / "puritty-home"
     shutil.rmtree(home, ignore_errors=True)
-    env = {
-        **docs.env(),
-        "GENG_HOME": str(run.geng_home(home)),
-        "GENG_DUMP_CANONICAL": where,
-        "GENG_DUMP_INTERFACE": where,
-        # The solved text of puritty's `Main` in full is gigabytes; only the
-        # constraint is compared.
-        "GENG_DUMP_SOLVE": where,
-        "GENG_DUMP_SOLVE_BRIEF": "1",
-    }
+    # The solved text of puritty's `Main` in full is gigabytes, so it is
+    # compared brief.
+    env = {**docs.env(), "GENG_HOME": str(run.geng_home(home)), **dump_env(where, brief=True)}
     done = subprocess.run(
         capped(["node", str(docs.FORK / "app"), "make", "Main", "--output=/dev/null"], "28G"),
         cwd=work / "app" / "linux", env=env, capture_output=True, text=True, timeout=3600,
@@ -101,14 +118,12 @@ def dump_puritty(checkout: Path) -> str:
 
 
 def dump(jobs: int, only: list[str], puritty: Path | None) -> None:
-    shutil.rmtree(DUMPS, ignore_errors=True)
+    shutil.rmtree(ROOT, ignore_errors=True)
     home = WORK / "home"
     shutil.rmtree(home, ignore_errors=True)
     os.environ["GENG_HOME"] = str(run.geng_home(home))
     # The workspaces' warming builds dump too, into a directory of their own.
-    os.environ["GENG_DUMP_CANONICAL"] = str(DUMPS / "_warm")
-    os.environ["GENG_DUMP_INTERFACE"] = str(DUMPS / "_warm")
-    os.environ["GENG_DUMP_SOLVE"] = str(DUMPS / "_warm")
+    os.environ.update(dump_env(str(ROOT / "_warm")))
     run.WORK = WORK / "corpus"
     target = run.TARGETS["geng-hs"]
     cases = [c for c in run.load_cases(["accept", "reject"]) if not only or c.id in only]
@@ -126,8 +141,8 @@ def dump(jobs: int, only: list[str], puritty: Path | None) -> None:
             # `GENG_HOME`'s, and stays.
             shutil.rmtree(here.dir / ".geng", ignore_errors=True)
             root = case.root_module if case.kind == "reject" else case.entry_module
-            where = str(DUMPS / case.kind / case.name)
-            env = {**(case.meta.get("build-env") or {}), "GENG_DUMP_CANONICAL": where, "GENG_DUMP_INTERFACE": where, "GENG_DUMP_SOLVE": where}
+            where = str(ROOT / case.kind / case.name)
+            env = {**(case.meta.get("build-env") or {}), **dump_env(where)}
             try:
                 here.compile(root, "/dev/null", 600, env)
             except subprocess.TimeoutExpired:
@@ -145,7 +160,7 @@ def dump(jobs: int, only: list[str], puritty: Path | None) -> None:
         problems += [p for p in [dump_puritty(puritty)] if p]
     for p in problems:
         print(f"!! {p}")
-    print(f"dumped {len(cases)} cases, {len(standard)} standard packages{' and puritty' if puritty else ''}, {len(modules())} modules")
+    print(f"dumped {len(cases)} cases, {len(standard)} standard packages{' and puritty' if puritty else ''}" + ("" if ROOT == TIMES else f", {len(modules())} modules"))
 
 
 def standard_packages() -> list[tuple[str, Path]]:
@@ -168,16 +183,10 @@ def dump_standard(package: tuple[str, Path]) -> str:
     if deps and "[sources]" not in text:
         text += "\n[sources]\n" + "".join(f"{json.dumps(d)} = {{ path = {json.dumps(str(known[d]))} }}\n" for d in deps)
     (work / "geng.toml").write_text(text)
-    where = str(DUMPS / "std" / name)
+    where = str(ROOT / "std" / name)
     home = WORK / "standard-home" / name
     shutil.rmtree(home, ignore_errors=True)
-    env = {
-        **docs.env(),
-        "GENG_HOME": str(run.geng_home(home)),
-        "GENG_DUMP_CANONICAL": where,
-        "GENG_DUMP_INTERFACE": where,
-        "GENG_DUMP_SOLVE": where,
-    }
+    env = {**docs.env(), "GENG_HOME": str(run.geng_home(home)), **dump_env(where)}
     done = subprocess.run(
         capped(["node", str(docs.FORK / "app"), "generate", "docs", f"--output={work / 'docs.json'}"]),
         cwd=work, env=env, capture_output=True, text=True, timeout=1800,
@@ -210,38 +219,57 @@ def modules() -> list[tuple[Path, str, str]]:
 # THE DRIVER
 
 
-def build() -> list[str]:
-    for var in ("GENG_HOME", "GENG_DUMP_CANONICAL", "GENG_DUMP_INTERFACE", "GENG_DUMP_SOLVE"):
-        os.environ.pop(var, None)
-    js = run.TARGETS["geng-hs"]
-    where = WORK / "node"
+def project(name: str, driver: str, target: run.Target) -> Path:
+    where = WORK / name
     shutil.rmtree(where, ignore_errors=True)
     shutil.copytree(HERE / "src", where / "src")
-    shutil.copyfile(HERE / "node" / "Main.geng", where / "src" / "Main.geng")
-    js.write_manifest(where, PACKAGES)
+    shutil.copyfile(HERE / driver / "Main.geng", where / "src" / "Main.geng")
+    target.write_manifest(where, PACKAGES)
+    return where
+
+
+def build(native: bool) -> dict[str, Path]:
+    """The node driver, and with `native` the native one, under clang as
+    `bench/solve` builds its own: each one's executable."""
+    for var in ("GENG_HOME", "GENG_DUMP_FRONT_TIMES", *DUMP_VARS):
+        os.environ.pop(var, None)
+    js = run.TARGETS["geng-hs"]
+    where = project("node", "node", js)
     sh(js.gren() + ["make", "Main", "--output=front"], where, js.env())
-    return [str(run.devbox_bin() / "node"), str(where / "front")]
+    drivers = {"node": where / "front"}
+    if native:
+        target = run.TARGETS["geng-c"]
+        where = project("native", "native", target)
+        env = {**target.env(), "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_CFLAGS": ""}
+        env.pop("GENG_MONO_STRICT", None)
+        sh(target.gren() + ["make", "Main", "--output=front"], where, env)
+        drivers["native"] = where / "front"
+    return drivers
 
 
-def driver(node: list[str], heap: int) -> list[str]:
-    node_bin, front = node
-    return ["sh", "-c", f'ulimit -s 1048576 && exec "{node_bin}" --stack-size=1000000 --max-old-space-size={heap} "{front}"']
+def driver(kind: str, front: Path, heap: int) -> list[str]:
+    """A stack of 1 GiB, as the compiler's worker runs its pure work with
+    (D645): the canonical module and the constraint are walked
+    recursively."""
+    if kind == "native":
+        return ["sh", "-c", f'ulimit -s 1048576 && exec "{front}"']
+    return ["sh", "-c", f'ulimit -s 1048576 && exec "{run.devbox_bin() / "node"}" --stack-size=1000000 --max-old-space-size={heap} "{front}"']
 
 
-def canonicalize(node: list[str], case: Path, entries: list[tuple[str, str]]) -> str:
-    out = OUT / case.relative_to(DUMPS)
+def canonicalize(kind: str, front: Path, case: Path, entries: list[tuple[str, str]]) -> str:
+    out = OUT / kind / case.relative_to(DUMPS)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     listing = out / "modules.tsv"
     listing.write_text("".join(f"{p}\t{m}\n" for p, m in entries))
     env = {**os.environ, "FRONT_IN": str(case), "FRONT_OUT": str(out), "FRONT_LIST": str(listing)}
     # puritty's `Main` shows as 664 MB of text, which with its constraint
-    # solved takes 19.4 GB.
+    # solved takes 19.4 GB on node.
     if case.parent == DUMPS / "puritty":
         env["FRONT_BRIEF"] = "1"
-        cmd = capped(driver(node, 20000), "24G")
+        cmd = capped(driver(kind, front, 20000), "24G")
     else:
-        cmd = capped(driver(node, 6144))
+        cmd = capped(driver(kind, front, 6144))
     done = subprocess.run(cmd, env=env, capture_output=True, text=True)
     return "" if done.returncode == 0 else (done.stdout + done.stderr).strip()
 
@@ -263,15 +291,15 @@ def first_byte(want: bytes, got: bytes) -> str:
     return f"{len(want)} bytes, the port's {len(got)}, first apart at byte {n}"
 
 
-def compare(cmd: list[str], jobs: int) -> tuple[tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]]]:
-    """The canonical modules, the constraints of those the binary solved, and
-    what `Geng.Solve` made of the port's constraint: each how many are the
-    same, and what differs."""
+def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]]]:
+    """One driver's canonical modules, the constraints of those the binary
+    solved, and what `Geng.Solve` made of the port's constraint: each how
+    many are the same, and what differs."""
     by_case = collections.defaultdict(list)
     for case, package, name in modules():
         by_case[case].append((package, name))
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
-        failed = dict(zip(by_case, ex.map(lambda c: canonicalize(cmd, c, by_case[c]), by_case)))
+        failed = dict(zip(by_case, ex.map(lambda c: canonicalize(kind, front, c, by_case[c]), by_case)))
     same, differ = 0, []
     solved, unsolved = 0, []
     right, wrong = 0, []
@@ -279,7 +307,7 @@ def compare(cmd: list[str], jobs: int) -> tuple[tuple[int, list[str]], tuple[int
         if failed[case]:
             differ.append(f"{case.relative_to(DUMPS)}: the driver failed: {failed[case][:400]}")
             continue
-        out = OUT / case.relative_to(DUMPS)
+        out = OUT / kind / case.relative_to(DUMPS)
         for package, name in entries:
             label = f"{case.relative_to(DUMPS)}/{package}/{name}"
             want = next(case / package / (name + r) for r in RESULTS if (case / package / (name + r)).exists())
@@ -313,29 +341,102 @@ def compare(cmd: list[str], jobs: int) -> tuple[tuple[int, list[str]], tuple[int
     return (same, differ), (solved, unsolved), (right, wrong)
 
 
+# TIMES
+
+PHASES = ("parse", "canonicalize", "constrain and solve")
+
+
+def group(case: Path, package: str, name: str) -> str:
+    if case.parent == DUMPS / "puritty":
+        return "puritty's `Main`" if (package, name) == ("app", "Main") else "puritty's other modules"
+    return "the standard packages" if case.parent == DUMPS / "std" else "the corpus"
+
+
+def binary_times(case: Path, package: str, name: str) -> dict[str, float] | None:
+    """The binary's phases for one module, in seconds, from its times-only
+    build; `None` where it timed nothing."""
+    where = TIMES / case.relative_to(DUMPS) / package
+    lines = []
+    for ext in ("parse", "front"):
+        path = where / f"{name}.{ext}.ns"
+        if path.exists():
+            lines += path.read_text().split("\n")
+    phases = dict((k, int(v) / 1e9) for k, v in (line.split(" ") for line in lines if line))
+    if "parse" not in phases:
+        return None
+    return {"parse": phases["parse"], "canonicalize": phases.get("canonicalize", 0.0), "constrain and solve": phases.get("constrain-solve", 0.0)}
+
+
+def driver_times(kind: str, case: Path, package: str, name: str) -> dict[str, float] | None:
+    path = OUT / kind / case.relative_to(DUMPS) / package / f"{name}.times.txt"
+    if not path.exists():
+        return None
+    phases = dict((k, int(v) / 1e3) for k, v in (line.split(" ") for line in path.read_text().split("\n") if line))
+    return {"parse": phases["parse"], "canonicalize": phases.get("canonicalize", 0.0), "constrain and solve": phases.get("constrain", 0.0) + phases.get("solve", 0.0)}
+
+
+def report_times(kinds: list[str]) -> None:
+    """Each group's phases, summed over the modules every side timed."""
+    sums: dict[str, dict[str, dict[str, float]]] = collections.defaultdict(lambda: collections.defaultdict(lambda: collections.defaultdict(float)))
+    counts: dict[str, int] = collections.Counter()
+    for case, package, name in modules():
+        sides = {"binary": binary_times(case, package, name), **{k: driver_times(k, case, package, name) for k in kinds}}
+        if any(v is None for v in sides.values()):
+            continue
+        g = group(case, package, name)
+        counts[g] += 1
+        for side, phases in sides.items():
+            for phase, t in phases.items():
+                sums[g][side][phase] += t
+    sides = ["binary", *kinds]
+    print("\n| modules | phase | " + " | ".join(sides) + " |")
+    print("|---|---|" + "---:|" * len(sides))
+    for g in ("the corpus", "the standard packages", "puritty's other modules", "puritty's `Main`"):
+        if not counts[g]:
+            continue
+        for phase in (*PHASES, "all"):
+            cells = [sum(sums[g][side].values()) if phase == "all" else sums[g][side][phase] for side in sides]
+            label = f"{g}, {counts[g]}" if phase == PHASES[0] else ""
+            print(f"| {label} | {phase} | " + " | ".join(f"{c:.2f} s" for c in cells) + " |")
+
+
 def main() -> int:
+    global ROOT
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--keep", action="store_true", help="reuse an earlier run's dumps")
     parser.add_argument("--only", nargs="*", default=[], help="cases to dump, as accept/NAME or reject/NAME")
     parser.add_argument("--show", type=int, default=20, help="how many differences to print")
     parser.add_argument("--puritty", type=Path, help="a puritty checkout, whose last commit's Main is dumped too")
+    parser.add_argument("--native", action="store_true", help="run the native driver too")
+    parser.add_argument("--times", action="store_true", help="time the binary's front and both drivers', one build or driver at a time")
+    parser.add_argument("--keep-times", action="store_true", help="with --times, reuse an earlier run's times-only build")
     args = parser.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
+    jobs = 1 if args.times else args.jobs
     if not args.keep:
         dump(args.jobs, args.only, args.puritty)
-    cmd = build()
-    (same, differ), (solved, unsolved), (right, wrong) = compare(cmd, args.jobs)
-    print(f"{same} of {same + len(differ)} modules the same")
-    for d in differ[: args.show]:
-        print(f"  {d}")
-    print(f"{solved} of {solved + len(unsolved)} constraints the same")
-    for d in unsolved[: args.show]:
-        print(f"  {d}")
-    print(f"{right} of {right + len(wrong)} solves the same")
-    for d in wrong[: args.show]:
-        print(f"  {d}")
-    return 1 if differ or unsolved or wrong else 0
+    if args.times and not args.keep_times:
+        ROOT = TIMES
+        dump(1, args.only, args.puritty)
+        ROOT = DUMPS
+    drivers = build(args.native or args.times)
+    failed = False
+    for kind, front in drivers.items():
+        (same, differ), (solved, unsolved), (right, wrong) = compare(kind, front, jobs)
+        print(f"{kind}: {same} of {same + len(differ)} modules the same")
+        for d in differ[: args.show]:
+            print(f"  {d}")
+        print(f"{kind}: {solved} of {solved + len(unsolved)} constraints the same")
+        for d in unsolved[: args.show]:
+            print(f"  {d}")
+        print(f"{kind}: {right} of {right + len(wrong)} solves the same")
+        for d in wrong[: args.show]:
+            print(f"  {d}")
+        failed = failed or bool(differ or unsolved or wrong)
+    if args.times:
+        report_times(list(drivers))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected, in the register).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -3129,3 +3129,95 @@ to the solver as it is.
 **Found on the way.** An accessor whose field is a function crashes Core's
 lowering, in the tree and in 0.1.0 (`open-items.md`); `Constrain.Pattern`
 writes a lambda for now.
+
+## SH42 · P4 step 5: the front measured, on node and natively (2026-12-23, on nene)
+
+**What the binary times.** `GENG_DUMP_FRONT_TIMES=<dir>` (`Gren.FrontTimes`)
+writes each module's `<package>/<Module>.parse.ns` and `.front.ns`. Each
+phase runs again from its input, beside the build's own, and is forced in
+full, since the Haskell is lazy and the clock would otherwise count a
+phase against whatever forces it later. The parsed and the canonical
+module are forced by their `show`. The fastest of three walks of the
+evaluated result is taken away, and the difference is signed, so a sum
+over many modules is not biased (27 of the 2,780 differences are
+negative). The constraint is made and solved together, the solve's maps
+forced as far as their sizes, as `.solve.ns` does: the solve walks the
+whole constraint, so it is what forces it. Forced through its dump instead,
+the times swung by twenty times between like modules, since the encoder
+shares a value by its `StableName`, and an unevaluated thunk does not
+share one with the value it becomes.
+
+**What the drivers time.** `FrontAll.run` reads `Time.monotonic` between
+the phases, in whole milliseconds (a difference of two readings is not
+biased, so sums hold). `parse` is the parser and `ToSrc`, `canonicalize`
+includes numbering, then `constrain` and `solve`. Neither the bench's
+texts nor the dump are timed. `bench/front/native` is the node driver over
+`os`, built under clang as `bench/solve`'s is, and every file it writes
+is the binary's too.
+
+`./run.py --keep --times --puritty ~/prj/puritty` builds everything again
+with only the times, one build at a time, then runs each driver one
+directory at a time. On nene, node 22.24.0, with nothing else running, each
+group summed over the modules all three sides timed:
+
+| modules | phase | binary | node | native |
+|---|---|---:|---:|---:|
+| the corpus, 823 | parse | 0.45 s | 8.02 s | 0.95 s |
+|  | canonicalize | 0.44 s | 4.42 s | 0.18 s |
+|  | constrain and solve | 0.52 s | 5.71 s | 0.50 s |
+|  | all | 1.40 s | 18.14 s | 1.63 s |
+| the standard packages, 243 | parse | 0.38 s | 2.77 s | 0.64 s |
+|  | canonicalize | 0.54 s | 0.95 s | 0.10 s |
+|  | constrain and solve | 0.86 s | 2.50 s | 0.52 s |
+|  | all | 1.78 s | 6.23 s | 1.27 s |
+| puritty's other modules, 266 | parse | 1.10 s | 5.75 s | 1.29 s |
+|  | canonicalize | 1.74 s | 0.97 s | 0.22 s |
+|  | constrain and solve | 11.28 s | 11.53 s | 4.52 s |
+|  | all | 14.12 s | 18.25 s | 6.03 s |
+| puritty's `Main`, 1 | parse | 0.03 s | 0.40 s | 0.10 s |
+|  | canonicalize | 0.00 s | 0.17 s | 0.04 s |
+|  | constrain and solve | 14.87 s | 125.07 s | 27.05 s |
+|  | all | 14.90 s | 125.64 s | 27.18 s |
+
+The whole run took 24 min 30 s, and both drivers' every file was the
+binary's: 1,344 modules, 1,215 constraints and 1,215 solves each.
+
+- **Natively the front is the binary's speed or better** everywhere but
+  puritty's `Main`: canonicalize three to eight times faster, constraints
+  and solve as fast on the corpus and faster on puritty's other modules.
+  Parsing is the one phase slower everywhere, about twice the binary's
+  time on the corpus and 1.7 times on the standard packages.
+- **On node** the corpus's 823 modules take thirteen times the binary's
+  time. Each corpus case is a driver process of its own, and a process's
+  warm-up falls in the first phase it runs, which is the parse; this is not
+  separated here. Over puritty's 266 modules in one process, node is 1.3
+  times the binary.
+- **Constraints are cheap**: on `Main`, 0.58 s natively and 1.45 s on node
+  of the 27 s and 125 s. The rest is the solve.
+- **The binary's canonicalize on `Main`**, 4.9 ms, is within the noise of
+  three walks of its 664 MB `show`. The forcing method does not resolve a
+  phase that small beside a result that large.
+
+**The native solve got slower after §SH12.** §SH12 solved `Main`'s dumped
+constraint natively in 14.6 s, and it takes 24.5 s now (`bench/solve`'s
+driver at HEAD, the same `.solve.pb`). A worktree at §SH12's commit,
+`2c43c225c`, built today, solves it in 14.9 s, twice, to the same text.
+`git bisect` over the 58 commits since named `32f384140`, Dnene195's Core
+types with an interned id (§SH27): 24.5 s there, 14.8 s at its parent,
+`9a90a77cf`. The nursery is not it (4 and 32 MiB give 25.0 s each). Two
+ablations at HEAD, both writing the same text, split the cost:
+
+| native solve of `Main`'s dumped constraint | time | minor collections |
+|---|---:|---:|
+| §SH12's commit, `2c43c225c` | 14.9 s | 13,225, 6.2 s |
+| HEAD | 24.5 s | 28,711, 7.8 s |
+| HEAD, the C table answering at once, the keys still built | 25.5 s | 33,717, 8.0 s |
+| HEAD, no id worked out at all | 16.0 s | 14,743, 7.0 s |
+
+The table costs nothing. The keys cost about 9 s: `tCon`, `tFun`,
+`tRecord` and the rest build each node's key as a string, a tag, every
+child's id in decimal and the qualified name, joined, and the solver's
+`Names` makes a Core type for every node type, which on `Main` are records
+of hundreds of fields. Taken from the binary (`32f384140`'s commit message
+says every gate passed), the passes on the front end's Core were not
+measured for it; the solver is where it shows. It is in the register.

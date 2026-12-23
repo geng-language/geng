@@ -1,13 +1,18 @@
-module FrontAll exposing (Interface, Module, canonicalize, constrainAndSolve, decodeInterface, importsOf)
+module FrontAll exposing (Interface, Io, Module, decodeInterface, importsOf, run)
 
-{-| What the driver runs on one module's dumps (geng-lang `m4-self-host.md`
+{-| What both drivers run on one module's dumps (geng-lang `m4-self-host.md`
 §SH40): its source parsed by the front's parser, made the binary's source
 tree, canonicalized with its imports' interfaces, numbered, and written as
 the binary writes `GENG_DUMP_CANONICAL`'s `.can.txt`, or its errors as
 `.can-errors.txt`; and a canonical module's constraint as `GENG_DUMP_SOLVE`
 writes it, `.solve.pb`, and what `Geng.Solve` makes of it as the binary
-writes `.solved.txt` (§SH41). The constraint is made once the canonical
-text is written, so that a large module's text is not held beside it.
+writes `.solved.txt` (§SH41).
+
+Each phase is a function of its own, and `run` reads the clock between
+them and writes each one's milliseconds in `<Module>.times.txt` (§SH42):
+`parse` (the parser and `ToSrc`), `canonicalize` (numbering included),
+`constrain` and `solve`, the phases `GENG_DUMP_FRONT_TIMES` times in the
+binary. What only the bench needs, the texts and the dump, is not timed.
 -}
 
 import Bytes exposing (Bytes)
@@ -23,12 +28,16 @@ import Geng.Front.Interface as I
 import Geng.Front.Parse.Context as Context
 import Geng.Front.Parse.Module as PM
 import Geng.Front.Result as R
+import Geng.Front.Src as Src
 import Geng.Front.ToSrc as ToSrc
 import Geng.Interface.V1 as V1
 import Geng.Solve as Solve
 import Geng.Solve.Render as Render
+import Int64
 import Protobuf.Decode as Decode
 import String.Parser.Advanced as Parser
+import Task exposing (Task)
+import Time
 
 
 type alias Interface =
@@ -42,6 +51,167 @@ type alias Module =
     }
 
 
+{-| What a driver gives `run`: its files and its clock. -}
+type alias Io =
+    { read : String -> Task String Bytes
+    , write : String -> Bytes -> Task String {}
+    , makeDirectory : String -> Task String {}
+    , now : Task String Time.Duration
+    }
+
+
+{-| One line of a driver's list, `<package> TAB <Module>`: the module's
+dumps read from below `from`, and what the front makes of it written below
+`to`. A large module's canonical text is written before its constraint is
+made, so that it is not held beside the solve.
+-}
+run : Io -> Bool -> String -> String -> String -> Task String {}
+run io brief from to line =
+    when String.split "\t" line is
+        [ package, name ] ->
+            let
+                base =
+                    package ++ "/" ++ name
+
+                out suffix data =
+                    io.write (to ++ "/" ++ base ++ suffix) data
+            in
+            Task.await (io.read (from ++ "/" ++ base ++ ".source.geng") |> Task.andThen (text base)) <| \source ->
+            Task.await (io.read (from ++ "/" ++ base ++ ".imports.pb")) <| \importBytes ->
+            Task.await (fromResult base (importsOf importBytes)) <| \imports ->
+            Task.await (imports |> Array.map (iface io from) |> Task.sequence) <| \ifaces ->
+            Task.await (io.makeDirectory (to ++ "/" ++ package)) <| \_ ->
+                let
+                    m =
+                        { package = package
+                        , source = source
+                        , ifaces = Array.foldl (\i acc -> Dict.set i.name i.iface acc) Dict.empty ifaces
+                        }
+                in
+                Task.await io.now <| \t0 ->
+                    let
+                        parsed =
+                            parse m
+                    in
+                    Task.await io.now <| \t1 ->
+                        when parsed is
+                            Err errors ->
+                                Task.await (out ".parse-errors.txt" (Bytes.fromString errors)) <| \_ ->
+                                    out ".times.txt" (times [ { name = "parse", from = t0, to = t1 } ])
+
+                            Ok src ->
+                                Task.await io.now <| \t2 ->
+                                    let
+                                        canonicalized =
+                                            canonicalize m src
+                                    in
+                                    Task.await io.now <| \t3 ->
+                                        when canonicalized is
+                                            Err errors ->
+                                                Task.await (out ".can-errors.txt" (Bytes.fromString errors)) <| \_ ->
+                                                    out ".times.txt" (times [ { name = "parse", from = t0, to = t1 }, { name = "canonicalize", from = t2, to = t3 } ])
+
+                                            Ok canonical ->
+                                                Task.await (out ".can.txt" (canonicalText canonical)) <| \_ ->
+                                                Task.await io.now <| \t4 ->
+                                                    let
+                                                        input =
+                                                            Constrain.constrain canonical
+                                                    in
+                                                    Task.await io.now <| \t5 ->
+                                                        let
+                                                            result =
+                                                                Solve.run input.variables input.constraint
+                                                        in
+                                                        Task.await io.now <| \t6 ->
+                                                        Task.await (out ".solve.pb" (Dump.encode input)) <| \_ ->
+                                                        Task.await (out ".solved.txt" (Bytes.fromString (Render.result brief result))) <| \_ ->
+                                                            out ".times.txt"
+                                                                (times
+                                                                    [ { name = "parse", from = t0, to = t1 }
+                                                                    , { name = "canonicalize", from = t2, to = t3 }
+                                                                    , { name = "constrain", from = t4, to = t5 }
+                                                                    , { name = "solve", from = t5, to = t6 }
+                                                                    ]
+                                                                )
+
+        _ ->
+            Task.fail ("not a package and a module: " ++ line)
+
+
+{-| The source parsed and made the binary's source tree, or the parser's
+errors as the binary writes them.
+-}
+parse : Module -> Result String Src.Module
+parse m =
+    when Parser.run PM.parser Context.empty m.source is
+        Err deadEnds ->
+            Err (PM.errorsToString m.source deadEnds)
+
+        Ok ast ->
+            Ok (ToSrc.module_ m.source ast)
+
+
+{-| The module canonicalized and numbered, or canonicalize's errors as the
+binary's `.can-errors.txt` writes them.
+-}
+canonicalize : Module -> Src.Module -> Result String Can.Module
+canonicalize m src =
+    when (Module.canonicalize m.package m.ifaces src).outcome is
+        R.Good canonical ->
+            Ok (NodeId.number canonical)
+
+        R.Bad errors ->
+            Err (Error.showErrors errors ++ "\n")
+
+
+{-| The canonical text, in strings one after another: a large module's is
+longer than one string can be.
+-}
+canonicalText : Can.Module -> Bytes
+canonicalText canonical =
+    Bytes.flatten (Array.map Bytes.fromString (Array.pushLast "\n" (CanShow.module_ canonical)))
+
+
+times : Array { name : String, from : Time.Duration, to : Time.Duration } -> Bytes
+times phases =
+    phases
+        |> Array.map (\p -> p.name ++ " " ++ String.fromInt (Int64.toInt (Time.inMilliseconds p.to - Time.inMilliseconds p.from)) ++ "\n")
+        |> String.join ""
+        |> Bytes.fromString
+
+
+iface : Io -> String -> { name : String, home : String } -> Task String { name : String, iface : Interface }
+iface io from imported =
+    let
+        file =
+            imported.home ++ "/" ++ imported.name ++ ".iface.pb"
+    in
+    Task.await (io.read (from ++ "/" ++ file)) <| \data ->
+        fromResult file (decodeInterface data)
+            |> Task.map (\decoded -> { name = imported.name, iface = decoded })
+
+
+fromResult : String -> Result String a -> Task String a
+fromResult where_ result =
+    when result is
+        Ok a ->
+            Task.succeed a
+
+        Err problem ->
+            Task.fail (where_ ++ ": " ++ problem)
+
+
+text : String -> Bytes -> Task String String
+text file data =
+    when Bytes.toString data is
+        Just decoded ->
+            Task.succeed decoded
+
+        Nothing ->
+            Task.fail (file ++ ": not UTF-8")
+
+
 {-| The names a module may import and the package each comes from. -}
 importsOf : Bytes -> Result String (Array { name : String, home : String })
 importsOf data =
@@ -53,51 +223,11 @@ importsOf data =
             Err "not a geng.interface.v1.Imports"
 
 
-{-| The file's suffix and its text, in strings one after another: a large
-module's canonical text is longer than one string can be.
--}
-canonicalize : Module -> { suffix : String, text : Array String, canonical : Maybe Can.Module }
-canonicalize m =
-    when Parser.run PM.parser Context.empty m.source is
-        Err deadEnds ->
-            { suffix = ".parse-errors.txt", text = [ PM.errorsToString m.source deadEnds ], canonical = Nothing }
-
-        Ok ast ->
-            let
-                result =
-                    Module.canonicalize m.package m.ifaces (ToSrc.module_ m.source ast)
-            in
-            when result.outcome is
-                R.Good canonical ->
-                    let
-                        numbered =
-                            NodeId.number canonical
-                    in
-                    { suffix = ".can.txt", text = Array.pushLast "\n" (CanShow.module_ numbered), canonical = Just numbered }
-
-                R.Bad errors ->
-                    { suffix = ".can-errors.txt", text = [ Error.showErrors errors ++ "\n" ], canonical = Nothing }
-
-
-{-| The constraint as the binary dumps it, and solved straight from what
-`Constrain` made, its variables numbered as they were made.
--}
-constrainAndSolve : Bool -> Can.Module -> { dump : Bytes, solved : String }
-constrainAndSolve brief canonical =
-    let
-        input =
-            Constrain.constrain canonical
-    in
-    { dump = Dump.encode input
-    , solved = Render.result brief (Solve.run input.variables input.constraint)
-    }
-
-
 decodeInterface : Bytes -> Result String I.Interface
 decodeInterface data =
     when Decode.decode V1.decodeInterface data is
-        Ok iface ->
-            Ok (I.fromV1 iface)
+        Ok decoded ->
+            Ok (I.fromV1 decoded)
 
         Err _ ->
             Err "not a geng.interface.v1.Interface"

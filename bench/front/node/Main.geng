@@ -3,9 +3,10 @@ module Main exposing (main)
 {-| `FrontAll` on node. `FRONT_LIST` names a file of lines `<package> TAB
 <Module>`; each module's dumps are read from below the directory
 `FRONT_IN` names (`<package>/<Module>.source.geng` and `.imports.pb`, and
-`<home>/<name>.iface.pb` for each name it may import), and what the port
+`<home>/<name>.iface.pb` for each name it may import), and what the front
 makes of it is written below `FRONT_OUT`, as `<package>/<Module>` and the
-suffix `FrontAll.canonicalize` gives.
+suffix of each file `FrontAll.run` writes. `FRONT_BRIEF` set, the solved
+text is the brief one.
 -}
 
 import Bytes exposing (Bytes)
@@ -16,6 +17,7 @@ import FileSystem.Path as Path
 import FrontAll
 import Node
 import Task exposing (Task)
+import Time
 
 
 main : Task Never {}
@@ -35,97 +37,20 @@ run vars fs =
         var name =
             Dict.get name vars |> Maybe.withDefault ""
 
-        from =
-            var "FRONT_IN"
-
-        to =
-            var "FRONT_OUT"
+        io =
+            { read = read fs
+            , write = write fs
+            , makeDirectory = makeDirectory fs
+            , now = Time.monotonic
+            }
     in
-    Task.await (readText fs (var "FRONT_LIST")) <| \list ->
-        list
+    Task.await (read fs (var "FRONT_LIST")) <| \list ->
+        (Bytes.toString list |> Maybe.withDefault "")
             |> String.lines
             |> Array.keepIf (\line -> not (String.isEmpty line))
-            |> Array.map (one fs (var "FRONT_BRIEF" /= "") from to)
+            |> Array.map (FrontAll.run io (var "FRONT_BRIEF" /= "") (var "FRONT_IN") (var "FRONT_OUT"))
             |> Task.sequence
             |> Task.map (\_ -> {})
-
-
-one : FileSystem.Permission -> Bool -> String -> String -> String -> Task String {}
-one fs brief from to line =
-    when String.split "\t" line is
-        [ package, name ] ->
-            let
-                base =
-                    package ++ "/" ++ name
-            in
-            Task.await (readText fs (from ++ "/" ++ base ++ ".source.geng")) <| \source ->
-            Task.await (read fs (from ++ "/" ++ base ++ ".imports.pb")) <| \importBytes ->
-            Task.await (fromResult base (FrontAll.importsOf importBytes)) <| \imports ->
-            Task.await (imports |> Array.map (iface fs from) |> Task.sequence) <| \ifaces ->
-                let
-                    made =
-                        FrontAll.canonicalize
-                            { package = package
-                            , source = source
-                            , ifaces = Array.foldl (\i acc -> Dict.set i.name i.iface acc) Dict.empty ifaces
-                            }
-
-                    -- only this is kept past the text's writing, so that a
-                    -- large module's text can be collected before the
-                    -- constraint is made
-                    canonical =
-                        made.canonical
-
-                    suffix =
-                        made.suffix
-
-                    text =
-                        Bytes.flatten (Array.map Bytes.fromString made.text)
-                in
-                Task.await (FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString (to ++ "/" ++ package)) |> Task.mapError FileSystem.errorToString) <| \_ ->
-                Task.await (write fs text (to ++ "/" ++ base ++ suffix)) <| \_ ->
-                    when canonical is
-                        Just numbered ->
-                            let
-                                solve =
-                                    FrontAll.constrainAndSolve brief numbered
-                            in
-                            Task.await (write fs solve.dump (to ++ "/" ++ base ++ ".solve.pb")) <| \_ ->
-                                write fs (Bytes.fromString solve.solved) (to ++ "/" ++ base ++ ".solved.txt")
-
-                        Nothing ->
-                            Task.succeed {}
-
-        _ ->
-            Task.fail ("FRONT_LIST: not a package and a module: " ++ line)
-
-
-write : FileSystem.Permission -> Bytes -> String -> Task String {}
-write fs data path =
-    FileSystem.writeFile fs data (Path.fromPosixString path)
-        |> Task.mapError FileSystem.errorToString
-        |> Task.map (\_ -> {})
-
-
-iface : FileSystem.Permission -> String -> { name : String, home : String } -> Task String { name : String, iface : FrontAll.Interface }
-iface fs from imported =
-    let
-        file =
-            imported.home ++ "/" ++ imported.name ++ ".iface.pb"
-    in
-    Task.await (read fs (from ++ "/" ++ file)) <| \data ->
-        fromResult file (FrontAll.decodeInterface data)
-            |> Task.map (\decoded -> { name = imported.name, iface = decoded })
-
-
-fromResult : String -> Result String a -> Task String a
-fromResult where_ result =
-    when result is
-        Ok a ->
-            Task.succeed a
-
-        Err problem ->
-            Task.fail (where_ ++ ": " ++ problem)
 
 
 read : FileSystem.Permission -> String -> Task String Bytes
@@ -134,12 +59,15 @@ read fs file =
         |> Task.mapError FileSystem.errorToString
 
 
-readText : FileSystem.Permission -> String -> Task String String
-readText fs file =
-    Task.await (read fs file) <| \data ->
-        when Bytes.toString data is
-            Just text ->
-                Task.succeed text
+write : FileSystem.Permission -> String -> Bytes -> Task String {}
+write fs path data =
+    FileSystem.writeFile fs data (Path.fromPosixString path)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\_ -> {})
 
-            Nothing ->
-                Task.fail (file ++ ": not UTF-8")
+
+makeDirectory : FileSystem.Permission -> String -> Task String {}
+makeDirectory fs path =
+    FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString path)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\_ -> {})

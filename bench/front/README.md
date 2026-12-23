@@ -1,4 +1,4 @@
-# Canonicalize and constraints in Geng against the Haskell's
+# The front in Geng against the Haskell's
 
 `docs/m4-self-host.md` §SH40, P4 step 2 of the compiler in Geng. The Haskell
 compiler, under `GENG_DUMP_INTERFACE=DIR`, writes each module's source
@@ -10,8 +10,9 @@ canonicalize ported to Geng, and the driver here runs them on the dumps.
 
 | directory | what |
 |---|---|
-| `src/` | `FrontAll`: one module parsed, made the binary's source tree, canonicalized, numbered and written |
+| `src/` | `FrontAll`: one module parsed, made the binary's source tree, canonicalized, numbered, constrained and solved, each phase timed, and written |
 | `node/` | the driver on node, through `FileSystem` |
+| `native/` | the driver natively, through `os`, under clang (`--native`, `--times`) |
 
 For each module canonicalize accepts, the driver also makes its constraint
 (`Geng.Front.Constrain`) and writes it as the binary's `GENG_DUMP_SOLVE`
@@ -27,6 +28,13 @@ the Haskell's: the same name and the same bytes. `--keep` reuses the dumps;
 puritty's `Main` too, from the checkout's last commit: its canonical text is
 664 MB, and the driver takes 18.5 GB and 3 min 10 s on it with its
 constraint made and encoded (§SH41).
+
+`--times` (§SH42) times the front: the binary builds everything again
+with only `GENG_DUMP_FRONT_TIMES` set (each module's parse, canonicalize,
+and constraint made and solved, run again from its input and forced), one
+build at a time; both drivers run, one directory at a time, each writing
+its phases' milliseconds as `<Module>.times.txt`; and the run prints each
+group's phases side by side.
 
 The canonical text is written in pieces (`Geng.Front.Show`'s `Text`), each
 at most 16M characters, since a module's can be longer than one of node's

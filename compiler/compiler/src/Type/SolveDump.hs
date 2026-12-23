@@ -18,6 +18,7 @@ module Type.SolveDump
     timesOnly,
     writeConstraint,
     solveTimed,
+    spine,
     canonicalDirectory,
     writeCanonical,
     writeCanonicalErrors,

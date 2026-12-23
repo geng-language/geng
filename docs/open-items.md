@@ -9028,6 +9028,17 @@ every milestone piece starts (a survey that is meant to find things):
       `Terminal.Native.nurseryOf` reads the manifest a second time instead.
       When stage 0 is a release with the field, the field replaces the
       read.
+- [ ] **A Core type's interning key costs the native solve 9 s on puritty's
+      `Main`** (`m4-self-host.md` §SH42, 2026-12-23). Dnene195's `tCon`,
+      `tFun`, `tRecord`, `tVar` and `tForall` build each node's key as a
+      string (a tag, every child's id in decimal, the names joined) before
+      the C table looks it up. The solver's `Names` makes a Core type for
+      every node type, so `Main`'s dumped constraint solves in 24.5 s natively
+      where it took 14.9 s before `32f384140` (bisected); with no id worked
+      out it takes 16.0 s, and with the table answering at once and the keys
+      still built, 25.5 s. The way out is a key that is not a string: the
+      tag, the names and the children's ids handed to the table as they
+      are, hashed there, and copied only the first time.
 - [ ] **An accessor whose field is a function crashes Core's lowering**
       (found in `m4-self-host.md` §SH41, 2026-12-23). `apply : { f : Int ->
       Int } -> Int -> Int` with `apply = .f` typechecks, then the compiler

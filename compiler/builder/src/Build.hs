@@ -51,6 +51,7 @@ import File qualified
 import Gren.Details qualified as Details
 import Gren.Docs qualified as Docs
 import Gren.Fingerprint qualified as FP
+import Gren.FrontTimes qualified as FrontTimes
 import Gren.Interface qualified as I
 import Gren.InterfaceDump qualified as InterfaceDump
 import Gren.ModuleName qualified as ModuleName
@@ -794,6 +795,8 @@ compile (Env key root projectType platform _ buildID _ _) docsNeed (Details.Loca
   do
     let pkg = projectTypeToPkg projectType
     InterfaceDump.writeSourceIfDumping (ModuleName.Canonical pkg (Src.getName modul)) source
+    FrontTimes.parse projectType pkg source
+    FrontTimes.front pkg ifaces modul
     case Compile.compile platform (isApplication projectType) pkg ifaces modul of
         Right (Compile.Artifacts canonical annotations _nodeTypes core) ->
           case makeDocs docsNeed canonical of

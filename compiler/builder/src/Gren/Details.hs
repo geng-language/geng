@@ -62,6 +62,7 @@ import Json.Encode qualified as E
 import Gren.Fingerprint (Fingerprint)
 import Gren.Fingerprint qualified as FP
 import Gren.Compiler.Imports qualified as Imports
+import Gren.FrontTimes qualified as FrontTimes
 import Gren.Interface qualified as I
 import Gren.InterfaceDump qualified as InterfaceDump
 import Gren.Kernel qualified as Kernel
@@ -1092,6 +1093,8 @@ compile platform pkg mvar errors status =
             do
               let importedIfaces = Map.mapMaybe getInterface results
               InterfaceDump.writeSourceIfDumping (ModuleName.Canonical pkg (maybe (Name.fromChars "?") A.toValue (Src._name modul))) bytes
+              FrontTimes.parse (Parse.Package pkg) pkg bytes
+              FrontTimes.front pkg importedIfaces modul
               case Compile.compile platform False pkg importedIfaces modul of
                   Left err ->
                     do
