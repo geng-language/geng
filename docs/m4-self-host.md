@@ -2789,3 +2789,12 @@ the Haskell's writer is the generated encoder's canonical form (26 s). Two
 runs agree on every file both write; one case's dependency's files are
 dumped by whichever case builds it first in the shared `GENG_HOME`, as
 `bench/solve`'s are.
+
+**Canonicalize's errors pinned.** A reject case may say
+`"canonicalize-errors"`: each module canonicalize refuses, by name, to the
+`.can-errors.txt` the binary writes for it. On a target in
+`error-recorded-for`, `run.py` builds it under `GENG_DUMP_CANONICAL` and
+compares them after the text, as Dnene204 does a syntax error's
+constructor, and a pin with a column changed fails. The 65 cases the
+binary refuses in canonicalize say it now, recorded from the corpus's
+dump; `run.py -t geng-hs -k reject`, 539 case-runs: 531 pass, 8 skip.

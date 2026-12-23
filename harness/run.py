@@ -2240,13 +2240,21 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # for that reason is indistinguishable here from one that refused the case.
     # A case that pins a syntax error's constructor (`syntax-error`) has the
     # binary write it, on a target its wording is recorded for, and it is
-    # compared after the text (`docs/m4-self-host.md` §SH38, Dnene204).
+    # compared after the text (`docs/m4-self-host.md` §SH38, Dnene204). One
+    # that pins canonicalize's errors (`canonicalize-errors`, a module's name
+    # to its errors' tree as shown) has the binary write them the same way
+    # (§SH40).
     build_env = dict(case.meta.get("build-env") or {})
     dump = ws.dir / "syntax-dump"
     pins_syntax = "syntax-error" in case.meta and recorded(case, ws.target)
     if pins_syntax:
         dump.unlink(missing_ok=True)
         build_env["GENG_DUMP_SYNTAX"] = str(dump)
+    can_dump = ws.dir / "canonical-dump"
+    pins_names = "canonicalize-errors" in case.meta and recorded(case, ws.target)
+    if pins_names:
+        shutil.rmtree(can_dump, ignore_errors=True)
+        build_env["GENG_DUMP_CANONICAL"] = str(can_dump)
     try:
         proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout, build_env or None)
     except subprocess.TimeoutExpired:
@@ -2303,7 +2311,28 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
                 "the parser's error is not the constructor the case pins",
                 diff_text(case.meta["syntax-error"] + "\n", "\n".join(shown) + "\n", "case.json", ws.target.name),
             )
+    if pins_names:
+        got_names = canonicalize_errors(can_dump)
+        if got_names != case.meta["canonicalize-errors"]:
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                "canonicalize's errors are not the ones the case pins",
+                diff_text(
+                    json.dumps(case.meta["canonicalize-errors"], indent=2, sort_keys=True) + "\n",
+                    json.dumps(got_names, indent=2, sort_keys=True) + "\n",
+                    "case.json",
+                    ws.target.name,
+                ),
+            )
     return Result(case, ws.target.name, PASS)
+
+
+def canonicalize_errors(dump: Path) -> dict[str, str]:
+    """What `GENG_DUMP_CANONICAL` wrote for each module canonicalize refused:
+    its name, to the errors' tree as Haskell's `show` writes it (§SH40)."""
+    return {f.name[: -len(".can-errors.txt")]: f.read_text().rstrip("\n") for f in sorted(dump.rglob("*.can-errors.txt"))}
 
 
 def recorded(case: Case, target: "Target") -> bool:
