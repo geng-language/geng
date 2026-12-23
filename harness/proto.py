@@ -35,7 +35,9 @@ exactly `internal/core-wire/src/Geng/Core/V7.geng`: that is M2's Core codec,
 checked in so a Geng program can depend on it, and `harness/wire.py` runs it.
 `schema/geng/solve/v1.proto` likewise generates exactly
 `internal/solve/src/Geng/Solve/V1.geng`, the constraint dump the solver in Geng
-reads (`docs/m4-self-host.md` §SH12).
+reads (`docs/m4-self-host.md` §SH12), and `schema/geng/interface/v1.proto`
+generates exactly `internal/front/src/Geng/Interface/V1.geng`, a module's
+interface as the front in Geng reads it (§SH40, Dnene199).
 
 Then two things of everything generated: `geng fmt --check` must pass on it, so
 that a project formatting its sources in CI is not failed by generated ones, and
@@ -65,6 +67,7 @@ V7 = REPO / "schema" / "geng" / "core" / "v7.proto"
 SCHEMAS = [
     (V7, Path("Geng") / "Core" / "V7.geng"),
     (REPO / "schema" / "geng" / "solve" / "v1.proto", Path("Geng") / "Solve" / "V1.geng"),
+    (REPO / "schema" / "geng" / "interface" / "v1.proto", Path("Geng") / "Interface" / "V1.geng"),
 ]
 DESCRIBE = REPO / "scripts" / "protobuf-survey" / "parser" / "describe.py"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"

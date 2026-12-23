@@ -1,0 +1,351 @@
+// A module's interface: what a module that imports it reads, as the Haskell
+// compiler's `Gren.Interface.Interface` holds it.
+// generates: internal/front/src/Geng/Interface/V1.geng
+//
+// Dnene199 (geng-lang `docs/m4-self-host.md` §SH37): the front in Geng keeps
+// interfaces in this schema in place of the `.greni`'s `Data.Binary`, and so
+// does the dependencies' cache. Until the front writes them (P4 step 4), the
+// Haskell writes the interfaces it gives each module it compiles, under
+// `GENG_DUMP_INTERFACE=<dir>` (`Gren/InterfaceDump.hs`, §SH40), and the
+// canonicalizer in Geng reads them. Read it beside
+// `compiler/compiler/src/Gren/Interface.hs` and `AST/Canonical.hs`, which
+// every message here mirrors.
+//
+// ORDER. A `Map` is written in its keys' order, which is `Data.Name`'s: the
+// names' UTF-8 bytes compared as unsigned bytes. A `Set` likewise. Each field
+// is written in tag order, a scalar at its default is not written, and a
+// message field is written even when empty, so that the bytes of one value
+// are one string and a dump can be compared byte for byte.
+//
+// NAMES. A `Data.Name` is a `string`, never empty, so the empty string is
+// `Nothing` where a field says so.
+syntax = "proto3";
+
+package geng.interface.v1;
+
+message Interface {
+  // `_home`: the package that declares the module.
+  string home = 1;
+  repeated Value values = 2;
+  repeated UnionEntry unions = 3;
+  repeated AliasEntry aliases = 4;
+  repeated BinopEntry binops = 5;
+  repeated ClassEntry classes = 6;
+  // `_instances`: the module's own and its imports' closure, in
+  // `InstanceKey`'s order (class, then the head's module, then its name).
+  repeated InstanceEntry instances = 7;
+  repeated string capabilities = 8;
+  repeated string measures = 9;
+}
+
+// What one compiled module was given: the interface of each module it may
+// import, by the name it is imported under. Each interface is
+// `<dir>/<home>/<module>.iface.pb`.
+message Imports {
+  repeated Import imports = 1;
+}
+
+message Import {
+  // The `ModuleName.Raw` key.
+  string name = 1;
+  // The interface's `_home`.
+  string home = 2;
+}
+
+// `ModuleName.Canonical`.
+message ModuleRef {
+  string package = 1;
+  string name = 2;
+}
+
+message Value {
+  string name = 1;
+  Annotation annotation = 2;
+}
+
+// `Can.Annotation`: `Forall FreeVars Type`.
+message Annotation {
+  repeated FreeVar free_vars = 1;
+  Type type = 2;
+}
+
+// One entry of `FreeVars`, a `Map Name [Class]`; the classes in the list's
+// own order.
+message FreeVar {
+  string name = 1;
+  repeated ClassRef classes = 2;
+}
+
+// `Can.Class`.
+message ClassRef {
+  ModuleRef home = 1;
+  string name = 2;
+}
+
+// `Can.Type`.
+message Type {
+  oneof type {
+    TLambda lambda = 1;
+    string var = 2;
+    TType app = 3;
+    TRecord record = 4;
+    TAlias alias = 5;
+  }
+}
+
+message TLambda {
+  Type argument = 1;
+  Type result = 2;
+}
+
+message TType {
+  ModuleRef home = 1;
+  string name = 2;
+  repeated Type arguments = 3;
+}
+
+message TRecord {
+  repeated FieldType fields = 1;
+  // The extension variable; empty for a closed record.
+  string extension = 2;
+}
+
+// One entry of `Map Name FieldType`.
+message FieldType {
+  string name = 1;
+  // The `Word16` that marks the source order.
+  uint32 order = 2;
+  Type type = 3;
+}
+
+message TAlias {
+  ModuleRef home = 1;
+  string name = 2;
+  repeated AliasArgument arguments = 3;
+  // `Holey` or `Filled`, its `Bool` and its type.
+  bool filled = 4;
+  bool nominal = 5;
+  Type body = 6;
+}
+
+message AliasArgument {
+  string name = 1;
+  Type type = 2;
+}
+
+// `I.Union`: `OpenUnion`, `ClosedUnion` or `PrivateUnion`.
+message UnionEntry {
+  string name = 1;
+  UnionPrivacy privacy = 2;
+  Union union = 3;
+}
+
+enum UnionPrivacy {
+  UNION_PRIVACY_OPEN = 0;
+  UNION_PRIVACY_CLOSED = 1;
+  UNION_PRIVACY_PRIVATE = 2;
+}
+
+// `Can.Union`.
+message Union {
+  repeated string variables = 1;
+  repeated Ctor alternatives = 2;
+  uint32 alternative_count = 3;
+  CtorOpts opts = 4;
+}
+
+enum CtorOpts {
+  CTOR_OPTS_NORMAL = 0;
+  CTOR_OPTS_ENUM = 1;
+  CTOR_OPTS_UNBOX = 2;
+}
+
+// `Can.Ctor`: its name, index, arity and argument types.
+message Ctor {
+  string name = 1;
+  uint32 index = 2;
+  uint32 arity = 3;
+  repeated Type arguments = 4;
+}
+
+// `I.Alias`: `PublicAlias` or `PrivateAlias`.
+message AliasEntry {
+  string name = 1;
+  bool private = 2;
+  Alias alias = 3;
+}
+
+// `Can.Alias`.
+message Alias {
+  repeated string variables = 1;
+  Type body = 2;
+  optional AliasRefinement refinement = 3;
+  repeated FieldElement elements = 4;
+}
+
+// `Can.AliasRefinement`.
+message AliasRefinement {
+  string name = 1;
+  Predicate predicate = 2;
+  string source = 3;
+}
+
+// `Can.FieldElement`.
+message FieldElement {
+  string field = 1;
+  string record = 2;
+  string name = 3;
+  Type type = 4;
+  Predicate predicate = 5;
+  string source = 6;
+}
+
+message Region {
+  uint32 start_row = 1;
+  uint32 start_col = 2;
+  uint32 end_row = 3;
+  uint32 end_col = 4;
+}
+
+// A predicate as `Can.putPredicate` writes one into a `.greni`: only the
+// nodes D808 and its widenings allow, unnumbered, since the module that
+// reads it numbers its own (D871).
+message Predicate {
+  Region region = 1;
+  oneof node {
+    // `Int`, in decimal, since an `Integer` has no width.
+    string int = 2;
+    Predicate negate = 3;
+    string var_local = 4;
+    VarForeign var_foreign = 5;
+    VarCtor var_ctor = 6;
+    Call call = 7;
+    Binop binop = 8;
+    Access access = 9;
+    VarMethod var_method = 10;
+  }
+}
+
+message VarForeign {
+  ModuleRef home = 1;
+  string name = 2;
+  Annotation annotation = 3;
+}
+
+message VarCtor {
+  CtorOpts opts = 1;
+  ModuleRef home = 2;
+  string name = 3;
+  uint32 index = 4;
+  Annotation annotation = 5;
+}
+
+message Call {
+  Predicate function = 1;
+  repeated Predicate arguments = 2;
+}
+
+message Binop {
+  string operator = 1;
+  OpTarget target = 2;
+  Annotation annotation = 3;
+  Predicate left = 4;
+  Predicate right = 5;
+}
+
+// `Can.OpTarget`.
+message OpTarget {
+  oneof target {
+    OpValue value = 1;
+    OpMethod method = 2;
+  }
+}
+
+message OpValue {
+  ModuleRef home = 1;
+  string name = 2;
+}
+
+message OpMethod {
+  ClassRef class = 1;
+  string parameter = 2;
+  string name = 3;
+}
+
+message Access {
+  Predicate record = 1;
+  Region field_region = 2;
+  string field = 3;
+}
+
+message VarMethod {
+  ClassRef class = 1;
+  string parameter = 2;
+  string name = 3;
+  Annotation annotation = 4;
+}
+
+// `I.Binop`.
+message BinopEntry {
+  string name = 1;
+  string target = 2;
+  // `_op_method`: the class and its parameter, both empty for a binding.
+  string method_class = 3;
+  string method_parameter = 4;
+  Annotation annotation = 5;
+  Associativity associativity = 6;
+  int32 precedence = 7;
+}
+
+enum Associativity {
+  ASSOCIATIVITY_LEFT = 0;
+  ASSOCIATIVITY_NON = 1;
+  ASSOCIATIVITY_RIGHT = 2;
+}
+
+// `I.Class`: `PublicClass` or `PrivateClass`.
+message ClassEntry {
+  string name = 1;
+  bool private = 2;
+  ClassDecl decl = 3;
+}
+
+// `Can.ClassDecl`.
+message ClassDecl {
+  string parameter = 1;
+  repeated Method methods = 2;
+}
+
+message Method {
+  string name = 1;
+  Annotation annotation = 2;
+}
+
+message InstanceEntry {
+  InstanceKey key = 1;
+  InstanceHead head = 2;
+}
+
+// `Can.InstanceKey`.
+message InstanceKey {
+  ClassRef class = 1;
+  ModuleRef con = 2;
+  string con_name = 3;
+}
+
+// `Can.InstanceHead`.
+message InstanceHead {
+  ModuleRef home = 1;
+  ClassRef class = 2;
+  ModuleRef con = 3;
+  string con_name = 4;
+  repeated Type arguments = 5;
+  string witness = 6;
+  repeated FreeVar context = 7;
+  repeated MethodType methods = 8;
+}
+
+message MethodType {
+  string name = 1;
+  Type type = 2;
+}

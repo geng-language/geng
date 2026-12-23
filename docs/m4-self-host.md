@@ -2762,3 +2762,30 @@ Every accept and reject case on `geng-hs`, 16 at a time, from an empty
 included), 42.8 MB in all; the largest is `core`'s `Json.Value`, 889 KB.
 65 cases are refused by canonicalize, and they reach 46 of the 107
 constructors.
+
+**The imports' interfaces.** `schema/geng/interface/v1.proto` is
+Dnene199's schema: `Gren.Interface.Interface` field for field, `Can.Type`,
+`Can.Union`, `Can.Alias` with its refinement and its fields' elements, the
+binops, classes and instances, and a predicate as `Can.putPredicate` writes
+one into a `.greni`, the nine nodes D808 and its widenings allow. It
+generates `internal/front`'s `Geng.Interface.V1` (2,875 lines), which the
+`proto` gate holds it to as it does the other two schemas. A map is
+written in its keys' order, which is `Data.Name`'s, unsigned bytes; a
+scalar at its default is not written; a message field always is.
+
+`GENG_DUMP_INTERFACE=<dir>` (`Gren.InterfaceDump`): a module about to be
+compiled writes `<package>/<Module>.imports.pb`, each name it may import and
+the package that name comes from, and each of those interfaces as
+`<home>/<Module>.iface.pb`. An interface is written by every module that
+imports it, the same bytes each time, each write to a file of its own then
+renamed into place, since modules compile at once. So the canonicalizer in
+Geng gets exactly the map `Compile.compile` was given, and step 4's
+interfaces have an oracle in the same schema.
+
+Measured, the corpus on `geng-hs` as above: 755 modules' imports and 4,524
+interfaces, 134 MB, 57 s. Every one of the 5,283 files decodes with
+`Geng.Interface.V1` on node and encodes again to its own bytes, which says
+the Haskell's writer is the generated encoder's canonical form (26 s). Two
+runs agree on every file both write; one case's dependency's files are
+dumped by whichever case builds it first in the shared `GENG_HOME`, as
+`bench/solve`'s are.

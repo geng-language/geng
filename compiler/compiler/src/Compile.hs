@@ -23,6 +23,7 @@ import Data.OneOrMore qualified as OneOrMore
 import Data.Word (Word16)
 import Environment qualified
 import Gren.Interface qualified as I
+import Gren.InterfaceDump qualified as InterfaceDump
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
 import Gren.Platform qualified as P
@@ -65,6 +66,7 @@ compile platform application pkg ifaces modul =
     -- Numbering happens between canonicalization and type checking, because
     -- the checker records a type per node id (`docs/m1a-node-types.md`) and
     -- everything downstream of it must see the same ids.
+    () <- dumpInterfaces pkg ifaces modul
     canonical <- NodeId.number <$> canonicalize pkg ifaces modul
     () <- dumpCanonical canonical
     () <- checkCapabilities application pkg ifaces canonical
@@ -375,6 +377,19 @@ nodeTypeCheckEnabled :: Bool
 nodeTypeCheckEnabled =
   unsafePerformIO (maybe False (/= "") <$> Environment.lookup "GENG_CHECK_NODE_TYPES")
 {-# NOINLINE nodeTypeCheckEnabled #-}
+
+-- | Write the interfaces the module is given, if @GENG_DUMP_INTERFACE@
+-- names a directory (geng-lang @m4-self-host.md@ §SH40).
+dumpInterfaces :: Pkg.Name -> Map.Map ModuleName.Raw I.Interface -> Src.Module -> Either E.Error ()
+dumpInterfaces pkg ifaces modul =
+  case InterfaceDump.directory of
+    Nothing ->
+      Right ()
+    Just dir ->
+      unsafePerformIO $
+        do
+          InterfaceDump.writeImports dir (ModuleName.Canonical pkg (Src.getName modul)) ifaces
+          return (Right ())
 
 -- | Write the module's canonical form, numbered, if @GENG_DUMP_CANONICAL@
 -- names a directory (geng-lang @m4-self-host.md@ §SH39).
