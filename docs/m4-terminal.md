@@ -1575,3 +1575,150 @@ and an application that imports both, built and ran.
 Q15, the two waits, is open. Neither wait is needed until the loop that
 uses them is built, because `pending` says which wait applies and the loop
 chooses the time. So the decoder is built first.
+
+## TU20 · Layer 1's decoder, built, 2026-12-23
+
+**Dgmk120 · The decoder's waits are 50 ms and 1 s** (Gilbert, 2026-12-23;
+§TU19.5 Q15, as proposed). The short wait is for a lone ESC, or ESC and the
+byte that begins a sequence; the long one for a sequence whose parameters
+have begun, a paste, or part of a character. `Ansi.Decode.waitMilliseconds`
+gives both, and a program may wait other times.
+
+### TU20.1 · What was built
+
+In `geng-language/terminal`, the package `github.com/geng-language/terminal/ansi`
+0.1.0, unpublished, with two modules:
+
+- **`Ansi.Event`**: an event is a key, a mouse report, a paste (as `Bytes`,
+  since a terminal does not promise UTF-8 there), focus in or out, or
+  `NotDecoded` with its bytes and why (`NotUtf8`, `NotKnown`, `Malformed`,
+  `Unfinished`, `TooLong`). A key is named as kitty's protocol names it: a
+  `Character`, the named keys, `F 1` to `F 35`, the keypad's, media and
+  modifier keys. It carries its modifiers (kitty's eight), whether it was
+  pressed, repeated or released, its text, and kitty's two alternate keys.
+- **`Ansi.Decode`**: `new`, `feed`, `flush`, `pending` (`Short` or `Long`)
+  and the options. The options are the modes the program set that change
+  what bytes mean: DECBKM, `modifyOtherKeys` 2, the kitty flags, and the
+  mouse format.
+
+It decodes:
+- strict UTF-8 text, refusing overlong forms, surrogates and anything past
+  U+10FFFF;
+- C0 control keys and alt by ESC;
+- SS3 keys, with a modifier's number;
+- CSI keys in their letter and `~` forms;
+- `modifyOtherKeys`' `CSI 27 ; m ; c ~`;
+- fixterms' and kitty's `CSI … u`, with events, alternates and text;
+- the five mouse formats (X10, 1005, SGR, urxvt, SGR pixels);
+- bracketed paste, carried across reads;
+- focus.
+
+Replies to queries and OSC, DCS and APC strings come out whole as
+`NotDecoded` with `NotKnown`, so that none of their bytes is taken for a
+key. Decoding them is the probe's piece.
+
+Three things the building found, each from a failing round trip:
+- **`modifyOtherKeys` has to be an option.** With it set, alt with Escape
+  or Backspace sends `CSI 27 ; 3 ; … ~`, so `ESC ESC` and `ESC 7F` can only
+  be ctrl+alt+3 and ctrl+alt+8.
+- **DECBKM swaps only Backspace's two plain forms.** After ESC, `7F` is
+  alt+Backspace and `08` alt+ctrl+H, whether or not it is set.
+- **One place the round trip cannot hold.** With 1036 reset, Ghostty sends
+  ctrl+alt+0, 1 and 9 as ESC and the digit. ctrl leaves those three digits
+  as they are, and alt then prefixes ESC, while alt and a digit alone send
+  the digit. No key sends what the decoder reads there, alt and the digit.
+  The test names the three byte strings.
+
+One choice: `ESC P`, `ESC ]`, `ESC _`, `ESC X` and `ESC ^` begin strings,
+and are also alt+P, alt+], and so on. When the read ends right after one,
+the decoder waits short and then calls it a key. Followed by more in the
+same read, it is a string. §TU19.3 measured a reply as arriving in one read.
+
+### TU20.2 · How it is tested
+
+The repository's `tests/` reach puritty's `vt` by a path, and are the
+`suites.py` suite `terminal-ansi`, with `-beam` and `-native` beside it:
+38 tests.
+
+- **Every key `vt` sends, read back** (§TU19.2's property). Each press is
+  tried in nine modes: legacy with Ghostty's defaults (1035 and 1036 set);
+  1036 reset; application cursor and keypad with 1035 reset; DECBKM;
+  `modifyOtherKeys` 2; and kitty's flags 1, 3, 15 and 31, with repeats and
+  releases where flag 2 is set. `Vt.Keys.encode` makes the bytes, and the
+  decoder must give exactly one key. Re-encoding that key in the same mode
+  must give the same bytes, with its text or without it, since the bytes do
+  not always say what text the key made. The presses that send bytes number
+  1372 in the legacy modes (1184 with 1036 reset), 1592 under flag 1, 4736
+  under flags 3, and 5256 under 15 and 31. The test holds those counts, so
+  that what it covers cannot shrink unnoticed.
+- **Every mouse report, read back**: presses, releases and moves of vt's ten
+  buttons, with each set of shift, ctrl and alt, at four places, in the five
+  formats. 960 reports in each format but X10, and 720 there, which cannot
+  say a place past 222.
+- **A paste of every byte twice over**, through `Vt.Paste.encode`, comes back
+  as vt made it.
+- **Twenty-three named cases**, among them:
+  - the waits;
+  - UTF-8 split between reads, and bytes that are not UTF-8 joined into one
+    event;
+  - a paste whose end marker is split;
+  - replies kept whole;
+  - a sequence broken by ESC;
+  - one longer than 256 bytes;
+  - DECBKM, which the round trip cannot check, because ctrl+H and Backspace
+    under DECBKM send the same `08`.
+- **One stream of every kind**, split at each of its places into two reads,
+  and into pieces of 1 to 4 bytes for 200 seeds, gives the events it gives
+  whole.
+
+**Mutations.** Sixteen, each breaking one rule. All sixteen fail the tests:
+Tab as ctrl+I; alt and ctrl swapped; F3 as F13; a split character taken as
+not UTF-8; a paste's split end not kept; a paste's earlier pieces dropped;
+SGR's coordinates not from 1; the wheel's up and down swapped; kitty's events
+ignored; never the short wait; ESC and a key without alt; `modifyOtherKeys`
+ignored; bytes that are not UTF-8 not joined; X10 off by one; a CSI split
+between reads given up; and DECBKM ignored. DECBKM ignored passed every test
+until the named case was added, which then failed it.
+
+### TU20.3 · What the BEAM run found
+
+`terminal-ansi-beam` passed its 38 and failed: `erlc` warned "expression
+updates a literal" on code emitted from puritty's `Vt/Keys.geng:855`,
+`{ (plainEntry "\u{0008}") | mods = ctrl, decbkm = "\u{007F}" }`. Core's
+passes inline `plainEntry`, and the BEAM backend then writes
+`(#{decbkm => <<>>, mods => 0, sequence => <<"b">>})#{mods := 2}`. That is
+right, and `erlc` warns about it.
+
+`suites.py` fails a BEAM build that `erlc` warns about, and `run.py` did not.
+So no corpus case could show it, and puritty's `vt` had never been built for
+the BEAM. Three changes:
+- the emitter's preamble adds `nowarn_update_literal` to the warnings it
+  turns off (`Geng.Beam.Emit.preamble`);
+- `run.py`'s `geng-beam` fails a build that `erlc` warns about, as
+  `suites.py` does, through a new `Target.miscompiled`;
+- `accept/record-update-of-an-inlined-literal` is such a record. With the
+  compiler before the change, `geng-beam` failed it on the warning.
+
+Failing a warned build found two more cases that warn, with and without
+`--optimize`: `accept/let-signature-beside-inferred` and
+`accept/case-of-known-constructor-field` (§WR13's). Both warn "this clause
+cannot match", and the second also "… because of different types/sizes".
+String equality is emitted as a fast path,
+`when is_binary(A), is_binary(B) -> A =:= B`, and then a general clause.
+Once `erlc` has inlined a call on a literal string, it calls the general
+clause dead. Both are right code that `erlc` sees through. OTP has no
+switch for them (`nowarn_nomatch` does not turn off the first).
+
+They are recorded, not fixed. A case's `case.json` lists the warnings it is
+known to give (`erlc-warnings`, `harness/README.md`), each without its
+line, and `geng-beam` fails one not listed and one listed that no longer
+comes. The lines `erlc` names in the second case, 42, 55 and 60 of a
+50-line file, are not Geng's. So which of its expressions warn, and whether
+§WR13's fix still holds there, is not yet known.
+
+The same fix is on `0.1_fixes` for 0.1.1 (`releasing.md` RL23 there),
+where OTP 27 gives the same warnings and has the same flag.
+
+Folding the update into the literal in Core would serve every backend, and
+would leave `erlc` nothing to warn about. It is not done: nothing has
+measured a cost.
