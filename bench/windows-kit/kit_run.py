@@ -93,7 +93,9 @@ class KitWorkspace:
         self.seconds: float | None = None
         self.status: int | None = None
 
-    def compile(self, root_module: str, output: str | None, timeout: int) -> H.Compile:
+    def compile(
+        self, root_module: str, output: str | None, timeout: int, build_env: dict[str, str] | None = None
+    ) -> H.Compile:
         return H.Compile(subprocess.CompletedProcess([], 0, "", ""), None)
 
     def sh(self, cmd: list[str], timeout: int, extra_env: dict[str, str] | None = None, stdin: bytes | None = None) -> subprocess.CompletedProcess:

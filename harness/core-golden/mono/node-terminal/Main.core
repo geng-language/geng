@@ -659,7 +659,7 @@ continueLater =
       app
         Main.shell
         cp
-        "(sleep 0.5; kill -CONT $PPID) >/dev/null 2>&1 &"
+        "(until grep -q 'State:[[:space:]]*T' /proc/$PPID/status; do sleep 0.05; done; kill -CONT $PPID) >/dev/null 2>&1 &"
 
 modes : (ChildProcess.Permission -> Task.Internal.Task x String.String)
 modes =
@@ -728,7 +728,7 @@ continueLater$kP =
       app
         Main.shell$kP
         cp
-        "(sleep 0.5; kill -CONT $PPID) >/dev/null 2>&1 &"
+        "(until grep -q 'State:[[:space:]]*T' /proc/$PPID/status; do sleep 0.05; done; kill -CONT $PPID) >/dev/null 2>&1 &"
 
 modes$kP : (ChildProcess.Permission -> Task.Internal.Task Basics.$P String.String)
 modes$kP =
@@ -1063,35 +1063,76 @@ child =
           \$0, cp ->
             app
               Task.andThen$kPUP
-              \m ->
+              \continued ->
                 app
+                  Task.andThen$kPUP
                   Main.say$kP
-                  prim str_append
-                    "continued, during: "
-                    m
-              app
-                Task.andThen$kPPP
-                \$0 ->
                   app
-                    Main.shell$kP
-                    cp
-                    "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
-                app
-                  Task.andThen$kUPP
-                  \$0 ->
-                    app
-                      Main.shell$kP
-                      cp
-                      "kill -TSTP $PPID"
-                  app
-                    Task.andThen$kUUP
-                    \$0 ->
+                    Task.andThen$kPPP
+                    \what ->
                       app
-                        Main.say$kP
-                        "stopping"
+                        Task.map$kPPP
+                        \m ->
+                          let
+                            $n3 =
+                              prim str_append
+                                ", during: "
+                                m
+                          in
+                            prim str_append
+                              what
+                              $n3
+                        app
+                          Main.shell$kP
+                          cp
+                          "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
                     app
-                      Main.continueLater$kP
-                      cp
+                      Task.andThen$kPPP
+                      \$0 ->
+                        app
+                          Task.race$kPP
+                          app
+                            Task.map$kPPP
+                            \$0 ->
+                              "continued"
+                            app
+                              Task.map$kPPP
+                              Array.first$kU
+                              app
+                                Source.nextPrim$kUP
+                                continued
+                          array
+                            app
+                              Task.map$kUPP
+                              \$0 ->
+                                "not continued in 10 seconds"
+                              app
+                                Process.sleep
+                                10000.0f64
+                      app
+                        Task.andThen$kUPP
+                        \$0 ->
+                          app
+                            Main.shell$kP
+                            cp
+                            "kill -TSTP $PPID"
+                        app
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              Main.say$kP
+                              "stopping"
+                          app
+                            Task.andThen$kPUP
+                            \$0 ->
+                              app
+                                Main.continueLater$kP
+                                cp
+                            app
+                              Node.onSignalContinue$kUP
+                              continued
+                              record
+              Source.new$kUP
       "resize" ->
         app
           Main.raw$kP
@@ -1117,7 +1158,7 @@ child =
                               app
                                 Main.say$kP
                                 let
-                                  $n6 =
+                                  $n7 =
                                     let
                                       $m1 =
                                         prim i32_lt
@@ -1130,7 +1171,7 @@ child =
                                       of
                                         Basics.True#0 ->
                                           let
-                                            $n3 =
+                                            $n4 =
                                               app
                                                 String.intDigits
                                                 access .columns
@@ -1138,7 +1179,7 @@ child =
                                           in
                                             prim str_append_uu
                                               "-"
-                                              $n3
+                                              $n4
                                         Basics.False#1 ->
                                           app
                                             String.intDigits
@@ -1146,7 +1187,7 @@ child =
                                               access .columns
                                                 s
 
-                                  $n5 =
+                                  $n6 =
                                     let
                                       $m2 =
                                         prim i32_lt
@@ -1159,7 +1200,7 @@ child =
                                       of
                                         Basics.True#0 ->
                                           let
-                                            $n4 =
+                                            $n5 =
                                               app
                                                 String.intDigits
                                                 access .rows
@@ -1167,7 +1208,7 @@ child =
                                           in
                                             prim str_append_uu
                                               "-"
-                                              $n4
+                                              $n5
                                         Basics.False#1 ->
                                           app
                                             String.intDigits
@@ -1175,18 +1216,18 @@ child =
                                               access .rows
                                                 s
 
-                                  $n7 =
-                                    prim str_append_uu
-                                      " by "
-                                      $n5
                                   $n8 =
                                     prim str_append_uu
+                                      " by "
                                       $n6
+                                  $n9 =
+                                    prim str_append_uu
                                       $n7
+                                      $n8
                                 in
                                   prim str_append_uu
                                     "resized to "
-                                    $n8
+                                    $n9
 
                         Maybe.Nothing#1 ->
                           app
@@ -1305,7 +1346,7 @@ child =
             app
               Main.say$kP
               let
-                $n12 =
+                $n13 =
                   let
                     $m3 =
                       prim i32_lt
@@ -1318,7 +1359,7 @@ child =
                     of
                       Basics.True#0 ->
                         let
-                          $n9 =
+                          $n10 =
                             app
                               String.intDigits
                               access .columns
@@ -1326,7 +1367,7 @@ child =
                         in
                           prim str_append_uu
                             "-"
-                            $n9
+                            $n10
                       Basics.False#1 ->
                         app
                           String.intDigits
@@ -1336,7 +1377,7 @@ child =
 
               in
                 let
-                  $n11 =
+                  $n12 =
                     let
                       $m4 =
                         prim i32_lt
@@ -1349,7 +1390,7 @@ child =
                       of
                         Basics.True#0 ->
                           let
-                            $n10 =
+                            $n11 =
                               app
                                 String.intDigits
                                 access .rows
@@ -1357,7 +1398,7 @@ child =
                           in
                             prim str_append_uu
                               "-"
-                              $n10
+                              $n11
                         Basics.False#1 ->
                           app
                             String.intDigits
@@ -1365,14 +1406,14 @@ child =
                               access .rows
                                 terminal
 
-                  $n13 =
+                  $n14 =
                     prim str_append_uu
                       " by "
-                      $n11
+                      $n12
                 in
                   prim str_append_uu
-                    $n12
                     $n13
+                    $n14
       "initialize" ->
         app
           Task.andThen$kPUP

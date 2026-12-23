@@ -23,8 +23,15 @@
  * `CREATE_NEW_PROCESS_GROUP`, or of a parent that ignores it) is not handed
  * Ctrl-C by the system at all, so it stays ignored, as on Linux.
  *
- * The handler's thread touches only `want`, `pending` and `armed`, under
- * `lock`; the listeners are the loop's alone. */
+ * `Os.Terminal.onResize` is a listener here too (m4-terminal.md §TU18), for
+ * a bit of its own, `WINDOW_CHANGE`, which no console event raises: the raw
+ * console's reader raises it when it reads a size record
+ * (`geng_os_signal_resized`), and its message is the window's size then,
+ * packed, not the signal's number. `Os.Signal.listen` still refuses
+ * `WindowChange`, which Windows has no event for.
+ *
+ * The handler's thread, and the reader's, touch only `want`, `pending` and
+ * `armed`, under `lock`; the listeners are the loop's alone. */
 
 #include "geng_os.h"
 
@@ -34,6 +41,7 @@ typedef struct listener {
     void *adapter;
     struct listener *next;
     uint32_t set;
+    int32_t resize;
     int32_t stopped;
 } listener;
 
@@ -42,6 +50,7 @@ typedef struct listener {
 #define HANGUP 1
 #define INTERRUPT 2
 #define TERMINATE 15
+#define WINDOW_CHANGE 28
 #define HAS_EVENT (((uint32_t) 1 << HANGUP) | ((uint32_t) 1 << INTERRUPT) | ((uint32_t) 1 << TERMINATE))
 
 static listener *listeners;
@@ -66,10 +75,10 @@ static int signal_of(DWORD event) {
     }
 }
 
-static BOOL WINAPI on_event(DWORD event) {
-    int n = signal_of(event);
-    if (n == 0) return FALSE;
-    uint32_t bit = (uint32_t) 1 << n;
+/* Adds `bit` to `pending` if a listener wants it, and posts the armed
+ * operation if it is the first since the loop last read; answers whether one
+ * wanted it. On any thread. */
+static int raise_bit(uint32_t bit) {
     AcquireSRWLockExclusive(&lock);
     int taken = (want & bit) != 0;
     if (taken) {
@@ -82,7 +91,24 @@ static BOOL WINAPI on_event(DWORD event) {
         }
     }
     ReleaseSRWLockExclusive(&lock);
-    if (!taken) return FALSE;
+    return taken;
+}
+
+int geng_os_signal_takes(DWORD event) {
+    int n = signal_of(event);
+    if (n == 0) return 0;
+    AcquireSRWLockExclusive(&lock);
+    int taken = (want & ((uint32_t) 1 << n)) != 0;
+    ReleaseSRWLockExclusive(&lock);
+    return taken;
+}
+
+void geng_os_signal_resized(void) { raise_bit((uint32_t) 1 << WINDOW_CHANGE); }
+
+static BOOL WINAPI on_event(DWORD event) {
+    int n = signal_of(event);
+    if (n == 0) return FALSE;
+    if (!raise_bit((uint32_t) 1 << n)) return FALSE;
     if (event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT) return TRUE;
     Sleep(INFINITE);
     return TRUE;
@@ -103,7 +129,8 @@ static void deliver(uint32_t bits) {
         if (!(bits & bit)) continue;
         for (listener *l = listeners; l != NULL; l = l->next) {
             if (l->stopped || !(l->set & bit)) continue;
-            geng_slot msg = geng_call(l->build, l->adapter, (geng_slot[]) {geng_slot_I4(n)});
+            int32_t value = l->resize ? geng_os_terminal_packed_size() : n;
+            geng_slot msg = geng_call(l->build, l->adapter, (geng_slot[]) {geng_slot_I4(value)});
             if (!geng_source_emit(l->source, msg)) l->stopped = 1;
         }
     }
@@ -135,7 +162,7 @@ static int update(void) {
     if (want & ~now) deliver(take_pending());
     prune();
     now = wanted();
-    if (now != 0 && !installed) {
+    if ((now & HAS_EVENT) != 0 && !installed) {
         if (!SetConsoleCtrlHandler(on_event, TRUE)) return (int) GetLastError();
         installed = 1;
     }
@@ -149,7 +176,7 @@ static int update(void) {
     }
     ReleaseSRWLockExclusive(&lock);
     if (dropped != NULL) geng_overlapped_drop(dropped);
-    if (now == 0 && installed) {
+    if ((now & HAS_EVENT) == 0 && installed) {
         SetConsoleCtrlHandler(on_event, FALSE);
         installed = 0;
     }
@@ -177,10 +204,7 @@ static void arrived(void *env, uint8_t *buffer, uint32_t bytes, uint32_t error) 
     update();
 }
 
-geng_cancel geng_os_signal_listen(int32_t set, void *source, void *build, void *adapter, geng_wait *wait) {
-    uint32_t missing = (uint32_t) set & ~HAS_EVENT;
-    for (int n = 1; n < 32; n++)
-        if (missing & ((uint32_t) 1 << n)) return geng_os_fail(wait, GENG_OS_NO_SIGNAL - n);
+static geng_cancel listen_for(uint32_t set, int32_t resize, void *source, void *build, void *adapter, geng_wait *wait) {
     listener *l = geng_alloc_old(sizeof *l, GENG_HEADER_WORDS(listener) | GENG_HEADER_POINTER(listener, source) |
                                                 GENG_HEADER_POINTER(listener, build) |
                                                 GENG_HEADER_POINTER(listener, next));
@@ -189,7 +213,8 @@ geng_cancel geng_os_signal_listen(int32_t set, void *source, void *build, void *
     l->build = build;
     geng_write_barrier(l, &l->build, build);
     l->adapter = adapter;
-    l->set = (uint32_t) set;
+    l->set = set;
+    l->resize = resize;
     l->stopped = 0;
     l->next = listeners;
     geng_write_barrier(l, &l->next, listeners);
@@ -201,6 +226,18 @@ geng_cancel geng_os_signal_listen(int32_t set, void *source, void *build, void *
         return geng_os_fail(wait, error);
     }
     return geng_os_succeed(wait, geng_slot_P(l));
+}
+
+geng_cancel geng_os_signal_listen(int32_t set, void *source, void *build, void *adapter, geng_wait *wait) {
+    uint32_t missing = (uint32_t) set & ~HAS_EVENT;
+    for (int n = 1; n < 32; n++)
+        if (missing & ((uint32_t) 1 << n)) return geng_os_fail(wait, GENG_OS_NO_SIGNAL - n);
+    return listen_for((uint32_t) set, 0, source, build, adapter, wait);
+}
+
+/* `Os.Terminal.onResize`'s: its permission is the proof the console is one. */
+geng_cancel geng_os_signal_listen_resize(void *source, void *build, void *adapter, geng_wait *wait) {
+    return listen_for((uint32_t) 1 << WINDOW_CHANGE, 1, source, build, adapter, wait);
 }
 
 geng_cancel geng_os_signal_stop(void *handle, geng_wait *wait) {

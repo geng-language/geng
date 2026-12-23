@@ -121,8 +121,10 @@ FORK_NODE = REPO / "std" / "node"
 LOCAL_PACKAGES: dict[str, Path] = {}
 
 # The standard packages' names, which a manifest never lists: `packages` handed
-# to `manifest()` by one of these names are dropped.
-STANDARD = {p.name for p in (REPO / "std").iterdir() if (p / "geng.toml").exists()}
+# to `manifest()` by one of these names are dropped. The Windows kit
+# (`bench/windows-kit`) carries this file without `std/` and builds nothing,
+# so there it is empty.
+STANDARD = {p.name for p in (REPO / "std").iterdir() if (p / "geng.toml").exists()} if (REPO / "std").is_dir() else set()
 
 # The `beam` runtime's platform package, which a `beam` shell has where a
 # `js` one has `node` (D406, `m2-interop.md` §EI15).

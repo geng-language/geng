@@ -582,7 +582,7 @@ continueLater =
       app
         Main.shell
         cp
-        "(sleep 0.5; kill -CONT $PPID) >/dev/null 2>&1 &"
+        "(until grep -q 'State:[[:space:]]*T' /proc/$PPID/status; do sleep 0.05; done; kill -CONT $PPID) >/dev/null 2>&1 &"
 
 modes : (ChildProcess.Permission -> Task.Internal.Task x String.String)
 modes =
@@ -880,35 +880,76 @@ child =
           \$0, cp ->
             app
               Task.andThen
-              \m ->
-                app
-                  Main.say
-                  prim str_append
-                    "continued, during: "
-                    m
-              app
-                Task.andThen
-                \$0 ->
-                  app
-                    Main.shell
-                    cp
-                    "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+              \continued ->
                 app
                   Task.andThen
-                  \$0 ->
-                    app
-                      Main.shell
-                      cp
-                      "kill -TSTP $PPID"
+                  Main.say
                   app
                     Task.andThen
-                    \$0 ->
+                    \what ->
                       app
-                        Main.say
-                        "stopping"
+                        Task.map
+                        \m ->
+                          let
+                            $n3 =
+                              prim str_append
+                                ", during: "
+                                m
+                          in
+                            prim str_append
+                              what
+                              $n3
+                        app
+                          Main.shell
+                          cp
+                          "stty -a < /dev/tty | tr ' ;' '\n\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
                     app
-                      Main.continueLater
-                      cp
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Task.race
+                          app
+                            Task.map
+                            \$0 ->
+                              "continued"
+                            app
+                              Task.map
+                              Array.first
+                              app
+                                Source.nextPrim
+                                continued
+                          array
+                            app
+                              Task.map
+                              \$0 ->
+                                "not continued in 10 seconds"
+                              app
+                                Process.sleep
+                                10000.0f64
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            Main.shell
+                            cp
+                            "kill -TSTP $PPID"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Main.say
+                              "stopping"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Main.continueLater
+                                cp
+                            app
+                              Node.onSignalContinue
+                              continued
+                              record
+              Source.new
       "resize" ->
         app
           Main.raw
@@ -934,7 +975,7 @@ child =
                               app
                                 Main.say
                                 let
-                                  $n6 =
+                                  $n7 =
                                     let
                                       $m1 =
                                         prim i32_lt
@@ -947,7 +988,7 @@ child =
                                       of
                                         Basics.True#0 ->
                                           let
-                                            $n3 =
+                                            $n4 =
                                               app
                                                 String.intDigits
                                                 access .columns
@@ -955,7 +996,7 @@ child =
                                           in
                                             prim str_append
                                               "-"
-                                              $n3
+                                              $n4
                                         Basics.False#1 ->
                                           app
                                             String.intDigits
@@ -963,7 +1004,7 @@ child =
                                               access .columns
                                                 s
 
-                                  $n5 =
+                                  $n6 =
                                     let
                                       $m2 =
                                         prim i32_lt
@@ -976,7 +1017,7 @@ child =
                                       of
                                         Basics.True#0 ->
                                           let
-                                            $n4 =
+                                            $n5 =
                                               app
                                                 String.intDigits
                                                 access .rows
@@ -984,7 +1025,7 @@ child =
                                           in
                                             prim str_append
                                               "-"
-                                              $n4
+                                              $n5
                                         Basics.False#1 ->
                                           app
                                             String.intDigits
@@ -992,18 +1033,18 @@ child =
                                               access .rows
                                                 s
 
-                                  $n7 =
-                                    prim str_append
-                                      " by "
-                                      $n5
                                   $n8 =
                                     prim str_append
+                                      " by "
                                       $n6
+                                  $n9 =
+                                    prim str_append
                                       $n7
+                                      $n8
                                 in
                                   prim str_append
                                     "resized to "
-                                    $n8
+                                    $n9
 
                         Maybe.Nothing#1 ->
                           app
@@ -1122,7 +1163,7 @@ child =
             app
               Main.say
               let
-                $n12 =
+                $n13 =
                   let
                     $m3 =
                       prim i32_lt
@@ -1135,7 +1176,7 @@ child =
                     of
                       Basics.True#0 ->
                         let
-                          $n9 =
+                          $n10 =
                             app
                               String.intDigits
                               access .columns
@@ -1143,7 +1184,7 @@ child =
                         in
                           prim str_append
                             "-"
-                            $n9
+                            $n10
                       Basics.False#1 ->
                         app
                           String.intDigits
@@ -1153,7 +1194,7 @@ child =
 
               in
                 let
-                  $n11 =
+                  $n12 =
                     let
                       $m4 =
                         prim i32_lt
@@ -1166,7 +1207,7 @@ child =
                       of
                         Basics.True#0 ->
                           let
-                            $n10 =
+                            $n11 =
                               app
                                 String.intDigits
                                 access .rows
@@ -1174,7 +1215,7 @@ child =
                           in
                             prim str_append
                               "-"
-                              $n10
+                              $n11
                         Basics.False#1 ->
                           app
                             String.intDigits
@@ -1182,14 +1223,14 @@ child =
                               access .rows
                                 terminal
 
-                  $n13 =
+                  $n14 =
                     prim str_append
                       " by "
-                      $n11
+                      $n12
                 in
                   prim str_append
-                    $n12
                     $n13
+                    $n14
       "initialize" ->
         app
           Task.andThen

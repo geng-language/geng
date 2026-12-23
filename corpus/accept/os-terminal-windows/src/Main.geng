@@ -1,0 +1,564 @@
+module Main exposing (main)
+
+{-| `Os.Terminal` on Windows (`m4-terminal.md` §TU18, Dgmk117):
+`os-terminal`'s twin.
+
+Each row starts this program on a pseudo console of 80 by 24 of its own
+(`Os.Process`'s `Terminal`), as `wrap` and a mode. The wrapper starts the
+program a third time on the same console, with the mode alone, waits for it,
+and says `status`, how it ended, and the console's modes after it, which
+`ConsoleProbe.modes` reads. Windows has no `stty` to ask, and the modes
+belong to the console and not the program, so the wrapper sees what the
+child left. The child makes the console raw, sets `<R>` as its restore
+bytes, and ends the way its mode says.
+
+A console writes what its program writes with escape sequences of its own
+around it, and may draw its screen again, repeating lines (`m4-windows.md`
+§WN20). So a row keeps, from all the console wrote, whether `<R>` was
+written, and the wrapper's last line; and for the rows that read something
+the child says, the words after its last `read` or `resized`.
+
+The endings are §TU16.5's: a return, `exitWithCode`, a crash, an exhausted
+stack, an access violation, and Ctrl-Break while nobody listens, which still
+ends the child by its default. Then a Ctrl-Break listened for, which is the
+program's, with the listener added after the console was made raw and
+before, since the system asks the handler added last first; `TerminateProcess`, which nothing can put back after; `suspend`,
+which answers at once, since Windows has no job control; a resize; the
+bytes Ctrl-C, Ctrl-Z and Up read raw; `restore`; the size; and `initialize`
+on pipes.
+
+-}
+
+import Array exposing (Array)
+import Array.Builder
+import Bytes exposing (Bytes)
+import Console
+import ConsoleProbe
+import Os.Env
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Path as Path
+import Os.Process as Process exposing (Connection(..))
+import Os.Signal as Signal exposing (Signal(..))
+import Os.Terminal as Terminal
+import Process as Sleep
+import Source
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                when { first = Array.get 0 env.args, second = Array.get 1 env.args } is
+                    { first = Just "wrap", second = Just mode } ->
+                        wrap mode
+
+                    { first = Just mode } ->
+                        child mode
+
+                    _ ->
+                        Process.initialize |> Task.andThen rows
+            )
+
+
+self : String
+self =
+    "./app.exe"
+
+
+
+-- THE WRAPPER
+
+
+{-| Runs the child on this console, then says how it ended and the modes it
+left. It listens for `Interrupt` throughout, since Ctrl-Break raised on the
+console reaches every program on it. -}
+wrap : String -> Task Never {}
+wrap mode =
+    Signal.initialize
+        |> Task.andThen
+            (\sp ->
+                Source.new
+                    |> Task.andThen (\source -> Signal.listen sp [ Interrupt ] source identity)
+                    |> Task.andThen (\_ -> Process.initialize)
+                    |> Task.andThen (\cp -> Process.spawn cp self [ mode ] (Process.defaultSpawnOptions Integrated))
+                    |> Task.andThen Process.waitForExit
+                    |> Task.andThen
+                        (\ended ->
+                            ConsoleProbe.modes
+                                |> Task.andThen (\m -> say ("status " ++ endingText ended ++ ", after: " ++ m))
+                        )
+            )
+        |> Task.onError (\e -> say ("wrapper failed: " ++ e.detail))
+
+
+
+-- THE CHILD
+
+
+say : String -> Task x {}
+say s =
+    Console.write (s ++ "\r\n")
+
+
+{-| The console made raw with `<R>` to restore, then the mode's body. -}
+raw : (Terminal.Permission -> Task x {}) -> Task x {}
+raw body =
+    Terminal.initialize
+        |> Task.andThen
+            (\got ->
+                when got is
+                    Just terminal ->
+                        Terminal.makeRaw terminal
+                            |> Task.andThen (\_ -> Terminal.setRestoreBytes terminal (Bytes.fromString "<R>"))
+                            |> Task.map (\_ -> True)
+                            |> Task.onError (\e -> say ("failed: " ++ e.detail) |> Task.map (\_ -> False))
+                            |> Task.andThen
+                                (\made ->
+                                    if made then
+                                        body terminal
+
+                                    else
+                                        Task.succeed {}
+                                )
+
+                    Nothing ->
+                        say "not a terminal"
+            )
+
+
+{-| Deeper than the stack, and not a loop any pass could make of it:
+`os-terminal`'s recursion. -}
+deeper : Int -> Array Int
+deeper n =
+    if n < 0 then
+        []
+
+    else
+        Array.pushLast n (deeper (n + 1))
+
+
+readStandardInput : Task x Bytes
+readStandardInput =
+    File.initialize
+        |> Task.andThen File.standardInput
+        |> Task.andThen File.read
+        |> Task.onError (\_ -> Task.succeed Bytes.empty)
+
+
+child : String -> Task Never {}
+child mode =
+    when mode is
+        "returns" ->
+            raw (\_ -> ConsoleProbe.modes |> Task.andThen (\m -> say ("during: " ++ m)))
+
+        "exit" ->
+            raw (\_ -> say "exiting" |> Task.andThen (\_ -> Os.Env.exitWithCode 3))
+
+        "crash" ->
+            raw (\_ -> say "crashing" |> Task.andThen (\_ -> Debug.todo "the child's crash"))
+
+        "stack" ->
+            raw (\_ -> say "recursing" |> Task.andThen (\_ -> say (String.fromInt (Array.length (deeper 0)))))
+
+        "violation" ->
+            raw (\_ -> say "violating" |> Task.andThen (\_ -> ConsoleProbe.accessViolation))
+
+        "break" ->
+            raw
+                (\_ ->
+                    say "breaking"
+                        |> Task.andThen (\_ -> ConsoleProbe.ctrlBreak 2000)
+                        |> Task.andThen (\_ -> say "not ended")
+                )
+
+        "listened" ->
+            raw
+                (\_ ->
+                    Signal.initialize
+                        |> Task.andThen
+                            (\sp ->
+                                Source.new
+                                    |> Task.andThen
+                                        (\source ->
+                                            Signal.listen sp [ Interrupt ] source identity
+                                                |> Task.andThen (\_ -> ConsoleProbe.ctrlBreak 0)
+                                                |> Task.andThen (\_ -> Source.next source)
+                                                |> Task.andThen
+                                                    (\got ->
+                                                        ConsoleProbe.modes
+                                                            |> Task.andThen (\m -> say ("got " ++ (if got == Just Interrupt then "Interrupt" else "something else") ++ ", during: " ++ m))
+                                                    )
+                                        )
+                            )
+                        |> Task.onError (\e -> say ("failed: " ++ e.detail))
+                )
+
+        "listened-first" ->
+            Signal.initialize
+                |> Task.andThen
+                    (\sp ->
+                        Source.new
+                            |> Task.andThen
+                                (\source ->
+                                    Signal.listen sp [ Interrupt ] source identity
+                                        |> Task.andThen
+                                            (\_ ->
+                                                raw
+                                                    (\_ ->
+                                                        ConsoleProbe.ctrlBreak 0
+                                                            |> Task.andThen (\_ -> Source.next source)
+                                                            |> Task.andThen
+                                                                (\got ->
+                                                                    ConsoleProbe.modes
+                                                                        |> Task.andThen (\m -> say ("got " ++ (if got == Just Interrupt then "Interrupt" else "something else") ++ ", during: " ++ m))
+                                                                )
+                                                    )
+                                            )
+                                )
+                    )
+                |> Task.onError (\e -> say ("failed: " ++ e.detail))
+
+        "terminated" ->
+            raw (\_ -> say "terminating" |> Task.andThen (\_ -> ConsoleProbe.terminateSelf))
+
+        "suspend" ->
+            raw
+                (\terminal ->
+                    Terminal.suspend terminal
+                        |> Task.andThen (\_ -> ConsoleProbe.modes)
+                        |> Task.andThen (\m -> say ("suspend answered, during: " ++ m))
+                )
+
+        "resize" ->
+            raw
+                (\terminal ->
+                    Source.new
+                        |> Task.andThen
+                            (\source ->
+                                Terminal.onResize terminal source identity
+                                    |> Task.andThen (\_ -> say "ready")
+                                    |> Task.andThen
+                                        (\_ ->
+                                            Task.race
+                                                (Source.next source
+                                                    |> Task.map
+                                                        (\got ->
+                                                            when got is
+                                                                Just s ->
+                                                                    "resized " ++ String.fromInt s.columns ++ " by " ++ String.fromInt s.rows
+
+                                                                Nothing ->
+                                                                    "resized never: closed"
+                                                        )
+                                                )
+                                                [ readStandardInput |> Task.map (\_ -> "resized never: a key came first")
+                                                , Sleep.sleep 5000 |> Task.map (\_ -> "resized never: timed out")
+                                                ]
+                                        )
+                                    |> Task.andThen say
+                            )
+                        |> Task.onError (\e -> say ("failed: " ++ e.detail))
+                )
+
+        "bytes" ->
+            raw
+                (\_ ->
+                    say "ready"
+                        |> Task.andThen (\_ -> readStandardInput)
+                        |> Task.map (\bytes -> Bytes.toHexString { padding = False } bytes)
+                        |> Task.andThen (\hex -> say ("read " ++ hex))
+                )
+
+        "restore" ->
+            raw
+                (\terminal ->
+                    Terminal.restore terminal
+                        |> Task.andThen (\_ -> Terminal.setRestoreBytes terminal Bytes.empty)
+                        |> Task.andThen (\_ -> ConsoleProbe.modes)
+                        |> Task.andThen (\m -> say ("read after restore: " ++ m))
+                )
+
+        "size" ->
+            raw (\terminal -> Terminal.size terminal |> Task.andThen (\s -> say ("read " ++ String.fromInt s.columns ++ " by " ++ String.fromInt s.rows)))
+
+        _ ->
+            say ("no such mode " ++ mode)
+
+
+
+-- THE ROWS
+
+
+rows : Process.Permission -> Task Never {}
+rows cp =
+    [ row "a return" (ending cp "returns")
+    , row "exitWithCode 3" (ending cp "exit")
+    , row "a crash" (ending cp "crash")
+    , row "the stack exhausted" (ending cp "stack")
+    , row "an access violation" (ending cp "violation")
+    , row "Ctrl-Break nobody listens for" (ending cp "break")
+    , row "Ctrl-Break listened for" (ending cp "listened")
+    , row "Ctrl-Break listened for before raw" (ending cp "listened-first")
+    , row "TerminateProcess" (ending cp "terminated")
+    , row "suspend" (ending cp "suspend")
+    , row "a resize" (resized cp)
+    , row "Ctrl-C, Ctrl-Z and Up typed" (typed cp)
+    , row "restore" (ending cp "restore")
+    , row "the size" (ending cp "size")
+    , row "initialize on pipes" (piped cp)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Error String -> Task Never {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ e.operation ++ ": " ++ e.detail))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+consoleSize : Process.TerminalOptions
+consoleSize =
+    { columns = 80, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True }
+
+
+spawnOn : Process.Permission -> String -> Task Error { child : Process.Child, terminal : Process.Terminal }
+spawnOn cp mode =
+    Process.spawn cp self [ "wrap", mode ] (Process.defaultSpawnOptions (Terminal consoleSize))
+        |> Task.andThen
+            (\started ->
+                when Process.terminal started is
+                    Just terminal ->
+                        Task.succeed { child = started, terminal = terminal }
+
+                    Nothing ->
+                        Task.fail { kind = Os.Error.Other, operation = "terminal", path = Nothing, detail = "no terminal" }
+            )
+
+
+ending : Process.Permission -> String -> Task Error String
+ending cp mode =
+    spawnOn cp mode |> Task.andThen (finish "")
+
+
+{-| Reads the console to its end, waits for the wrapper, and answers the row:
+the child's last `read` words if it said any, whether `<R>` was written, and
+the wrapper's `status` line. A row whose console has not ended in 20 seconds
+answers so, its wrapper killed and its console closed, which ends the child,
+so that one row's hang does not hang the case. -}
+finish : String -> { child : Process.Child, terminal : Process.Terminal } -> Task Error String
+finish before started =
+    let
+        handle =
+            Process.terminalHandle started.terminal
+    in
+    Task.race (readAll handle before |> Task.map Just) [ Sleep.sleep 20000 |> Task.map (\_ -> Nothing) ]
+        |> Task.andThen
+            (\got ->
+                when got is
+                    Just out ->
+                        File.close handle
+                            |> Task.andThen (\_ -> Process.waitForExit started.child)
+                            |> Task.map (\_ -> summary out)
+
+                    Nothing ->
+                        Process.killForcibly started.child
+                            |> Task.andThen (\_ -> File.close handle)
+                            |> Task.map (\_ -> "not ended in 20 seconds")
+            )
+
+
+summary : String -> String
+summary out =
+    let
+        said =
+            plain out
+
+        lines =
+            String.split "\n" said |> Array.map String.trim
+
+        lastWith prefix =
+            Array.foldl
+                (\line got ->
+                    if String.contains prefix line then
+                        String.split prefix line
+                            |> Array.last
+                            |> Maybe.map (\rest -> prefix ++ rest)
+
+                    else
+                        got
+                )
+                Nothing
+                lines
+
+        parts =
+            [ lastWith "read " |> Maybe.withDefault ""
+            , lastWith "resized " |> Maybe.withDefault ""
+            , lastWith "during: " |> Maybe.withDefault ""
+            , lastWith "failed: " |> Maybe.withDefault ""
+            , lastWith "got " |> Maybe.withDefault ""
+            , lastWith "not ended" |> Maybe.withDefault ""
+            , if String.contains "<R>" said then "<R>" else "no <R>"
+            , lastWith "status " |> Maybe.withDefault "no status"
+            ]
+    in
+    parts |> Array.keepIf (\p -> p /= "") |> String.join " | "
+
+
+readAll : File.Handle -> String -> Task Error String
+readAll handle acc =
+    File.read handle
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed acc
+
+                else
+                    readAll handle (acc ++ text piece)
+            )
+
+
+{-| Reads until what was read so far holds `mark`, and answers all of it. -}
+readUntil : String -> File.Handle -> String -> Task Error String
+readUntil mark handle acc =
+    if String.contains mark (plain acc) then
+        Task.succeed acc
+
+    else
+        File.read handle
+            |> Task.andThen
+                (\piece ->
+                    if Bytes.isEmpty piece then
+                        Task.succeed (acc ++ "<end before " ++ mark ++ ">")
+
+                    else
+                        readUntil mark handle (acc ++ text piece)
+                )
+
+
+resized : Process.Permission -> Task Error String
+resized cp =
+    spawnOn cp "resize"
+        |> Task.andThen
+            (\started ->
+                readUntil "ready" (Process.terminalHandle started.terminal) ""
+                    |> Task.andThen
+                        (\first ->
+                            Process.resize started.terminal { columns = 100, rows = 30, widthInPixels = 0, heightInPixels = 0 }
+                                |> Task.andThen (\_ -> finish first started)
+                        )
+            )
+
+
+typed : Process.Permission -> Task Error String
+typed cp =
+    spawnOn cp "bytes"
+        |> Task.andThen
+            (\started ->
+                let
+                    handle =
+                        Process.terminalHandle started.terminal
+                in
+                readUntil "ready" handle ""
+                    |> Task.andThen
+                        (\first ->
+                            File.write (Bytes.fromString "\u{0003}\u{001A}\u{001B}[A") handle
+                                |> Task.andThen (\_ -> finish first started)
+                        )
+            )
+
+
+{-| This program's own standard output is a pipe the harness reads. -}
+piped : Process.Permission -> Task Error String
+piped _ =
+    Terminal.initialize
+        |> Task.map
+            (\got ->
+                when got is
+                    Just _ ->
+                        "a terminal"
+
+                    Nothing ->
+                        "not a terminal"
+            )
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+type Scan
+    = Text
+    | Escape
+    | Csi
+    | Osc
+    | OscEscape
+
+
+{-| What a console wrote, its escape sequences taken out (CSI, OSC and the
+two-character ones), and carriage returns made new lines. -}
+plain : String -> String
+plain s =
+    String.foldl
+        (\c { state, kept } ->
+            when state is
+                Text ->
+                    if c == '\u{001B}' then
+                        { state = Escape, kept = kept }
+
+                    else if c == '\r' then
+                        { state = Text, kept = Array.Builder.pushLast "\n" kept }
+
+                    else
+                        { state = Text, kept = Array.Builder.pushLast (String.fromChar c) kept }
+
+                Escape ->
+                    if c == '[' then
+                        { state = Csi, kept = kept }
+
+                    else if c == ']' then
+                        { state = Osc, kept = kept }
+
+                    else
+                        { state = Text, kept = kept }
+
+                Csi ->
+                    if Char.toCode c >= 0x40 && Char.toCode c <= 0x7E then
+                        { state = Text, kept = Array.Builder.pushLast " " kept }
+
+                    else
+                        { state = Csi, kept = kept }
+
+                Osc ->
+                    if c == '\u{0007}' then
+                        { state = Text, kept = kept }
+
+                    else if c == '\u{001B}' then
+                        { state = OscEscape, kept = kept }
+
+                    else
+                        { state = Osc, kept = kept }
+
+                OscEscape ->
+                    { state = Text, kept = kept }
+        )
+        { state = Text, kept = Array.Builder.empty 0 }
+        s
+        |> (\r -> String.join "" (Array.Builder.toArray r.kept))
+
+
+{-| How a child ended, as this case prints it: "exit N" for a status, and
+otherwise `describeEnding`'s words (Dnene138). -}
+endingText : Process.ProgramEnding -> String
+endingText e =
+    when e is
+        Process.ExitedWith code ->
+            "exit " ++ String.fromInt code
+
+        _ ->
+            Process.describeEnding e

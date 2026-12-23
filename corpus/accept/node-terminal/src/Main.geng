@@ -81,11 +81,13 @@ modes cp =
     shell cp "stty -a < /dev/tty | tr ' ;' '\\n\\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
 
 
-{-| A shell, gone at once, whose child continues this program after a
-while. Its output is not the run's, so the run does not wait for it. -}
+{-| A shell, gone at once, whose child continues this program once it has
+stopped, as `/proc` says: a fixed wait could send `SIGCONT` before node's
+`SIGTSTP` listener ran, under load. Its output is not the run's, so the run
+does not wait for it. -}
 continueLater : ChildProcess.Permission -> Task x {}
 continueLater cp =
-    shell cp "(sleep 0.5; kill -CONT $PPID) >/dev/null 2>&1 &" |> Task.map (\_ -> {})
+    shell cp "(until grep -q 'State:[[:space:]]*T' /proc/$PPID/status; do sleep 0.05; done; kill -CONT $PPID) >/dev/null 2>&1 &" |> Task.map (\_ -> {})
 
 
 {-| stdin made raw with `<R>` to restore, then the mode's body. -}
@@ -205,11 +207,21 @@ child env mode =
         "tstp" ->
             raw
                 (\_ cp ->
-                    continueLater cp
-                        |> Task.andThen (\_ -> say "stopping")
-                        |> Task.andThen (\_ -> shell cp "kill -TSTP $PPID")
-                        |> Task.andThen (\_ -> modes cp)
-                        |> Task.andThen (\m -> say ("continued, during: " ++ m))
+                    Source.new
+                        |> Task.andThen
+                            (\continued ->
+                                Node.onSignalContinue continued {}
+                                    |> Task.andThen (\_ -> continueLater cp)
+                                    |> Task.andThen (\_ -> say "stopping")
+                                    |> Task.andThen (\_ -> shell cp "kill -TSTP $PPID")
+                                    |> Task.andThen
+                                        (\_ ->
+                                            Task.race (Source.next continued |> Task.map (\_ -> "continued"))
+                                                [ Sleep.sleep 10000 |> Task.map (\_ -> "not continued in 10 seconds") ]
+                                        )
+                                    |> Task.andThen (\what -> modes cp |> Task.map (\m -> what ++ ", during: " ++ m))
+                                    |> Task.andThen say
+                            )
                 )
 
         "resize" ->

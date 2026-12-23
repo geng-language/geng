@@ -10,7 +10,8 @@ writer. Decisions are in §TU12 (Dgmk107, Dgmk115). §TU11's questions are answe
 §TU13 surveys layer 3, the terminal device, and its §TU13.5 has the next
 questions; §TU16 looks again at the BEAM and Windows, and its §TU16.6 asks
 Q9 to Q11, which §TU16.7 answers (Dgmk117); §TU17 builds layer 3 on the
-BEAM, and §TU17.2 answers its Q12 (Dgmk118). Section numbers are §TU*n*.
+BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
+Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
 document proposes no names.
@@ -1148,7 +1149,7 @@ failures, run alone) pass, and so do the other gates.
 `simulation`'s "each way a run ends" failed under the full run's load, as
 in §TU16.7, and passed alone.
 
-What layer 3 lacks now: Windows (§TU18). Q12 is answered in §TU17.2.
+What layer 3 lacked then was Windows, now §TU18. Q12 is answered in §TU17.2.
 
 ### TU17.1 · Question
 
@@ -1166,3 +1167,162 @@ What layer 3 lacks now: Windows (§TU18). Q12 is answered in §TU17.2.
 stays as it is, what OTP decoded, documented in `Beam.Terminal`, and
 `beam-terminal`'s row of bytes that are not UTF-8 keeps holding it, so a
 change in OTP's decoding is seen.
+
+## TU18 · Layer 3 on Windows, built, 2026-12-22
+
+Dgmk117's Q11: `Os.Terminal` on Windows, in the shape §TU16.6 gave, tested
+on beelink1 (Windows 11 build 26300) through `bench/windows-kit`.
+
+**Raw** (`std/os/src/Ext/windows/geng_os_terminal.c`). `makeRaw` keeps the
+console's input and output modes the first time, then sets input to
+`ENABLE_WINDOW_INPUT | ENABLE_VIRTUAL_TERMINAL_INPUT` and nothing else
+(`0208`, §TU16.5), and adds `ENABLE_VIRTUAL_TERMINAL_PROCESSING` and
+`DISABLE_NEWLINE_AUTO_RETURN` to output, so a new line is `"\r\n"` as on
+Linux. `restore` puts both modes back. `size` is the console window
+(`srWindow`), not its buffer. `suspend` answers at once: Windows has no job
+control (§TU16.4).
+
+**Reading** (`geng_os_file.c`). While the console is raw, standard input is
+read with `ReadConsoleInputW`, as every library §TU16.4 read but x/term does.
+A key-down record's `uChar` is one UTF-16 unit of the VT stream, repeated
+`wRepeatCount` times, made UTF-8 as `read_console` makes `ReadConsoleW`'s
+units (Dnene2), and its held high surrogate is shared. Ctrl-C reads as 03 and
+Ctrl-Z as 1A, which ends nothing. Records with no unit are read past. A
+read is still one at a time on a thread of its own, as before.
+
+**Resizes** (`geng_os_signal.c`). `onResize` is a signal listener here too,
+as on Linux, for a bit of its own (28, `WindowChange`'s number) that no
+console event raises. The reader raises it when it reads a
+`WINDOW_BUFFER_SIZE_EVENT`, from its thread, through the same `pending` and
+posted operation the control handler uses, and the listener's message is the
+window's size then. `Os.Signal.listen` still refuses `WindowChange`. The
+console's handler is installed only while a control event is listened for.
+A size record is read only while something reads standard input, so a
+program that listens for resizes and reads nothing is not told. A TUI reads
+throughout, so this is documented in `onResize`, not worked around.
+
+**Endings.** `restore_now` writes the restore bytes with `WriteFile` and puts
+the modes back. It is called from `atexit` (a return, `exit`, `exitWithCode`
+and Geng's crash), from `geng_dying` (an exhausted stack), from an
+unhandled-exception filter that then calls the one that was there (an
+access violation), and from a console control handler for an event
+`Os.Signal` does not listen for (`geng_os_signal_takes`), which then answers
+`FALSE`, so the system's handler ends the program as before. The first
+ending to run puts back and the others do nothing, since the system's handler
+may call `ExitProcess` after the control handler ran. The bytes are kept
+outside the heap and swapped under an SRW lock, since the control handler
+runs on a thread of the system's. `TerminateProcess` runs nothing.
+
+**The handlers' order matters.** The system asks the handler added last
+first. When `Os.Signal`'s was added after `Os.Terminal`'s, a listened
+Ctrl-Break never reaches `Os.Terminal`'s. When it was added before, as when
+a program listens and then makes the console raw, `Os.Terminal`'s is asked
+first and has to leave the event alone. The case has a row for each order.
+
+**The case**, `accept/os-terminal-windows`, is `os-terminal`'s twin. Each row
+starts the program on its own 80 by 24 pseudo console as a wrapper, which
+starts it again on the same console as the child and then reads the modes the
+child left through a probe package (`console-probe`, C: the modes as flag
+names, Ctrl-Break raised with `GenerateConsoleCtrlEvent`, a write through a
+null pointer, `TerminateProcess` on itself). A console redraws what it
+writes, so a row keeps only the words it needs: whether `<R>` was written,
+the child's last `read`, `resized`, `during`, `got` and `not ended`, and the
+wrapper's `status` line. A row whose console has not ended in 20 seconds
+answers so, and its wrapper is killed. There are fifteen rows: a return,
+`exitWithCode 3`, a crash, the stack exhausted, an access violation (status
+`c0000005`), a Ctrl-Break nobody listens for (ended by it, `c000013a`, with
+`<R>` and the modes back), a Ctrl-Break listened for after and before
+`makeRaw` (the program's, still raw), `TerminateProcess` (no `<R>`, the
+console left raw), `suspend`, a resize to 100 by 30, Ctrl-C, Ctrl-Z and Up
+typed (`031a1b5b41`), `restore`, the size, and `initialize` on pipes.
+
+After `TerminateProcess`, the wrapper read input as `vt` alone, without line,
+echo or processed, and output as `DISABLE_NEWLINE_AUTO_RETURN`: the child's
+modes exactly. §TU16.5's next program saw `0017` instead. The difference is
+not known: there, the next program attached to the console anew; here, the
+waiting wrapper was already on it.
+
+**Under Wine** (`geng-c-windows`) the case diverges in five rows, which its
+`divergence.txt` records. Ctrl-Break on a pseudo console reaches no handler:
+the child that does not listen is ended with status 0 and no exit handler
+run, and the two that listen wait until their 20 seconds are up. The resize
+fails, `E_NOTIMPL`. Wine ignores `ENABLE_VIRTUAL_TERMINAL_INPUT`, so the
+Ctrl-C typed is an event that ends the child and its wrapper. Wine gave the
+same output in three runs, and again in two with the fifteenth row. On Windows the case is marked `STALE`, since it
+matches the spec where Wine does not, as `os-process-terminal-windows` is
+(§WN20). It ran three times in three with the first fourteen rows, and five
+in five with all fifteen.
+
+**The kit had drifted.** Two faults were found and fixed. Neither is from
+this work, and the kit had not been run since they came in.
+`harness/run.py` listed `std/` at import, and the kit carries no `std/`; it
+is now empty there. `kit_run.py`'s `KitWorkspace.compile` lacked the
+`build_env` argument `run_accept` now passes.
+
+**Mutations**, each built as a kit and run on beelink1. Each of these failed
+the case:
+- no `atexit` (eight rows);
+- no `geng_dying` (the stack);
+- no exception filter (the access violation);
+- no control handler (Ctrl-Break nobody listens for);
+- the handler not asking `Os.Signal` (the row listening before raw; until
+  that row was added it passed, see above);
+- no raw read, or no size record raised (the resize times out);
+- the resize message the signal's number (`0 by 28`);
+- no `DISABLE_NEWLINE_AUTO_RETURN` (`auto-return` while raw);
+- no VT input (Up read as nothing, `031a`);
+- `restore` keeping the modes;
+- the restore bytes not written (every `<R>`);
+- an ending not putting the modes back (eleven rows).
+
+Not tested: the once-only guard, which leaves no trace a row can read past
+"`<R>` was written". Also untested are `wRepeatCount`, which a pseudo
+console does not send, and the window against the buffer, which on a pseudo
+console are the same size (§TU16.5). The same goes for the console closing,
+which needs the console's window.
+
+**The other Windows cases** on beelink1, with this work: 16 of the 19
+`os-` cases pass and `os-terminal-windows` is `STALE`. `os-process-terminal-windows`
+and `os-signal-windows` time out, as m3-os.md §OS45 recorded, since both
+want a console of the program's own and a run over ssh does not give one.
+They time out from the code before this work too, measured again now.
+
+**The gates**, with this work. `run`: 9530 pass, 67 diverges and one
+failure. The diverges are the 66 known ones plus `os-terminal-windows` on
+`geng-c-windows`. The pass count is one fewer than §TU17's 9531 because of
+that failure. It was `node-terminal` on `geng-hs-wire`, in its "SIGTSTP
+nobody listens for" row, which read `icanon echo` where the terminal should
+have been raw again. It passed six runs of six alone. The fault was in the
+case, not in `Terminal`. The row had a shell send `SIGTSTP` and then read the
+modes straight away, but node runs a `SIGTSTP` listener later, on its event
+loop. Under load, the `stty` that read the modes could run after that
+listener had put the terminal back and before it stopped the program. And
+`continueLater`'s fixed half second could send `SIGCONT` before the program
+had stopped at all. Two changes fix it:
+- `continueLater` now sends `SIGCONT` only once `/proc` shows the program
+  stopped;
+- the row reads the modes only after the program's own `SIGCONT` listener
+  fires, raced against ten seconds, since node does not keep its loop alive
+  for a signal listener (m1b-source.md §SO15.2, D263).
+
+node makes the terminal raw again in the same turn as its self-`SIGSTOP`, so
+the order is now fixed. The case then passed eight runs of eight on every
+target, and six of six on `geng-hs-wire` beside a full `geng-c` run at 16
+jobs. With node's raw-again removed, both continue rows fail. Its Core moves
+with its source, so `core-golden`'s files for `node-terminal` are recorded
+again, and so is `mono/deps.sha256`, where the case's `core.Array` and
+`core.Source` now specialize differently. `fmt` compares against those
+files, which is where the move was first seen. `os-terminal`'s
+"tstp" row has the same shape, where the window is a C signal handler's
+delivery. `beam-terminal`'s waits a fixed 1.5 s. Neither has failed, and
+neither is changed here.
+
+`fmt` failed on `std/beam/src/Beam/Terminal.geng`, which §TU17's commit
+added with one blank line too many. It was untracked when that commit's
+gates ran, and the gate checks only tracked files. It is formatted now, and
+`fmt` then passes.
+`optimize` had its 4 known diverges. `core-golden`, `docs`, `beam` with
+`dialyzer` (269 of 322 programs linked), `embed` (199 pass), `native`,
+`suites` (54 of 54), `scaling` (0 failures, run alone) and the other gates
+pass. `simulation`'s "each way a run ends" failed under the full run's
+load, as before, and passed alone, 74 of 74.

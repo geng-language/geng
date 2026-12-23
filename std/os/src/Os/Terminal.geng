@@ -44,10 +44,17 @@ The restore bytes are whatever undoes what the program turned on, such as the
 alternate screen, mouse reporting or the keyboard protocol: this module writes
 them as they are, and does not know what they mean.
 
-On Windows, [`initialize`](#initialize) answers `Nothing` for now: its console
-is not yet a terminal this module can make raw.
+**On Windows** the terminal is the program's console, and raw is what a
+terminal on Linux is: a key is read as the bytes Linux's terminal would send,
+Up as `ESC [ A` and Ctrl-C as the byte 3, and the console reads the escape
+sequences written to it. The modes are the console's, which the shell
+running the program shares, so they are put back at the same endings, and
+also when the program crashes on an access violation or the like, and for a
+Ctrl-Break or a console closing that `Os.Signal` does not listen for.
+`TerminateProcess`, as Task Manager's End task, ends it with nothing put
+back: under PowerShell the next program then starts on a raw console.
 
-`docs/m4-terminal.md` §TU13 and Dgmk116 are the design.
+`docs/m4-terminal.md` §TU13 and Dgmk116 are the design, and §TU18 is Windows'.
 
 @docs Permission, initialize, Size, size
 @docs makeRaw, restore, setRestoreBytes
@@ -147,12 +154,15 @@ type Listener
 
 
 {-| Deliver the terminal's size into the source, made into a message, each
-time it changes (`SIGWINCH`), until the listener is stopped or the source is
+time it changes (`SIGWINCH`, or on Windows the console's size records,
+which are read only while the console is raw and something reads standard
+input), until the listener is stopped or the source is
 closed. Changes that come close together may arrive as one, which has the
 size after the last.
 
 It fails when the system will not open the descriptor signals are read from,
-as when the program has as many files open as it may.
+as when the program has as many files open as it may. On Windows, a size
+is the console's window, not its buffer.
 -}
 onResize : Permission -> Source msg -> (Size -> msg) -> Task Error Listener
 onResize _ events toMsg =
@@ -177,6 +187,8 @@ whatever its restore bytes undid, and draws its screen again.
 A program that listens for `Os.Signal.Suspend` calls this when one comes. One
 that does not is stopped the same way while its terminal is raw, but is not
 told when it is continued.
+
+Windows has no stopping a program: this answers at once, with nothing done.
 -}
 suspend : Permission -> Task x {}
 suspend _ =

@@ -485,7 +485,7 @@ continueLater =
       app
         Main.shell
         cp
-        "(sleep 0.5; kill -CONT $PPID) >/dev/null 2>&1 &"
+        "(until grep -q 'State:[[:space:]]*T' /proc/$PPID/status; do sleep 0.05; done; kill -CONT $PPID) >/dev/null 2>&1 &"
       app
         Task.map
         \$0 ->
@@ -795,43 +795,90 @@ child =
           \$0, cp ->
             app
               Basics.apR
+              Source.new
               app
-                Basics.apR
-                app
-                  Basics.apR
+                Task.andThen
+                \continued ->
                   app
                     Basics.apR
                     app
-                      Main.continueLater
-                      cp
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                Node.onSignalContinue
+                                continued
+                                record
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    Main.continueLater
+                                    cp
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  Main.say
+                                  "stopping"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Main.shell
+                                cp
+                                "kill -TSTP $PPID"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Task.race
+                              app
+                                Basics.apR
+                                app
+                                  Source.next
+                                  continued
+                                app
+                                  Task.map
+                                  \$0 ->
+                                    "continued"
+                              array
+                                app
+                                  Basics.apR
+                                  app
+                                    Process.sleep
+                                    10000.0f64
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      "not continued in 10 seconds"
+                      app
+                        Task.andThen
+                        \what ->
+                          app
+                            Basics.apR
+                            app
+                              Main.modes
+                              cp
+                            app
+                              Task.map
+                              \m ->
+                                app
+                                  String.$i$Appendable$String$append
+                                  what
+                                  app
+                                    String.$i$Appendable$String$append
+                                    ", during: "
+                                    m
                     app
                       Task.andThen
-                      \$0 ->
-                        app
-                          Main.say
-                          "stopping"
-                  app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        Main.shell
-                        cp
-                        "kill -TSTP $PPID"
-                app
-                  Task.andThen
-                  \$0 ->
-                    app
-                      Main.modes
-                      cp
-              app
-                Task.andThen
-                \m ->
-                  app
-                    Main.say
-                    app
-                      String.$i$Appendable$String$append
-                      "continued, during: "
-                      m
+                      Main.say
       "resize" ->
         app
           Main.raw
