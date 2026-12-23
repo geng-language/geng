@@ -11810,6 +11810,15 @@ the way to build the first Geng-written compiler from source.
       owed none of its 26 such in `vt`; Gilbert chose to bound them in
       puritty rather than narrow the rule. Left as the rule stands: a sum
       the cone reaches owes, whether or not the proof needs its value.
+- [ ] **A recursion that never answers can promise any fact**
+      (`m4-lemmas.md` §LM4, found 2026-12-23): `claimPing n = claimPong n`
+      and `claimPong n = claimPing n`, each `(n : Int) -> (r : {} where 0
+      <= n && n < 3)`, are proved by each other's promise; a checked build
+      accepts `Array.getProven 1000000` of a three-element array after
+      `proof = claimPing x`, the backend drops the unused pure call, and
+      node prints `0`. The checker has no termination check, and reads a
+      self-recursive function as a loop only for some predicates.
+      §LM6 item 1 has the two fixes.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300

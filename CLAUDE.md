@@ -118,7 +118,8 @@ machines write decisions and their plain numbers collided. On the machine whose
 `hostname` is `gmktec7`, a new decision is `Dgmk<N>`, the next after the
 highest `Dgmk` in `docs/`; on `nene`, it is `Dnene<N>`, the next after the
 highest `Dnene` (Dnene1 to Dnene3 were D1092 to D1094 there before the
-rule). The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
+rule); on `Beelink1`, it is `Dbee<N>` (Dbee1), and that machine's lemma
+work is committed to the branch `proofs`, not `main`. The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
 
 ## The gate
 
