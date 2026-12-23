@@ -11,6 +11,7 @@ writer. Decisions are in §TU12 (Dgmk107, Dgmk115). §TU11's questions are answe
 questions; §TU16 looks again at the BEAM and Windows, and its §TU16.6 asks
 Q9 to Q11, which §TU16.7 answers (Dgmk117); §TU17 builds layer 3 on the
 BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
+§TU19 surveys layer 1, measures §TU11's Q4, and asks Q13 to Q15.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -1326,3 +1327,212 @@ gates ran, and the gate checks only tracked files. It is formatted now, and
 `suites` (54 of 54), `scaling` (0 failures, run alone) and the other gates
 pass. `simulation`'s "each way a run ends" failed under the full run's
 load, as before, and passed alone, 74 of 74.
+
+## TU19 · Layer 1, the sequences: survey, 2026-12-23
+
+Layer 3 is built on every runtime (§TU14 to §TU18). Next in Dgmk115's order
+is layer 1's decoder, tested against `vt`'s encoder, then the rest of layer 1.
+This section measures what there is to test against, what the legacy key
+encodings lose, and how far apart one sequence's bytes arrive over ssh. That
+last one is §TU11's Q4. It ends with what is proposed and three questions.
+
+**The repository.** `geng-language/terminal` was made on GitHub on
+2026-12-23, private and empty, at Gilbert's word. Its checkout is
+`vendor/geng-language/terminal`, with one commit on `main`, a README and a
+LICENSE (BSD-3-Clause, as explore's). `scripts/vendor-pins.tsv` pins that
+commit, and `scripts/push.sh` backs it up. That is commit 61f85631e on
+`main`, since the pins file there is the one `push.sh` reads.
+
+### TU19.1 · What there is to test against
+
+Read from puritty at 47300b2:
+
+- **`Vt.Keys.encode : Options -> Event -> String`** is Ghostty's key encoder
+  in Geng, path for path (`vt/src/Vt/Keys.geng:1`). puritty's
+  `harness/keys.py` holds it to libghostty-vt on random cases. It covers
+  legacy xterm, `modifyOtherKeys` 2 and the kitty protocol, with the cursor
+  and keypad modes. `Vt.Mouse.encode` and `Vt.Paste.encode` do the same for
+  the mouse and pastes.
+- **`Vt.keyOptions : Term -> Keys.Options`** reads those modes back from a
+  terminal that has been fed a program's output. So one test covers both
+  halves of layer 1: the library writes "push kitty flags 15", `Vt.feed`
+  takes it, `keyOptions` says what keys now look like, `encode` makes their
+  bytes, and the decoder has to read them back.
+- **`Vt.takeReplies`** gives what the terminal answers to a query, which is
+  what the probe reads. `Vt.dump` and `Vt.rowTexts` show what the writer did
+  to the screen.
+- **tmux**: puritty's `packages/tmux/tests/src/Keys27Recorded.geng` has what
+  tmux 2.7 wrote to a raw pane for each key, and tmux 3.4 is installed.
+- **puritty's `vt` has no published version.** A test reaches it by a path,
+  and every machine has puritty beside geng-lang (`scripts/pull.sh`). A build
+  with this branch's compiler, through `[sources]`, works.
+- **What geng-lang writes today.** The compiler writes its colours as
+  literals (`compiler/src/Terminal/Guide.geng:291`, `Doc.geng:856`), and
+  `Terminal/Color.geng` decides whether to colour at all. The compiler cannot
+  depend on a hosted package. That is the user layer 1 would gain if it is
+  ever promoted.
+
+### TU19.2 · What legacy keys cannot say, measured
+
+A Geng program, `bench/terminal-layer1/keys`, ran `Vt.Keys.encode` over 2488 key presses: each of vt's
+175 keys, with each set of shift, ctrl, alt and super. Shift was used only on
+letters and on keys with no character, because what shift does to
+punctuation depends on the layout. A letter's text is its character,
+uppercase with shift, and there is no text with ctrl or super. Press only.
+For each mode the program grouped the presses by the bytes they send.
+
+| mode | presses that send bytes | distinct byte strings | strings sent by more than one press | presses sending those |
+|---|---|---|---|---|
+| legacy | 1184 | 754 | 282 | 712 |
+| `modifyOtherKeys` 2 | 1184 | 842 | 221 | 563 |
+| kitty, flag 1 (disambiguate) | 1592 | 1578 | 14 | 28 |
+| kitty, flags 15 (every key as an escape) | 1752 | 1752 | 0 | 0 |
+
+The rest send nothing: modifier keys, media keys, and most super chords
+outside kitty's protocol. Some of the legacy collisions:
+
+| bytes | keys |
+|---|---|
+| `00` | ctrl+Space, ctrl+2 |
+| `08` | ctrl+H, ctrl+Backspace (and with shift or super) |
+| `0D` | Enter, and keypad Enter with any modifier |
+| `1B` | Escape, ctrl+3 |
+| `1B 1B` | alt+Escape, ctrl+alt+3 |
+| `CSI 1 ; 13 A` | ctrl+super+Up, and the same on the keypad's Up |
+
+Under flag 1, only the keypad's digits and operators collide with the main
+row. That is the protocol's own choice: it sends keypad text as text unless
+flag 8 is set.
+
+What that means for the decoder:
+
+- **`decode (encode e) == e` cannot hold** for legacy input. What can hold is
+  the other way round: **`encode (decode b) == b`** for every `b` the
+  encoder makes. The key decoded is always one of the keys that send those
+  bytes. This is the round trip the gate checks, in each mode.
+- To satisfy it, the decoder must know the modes, for the same reason
+  `encode` takes `Options`. `7F` is Backspace and `08` is ctrl+H, unless the
+  program set DECBKM, and then the two are the other way round. The program
+  set the modes, so it can give them to the decoder.
+- Where two keys send the same bytes, the decoder picks the one
+  charmbracelet's ultraviolet picks by default (`decoder.go:97`): Tab, not
+  ctrl+I; Enter, not ctrl+M; Escape, not ctrl+[.
+- **Only kitty's protocol is lossless**, and also the only one that reports
+  releases and repeats. The library should ask for it wherever the probe
+  says the terminal has it, as bubbletea v2 does (§TU5.2).
+
+### TU19.3 · How far apart a sequence's bytes arrive, measured (Q4)
+
+A Python script on gmktec7, `bench/terminal-layer1/split`, opened a pseudo-terminal and ran `ssh -tt` to a
+remote reader. The reader made its terminal raw and logged every read with
+its time. Two links:
+- nene, on the local network: TCP connect 2.4 to 7.2 ms;
+- hangil03, across the internet: TCP connect 12.9 to 14.7 ms.
+
+On each link the script sent three things:
+- 200 arrow keys, one write each, 20 ms apart;
+- 20,000 SGR mouse-motion reports, in 4 KiB writes;
+- a 1 MiB bracketed paste.
+
+| | nene | hangil03 |
+|---|---|---|
+| arrows that arrived whole | 200 of 200 | 200 of 200 |
+| reads that ended inside a sequence | 56 | 57 |
+| … after a lone ESC: count, longest wait for the next read | 1, 0.02 ms | 3, 0.05 ms |
+| … after `ESC [` or `ESC [ <` | 12, 0.04 ms | 14, 0.25 ms |
+| … after a mouse report's parameters had begun | 43, 3.98 ms | 40, 13.94 ms |
+
+- **A sequence written in one write arrived in one read**, every time. Splits
+  happen only inside a burst, and they come from ssh's packets, not from the
+  keyboard.
+- **After a lone ESC, the rest came within 0.05 ms.** 50 ms is ample for
+  telling Escape from a sequence's start, on both links.
+- **Once a sequence's parameters had begun, the wait was up to about one
+  round trip**: 4 ms on a 4 ms link, 14 ms on a 14 ms one. A link with a
+  round trip over 50 ms would split a mouse report under a timeout of 50 ms,
+  and the user would get garbage keys. ultraviolet applies its one 50 ms
+  timeout to any unfinished sequence (`terminal_reader.go:143`), not only to
+  a lone ESC.
+
+Not measured: a lossy link, or one with a round trip above 15 ms; a terminal
+emulator that writes one sequence in two writes; tmux or mosh between.
+
+### TU19.4 · What is proposed
+
+**Layout.** The repository is a workspace (`workspaces.md`). Each layer is a
+package in a subdirectory, and the tests are a member of their own. A
+package in a subdirectory is published by a tag such as `screen/v0.1.0`
+(`releasing.md` §RL22.30, measured on gitlab.com). Layer 1 can then be
+promoted to the standard library alone, as Dgmk115 allows, without taking
+layers 2 and 4 with it. Layer 1 depends on `std/unicode` for widths
+(Dgmk115's Q5) and carries no table of its own.
+
+**The decoder, first**, in §TU5.1's shape:
+
+    feed : Bytes -> Decoder -> { decoder : Decoder, events : Array Event }
+    flush : Decoder -> { decoder : Decoder, events : Array Event }
+    pending : Decoder -> Maybe Wait
+
+An event is one of these:
+- a key, with its modifiers, its action (press, repeat or release) and its
+  text;
+- text;
+- a paste, whole;
+- a mouse report;
+- focus in or out;
+- a reply to a query, typed;
+- bytes it does not know. These are kept, so that a program can say what it
+  got, and so are bytes that are not UTF-8: a terminal in EUC-KR sends those
+  (`m3-os.md` §OS22, D546).
+
+The decoder is given the modes the program set, as §TU19.2 needs.
+
+**Two waits, not one** (§TU19.3). `pending` says which wait the loop is in:
+- **short**: the decoder holds a lone ESC, or ESC and one byte. After 50 ms
+  with nothing new, `flush` makes it Escape or alt plus the key.
+- **long**: the decoder holds a sequence whose parameters have begun. It
+  waits until a byte that cannot continue the sequence ends it, or a long
+  timeout passes. Then the bytes come out as unknown.
+
+Without the long timeout, a sequence cut short could swallow the next key
+typed. `x` is a valid final byte for a CSI, for example. The decoder has no
+clock, so both times are the loop's.
+
+**Then the writer, then the probe.** The writer makes the typed sequences
+of §TU4, and the move from one style to the next. Its output is checked by
+feeding it to `Vt` and reading the screen back. The probe sends its queries,
+then DA1. It reads the replies through the decoder into a record of
+*yes*, *no* and *unknown* (§TU5.3). It is checked against `Vt.takeReplies`,
+and against tmux 3.4 for the answers it does not give.
+
+**Tests, as each piece lands:**
+- the round trip of §TU19.2, for every press in each mode;
+- a property: splitting any input anywhere, into any number of `feed` calls,
+  gives the events that feeding it whole gives, unless a `flush` comes in
+  between; this is where a carried prefix goes wrong;
+- random bytes never crash the decoder, and every byte comes out in some
+  event;
+- mutations that break one encoding each, to show the tests can fail.
+
+The repository's tests become a `suites.py` row on this branch, as explore's
+are (`harness/suites.py:355`), on node, the BEAM and native.
+
+### TU19.5 · Questions
+
+This document proposes no names (its header), so Q13 asks for them.
+
+- **Q13. The names.** The names wanted are:
+  - each layer's package, under `github.com/geng-language/terminal/`;
+  - the module prefix layer 1's modules share.
+
+  Three names are taken:
+  - `Terminal`, node's layer 3; `Terminal.Input` would read as part of it;
+  - `Vt.*`, puritty's, which the tests import beside layer 1;
+  - `Os.Terminal` and `Beam.Terminal`.
+- **Q14. One package per layer** in subdirectories, as proposed, or one
+  package for all three until something needs them apart? Leaning: one per
+  layer, so that layer 1 can be promoted alone.
+- **Q15. The two waits.** Is 50 ms the short wait? And what is the long one?
+  Leaning: 50 ms, measured as ample (§TU19.3). For the long wait, 1 s, which
+  is many round trips on any link people type over. Both can be changed by
+  the program.
