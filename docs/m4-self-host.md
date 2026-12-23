@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed, with one question (§SH39).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -2613,3 +2613,118 @@ five times of five, and has nothing to do with a reject case. A recursion
 that near node's stack limit fails only when V8 has not yet optimized it,
 which a loaded machine delays; that is a guess, not a measurement, and the
 register holds it. `scaling` alone after.
+
+## SH39 · P4 step 2 surveyed: canonicalize and constraints (2026-12-23, on nene)
+
+Step 2 (Dnene202) ports what turns a parsed module into the constraint the
+solver reads: `Canonicalize/` (7,867 lines; `Type` 2,009, `Module` 1,183,
+`Derive` 805, `Expression` 672, `Prim` 532, `Environment/Local` 491,
+`Instance` 397, `NodeId` 375, `Environment/Foreign` 353, the rest under 320)
+and `Type/Constrain/` (1,270: `Expression` 1,011, `Pattern` 175, `Module`
+84), over `AST/Canonical` (923). `Compile.compile` runs them as
+`NodeId.number <$> canonicalize pkg ifaces modul`, then
+`Type.constrain`; between the two, `checkCapabilities` (step 3's, with
+nitpick). Canonicalize reads three things: the package's name, the
+module's `Src.Module`, and `Map ModuleName.Raw I.Interface`, its imports'
+interfaces.
+
+### What the Geng tree lacks
+
+The Geng parser's tree (`std/compiler`'s `Compiler.Ast.Source`, 521 lines)
+was read beside `AST/Source` and every use the canonicalizer makes of it.
+`NodeId` reads only the canonical module, so the ids depend on the source
+only through the declarations' order, the shape `Binops.run` makes, and the
+wrappers that make no node (`Parens`, `meant`). What a byte-for-byte port
+cannot get from the Geng tree as it is:
+
+- **Source texts.** A refinement's predicate is kept in `Can` with its text
+  as written (`_ar_source`, `_fe_source`, `Named`), and canonicalize edits
+  that text (`prefixFields`, the `||` grouping, `renameSource`); a
+  `@measure`'s text is kept too. The Geng tree keeps neither.
+- **Regions it does not record:** the `exposing` list's, the `(..)` of an
+  exposed union, an exposed operator's parentheses, a module without docs
+  (`NoDocs`'s region), and the binary's start of a parenthesized `(-x …)`
+  at two columns in. Others can be rebuilt from what it keeps: an access's
+  field, a record pattern's field, a constraint's span, `taken`'s end, a
+  declaration's start after its attribute.
+- **Shapes that differ:** binary operators nest to the left in the Geng
+  tree and are a flat chain in the Haskell's; values, prims and externs are
+  three arrays in source order where the Haskell has one list in reverse
+  order (`categorizeDecls`), which is the order `stronglyConnComp` and so
+  the node ids see; strings and characters are decoded where the Haskell
+  keeps `ES.String`'s escaped chunks; an `Int` is its text; the default
+  imports are not added, and nothing says an import was written.
+
+So the front needs a tree with more in it than `Compiler.Ast.Source` has,
+and step 1 found the parser's errors need the binary's contexts (Dnene201),
+which is a change to its error type as well.
+
+**That is where Dgmk103 bites.** Stage 1 is built against 0.1.0's standard
+library, so the compiler cannot use a type `std/compiler` changes until a
+stage 0 that has the change is pinned (§SH34 met this with
+`AppOutline`'s one field). A front that reads a changed
+`Compiler.Ast.Source` builds in stage 2 and not in stage 1. The two ways:
+
+1. **The front's own parser:** `std/compiler`'s parser and tree copied into
+   a new `internal/front`, at 0.1.0's source (the branch's `std/compiler/src`
+   is still 0.1.0's), and changed there: the texts, the regions, the
+   Haskell's errors. `std/compiler`'s parser stays what `geng fmt`, `geng
+   doc` and a user's program read, held to the binary by `fmt` as now; the
+   front's is held by the constraint dump and the syntax cases. Two copies
+   of 5,906 lines (the tree, the positions and the parser; the 5,748 lines
+   of letter tables need not be copied, since they do not change) until
+   0.2.0 is stage 0, when `std/compiler` can take the front's and the copy
+   goes.
+2. **Dgmk103 amended for `std/compiler` alone:** stage 1 built against the
+   branch's `std/compiler` and 0.1.0's other packages, which holds as long
+   as `std/compiler` compiles under 0.1.0 and uses no `core` it lacks. One
+   parser, but `std/compiler`'s exposed tree changes before a release says
+   so, and stage 1 depends on how the resolver mixes two libraries'
+   versions, which nothing has tried.
+
+Leaning: the first. It changes no decision, the copy is mechanical and
+dated, and the six gaps of §SH38 can be closed in both (they change what the
+parser accepts, not its types).
+
+### The oracles
+
+The constraint dump (`GENG_DUMP_SOLVE`, `bench/solve`) holds everything
+the solver reads, byte for byte, and is step 2's criterion. Three more
+make it usable:
+
+- **The imports' interfaces.** Until step 4, a dependency's interface can
+  come only from the binary, and an interface holds more than types: a
+  refined alias's predicate is a canonical expression with its text. So the
+  binary writes, under a new `GENG_DUMP_INTERFACE`, each interface it gives
+  `compile`, in Dnene199's schema (`schema/geng/interface/v1.proto`), and
+  the front's bench reads them. That brings step 4's schema forward, and
+  gives step 4 a byte-for-byte oracle Dnene199 did not expect to have: an
+  interface the front writes against the binary's, in the same schema.
+- **The canonical module.** `Can.Module` derives `Show`. Its `show`, after
+  numbering, under `GENG_DUMP_CANONICAL`, holds canonicalize before
+  constraints are made, and holds what the constraint does not carry
+  (exports, unions, binops, docs, the attributes' sets), which step 3
+  lowers. Not measured yet: how large it is on puritty's `Main`.
+- **Canonicalize's errors.** `Error/Canonicalize` has 65 constructors, and
+  the reject cases reach 32 of its titles (§SH36). As step 1 did for syntax
+  (Dnene204), the binary writes the `show` of each error under a dump of its
+  own, and reject cases pin every constructor it can reach. Their messages
+  stay step 5's.
+
+### The order proposed
+
+1. The binary's three dumps, the interface schema, and the cases for
+   `Error/Canonicalize`.
+2. `internal/front`: the parser and tree, at 0.1.0's source, with the
+   texts and regions above.
+3. Canonicalize and numbering, held to the canonical dump on the corpus,
+   the standard packages and puritty; then its errors, held to theirs.
+4. Constraints, held to the constraint dump, and solved by `internal/solve`
+   to the same `.solved.txt`.
+5. Measured on node and natively.
+
+### Question for Gilbert
+
+**Where the front's parser lives:** a copy in `internal/front` changed
+there until 0.2.0 is stage 0, or `std/compiler` changed in place with
+Dgmk103 amended so that stage 1 reads the branch's `std/compiler`?
