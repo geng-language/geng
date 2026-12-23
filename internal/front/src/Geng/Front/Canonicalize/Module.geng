@@ -86,16 +86,16 @@ by their names.
 -}
 canonicalize : String -> Dict String Interface -> Src.Module -> Res Can.Module
 canonicalize pkg ifaces modul =
-    when Array.popFirst (exposingEverything modul) is
+    when Array.popFirst (exposingEverything pkg ifaces modul) is
         Nothing ->
-            canonicalizeBody pkg ifaces modul
+            canonicalizeBody Dict.empty pkg ifaces modul
 
         Just split ->
             Array.foldl (\err acc -> R.keep acc (R.throw err)) (R.throw split.first) split.rest
 
 
-exposingEverything : Src.Module -> Array Error
-exposingEverything modul =
+exposingEverything : String -> Dict String Interface -> Src.Module -> Array Error
+exposingEverything pkg ifaces modul =
     let
         header =
             when modul.name is
@@ -114,7 +114,7 @@ exposingEverything modul =
             Array.mapAndKeepJust
                 (\imp ->
                     if imp.written && imp.exposing_ == Src.Open then
-                        Just (Error.NotPorted "the needs of an import exposing (..)")
+                        Just (openImportError pkg ifaces modul imp)
 
                     else
                         Nothing
@@ -144,8 +144,308 @@ declaredNames modul =
     Array.map .name types ++ Array.map .name values ++ ops
 
 
-canonicalizeBody : String -> Dict String Interface -> Src.Module -> Res Can.Module
-canonicalizeBody pkg ifaces modul =
+-- AN IMPORT EXPOSING (..)
+
+
+{-| What an import's exposing list has to name for the module to write a
+name without a qualifier (Foreign.hs's `Need`). The key orders them as its
+derived `Ord` does: the constructor, then the name.
+-}
+type Need
+    = NeedType String
+    | NeedTypeOpen String
+    | NeedClass String
+    | NeedValue String
+    | NeedOp String
+
+
+needKey : Need -> String
+needKey need =
+    when need is
+        NeedType n ->
+            "0" ++ n
+
+        NeedTypeOpen n ->
+            "1" ++ n
+
+        NeedClass n ->
+            "2" ++ n
+
+        NeedValue n ->
+            "3" ++ n
+
+        NeedOp n ->
+            "4" ++ n
+
+
+type Lookup
+    = LookVar
+    | LookType
+    | LookVariant
+    | LookClass
+    | LookBinop
+
+
+needFor : Interface -> Lookup -> String -> Maybe Need
+needFor iface look name =
+    let
+        publicUnions =
+            Dict.foldl
+                (\k u acc ->
+                    when I.toPublicUnion u is
+                        Just pu ->
+                            Dict.set k pu acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                iface.unions
+
+        isPublicAlias =
+            Dict.get name iface.aliases |> Maybe.andThen I.toPublicAlias |> (\m -> m /= Nothing)
+
+        classes =
+            Dict.foldl
+                (\k c acc ->
+                    when I.toPublicClass c is
+                        Just pc ->
+                            Dict.set k pc acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                iface.classes
+
+        ctorOwner =
+            Dict.foldl
+                (\t u found ->
+                    if found == Nothing && Array.any (\c -> c.name == name) u.alts then
+                        Just (NeedTypeOpen t)
+
+                    else
+                        found
+                )
+                Nothing
+                publicUnions
+
+        recordAlias =
+            if isPublicAlias then
+                Just (NeedType name)
+
+            else
+                Nothing
+
+        orElse b a =
+            when a is
+                Just _ ->
+                    a
+
+                Nothing ->
+                    b
+
+        classOfMethod =
+            Dict.foldl
+                (\className decl found ->
+                    if found == Nothing && Array.any (\m -> m.key == name) decl.methods then
+                        Just className
+
+                    else
+                        found
+                )
+                Nothing
+                classes
+    in
+    when look is
+        LookVar ->
+            if Dict.member name iface.values then
+                Just (NeedValue name)
+
+            else
+                Maybe.map NeedClass classOfMethod |> orElse ctorOwner |> orElse recordAlias
+
+        LookVariant ->
+            ctorOwner |> orElse recordAlias
+
+        LookType ->
+            if Dict.member name publicUnions || isPublicAlias then
+                Just (NeedType name)
+
+            else
+                Nothing
+
+        LookClass ->
+            if Dict.member name classes then
+                Just (NeedClass name)
+
+            else
+                Nothing
+
+        LookBinop ->
+            if Dict.member name iface.binops then
+                Just (NeedOp name)
+
+            else
+                Nothing
+
+
+{-| `import X exposing (..)` refused, with the list it should write: the
+needs found by canonicalizing the module with the import exposing only
+what was found so far, until a round finds nothing new.
+-}
+openImportError : String -> Dict String Interface -> Src.Module -> Src.Import -> Error
+openImportError pkg ifaces modul imp =
+    let
+        names needs =
+            { region = imp.name.region, name = imp.name.value, qualifier = imp.alias, names = needs }
+    in
+    when Dict.get imp.name.value ifaces is
+        Nothing ->
+            Error.ImportExposesEverything (names [])
+
+        Just iface ->
+            Error.ImportExposesEverything (names (renderNeeds (settle pkg ifaces modul imp iface Dict.empty 0)))
+
+
+settle : String -> Dict String Interface -> Src.Module -> Src.Import -> Interface -> Dict String Need -> Int -> Dict String Need
+settle pkg ifaces modul imp iface needs rounds =
+    let
+        close entry =
+            if entry.written && entry.exposing_ == Src.Open && entry.name.value == imp.name.value then
+                { entry | exposing_ = Src.Explicit (toExposed needs) }
+
+            else
+                entry
+
+        closed =
+            { modul | imports = Array.map close modul.imports }
+
+        hidden =
+            Dict.map (\_ _ -> {}) iface.values
+
+        found =
+            when (canonicalizeBody hidden pkg ifaces closed).outcome is
+                Bad errors ->
+                    R.destruct errors
+                        |> Array.mapAndKeepJust (needOf iface)
+                        |> Array.foldl (\need acc -> Dict.set (needKey need) need acc) Dict.empty
+
+                Good _ ->
+                    Dict.empty
+    in
+    if Array.all (\k -> Dict.member k needs) (Dict.keys found) || rounds >= 64 then
+        needs
+
+    else
+        settle pkg ifaces modul imp iface (Dict.union needs found) (rounds + 1)
+
+
+needOf : Interface -> Error -> Maybe Need
+needOf iface err =
+    when err is
+        Error.NotFoundVar e ->
+            if e.qualifier == Nothing then
+                needFor iface LookVar e.name
+
+            else
+                Nothing
+
+        Error.NotFoundType e ->
+            if e.qualifier == Nothing then
+                needFor iface LookType e.name
+
+            else
+                Nothing
+
+        Error.NotFoundVariant e ->
+            if e.qualifier == Nothing then
+                needFor iface LookVariant e.name
+
+            else
+                Nothing
+
+        Error.NotFoundClass e ->
+            if e.qualifier == Nothing then
+                needFor iface LookClass e.name
+
+            else
+                Nothing
+
+        Error.NotFoundBinop e ->
+            needFor iface LookBinop e.name
+
+        _ ->
+            Nothing
+
+
+settledNeeds : Dict String Need -> Array Need
+settledNeeds needs =
+    Dict.values needs
+        |> Array.keepIf
+            (\need ->
+                when need is
+                    NeedType t ->
+                        not (Dict.member (needKey (NeedTypeOpen t)) needs)
+
+                    _ ->
+                        True
+            )
+
+
+toExposed : Dict String Need -> Array Src.Exposed
+toExposed needs =
+    let
+        z =
+            { start = { row = 0, col = 0 }, end = { row = 0, col = 0 } }
+    in
+    settledNeeds needs
+        |> Array.map
+            (\need ->
+                when need is
+                    NeedValue n ->
+                        Src.Lower { region = z, value = n }
+
+                    NeedType n ->
+                        Src.Upper { name = { region = z, value = n }, privacy = Src.Private }
+
+                    NeedTypeOpen n ->
+                        Src.Upper { name = { region = z, value = n }, privacy = Src.Public z }
+
+                    NeedClass n ->
+                        Src.Upper { name = { region = z, value = n }, privacy = Src.Private }
+
+                    NeedOp n ->
+                        Src.Operator { region = z, name = n }
+            )
+
+
+renderNeeds : Dict String Need -> Array String
+renderNeeds needs =
+    settledNeeds needs
+        |> Array.map
+            (\need ->
+                when need is
+                    NeedType n ->
+                        n
+
+                    NeedTypeOpen n ->
+                        n ++ "(..)"
+
+                    NeedClass n ->
+                        n
+
+                    NeedValue n ->
+                        n
+
+                    NeedOp n ->
+                        "(" ++ n ++ ")"
+            )
+        |> Array.sort
+
+
+canonicalizeBody : Dict String {} -> String -> Dict String Interface -> Src.Module -> Res Can.Module
+canonicalizeBody hiddenMethods pkg ifaces modul =
     let
         values =
             Array.map .value modul.values
@@ -162,7 +462,7 @@ canonicalizeBody pkg ifaces modul =
     checkClassesAreFirstParty pkg (Array.map .value modul.classes)
         |> R.andThen (\_ -> checkInlinesAreCore pkg modul.inlines)
         |> R.andThen (\_ -> Foreign.createInitialEnv home ifaces (Array.map foreignImport modul.imports))
-        |> R.andThen (\env0 -> Local.add modul (withOwnMeasures home measureNames values env0))
+        |> R.andThen (\env0 -> Local.add modul (withOwnMeasures home measureNames values { env0 | methods = Dict.keepIf (\k _ -> not (Dict.member k hiddenMethods)) env0.methods }))
         |> R.andThen
             (\added ->
                 let

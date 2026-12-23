@@ -2983,5 +2983,22 @@ parentheses'. 58 of the 59 modules are the binary's, every one of `core`'s
 the two cases compile among them; the 59th stops at an `exposing (..)`'s
 needs.
 
-Still to port: `Measure`, `Candidate`, the needs of `exposing (..)`, and
-`Core.Extern.classify` for a JavaScript extern's type.
+The needs of `import … exposing (..)` are ported: the module is
+canonicalized again with the import exposing only what was found so far,
+its methods hidden, until a round finds nothing new or 64 have run. All 59
+modules of the two cases are the binary's.
+
+**The whole corpus.** `bench/front/run.py`, every accept and reject case
+from an empty `GENG_HOME`, 8 jobs: 913 cases, 833 modules, 807 the
+binary's byte for byte, 121 s with the dump. The 26 others:
+
+| modules | why |
+|---|---|
+| 8 | `Measure`'s and `Candidate`'s checks, not ported (`NotPorted`) |
+| 7 | a `taken` mark's region, which `ToSrc` gives no width |
+| 4 | an exposed or imported `(..)`'s region, still its name's |
+| 3 | `Core.Extern.classify`, not ported: the binary refuses the extern |
+| 2 | a derived instance's region, a line early |
+| 1 | a parenthesized alias pattern's start |
+| 1 | `RecursiveAlias`'s source type, shown as `<Src.Type>` |
+| 1 | `T Int Int`, which the front's parser refuses (in the register) |
