@@ -351,6 +351,18 @@ nothing, and neither does a call out of its group.
    `@lemma` comes, then anyone, each listed by `geng report proofs` and
    `geng checks`? Leaning: yes.
 
+*Answered 2026-12-23 (Gilbert): all four as leaned.*
+
+- **Dbee5 · A recursive call owes a decrease only where the checker assumes
+  a result refinement** of a function of its own group; not every function
+  must end.
+- **Dbee6 · What decreases is found, not written**: structural and ranked,
+  as §LM8 step 1 lists; a written form waits for calls neither reaches.
+- **Dbee7 · A function that loops on purpose** and relies on its own
+  result refinement waits for step 1's counts.
+- **Dbee8 · `@trusted` is the standard packages' only** until `@lemma`,
+  then anyone's, each listed by `geng report proofs` and `geng checks`.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third
