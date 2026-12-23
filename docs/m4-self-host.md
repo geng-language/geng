@@ -2847,3 +2847,14 @@ on `4b18749a8`: 20 of 21 pass in 8,185 s, `run` with 11,561 case-runs
 `internal/front` whose imports the rename to `Geng.Front.*` had left out of
 order; formatted, it passes. After the UTF-8 change, `run.py -t geng-hs -k
 reject`: 600 case-runs, 592 pass, 8 skip.
+`scaling`, run alone after: passes, 1,373 s.
+
+**Steps 2 and 3 of §SH39 go together.** The parser's tree could be held
+alone, as step 1 held its errors, only by a dump of the binary's
+`Src.Module` and a Geng writer of its `Show`, and that `Show` carries the
+51 comment fields the formatter keeps and canonicalize never reads. The
+canonical dump holds the parser through canonicalize anyway: a text,
+region or shape the tree lacks is a `.can.txt` that differs. So the tree
+gains each of §SH39's texts, regions and shapes when the ported
+canonicalize first needs it, held by the canonical dump, and nothing is
+changed in it ahead of that.
