@@ -5713,5 +5713,43 @@ What is on the branch, in order:
 2. **Dgmk114, a nested array literal is a table in C** (`m3-sweep.md` §SW46).
    `main` found the cost with `std/unicode` (Dgmk112) and registered it; the
    fix is made here, and `main` does not have it.
+3. **Dnene197, the native remembered set's pinned objects** (`m3-remset.md`
+   RS21), ported from nene.
+4. **`erlc` warns about an update of an inlined literal.** Found on `main`'s
+   `terminal` branch (`m4-terminal.md` §TU20.3 there), when puritty's `vt`
+   was first built for the BEAM. `{ (plainEntry s) | mods = ctrl }` is,
+   once Core's passes inline `plainEntry`, `(#{mods => 0, …})#{mods := 2}`
+   in the Erlang. That is right, and `erlc` warns "expression updates a
+   literal", which `suites.py` fails a BEAM build for. `run.py` did not, so
+   no corpus case could show it. The emitter's preamble now turns that
+   warning off too (`nowarn_update_literal`, in OTP 27 as in 28), and
+   `run.py`'s `geng-beam` fails a build `erlc` warns about. The case
+   `accept/record-update-of-an-inlined-literal` gave the two warnings with
+   the compiler before the fix, under the branch's OTP 27.
+
+   Failing a warned build found two more cases that warn, with and without
+   `--optimize`, on this branch and on `main`.
+   `accept/let-signature-beside-inferred` gives "this clause cannot match
+   because a previous clause at line 14 always matches". String equality is
+   emitted as a fast path, `when is_binary(A), is_binary(B) -> A =:= B`, and
+   then a general clause. Once `erlc` has inlined `inner "s"` it knows both
+   sides are binaries, so it calls the general clause dead.
+   `accept/case-of-known-constructor-field` (§WR13's) gives that warning and
+   "this clause cannot match because of different types/sizes". Both are
+   right code that `erlc` sees through, as the literal update is. OTP 27 has
+   no switch for them (`nowarn_nomatch` does not turn off the first).
+
+   They are recorded rather than fixed here. A case's `case.json` lists the
+   warnings it is known to give (`erlc-warnings`, `harness/README.md`), each
+   without its line. `geng-beam` fails one not listed, and one listed that
+   no longer comes. The lines `erlc` names in the second case, 42, 55 and 60
+   of a 50-line file, are not Geng's. So which of its expressions warn, and
+   whether §WR13's fix still holds there, is not yet known.
+
+   Gates for this fix, on the branch: `run` on `geng-beam` (485 runs; the
+   two cases failed until recorded, and pass now), `optimize` on
+   `geng-beam` (315 runs, the same two), `beam`, and `suites` (52 of 53
+   beside the other three gates; `core-integration`'s timed test took
+   2616 ms against 2410, and passed alone, 23 of 23).
 
 The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.
