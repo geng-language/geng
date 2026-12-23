@@ -993,10 +993,10 @@ unionParser derives keyword =
 variantParser : Parser Context Error (SourcePosition.Located AST.UnionVariant)
 variantParser =
     Parser.succeed
-        (\doc name payload ->
+        (\doc name args ->
             let
                 variantEnd =
-                    payload
+                    Array.last args
                         |> Maybe.map .end
                         |> Maybe.withDefault name.end
             in
@@ -1005,7 +1005,7 @@ variantParser =
                 variantEnd
                 { doc = doc
                 , name = name
-                , payload = payload
+                , args = args
                 }
         )
         -- a variant's own doc comment, before its name (geng-lang
@@ -1013,17 +1013,20 @@ variantParser =
         |> Parser.keep (docParser ExpectedKeyword)
         |> Parser.keep (SourcePosition.parser upperCaseVariable)
         |> Parser.skip spaceParser
-        |> Parser.keep
-            (Parser.oneOf
-                -- A variant takes at most one argument, a term (upstream
-                -- e149122, compiler-common#32): `Person String Int` is refused
-                -- here, as `gren make` refuses it.
-                [ Parser.succeed Just
-                    |> Parser.skip (Parser.mapError (\_ -> IndentationError) Space.checkIndent)
-                    |> Parser.keep (Parser.mapError TypeError Type.term)
-                , Parser.succeed Nothing
-                ]
-            )
+        -- Every term after the name, as the binary's `chompArgs` reads them:
+        -- `Person String Int` parses, and canonicalize refuses it.
+        |> Parser.keep (Parser.loop [] variantArgs)
+
+
+variantArgs : Array AST.Type -> Parser Context Error (Parser.Step (Array AST.Type) (Array AST.Type))
+variantArgs args =
+    Parser.oneOf
+        [ Parser.succeed (\arg -> Parser.Loop (Array.pushLast arg args))
+            |> Parser.skip (Parser.mapError (\_ -> IndentationError) Space.checkIndent)
+            |> Parser.keep (Parser.mapError TypeError Type.term)
+            |> Parser.skip spaceParser
+        , Parser.succeed (Parser.Done args)
+        ]
 
 
 variantLoopParser : Array (SourcePosition.Located AST.UnionVariant) -> Parser Context Error (Parser.Step (Array (SourcePosition.Located AST.UnionVariant)) (Array (SourcePosition.Located AST.UnionVariant)))

@@ -9033,7 +9033,9 @@ every milestone piece starts (a survey that is meant to find things):
       `std/compiler`'s parser and `CustomTypeTooManyParams` in canonicalize
       in the binary's; `reject/canonicalize-custom-type-too-many-params` says
       `"parses": false`. The front's parser (`internal/front`, Dnene205)
-      parses it, so that canonicalize can refuse it as the binary does.
+      parses it since §SH40's last five, so that canonicalize refuses it as
+      the binary does; `std/compiler`'s still refuses it, until the two
+      copies of the parser are one (below).
 - [ ] **Two copies of the parser** (`m4-self-host.md` §SH39, Dnene205).
       The front's parser and tree are `internal/front`'s copy of 0.1.0's
       `std/compiler`, changed there to carry what the Haskell's

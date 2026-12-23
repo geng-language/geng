@@ -3011,3 +3011,16 @@ at a `(` around it. `Measure` and `Candidate` are ported, and with nothing left
 to refuse, `NotPorted` is gone. On the whole corpus again (`--keep`): 828 of 833.
 The five left: three externs `Core.Extern.classify` refuses,
 `RecursiveAlias`'s source type, and `T Int Int`.
+
+Then the five. `Canonicalize.Extern` is `Core.Lower.Type.lowerType` and
+`Core.Extern.classify`, over a Core type of its own that holds only what
+a problem shows, as the Haskell's derived `Show` writes it. `Local` shows
+a recursive alias's `Src.Type` as the binary does, with one difference:
+`Src` keeps no comments, so every list of them is written empty, and a
+predicate's expression is written `<Src.Expr>`; a recursive alias with a
+comment or a refinement inside it would be shown otherwise, and no case
+has one. The front's parser reads every term after a variant's name, as
+the binary's `chompArgs` does, so that `T Int Int` reaches
+canonicalize's `CustomTypeTooManyParams`. On the whole corpus
+(`--keep`): **833 of 833 modules the same**, the canonical module or the
+errors, byte for byte.

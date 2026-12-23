@@ -1,0 +1,329 @@
+module Geng.Front.Canonicalize.Extern exposing (problem)
+
+{-| Whether a JavaScript extern's type crosses (geng-lang `m4-self-host.md`
+§SH40): `Core.Lower.Type.lowerType` and `Core.Extern.classify`, ported for
+what canonicalize asks of them, the problem `classify` finds and its
+`Show`. The Core type here is only what a problem shows.
+
+@docs problem
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonical.Show as CanShow
+import Geng.Front.Show as S exposing (Shows)
+
+
+type Type
+    = TVar String
+    | TCon { home : Can.ModuleName, name : String, args : Array Type }
+    | TFun { args : Array Type, result : Type }
+    | TRecord { fields : Array { name : String, type_ : Type }, row : Maybe String, alias : Maybe { home : Can.ModuleName, name : String } }
+
+
+type Problem
+    = DoesNotCross Type
+    | UnitArgument
+    | FunctionPosition Type
+    | NeverPosition
+
+
+type Value
+    = Scalar
+    | ArrayOf
+    | Handle
+    | Var
+    | Unit
+    | Never
+    | SourceOf
+
+
+{-| The problem with an extern's type, shown as an argument of
+`ExternDoesNotCross` is, or nothing when it crosses.
+-}
+problem : Bool -> Can.Type -> Maybe String
+problem isPure tipe =
+    when classify isPure (lowerType tipe) is
+        Ok _ ->
+            Nothing
+
+        Err p ->
+            Just (showProblem p 11)
+
+
+-- LOWERING
+
+
+lowerType : Can.Type -> Type
+lowerType tipe =
+    when tipe is
+        Can.TVar name ->
+            TVar name
+
+        Can.TType t ->
+            TCon { home = t.home, name = t.name, args = Array.map lowerType t.args }
+
+        Can.TLambda l ->
+            let
+                rest =
+                    arrows l.result
+            in
+            TFun { args = Array.pushFirst (lowerType l.argument) rest.args, result = rest.result }
+
+        Can.TRecord r ->
+            TRecord { fields = Array.map (\f -> { name = f.key, type_ = lowerType f.value.type_ }) r.fields, row = r.extension, alias = Nothing }
+
+        Can.TAlias a ->
+            when Dealias.dealias a.args a.aliasType is
+                Can.TRecord r ->
+                    if r.extension == Nothing then
+                        TRecord { fields = Array.map (\f -> { name = f.key, type_ = lowerType f.value.type_ }) r.fields, row = Nothing, alias = Just { home = a.home, name = a.name } }
+
+                    else
+                        lowerType (Can.TRecord r)
+
+                real ->
+                    lowerType real
+
+
+arrows : Can.Type -> { args : Array Type, result : Type }
+arrows t =
+    when t is
+        Can.TLambda l ->
+            let
+                rest =
+                    arrows l.result
+            in
+            { args = Array.pushFirst (lowerType l.argument) rest.args, result = rest.result }
+
+        Can.TAlias a ->
+            let
+                real =
+                    Dealias.dealias a.args a.aliasType
+            in
+            if isFunction real then
+                arrows real
+
+            else
+                { args = [], result = lowerType t }
+
+        _ ->
+            { args = [], result = lowerType t }
+
+
+isFunction : Can.Type -> Bool
+isFunction t =
+    when t is
+        Can.TLambda _ ->
+            True
+
+        Can.TAlias a ->
+            isFunction (Dealias.dealias a.args a.aliasType)
+
+        _ ->
+            False
+
+
+-- CLASSIFY
+
+
+core : String -> Can.ModuleName
+core name =
+    { package = "core", module_ = name }
+
+
+isCon : String -> String -> { home : Can.ModuleName, name : String, args : Array Type } -> Bool
+isCon home name c =
+    c.home == core home && c.name == name
+
+
+classify : Bool -> Type -> Result Problem {}
+classify isPure tipe =
+    let
+        outcome t =
+            if isPure then
+                resultValue t |> Result.map (\_ -> {})
+
+            else
+                when t is
+                    TCon c ->
+                        if isCon "Task.Internal" "Task" c then
+                            when c.args is
+                                [ x, a ] ->
+                                    -- `<*>`: the first failure is the one reported
+                                    value x |> Result.andThen (\_ -> resultValue a) |> Result.map (\_ -> {})
+
+                                _ ->
+                                    Err (DoesNotCross t)
+
+                        else
+                            Err (DoesNotCross t)
+
+                    _ ->
+                        Err (DoesNotCross t)
+    in
+    when tipe is
+        TFun f ->
+            Array.foldl (\p acc -> acc |> Result.andThen (\_ -> argument p)) (Ok {}) f.args
+                |> Result.andThen (\_ -> outcome f.result)
+
+        _ ->
+            outcome tipe
+
+
+argument : Type -> Result Problem {}
+argument t =
+    when t is
+        TFun f ->
+            Array.foldl (\p acc -> acc |> Result.andThen (\_ -> argValue p)) (Ok {}) f.args
+                |> Result.andThen (\_ -> resultValue f.result)
+
+        _ ->
+            argValue t
+
+
+argValue : Type -> Result Problem {}
+argValue t =
+    value t
+        |> Result.andThen
+            (\v ->
+                when v is
+                    Unit ->
+                        Err UnitArgument
+
+                    Never ->
+                        Err NeverPosition
+
+                    _ ->
+                        Ok {}
+            )
+
+
+resultValue : Type -> Result Problem {}
+resultValue t =
+    value t
+        |> Result.andThen
+            (\v ->
+                when v is
+                    Never ->
+                        Err NeverPosition
+
+                    SourceOf ->
+                        Err (DoesNotCross t)
+
+                    _ ->
+                        Ok {}
+            )
+
+
+value : Type -> Result Problem Value
+value t =
+    let
+        inner wrap element =
+            value element
+                |> Result.andThen
+                    (\v ->
+                        when v is
+                            Unit ->
+                                Err (DoesNotCross t)
+
+                            Never ->
+                                Err NeverPosition
+
+                            _ ->
+                                Ok wrap
+                    )
+    in
+    when t is
+        TVar _ ->
+            Ok Var
+
+        TRecord r ->
+            if Array.isEmpty r.fields && r.row == Nothing then
+                Ok Unit
+
+            else
+                Err (DoesNotCross t)
+
+        TFun _ ->
+            Err (FunctionPosition t)
+
+        TCon c ->
+            if isCon "Extern" "Handle" c && Array.isEmpty c.args then
+                Ok Handle
+
+            else if isCon "Array" "Array" c && Array.length c.args == 1 then
+                inner ArrayOf (Array.first c.args |> Maybe.withDefault t)
+
+            else if isCon "Task.Internal" "Task" c then
+                Err (FunctionPosition t)
+
+            else if isCon "Source" "Source" c && Array.length c.args == 1 then
+                inner SourceOf (Array.first c.args |> Maybe.withDefault t)
+
+            else if isCon "Basics" "Never" c && Array.isEmpty c.args then
+                Ok Never
+
+            else if Array.isEmpty c.args && isScalar c then
+                Ok Scalar
+
+            else
+                Err (DoesNotCross t)
+
+
+isScalar : { home : Can.ModuleName, name : String, args : Array Type } -> Bool
+isScalar c =
+    (c.home == core "Basics" && Array.member c.name [ "Int", "UInt32", "Int64", "UInt64", "Int8", "UInt8", "Int16", "UInt16", "Float", "Float32", "Bool" ])
+        || isCon "Char" "Char" c
+        || isCon "String" "String" c
+        || isCon "Bytes" "Bytes" c
+
+
+-- SHOW
+
+
+showProblem : Problem -> Shows
+showProblem p =
+    when p is
+        DoesNotCross t ->
+            S.constructor "DoesNotCross" [ showType t ]
+
+        UnitArgument ->
+            S.constructor "UnitArgument" []
+
+        FunctionPosition t ->
+            S.constructor "FunctionPosition" [ showType t ]
+
+        NeverPosition ->
+            S.constructor "NeverPosition" []
+
+
+qualName : { home : Can.ModuleName, name : String } -> Shows
+qualName q =
+    S.record "QualName" [ { field = "_qnHome", value = CanShow.moduleName q.home }, { field = "_qnName", value = S.utf8 q.name } ]
+
+
+showType : Type -> Shows
+showType t =
+    when t is
+        TVar name ->
+            S.constructor "TVar" [ S.utf8 name ]
+
+        TCon c ->
+            S.constructor "TCon" [ qualName { home = c.home, name = c.name }, S.list (Array.map showType c.args) ]
+
+        TFun f ->
+            S.constructor "TFun" [ S.list (Array.map showType f.args), showType f.result ]
+
+        TRecord r ->
+            let
+                fields =
+                    S.list (Array.map (\f -> S.tuple [ S.utf8 f.name, showType f.type_ ]) r.fields)
+            in
+            when r.alias is
+                Nothing ->
+                    S.constructor "TRecord" [ fields, S.maybe S.utf8 r.row ]
+
+                Just alias ->
+                    S.constructor "TRecordNamed" [ qualName alias, fields, S.maybe S.utf8 r.row ]

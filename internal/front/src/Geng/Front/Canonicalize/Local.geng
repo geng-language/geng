@@ -13,12 +13,14 @@ first, and they are walked in that order, as the Haskell walks them.
 
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Show as CanShow
 import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
 import Geng.Front.Canonicalize.Environment as Env exposing (Env)
 import Geng.Front.Canonicalize.Error as Error exposing (Error)
 import Geng.Front.Canonicalize.Type as Type
 import Geng.Front.Graph as Graph
 import Geng.Front.Result as R
+import Geng.Front.Show as S exposing (Shows)
 import Geng.Front.Src as Src
 
 
@@ -377,19 +379,68 @@ addAlias env scc =
                                         { region = split.first.value.name.region
                                         , name = split.first.value.name.value
                                         , names = args
-                                        , shown = notShown
+                                        , shown = showSrcType split.first.value.type_ 11
                                         , names2 = Array.map (\a -> a.value.name.value) split.rest
                                         }
                                     )
                             )
 
 
-{-| `RecursiveAlias` shows the alias's `Src.Type`, comments and all, which
-nothing here writes yet.
+{-| `RecursiveAlias` shows the alias's `Src.Type` as the binary derives its
+`Show`, comments and all. `Src` keeps no comments, so every list of them
+is written empty, and a refinement's predicate, an expression nothing here
+shows, is written `<Src.Expr>`: a recursive alias with either inside it is
+shown otherwise than the binary does.
 -}
-notShown : String
-notShown =
-    "<Src.Type>"
+showSrcType : Src.Type -> Shows
+showSrcType t =
+    let
+        none =
+            S.list []
+
+        comments name fields =
+            S.record name (Array.map (\f -> { field = f, value = none }) fields)
+
+        located show l =
+            S.constructor "At" [ CanShow.region l.region, show l.value ]
+
+        predicate p =
+            S.tuple [ S.text "<Src.Expr>", S.haskellString p.source ]
+    in
+    S.constructor "At"
+        [ CanShow.region t.region
+        , when t.value is
+            Src.TLambda l ->
+                S.constructor "TLambda" [ showSrcType l.argument, showSrcType l.result, comments "TLambdaComments" [ "_beforeTArrow", "_afterTArrow" ] ]
+
+            Src.TVar name ->
+                S.constructor "TVar" [ S.utf8 name ]
+
+            Src.TType tt ->
+                S.constructor "TType" [ CanShow.region tt.region, S.utf8 tt.name, S.list (Array.map (\a -> S.tuple [ none, showSrcType a ]) tt.args) ]
+
+            Src.TTypeQual tt ->
+                S.constructor "TTypeQual" [ CanShow.region tt.region, S.utf8 tt.qualifier, S.utf8 tt.name, S.list (Array.map (\a -> S.tuple [ none, showSrcType a ]) tt.args) ]
+
+            Src.TRecord r ->
+                S.constructor "TRecord"
+                    [ S.list
+                        (Array.map
+                            (\f -> S.tuple [ located S.utf8 f.name, showSrcType f.type_, comments "RecordFieldComments" [ "_beforeFieldName", "_afterFieldName", "_beforeFieldValue", "_afterFieldValue" ] ])
+                            r.fields
+                        )
+                    , S.maybe (\e -> S.tuple [ located S.utf8 e, comments "UpdateComments" [ "_beforeBase", "_afterBase" ] ]) r.extension
+                    ]
+
+            Src.TParens inner ->
+                S.constructor "TParens" [ showSrcType inner, comments "TParensComments" [ "_afterOpening", "_beforeClosing" ] ]
+
+            Src.TNamed n ->
+                S.constructor "TNamed" [ S.maybe CanShow.region n.colon, located S.utf8 n.name, showSrcType n.type_, S.maybe predicate n.predicate ]
+
+            Src.TWhere w ->
+                S.constructor "TWhere" [ showSrcType w.type_, predicate w.predicate ]
+        ]
 
 
 toNode : Can.Located Src.Alias -> { node : Can.Located Src.Alias, key : String, edges : Array String }

@@ -3,9 +3,6 @@ module Geng.Front.Canonicalize.Module exposing (canonicalize)
 {-| `Canonicalize/Module.hs`: a module's source tree made its canonical one
 (geng-lang `m4-self-host.md` §SH40).
 
-An extern's type is not yet asked whether it crosses to JavaScript
-(`Core.Extern.classify`): every one is taken as crossing.
-
 @docs canonicalize
 
 -}
@@ -19,6 +16,7 @@ import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
 import Geng.Front.Canonicalize.Environment as Env exposing (Env)
 import Geng.Front.Canonicalize.Error as Error exposing (Error)
 import Geng.Front.Canonicalize.Expression as Expr
+import Geng.Front.Canonicalize.Extern as Extern
 import Geng.Front.Canonicalize.Foreign as Foreign
 import Geng.Front.Canonicalize.Implicit as Implicit
 import Geng.Front.Canonicalize.Instance as Instance exposing (Instances)
@@ -1418,7 +1416,7 @@ externBodies values =
 externChecks : Env -> Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
 externChecks env aname impls tipe =
     checkExtern aname impls tipe
-        |> R.andThen (\_ -> checkJsExtern impls)
+        |> R.andThen (\_ -> checkJsExtern aname impls tipe)
         |> R.andThen (\_ -> checkErlangExtern impls)
         |> R.andThen (\_ -> checkCExtern impls)
         |> R.andThen (\_ -> checkErlangVariables env.home aname impls tipe)
@@ -1532,11 +1530,11 @@ firstAndRest chars first rest =
             False
 
 
-{-| The module and function names of a JavaScript extern. Whether its type
-crosses (`Core.Extern.classify`) is not asked.
+{-| The module and function names of a JavaScript extern, then whether its
+type crosses (`Core.Extern.classify`).
 -}
-checkJsExtern : Array Src.ExternImpl -> Res {}
-checkJsExtern impls =
+checkJsExtern : Can.Located String -> Array Src.ExternImpl -> Can.Type -> Res {}
+checkJsExtern aname impls tipe =
     when namesFor "js" impls is
         [ [ modul, function ] ] ->
             (if firstAndRest modul.value isAsciiUpper isAsciiAlphaNum then
@@ -1552,6 +1550,15 @@ checkJsExtern impls =
 
                         else
                             R.throw (Error.ExternJsFunction { region = function.region, name = function.value })
+                    )
+                |> R.andThen
+                    (\_ ->
+                        when Extern.problem (Array.any .pure impls) tipe is
+                            Nothing ->
+                                R.ok {}
+
+                            Just shown ->
+                                R.throw (Error.ExternDoesNotCross { region = aname.region, name = aname.value, shown = shown })
                     )
 
         _ ->
