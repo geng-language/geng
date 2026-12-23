@@ -167,6 +167,14 @@ declarationValueParser { docs, start, attribute } =
             , start = start
             , value = value
             }
+
+        -- a custom type under `@derive` or `@affine` starts at its `type`,
+        -- as the binary's region does
+        finishAt typeStart value =
+            { docs = docs
+            , start = typeStart
+            , value = value
+            }
     in
     when attribute is
         -- `@derive` says which classes an abstract type derives, so the
@@ -174,29 +182,37 @@ declarationValueParser { docs, start, attribute } =
         -- is a misplaced attribute rather than a declaration that quietly
         -- ignores it.
         Derive derives ->
-            Parser.oneOf
-                [ typeParser derives
-                , Parser.problem AttributeNotOnCustomType
-                ]
-                |> Parser.map finish
+            Parser.getPosition
+                |> Parser.andThen
+                    (\typeStart ->
+                        Parser.oneOf
+                            [ typeParser derives
+                            , Parser.problem AttributeNotOnCustomType
+                            ]
+                            |> Parser.map (finishAt typeStart)
+                    )
 
         -- `@affine` is on a custom type and nothing else (D944): a record is
         -- affine by its fields, so an alias has nothing to declare.
         Affine_ ->
-            Parser.oneOf
-                [ typeParser []
-                    |> Parser.andThen
-                        (\value ->
-                            when value is
-                                Union u ->
-                                    Parser.succeed (Union { u | affine = True })
+            Parser.getPosition
+                |> Parser.andThen
+                    (\typeStart ->
+                        Parser.oneOf
+                            [ typeParser []
+                                |> Parser.andThen
+                                    (\value ->
+                                        when value is
+                                            Union u ->
+                                                Parser.succeed (Union { u | affine = True })
 
-                                _ ->
-                                    Parser.problem AttributeNotOnCustomType
-                        )
-                , Parser.problem AttributeNotOnCustomType
-                ]
-                |> Parser.map finish
+                                            _ ->
+                                                Parser.problem AttributeNotOnCustomType
+                                    )
+                            , Parser.problem AttributeNotOnCustomType
+                            ]
+                            |> Parser.map (finishAt typeStart)
+                    )
 
         -- No fallback list: `@prim` is followed by an annotation and nothing
         -- else, so an error inside one is that error rather than "this is not

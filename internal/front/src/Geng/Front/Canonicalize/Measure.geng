@@ -1,0 +1,270 @@
+module Geng.Front.Canonicalize.Measure exposing (check, defs)
+
+{-| `Canonicalize/Measure.hs`: a `@measure`'s definition held to what a
+refinement may call (geng-lang `m4-self-host.md` §SH40). It takes one
+argument of a type its own module declares, answers an `Int` or a `Bool`,
+and its body, or each branch of a `when` on its argument, is a term of
+literals, the predicate operators, paths into the argument, and other
+measures applied to such a path.
+
+@docs check, defs
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R
+
+
+type alias Res w a =
+    R.Result w Error a
+
+
+{-| The module's definitions, in order. -}
+defs : Can.Decls -> Array Can.Def
+defs decls =
+    when decls is
+        Can.Declare d ->
+            Array.pushFirst d.def (defs d.rest)
+
+        Can.DeclareRec d ->
+            Array.pushFirst d.def d.defs ++ defs d.rest
+
+        Can.SaveTheEnvironment ->
+            []
+
+
+defName : Can.Def -> String
+defName def =
+    when def is
+        Can.Def d ->
+            d.name.value
+
+        Can.TypedDef d ->
+            d.name.value
+
+
+{-| Each measure the module declares, by name. `known` says whether a
+function is a measure.
+-}
+check : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> Array String -> Can.Decls -> Res w {}
+check home known operators measures decls =
+    defs decls
+        |> Array.keepIf (\d -> Array.member (defName d) measures)
+        |> R.foldM (\_ d -> checkDef home known operators d) {}
+
+
+broken : Can.Region -> String -> String -> Res w a
+broken region name why =
+    R.throw (Error.MeasureBroken { region = region, name = name, shown = why })
+
+
+checkDef : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> Can.Def -> Res w {}
+checkDef home known operators def =
+    when def is
+        Can.Def d ->
+            broken d.name.region d.name.value "MeasureArgument"
+
+        Can.TypedDef d ->
+            let
+                region =
+                    d.name.region
+
+                name =
+                    d.name.value
+            in
+            when d.args is
+                [ arg ] ->
+                    when arg.pattern.value is
+                        Can.PVar param ->
+                            (if measuresOwn home arg.type_ then
+                                R.ok {}
+
+                             else
+                                broken region name "MeasureNotOwnType"
+                            )
+                                |> R.andThen
+                                    (\_ ->
+                                        if isBasics "Int" d.result || isBasics "Bool" d.result then
+                                            R.ok {}
+
+                                        else
+                                            broken region name "MeasureAnswer"
+                                    )
+                                |> R.andThen (\_ -> checkBody home known operators name param d.body)
+
+                        _ ->
+                            broken region name "MeasureArgument"
+
+                _ ->
+                    broken region name "MeasureArgument"
+
+
+checkBody : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> String -> Can.Expr -> Res w {}
+checkBody home known operators self param body =
+    let
+        whole _ =
+            term home known operators self [ param ] body
+    in
+    when body.value is
+        Can.Case c ->
+            when c.subject.value is
+                Can.VarLocal subject ->
+                    if subject == param then
+                        R.foldM (\_ b -> term home known operators self (bound b.pattern) b.body) {} c.branches
+
+                    else
+                        whole {}
+
+                _ ->
+                    whole {}
+
+        _ ->
+            whole {}
+
+
+term : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> Array String -> Can.Expr -> Res w {}
+term home known operators self locals e =
+    let
+        recurse =
+            term home known operators self locals
+
+        fallback _ =
+            if isPath locals e then
+                R.ok {}
+
+            else
+                broken e.region self "MeasureTerm"
+    in
+    when e.value is
+        Can.Int _ ->
+            R.ok {}
+
+        Can.Negate inner ->
+            recurse inner
+
+        Can.VarCtor c ->
+            if isBasicsHome c.home && (c.name == "True" || c.name == "False") then
+                R.ok {}
+
+            else
+                fallback {}
+
+        Can.Binop b ->
+            if Array.member b.op operators then
+                recurse b.left |> R.andThen (\_ -> recurse b.right)
+
+            else
+                fallback {}
+
+        Can.Call c ->
+            when c.args is
+                [ arg ] ->
+                    when measureName c.function.value is
+                        Just fn ->
+                            if fn.home == home && fn.name == self then
+                                broken e.region self "MeasureRecursion"
+
+                            else if known fn.home fn.name && isPath locals arg then
+                                R.ok {}
+
+                            else
+                                broken e.region self "MeasureTerm"
+
+                        Nothing ->
+                            fallback {}
+
+                _ ->
+                    fallback {}
+
+        _ ->
+            fallback {}
+
+
+isBasicsHome : Can.ModuleName -> Bool
+isBasicsHome h =
+    h.package == "core" && h.module_ == "Basics"
+
+
+{-| A call's function when it can be a measure. The Haskell's guard for
+`Basics.not` comes after this one, which every `VarForeign` matches, so it
+is never reached: `not` is a term only if `known` says it is a measure.
+-}
+measureName : Can.Expr_ -> Maybe { home : Can.ModuleName, name : String }
+measureName func =
+    when func is
+        Can.VarForeign v ->
+            Just { home = v.home, name = v.name }
+
+        Can.VarTopLevel v ->
+            Just { home = v.home, name = v.name }
+
+        _ ->
+            Nothing
+
+
+isPath : Array String -> Can.Expr -> Bool
+isPath locals e =
+    when e.value is
+        Can.VarLocal name ->
+            Array.member name locals
+
+        Can.Access a ->
+            isPath locals a.record
+
+        _ ->
+            False
+
+
+bound : Can.Pattern -> Array String
+bound p =
+    when p.value is
+        Can.PVar name ->
+            [ name ]
+
+        Can.PAlias a ->
+            Array.pushFirst a.name (bound a.pattern)
+
+        Can.PRecord fields ->
+            Array.mapAndFlatten (\f -> bound f.value.pattern) fields
+
+        Can.PArray items ->
+            Array.mapAndFlatten bound items
+
+        Can.PCtor c ->
+            Array.mapAndFlatten (\a -> bound a.arg) c.args
+
+        _ ->
+            []
+
+
+measuresOwn : Can.ModuleName -> Can.Type -> Bool
+measuresOwn home tipe =
+    when tipe is
+        Can.TType t ->
+            t.home == home
+
+        Can.TAlias a ->
+            a.home == home
+
+        _ ->
+            False
+
+
+isBasics : String -> Can.Type -> Bool
+isBasics name tipe =
+    when tipe is
+        Can.TType t ->
+            isBasicsHome t.home && t.name == name && Array.isEmpty t.args
+
+        Can.TAlias a ->
+            when a.aliasType is
+                Can.Filled f ->
+                    isBasics name f.type_
+
+                Can.Holey h ->
+                    isBasics name h.type_
+
+        _ ->
+            False

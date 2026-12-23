@@ -409,9 +409,8 @@ exposing_ e =
                                     { name = located u.name
                                     , privacy =
                                         when u.privacy is
-                                            AST.Public ->
-                                                -- the `(..)`'s own region is not in the parser's tree
-                                                Src.Public (region u.name)
+                                            AST.Public dots ->
+                                                Src.Public dots
 
                                             AST.Private ->
                                                 Src.Private
@@ -900,7 +899,7 @@ type_ txt t =
 
             AST.TNamed n ->
                 Src.TNamed
-                    { colon = Maybe.map (\p -> { start = p, end = p }) n.takenAt
+                    { colon = Maybe.map (\p -> { start = p, end = { row = p.row, col = p.col + String.count "taken" } }) n.takenAt
                     , name = located n.name
                     , type_ = type_ txt n.type_
                     , predicate = Maybe.map (\r -> { expr = expr txt r.predicate, source = slice txt r.predicate.start r.predicate.end }) n.refinement

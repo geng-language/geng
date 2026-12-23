@@ -3,11 +3,7 @@ module Geng.Front.Canonicalize.Module exposing (canonicalize)
 {-| `Canonicalize/Module.hs`: a module's source tree made its canonical one
 (geng-lang `m4-self-host.md` §SH40).
 
-What is not ported yet is refused with `Error.NotPorted`, naming it, and
-only where a module needs it: deriving and writing instances, the implicit
-instances of a module with unions, a closed class's coverage, `@measure`'s
-and `@candidate`'s checks, and the needs an `import … exposing (..)` is
-told of. An extern's type is not asked whether it crosses to JavaScript
+An extern's type is not yet asked whether it crosses to JavaScript
 (`Core.Extern.classify`): every one is taken as crossing.
 
 @docs canonicalize
@@ -17,6 +13,7 @@ told of. An extern's type is not asked whether it crosses to JavaScript
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
 import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonicalize.Candidate as Candidate
 import Geng.Front.Canonicalize.Derive as Derive
 import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
 import Geng.Front.Canonicalize.Environment as Env exposing (Env)
@@ -26,6 +23,7 @@ import Geng.Front.Canonicalize.Foreign as Foreign
 import Geng.Front.Canonicalize.Implicit as Implicit
 import Geng.Front.Canonicalize.Instance as Instance exposing (Instances)
 import Geng.Front.Canonicalize.Local as Local
+import Geng.Front.Canonicalize.Measure as Measure
 import Geng.Front.Canonicalize.Pattern as Pattern
 import Geng.Front.Canonicalize.Type as Type
 import Geng.Front.Graph as Graph
@@ -66,11 +64,6 @@ toPairs d =
 nameSet : Array String -> Array String
 nameSet names =
     Dict.keys (Array.foldl (\n acc -> Dict.set n {} acc) Dict.empty names)
-
-
-notPorted : String -> Res a
-notPorted what =
-    R.throw (Error.NotPorted what)
 
 
 isCore : String -> Can.ModuleName -> Bool
@@ -476,7 +469,11 @@ canonicalizeBody hiddenMethods pkg ifaces modul =
                                 cvalues =
                                     listened.value
                             in
-                            measureCheck measureNames
+                            Measure.check home
+                                (\h n -> Type.isMeasure h n || Dict.member (Env.measureKey h n) env.measures)
+                                Type.operators
+                                (Array.map .value measureNames)
+                                cvalues
                                 |> R.andThen (\_ -> canonicalizeExports values added.unions added.aliases added.classes cbinops modul.exports)
                                 |> R.andThen
                                     (\cexports ->
@@ -501,7 +498,7 @@ canonicalizeBody hiddenMethods pkg ifaces modul =
                                                         |> R.andThen
                                                             (\cinstances ->
                                                                 checkClosedClassesCovered home (Array.map .value modul.classes) added.classes cinstances
-                                                                    |> R.andThen (\_ -> candidateCheck modul.candidates)
+                                                                    |> R.andThen (\_ -> Candidate.check home cexports modul.candidates (Measure.defs cvalues) (Instance.toPairs cinstances |> Array.mapAndFlatten (\i -> Array.map .value i.value.methods)))
                                                                     |> R.map
                                                                         (\_ ->
                                                                             { name = home
@@ -593,9 +590,6 @@ docs d =
 
         Src.YesDocs y ->
             Can.YesDocs { overview = y.overview, named = y.named, regioned = y.regioned }
-
-
--- STAND-INS
 
 
 -- INSTANCES
@@ -785,24 +779,6 @@ checkClosedClassesCovered home classes cclasses cinstances =
 
         Just m ->
             R.throw (Error.ClosedClassMissingInstance { region = m.region, name = m.className, name2 = m.member })
-
-
-measureCheck : Array (Can.Located String) -> Res {}
-measureCheck measures =
-    if Array.isEmpty measures then
-        R.ok {}
-
-    else
-        notPorted "measures"
-
-
-candidateCheck : Array (Can.Located String) -> Res {}
-candidateCheck candidates =
-    if Array.isEmpty candidates then
-        R.ok {}
-
-    else
-        notPorted "candidates"
 
 
 -- CHECKS

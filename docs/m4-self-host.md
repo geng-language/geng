@@ -3002,3 +3002,12 @@ binary's byte for byte, 121 s with the dump. The 26 others:
 | 1 | a parenthesized alias pattern's start |
 | 1 | `RecursiveAlias`'s source type, shown as `<Src.Type>` |
 | 1 | `T Int Int`, which the front's parser refuses (in the register) |
+
+Then each, fixed where the binary's tree has it: a `taken`'s region is
+its keyword's; a `(..)`'s is its `..`, which the front's parser now keeps;
+a custom type under `@derive` or `@affine` starts at its `type`, not at
+the attribute; an alias pattern starts where the pattern it names does,
+at a `(` around it. `Measure` and `Candidate` are ported, and with nothing left
+to refuse, `NotPorted` is gone. On the whole corpus again (`--keep`): 828 of 833.
+The five left: three externs `Core.Extern.classify` refuses,
+`RecursiveAlias`'s source type, and `T Int Int`.

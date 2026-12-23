@@ -284,10 +284,10 @@ parseExposingValue =
             |> Parser.skip spaceParser
             |> Parser.keep
                 (Parser.oneOf
-                    [ Parser.succeed AST.Public
+                    [ Parser.succeed (\dots -> AST.Public { start = dots.start, end = dots.end })
                         |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
                         |> Parser.skip spaceParser
-                        |> Parser.skip (Parser.token ".." (ExpectedKeyword ".."))
+                        |> Parser.keep (SourcePosition.parser (Parser.token ".." (ExpectedKeyword "..")))
                         |> Parser.skip spaceParser
                         |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
                     , Parser.succeed AST.Private
