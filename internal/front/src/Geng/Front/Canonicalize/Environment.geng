@@ -1,0 +1,332 @@
+module Geng.Front.Canonicalize.Environment exposing
+    ( Binop
+    , Ctor
+    , Env
+    , Exposed
+    , Info(..)
+    , Method
+    , Qualified
+    , Type(..)
+    , Var(..)
+    , addLocals
+    , findBinop
+    , findClass
+    , findClassDecl
+    , findClassDeclQual
+    , findClassQual
+    , findCtor
+    , findCtorQual
+    , findType
+    , findTypeQual
+    , mergeInfo
+    , toPossibleNames
+    )
+
+{-| `Canonicalize/Environment.hs`: what a name means where canonicalize
+meets it (geng-lang `m4-self-host.md` §SH40).
+
+@docs Env, Exposed, Qualified, Info, mergeInfo, Var, Type, Ctor, Method, Binop, addLocals, findClass, findClassQual, findClassDecl, findClassDeclQual, findType, findTypeQual, findCtor, findCtorQual, findBinop, toPossibleNames
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R exposing (OneOrMore(..))
+
+
+{-| `_measures` is keyed by the measure's home and name, as
+`{module}\u{0000}{package}\u{0000}{name}`, which orders as the Haskell's pair.
+-}
+type alias Env =
+    { home : Can.ModuleName
+    , vars : Dict String Var
+    , types : Exposed Type
+    , ctors : Exposed Ctor
+    , binops : Exposed Binop
+    , classes : Exposed Can.ClassDecl
+    , methods : Exposed Method
+    , qVars : Qualified Can.Annotation
+    , qTypes : Qualified Type
+    , qCtors : Qualified Ctor
+    , qClasses : Qualified Can.ClassDecl
+    , qMethods : Qualified Method
+    , signatures : Array Can.Enclosing
+    , measures : Dict String { answersBool : Bool, name : Maybe String }
+    }
+
+
+{-| -}
+type alias Exposed a =
+    Dict String (Info a)
+
+
+{-| -}
+type alias Qualified a =
+    Dict String (Dict String (Info a))
+
+
+{-| -}
+type Info a
+    = Specific { home : Can.ModuleName, value : a }
+    | Ambiguous { home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
+
+
+sameHome : Can.ModuleName -> Can.ModuleName -> Bool
+sameHome a b =
+    a.package == b.package && a.module_ == b.module_
+
+
+{-| -}
+mergeInfo : Info a -> Info a -> Info a
+mergeInfo info1 info2 =
+    when info1 is
+        Specific s1 ->
+            when info2 is
+                Specific s2 ->
+                    if sameHome s1.home s2.home then
+                        info1
+
+                    else
+                        Ambiguous { home = s1.home, homes = One s2.home }
+
+                Ambiguous a2 ->
+                    Ambiguous { home = s1.home, homes = More { left = One a2.home, right = a2.homes } }
+
+        Ambiguous a1 ->
+            when info2 is
+                Specific s2 ->
+                    Ambiguous { home = a1.home, homes = More { left = a1.homes, right = One s2.home } }
+
+                Ambiguous a2 ->
+                    Ambiguous { home = a1.home, homes = More { left = a1.homes, right = More { left = One a2.home, right = a2.homes } } }
+
+
+{-| -}
+type Var
+    = Local Can.Region
+    | TopLevel Can.Region
+    | Foreign { home : Can.ModuleName, annotation : Can.Annotation }
+    | Foreigns { home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
+
+
+{-| An alias: its arity, home, variables and body, its predicate, and
+whether it refines (a predicate or a field's); or a union: its arity and
+home.
+-}
+type Type
+    = Alias { arity : Int, home : Can.ModuleName, vars : Array String, type_ : Can.Type, refinement : Maybe Can.AliasRefinement, refines : Bool }
+    | Union { arity : Int, home : Can.ModuleName }
+
+
+{-| -}
+type alias Method =
+    { class : String
+    , param : String
+    , annotation : Can.Annotation
+    }
+
+
+{-| -}
+type alias Ctor =
+    { home : Can.ModuleName
+    , type_ : String
+    , union : Can.Union
+    , index : Int
+    , args : Array Can.Type
+    }
+
+
+{-| -}
+type alias Binop =
+    { op : String
+    , target : Can.OpTarget
+    , annotation : Can.Annotation
+    , associativity : Can.Associativity
+    , precedence : Int
+    }
+
+
+type alias R a =
+    R.Result {} Error a
+
+
+{-| The names a pattern binds, in key order, each shadowing an import and
+refused over a local or a top-level name. `Map.mergeA` runs the matched
+names' results in key order.
+-}
+addLocals : Array { key : String, value : Can.Region } -> Env -> R.Result w Error Env
+addLocals names env =
+    names
+        |> R.traverse
+            (\n ->
+                when Dict.get n.key env.vars is
+                    Nothing ->
+                        R.ok { key = n.key, value = Local n.value }
+
+                    Just (Foreign _) ->
+                        R.ok { key = n.key, value = Local n.value }
+
+                    Just (Foreigns _) ->
+                        R.ok { key = n.key, value = Local n.value }
+
+                    Just (Local parent) ->
+                        R.throw (Error.Shadowing { name = n.key, region = parent, region2 = n.value })
+
+                    Just (TopLevel parent) ->
+                        R.throw (Error.Shadowing { name = n.key, region = parent, region2 = n.value })
+            )
+        |> R.map (\vars -> { env | vars = Array.foldl (\v d -> Dict.set v.key v.value d) env.vars vars })
+
+
+
+-- FIND
+
+
+{-| -}
+findClass : Can.Region -> Env -> String -> R.Result w Error Can.Class
+findClass region env name =
+    findClassDecl region env name |> R.map .class
+
+
+{-| -}
+findClassDecl : Can.Region -> Env -> String -> R.Result w Error { class : Can.Class, decl : Can.ClassDecl }
+findClassDecl region env name =
+    when Dict.get name env.classes is
+        Just (Specific s) ->
+            R.ok { class = { home = s.home, name = name }, decl = s.value }
+
+        Just (Ambiguous a) ->
+            R.throw (Error.AmbiguousClass { region = region, qualifier = Nothing, name = name, home = a.home, homes = a.homes })
+
+        Nothing ->
+            if Dict.member name env.types then
+                R.throw (Error.ConstraintNotAClass { region = region, name = name })
+
+            else
+                R.throw (Error.NotFoundClass { region = region, qualifier = Nothing, name = name, possible = toPossibleNames env.classes env.qClasses })
+
+
+{-| -}
+findClassQual : Can.Region -> Env -> String -> String -> R.Result w Error Can.Class
+findClassQual region env prefix name =
+    findClassDeclQual region env prefix name |> R.map .class
+
+
+{-| -}
+findClassDeclQual : Can.Region -> Env -> String -> String -> R.Result w Error { class : Can.Class, decl : Can.ClassDecl }
+findClassDeclQual region env prefix name =
+    let
+        notFound =
+            R.throw (Error.NotFoundClass { region = region, qualifier = Just prefix, name = name, possible = toPossibleNames env.classes env.qClasses })
+    in
+    when Dict.get prefix env.qClasses is
+        Just qualified ->
+            when Dict.get name qualified is
+                Just (Specific s) ->
+                    R.ok { class = { home = s.home, name = name }, decl = s.value }
+
+                Just (Ambiguous a) ->
+                    R.throw (Error.AmbiguousClass { region = region, qualifier = Just prefix, name = name, home = a.home, homes = a.homes })
+
+                Nothing ->
+                    notFound
+
+        Nothing ->
+            notFound
+
+
+{-| -}
+findType : Can.Region -> Env -> String -> R.Result w Error Type
+findType region env name =
+    when Dict.get name env.types is
+        Just (Specific s) ->
+            R.ok s.value
+
+        Just (Ambiguous a) ->
+            R.throw (Error.AmbiguousType { region = region, qualifier = Nothing, name = name, home = a.home, homes = a.homes })
+
+        Nothing ->
+            R.throw (Error.NotFoundType { region = region, qualifier = Nothing, name = name, possible = toPossibleNames env.types env.qTypes })
+
+
+{-| -}
+findTypeQual : Can.Region -> Env -> String -> String -> R.Result w Error Type
+findTypeQual region env prefix name =
+    let
+        notFound =
+            R.throw (Error.NotFoundType { region = region, qualifier = Just prefix, name = name, possible = toPossibleNames env.types env.qTypes })
+    in
+    when Dict.get prefix env.qTypes is
+        Just qualified ->
+            when Dict.get name qualified is
+                Just (Specific s) ->
+                    R.ok s.value
+
+                Just (Ambiguous a) ->
+                    R.throw (Error.AmbiguousType { region = region, qualifier = Just prefix, name = name, home = a.home, homes = a.homes })
+
+                Nothing ->
+                    notFound
+
+        Nothing ->
+            notFound
+
+
+{-| -}
+findCtor : Can.Region -> Env -> String -> R.Result w Error Ctor
+findCtor region env name =
+    when Dict.get name env.ctors is
+        Just (Specific s) ->
+            R.ok s.value
+
+        Just (Ambiguous a) ->
+            R.throw (Error.AmbiguousVariant { region = region, qualifier = Nothing, name = name, home = a.home, homes = a.homes })
+
+        Nothing ->
+            R.throw (Error.NotFoundVariant { region = region, qualifier = Nothing, name = name, possible = toPossibleNames env.ctors env.qCtors })
+
+
+{-| -}
+findCtorQual : Can.Region -> Env -> String -> String -> R.Result w Error Ctor
+findCtorQual region env prefix name =
+    let
+        notFound =
+            R.throw (Error.NotFoundVariant { region = region, qualifier = Just prefix, name = name, possible = toPossibleNames env.ctors env.qCtors })
+    in
+    when Dict.get prefix env.qCtors is
+        Just qualified ->
+            when Dict.get name qualified is
+                Just (Specific s) ->
+                    R.ok s.value
+
+                Just (Ambiguous a) ->
+                    R.throw (Error.AmbiguousVariant { region = region, qualifier = Just prefix, name = name, home = a.home, homes = a.homes })
+
+                Nothing ->
+                    notFound
+
+        Nothing ->
+            notFound
+
+
+{-| -}
+findBinop : Can.Region -> Env -> String -> R.Result w Error Binop
+findBinop region env name =
+    when Dict.get name env.binops is
+        Just (Specific s) ->
+            R.ok s.value
+
+        Just (Ambiguous a) ->
+            R.throw (Error.AmbiguousBinop { region = region, name = name, home = a.home, homes = a.homes })
+
+        Nothing ->
+            R.throw (Error.NotFoundBinop { region = region, name = name, names = Dict.keys env.binops })
+
+
+{-| -}
+toPossibleNames : Exposed a -> Qualified a -> Error.PossibleNames
+toPossibleNames exposed qualified =
+    { locals = Dict.keys exposed
+    , quals = Dict.foldr (\k v acc -> Array.pushFirst { key = k, value = Dict.keys v } acc) [] qualified
+    }

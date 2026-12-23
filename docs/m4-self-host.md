@@ -2858,3 +2858,38 @@ region or shape the tree lacks is a `.can.txt` that differs. So the tree
 gains each of §SH39's texts, regions and shapes when the ported
 canonicalize first needs it, held by the canonical dump, and nothing is
 changed in it ahead of that.
+
+**The port's first pieces.** `GENG_DUMP_INTERFACE` writes beside a module's
+`.imports.pb` the bytes it was parsed from, `<Module>.source.geng`, so a
+directory of dumps is all a driver reads. In `internal/front`:
+
+- `Geng.Front.Show`, what GHC's derived `Show` writes: a constructor's
+  arguments at precedence 11, so in parentheses when they have arguments, a
+  negative number or a map; `showList` without spaces; a `Utf8` (a name, an
+  `ES.String`, a float's text) between quotes as it is; a Haskell `String`
+  as `showLitString` escapes it, `\&` and `\SO\&H` included.
+- `Geng.Front.Canonical`, `AST/Canonical.hs` type for type, and
+  `Geng.Front.Canonical.Show`, its `Show`. A Geng variant takes one
+  argument, so a constructor of more is given a record; a map is its pairs
+  in the Haskell's key order, which for a `Name` is its UTF-8 bytes and for
+  a `ModuleName.Canonical` its module before its package. An `Integer` is
+  its decimal text, and a primitive its constructor's `Show` in `Core.Prim`.
+- `Geng.Front.Canonicalize.Error`, the 107 constructors and their `Show`,
+  generated from the Haskell's declaration; a field only an error has (a
+  place, a context) is held as its `Show`.
+- `Geng.Front.Result`, `Reporting/Result.hs`: `map2` joins two failures as
+  `More`, `andThen` and `discard` stop at the first, and a list's traversal
+  nests to the right as GHC's does. A `Data.Map` traversal nests as the
+  map's balanced tree does, which the port has not copied yet: until it
+  has, an error found in more than one entry of a map may be a different
+  tree.
+- `Geng.Front.Interface`, the interfaces from their `.iface.pb`, and
+  `Canonicalize.Environment` and `Environment.Foreign`, the environment a
+  module starts from. The default imports are the parser's, before the
+  module's own and the last first, which is the order an ambiguous name
+  lists its homes in.
+
+Still to port: `Local`, `Expression`, `Pattern`, `Type`, `Module`,
+`NodeId`, and the instances, derivations and checks; `Data.Graph`'s
+`stronglyConnComp`, which orders the declarations and so the node ids,
+exactly.

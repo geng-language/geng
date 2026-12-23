@@ -1,0 +1,522 @@
+module Geng.Front.Canonicalize.Foreign exposing
+    ( Exposed(..)
+    , Exposing(..)
+    , Import
+    , Privacy(..)
+    , createInitialEnv
+    , defaults
+    )
+
+{-| `Canonicalize/Environment/Foreign.hs`: the environment a module starts
+from, made of its imports' interfaces (geng-lang `m4-self-host.md` §SH40).
+
+An import here is the Haskell's `Src.Import`, with `written` for what its
+exposing comments tell apart there: whether the module wrote it, or it is
+one of the `defaults`.
+
+@docs Import, Exposing, Exposed, Privacy, defaults, createInitialEnv
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Environment as Env exposing (Env)
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Interface as I exposing (Interface)
+import Geng.Front.Result as R
+
+
+{-| -}
+type alias Import =
+    { name : Can.Located String
+    , alias : Maybe String
+    , exposing_ : Exposing
+    , written : Bool
+    }
+
+
+{-| -}
+type Exposing
+    = Open
+    | Explicit (Array Exposed)
+
+
+{-| -}
+type Exposed
+    = Lower (Can.Located String)
+    | Upper { name : Can.Located String, privacy : Privacy }
+    | Operator { region : Can.Region, name : String }
+
+
+{-| `Public` is written `(..)`, at its region.
+-}
+type Privacy
+    = Public Can.Region
+    | Private
+
+
+zero : Can.Region
+zero =
+    { start = { row = 0, col = 0 }, end = { row = 0, col = 0 } }
+
+
+{-| `Gren/Compiler/Imports.hs`'s `defaults`, in its order: the parser puts
+them before the module's own, the last first.
+-}
+defaults : Array Import
+defaults =
+    let
+        import_ name exposing_ =
+            { name = { region = zero, value = name }, alias = Nothing, exposing_ = exposing_, written = False }
+
+        typeOpen name =
+            Explicit [ Upper { name = { region = zero, value = name }, privacy = Public zero } ]
+
+        typeClosed name =
+            Explicit [ Upper { name = { region = zero, value = name }, privacy = Private } ]
+    in
+    [ import_ "Basics" Open
+    , import_ "Debug" (Explicit [])
+    , import_ "Inspect" (typeClosed "Inspect")
+    , import_ "Array" (typeClosed "Array")
+    , import_ "Maybe" (typeOpen "Maybe")
+    , import_ "Result" (typeOpen "Result")
+    , import_ "String" (typeClosed "String")
+    , import_ "Char" (typeClosed "Char")
+    ]
+
+
+type alias State =
+    { vars : Env.Exposed Can.Annotation
+    , types : Env.Exposed Env.Type
+    , ctors : Env.Exposed Env.Ctor
+    , binops : Env.Exposed Env.Binop
+    , classes : Env.Exposed Can.ClassDecl
+    , methods : Env.Exposed Env.Method
+    , qVars : Env.Qualified Can.Annotation
+    , qTypes : Env.Qualified Env.Type
+    , qCtors : Env.Qualified Env.Ctor
+    , qClasses : Env.Qualified Can.ClassDecl
+    , qMethods : Env.Qualified Env.Method
+    }
+
+
+{-| -}
+createInitialEnv : Can.ModuleName -> Dict String Interface -> Array Import -> R.Result w Error Env
+createInitialEnv home ifaces imports =
+    let
+        empty =
+            { vars = Dict.empty
+            , types = Dict.empty
+            , ctors = Dict.empty
+            , binops = Dict.empty
+            , classes = Dict.empty
+            , methods = Dict.empty
+            , qVars = Dict.empty
+            , qTypes = Dict.empty
+            , qCtors = Dict.empty
+            , qClasses = Dict.empty
+            , qMethods = Dict.empty
+            }
+    in
+    R.foldM (addImport ifaces) empty imports
+        |> R.map
+            (\s ->
+                { home = home
+                , vars = Dict.map (\_ info -> infoToVar info) s.vars
+                , types = s.types
+                , ctors = s.ctors
+                , binops = s.binops
+                , classes = s.classes
+                , methods = s.methods
+                , qVars = s.qVars
+                , qTypes = s.qTypes
+                , qCtors = s.qCtors
+                , qClasses = s.qClasses
+                , qMethods = s.qMethods
+                , signatures = []
+                , measures = importedMeasures ifaces
+                }
+            )
+
+
+{-| The key `Env.measures` is ordered by.
+-}
+measureKey : Can.ModuleName -> String -> String
+measureKey home name =
+    home.module_ ++ "\u{0000}" ++ home.package ++ "\u{0000}" ++ name
+
+
+importedMeasures : Dict String Interface -> Dict String { answersBool : Bool, name : Maybe String }
+importedMeasures ifaces =
+    Dict.foldl
+        (\raw iface acc ->
+            Array.foldl
+                (\name d ->
+                    Dict.set (measureKey { package = iface.home, module_ = raw } name)
+                        { answersBool =
+                            Dict.get name iface.values
+                                |> Maybe.map answersBool
+                                |> Maybe.withDefault False
+                        , name = Nothing
+                        }
+                        d
+                )
+                acc
+                iface.measures
+        )
+        Dict.empty
+        ifaces
+
+
+answersBool : Can.Annotation -> Bool
+answersBool annotation =
+    let
+        final t =
+            when t is
+                Can.TLambda l ->
+                    final l.result
+
+                _ ->
+                    t
+    in
+    when final annotation.type_ is
+        Can.TType t ->
+            t.home.package == "core" && t.home.module_ == "Basics" && t.name == "Bool" && Array.isEmpty t.args
+
+        _ ->
+            False
+
+
+infoToVar : Env.Info Can.Annotation -> Env.Var
+infoToVar info =
+    when info is
+        Env.Specific s ->
+            Env.Foreign { home = s.home, annotation = s.value }
+
+        Env.Ambiguous a ->
+            Env.Foreigns { home = a.home, homes = a.homes }
+
+
+addImport : Dict String Interface -> State -> Import -> R.Result w Error State
+addImport ifaces state imp =
+    when Dict.get imp.name.value ifaces is
+        Nothing ->
+            -- The builder gives every import its interface.
+            R.ok state
+
+        Just iface ->
+            let
+                name =
+                    imp.name.value
+
+                prefix =
+                    Maybe.withDefault name imp.alias
+
+                home =
+                    { package = iface.home, module_ = name }
+
+                rawTypeInfo =
+                    -- `Map.union`: a union's name wins over an alias's.
+                    Dict.foldl
+                        (\k v acc ->
+                            when I.toPublicAlias v is
+                                Just a ->
+                                    if Dict.member k acc then
+                                        acc
+
+                                    else
+                                        Dict.set k (aliasToType home a) acc
+
+                                Nothing ->
+                                    acc
+                        )
+                        (Dict.foldl
+                            (\k v acc ->
+                                when I.toPublicUnion v is
+                                    Just u ->
+                                        Dict.set k (unionToType home k u) acc
+
+                                    Nothing ->
+                                        acc
+                            )
+                            Dict.empty
+                            iface.unions
+                        )
+                        iface.aliases
+
+                rawClasses =
+                    Dict.foldl
+                        (\k v acc ->
+                            when I.toPublicClass v is
+                                Just c ->
+                                    Dict.set k c acc
+
+                                Nothing ->
+                                    acc
+                        )
+                        Dict.empty
+                        iface.classes
+
+                vars =
+                    Dict.map (\_ a -> Env.Specific { home = home, value = a }) iface.values
+
+                types =
+                    Dict.map (\_ t -> Env.Specific { home = home, value = t.type_ }) rawTypeInfo
+
+                ctors =
+                    -- `Map.foldr (addExposed . snd)`: the last type's first.
+                    Dict.foldr (\_ t acc -> addExposed t.ctors acc) Dict.empty rawTypeInfo
+
+                classes =
+                    Dict.map (\_ c -> Env.Specific { home = home, value = c }) rawClasses
+
+                methods =
+                    methodsOf home rawClasses
+
+                qualified =
+                    { state
+                        | qVars = addQualified prefix vars state.qVars
+                        , qTypes = addQualified prefix types state.qTypes
+                        , qCtors = addQualified prefix ctors state.qCtors
+                        , qClasses = addQualified prefix classes state.qClasses
+                        , qMethods = addQualified prefix methods state.qMethods
+                    }
+            in
+            when imp.exposing_ is
+                Open ->
+                    R.ok
+                        { qualified
+                            | vars = addExposed state.vars vars
+                            , types = addExposed state.types types
+                            , ctors = addExposed state.ctors ctors
+                            , binops = addExposed state.binops (Dict.map (\op b -> binopToBinop home op b) iface.binops)
+                            , classes = addExposed state.classes classes
+                            , methods = addExposed state.methods methods
+                        }
+
+                Explicit exposedList ->
+                    R.foldM (addExposedValue home vars rawTypeInfo iface.binops rawClasses) qualified exposedList
+
+
+methodsOf : Can.ModuleName -> Dict String Can.ClassDecl -> Env.Exposed Env.Method
+methodsOf home classes =
+    -- `Map.fromList` of every class's methods in order: a later class's
+    -- method of the same name replaces an earlier's.
+    Dict.foldl
+        (\className decl acc ->
+            Array.foldl
+                (\m d -> Dict.set m.key (Env.Specific { home = home, value = { class = className, param = decl.param, annotation = m.value } }) d)
+                acc
+                decl.methods
+        )
+        Dict.empty
+        classes
+
+
+{-| `Map.unionWith Env.mergeInfo`: the first's info, merged with the
+second's.
+-}
+addExposed : Env.Exposed a -> Env.Exposed a -> Env.Exposed a
+addExposed first second =
+    Dict.foldl
+        (\k v acc ->
+            when Dict.get k acc is
+                Just existing ->
+                    Dict.set k (Env.mergeInfo existing v) acc
+
+                Nothing ->
+                    Dict.set k v acc
+        )
+        first
+        second
+
+
+{-| `Map.insertWith addExposed prefix exposed`: the new names first.
+-}
+addQualified : String -> Env.Exposed a -> Env.Qualified a -> Env.Qualified a
+addQualified prefix exposed qualified =
+    when Dict.get prefix qualified is
+        Just old ->
+            Dict.set prefix (addExposed exposed old) qualified
+
+        Nothing ->
+            Dict.set prefix exposed qualified
+
+
+type alias TypeInfo =
+    { type_ : Env.Type
+    , ctors : Env.Exposed Env.Ctor
+    }
+
+
+unionToType : Can.ModuleName -> String -> Can.Union -> TypeInfo
+unionToType home name union =
+    { type_ = Env.Union { arity = Array.length union.vars, home = home }
+    , ctors =
+        Array.foldl
+            (\c d -> Dict.set c.name (Env.Specific { home = home, value = { home = home, type_ = name, union = union, index = c.index, args = c.args } }) d)
+            Dict.empty
+            union.alts
+    }
+
+
+aliasToType : Can.ModuleName -> Can.Alias -> TypeInfo
+aliasToType home alias =
+    { type_ =
+        Env.Alias
+            { arity = Array.length alias.vars
+            , home = home
+            , vars = alias.vars
+            , type_ = alias.type_
+            , refinement = alias.refinement
+            , refines = Maybe.isJust alias.refinement || not (Array.isEmpty alias.elements)
+            }
+    , ctors = Dict.empty
+    }
+
+
+binopToBinop : Can.ModuleName -> String -> I.Binop -> Env.Info Env.Binop
+binopToBinop home op b =
+    let
+        target =
+            when b.method is
+                Nothing ->
+                    Can.OpValue { home = home, name = b.name }
+
+                Just m ->
+                    Can.OpMethod { class = { home = home, name = m.class }, param = m.param, name = b.name }
+    in
+    Env.Specific { home = home, value = { op = op, target = target, annotation = b.annotation, associativity = b.associativity, precedence = b.precedence } }
+
+
+addExposedValue : Can.ModuleName -> Env.Exposed Can.Annotation -> Dict String TypeInfo -> Dict String I.Binop -> Dict String Can.ClassDecl -> State -> Exposed -> R.Result w Error State
+addExposedValue home vars types binops classes state exposed =
+    when exposed is
+        Lower located ->
+            let
+                name =
+                    located.value
+            in
+            when Dict.get name vars is
+                Just info ->
+                    R.ok
+                        { state
+                            | vars =
+                                when Dict.get name state.vars is
+                                    Just old ->
+                                        Dict.set name (Env.mergeInfo info old) state.vars
+
+                                    Nothing ->
+                                        Dict.set name info state.vars
+                        }
+
+                Nothing ->
+                    when classOf name classes is
+                        Just className ->
+                            R.throw (Error.ImportMethodByName { region = located.region, name = name, name2 = className })
+
+                        Nothing ->
+                            R.throw (Error.ImportExposingNotFound { region = located.region, home = home, name = name, names = Dict.keys vars })
+
+        Upper upper ->
+            let
+                name =
+                    upper.name.value
+
+                region =
+                    upper.name.region
+            in
+            when upper.privacy is
+                Private ->
+                    when Dict.get name types is
+                        Just info ->
+                            when info.type_ is
+                                Env.Union _ ->
+                                    R.ok { state | types = Dict.set name (Env.Specific { home = home, value = info.type_ }) state.types }
+
+                                Env.Alias _ ->
+                                    R.ok
+                                        { state
+                                            | types = Dict.set name (Env.Specific { home = home, value = info.type_ }) state.types
+                                            , ctors = addExposed state.ctors info.ctors
+                                        }
+
+                        Nothing ->
+                            when Dict.get name classes is
+                                Just decl ->
+                                    R.ok
+                                        { state
+                                            | classes = Dict.set name (Env.Specific { home = home, value = decl }) state.classes
+                                            , methods = addExposed state.methods (methodsOf home (Dict.singleton name decl))
+                                        }
+
+                                Nothing ->
+                                    when Array.first (checkForCtorMistake name types) is
+                                        Just tipe ->
+                                            R.throw (Error.ImportCtorByName { region = region, name = name, name2 = tipe })
+
+                                        Nothing ->
+                                            R.throw (Error.ImportExposingNotFound { region = region, home = home, name = name, names = Dict.keys types ++ Dict.keys classes })
+
+                Public dotDot ->
+                    when Dict.get name types is
+                        Just info ->
+                            when info.type_ is
+                                Env.Union _ ->
+                                    R.ok
+                                        { state
+                                            | types = Dict.set name (Env.Specific { home = home, value = info.type_ }) state.types
+                                            , ctors = addExposed state.ctors info.ctors
+                                        }
+
+                                Env.Alias _ ->
+                                    R.throw (Error.ImportOpenAlias { region = dotDot, name = name })
+
+                        Nothing ->
+                            if Dict.member name classes then
+                                R.throw (Error.ImportOpenClass { region = dotDot, name = name })
+
+                            else
+                                R.throw (Error.ImportExposingNotFound { region = region, home = home, name = name, names = Dict.keys types ++ Dict.keys classes })
+
+        Operator op ->
+            when Dict.get op.name binops is
+                Just b ->
+                    R.ok { state | binops = Dict.set op.name (binopToBinop home op.name b) state.binops }
+
+                Nothing ->
+                    R.throw (Error.ImportExposingNotFound { region = op.region, home = home, name = op.name, names = Dict.keys binops })
+
+
+classOf : String -> Dict String Can.ClassDecl -> Maybe String
+classOf name classes =
+    Dict.findFirst (\_ decl -> Array.any (\m -> m.key == name) decl.methods) classes
+        |> Maybe.map .key
+
+
+{-| The types whose variant has the name, the last type's first, as
+`Map.foldr` and `Map.foldrWithKey` find them.
+-}
+checkForCtorMistake : String -> Dict String TypeInfo -> Array String
+checkForCtorMistake givenName types =
+    Dict.foldr
+        (\_ info matches ->
+            Dict.foldr
+                (\ctorName ctorInfo acc ->
+                    if ctorName /= givenName then
+                        acc
+
+                    else
+                        when ctorInfo is
+                            Env.Specific s ->
+                                Array.pushFirst s.value.type_ acc
+
+                            Env.Ambiguous _ ->
+                                acc
+                )
+                matches
+                info.ctors
+        )
+        []
+        types

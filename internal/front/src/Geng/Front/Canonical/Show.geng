@@ -1,0 +1,671 @@
+module Geng.Front.Canonical.Show exposing
+    ( docs
+    , expr
+    , locatedName
+    , module_
+    , moduleName
+    , region
+    , type_
+    , zeroBased
+    )
+
+{-| A canonical module as the binary's derived `Show` writes it: the text of
+`GENG_DUMP_CANONICAL`'s `.can.txt` (geng-lang `m4-self-host.md` §SH40).
+
+@docs module_, docs, expr, type_, region, moduleName, locatedName, zeroBased
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Show as S exposing (Shows)
+
+
+{-| -}
+module_ : Can.Module -> String
+module_ m =
+    S.render
+        (S.record "Module"
+            [ { field = "_name", value = moduleName m.name }
+            , { field = "_exports", value = exports m.exports }
+            , { field = "_docs", value = docs m.docs }
+            , { field = "_decls", value = decls m.decls }
+            , { field = "_unions", value = nameMap union m.unions }
+            , { field = "_aliases", value = nameMap alias m.aliases }
+            , { field = "_classes", value = nameMap classDecl m.classes }
+            , { field = "_instances", value = S.map (Array.map (\p -> { key = instanceKey p.key, value = instance p.value }) m.instances) }
+            , { field = "_binops", value = nameMap binop m.binops }
+            , { field = "_externBodies", value = nameMap externBody m.externBodies }
+            , { field = "_capabilities", value = nameSet m.capabilities }
+            , { field = "_inlines", value = nameSet m.inlines }
+            , { field = "_affines", value = nameSet m.affines }
+            , { field = "_ctorRefinements", value = nameMap aliasRefinement m.ctorRefinements }
+            , { field = "_measures", value = nameMap S.haskellString m.measures }
+            , { field = "_meant", value = S.list (Array.map meantShow m.meants) }
+            , { field = "_ctorDocs", value = nameMap S.utf8 m.ctorDocs }
+            , { field = "_candidates", value = nameSet m.candidates }
+            , { field = "_ctorElements", value = nameMap (\rs -> S.list (Array.map refinement rs)) m.ctorElements }
+            ]
+        )
+
+
+nameMap : (v -> Shows) -> Array { key : String, value : v } -> Shows
+nameMap show pairs =
+    S.map (Array.map (\p -> { key = S.utf8 p.key, value = show p.value }) pairs)
+
+
+nameSet : Array String -> Shows
+nameSet names =
+    S.set (Array.map S.utf8 names)
+
+
+{-| -}
+moduleName : Can.ModuleName -> Shows
+moduleName name =
+    S.record "Canonical"
+        [ { field = "_package", value = S.utf8 name.package }
+        , { field = "_module", value = S.utf8 name.module_ }
+        ]
+
+
+{-| -}
+region : Can.Region -> Shows
+region r =
+    S.constructor "Region" [ position r.start, position r.end ]
+
+
+position : Can.Position -> Shows
+position p =
+    S.constructor "Position" [ S.int p.row, S.int p.col ]
+
+
+located : (a -> Shows) -> Can.Located a -> Shows
+located show l =
+    S.constructor "At" [ region l.region, show l.value ]
+
+
+{-| -}
+locatedName : Can.Located String -> Shows
+locatedName =
+    located S.utf8
+
+
+
+-- EXPORTS AND DOCS
+
+
+exports : Can.Exports -> Shows
+exports e =
+    when e is
+        Can.ExportEverything r ->
+            S.constructor "ExportEverything" [ region r ]
+
+        Can.Export dict ->
+            S.constructor "Export" [ nameMap (located export) dict ]
+
+
+export : Can.Export -> Shows
+export e =
+    S.text
+        (when e is
+            Can.ExportValue ->
+                "ExportValue"
+
+            Can.ExportBinop ->
+                "ExportBinop"
+
+            Can.ExportAlias ->
+                "ExportAlias"
+
+            Can.ExportClass ->
+                "ExportClass"
+
+            Can.ExportUnionOpen ->
+                "ExportUnionOpen"
+
+            Can.ExportUnionClosed ->
+                "ExportUnionClosed"
+        )
+
+
+{-| `Src.Docs`.
+-}
+docs : Can.Docs -> Shows
+docs d =
+    when d is
+        Can.NoDocs r ->
+            S.constructor "NoDocs" [ region r ]
+
+        Can.YesDocs y ->
+            S.constructor "YesDocs"
+                [ docComment y.overview
+                , S.list (Array.map (\n -> S.tuple [ S.utf8 n.name, docComment n.comment ]) y.named)
+                , S.list (Array.map (\n -> S.tuple [ region n.region, docComment n.comment ]) y.regioned)
+                ]
+
+
+docComment : Can.DocComment -> Shows
+docComment c =
+    S.constructor "DocComment"
+        [ S.record "Snippet"
+            [ { field = "_bytes", value = S.haskellString c.bytes }
+            , { field = "_offset", value = S.int c.offset }
+            , { field = "_length", value = S.int c.length }
+            , { field = "_offRow", value = S.int c.row }
+            , { field = "_offCol", value = S.int c.col }
+            ]
+        ]
+
+
+
+-- DECLARATIONS
+
+
+decls : Can.Decls -> Shows
+decls d =
+    when d is
+        Can.Declare x ->
+            S.constructor "Declare" [ definition x.def, decls x.rest ]
+
+        Can.DeclareRec x ->
+            S.constructor "DeclareRec" [ definition x.def, S.list (Array.map definition x.defs), decls x.rest ]
+
+        Can.SaveTheEnvironment ->
+            S.text "SaveTheEnvironment"
+
+
+definition : Can.Def -> Shows
+definition d =
+    when d is
+        Can.Def x ->
+            S.constructor "Def" [ nodeId x.id, locatedName x.name, S.list (Array.map pattern x.patterns), expr x.body ]
+
+        Can.TypedDef x ->
+            S.constructor "TypedDef"
+                [ locatedName x.name
+                , freeVarsShow x.freeVars
+                , S.list (Array.map (\a -> S.tuple [ pattern a.pattern, type_ a.type_ ]) x.args)
+                , expr x.body
+                , type_ x.result
+                , S.list (Array.map refinement x.refinements)
+                ]
+
+
+nodeId : Int -> Shows
+nodeId id =
+    S.constructor "NodeId" [ S.int id ]
+
+
+
+-- EXPRESSIONS
+
+
+{-| -}
+expr : Can.Expr -> Shows
+expr e =
+    S.constructor "Expr" [ nodeId e.id, region e.region, exprValue e.value ]
+
+
+exprValue : Can.Expr_ -> Shows
+exprValue e =
+    when e is
+        Can.VarLocal name ->
+            S.constructor "VarLocal" [ S.utf8 name ]
+
+        Can.VarTopLevel x ->
+            S.constructor "VarTopLevel" [ moduleName x.home, S.utf8 x.name ]
+
+        Can.VarKernel x ->
+            S.constructor "VarKernel" [ S.utf8 x.module_, S.utf8 x.name ]
+
+        Can.VarPrim x ->
+            S.constructor "VarPrim" [ \d -> parenthesizeIfSpaced d x.op, annotation x.annotation ]
+
+        Can.VarExtern x ->
+            S.constructor "VarExtern" [ S.utf8 x.name, S.list (Array.map externImpl x.impls), S.bool x.pure, annotation x.annotation ]
+
+        Can.VarForeign x ->
+            S.constructor "VarForeign" [ moduleName x.home, S.utf8 x.name, annotation x.annotation ]
+
+        Can.VarCtor x ->
+            S.constructor "VarCtor" [ ctorOpts x.opts, moduleName x.home, S.utf8 x.name, zeroBased x.index, annotation x.annotation ]
+
+        Can.VarDebug x ->
+            S.constructor "VarDebug" [ moduleName x.home, S.utf8 x.name, annotation x.annotation ]
+
+        Can.VarMethod x ->
+            S.constructor "VarMethod" [ class x.class, S.utf8 x.param, S.utf8 x.name, annotation x.annotation ]
+
+        Can.VarOperator x ->
+            S.constructor "VarOperator" [ S.utf8 x.op, moduleName x.home, S.utf8 x.name, annotation x.annotation ]
+
+        Can.Chr s ->
+            S.constructor "Chr" [ S.utf8 s ]
+
+        Can.Str s ->
+            S.constructor "Str" [ S.utf8 s ]
+
+        Can.Int n ->
+            S.constructor "Int" [ integer n ]
+
+        Can.Float f ->
+            S.constructor "Float" [ S.utf8 f ]
+
+        Can.Array items ->
+            S.constructor "Array" [ S.list (Array.map expr items) ]
+
+        Can.Negate a ->
+            S.constructor "Negate" [ expr a ]
+
+        Can.Annotated x ->
+            S.constructor "Annotated" [ expr x.expr, annotation x.annotation ]
+
+        Can.Binop x ->
+            S.constructor "Binop" [ S.utf8 x.op, opTarget x.target, annotation x.annotation, expr x.left, expr x.right ]
+
+        Can.Lambda x ->
+            S.constructor "Lambda" [ S.list (Array.map pattern x.patterns), expr x.body ]
+
+        Can.Call x ->
+            S.constructor "Call" [ expr x.function, S.list (Array.map expr x.args) ]
+
+        Can.If x ->
+            S.constructor "If" [ S.list (Array.map (\b -> S.tuple [ expr b.condition, expr b.branch ]) x.branches), expr x.final ]
+
+        Can.Let x ->
+            S.constructor "Let" [ definition x.def, expr x.body ]
+
+        Can.LetRec x ->
+            S.constructor "LetRec" [ S.list (Array.map definition x.defs), expr x.body ]
+
+        Can.LetDestruct x ->
+            S.constructor "LetDestruct" [ pattern x.pattern, expr x.value, expr x.body ]
+
+        Can.Case x ->
+            S.constructor "Case" [ expr x.subject, S.list (Array.map (\b -> S.constructor "CaseBranch" [ pattern b.pattern, expr b.body ]) x.branches) ]
+
+        Can.Accessor field ->
+            S.constructor "Accessor" [ S.utf8 field ]
+
+        Can.Access x ->
+            S.constructor "Access" [ expr x.record, locatedName x.field ]
+
+        Can.Update x ->
+            S.constructor "Update"
+                [ expr x.record
+                , S.map (Array.map (\f -> { key = locatedName f.key, value = S.constructor "FieldUpdate" [ region f.value.region, expr f.value.value ] }) x.fields)
+                ]
+
+        Can.Record fields ->
+            S.constructor "Record" [ S.map (Array.map (\f -> { key = locatedName f.key, value = expr f.value }) fields) ]
+
+
+{-| A primitive's `Show`, a constructor with its arguments, is parenthesized
+as an argument when it has a space in it.
+-}
+parenthesizeIfSpaced : Int -> String -> String
+parenthesizeIfSpaced d text =
+    if d >= 11 && String.contains " " text then
+        "(" ++ text ++ ")"
+
+    else
+        text
+
+
+{-| An `Integer`, held as its decimal text.
+-}
+integer : String -> Shows
+integer n =
+    if String.startsWith "-" n then
+        \d ->
+            if d > 6 then
+                "(" ++ n ++ ")"
+
+            else
+                n
+
+    else
+        S.text n
+
+
+{-| -}
+zeroBased : Int -> Shows
+zeroBased index =
+    S.constructor "ZeroBased" [ S.int index ]
+
+
+externImpl : Can.ExternImpl -> Shows
+externImpl impl =
+    S.constructor "ExternImpl" [ externLanguage impl.language, S.list (Array.map S.utf8 impl.names) ]
+
+
+externLanguage : Can.ExternLanguage -> Shows
+externLanguage language =
+    S.text
+        (when language is
+            Can.ExternJs ->
+                "ExternJs"
+
+            Can.ExternErlang ->
+                "ExternErlang"
+
+            Can.ExternC ->
+                "ExternC"
+        )
+
+
+externBody : Can.ExternBody -> Shows
+externBody body =
+    S.constructor "ExternBody" [ S.list (Array.map externImpl body.impls), S.bool body.pure ]
+
+
+opTarget : Can.OpTarget -> Shows
+opTarget target =
+    when target is
+        Can.OpValue x ->
+            S.constructor "OpValue" [ moduleName x.home, S.utf8 x.name ]
+
+        Can.OpMethod x ->
+            S.constructor "OpMethod" [ class x.class, S.utf8 x.param, S.utf8 x.name ]
+
+
+
+-- REFINEMENTS
+
+
+refinement : Can.Refinement -> Shows
+refinement r =
+    S.record "Refinement"
+        [ { field = "_ref_region", value = region r.region }
+        , { field = "_ref_path", value = S.list (Array.map refinementStep r.path) }
+        , { field = "_ref_name", value = locatedName r.name }
+        , { field = "_ref_type", value = type_ r.type_ }
+        , { field = "_ref_predicate", value = S.maybe expr r.predicate }
+        , { field = "_ref_source", value = S.haskellString r.source }
+        , { field = "_ref_taken", value = S.bool r.taken }
+        , { field = "_ref_enclosing", value = S.list (Array.map enclosing r.enclosing) }
+        ]
+
+
+enclosing : Can.Enclosing -> Shows
+enclosing e =
+    S.record "Enclosing"
+        [ { field = "_enc_def", value = S.utf8 e.def }
+        , { field = "_enc_name", value = locatedName e.name }
+        , { field = "_enc_path", value = S.list (Array.map refinementStep e.path) }
+        , { field = "_enc_type", value = type_ e.type_ }
+        ]
+
+
+refinementStep : Can.RefinementStep -> Shows
+refinementStep step =
+    when step is
+        Can.Arg n ->
+            S.constructor "Arg" [ S.int n ]
+
+        Can.Result ->
+            S.text "Result"
+
+        Can.Element ->
+            S.text "Element"
+
+        Can.Key ->
+            S.text "Key"
+
+        Can.Field name ->
+            S.constructor "Field" [ S.utf8 name ]
+
+
+aliasRefinement : Can.AliasRefinement -> Shows
+aliasRefinement r =
+    S.record "AliasRefinement"
+        [ { field = "_ar_name", value = S.utf8 r.name }
+        , { field = "_ar_predicate", value = expr r.predicate }
+        , { field = "_ar_source", value = S.haskellString r.source }
+        ]
+
+
+fieldElement : Can.FieldElement -> Shows
+fieldElement e =
+    S.record "FieldElement"
+        [ { field = "_fe_field", value = S.utf8 e.field }
+        , { field = "_fe_record", value = S.utf8 e.record }
+        , { field = "_fe_name", value = S.utf8 e.name }
+        , { field = "_fe_type", value = type_ e.type_ }
+        , { field = "_fe_predicate", value = expr e.predicate }
+        , { field = "_fe_source", value = S.haskellString e.source }
+        ]
+
+
+
+-- PATTERNS
+
+
+pattern : Can.Pattern -> Shows
+pattern p =
+    located patternValue p
+
+
+patternValue : Can.Pattern_ -> Shows
+patternValue p =
+    when p is
+        Can.PAnything ->
+            S.text "PAnything"
+
+        Can.PVar name ->
+            S.constructor "PVar" [ S.utf8 name ]
+
+        Can.PRecord fields ->
+            S.constructor "PRecord" [ S.list (Array.map (located (\f -> S.constructor "PRFieldPattern" [ S.utf8 f.field, pattern f.pattern ])) fields) ]
+
+        Can.PAlias x ->
+            S.constructor "PAlias" [ pattern x.pattern, S.utf8 x.name ]
+
+        Can.PArray items ->
+            S.constructor "PArray" [ S.list (Array.map pattern items) ]
+
+        Can.PBool x ->
+            S.constructor "PBool" [ union x.union, S.bool x.value ]
+
+        Can.PChr s ->
+            S.constructor "PChr" [ S.utf8 s ]
+
+        Can.PStr s ->
+            S.constructor "PStr" [ S.utf8 s ]
+
+        Can.PInt n ->
+            S.constructor "PInt" [ integer n ]
+
+        Can.PCtor c ->
+            S.record "PCtor"
+                [ { field = "_p_home", value = moduleName c.home }
+                , { field = "_p_type", value = S.utf8 c.type_ }
+                , { field = "_p_union", value = union c.union }
+                , { field = "_p_name", value = S.utf8 c.name }
+                , { field = "_p_index", value = zeroBased c.index }
+                , { field = "_p_args", value = S.list (Array.map patternCtorArg c.args) }
+                ]
+
+
+patternCtorArg : Can.PatternCtorArg -> Shows
+patternCtorArg a =
+    S.record "PatternCtorArg"
+        [ { field = "_index", value = zeroBased a.index }
+        , { field = "_type", value = type_ a.type_ }
+        , { field = "_arg", value = pattern a.arg }
+        ]
+
+
+
+-- TYPES
+
+
+annotation : Can.Annotation -> Shows
+annotation a =
+    S.constructor "Forall" [ freeVarsShow a.freeVars, type_ a.type_ ]
+
+
+freeVarsShow : Can.FreeVars -> Shows
+freeVarsShow vars =
+    nameMap (\classes -> S.list (Array.map class classes)) vars
+
+
+class : Can.Class -> Shows
+class c =
+    S.constructor "Class" [ moduleName c.home, S.utf8 c.name ]
+
+
+{-| -}
+type_ : Can.Type -> Shows
+type_ t =
+    when t is
+        Can.TLambda x ->
+            S.constructor "TLambda" [ type_ x.argument, type_ x.result ]
+
+        Can.TVar name ->
+            S.constructor "TVar" [ S.utf8 name ]
+
+        Can.TType x ->
+            S.constructor "TType" [ moduleName x.home, S.utf8 x.name, S.list (Array.map type_ x.args) ]
+
+        Can.TRecord x ->
+            S.constructor "TRecord"
+                [ nameMap (\f -> S.constructor "FieldType" [ S.int f.order, type_ f.type_ ]) x.fields
+                , S.maybe S.utf8 x.extension
+                ]
+
+        Can.TAlias x ->
+            S.constructor "TAlias"
+                [ moduleName x.home
+                , S.utf8 x.name
+                , S.list (Array.map (\a -> S.tuple [ S.utf8 a.name, type_ a.type_ ]) x.args)
+                , aliasType x.aliasType
+                ]
+
+
+aliasType : Can.AliasType -> Shows
+aliasType a =
+    when a is
+        Can.Holey x ->
+            S.constructor "Holey" [ S.bool x.nominal, type_ x.type_ ]
+
+        Can.Filled x ->
+            S.constructor "Filled" [ S.bool x.nominal, type_ x.type_ ]
+
+
+
+-- UNIONS, ALIASES, CLASSES, INSTANCES, OPERATORS
+
+
+union : Can.Union -> Shows
+union u =
+    S.record "Union"
+        [ { field = "_u_vars", value = S.list (Array.map S.utf8 u.vars) }
+        , { field = "_u_alts", value = S.list (Array.map ctor u.alts) }
+        , { field = "_u_numAlts", value = S.int u.numAlts }
+        , { field = "_u_opts", value = ctorOpts u.opts }
+        ]
+
+
+ctor : Can.Ctor -> Shows
+ctor c =
+    S.constructor "Ctor" [ S.utf8 c.name, zeroBased c.index, S.int c.arity, S.list (Array.map type_ c.args) ]
+
+
+ctorOpts : Can.CtorOpts -> Shows
+ctorOpts opts =
+    S.text
+        (when opts is
+            Can.Normal ->
+                "Normal"
+
+            Can.Enum ->
+                "Enum"
+
+            Can.Unbox ->
+                "Unbox"
+        )
+
+
+alias : Can.Alias -> Shows
+alias a =
+    S.constructor "Alias"
+        [ S.list (Array.map S.utf8 a.vars)
+        , type_ a.type_
+        , S.maybe aliasRefinement a.refinement
+        , S.list (Array.map fieldElement a.elements)
+        ]
+
+
+classDecl : Can.ClassDecl -> Shows
+classDecl c =
+    S.record "ClassDecl"
+        [ { field = "_cl_param", value = S.utf8 c.param }
+        , { field = "_cl_methods", value = nameMap annotation c.methods }
+        ]
+
+
+instanceKey : Can.InstanceKey -> Shows
+instanceKey k =
+    S.constructor "InstanceKey" [ class k.class, moduleName k.home, S.utf8 k.name ]
+
+
+instanceHead : Can.InstanceHead -> Shows
+instanceHead h =
+    S.record "InstanceHead"
+        [ { field = "_ih_home", value = moduleName h.home }
+        , { field = "_ih_class", value = class h.class }
+        , { field = "_ih_con", value = moduleName h.con }
+        , { field = "_ih_conName", value = S.utf8 h.conName }
+        , { field = "_ih_args", value = S.list (Array.map type_ h.args) }
+        , { field = "_ih_witness", value = S.utf8 h.witness }
+        , { field = "_ih_context", value = freeVarsShow h.context }
+        , { field = "_ih_methods", value = nameMap type_ h.methods }
+        ]
+
+
+instance : Can.Instance -> Shows
+instance i =
+    S.record "Instance"
+        [ { field = "_in_head", value = instanceHead i.head }
+        , { field = "_in_origin", value = origin i.origin }
+        , { field = "_in_methods", value = nameMap definition i.methods }
+        , { field = "_in_region", value = region i.region }
+        ]
+
+
+origin : Can.Origin -> Shows
+origin o =
+    when o is
+        Can.Written ->
+            S.text "Written"
+
+        Can.Derived ->
+            S.text "Derived"
+
+
+binop : Can.Binop -> Shows
+binop b =
+    S.constructor "Binop_" [ associativity b.associativity, S.constructor "Precedence" [ S.int b.precedence ], S.utf8 b.name ]
+
+
+associativity : Can.Associativity -> Shows
+associativity a =
+    when a is
+        Can.Left ->
+            S.text "Left"
+
+        Can.Non ->
+            S.text "Non"
+
+        Can.Right ->
+            S.text "Right"
+
+
+meantShow : Can.Meant -> Shows
+meantShow m =
+    S.record "Meant"
+        [ { field = "_meantRegion", value = region m.region }
+        , { field = "_meantHome", value = moduleName m.home }
+        , { field = "_meantType", value = S.utf8 m.type_ }
+        , { field = "_meantReason", value = S.utf8 m.reason }
+        ]

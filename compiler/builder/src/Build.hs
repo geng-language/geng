@@ -52,6 +52,7 @@ import Gren.Details qualified as Details
 import Gren.Docs qualified as Docs
 import Gren.Fingerprint qualified as FP
 import Gren.Interface qualified as I
+import Gren.InterfaceDump qualified as InterfaceDump
 import Gren.ModuleName qualified as ModuleName
 import Gren.Outline qualified as Outline
 import Gren.Package qualified as Pkg
@@ -790,8 +791,10 @@ checkInside name p1 status =
 
 compile :: Env -> DocsNeed -> Details.Local -> B.ByteString -> Map.Map ModuleName.Raw I.Interface -> Src.Module -> IO Result
 compile (Env key root projectType platform _ buildID _ _) docsNeed (Details.Local path fingerprint deps lastChange _ recorded _) source ifaces modul =
-  let pkg = projectTypeToPkg projectType
-   in case Compile.compile platform (isApplication projectType) pkg ifaces modul of
+  do
+    let pkg = projectTypeToPkg projectType
+    InterfaceDump.writeSourceIfDumping (ModuleName.Canonical pkg (Src.getName modul)) source
+    case Compile.compile platform (isApplication projectType) pkg ifaces modul of
         Right (Compile.Artifacts canonical annotations _nodeTypes core) ->
           case makeDocs docsNeed canonical of
             Left err ->

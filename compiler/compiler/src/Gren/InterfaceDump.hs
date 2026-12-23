@@ -9,11 +9,15 @@
 -- @<dir>/<home>/<Module>.iface.pb@, both in @schema/geng/interface/v1.proto@
 -- (Dnene199). An interface is written by every module that imports it, the
 -- same bytes each time, through a file of its own renamed into place, since
--- modules compile at once. This module goes when the front in Geng writes
+-- modules compile at once. Beside the list is @<Module>.source.geng@, the
+-- bytes the module was parsed from, so that a directory of dumps is all a
+-- driver needs. This module goes when the front in Geng writes
 -- interfaces itself (P4 step 4), which this dump is then the oracle of.
 module Gren.InterfaceDump
   ( directory,
     writeImports,
+    writeSource,
+    writeSourceIfDumping,
   )
 where
 
@@ -22,6 +26,7 @@ import AST.Utils.Binop qualified as Binop
 import Control.Concurrent (myThreadId)
 import Control.Monad (forM_)
 import Data.Bits (shiftR, (.&.), (.|.))
+import Data.ByteString qualified as BS
 import Data.ByteString.Builder qualified as B
 import Data.ByteString.Lazy qualified as BL
 import Data.Index qualified as Index
@@ -54,6 +59,16 @@ writeImports dir home ifaces =
       foldMap (\(raw, iface) -> msg 1 (str 1 (Name.toChars raw) <> str 2 (Pkg.toChars (I._home iface)))) (Map.toList ifaces)
     forM_ (Map.toList ifaces) $ \(raw, iface) ->
       writeAtomically (fileOf dir (ModuleName.Canonical (I._home iface) raw) "iface.pb") (interface iface)
+
+-- | The bytes the module was parsed from.
+writeSource :: FilePath -> ModuleName.Canonical -> BS.ByteString -> IO ()
+writeSource dir home bytes =
+  writeAtomically (fileOf dir home "source.geng") (B.byteString bytes)
+
+-- | 'writeSource', if @GENG_DUMP_INTERFACE@ names a directory.
+writeSourceIfDumping :: ModuleName.Canonical -> BS.ByteString -> IO ()
+writeSourceIfDumping home bytes =
+  forM_ directory (\dir -> writeSource dir home bytes)
 
 fileOf :: FilePath -> ModuleName.Canonical -> String -> FilePath
 fileOf dir (ModuleName.Canonical pkg modName) ext =

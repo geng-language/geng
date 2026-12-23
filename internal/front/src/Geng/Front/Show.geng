@@ -1,0 +1,237 @@
+module Geng.Front.Show exposing
+    ( Shows
+    , bool
+    , char
+    , constructor
+    , haskellString
+    , int
+    , list
+    , map
+    , maybe
+    , record
+    , render
+    , set
+    , text
+    , tuple
+    , utf8
+    )
+
+{-| What GHC's derived `Show` writes, for the front's dumps to be the binary's
+byte for byte (geng-lang `m4-self-host.md` §SH40).
+
+A value is shown at a precedence: a constructor's argument at 11, where a
+constructor with arguments, a negative number, a map or a set is put in
+parentheses, and anything else at 0. `render` shows at 0, as `show` does.
+
+@docs Shows, render, constructor, record, list, tuple, map, set, maybe, bool, int, utf8, haskellString, char, text
+
+-}
+
+
+{-| A value to be shown, at the precedence it is given.
+-}
+type alias Shows =
+    Int -> String
+
+
+{-| `show`.
+-}
+render : Shows -> String
+render shows =
+    shows 0
+
+
+{-| A constructor and its arguments, as `showsPrec` derives it.
+-}
+constructor : String -> Array Shows -> Shows
+constructor name args =
+    if Array.isEmpty args then
+        \_ -> name
+
+    else
+        \d ->
+            parenthesize (d >= 11)
+                (name ++ String.join "" (Array.map (\arg -> " " ++ arg 11) args))
+
+
+{-| A constructor written with record syntax: `Name {a = 1, b = 2}`.
+-}
+record : String -> Array { field : String, value : Shows } -> Shows
+record name fields =
+    \d ->
+        parenthesize (d >= 11)
+            (name
+                ++ " {"
+                ++ String.join ", " (Array.map (\f -> f.field ++ " = " ++ f.value 0) fields)
+                ++ "}"
+            )
+
+
+{-| `showList`: `[a,b]`, no spaces.
+-}
+list : Array Shows -> Shows
+list items =
+    \_ -> "[" ++ String.join "," (Array.map (\item -> item 0) items) ++ "]"
+
+
+{-| A tuple: `(a,b)`.
+-}
+tuple : Array Shows -> Shows
+tuple items =
+    \_ -> "(" ++ String.join "," (Array.map (\item -> item 0) items) ++ ")"
+
+
+{-| `Data.Map`'s `Show`: `fromList` and the pairs in key order, which is the
+caller's to give.
+-}
+map : Array { key : Shows, value : Shows } -> Shows
+map pairs =
+    \d ->
+        parenthesize (d > 10)
+            ("fromList " ++ list (Array.map (\p -> tuple [ p.key, p.value ]) pairs) 0)
+
+
+{-| `Data.Set`'s `Show`, the members in order.
+-}
+set : Array Shows -> Shows
+set members =
+    \d -> parenthesize (d > 10) ("fromList " ++ list members 0)
+
+
+{-| -}
+maybe : (a -> Shows) -> Maybe a -> Shows
+maybe show value =
+    when value is
+        Nothing ->
+            \_ -> "Nothing"
+
+        Just a ->
+            constructor "Just" [ show a ]
+
+
+{-| -}
+bool : Bool -> Shows
+bool b =
+    if b then
+        \_ -> "True"
+
+    else
+        \_ -> "False"
+
+
+{-| An `Int` or `Integer`: a negative one is in parentheses above 6.
+-}
+int : Int -> Shows
+int n =
+    if n < 0 then
+        \d -> parenthesize (d > 6) (String.fromInt n)
+
+    else
+        \_ -> String.fromInt n
+
+
+{-| A `Utf8`: a `Name`, an `ES.String` or a float, whose `Show` is its
+characters between quotes, as they are.
+-}
+utf8 : String -> Shows
+utf8 s =
+    \_ -> "\"" ++ s ++ "\""
+
+
+{-| Text as it is, at any precedence.
+-}
+text : String -> Shows
+text s =
+    \_ -> s
+
+
+{-| A Haskell `String`, as `showLitString` escapes it.
+-}
+haskellString : String -> Shows
+haskellString s =
+    let
+        escaped =
+            String.foldl
+                (\c acc ->
+                    let
+                        code =
+                            Char.toCode c
+
+                        -- the escape before this character, if the one
+                        -- before needs `\&` to end it
+                        gap =
+                            if acc.numeric && Char.isDigit c then
+                                "\\&"
+
+                            else if acc.shiftOut && c == 'H' then
+                                "\\&"
+
+                            else
+                                ""
+                    in
+                    { text = acc.text ++ gap ++ escapeChar code
+                    , numeric = code > 127
+                    , shiftOut = code == 14
+                    }
+                )
+                { text = "", numeric = False, shiftOut = False }
+                s
+    in
+    \_ -> "\"" ++ escaped.text ++ "\""
+
+
+{-| A Haskell `Char`, as `showLitChar` escapes it between single quotes.
+-}
+char : Char -> Shows
+char c =
+    let
+        code =
+            Char.toCode c
+    in
+    if c == '\'' then
+        \_ -> "'\\''"
+
+    else if c == '"' then
+        \_ -> "'\"'"
+
+    else
+        \_ -> "'" ++ escapeChar code ++ "'"
+
+
+escapeChar : Int -> String
+escapeChar code =
+    if code > 127 then
+        "\\" ++ String.fromInt code
+
+    else if code == 127 then
+        "\\DEL"
+
+    else if code == 34 then
+        "\\\""
+
+    else if code == 92 then
+        "\\\\"
+
+    else if code >= 32 then
+        String.fromChar (Char.fromCode code |> Maybe.withDefault Char.replacementChar)
+
+    else
+        "\\" ++ controlName code
+
+
+controlName : Int -> String
+controlName code =
+    Array.get code
+        [ "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "a", "b", "t", "n", "v", "f", "r", "SO", "SI"
+        , "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM", "SUB", "ESC", "FS", "GS", "RS", "US"
+        ]
+        |> Maybe.withDefault "?"
+
+
+parenthesize : Bool -> String -> String
+parenthesize yes s =
+    if yes then
+        "(" ++ s ++ ")"
+
+    else
+        s

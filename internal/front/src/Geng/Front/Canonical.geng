@@ -1,0 +1,496 @@
+module Geng.Front.Canonical exposing
+    ( Alias
+    , AliasRefinement
+    , AliasType(..)
+    , Annotation
+    , Associativity(..)
+    , Binop
+    , CaseBranch
+    , Class
+    , ClassDecl
+    , Ctor
+    , CtorOpts(..)
+    , Decls(..)
+    , Def(..)
+    , DocComment
+    , Docs(..)
+    , Enclosing
+    , Export(..)
+    , Exports(..)
+    , Expr
+    , Expr_(..)
+    , ExternBody
+    , ExternImpl
+    , ExternLanguage(..)
+    , FieldElement
+    , FieldType
+    , FieldUpdate
+    , FreeVars
+    , Instance
+    , InstanceHead
+    , InstanceKey
+    , Located
+    , Meant
+    , Module
+    , ModuleName
+    , OpTarget(..)
+    , Origin(..)
+    , Pattern
+    , PatternCtorArg
+    , PatternRecordField
+    , Pattern_(..)
+    , Position
+    , Refinement
+    , RefinementStep(..)
+    , Region
+    , Type(..)
+    , Union
+    , at
+    , unnumbered
+    )
+
+{-| The binary's canonical tree, `AST/Canonical.hs`, as canonicalize leaves it
+and `NodeId` numbers it (geng-lang `m4-self-host.md` §SH40, P4 step 2). Each
+type is the Haskell's, field for field, so that `Geng.Front.Canonical.Show`
+writes what the binary's derived `Show` writes; a map is an array of pairs in
+the order of its keys, as `Data.Map` keeps it.
+
+An `Integer` is its decimal text, since an `Int` is 32 bits; a primitive is
+its constructor's name in `Core.Prim`.
+
+@docs Module, ModuleName, Region, Position, Located, Exports, Export, Docs, DocComment, Decls, Def, Expr, Expr_, CaseBranch, FieldUpdate, ExternImpl, ExternLanguage, ExternBody, Refinement, RefinementStep, Enclosing, Pattern, Pattern_, PatternRecordField, PatternCtorArg, Annotation, FreeVars, Class, Type, AliasType, FieldType, Union, Ctor, CtorOpts, Alias, AliasRefinement, FieldElement, ClassDecl, InstanceKey, InstanceHead, Instance, Origin, Binop, Associativity, OpTarget, Meant, at, unnumbered
+
+-}
+
+
+{-| `ModuleName.Canonical`.
+-}
+type alias ModuleName =
+    { package : String
+    , module_ : String
+    }
+
+
+{-| -}
+type alias Position =
+    { row : Int
+    , col : Int
+    }
+
+
+{-| -}
+type alias Region =
+    { start : Position
+    , end : Position
+    }
+
+
+{-| `A.Located`.
+-}
+type alias Located a =
+    { region : Region
+    , value : a
+    }
+
+
+{-| -}
+type alias Module =
+    { name : ModuleName
+    , exports : Exports
+    , docs : Docs
+    , decls : Decls
+    , unions : Array { key : String, value : Union }
+    , aliases : Array { key : String, value : Alias }
+    , classes : Array { key : String, value : ClassDecl }
+    , instances : Array { key : InstanceKey, value : Instance }
+    , binops : Array { key : String, value : Binop }
+    , externBodies : Array { key : String, value : ExternBody }
+    , capabilities : Array String
+    , inlines : Array String
+    , affines : Array String
+    , ctorRefinements : Array { key : String, value : AliasRefinement }
+    , measures : Array { key : String, value : String }
+    , meants : Array Meant
+    , ctorDocs : Array { key : String, value : String }
+    , candidates : Array String
+    , ctorElements : Array { key : String, value : Array Refinement }
+    }
+
+
+{-| -}
+type Exports
+    = ExportEverything Region
+    | Export (Array { key : String, value : Located Export })
+
+
+{-| -}
+type Export
+    = ExportValue
+    | ExportBinop
+    | ExportAlias
+    | ExportClass
+    | ExportUnionOpen
+    | ExportUnionClosed
+
+
+{-| `Src.Docs`.
+-}
+type Docs
+    = NoDocs Region
+    | YesDocs { overview : DocComment, named : Array { name : String, comment : DocComment }, regioned : Array { region : Region, comment : DocComment } }
+
+
+{-| A `Snippet`: the comment's bytes, each a character of its value, where
+they start in the file, and the row and column they start at.
+-}
+type alias DocComment =
+    { bytes : String
+    , offset : Int
+    , length : Int
+    , row : Int
+    , col : Int
+    }
+
+
+{-| -}
+type Decls
+    = Declare { def : Def, rest : Decls }
+    | DeclareRec { def : Def, defs : Array Def, rest : Decls }
+    | SaveTheEnvironment
+
+
+{-| -}
+type Def
+    = Def { id : Int, name : Located String, patterns : Array Pattern, body : Expr }
+    | TypedDef { name : Located String, freeVars : FreeVars, args : Array { pattern : Pattern, type_ : Type }, body : Expr, result : Type, refinements : Array Refinement }
+
+
+{-| An expression, its node id (0 until numbered), its region.
+-}
+type alias Expr =
+    { id : Int
+    , region : Region
+    , value : Expr_
+    }
+
+
+{-| -}
+unnumbered : Int
+unnumbered =
+    0
+
+
+{-| -}
+at : Region -> Expr_ -> Expr
+at region value =
+    { id = unnumbered, region = region, value = value }
+
+
+{-| -}
+type Expr_
+    = VarLocal String
+    | VarTopLevel { home : ModuleName, name : String }
+    | VarKernel { module_ : String, name : String }
+    | VarPrim { op : String, annotation : Annotation }
+    | VarExtern { name : String, impls : Array ExternImpl, pure : Bool, annotation : Annotation }
+    | VarForeign { home : ModuleName, name : String, annotation : Annotation }
+    | VarCtor { opts : CtorOpts, home : ModuleName, name : String, index : Int, annotation : Annotation }
+    | VarDebug { home : ModuleName, name : String, annotation : Annotation }
+    | VarMethod { class : Class, param : String, name : String, annotation : Annotation }
+    | VarOperator { op : String, home : ModuleName, name : String, annotation : Annotation }
+    | Chr String
+    | Str String
+    | Int String
+    | Float String
+    | Array (Array Expr)
+    | Negate Expr
+    | Annotated { expr : Expr, annotation : Annotation }
+    | Binop { op : String, target : OpTarget, annotation : Annotation, left : Expr, right : Expr }
+    | Lambda { patterns : Array Pattern, body : Expr }
+    | Call { function : Expr, args : Array Expr }
+    | If { branches : Array { condition : Expr, branch : Expr }, final : Expr }
+    | Let { def : Def, body : Expr }
+    | LetRec { defs : Array Def, body : Expr }
+    | LetDestruct { pattern : Pattern, value : Expr, body : Expr }
+    | Case { subject : Expr, branches : Array CaseBranch }
+    | Accessor String
+    | Access { record : Expr, field : Located String }
+    | Update { record : Expr, fields : Array { key : Located String, value : FieldUpdate } }
+    | Record (Array { key : Located String, value : Expr })
+
+
+{-| -}
+type alias CaseBranch =
+    { pattern : Pattern
+    , body : Expr
+    }
+
+
+{-| -}
+type alias FieldUpdate =
+    { region : Region
+    , value : Expr
+    }
+
+
+{-| -}
+type alias ExternImpl =
+    { language : ExternLanguage
+    , names : Array String
+    }
+
+
+{-| -}
+type ExternLanguage
+    = ExternJs
+    | ExternErlang
+    | ExternC
+
+
+{-| -}
+type alias ExternBody =
+    { impls : Array ExternImpl
+    , pure : Bool
+    }
+
+
+{-| -}
+type alias Refinement =
+    { region : Region
+    , path : Array RefinementStep
+    , name : Located String
+    , type_ : Type
+    , predicate : Maybe Expr
+    , source : String
+    , taken : Bool
+    , enclosing : Array Enclosing
+    }
+
+
+{-| -}
+type alias Enclosing =
+    { def : String
+    , name : Located String
+    , path : Array RefinementStep
+    , type_ : Type
+    }
+
+
+{-| -}
+type RefinementStep
+    = Arg Int
+    | Result
+    | Element
+    | Key
+    | Field String
+
+
+{-| -}
+type alias Pattern =
+    Located Pattern_
+
+
+{-| -}
+type Pattern_
+    = PAnything
+    | PVar String
+    | PRecord (Array PatternRecordField)
+    | PAlias { pattern : Pattern, name : String }
+    | PArray (Array Pattern)
+    | PBool { union : Union, value : Bool }
+    | PChr String
+    | PStr String
+    | PInt String
+    | PCtor
+        { home : ModuleName
+        , type_ : String
+        , union : Union
+        , name : String
+        , index : Int
+        , args : Array PatternCtorArg
+        }
+
+
+{-| `A.Located PatternRecordField_`, whose one constructor is
+`PRFieldPattern`.
+-}
+type alias PatternRecordField =
+    Located { field : String, pattern : Pattern }
+
+
+{-| -}
+type alias PatternCtorArg =
+    { index : Int
+    , type_ : Type
+    , arg : Pattern
+    }
+
+
+{-| `Forall`.
+-}
+type alias Annotation =
+    { freeVars : FreeVars
+    , type_ : Type
+    }
+
+
+{-| A map from a type variable to its classes.
+-}
+type alias FreeVars =
+    Array { key : String, value : Array Class }
+
+
+{-| -}
+type alias Class =
+    { home : ModuleName
+    , name : String
+    }
+
+
+{-| -}
+type Type
+    = TLambda { argument : Type, result : Type }
+    | TVar String
+    | TType { home : ModuleName, name : String, args : Array Type }
+    | TRecord { fields : Array { key : String, value : FieldType }, extension : Maybe String }
+    | TAlias { home : ModuleName, name : String, args : Array { name : String, type_ : Type }, aliasType : AliasType }
+
+
+{-| -}
+type AliasType
+    = Holey { nominal : Bool, type_ : Type }
+    | Filled { nominal : Bool, type_ : Type }
+
+
+{-| -}
+type alias FieldType =
+    { order : Int
+    , type_ : Type
+    }
+
+
+{-| -}
+type alias Union =
+    { vars : Array String
+    , alts : Array Ctor
+    , numAlts : Int
+    , opts : CtorOpts
+    }
+
+
+{-| -}
+type CtorOpts
+    = Normal
+    | Enum
+    | Unbox
+
+
+{-| -}
+type alias Ctor =
+    { name : String
+    , index : Int
+    , arity : Int
+    , args : Array Type
+    }
+
+
+{-| -}
+type alias Alias =
+    { vars : Array String
+    , type_ : Type
+    , refinement : Maybe AliasRefinement
+    , elements : Array FieldElement
+    }
+
+
+{-| -}
+type alias AliasRefinement =
+    { name : String
+    , predicate : Expr
+    , source : String
+    }
+
+
+{-| -}
+type alias FieldElement =
+    { field : String
+    , record : String
+    , name : String
+    , type_ : Type
+    , predicate : Expr
+    , source : String
+    }
+
+
+{-| -}
+type alias ClassDecl =
+    { param : String
+    , methods : Array { key : String, value : Annotation }
+    }
+
+
+{-| -}
+type alias InstanceKey =
+    { class : Class
+    , home : ModuleName
+    , name : String
+    }
+
+
+{-| -}
+type alias InstanceHead =
+    { home : ModuleName
+    , class : Class
+    , con : ModuleName
+    , conName : String
+    , args : Array Type
+    , witness : String
+    , context : FreeVars
+    , methods : Array { key : String, value : Type }
+    }
+
+
+{-| -}
+type alias Instance =
+    { head : InstanceHead
+    , origin : Origin
+    , methods : Array { key : String, value : Def }
+    , region : Region
+    }
+
+
+{-| -}
+type Origin
+    = Written
+    | Derived
+
+
+{-| `Binop_`.
+-}
+type alias Binop =
+    { associativity : Associativity
+    , precedence : Int
+    , name : String
+    }
+
+
+{-| -}
+type Associativity
+    = Left
+    | Non
+    | Right
+
+
+{-| -}
+type OpTarget
+    = OpValue { home : ModuleName, name : String }
+    | OpMethod { class : Class, param : String, name : String }
+
+
+{-| -}
+type alias Meant =
+    { region : Region
+    , home : ModuleName
+    , type_ : String
+    , reason : String
+    }

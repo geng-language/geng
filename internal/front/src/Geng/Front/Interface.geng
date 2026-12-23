@@ -1,0 +1,467 @@
+module Geng.Front.Interface exposing
+    ( Alias(..)
+    , Binop
+    , Class(..)
+    , Interface
+    , Union(..)
+    , fromV1
+    , importsFromV1
+    , toPublicAlias
+    , toPublicClass
+    , toPublicUnion
+    )
+
+{-| A module's interface, as canonicalize reads it: `Gren/Interface.hs`'s
+`Interface`, from `GENG_DUMP_INTERFACE`'s `.iface.pb` (geng-lang
+`m4-self-host.md` §SH40, Dnene199).
+
+@docs Interface, Union, Alias, Class, Binop, fromV1, importsFromV1, toPublicUnion, toPublicAlias, toPublicClass
+
+-}
+
+import UInt32
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Interface.V1 as V1
+
+
+{-| -}
+type alias Interface =
+    { home : String
+    , values : Dict String Can.Annotation
+    , unions : Dict String Union
+    , aliases : Dict String Alias
+    , binops : Dict String Binop
+    , classes : Dict String Class
+    , instances : Array { key : Can.InstanceKey, value : Can.InstanceHead }
+    , capabilities : Array String
+    , measures : Array String
+    }
+
+
+{-| -}
+type Union
+    = OpenUnion Can.Union
+    | ClosedUnion Can.Union
+    | PrivateUnion Can.Union
+
+
+{-| -}
+type Alias
+    = PublicAlias Can.Alias
+    | PrivateAlias Can.Alias
+
+
+{-| -}
+type Class
+    = PublicClass Can.ClassDecl
+    | PrivateClass Can.ClassDecl
+
+
+{-| `method` is the class and its parameter, when the operator is a method.
+-}
+type alias Binop =
+    { name : String
+    , method : Maybe { class : String, param : String }
+    , annotation : Can.Annotation
+    , associativity : Can.Associativity
+    , precedence : Int
+    }
+
+
+{-| -}
+toPublicUnion : Union -> Maybe Can.Union
+toPublicUnion union =
+    when union is
+        OpenUnion u ->
+            Just u
+
+        ClosedUnion u ->
+            Just { vars = u.vars, alts = [], numAlts = 0, opts = u.opts }
+
+        PrivateUnion _ ->
+            Nothing
+
+
+{-| -}
+toPublicAlias : Alias -> Maybe Can.Alias
+toPublicAlias alias =
+    when alias is
+        PublicAlias a ->
+            Just a
+
+        PrivateAlias _ ->
+            Nothing
+
+
+{-| -}
+toPublicClass : Class -> Maybe Can.ClassDecl
+toPublicClass class =
+    when class is
+        PublicClass c ->
+            Just c
+
+        PrivateClass _ ->
+            Nothing
+
+
+
+-- FROM THE SCHEMA
+
+
+{-| The names a module may import, each with its interface's package.
+-}
+importsFromV1 : V1.Imports -> Array { name : String, home : String }
+importsFromV1 (V1.Imports imports) =
+    Array.map (\(V1.Import i) -> { name = i.name, home = i.home }) imports.imports
+
+
+{-| -}
+fromV1 : V1.Interface -> Interface
+fromV1 (V1.Interface i) =
+    { home = i.home
+    , values = i.values |> Array.map (\(V1.Value v) -> { key = v.name, value = annotation v.annotation }) |> Dict.fromStringPairs
+    , unions = i.unions |> Array.map unionEntry |> Dict.fromStringPairs
+    , aliases = i.aliases |> Array.map aliasEntry |> Dict.fromStringPairs
+    , binops = i.binops |> Array.map binopEntry |> Dict.fromStringPairs
+    , classes = i.classes |> Array.map classEntry |> Dict.fromStringPairs
+    , instances = i.instances |> Array.map instanceEntry
+    , capabilities = i.capabilities
+    , measures = i.measures
+    }
+
+
+moduleRef : Maybe V1.ModuleRef -> Can.ModuleName
+moduleRef ref =
+    when ref is
+        Just (V1.ModuleRef r) ->
+            { package = r.package, module_ = r.name }
+
+        Nothing ->
+            { package = "", module_ = "" }
+
+
+classRef : Maybe V1.ClassRef -> Can.Class
+classRef ref =
+    when ref is
+        Just (V1.ClassRef r) ->
+            { home = moduleRef r.home, name = r.name }
+
+        Nothing ->
+            { home = moduleRef Nothing, name = "" }
+
+
+annotation : Maybe V1.Annotation -> Can.Annotation
+annotation a =
+    when a is
+        Just (V1.Annotation x) ->
+            { freeVars = freeVars x.freeVars, type_ = type_ x.type_ }
+
+        Nothing ->
+            { freeVars = [], type_ = Can.TRecord { fields = [], extension = Nothing } }
+
+
+freeVars : Array V1.FreeVar -> Can.FreeVars
+freeVars vars =
+    Array.map (\(V1.FreeVar v) -> { key = v.name, value = Array.map (\c -> classRef (Just c)) v.classes }) vars
+
+
+type_ : Maybe V1.Type -> Can.Type
+type_ t =
+    when t is
+        Just (V1.Type x) ->
+            when x.type_ is
+                Just (V1.Type_Lambda (V1.TLambda l)) ->
+                    Can.TLambda { argument = type_ l.argument, result = type_ l.result }
+
+                Just (V1.Type_Var name) ->
+                    Can.TVar name
+
+                Just (V1.Type_App (V1.TType a)) ->
+                    Can.TType { home = moduleRef a.home, name = a.name, args = Array.map (\arg -> type_ (Just arg)) a.arguments }
+
+                Just (V1.Type_Record (V1.TRecord r)) ->
+                    Can.TRecord
+                        { fields = Array.map (\(V1.FieldType f) -> { key = f.name, value = { order = UInt32.toInt f.order, type_ = type_ f.type_ } }) r.fields
+                        , extension =
+                            if r.extension == "" then
+                                Nothing
+
+                            else
+                                Just r.extension
+                        }
+
+                Just (V1.Type_Alias (V1.TAlias a)) ->
+                    let
+                        body =
+                            type_ a.body
+                    in
+                    Can.TAlias
+                        { home = moduleRef a.home
+                        , name = a.name
+                        , args = Array.map (\(V1.AliasArgument arg) -> { name = arg.name, type_ = type_ arg.type_ }) a.arguments
+                        , aliasType =
+                            if a.filled then
+                                Can.Filled { nominal = a.nominal, type_ = body }
+
+                            else
+                                Can.Holey { nominal = a.nominal, type_ = body }
+                        }
+
+                Nothing ->
+                    emptyRecord
+
+        Nothing ->
+            emptyRecord
+
+
+emptyRecord : Can.Type
+emptyRecord =
+    Can.TRecord { fields = [], extension = Nothing }
+
+
+ctorOpts : V1.CtorOpts -> Can.CtorOpts
+ctorOpts opts =
+    when opts is
+        V1.CtorOptsEnum ->
+            Can.Enum
+
+        V1.CtorOptsUnbox ->
+            Can.Unbox
+
+        _ ->
+            Can.Normal
+
+
+unionEntry : V1.UnionEntry -> { key : String, value : Union }
+unionEntry (V1.UnionEntry e) =
+    let
+        u =
+            when e.union is
+                Just (V1.Union x) ->
+                    { vars = x.variables
+                    , alts =
+                        Array.map
+                            (\(V1.Ctor c) ->
+                                { name = c.name
+                                , index = UInt32.toInt c.index
+                                , arity = UInt32.toInt c.arity
+                                , args = Array.map (\arg -> type_ (Just arg)) c.arguments
+                                }
+                            )
+                            x.alternatives
+                    , numAlts = UInt32.toInt x.alternativeCount
+                    , opts = ctorOpts x.opts
+                    }
+
+                Nothing ->
+                    { vars = [], alts = [], numAlts = 0, opts = Can.Normal }
+    in
+    { key = e.name
+    , value =
+        when e.privacy is
+            V1.UnionPrivacyClosed ->
+                ClosedUnion u
+
+            V1.UnionPrivacyPrivate ->
+                PrivateUnion u
+
+            _ ->
+                OpenUnion u
+    }
+
+
+aliasEntry : V1.AliasEntry -> { key : String, value : Alias }
+aliasEntry (V1.AliasEntry e) =
+    let
+        a =
+            when e.alias is
+                Just (V1.Alias x) ->
+                    { vars = x.variables
+                    , type_ = type_ x.body
+                    , refinement =
+                        Maybe.map
+                            (\(V1.AliasRefinement r) -> { name = r.name, predicate = predicate r.predicate, source = r.source })
+                            x.refinement
+                    , elements =
+                        Array.map
+                            (\(V1.FieldElement f) ->
+                                { field = f.field
+                                , record = f.record
+                                , name = f.name
+                                , type_ = type_ f.type_
+                                , predicate = predicate f.predicate
+                                , source = f.source
+                                }
+                            )
+                            x.elements
+                    }
+
+                Nothing ->
+                    { vars = [], type_ = emptyRecord, refinement = Nothing, elements = [] }
+    in
+    { key = e.name
+    , value =
+        if e.private then
+            PrivateAlias a
+
+        else
+            PublicAlias a
+    }
+
+
+region : Maybe V1.Region -> Can.Region
+region r =
+    when r is
+        Just (V1.Region x) ->
+            { start = { row = UInt32.toInt x.startRow, col = UInt32.toInt x.startCol }
+            , end = { row = UInt32.toInt x.endRow, col = UInt32.toInt x.endCol }
+            }
+
+        Nothing ->
+            { start = { row = 0, col = 0 }, end = { row = 0, col = 0 } }
+
+
+predicate : Maybe V1.Predicate -> Can.Expr
+predicate p =
+    when p is
+        Just (V1.Predicate x) ->
+            Can.at (region x.region)
+                (when x.node is
+                    Just (V1.Predicate_Int n) ->
+                        Can.Int n
+
+                    Just (V1.Predicate_Negate a) ->
+                        Can.Negate (predicate (Just a))
+
+                    Just (V1.Predicate_VarLocal name) ->
+                        Can.VarLocal name
+
+                    Just (V1.Predicate_VarForeign (V1.VarForeign v)) ->
+                        Can.VarForeign { home = moduleRef v.home, name = v.name, annotation = annotation v.annotation }
+
+                    Just (V1.Predicate_VarCtor (V1.VarCtor v)) ->
+                        Can.VarCtor { opts = ctorOpts v.opts, home = moduleRef v.home, name = v.name, index = UInt32.toInt v.index, annotation = annotation v.annotation }
+
+                    Just (V1.Predicate_Call (V1.Call c)) ->
+                        Can.Call { function = predicate c.function, args = Array.map (\arg -> predicate (Just arg)) c.arguments }
+
+                    Just (V1.Predicate_Binop (V1.Binop b)) ->
+                        Can.Binop { op = b.operator, target = opTarget b.target, annotation = annotation b.annotation, left = predicate b.left, right = predicate b.right }
+
+                    Just (V1.Predicate_Access (V1.Access a)) ->
+                        Can.Access { record = predicate a.record, field = { region = region a.fieldRegion, value = a.field } }
+
+                    Just (V1.Predicate_VarMethod (V1.VarMethod m)) ->
+                        Can.VarMethod { class = classRef m.class, param = m.parameter, name = m.name, annotation = annotation m.annotation }
+
+                    Nothing ->
+                        Can.Record []
+                )
+
+        Nothing ->
+            Can.at (region Nothing) (Can.Record [])
+
+
+opTarget : Maybe V1.OpTarget -> Can.OpTarget
+opTarget t =
+    when t is
+        Just (V1.OpTarget x) ->
+            when x.target is
+                Just (V1.OpTarget_Method (V1.OpMethod m)) ->
+                    Can.OpMethod { class = classRef m.class, param = m.parameter, name = m.name }
+
+                Just (V1.OpTarget_Value (V1.OpValue v)) ->
+                    Can.OpValue { home = moduleRef v.home, name = v.name }
+
+                Nothing ->
+                    Can.OpValue { home = moduleRef Nothing, name = "" }
+
+        Nothing ->
+            Can.OpValue { home = moduleRef Nothing, name = "" }
+
+
+binopEntry : V1.BinopEntry -> { key : String, value : Binop }
+binopEntry (V1.BinopEntry b) =
+    { key = b.name
+    , value =
+        { name = b.target
+        , method =
+            if b.methodClass == "" then
+                Nothing
+
+            else
+                Just { class = b.methodClass, param = b.methodParameter }
+        , annotation = annotation b.annotation
+        , associativity =
+            when b.associativity is
+                V1.AssociativityNon ->
+                    Can.Non
+
+                V1.AssociativityRight ->
+                    Can.Right
+
+                _ ->
+                    Can.Left
+        , precedence = b.precedence
+        }
+    }
+
+
+classDecl : Maybe V1.ClassDecl -> Can.ClassDecl
+classDecl d =
+    when d is
+        Just (V1.ClassDecl x) ->
+            { param = x.parameter
+            , methods = Array.map (\(V1.Method m) -> { key = m.name, value = annotation m.annotation }) x.methods
+            }
+
+        Nothing ->
+            { param = "", methods = [] }
+
+
+classEntry : V1.ClassEntry -> { key : String, value : Class }
+classEntry (V1.ClassEntry e) =
+    { key = e.name
+    , value =
+        if e.private then
+            PrivateClass (classDecl e.decl)
+
+        else
+            PublicClass (classDecl e.decl)
+    }
+
+
+instanceEntry : V1.InstanceEntry -> { key : Can.InstanceKey, value : Can.InstanceHead }
+instanceEntry (V1.InstanceEntry e) =
+    { key =
+        when e.key is
+            Just (V1.InstanceKey k) ->
+                { class = classRef k.class, home = moduleRef k.con, name = k.conName }
+
+            Nothing ->
+                { class = classRef Nothing, home = moduleRef Nothing, name = "" }
+    , value =
+        when e.head is
+            Just (V1.InstanceHead h) ->
+                { home = moduleRef h.home
+                , class = classRef h.class
+                , con = moduleRef h.con
+                , conName = h.conName
+                , args = Array.map (\arg -> type_ (Just arg)) h.arguments
+                , witness = h.witness
+                , context = freeVars h.context
+                , methods = Array.map (\(V1.MethodType m) -> { key = m.name, value = type_ m.type_ }) h.methods
+                }
+
+            Nothing ->
+                { home = moduleRef Nothing
+                , class = classRef Nothing
+                , con = moduleRef Nothing
+                , conName = ""
+                , args = []
+                , witness = ""
+                , context = []
+                , methods = []
+                }
+    }

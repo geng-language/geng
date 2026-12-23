@@ -63,6 +63,7 @@ import Gren.Fingerprint (Fingerprint)
 import Gren.Fingerprint qualified as FP
 import Gren.Compiler.Imports qualified as Imports
 import Gren.Interface qualified as I
+import Gren.InterfaceDump qualified as InterfaceDump
 import Gren.Kernel qualified as Kernel
 import Gren.ModuleName qualified as ModuleName
 import Gren.Outline (Outline)
@@ -1088,8 +1089,10 @@ compile platform pkg mvar errors status =
           Nothing ->
             return Nothing
           Just results ->
-            let importedIfaces = Map.mapMaybe getInterface results
-             in case Compile.compile platform False pkg importedIfaces modul of
+            do
+              let importedIfaces = Map.mapMaybe getInterface results
+              InterfaceDump.writeSourceIfDumping (ModuleName.Canonical pkg (maybe (Name.fromChars "?") A.toValue (Src._name modul))) bytes
+              case Compile.compile platform False pkg importedIfaces modul of
                   Left err ->
                     do
                       modifyMVar_ errors (return . (E.Module (maybe (Name.fromChars "?") A.toValue (Src._name modul)) "" bytes err :))

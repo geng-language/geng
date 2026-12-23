@@ -1,0 +1,231 @@
+module Geng.Front.Result exposing
+    ( OneOrMore(..)
+    , Outcome(..)
+    , Result
+    , andThen
+    , destruct
+    , discard
+    , foldM
+    , keep
+    , listen
+    , map
+    , map2
+    , map3
+    , mapError
+    , ok
+    , oneOrMoreMap
+    , throw
+    , traverse
+    , traverseDict
+    , warn
+    )
+
+{-| `Reporting/Result.hs`: a computation that warns as it goes and fails
+with one or more errors, as canonicalize runs in (geng-lang
+`m4-self-host.md` §SH40).
+
+The binary's errors are a tree, `OneOrMore`, whose shape is how the
+computation put them together: `map2` (the Haskell's `<*>`) runs both sides
+and joins two failures as `More`, while `andThen` (`>>=`) and `discard`
+(`*>`) stop at the first. A traversal of a list nests to the right, as
+GHC's `traverse` does. The warnings are in the order they were made, and a
+failure keeps those made before it.
+
+@docs Result, Outcome, OneOrMore, ok, throw, warn, map, map2, map3, andThen, discard, keep, traverse, traverseDict, foldM, listen, mapError, oneOrMoreMap, destruct
+
+-}
+
+
+
+{-| -}
+type OneOrMore a
+    = One a
+    | More { left : OneOrMore a, right : OneOrMore a }
+
+
+{-| -}
+type Outcome e a
+    = Good a
+    | Bad (OneOrMore e)
+
+
+{-| -}
+type alias Result w e a =
+    { warnings : Array w
+    , outcome : Outcome e a
+    }
+
+
+{-| -}
+ok : a -> Result w e a
+ok a =
+    { warnings = [], outcome = Good a }
+
+
+{-| -}
+throw : e -> Result w e a
+throw e =
+    { warnings = [], outcome = Bad (One e) }
+
+
+{-| -}
+warn : w -> Result w e {}
+warn w =
+    { warnings = [ w ], outcome = Good {} }
+
+
+{-| -}
+map : (a -> b) -> Result w e a -> Result w e b
+map f r =
+    { warnings = r.warnings
+    , outcome =
+        when r.outcome is
+            Good a ->
+                Good (f a)
+
+            Bad es ->
+                Bad es
+    }
+
+
+{-| `liftA2`: both run, and two failures are `More` of the two.
+-}
+map2 : (a -> b -> c) -> Result w e a -> Result w e b -> Result w e c
+map2 f ra rb =
+    { warnings = ra.warnings ++ rb.warnings
+    , outcome =
+        when ra.outcome is
+            Good a ->
+                when rb.outcome is
+                    Good b ->
+                        Good (f a b)
+
+                    Bad e2 ->
+                        Bad e2
+
+            Bad e1 ->
+                when rb.outcome is
+                    Good _ ->
+                        Bad e1
+
+                    Bad e2 ->
+                        Bad (More { left = e1, right = e2 })
+    }
+
+
+{-| `liftA3`, as `f <$> a <*> b <*> c`.
+-}
+map3 : (a -> b -> c -> d) -> Result w e a -> Result w e b -> Result w e c -> Result w e d
+map3 f ra rb rc =
+    map2 (\g c -> g c) (map2 f ra rb) rc
+
+
+{-| `a <* b` as `keep a b` runs both and keeps the first's value.
+-}
+keep : Result w e a -> Result w e b -> Result w e a
+keep ra rb =
+    map2 (\a _ -> a) ra rb
+
+
+{-| `>>=`.
+-}
+andThen : (a -> Result w e b) -> Result w e a -> Result w e b
+andThen f r =
+    when r.outcome is
+        Good a ->
+            let
+                next =
+                    f a
+            in
+            { warnings = r.warnings ++ next.warnings, outcome = next.outcome }
+
+        Bad es ->
+            { warnings = r.warnings, outcome = Bad es }
+
+
+{-| `a *> b`: `b` runs only if `a` succeeded.
+-}
+discard : Result w e a -> Result w e b -> Result w e b
+discard ra rb =
+    andThen (\_ -> rb) ra
+
+
+{-| GHC's `traverse` on a list: `foldr (liftA2 (:)) (pure [])`.
+-}
+traverse : (a -> Result w e b) -> Array a -> Result w e (Array b)
+traverse f items =
+    -- Each element's result first, in order, since a warning is made then;
+    -- then joined from the right, as the fold does.
+    let
+        results =
+            Array.map f items
+    in
+    Array.foldr (\r acc -> map2 (\x xs -> Array.pushFirst x xs) r acc) (ok []) results
+
+
+{-| `Map.traverseWithKey` over a map whose keys are in order, as an array of
+pairs. The error tree is a list's, not `Data.Map`'s.
+-}
+traverseDict : (k -> a -> Result w e b) -> Array { key : k, value : a } -> Result w e (Array { key : k, value : b })
+traverseDict f pairs =
+    traverse (\p -> map (\b -> { key = p.key, value = b }) (f p.key p.value)) pairs
+
+
+{-| `foldM`: in order, stopping at the first failure.
+-}
+foldM : (acc -> a -> Result w e acc) -> acc -> Array a -> Result w e acc
+foldM f start items =
+    Array.foldl (\item r -> andThen (\acc -> f acc item) r) (ok start) items
+
+
+{-| The warnings the computation made, beside its value; they stay in the
+stream too.
+-}
+listen : Result w e a -> Result w e { value : a, warnings : Array w }
+listen r =
+    { warnings = r.warnings
+    , outcome =
+        when r.outcome is
+            Good a ->
+                Good { value = a, warnings = r.warnings }
+
+            Bad es ->
+                Bad es
+    }
+
+
+{-| -}
+mapError : (e -> e2) -> Result w e a -> Result w e2 a
+mapError f r =
+    { warnings = r.warnings
+    , outcome =
+        when r.outcome is
+            Good a ->
+                Good a
+
+            Bad es ->
+                Bad (oneOrMoreMap f es)
+    }
+
+
+{-| -}
+oneOrMoreMap : (a -> b) -> OneOrMore a -> OneOrMore b
+oneOrMoreMap f o =
+    when o is
+        One a ->
+            One (f a)
+
+        More m ->
+            More { left = oneOrMoreMap f m.left, right = oneOrMoreMap f m.right }
+
+
+{-| Every element, left to right.
+-}
+destruct : OneOrMore a -> Array a
+destruct o =
+    when o is
+        One a ->
+            [ a ]
+
+        More m ->
+            destruct m.left ++ destruct m.right

@@ -1,0 +1,541 @@
+module Geng.Front.Canonicalize.Error exposing
+    ( Error(..)
+    , PossibleNames
+    , Shown
+    , show
+    , showErrors
+    )
+
+{-| `Reporting/Error/Canonicalize.hs`'s `Error`, constructor for constructor,
+and the `Show` the binary derives for it: the text of `GENG_DUMP_CANONICAL`'s
+`.can-errors.txt` (geng-lang `m4-self-host.md` §SH40).
+
+A field whose type only an error has (a context, a place, a rule, the
+source type of a recursive alias) is held as its `Show`, as an argument
+writes it: `Shown`. The reports, step 5's, will want them as values.
+
+@docs Error, PossibleNames, Shown, show, showErrors
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Show as CShow
+import Geng.Front.Result exposing (OneOrMore(..))
+import Geng.Front.Show as S exposing (Shows)
+
+
+{-| A value's `Show`, at an argument's precedence.
+-}
+type alias Shown =
+    String
+
+
+{-| The names in scope, for a suggestion: those exposed, and by qualifier
+those qualified, each in order.
+-}
+type alias PossibleNames =
+    { locals : Array String
+    , quals : Array { key : String, value : Array String }
+    }
+
+
+{-| The errors' tree, as `OneOrMore`'s derived `Show` writes it.
+-}
+showErrors : OneOrMore Error -> String
+showErrors errors =
+    S.render (oneOrMore show errors)
+
+
+oneOrMore : (a -> Shows) -> OneOrMore a -> Shows
+oneOrMore showOne o =
+    when o is
+        One a ->
+            S.constructor "One" [ showOne a ]
+
+        More m ->
+            S.constructor "More" [ oneOrMore showOne m.left, oneOrMore showOne m.right ]
+
+
+region : Can.Region -> Shows
+region =
+    CShow.region
+
+
+moduleName : Can.ModuleName -> Shows
+moduleName =
+    CShow.moduleName
+
+
+locatedName : Can.Located String -> Shows
+locatedName =
+    CShow.locatedName
+
+
+zeroBased : Int -> Shows
+zeroBased =
+    CShow.zeroBased
+
+
+names : Array String -> Shows
+names ns =
+    S.list (Array.map S.utf8 ns)
+
+
+strings : Array String -> Shows
+strings ss =
+    S.list (Array.map S.haskellString ss)
+
+
+nameSet : Array String -> Shows
+nameSet ns =
+    S.set (Array.map S.utf8 ns)
+
+
+nameRegion : { name : String, region : Can.Region } -> Shows
+nameRegion nr =
+    S.tuple [ S.utf8 nr.name, region nr.region ]
+
+
+possibleNames : PossibleNames -> Shows
+possibleNames p =
+    S.record "PossibleNames"
+        [ { field = "_locals", value = nameSet p.locals }
+        , { field = "_quals", value = S.map (Array.map (\q -> { key = S.utf8 q.key, value = nameSet q.value }) p.quals) }
+        ]
+
+
+{-| -}
+type Error
+    = AnnotationTooShort { region : Can.Region, name : String, int : Int, int2 : Int }
+    | AmbiguousVar { region : Can.Region, qualifier : Maybe String, name : String, home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
+    | AmbiguousType { region : Can.Region, qualifier : Maybe String, name : String, home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
+    | AmbiguousVariant { region : Can.Region, qualifier : Maybe String, name : String, home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
+    | AmbiguousBinop { region : Can.Region, name : String, home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
+    | AmbiguousClass { region : Can.Region, qualifier : Maybe String, name : String, home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
+    | BadArity { region : Can.Region, shown : Shown, name : String, int : Int, int2 : Int }
+    | ClassDeclThirdParty { region : Can.Region, name : String }
+    | ClassMethodWithoutParam { region : Can.Region, name : String, name2 : String, name3 : String }
+    | ConstraintDuplicate { region : Can.Region, name : String, name2 : String }
+    | RefinementMisplaced { region : Can.Region, flag : Bool, shown : Shown }
+    | RefinedAliasMisplaced { region : Can.Region, name : String, shown : Shown }
+    | FieldRefinementMisplaced { region : Can.Region, shown : Shown }
+    | FieldRefinementExtensible Can.Region
+    | FieldRefinementUnknown { region : Can.Region, name : String, names : Array String }
+    | TakenMisplaced { region : Can.Region, shown : Shown }
+    | RefinementNameUnknown { region : Can.Region, name : String, names : Array String }
+    | RefinementNameOutOfScope { region : Can.Region, name : String, flag : Bool }
+    | RefinementElementOutOfScope { region : Can.Region, name : String }
+    | RefinementNameDuplicate { name : String, region : Can.Region, region2 : Can.Region }
+    | RefinementNameShadows { name : String, region : Can.Region, region2 : Can.Region }
+    | RefinementNameUnused { region : Can.Region, name : String }
+    | RefinementNameNotInt { region : Can.Region, name : String }
+    | RefinementNotMeasure { region : Can.Region, name : String, name2 : String }
+    | RefinementBigIntFunction { region : Can.Region, name : String, name2 : String }
+    | RefinementMemberArguments { region : Can.Region, name : String, name2 : String }
+    | RefinementNoSuchField { region : Can.Region, name : String, name2 : String, names : Array String }
+    | RefinementNotCore { region : Can.Region, name : String }
+    | RefinementNonlinear Can.Region
+    | RefinementExponent { region : Can.Region, shown : Shown }
+    | RefinementComparesConditions Can.Region
+    | MeasureBroken { region : Can.Region, name : String, shown : Shown }
+    | CandidateAsksNothing { region : Can.Region, name : String }
+    | CandidateExposed { region : Can.Region, name : String }
+    | CandidateUsed { region : Can.Region, name : String }
+    | ConstraintNotAClass { region : Can.Region, name : String }
+    | ConstraintVarUnbound { region : Can.Region, name : String, name2 : String }
+    | ConstraintOnRow { region : Can.Region, name : String, name2 : String }
+    | DeriveComponentIsFunction { region : Can.Region, name : String, int : Int, names : Array String }
+    | DeriveMethodMissing { region : Can.Region, name : String, name2 : String }
+    | DeriveMethodShape { region : Can.Region, name : String, name2 : String }
+    | DeriveNotStructural { region : Can.Region, name : String, name2 : String }
+    | DeriveOnTransparent { region : Can.Region, name : String, name2 : String, flag : Bool }
+    | DeriveTwice { region : Can.Region, name : String, name2 : String }
+    | InstanceDeclThirdParty { region : Can.Region, name : String }
+    | InstanceHeadNotApplied Can.Region
+    | InstanceHeadNotType { region : Can.Region, name : String }
+    | InstanceHeadIsAlias { region : Can.Region, name : String, name2 : String }
+    | InstanceHeadArgumentNotVariable { region : Can.Region, name : String, name2 : String }
+    | InstanceHeadRepeatsVariable { region : Can.Region, name : String, name2 : String, name3 : String }
+    | InstanceDuplicate { region : Can.Region, name : String, name2 : String }
+    | InstanceForClosedClass { region : Can.Region, name : String }
+    | ClosedClassMissingInstance { region : Can.Region, name : String, name2 : String }
+    | InstanceMethodUnknown { region : Can.Region, name : String, name2 : String, names : Array String }
+    | InstanceMethodMissing { region : Can.Region, name : String, name2 : String, names : Array String }
+    | Binop { region : Can.Region, name : String, name2 : String }
+    | CustomTypeTooManyParams { region : Can.Region, name : String, int : Int }
+    | DuplicateDecl { name : String, region : Can.Region, region2 : Can.Region }
+    | DuplicateType { name : String, region : Can.Region, region2 : Can.Region }
+    | DuplicateCtor { name : String, region : Can.Region, region2 : Can.Region }
+    | DuplicateBinop { name : String, region : Can.Region, region2 : Can.Region }
+    | DuplicateField { name : String, region : Can.Region, region2 : Can.Region }
+    | DuplicateAliasArg { name : String, name2 : String, region : Can.Region, region2 : Can.Region }
+    | DuplicateUnionArg { name : String, name2 : String, region : Can.Region, region2 : Can.Region }
+    | DuplicatePattern { shown : Shown, name : String, region : Can.Region, region2 : Can.Region }
+    | ExportDuplicate { name : String, region : Can.Region, region2 : Can.Region }
+    | ExportNotFound { region : Can.Region, shown : Shown, name : String, names : Array String }
+    | ExportOpenAlias { region : Can.Region, name : String }
+    | ExportOpenClass { region : Can.Region, name : String }
+    | ExportMethodByName { region : Can.Region, name : String, name2 : String }
+    | ImportCtorByName { region : Can.Region, name : String, name2 : String }
+    | ImportNotFound { region : Can.Region, name : String, homes : Array Can.ModuleName }
+    | ImportOpenAlias { region : Can.Region, name : String }
+    | ImportOpenClass { region : Can.Region, name : String }
+    | ImportMethodByName { region : Can.Region, name : String, name2 : String }
+    | ImportExposingNotFound { region : Can.Region, home : Can.ModuleName, name : String, names : Array String }
+    | ImportExposesEverything { region : Can.Region, name : String, qualifier : Maybe String, names : Array String }
+    | ModuleExposesEverything { region : Can.Region, name : String, names : Array String }
+    | NotFoundVar { region : Can.Region, qualifier : Maybe String, name : String, possible : PossibleNames }
+    | NotFoundClass { region : Can.Region, qualifier : Maybe String, name : String, possible : PossibleNames }
+    | NotFoundType { region : Can.Region, qualifier : Maybe String, name : String, possible : PossibleNames }
+    | NotFoundVariant { region : Can.Region, qualifier : Maybe String, name : String, possible : PossibleNames }
+    | NotFoundBinop { region : Can.Region, name : String, names : Array String }
+    | MeantReasonTakesArguments { region : Can.Region, name : String, int : Int }
+    | PrimOutsideCore { region : Can.Region, name : String }
+    | InlineOutsideCore { region : Can.Region, name : String }
+    | PrimUnknown { region : Can.Region, name : String }
+    | PrimHasNoTypeYet { region : Can.Region, name : String }
+    | ExternUnknownLanguage { region : Can.Region, name : String }
+    | ExternNames { region : Can.Region, name : String, int : Int, int2 : Int }
+    | ExternDuplicateLanguage { region : Can.Region, name : String, region2 : Can.Region }
+    | ExternMixedPurity { region : Can.Region, name : String }
+    | ExternNotTask { region : Can.Region, name : String, type_ : Can.Type }
+    | ExternJsModule { region : Can.Region, name : String }
+    | ExternJsFunction { region : Can.Region, name : String }
+    | ExternErlangModule { region : Can.Region, name : String }
+    | ExternErlangVariable { region : Can.Region, name : String, name2 : String }
+    | ExternErlangFunction { region : Can.Region, name : String }
+    | ExternCName { region : Can.Region, name : String }
+    | ExternDoesNotCross { region : Can.Region, name : String, shown : Shown }
+    | ExternNotCompiledYet { region : Can.Region, name : String }
+    | RecursiveAlias { region : Can.Region, name : String, names : Array String, shown : Shown, names2 : Array String }
+    | RecursiveDecl { region : Can.Region, name : String, names : Array String }
+    | RecursiveLet { located : Can.Located String, names : Array String }
+    | Shadowing { name : String, region : Can.Region, region2 : Can.Region }
+    | TypeVarsUnboundInUnion { region : Can.Region, name : String, names : Array String, binding : { name : String, region : Can.Region }, bindings : Array { name : String, region : Can.Region } }
+    | TypeVarsMessedUpInAlias { region : Can.Region, name : String, names : Array String, bindings : Array { name : String, region : Can.Region }, bindings2 : Array { name : String, region : Can.Region } }
+
+
+{-| The `Show` the binary derives. -}
+show : Error -> Shows
+show error =
+    when error is
+        AnnotationTooShort x ->
+            S.constructor "AnnotationTooShort" [ region x.region, S.utf8 x.name, zeroBased x.int, S.int x.int2 ]
+
+        AmbiguousVar x ->
+            S.constructor "AmbiguousVar" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, moduleName x.home, oneOrMore moduleName x.homes ]
+
+        AmbiguousType x ->
+            S.constructor "AmbiguousType" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, moduleName x.home, oneOrMore moduleName x.homes ]
+
+        AmbiguousVariant x ->
+            S.constructor "AmbiguousVariant" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, moduleName x.home, oneOrMore moduleName x.homes ]
+
+        AmbiguousBinop x ->
+            S.constructor "AmbiguousBinop" [ region x.region, S.utf8 x.name, moduleName x.home, oneOrMore moduleName x.homes ]
+
+        AmbiguousClass x ->
+            S.constructor "AmbiguousClass" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, moduleName x.home, oneOrMore moduleName x.homes ]
+
+        BadArity x ->
+            S.constructor "BadArity" [ region x.region, S.text x.shown, S.utf8 x.name, S.int x.int, S.int x.int2 ]
+
+        ClassDeclThirdParty x ->
+            S.constructor "ClassDeclThirdParty" [ region x.region, S.utf8 x.name ]
+
+        ClassMethodWithoutParam x ->
+            S.constructor "ClassMethodWithoutParam" [ region x.region, S.utf8 x.name, S.utf8 x.name2, S.utf8 x.name3 ]
+
+        ConstraintDuplicate x ->
+            S.constructor "ConstraintDuplicate" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        RefinementMisplaced x ->
+            S.constructor "RefinementMisplaced" [ region x.region, S.bool x.flag, S.text x.shown ]
+
+        RefinedAliasMisplaced x ->
+            S.constructor "RefinedAliasMisplaced" [ region x.region, S.utf8 x.name, S.text x.shown ]
+
+        FieldRefinementMisplaced x ->
+            S.constructor "FieldRefinementMisplaced" [ region x.region, S.text x.shown ]
+
+        FieldRefinementExtensible a0 ->
+            S.constructor "FieldRefinementExtensible" [ region a0 ]
+
+        FieldRefinementUnknown x ->
+            S.constructor "FieldRefinementUnknown" [ region x.region, S.utf8 x.name, names x.names ]
+
+        TakenMisplaced x ->
+            S.constructor "TakenMisplaced" [ region x.region, S.text x.shown ]
+
+        RefinementNameUnknown x ->
+            S.constructor "RefinementNameUnknown" [ region x.region, S.utf8 x.name, names x.names ]
+
+        RefinementNameOutOfScope x ->
+            S.constructor "RefinementNameOutOfScope" [ region x.region, S.utf8 x.name, S.bool x.flag ]
+
+        RefinementElementOutOfScope x ->
+            S.constructor "RefinementElementOutOfScope" [ region x.region, S.utf8 x.name ]
+
+        RefinementNameDuplicate x ->
+            S.constructor "RefinementNameDuplicate" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        RefinementNameShadows x ->
+            S.constructor "RefinementNameShadows" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        RefinementNameUnused x ->
+            S.constructor "RefinementNameUnused" [ region x.region, S.utf8 x.name ]
+
+        RefinementNameNotInt x ->
+            S.constructor "RefinementNameNotInt" [ region x.region, S.utf8 x.name ]
+
+        RefinementNotMeasure x ->
+            S.constructor "RefinementNotMeasure" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        RefinementBigIntFunction x ->
+            S.constructor "RefinementBigIntFunction" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        RefinementMemberArguments x ->
+            S.constructor "RefinementMemberArguments" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        RefinementNoSuchField x ->
+            S.constructor "RefinementNoSuchField" [ region x.region, S.utf8 x.name, S.utf8 x.name2, names x.names ]
+
+        RefinementNotCore x ->
+            S.constructor "RefinementNotCore" [ region x.region, S.utf8 x.name ]
+
+        RefinementNonlinear a0 ->
+            S.constructor "RefinementNonlinear" [ region a0 ]
+
+        RefinementExponent x ->
+            S.constructor "RefinementExponent" [ region x.region, S.text x.shown ]
+
+        RefinementComparesConditions a0 ->
+            S.constructor "RefinementComparesConditions" [ region a0 ]
+
+        MeasureBroken x ->
+            S.constructor "MeasureBroken" [ region x.region, S.utf8 x.name, S.text x.shown ]
+
+        CandidateAsksNothing x ->
+            S.constructor "CandidateAsksNothing" [ region x.region, S.utf8 x.name ]
+
+        CandidateExposed x ->
+            S.constructor "CandidateExposed" [ region x.region, S.utf8 x.name ]
+
+        CandidateUsed x ->
+            S.constructor "CandidateUsed" [ region x.region, S.utf8 x.name ]
+
+        ConstraintNotAClass x ->
+            S.constructor "ConstraintNotAClass" [ region x.region, S.utf8 x.name ]
+
+        ConstraintVarUnbound x ->
+            S.constructor "ConstraintVarUnbound" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        ConstraintOnRow x ->
+            S.constructor "ConstraintOnRow" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        DeriveComponentIsFunction x ->
+            S.constructor "DeriveComponentIsFunction" [ region x.region, S.utf8 x.name, S.int x.int, names x.names ]
+
+        DeriveMethodMissing x ->
+            S.constructor "DeriveMethodMissing" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        DeriveMethodShape x ->
+            S.constructor "DeriveMethodShape" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        DeriveNotStructural x ->
+            S.constructor "DeriveNotStructural" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        DeriveOnTransparent x ->
+            S.constructor "DeriveOnTransparent" [ region x.region, S.utf8 x.name, S.utf8 x.name2, S.bool x.flag ]
+
+        DeriveTwice x ->
+            S.constructor "DeriveTwice" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        InstanceDeclThirdParty x ->
+            S.constructor "InstanceDeclThirdParty" [ region x.region, S.utf8 x.name ]
+
+        InstanceHeadNotApplied a0 ->
+            S.constructor "InstanceHeadNotApplied" [ region a0 ]
+
+        InstanceHeadNotType x ->
+            S.constructor "InstanceHeadNotType" [ region x.region, S.utf8 x.name ]
+
+        InstanceHeadIsAlias x ->
+            S.constructor "InstanceHeadIsAlias" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        InstanceHeadArgumentNotVariable x ->
+            S.constructor "InstanceHeadArgumentNotVariable" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        InstanceHeadRepeatsVariable x ->
+            S.constructor "InstanceHeadRepeatsVariable" [ region x.region, S.utf8 x.name, S.utf8 x.name2, S.utf8 x.name3 ]
+
+        InstanceDuplicate x ->
+            S.constructor "InstanceDuplicate" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        InstanceForClosedClass x ->
+            S.constructor "InstanceForClosedClass" [ region x.region, S.utf8 x.name ]
+
+        ClosedClassMissingInstance x ->
+            S.constructor "ClosedClassMissingInstance" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        InstanceMethodUnknown x ->
+            S.constructor "InstanceMethodUnknown" [ region x.region, S.utf8 x.name, S.utf8 x.name2, names x.names ]
+
+        InstanceMethodMissing x ->
+            S.constructor "InstanceMethodMissing" [ region x.region, S.utf8 x.name, S.utf8 x.name2, names x.names ]
+
+        Binop x ->
+            S.constructor "Binop" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        CustomTypeTooManyParams x ->
+            S.constructor "CustomTypeTooManyParams" [ region x.region, S.utf8 x.name, S.int x.int ]
+
+        DuplicateDecl x ->
+            S.constructor "DuplicateDecl" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        DuplicateType x ->
+            S.constructor "DuplicateType" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        DuplicateCtor x ->
+            S.constructor "DuplicateCtor" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        DuplicateBinop x ->
+            S.constructor "DuplicateBinop" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        DuplicateField x ->
+            S.constructor "DuplicateField" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        DuplicateAliasArg x ->
+            S.constructor "DuplicateAliasArg" [ S.utf8 x.name, S.utf8 x.name2, region x.region, region x.region2 ]
+
+        DuplicateUnionArg x ->
+            S.constructor "DuplicateUnionArg" [ S.utf8 x.name, S.utf8 x.name2, region x.region, region x.region2 ]
+
+        DuplicatePattern x ->
+            S.constructor "DuplicatePattern" [ S.text x.shown, S.utf8 x.name, region x.region, region x.region2 ]
+
+        ExportDuplicate x ->
+            S.constructor "ExportDuplicate" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        ExportNotFound x ->
+            S.constructor "ExportNotFound" [ region x.region, S.text x.shown, S.utf8 x.name, names x.names ]
+
+        ExportOpenAlias x ->
+            S.constructor "ExportOpenAlias" [ region x.region, S.utf8 x.name ]
+
+        ExportOpenClass x ->
+            S.constructor "ExportOpenClass" [ region x.region, S.utf8 x.name ]
+
+        ExportMethodByName x ->
+            S.constructor "ExportMethodByName" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        ImportCtorByName x ->
+            S.constructor "ImportCtorByName" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        ImportNotFound x ->
+            S.constructor "ImportNotFound" [ region x.region, S.utf8 x.name, (\ms -> S.list (Array.map moduleName ms)) x.homes ]
+
+        ImportOpenAlias x ->
+            S.constructor "ImportOpenAlias" [ region x.region, S.utf8 x.name ]
+
+        ImportOpenClass x ->
+            S.constructor "ImportOpenClass" [ region x.region, S.utf8 x.name ]
+
+        ImportMethodByName x ->
+            S.constructor "ImportMethodByName" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        ImportExposingNotFound x ->
+            S.constructor "ImportExposingNotFound" [ region x.region, moduleName x.home, S.utf8 x.name, names x.names ]
+
+        ImportExposesEverything x ->
+            S.constructor "ImportExposesEverything" [ region x.region, S.utf8 x.name, S.maybe S.utf8 x.qualifier, strings x.names ]
+
+        ModuleExposesEverything x ->
+            S.constructor "ModuleExposesEverything" [ region x.region, S.utf8 x.name, strings x.names ]
+
+        NotFoundVar x ->
+            S.constructor "NotFoundVar" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, possibleNames x.possible ]
+
+        NotFoundClass x ->
+            S.constructor "NotFoundClass" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, possibleNames x.possible ]
+
+        NotFoundType x ->
+            S.constructor "NotFoundType" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, possibleNames x.possible ]
+
+        NotFoundVariant x ->
+            S.constructor "NotFoundVariant" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, possibleNames x.possible ]
+
+        NotFoundBinop x ->
+            S.constructor "NotFoundBinop" [ region x.region, S.utf8 x.name, nameSet x.names ]
+
+        MeantReasonTakesArguments x ->
+            S.constructor "MeantReasonTakesArguments" [ region x.region, S.utf8 x.name, S.int x.int ]
+
+        PrimOutsideCore x ->
+            S.constructor "PrimOutsideCore" [ region x.region, S.utf8 x.name ]
+
+        InlineOutsideCore x ->
+            S.constructor "InlineOutsideCore" [ region x.region, S.utf8 x.name ]
+
+        PrimUnknown x ->
+            S.constructor "PrimUnknown" [ region x.region, S.utf8 x.name ]
+
+        PrimHasNoTypeYet x ->
+            S.constructor "PrimHasNoTypeYet" [ region x.region, S.utf8 x.name ]
+
+        ExternUnknownLanguage x ->
+            S.constructor "ExternUnknownLanguage" [ region x.region, S.utf8 x.name ]
+
+        ExternNames x ->
+            S.constructor "ExternNames" [ region x.region, S.utf8 x.name, S.int x.int, S.int x.int2 ]
+
+        ExternDuplicateLanguage x ->
+            S.constructor "ExternDuplicateLanguage" [ region x.region, S.utf8 x.name, region x.region2 ]
+
+        ExternMixedPurity x ->
+            S.constructor "ExternMixedPurity" [ region x.region, S.utf8 x.name ]
+
+        ExternNotTask x ->
+            S.constructor "ExternNotTask" [ region x.region, S.utf8 x.name, CShow.type_ x.type_ ]
+
+        ExternJsModule x ->
+            S.constructor "ExternJsModule" [ region x.region, S.haskellString x.name ]
+
+        ExternJsFunction x ->
+            S.constructor "ExternJsFunction" [ region x.region, S.haskellString x.name ]
+
+        ExternErlangModule x ->
+            S.constructor "ExternErlangModule" [ region x.region, S.haskellString x.name ]
+
+        ExternErlangVariable x ->
+            S.constructor "ExternErlangVariable" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
+
+        ExternErlangFunction x ->
+            S.constructor "ExternErlangFunction" [ region x.region, S.haskellString x.name ]
+
+        ExternCName x ->
+            S.constructor "ExternCName" [ region x.region, S.haskellString x.name ]
+
+        ExternDoesNotCross x ->
+            S.constructor "ExternDoesNotCross" [ region x.region, S.utf8 x.name, S.text x.shown ]
+
+        ExternNotCompiledYet x ->
+            S.constructor "ExternNotCompiledYet" [ region x.region, S.utf8 x.name ]
+
+        RecursiveAlias x ->
+            S.constructor "RecursiveAlias" [ region x.region, S.utf8 x.name, names x.names, S.text x.shown, names x.names2 ]
+
+        RecursiveDecl x ->
+            S.constructor "RecursiveDecl" [ region x.region, S.utf8 x.name, names x.names ]
+
+        RecursiveLet x ->
+            S.constructor "RecursiveLet" [ locatedName x.located, names x.names ]
+
+        Shadowing x ->
+            S.constructor "Shadowing" [ S.utf8 x.name, region x.region, region x.region2 ]
+
+        TypeVarsUnboundInUnion x ->
+            S.constructor "TypeVarsUnboundInUnion" [ region x.region, S.utf8 x.name, names x.names, nameRegion x.binding, (\xs -> S.list (Array.map nameRegion xs)) x.bindings ]
+
+        TypeVarsMessedUpInAlias x ->
+            S.constructor "TypeVarsMessedUpInAlias" [ region x.region, S.utf8 x.name, names x.names, (\xs -> S.list (Array.map nameRegion xs)) x.bindings, (\xs -> S.list (Array.map nameRegion xs)) x.bindings2 ]
