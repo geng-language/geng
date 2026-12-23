@@ -44,6 +44,7 @@ module Reporting.Error.Syntax
     --
     Space (..),
     toSpaceReport,
+    dump,
   )
 where
 
@@ -59,7 +60,23 @@ import Reporting.Annotation qualified as A
 import Reporting.Doc qualified as D
 import Reporting.Render.Code qualified as Code
 import Reporting.Report qualified as Report
+import System.Environment qualified as Environment
 import Prelude hiding (Char, String)
+
+-- DUMP
+
+-- | Under @GENG_DUMP_SYNTAX=<file>@, a module refused by the parser appends a
+-- line to the file: its path, a tab, and the error as @show@ writes it, so
+-- that a corpus case says which constructor it reaches (geng-lang
+-- @m4-self-host.md@ §SH38, Dnene201). The port's parser is held to the same
+-- constructors before its messages are.
+dump :: FilePath -> Error -> IO ()
+dump path err =
+  do
+    file <- Environment.lookupEnv "GENG_DUMP_SYNTAX"
+    case file of
+      Nothing -> return ()
+      Just f -> appendFile f (path ++ "\t" ++ show err ++ "\n")
 
 -- ALL SYNTAX ERRORS
 

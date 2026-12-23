@@ -417,21 +417,28 @@ crawlKnown env mvar sources docsNeed name source@(Source _ bytes) =
     _ ->
       crawlFile env mvar sources docsNeed name source
 
+-- | A module the parser refused, written to @GENG_DUMP_SYNTAX@ when it is set.
+badSyntax :: FilePath -> B.ByteString -> Syntax.Error -> IO Status
+badSyntax path source err =
+  do
+    Syntax.dump path err
+    return $ SBadSyntax path source err
+
 crawlFile :: Env -> MVar StatusDict -> Sources -> DocsNeed -> ModuleName.Raw -> Source -> IO Status
 crawlFile env@(Env _ _ projectType _ _ buildID locals _) mvar sources docsNeed expectedName (Source path source) =
   case Parse.fromByteString projectType source of
     Left err ->
-      return $ SBadSyntax path source err
+      badSyntax path source err
     Right modul@(Src.Module maybeActualName _ _ imports _ _ _ _ _ _ _ _ _ _ _ _ _) ->
       case maybeActualName of
         Nothing ->
-          return $ SBadSyntax path source (Syntax.ModuleNameUnspecified expectedName)
+          badSyntax path source $ Syntax.ModuleNameUnspecified expectedName
         Just name@(A.At _ actualName) ->
           if expectedName /= actualName
-            then return $ SBadSyntax path source (Syntax.ModuleNameMismatch expectedName name)
+            then badSyntax path source $ Syntax.ModuleNameMismatch expectedName name
             else
               if Name.isReservedModule actualName
-                then return $ SBadSyntax path source (Syntax.ModuleNameReserved name)
+                then badSyntax path source $ Syntax.ModuleNameReserved name
                 else
                   let deps = map (Src.getImportName . snd) imports
                       -- The interface has not been computed yet, so '_lastChange'

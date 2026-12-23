@@ -2238,8 +2238,17 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # not staged: most refusals come before a program exists, so there would be
     # no stage directory for a second process to read, and a build that failed
     # for that reason is indistinguishable here from one that refused the case.
+    # A case that pins a syntax error's constructor (`syntax-error`) has the
+    # binary write it, on a target its wording is recorded for, and it is
+    # compared after the text (`docs/m4-self-host.md` §SH38, Dnene204).
+    build_env = dict(case.meta.get("build-env") or {})
+    dump = ws.dir / "syntax-dump"
+    pins_syntax = "syntax-error" in case.meta and recorded(case, ws.target)
+    if pins_syntax:
+        dump.unlink(missing_ok=True)
+        build_env["GENG_DUMP_SYNTAX"] = str(dump)
     try:
-        proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout, case.meta.get("build-env"))
+        proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout, build_env or None)
     except subprocess.TimeoutExpired:
         return Result(case, ws.target.name, FAIL, "compiler timed out")
 
@@ -2254,10 +2263,7 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # The rejection is the specification; the wording is not. `expected.txt` is
     # checked only against the compiler it was recorded for, because Geng's
     # `Reporting/` will not phrase these the way stock Gren does.
-    recorded_for = case.meta.get("error-recorded-for", [])
-    if isinstance(recorded_for, str):
-        recorded_for = [recorded_for]
-    if ws.target.name not in recorded_for:
+    if not recorded(case, ws.target):
         return Result(case, ws.target.name, PASS, "rejected (wording unchecked)")
 
     # A compiler report is split across both streams — the rendered error on
@@ -2278,15 +2284,42 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # workspace's. The recording names the file (`reject/runtime-node-for-beam`).
     got = re.sub(r"-- FAILED TO READ OUTLINE - .*?(?=\n\n)", "-- FAILED TO READ OUTLINE - geng.toml", got, count=1, flags=re.S)
     want = drop_compiled_count(normalize(case.expected()))
-    if got == want:
-        return Result(case, ws.target.name, PASS)
-    return Result(
-        case,
-        ws.target.name,
-        FAIL,
-        "error text does not match the recording",
-        diff_text(want + "\n", got + "\n", "expected.txt", ws.target.name),
-    )
+    if got != want:
+        return Result(
+            case,
+            ws.target.name,
+            FAIL,
+            "error text does not match the recording",
+            diff_text(want + "\n", got + "\n", "expected.txt", ws.target.name),
+        )
+    if pins_syntax:
+        written = dump.read_text().splitlines() if dump.exists() else []
+        shown = [line.split("\t", 1)[1] for line in written if "\t" in line]
+        if shown != [case.meta["syntax-error"]]:
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                "the parser's error is not the constructor the case pins",
+                diff_text(case.meta["syntax-error"] + "\n", "\n".join(shown) + "\n", "case.json", ws.target.name),
+            )
+    return Result(case, ws.target.name, PASS)
+
+
+def recorded(case: Case, target: "Target") -> bool:
+    """Whether `expected.txt` records this target's wording."""
+    recorded_for = case.meta.get("error-recorded-for", [])
+    if isinstance(recorded_for, str):
+        recorded_for = [recorded_for]
+    return target.name in recorded_for
+
+
+def runs_on(case: Case, target: "Target") -> bool:
+    """A case whose subject is its wording alone (`runs-where-recorded`) runs
+    only on the targets that record it. A syntax error is the front's, and the
+    front is the same on every `geng-*` target, so running it on the others
+    would refuse it 22 more times and check nothing more (§SH38, Dnene204)."""
+    return case.meta.get("runs-where-recorded") is not True or recorded(case, target)
 
 
 def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
@@ -2689,9 +2722,12 @@ def main() -> int:
 
     results: list[Result] = []
     for target in targets:
+        mine = [c for c in cases if runs_on(c, target)]
+        if not mine:
+            continue
         print(f"\n=== {target.name} — {target.description}")
         target.prepare()
-        workers = max(1, min(args.jobs, len(cases)))
+        workers = max(1, min(args.jobs, len(mine)))
         pool = [Workspace(target, i) for i in range(workers)]
         free: list[Workspace] = list(pool)
 
@@ -2703,7 +2739,7 @@ def main() -> int:
                 free.append(ws)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-            for r in ex.map(work, cases):
+            for r in ex.map(work, mine):
                 results.append(r)
                 mark = {
                     PASS: "  ok  ",

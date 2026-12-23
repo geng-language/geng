@@ -9028,6 +9028,19 @@ every milestone piece starts (a survey that is meant to find things):
       `Terminal.Native.nurseryOf` reads the manifest a second time instead.
       When stage 0 is a release with the field, the field replaces the
       read.
+- [ ] **The Geng parser takes six programs the binary refuses**
+      (`m4-self-host.md` §SH38): an `infix` declaration outside a kernel
+      package, `instance` without `where`, `"\u{1F}"`, and an `else` or a
+      record's or record type's `}` in column 1. The cases are
+      `corpus/reject/syntax-*`, without `"parses": false`; the parser's port
+      (P4 step 5, Dnene202) refuses them, and then each case says it. `geng
+      fmt` formats the last three into programs the binary builds.
+- [ ] **`accept/builder-outgrown` overflowed node's stack once on
+      `geng-hs-spec`** (`m4-self-host.md` §SH38), in `Array.foldlHelp`,
+      during a full gate run (1 of 11,408 case-runs); alone it passes five
+      times of five. Not yet measured: how close its recursion is to node's
+      limit, and whether a loaded machine's later optimization is what
+      tips it.
 - [ ] **Lint refuses what `float` writes for two of the front end's
       definitions** (`m4-self-host.md` §SH20). With `GENG_CORE_LINT=1`, the
       binary stops after `float` on `compiler/`'s program: `name` shadows a
@@ -9110,6 +9123,12 @@ every milestone piece starts (a survey that is meant to find things):
       leanings, Dnene199 to Dnene203: interfaces as a `.proto` schema, one
       module at a time, Dgmk102 for syntax errors too, the pipeline's order
       with each piece held to its oracle, and the front in the worker.*
+      *2026-12-22, on nene (`m4-self-host.md` §SH38): step 1's first round.
+      295 syntax cases pin the binary's report and constructor for 290 of
+      `Error/Syntax`'s 314 constructors, every one the parser can reach, and
+      82 of its 83 literal titles; they run on `geng-hs` only (Dnene204).
+      The renderer's own branches are 77% run; the cases for the rest come
+      next.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

@@ -214,6 +214,7 @@ harness and `geng profile` set some.
 | `GENG_DUMP_SOLVE` | directory | Each module's constraint before the solve, and the result as text, for the solver in Geng (`m4-self-host.md` §SH12; goes with P4). |
 | `GENG_DUMP_SOLVE_BRIEF` | set | With `GENG_DUMP_SOLVE`: the text without alias bodies or aliased records' fields. |
 | `GENG_DUMP_SOLVE_TIMES` | set | With `GENG_DUMP_SOLVE`: only each module's solve time, `.solve.ns`. |
+| `GENG_DUMP_SYNTAX` | file | A module the parser refuses appends a line: its path, a tab, and the error as Haskell's `show` writes it, which a `syntax-*` corpus case pins (`m4-self-host.md` §SH38; goes with P4). |
 | `GENG_LINK_ROOTS` | `exports` | Link from every export instead of `main`; for measurement. |
 | `GENG_CORE_PASSES` | `none` or a list | Which Core passes run. |
 | `GENG_SPECIALIZE_STRICT` | `1` | Refuse a program that still has a witness (D127). |

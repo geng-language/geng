@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 295 cases reaching 290 of the 314 constructors, every one the parser can reach (§SH38, Dnene204).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -2505,3 +2505,99 @@ Gilbert took all five leanings of §SH36 (2026-12-22):
   the front and the passes go with the binary; the command line's thread
   stays as it is. Once the host is native (Dnene187) a native program's own
   stack is that size, and the worker is no longer needed for it.
+
+## SH38 · P4 step 1: the binary's syntax errors pinned (2026-12-22, on nene)
+
+Dnene201 asks for a corpus case for every `Error/Syntax` constructor the
+parser can reach before the parser's errors are ported. This section counts
+the constructors, says which the parser can reach, and pins each of those.
+
+**The constructors.** `Reporting/Error/Syntax.hs` declares 314 error
+constructors over 34 types, and `Parse.Symbol`'s `BadOperator` adds five
+(§SH36's 296 over 37 was counted differently; this count is read off the
+data declarations). The binary now writes which constructor a refused
+module reached: under `GENG_DUMP_SYNTAX=<file>`, `Build.crawlFile` appends
+the module's path and the error as `show` writes it
+(`Reporting.Error.Syntax.dump`). The probes behind the cases were built
+with it, and each case pins what it writes.
+
+**Which the parser can reach.** 290 of the 314. The other 24, read off the
+parser:
+
+- *never raised:* `AttributeIndentName`, `InstanceIndentWhere`,
+  `ExpressionBadEnd`, `ParenthesizedIndentExpr`;
+- *only in a kernel package:* `Infix`, since `chompInfixes` runs only
+  where `isKernel` holds, and a corpus case cannot be one;
+- *masked:* 19 are raised as an empty error, first in an alternative of a
+  `oneOf` (which reports its own error when every alternative fails
+  empty), a `oneOfWithFallback` (which takes its fallback), or a
+  `lookAhead` (which rewinds): `ImportStart`, `ImportAs`, `ImportExposing`;
+  `ClassName`, `ClassIndentName`, `ClassWhere`, `ClassIndentWhere`,
+  `InstanceIndentHead` (behind `classDeclAhead`, `classBodyAhead` and
+  `instanceDeclAhead`); `ClassMethodAlignment`, `InstanceMethodAlignment`,
+  `CasePatternAlignment`, `LetDefAlignment` (`checkAligned` first in a
+  fallback); `CT_Name`, `CT_Bar`, `CT_IndentBar`, `Dot`, `RecordPipe`,
+  `PRecordEquals` and `PIndentStart`.
+
+**The cases.** 295 new reject cases, `corpus/reject/syntax-*`, one for
+every distinct pair of a constructor path (positions and names aside) and
+a report title, found from 426 probes. They reach 289 constructors;
+`reject/module-under-ext` already reaches `ModuleNameReserved`, which needs
+a second module. The title is in the pair because the renderer reads the
+source at the error as well as the constructor: `ModuleBadEnd` alone is
+eight cases, from `UNEXPECTED SEMICOLON` to `WEIRD DECLARATION`. With the
+cases already there, the corpus reaches 82 of the 83 titles the renderer
+writes as literals; the 83rd is `BAD INFIX`, a kernel package's. A case is
+named for its innermost constructor and as many enclosing ones as make it
+unique (`syntax-record-equals`, `syntax-has-tab-in-def-space`), with its
+title after it when two cases share a path
+(`syntax-module-bad-end-unexpected-semicolon`).
+
+**Dnene204 · A syntax case runs only where its wording is recorded, and
+pins its constructor.** Its `case.json` says `"runs-where-recorded": true`,
+`"error-recorded-for": ["geng-hs"]` and `"syntax-error"`, the constructor
+as the binary shows it. `run.py` does not list such a case on another
+target: the parse is the same binary on every `geng-*` target, so the other
+22 would refuse it again and check nothing more, and 295 cases on 23
+targets is 6,785 builds where 295 do. On `geng-hs` the build runs under
+`GENG_DUMP_SYNTAX`, and after the text the constructor is compared. The
+295 take 20 s at 16 jobs. The constructor is what the parser's port is held
+to first (Dnene201's "the Geng parser's errors refined to carry the same
+contexts"); the text is what the renderer's is held to after.
+
+**What the cases do not reach yet.** The binary built with `-fhpc` on
+`Reporting/Error/Syntax.hs` alone, every single-module reject case run
+through it (452, the syntax cases among them), and `hpc report`: 78% of the
+renderer's expressions (8,532 of 10,810) and 77% of its alternatives (381
+of 490) run. What does not run is mostly what the renderer says about the
+token at the error, a keyword or a closing bracket or a capital letter,
+which a case reaches only by having that token there. Those cases come
+next, found by putting each kind of token at each case's error and keeping
+the variants that run code no case runs.
+
+**Found on the way: the Geng parser takes programs the binary refuses.**
+Six of the cases parse in `std/compiler`'s parser, so their `case.json`
+does not say `"parses": false`, and the port has to refuse them:
+
+| case | the program | the binary |
+|---|---|---|
+| `syntax-pstart-in-pparenthesized-pattern-in-decl-def-arg` | `infix left 6 (+) = add` in an application | an infix declaration is a kernel package's; elsewhere it is a definition of `infix` |
+| `syntax-instance-where` | `instance C Int` and a method, without `where` | `instance` and an upper-case name commit to an instance |
+| `syntax-bad-unicode-length` | `"\u{1F}"` | a code point is four to six digits |
+| `syntax-if-indent-else-weird-else-branch` | `else` in column 1 | `WEIRD ELSE BRANCH` |
+| `syntax-record-indent-end-need-more-indentation` | a record's `}` in column 1 | `NEED MORE INDENTATION` |
+| `syntax-trecord-indent-end-need-more-indentation` | a record type's `}` in column 1 | `NEED MORE INDENTATION` |
+
+`geng fmt` formats the last three into programs the binary builds, so today
+the formatter repairs a program the compiler refuses. The seventh case that
+parses, `syntax-module-name-mismatch`, is refused after the parse, as it
+should be.
+
+**Measured beside it.** Every gate but `fmt-fuzz` and `scaling` with the
+276 cases of the first round, 8,974 s: 20 of 21 pass. `run` failed one
+case-run of 11,408, `accept/builder-outgrown` on `geng-hs-spec`, node's
+`Maximum call stack size exceeded` in `Array.foldlHelp`; it passes alone,
+five times of five, and has nothing to do with a reject case. A recursion
+that near node's stack limit fails only when V8 has not yet optimized it,
+which a loaded machine delays; that is a guess, not a measurement, and the
+register holds it. `scaling` alone after.
