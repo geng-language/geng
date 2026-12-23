@@ -269,11 +269,12 @@ SUITES = [
     # 549 since releasing.md §RL22.18: Runtime.built is every runtime isBuilt
     # says yes to, linux and windows included, and builtNames says so.
     # 552 since releasing.md Dnene176: a name may hold ~, a host may not, and
-    # escapePath gives ~ as _t.
+    # escapePath gives ~ as _t. 555 since m4-lemmas.md §LM13: `@trusted` on an
+    # annotated value, refused without an annotation and on a custom type.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 552, "failed": 0})],
+        [Run("Main", {"passed": 555, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -509,8 +510,9 @@ SUITES = [
         "std/format/tests",
         # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`. 405 since
         # syntax.md Dnene139: `NegativePatterns/`. 406 since releasing.md
-        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`.
-        [Run("Main", {"passed": 406, "failed": 0})],
+        # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`. 407
+        # since m4-lemmas.md §LM13: `Attributes/TrustedAttribute`.
+        [Run("Main", {"passed": 407, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`

@@ -8,6 +8,7 @@ module Geng.Refine.Check.Results exposing
     , isFallback
     , isInvariantLost
     , isTopLevel
+    , isTrusted
     , isUnusedReason
     , mergeRepeats
     , outcomeText
@@ -438,6 +439,18 @@ isInvariantLost : About -> Bool
 isInvariantLost about =
     when about is
         InvariantLost _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a goal is a `@trusted` function's promise of its result, assumed
+and not asked (`m4-lemmas.md` §LM13). -}
+isTrusted : About -> Bool
+isTrusted about =
+    when about is
+        Trusted _ ->
             True
 
         _ ->

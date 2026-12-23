@@ -7,6 +7,7 @@ module Gren.Package
   ( Name,
     isKernel,
     isFirstParty,
+    isStandardName,
     isValid,
     toChars,
     toFilePath,

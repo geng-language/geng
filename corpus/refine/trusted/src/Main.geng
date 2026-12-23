@@ -1,0 +1,38 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+import TrustedProbe
+
+-- §LM13: what `TrustedProbe`'s `@trusted` functions promise of their results
+-- is assumed at each call, as any signature's is, and what they ask of their
+-- arguments is asked of each caller, as any signature's is.
+
+
+{-| Proved: the read is in bounds by `indexOfLargest`'s trusted promise. -}
+largest : (xs : Array Int where 1 <= Array.length xs) -> Int
+largest xs =
+    Array.getProven (TrustedProbe.indexOfLargest xs) xs
+
+
+{-| Proved, by `mc91`'s trusted promise. -}
+atLeast91 : Int -> (r : Int where 91 <= r)
+atLeast91 n =
+    TrustedProbe.mc91 n
+
+
+{-| Refuted: a trusted function's arguments are asked of its caller. -}
+ofNothing : Int
+ofNothing =
+    TrustedProbe.indexOfLargest []
+
+
+{-| `careless` is called with an index in range, but what its own body reads
+is its own business, asked there whatever the caller passes. -}
+inRange : (r : Int where 0 <= r)
+inRange =
+    TrustedProbe.careless 1 [ 4, -5 ]
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

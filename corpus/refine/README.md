@@ -27,6 +27,14 @@ recursion is shown to end, with what goes down there, and refused otherwise.
 It has one recursion of each kind the check tells apart; `core`'s 14 such
 calls are among its goals.
 
+`trusted/` is `@trusted`'s case (`docs/m4-lemmas.md` §LM13). Only a standard
+package may write the attribute, so the case has a `std/` of its own:
+`refine.py` builds a case that has one with a standard library in its work
+directory, which holds the case's packages (here `trusted-probe`) beside
+links to the repository's. Each trusted promise is a `not checked` line that
+refuses nothing, and callers rely on it. What a caller passes and what the
+body reads are asked as anywhere.
+
 `core-unproved/Main.geng` is not a case of its own (it has no `src/`): it
 trusts `Array.findIndex`'s result refinement, and `refine.py` builds it
 against a copy of `core` whose `findIndex` answers past the end, which must

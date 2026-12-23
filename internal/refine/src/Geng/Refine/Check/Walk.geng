@@ -20,7 +20,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Apply exposing (freshFor)
 import Geng.Refine.Check.Calls exposing (stripLambda)
-import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, callbacksAt, functionType, resultTail)
+import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, callbacksAt, functionType, hasPredicate, isResult, isResultSlot, resultTail)
 import Geng.Refine.Check.Facts exposing (binderKey, enter, factOf, isJust, newGoal, notChecked, qualKey)
 import Geng.Refine.Check.Goals exposing (emptyPartIndex)
 import Geng.Refine.Check.Invariants exposing (assumeInvariant)
@@ -395,8 +395,25 @@ refined ctx env written loopInfo bind state =
                         |> Array.map (\c -> factOf c.formula ("inferred for the loop `" ++ bind.binder.name ++ "`"))
                    )
 
+        -- a `@trusted` function's own promise of its result is assumed and
+        -- not asked (`m4-lemmas.md` §LM13, Dbee13): every other obligation in
+        -- its body is, as in any definition
+        trusted =
+            env.definition == bind.binder.name && Dict.member bind.binder.name ctx.trusted
+
         tail =
-            resultTail (Result env.definition) names sig.named (functionType sig.binder.type_ |> Maybe.map .result)
+            if trusted then
+                Nothing
+
+            else
+                resultTail (Result env.definition) names sig.named (functionType sig.binder.type_ |> Maybe.map .result)
+
+        -- the promise it makes, as written, for its line in the report
+        promised =
+            sig.named
+                |> Array.keepIf (\n -> (isResult n.path || isResultSlot n.path) && hasPredicate n)
+                |> Array.map .source
+                |> String.join " && "
 
         inner =
             { env
@@ -424,6 +441,12 @@ refined ctx env written loopInfo bind state =
 
     else
         argued.state
+            |> (if trusted then
+                    notChecked env sig.binder.span (Trusted bind.binder.name) promised "it is declared `@trusted`"
+
+                else
+                    identity
+               )
             |> argumentElements origin names argTypeAt valueAt sig.named
             |> argumentMembers inner names sig.named
             |> eval ctx inner tail lambda.body

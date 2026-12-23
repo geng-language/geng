@@ -516,7 +516,11 @@ data Module = Module
     -- @m4-refine-wrap.md@ §WR11): the refinement checker asks their
     -- refinements and does not require them. Nothing names one, so no pass
     -- needs them.
-    _moduleCandidates :: ![QualName]
+    _moduleCandidates :: ![QualName],
+    -- | The bindings declared @\@trusted@, sorted by name (geng-lang
+    -- @m4-lemmas.md@ §LM13): the refinement checker assumes their
+    -- refinements and does not prove them. No pass needs them.
+    _moduleTrusted :: ![QualName]
   }
   deriving (Eq, Show)
 

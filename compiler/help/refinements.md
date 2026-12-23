@@ -1304,6 +1304,28 @@ halfFull r =
 A candidate must refine something, may not be exposed, and nothing may
 name it, so it never runs and no caller relies on what it could not show.
 
+### Assumed without proof: `@trusted`
+
+`@trusted` before an annotated value of a standard package has the checker
+assume what its annotation promises of its result, without showing it:
+every caller relies on the promise, as on any signature's, and the report's
+line for it says `not checked: it is declared @trusted`, which refuses
+nothing.
+
+```geng
+@trusted
+indexOfLargest :
+    (xs : Array Int where 1 <= Array.length xs)
+    -> (r : Int where 0 <= r && r < Array.length xs)
+```
+
+Only the promise is trusted. What the arguments must be is still asked of
+each caller, and everything the body asks of what it calls is still
+checked. A trusted function is trusted to answer, too, so its recursion is
+not followed. A false promise is a hole in every program that relies on
+it, so a trusted value must refine something, and only the standard
+library may write one.
+
 ### The report as JSON, for tools
 
 `GENG_REFINE_JSON=<file>` has `geng make` write every goal it checked,

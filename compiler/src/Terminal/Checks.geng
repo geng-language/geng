@@ -4,7 +4,7 @@ module Terminal.Checks exposing (Config, report)
 refinement checker shows of a program's own code, from the goals
 `Terminal.Refine.checks` gives it.
 
-Each goal is in one of four groups (Dnene20):
+Each goal is in one of five groups (Dnene20):
 
   - **checks hold**: a refined condition met, or a sum that cannot wrap;
   - **never runs**: a fallback no values reach (a `Nothing` or `Err` branch,
@@ -12,7 +12,9 @@ Each goal is in one of four groups (Dnene20):
   - **can run**: a fallback, with values that reach it;
   - **open**: a check refuted or undecided, a fallback undecided, and a
     sum that may wrap where it cost a loop an inferred invariant
-    (geng-lang `m4-refine-wrap.md` §WR99), which never refuses a build.
+    (geng-lang `m4-refine-wrap.md` §WR99), which never refuses a build;
+  - **trusted**: what a standard package's `@trusted` function promises of
+    its result, assumed and not checked (geng-lang `m4-lemmas.md` §LM13).
 
 A type invariant asked where a record is built or updated holds once per
 update, so it is counted apart; a loop's inferred invariant is not counted.
@@ -104,6 +106,9 @@ item g =
 
             kind =
                 when g.about is
+                    Goal.Trusted _ ->
+                        "trusted"
+
                     Goal.Fallback _ ->
                         "fallback"
 
@@ -165,7 +170,12 @@ item g =
                         ""
 
             verdict =
-                if kind == "reason" then
+                if kind == "trusted" then
+                    -- assumed and not asked (m4-lemmas.md §LM13): listed, and
+                    -- never open
+                    "trusted"
+
+                else if kind == "reason" then
                     -- a reason no `meant` uses (TO23)
                     "unused"
 
@@ -342,7 +352,7 @@ holdMeant items =
 
 
 type alias Totals =
-    { held : Int, never : Int, reach : Int, open : Int, kept : Int, meantCount : Int, stale : Int, unused : Int }
+    { held : Int, never : Int, reach : Int, open : Int, kept : Int, meantCount : Int, stale : Int, unused : Int, trusted : Int }
 
 
 totals : Array Item -> Totals
@@ -373,10 +383,13 @@ totals items =
             else if i.verdict == "unused" then
                 { t | unused = t.unused + 1 }
 
+            else if i.verdict == "trusted" then
+                { t | trusted = t.trusted + 1 }
+
             else
                 t
         )
-        { held = 0, never = 0, reach = 0, open = 0, kept = 0, meantCount = 0, stale = 0, unused = 0 }
+        { held = 0, never = 0, reach = 0, open = 0, kept = 0, meantCount = 0, stale = 0, unused = 0, trusted = 0 }
         items
 
 
@@ -431,6 +444,12 @@ render program items =
                             else
                                 ""
                            )
+
+                else
+                    ""
+               )
+            ++ (if t.trusted > 0 then
+                    "    " ++ String.fromInt t.trusted ++ " trusted"
 
                 else
                     ""
@@ -506,6 +525,9 @@ moduleLines name its =
 
                         else if i.verdict == "unused" then
                             Just (line "UNUSED" (d ++ ":" ++ String.fromInt i.row) ("the reason " ++ withWords i ++ " is used by no meant"))
+
+                        else if i.verdict == "trusted" then
+                            Just (line "trusted" (d ++ ":" ++ String.fromInt i.row) (i.about ++ ", assumed and not checked"))
 
                         else
                             Nothing
@@ -726,6 +748,7 @@ writeJson config items =
                                     , { key = "reach", value = Encode.int t.reach }
                                     , { key = "open", value = Encode.int t.open }
                                     , { key = "invariantsKept", value = Encode.int t.kept }
+                                    , { key = "trusted", value = Encode.int t.trusted }
                                     ]
                           }
                         , { key = "modules"

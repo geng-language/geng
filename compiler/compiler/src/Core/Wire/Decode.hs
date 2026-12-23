@@ -1086,6 +1086,15 @@ moduleBodyP =
     if List.sort candidates /= candidates || length (List.nub candidates) /= length candidates
       then failAt candidatesAt "candidates is not sorted by name, or names one binding twice"
       else pure ()
+    trustedAt <- offset
+    trusted <- repQual "trusted" 23
+    case [q | q@(QualName home n) <- trusted, home /= name || not (Set.member n bound)] of
+      [] -> pure ()
+      QualName home n : _ ->
+        failAt trustedAt ("trusted names " ++ Name.toChars (ModuleName._module home) ++ "." ++ Name.toChars n ++ ", which is not a binding of this module")
+    if List.sort trusted /= trusted || length (List.nub trusted) /= length trusted
+      then failAt trustedAt "trusted is not sorted by name, or names one binding twice"
+      else pure ()
     pure
       Module
         { _moduleName = name,
@@ -1104,7 +1113,8 @@ moduleBodyP =
           _moduleTyped = typed,
           _moduleMeasures = measures,
           _moduleMeant = meant,
-          _moduleCandidates = candidates
+          _moduleCandidates = candidates,
+          _moduleTrusted = trusted
         }
 
 -- | A @meant@ mark (geng-lang @m4-refine-t1.md@ TO23): its reason and its

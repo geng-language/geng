@@ -180,5 +180,6 @@ modul defs =
       Core._moduleSignatures = [],
       Core._moduleTyped = [],
       Core._moduleMeant = [],
-      Core._moduleCandidates = []
+      Core._moduleCandidates = [],
+      Core._moduleTrusted = []
     }

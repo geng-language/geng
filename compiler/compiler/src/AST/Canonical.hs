@@ -458,7 +458,12 @@ data Module = Module
     -- its elements, with those names (geng-lang @m4-refine-wrap.md@ §WR62,
     -- Dgmk40), each at @[Arg 0, Field f, Element]@ or its key's: part of
     -- the constructor's contract, as '_ctorRefinements' is.
-    _ctorElements :: Map.Map Name [Refinement]
+    _ctorElements :: Map.Map Name [Refinement],
+    -- | The values declared under @\@trusted@ (geng-lang @m4-lemmas.md@
+    -- §LM13), held to a trusted value's rules: lowering lists them in Core,
+    -- and the refinement checker assumes their refinements without proving
+    -- them.
+    _trusted :: Set.Set Name
   }
 
 -- | A fallback marked as meant (geng-lang @m4-refine-t1.md@ TO23): the

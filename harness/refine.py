@@ -99,7 +99,25 @@ source-directories = ["{src}"]
 """
 
 
-def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str, str]:
+def standard_library(case: Path, work: Path) -> Path:
+    """The standard library a case is built with: the repository's, or for a
+    case with a `std` of its own, one in its work directory holding the
+    case's packages beside the repository's. Only a standard package may
+    write `@trusted` (corpus/refine/trusted, m4-lemmas.md §LM13, Dbee8)."""
+    own = case / "std"
+    if not own.is_dir():
+        return REPO / "std"
+    std = work / "std"
+    shutil.rmtree(std, ignore_errors=True)
+    std.mkdir(parents=True)
+    for package in (REPO / "std").iterdir():
+        (std / package.name).symlink_to(package)
+    for package in own.iterdir():
+        shutil.copytree(package, std / package.name)
+    return std
+
+
+def env(work: Path, with_core: bool = False, explain: bool = False, std: Path = REPO / "std") -> dict[str, str]:
     e = dict(os.environ)
     if with_core:
         e["GENG_REFINE_CORE"] = "1"
@@ -110,7 +128,7 @@ def env(work: Path, with_core: bool = False, explain: bool = False) -> dict[str,
         e["GENG_REFINE_EXPLAIN"] = "1"
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
-    e["GENG_STD"] = str(REPO / "std")
+    e["GENG_STD"] = str(std)
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
@@ -151,7 +169,7 @@ def report(case: Path) -> tuple[str | None, str]:
     proc = subprocess.run(
         ["node", str(FORK / "app"), "make", "Main", "--output=app"],
         cwd=work,
-        env=env(work, (case / "checks-core").exists(), (case / "explain").exists()),
+        env=env(work, (case / "checks-core").exists(), (case / "explain").exists(), standard_library(case, work)),
         capture_output=True,
         timeout=600,
     )
@@ -188,7 +206,7 @@ def every_module(case: Path) -> str | None:
     work.mkdir(parents=True)
     shutil.copytree(case / "src", work / "src")
     (work / "geng.toml").write_text(MANIFEST.format(src="src"))
-    e = env(work, (case / "checks-core").exists(), (case / "explain").exists())
+    e = env(work, (case / "checks-core").exists(), (case / "explain").exists(), standard_library(case, work))
     e["GENG_REFINE_EVERY_MODULE"] = "1"
     proc = subprocess.run(
         ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],

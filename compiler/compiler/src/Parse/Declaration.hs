@@ -54,6 +54,11 @@ data Decl
     -- "Parse.Module" collects; canonicalization holds it to a candidate's
     -- rules, and the checker asks its refinements without requiring them.
     Candidate (Maybe Src.DocComment) (A.Located Src.Value)
+  | -- | A value declaration under @\@trusted@ (geng-lang @m4-lemmas.md@
+    -- §LM13, Dbee8): an ordinary value, and a name "Parse.Module" collects;
+    -- canonicalization holds it to a trusted value's rules, and the checker
+    -- assumes its refinements without proving them.
+    Trusted (Maybe Src.DocComment) (A.Located Src.Value)
   | -- | A custom type under @\@affine@ (geng-lang @m4-own.md@ D921): an
     -- ordinary custom type, and a name "Parse.Module" collects for Core.
     Affine (Maybe Src.DocComment) (A.Located Src.Union)
@@ -140,6 +145,18 @@ declaration =
                 _ -> candidateNotOnValue start,
             candidateNotOnValue start
           ]
+      Just TrustedAttribute ->
+        -- An annotated value and nothing else, as after `@candidate`: what
+        -- is trusted is its annotation's refinements.
+        oneOf
+          E.DeclStart
+          [ do
+              ((decl, comments), end) <- valueDecl maybeDocs start
+              case decl of
+                Value docs value@(A.At _ (Src.Value _ _ _ (Just _) _)) -> return ((Trusted docs value, comments), end)
+                _ -> trustedNotOnValue start,
+            trustedNotOnValue start
+          ]
       Just AffineAttribute ->
         -- A custom type and nothing else (D944): a record is affine by its
         -- fields, so a type alias has nothing to declare, and a value is not a
@@ -189,6 +206,9 @@ data Attribute
   | -- | @\@candidate@, bare, on a value whose refinements are asked of the
     -- checker and not required (geng-lang @m4-refine-wrap.md@ §WR11).
     CandidateAttribute
+  | -- | @\@trusted@, bare, on a value of a standard package whose refinements
+    -- the checker assumes and does not prove (geng-lang @m4-lemmas.md@ §LM13).
+    TrustedAttribute
 
 chompAttribute :: Parser E.Decl (Maybe Attribute)
 chompAttribute =
@@ -209,6 +229,8 @@ chompAttribute =
             then Just MeasureAttribute <$ chompBareAttributeEnd
             else if name == Name.fromChars "candidate"
             then Just CandidateAttribute <$ chompBareAttributeEnd
+            else if name == Name.fromChars "trusted"
+            then Just TrustedAttribute <$ chompBareAttributeEnd
             else
               if name == Name.fromChars "prim"
                 then Just . Prim <$> chompPrimArg
@@ -402,6 +424,11 @@ candidateNotOnValue :: A.Position -> Space.Parser E.Decl (Decl, [Src.Comment])
 candidateNotOnValue (A.Position row col) =
   P.Parser $ \_ _ _ cerr _ ->
     cerr row col (E.DeclAttribute (E.AttributeCandidateNotOnValue row col))
+
+trustedNotOnValue :: A.Position -> Space.Parser E.Decl (Decl, [Src.Comment])
+trustedNotOnValue (A.Position row col) =
+  P.Parser $ \_ _ _ cerr _ ->
+    cerr row col (E.DeclAttribute (E.AttributeTrustedNotOnValue row col))
 
 measureNotOnValue :: A.Position -> Space.Parser E.Decl (Decl, [Src.Comment])
 measureNotOnValue (A.Position row col) =

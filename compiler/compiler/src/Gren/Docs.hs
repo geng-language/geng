@@ -745,7 +745,7 @@ precDecoder =
 -- exposed value with no annotation has no type to show, and is left out.
 -- 'fromModule', which publishing runs, keeps every refusal.
 fromModuleLenient :: Can.Module -> Module
-fromModuleLenient modul@(Can.Module name exports docs decls unions aliases classes _ binops _ _ _ _ _ _ _ _ _ _) =
+fromModuleLenient modul@(Can.Module name exports docs decls unions aliases classes _ binops _ _ _ _ _ _ _ _ _ _ _) =
   let exportDict =
         case exports of
           Can.Export dict -> dict
@@ -768,7 +768,7 @@ fromModuleLenient modul@(Can.Module name exports docs decls unions aliases class
     orElse (Left _) m = m
 
 fromModule :: Can.Module -> Either E.Error Module
-fromModule modul@(Can.Module _ exports docs _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) =
+fromModule modul@(Can.Module _ exports docs _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) =
   case exports of
     Can.ExportEverything region ->
       Left (E.ImplicitExposing region)
@@ -911,7 +911,7 @@ onlyInExports name (A.At region _) =
 -- module) or leniently ('fromModuleLenient': a gap is left empty, and an
 -- export that cannot be documented at all is left out).
 buildModule :: Bool -> Map.Map Name.Name (A.Located Can.Export) -> Comment -> Map.Map Name.Name Src.DocComment -> [(A.Region, Src.DocComment)] -> Can.Module -> Either E.Error Module
-buildModule lenient exportDict overview comments instanceComments (Can.Module name _ _ decls unions aliases classes instances infixes _ _ _ affines ctorRefinements measures _ _ _ ctorElements) =
+buildModule lenient exportDict overview comments instanceComments (Can.Module name _ _ decls unions aliases classes instances infixes _ _ _ affines ctorRefinements measures _ _ _ ctorElements _) =
   let types = gatherTypes decls Map.empty
       info = Info comments types unions aliases infixes affines ctorRefinements ctorElements classes name lenient
       exportsChecked

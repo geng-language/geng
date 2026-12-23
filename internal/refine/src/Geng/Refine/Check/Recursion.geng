@@ -65,7 +65,6 @@ import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
 
 
-
 -- GROUPS
 
 
@@ -291,7 +290,16 @@ owing : (String -> Bool) -> Dict String Recursion -> Dict String Recursion
 owing promises groups =
     let
         owed =
-            Dict.foldl (\k r acc -> if promises k then Dict.set r.group {} acc else acc) Dict.empty groups
+            Dict.foldl
+                (\k r acc ->
+                    if promises k then
+                        Dict.set r.group {} acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                groups
     in
     Dict.keepIf (\_ r -> Dict.member r.group owed) groups
 
@@ -300,7 +308,16 @@ owingLocal : (Core.Binder -> Bool) -> Array Core.Bind -> Dict String Recursion -
 owingLocal promisesLocal binds groups =
     let
         promised =
-            Array.foldl (\b acc -> if promisesLocal b.binder then Dict.set (localKey b.binder) {} acc else acc) Dict.empty binds
+            Array.foldl
+                (\b acc ->
+                    if promisesLocal b.binder then
+                        Dict.set (localKey b.binder) {} acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                binds
     in
     owing (\k -> Dict.member k promised) groups
 
@@ -615,7 +632,6 @@ children e =
             []
 
 
-
 -- QUANTITIES
 
 
@@ -671,7 +687,19 @@ quantities params =
 
         diffs =
             if Array.length ints > 1 && Array.length ints <= differencesUpTo then
-                Array.mapAndFlatten (\hi -> Array.mapAndFlatten (\lo -> if hi /= lo then [ QDiff { hi = hi, lo = lo } ] else []) ints) ints
+                Array.mapAndFlatten
+                    (\hi ->
+                        Array.mapAndFlatten
+                            (\lo ->
+                                if hi /= lo then
+                                    [ QDiff { hi = hi, lo = lo } ]
+
+                                else
+                                    []
+                            )
+                            ints
+                    )
+                    ints
 
             else
                 []
@@ -806,7 +834,6 @@ valueOf values q =
 
                 _ ->
                     Nothing
-
 
 
 -- A CALL
@@ -967,7 +994,6 @@ arcBetween env a b state =
 
         _ ->
             { arc = Nothing, state = state }
-
 
 
 -- THE REPORT

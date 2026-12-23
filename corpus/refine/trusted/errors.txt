@@ -1,0 +1,44 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`indexOfLargest` requires this of its argument `xs`:
+
+    1 <= Array.length xs
+
+and I cannot show it here:
+
+26|     TrustedProbe.indexOfLargest []
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 < Array.length the array at 26:33
+
+What I know here:
+
+    Array.length the array at 26:33 == 0    an array's own length
+
+With `Array.length the array at 26:33 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT ------------ std/trusted-probe/src/TrustedProbe.geng
+
+`getProven` requires this of its argument `i`:
+
+    0 <= i && i < Array.length array
+
+and I cannot show it here:
+
+36|     max 0 (Array.getProven i xs)
+              ^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= i && i < Array.length xs
+
+I know nothing here that bears on it.
+
+With `i = -1`, it is False.
+
+This is in trusted-probe 0.1.0, a dependency, and this project cannot fix it.
+Its author can, or another version of trusted-probe may prove it.
+

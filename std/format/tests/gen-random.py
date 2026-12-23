@@ -1863,6 +1863,9 @@ class Gen:
         self.measures_rng = random.Random(hash(rng.getstate()[1]) + 10)
         # a class method's doc comment (geng-lang geng-doc.md Dnene128)
         self.mdocs_rng = random.Random(hash(rng.getstate()[1]) + 11)
+        # `@trusted` over a signed value (geng-lang m4-lemmas.md §LM13),
+        # likewise.
+        self.trusted_rng = random.Random(hash(rng.getstate()[1]) + 12)
         self.mdoc_count = 0
         self.max_depth = max_depth
         self.crate = comment_rate
@@ -3045,6 +3048,8 @@ class Gen:
                 capability = "@candidate"
             if self.measures_rng.random() < 0.05 and not capability:
                 capability = "@measure"
+            if self.trusted_rng.random() < 0.05 and not capability:
+                capability = "@trusted"
         return Decl(name, params, body, sig=sig, sig_broken=sig_broken,
                     doc=doc, lead=lead, trailing=trailing,
                     arrow_comment=arrow_comment,

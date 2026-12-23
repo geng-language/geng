@@ -63,6 +63,7 @@ type Error
     | InlineNotOnValue
     | MeasureNotOnValue
     | CandidateNotOnValue
+    | TrustedNotOnValue
     | AttributeNeedsFreshLine
     | AttributeAfterExtern String
     | CapabilityWithoutAnnotation
@@ -115,6 +116,9 @@ errorToString error =
 
         CandidateNotOnValue ->
             "Expected a value declaration with a type annotation after '@candidate'"
+
+        TrustedNotOnValue ->
+            "Expected a value declaration with a type annotation after '@trusted'"
 
         AttributeNeedsFreshLine ->
             "Expected the declaration on the line after this attribute"
@@ -218,7 +222,7 @@ declarationValueParser { docs, start, attribute } =
         -- at the `@` a comment written after `@capability` sorted after it.
         Capability_ ->
             Parser.getPosition
-                |> Parser.andThen (\sigStart -> valueParser { capability = True, inline = False, measure = False, candidate = False } sigStart)
+                |> Parser.andThen (\sigStart -> valueParser { capability = True, inline = False, measure = False, candidate = False, trusted = False } sigStart)
                 |> Parser.andThen
                     (\value ->
                         when value is
@@ -240,7 +244,7 @@ declarationValueParser { docs, start, attribute } =
         Inline_ ->
             Parser.oneOf
                 [ Parser.getPosition
-                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = True, measure = False, candidate = False } sigStart)
+                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = True, measure = False, candidate = False, trusted = False } sigStart)
                     |> Parser.andThen
                         (\value ->
                             when value is
@@ -264,7 +268,7 @@ declarationValueParser { docs, start, attribute } =
         Measure_ ->
             Parser.oneOf
                 [ Parser.getPosition
-                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = True, candidate = False } sigStart)
+                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = True, candidate = False, trusted = False } sigStart)
                     |> Parser.andThen
                         (\value ->
                             when value is
@@ -288,7 +292,7 @@ declarationValueParser { docs, start, attribute } =
         Candidate_ ->
             Parser.oneOf
                 [ Parser.getPosition
-                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = False, candidate = True } sigStart)
+                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = False, candidate = True, trusted = False } sigStart)
                     |> Parser.andThen
                         (\value ->
                             when value is
@@ -307,17 +311,41 @@ declarationValueParser { docs, start, attribute } =
                 ]
                 |> Parser.map finish
 
+        -- `@trusted` (geng-lang `m4-lemmas.md` §LM13) is on an annotated
+        -- value and nothing else, as `@candidate` is.
+        Trusted_ ->
+            Parser.oneOf
+                [ Parser.getPosition
+                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = False, candidate = False, trusted = True } sigStart)
+                    |> Parser.andThen
+                        (\value ->
+                            when value is
+                                Value v ->
+                                    when v.signature is
+                                        Nothing ->
+                                            Parser.problem TrustedNotOnValue
+
+                                        Just _ ->
+                                            Parser.succeed value
+
+                                _ ->
+                                    Parser.succeed value
+                        )
+                , Parser.problem TrustedNotOnValue
+                ]
+                |> Parser.map finish
+
         NoAttribute ->
             Parser.oneOf
                 [ typeParser []
                 , classParser
                 , instanceParser
-                , valueParser { capability = False, inline = False, measure = False, candidate = False } start
+                , valueParser { capability = False, inline = False, measure = False, candidate = False, trusted = False } start
                 ]
                 |> Parser.map finish
 
 
-valueParser : { capability : Bool, inline : Bool, measure : Bool, candidate : Bool } -> SourcePosition.Position -> Parser Context Error DeclarationValue
+valueParser : { capability : Bool, inline : Bool, measure : Bool, candidate : Bool, trusted : Bool } -> SourcePosition.Position -> Parser Context Error DeclarationValue
 valueParser attributes start =
     Expr.letDefNamedParser
         |> Parser.mapError ExprError
@@ -329,6 +357,7 @@ valueParser attributes start =
                     , inline = attributes.inline
                     , measure = attributes.measure
                     , candidate = attributes.candidate
+                    , trusted = attributes.trusted
                     , signature =
                         Maybe.map
                             (\t ->
@@ -364,6 +393,7 @@ type Attribute
     | Inline_
     | Measure_
     | Candidate_
+    | Trusted_
     | Affine_
     | Derive (Array (SourcePosition.Located String))
     | Prim_ (SourcePosition.Located String)
@@ -399,6 +429,9 @@ attributeParser =
 
                         "candidate" ->
                             Parser.map (\_ -> Candidate_) bareAttributeEndParser
+
+                        "trusted" ->
+                            Parser.map (\_ -> Trusted_) bareAttributeEndParser
 
                         "extern" ->
                             Parser.map Extern_ (attributeArgsParser (externArgsParser (attributeAt name) False))

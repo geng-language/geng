@@ -84,6 +84,10 @@ data Error
     CandidateAsksNothing A.Region Name.Name
   | CandidateExposed A.Region Name.Name
   | CandidateUsed A.Region Name.Name
+  | -- | A @\@trusted@ whose annotation refines nothing, and one outside a
+    -- standard package (geng-lang @m4-lemmas.md@ §LM13, Dbee8).
+    TrustedPromisesNothing A.Region Name.Name
+  | TrustedOutsideStandard A.Region Name.Name
   | ConstraintNotAClass A.Region Name.Name
   | ConstraintVarUnbound A.Region Name.Name Name.Name
   | -- | A constraint on a variable the type uses only as a record's extension
@@ -711,6 +715,28 @@ toReport source err =
               "This uses `" ++ Name.toChars name ++ "`, which is declared `@candidate`:",
             D.reflow $
               "A candidate's refinements are asked, not proved, so nothing may call it, pass it on or otherwise use it: a refinement it could not show would become a fact its user relied on. Use a function without the attribute here."
+          )
+    TrustedPromisesNothing region name ->
+      Report.Report "TRUSTED PROMISES NOTHING" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "` is declared `@trusted`, and its annotation refines nothing:",
+            D.reflow $
+              "`@trusted` has the checker assume the refinements in a function's annotation without proving them. Refine something in it, as in `(r : Int where 0 <= r)`, or take the attribute away."
+          )
+    TrustedOutsideStandard region name ->
+      Report.Report "TRUSTED OUTSIDE THE STANDARD LIBRARY" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "` is declared `@trusted`, outside a standard package:",
+            D.reflow $
+              "A trusted refinement is assumed and never proved, so one that is false is a hole in every program that relies on it. For now only the standard library may write one. Take the attribute away, and show the refinement or leave it out."
           )
     MeasureBroken region name rule ->
       Report.Report "NOT A MEASURE" region [] $

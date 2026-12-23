@@ -90,7 +90,7 @@ import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, 
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Ops exposing (primOperation, primWrapper)
 import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
-import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
+import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
 import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, Operation(..), PrimWrapper, Walker(..))
 import Geng.Refine.Check.Values exposing (measureNames)
@@ -589,6 +589,11 @@ refused goals =
                 -- nothing it says is relied on, and nothing in it runs
                 False
 
+            else if isTrusted g.about then
+                -- a `@trusted` promise is assumed and not asked (geng-lang
+                -- m4-lemmas.md §LM13): its line says so, and refuses nothing
+                False
+
             else if isInvariantLost g.about then
                 -- a sum that cost a loop an inferred invariant (geng-lang
                 -- m4-refine-wrap.md §WR99): nothing written asked for it,
@@ -659,10 +664,25 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
         -- assumes a result refinement of its own group (Dbee5). Every
         -- top-level function of such a group, or with such a `let` group in
         -- it, is walked, so that every call around it is seen.
+        -- the module's `@trusted` functions (`m4-lemmas.md` §LM13, Dbee13):
+        -- a recursion through one relies on nothing the checker shows, so
+        -- the termination report does not follow it
+        trustedHere =
+            Array.foldl
+                (\q acc ->
+                    if q.home == m.name then
+                        Dict.set q.name {} acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                m.trusted
+
         followedHere =
             follow
                 { home = m.name
-                , promises = \k -> Dict.get k globals |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False
+                , promises = \k -> Basics.not (Array.any (\q -> qualKey q == k) m.trusted) && (Dict.get k globals |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False)
                 , promisesLocal = \b -> Dict.get (binderKey b) local |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False
                 }
                 m.defs
@@ -776,6 +796,7 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
             , walker = Walker { eval = eval, definition = definition }
             , recursion = followed
             , indirect = followedHere.indirect
+            , trusted = trustedHere
             }
 
         initial =

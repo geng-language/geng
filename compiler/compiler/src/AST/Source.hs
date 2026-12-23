@@ -278,12 +278,15 @@ data Module = Module
     _measures :: [(A.Located Name, String)],
     -- | The values declared under @\@candidate@ (geng-lang
     -- @m4-refine-wrap.md@ §WR11): refinements asked, not required.
-    _candidates :: [A.Located Name]
+    _candidates :: [A.Located Name],
+    -- | The values declared under @\@trusted@ (geng-lang @m4-lemmas.md@
+    -- §LM13): refinements assumed, not proved.
+    _trusted :: [A.Located Name]
   }
   deriving (Show)
 
 getName :: Module -> Name
-getName (Module maybeName _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) =
+getName (Module maybeName _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) =
   case maybeName of
     Just (A.At _ name) ->
       name

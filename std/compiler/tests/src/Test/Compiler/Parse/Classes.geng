@@ -336,6 +336,40 @@ suites =
                             = Empty
                         """
                 ]
+            , group "@trusted (geng-lang m4-lemmas.md §LM13)"
+                [ pure "on an annotated value" <| \_ ->
+                    """
+                    @trusted
+                    half : (n : Int where 0 <= n) -> (r : Int where r <= n)
+                    half n =
+                        n // 2
+                    """
+                        |> Run.run PD.parser Context.empty
+                        |> Result.map
+                            (\decl ->
+                                when decl.value is
+                                    PD.Value v ->
+                                        Just { trusted = v.trusted, candidate = v.candidate, measure = v.measure }
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Expect.equal (Ok (Just { trusted = True, candidate = False, measure = False }))
+                , pure "on a value without an annotation is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @trusted
+                        half n =
+                            n // 2
+                        """
+                , pure "on a custom type is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @trusted
+                        type Shape
+                            = Empty
+                        """
+                ]
             , group "@derive"
                 [ pure "on a custom type" <| \_ ->
                     expectDecl

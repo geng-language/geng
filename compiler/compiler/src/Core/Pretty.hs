@@ -58,6 +58,7 @@ moduleToBuilder opts m =
       section "inline" (map qual (_moduleInline m)),
       section "measures" (map qual (_moduleMeasures m)),
       section "candidates" (map qual (_moduleCandidates m)),
+      section "trusted" (map qual (_moduleTrusted m)),
       section "meant" (map (\(Meant reason s) -> qual reason <> " at " <> span_ s) (_moduleMeant m)),
       section "aliases" (map (alias opts) (_moduleAliases m)),
       section "files" (map fileEntry (Map.toList (_moduleFiles m))),

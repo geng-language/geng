@@ -5,7 +5,8 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee4. Section numbers are `LM`.
+Decisions are Dbee1 to Dbee13. Section numbers are `LM`. Built since: the
+termination check (§LM10, §LM12) and `@trusted` (§LM13).
 
 ## LM1 · The answer
 
@@ -324,7 +325,7 @@ nothing, and neither does a call out of its group.
 3. **`@trusted`**, as `@measure` and `@candidate` are carried (attribute,
    canonicalization, Core's list, the wire format, both parsers): a
    signature whose refinements are assumed and not proved, listed in the
-   report as trusted.
+   report as trusted. Built: §LM13.
 4. **`Set` and `Dict` contracts** (Dbee3), trusted, and `docs-model`
    re-run. `Set.set`'s, as a result refinement today's predicates can
    already write:
@@ -559,6 +560,122 @@ each, or `check.sh`'s own run), as must any golden file holding `core`'s
   (`go i` up to the length of an array the function was given). A captured
   value is the same at every call inside the group, so it is a constant, as
   a number is; Dbee11's bound written as a number is still open.
+  *Accepted 2026-12-23 (Gilbert).*
+
+## LM13 · `@trusted`, built (step 3)
+
+`@trusted` before an annotated value of a standard package has the checker
+assume what the annotation promises of the result, without showing it.
+Every caller relies on the promise, as it relies on any signature's. It is
+the axiom §LM5's table wanted, and Dbee3's `Set` and `Dict` contracts are
+its first users, which step 4 writes.
+
+```geng
+@trusted
+indexOfLargest : (xs : Array Int where 1 <= Array.length xs) -> (r : Int where 0 <= r && r < Array.length xs)
+```
+
+**Carried as `@candidate` is** (§WR11):
+- **Both parsers.** The Haskell parser has `Decl.Trusted`, and
+  `std/compiler` a value's `trusted` flag, with `TrustedNotOnValue`.
+- **Canonicalization.** `Src.Module` and the canonical module list the
+  trusted values. `Canonicalize/Trusted.hs` holds them to their rules.
+- **Core.** Core lists them sorted by name as `Module` field 23 of
+  `v7.proto`. It is a pure addition, so the version stays 7, and it is
+  printed only when there is one. `core-wire` reads and writes it
+  (`TrustedNotABinding`), and `Geng.Core.V7` is regenerated.
+- **The `wire` gate.** Its unknown-field row moves from 23 to 24, as it
+  moved for each field before.
+- **The formatter** lays `@trusted` out as it lays out `@candidate`, with an
+  `Attributes/TrustedAttribute` fixture. Its random generator writes
+  `@trusted` from a stream of its own, so the other streams are unchanged.
+
+**The rules**, each refused with its own error, in this order:
+1. The annotation refines something (`TRUSTED PROMISES NOTHING`).
+2. The package is a standard one, its name bare, which the front end
+   allows only for a package of the toolchain's `std` or of `GENG_STD`'s
+   (`TRUSTED OUTSIDE THE STANDARD LIBRARY`, Dbee8).
+
+The attribute anywhere but before an annotated value is `MISPLACED
+ATTRIBUTE`, in both parsers. Unlike a candidate, a trusted value may be
+exposed and called, since being relied on is its use. Pointing `GENG_STD`
+at a directory of one's own lets one's own package write `@trusted`. That
+is the same as editing the toolchain, and no other way in exists.
+
+- **Dbee13 · Only the promise is trusted.** Claude's, for Gilbert to see.
+  - **Assumed:** what a trusted function's annotation promises of its
+    result, and of the result's elements and payloads. It is never asked:
+    its `tail` is none.
+  - **Still asked of each caller:** what the function requires of its
+    arguments.
+  - **Still checked:** its body is walked as any definition's is, with the
+    argument refinements as facts. So a read, a call's argument and a sum's
+    width inside it are each asked and can refuse.
+  - **In the report:** the function has one line, `what f promises of its
+    result`, `not checked: it is declared @trusted`, which refuses nothing.
+    In the JSON it is `about.kind` `trusted`, with `of`.
+  - **Not followed by the termination check:** a trusted function's
+    recursion. It is trusted to answer, since a promise relied on by a
+    call that never answers is §LM4's hole, and trusting the promise
+    already trusts that.
+  - **Why the body is still checked:** what a standard package's author
+    vouches for is a fact that one function's code cannot show. A read
+    the author did not think about is a different question.
+
+**The harness.** A refine case with a `std` directory of its own is built
+with a standard library in its work directory. That library holds the
+case's packages beside symbolic links to the repository's
+(`refine.py`'s `standard_library`). So a case can be a standard package
+that writes `@trusted`, as nothing else can.
+
+**Held by:**
+- `corpus/refine/trusted`, whose package `trusted-probe` has three trusted
+  functions:
+  - `indexOfLargest`: a fold the checker does not follow into an index,
+    whose promise proves `Main.largest`'s read. `indexOfLargest []` is
+    refuted at its argument.
+  - `careless`: its body's unbounded read is refuted, inside the trusted
+    function.
+  - `mc91`: McCarthy's 91 function, whose promise proves `Main.atLeast91`,
+    and which has no termination line.
+- `corpus/reject/trusted-misplaced`, `trusted-outside-standard` and
+  `trusted-promises-nothing`.
+- The parser suite's three `@trusted` tests and the formatter's fixture.
+
+**Found on the way.** McCarthy's 91 function without the attribute, built
+as an application (`~/proofs-lab/mc91-plain`), is refused, but not by the
+termination check. Loop inference reads `mc91` as a loop and infers
+`n > 100` for it, which the outer call `mc91 (mc91 (n + 11))` cannot keep:
+the inner call's result is known only to be at least 91. Both termination
+lines there say `n goes down: proved`, at a call whose argument is
+`n + 11`. They are proved under the inferred `n > 100`, which contradicts
+the path to them (`n <= 100`), so they hold vacuously. The build is
+refused for the invariant, so nothing unsound is let through. But the line
+reads as if something went down, so it is in the register.
+
+**Measured** (2026-12-23, Beelink1's WSL):
+
+| gate or suite | result |
+|---|---|
+| `refine` | 139/139, `trusted` the new case |
+| suites | `compiler` 555 (552, and the three `@trusted` tests), `format` 407 (406, and `TrustedAttribute`), `refine` 318, `core` 1060 |
+| `wire` | passes: 1359 modules round-trip, the unknown-field row at 24 |
+| `proto` | `v7.proto` generates `Geng.Core.V7` exactly |
+| `core-golden` | 272 items, after recording again `core.String`'s three hash lines, which §LM12's `split` rewrite moved and step 2 did not record |
+| `fmt` | passes, after `geng fmt` on `Check.geng`, `Check/Results.geng` and step 2's `Check/Recursion.geng` |
+| `docs` | passes, after `corpus/ast`'s two cases gained `"trusted": false` (four lines) and the help page's example was broken under the width |
+| `run`, `-k reject`, `geng-hs` | 164 pass and 7 skip of 173. `extern-erlang-not-found` and `extern-erlang-shadows-otp` fail because they run `erlc`, which the WSL toolchain has not got |
+| `cabal test -f dev` | 571 examples, 0 failures |
+
+`geng report proofs TrustedProbe`, run in the probe package, counts `1
+checks hold … 1 open 3 trusted`, and gives each promise a `trusted` line
+that says it is assumed and not checked. `harness/wire/COVERAGE.txt` and
+`SIZES.txt` moved by a few nodes and 837 bytes, which is `split` too.
+
+**Not run here:** the gates that need the BEAM, clang or a browser, and the
+`simulation`, `own`, `embed`, `cache`, `scaling`, `oracle`, `quad` and
+`resolve` gates. §LM12's simulation recordings still need recording again
+on a machine with devbox's toolchain.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

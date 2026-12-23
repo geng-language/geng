@@ -572,7 +572,7 @@ processExternDecl modDecl root =
                 -- directly under the annotation.
                 when extern.definition is
                     Just def ->
-                        processFunctionBody { name = def.name, capability = False, inline = False, measure = False, candidate = False, signature = Nothing, args = def.args, body = def.body } withSignature
+                        processFunctionBody { name = def.name, capability = False, inline = False, measure = False, candidate = False, trusted = False, signature = Nothing, args = def.args, body = def.body } withSignature
 
                     Nothing ->
                         Ok withSignature
@@ -1095,8 +1095,8 @@ processFunctionDoc maybeLocString root =
 
 
 {-| Where a value's `@capability` (D258), `@inline` (D545), `@measure`
-(geng-lang `m4-refine-t1.md` TO14) or `@candidate` (`m4-refine-wrap.md`
-§WR11) attribute is, and
+(geng-lang `m4-refine-t1.md` TO14), `@candidate` (`m4-refine-wrap.md`
+§WR11) or `@trusted` (`m4-lemmas.md` §LM13) attribute is, and
 which it is, if it has one. The declaration's `start` is after its doc comment
 and before the attribute, so it is the `@`.
 -}
@@ -1113,6 +1113,9 @@ attributeOf modDecl =
 
     else if modDecl.value.value.candidate then
         Just { at = modDecl.start, text = "@candidate" }
+
+    else if modDecl.value.value.trusted then
+        Just { at = modDecl.start, text = "@trusted" }
 
     else
         Nothing

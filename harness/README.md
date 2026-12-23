@@ -359,6 +359,11 @@ prints diffs, and `--show CASE` and `--show-errors CASE` print a case's report
 and errors as they are now, which is how each file is checked by hand before
 it is written.
 
+A case with a `std/` of its own is built with a standard library in its work
+directory: the case's packages beside links to the repository's `std/`. That
+is how `trusted` is a standard package, the only kind that may write
+`@trusted` (`docs/m4-lemmas.md` §LM13).
+
 `GENG_REFINE_JSON` has the CLI write the same goals as JSON, for tools
 (`m4-refine-wrap.md` §WR10, Dgmk10). For every case the gate holds it to the
 report: it parses, is version 1, and has one goal for each line, in order,
