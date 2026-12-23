@@ -9127,8 +9127,9 @@ every milestone piece starts (a survey that is meant to find things):
       295 syntax cases pin the binary's report and constructor for 290 of
       `Error/Syntax`'s 314 constructors, every one the parser can reach, and
       82 of its 83 literal titles; they run on `geng-hs` only (Dnene204).
-      The renderer's own branches are 77% run; the cases for the rest come
-      next.*
+      The renderer's own branches were 77% run; 73 cases more, found by
+      varying each case's token at its error under `hpc`, make it 89% of
+      its alternatives and 90% of its expressions, 368 cases in all.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is

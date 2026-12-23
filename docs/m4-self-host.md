@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 295 cases reaching 290 of the 314 constructors, every one the parser can reach (§SH38, Dnene204).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -2558,25 +2558,37 @@ pins its constructor.** Its `case.json` says `"runs-where-recorded": true`,
 `"error-recorded-for": ["geng-hs"]` and `"syntax-error"`, the constructor
 as the binary shows it. `run.py` does not list such a case on another
 target: the parse is the same binary on every `geng-*` target, so the other
-22 would refuse it again and check nothing more, and 295 cases on 23
-targets is 6,785 builds where 295 do. On `geng-hs` the build runs under
+22 would refuse it again and check nothing more, and 368 cases on 23
+targets is 8,464 builds where 368 do. On `geng-hs` the build runs under
 `GENG_DUMP_SYNTAX`, and after the text the constructor is compared. The
-295 take 20 s at 16 jobs. The constructor is what the parser's port is held
+368 take 25 s at 16 jobs. The constructor is what the parser's port is held
 to first (Dnene201's "the Geng parser's errors refined to carry the same
 contexts"); the text is what the renderer's is held to after.
 
-**What the cases do not reach yet.** The binary built with `-fhpc` on
-`Reporting/Error/Syntax.hs` alone, every single-module reject case run
-through it (452, the syntax cases among them), and `hpc report`: 78% of the
-renderer's expressions (8,532 of 10,810) and 77% of its alternatives (381
-of 490) run. What does not run is mostly what the renderer says about the
-token at the error, a keyword or a closing bracket or a capital letter,
-which a case reaches only by having that token there. Those cases come
-next, found by putting each kind of token at each case's error and keeping
-the variants that run code no case runs.
+**The renderer's own branches.** The binary built with `-fhpc` on
+`Reporting/Error/Syntax.hs` alone (a scratch copy of the tree, so nothing
+the gates run is instrumented), and every single-module reject case run
+through it: with the 295 cases, 78% of the renderer's expressions (8,532
+of 10,810) and 77% of its alternatives (381 of 490) run. What did not run
+was mostly what the renderer says about the token at the error, a keyword
+or a closing bracket or a capital letter, which a case reaches only by
+having that token there. So each case's source was varied at its error,
+the innermost constructor's row and column: each of 49 tokens put before
+what is there, or in its place, and the line cut there or broken there,
+28,100 sources in all, each run through the instrumented binary with its
+ticks kept. A greedy pick of the variants that tick boxes the corpus does
+not gives 73 more cases (`syntax-<path>-<title>-before-<token>`,
+`-at-<token>`, `-cut`, `-break`), 368 in all. With them, 90% of the
+expressions (9,732) and 89% of the alternatives (440) run, and the boxes
+`hpc` counts in the module go from 8,898 to 10,155 of 11,359. A second
+round, the 73 varied the same way (7,300 sources), finds 45 boxes more
+for 16 cases, and the search stopped there. What is left is the arms of the 24
+constructors the parser cannot reach, the derived `Show` instances, and
+branches that no single token at the error reaches.
 
 **Found on the way: the Geng parser takes programs the binary refuses.**
-Six of the cases parse in `std/compiler`'s parser, so their `case.json`
+Six of the first round's cases parse in `std/compiler`'s parser (and one of
+the second's, the `\u{1F}` again), so their `case.json`
 does not say `"parses": false`, and the port has to refuse them:
 
 | case | the program | the binary |
