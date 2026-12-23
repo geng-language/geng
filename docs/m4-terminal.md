@@ -13,7 +13,8 @@ Q9 to Q11, which §TU16.7 answers (Dgmk117); §TU17 builds layer 3 on the
 BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
 §TU19 surveys layer 1, measures §TU11's Q4, and asks Q13 to Q15; §TU19.6
 answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
-answered (Dgmk120), §TU21 its writer, and §TU22 its probe.
+answered (Dgmk120), §TU21 its writer, and §TU22 its probe. §TU23 surveys
+layer 2, the screen, and asks Q16 to Q19.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -2005,3 +2006,316 @@ The suite passes under `suites.py` on node, the BEAM and native
 
 Layer 2, `TermUi.Screen`, is next.
 
+## TU23 · Layer 2, the screen: survey, 2026-12-23
+
+Layer 2 is `TermUi.Screen`, in `github.com/geng-language/terminal/screen`
+(Dgmk119). §TU8.1 gives it a `Buffer` of `Cell`s, `Rect`s, constraint
+layout, and the diff that writes one frame over the last. This section
+reads three renderers, measures `vt` at the edges a renderer meets, and
+proposes the package. Q16 to Q19 are in §TU23.6.
+
+### TU23.1 · What three renderers do, read from source
+
+Shallow clones on 2026-12-23:
+- ratatui `ad88481`;
+- charmbracelet/ultraviolet `4a8c41a`, bubbletea v2's renderer;
+- notcurses `a8d112e`.
+
+Paths are under each clone's root.
+
+**The cell.** Each of the three stores a wide character in its first cell,
+and its second column as a placeholder.
+- ratatui's `Cell` has an optional symbol, the colours, the modifiers, and
+  a diff option (`ratatui-core/src/buffer/cell.rs:38-73`). A covered column
+  is reset to an empty cell with no style
+  (`ratatui-core/src/buffer/buffer.rs:533-541`).
+- ultraviolet's `Cell` is one grapheme cluster, a style, a link and a
+  width. A placeholder is a cell of width 0 (`cell.go:15-30`,
+  `buffer.go:73-77`).
+
+**Half of a wide character overwritten.** The two differ, and the
+difference shows in their histories.
+- ultraviolet blanks the whole wide character, keeping its style
+  (`buffer.go:98-128`).
+- ratatui's buffer does nothing. Its diff repairs what is left
+  (`ratatui-core/src/buffer/diff.rs:100-126`, `:203-207`, `:273-280`). The
+  diff's regression tests name these issues for that repair:
+  - #2652, a wide character's style changed;
+  - #2585, a wide character shrinking;
+  - #2695, a panic for a wide character in the last cell;
+  - #2357, VS16 drift;
+  - #2685, a long symbol hiding the cells after it.
+
+  Four more stale-style bugs are described at `diff.rs:595-607`,
+  `:635-642`, `:749-761` and `:791-799`.
+
+**A wide character that does not fit.** ratatui drops it and stops writing
+(`buffer.rs:528-531`). ultraviolet writes blanks in its style
+(`buffer.go:66-71`). notcurses writes a space (`src/lib/render.c:372-387`).
+
+**Widths.**
+- ratatui measures each grapheme cluster with `unicode-width`, pinned for
+  #1271 (`ratatui-core/Cargo.toml:84`). It drops controls and zero-width
+  clusters (`buffer.rs:525-527`). A VS16 emoji is one cluster of two cells.
+- ultraviolet repaints a whole row that holds a wide or ambiguous cell. It
+  turns autowrap off for that, then sets the cursor's position again
+  (`terminal_renderer.go:902-965`, `:1243-1265`). This is its defence
+  against a terminal that measures the row differently.
+
+**The diff.**
+- **ratatui** emits the changed cells. Its crossterm backend moves the
+  cursor only when the next cell is not where the cursor already is. It
+  writes only the attributes and colours that changed, and resets at the
+  end (`ratatui-crossterm/src/cell_writer.rs:71-166`). It uses no erase,
+  no REP, no scrolling and no synchronized output. It does not clear the
+  first frame, and clears the screen on every resize
+  (`ratatui-core/src/terminal/resize.rs:65`).
+- **ultraviolet** diffs row by row and picks by byte cost
+  (`terminal_renderer.go`):
+  - **Ends of a row.** EL1 for blanks that grew at the left (`:1040-1095`),
+    and EL0 for a blank tail (`:1137-1154`).
+  - **Inserts and deletes.** ICH or DCH where a row's cells moved, each at
+    a cost of 3 + n bytes (`:1178-1221`).
+  - **Runs of one cell.** ECH for a run of blanks longer than ECH and CUP
+    together (`:726-736`). REP for a run of one printable ASCII byte
+    (`:737-760`). The comment there says that non-ASCII REP is not trusted,
+    "ahem xterm", and xterm's capabilities leave REP out (`:2039-2045`).
+  - **Moving the cursor.** It writes the shortest of a relative move, CR
+    and then a relative move, and home and then a relative move. The
+    relative move tries VPA, CUD, CUU, LF, RI, HPA, CHA, CUF, CUB, tabs,
+    backspaces, and rewriting the cells in between when they match the pen
+    (`:1778-2002`). CHT is never used, since "linux console and some
+    terminals such as Alacritty don't support CHT" (`:1841-1845`).
+  - **Moved lines.** Detected with an ncurses-style hash of each line's
+    text, and moved with a scroll region and SU, SD, IL or DL
+    (`terminal_renderer_hardscroll.go`). This is on only in its tests,
+    because of a Windows Terminal DECSTBM bug (microsoft/terminal#19016,
+    `terminal_renderer.go:1644-1647`).
+  - **Capabilities** come from a prefix of `$TERM`, not from terminfo
+    (`:2011-2060`).
+- **notcurses** compares every cell with the last frame and skips the
+  unchanged ones (`render.c:447-488`, `:1118-1133`). It moves along a row
+  only with HPA, "in the rare event that our understanding of our
+  horizontal location is faulty" (`internal.h:1199-1237`). It keeps the
+  SGR state and writes only changes. It never sends sgr0
+  (`internal.h:1121-1172`).
+
+**The bottom-right cell.** ultraviolet turns autowrap off, writes the cell,
+and turns it on again (`terminal_renderer.go:636-648`). Neither ratatui nor
+notcurses treats it specially.
+
+**Styles across a line feed.** ultraviolet resets the pen before a move
+that changes row, "because LF can apply styles" (`:433-441`): with
+background-colour erase, a scrolled-in line takes the pen's background.
+
+**Synchronized output (2026).**
+- ratatui does not use it.
+- ultraviolet wraps a frame in 2026 when the program turns it on, and
+  never detects it (`terminal_screen.go:275-297`, `:529-537`).
+- notcurses asks DECRQM and wraps large frames
+  (`termdesc.c:427`, `render.c:1310-1357`).
+
+**Inline rendering**, in the main screen below the prompt rather than in
+the alternate screen:
+- ratatui reads the cursor's position and writes line feeds to make room
+  (`ratatui-core/src/terminal/inline.rs:116-153`).
+- ultraviolet makes inline its default. It moves only relatively, with
+  line feeds going down, so the terminal scrolls as it must
+  (`terminal_renderer.go:396-402`, `:1796-1801`).
+
+**Layout.** ratatui splits a `Rect` by `Length`, `Min`, `Max`,
+`Percentage`, `Ratio` and `Fill`. It has seven `Flex` modes, and spacing
+or overlap between parts (`ratatui-core/src/layout/constraint.rs:95-219`,
+`flex.rs:81-218`). A new Cassowary solver (kasuari) is made for each
+split. Each kind of constraint has its own strength, from `REQUIRED/10`
+for spacers to `WEAK` for "every part the same size"
+(`layout.rs:1350-1438`). Results are scaled by 100 and rounded to whole
+cells (`:1242-1244`), and an LRU of 500 splits caches them (`:36-53`,
+`:226`). An unresolved TODO doubts the result for
+`[Min(1), Length(0), Min(1)]` (`layout.rs:2292-2294`).
+
+### TU23.2 · What `vt` does at the edges, measured
+
+`bench/terminal-layer2/edges` fed a 10 × 4 `vt` each case below.
+
+| case | `vt` |
+|---|---|
+| 10 letters in a row | all 10 shown; the cursor waits at column 9, wrap pending |
+| an 11th letter | wraps to the next row, and the row is marked wrapped |
+| the bottom-right cell written | no scroll; wrap pending |
+| …then CUP | no scroll; the pending wrap is gone |
+| autowrap off, 12 letters on the last row | the last cell is overwritten: `abcdefghiL` |
+| a wide character in the last column | wraps; column 9 is left blank, and the row is marked wrapped |
+| …with autowrap off | **the wide character is dropped**; nothing is written |
+| the left half of a wide character overwritten | the right half becomes a blank: `x 界` |
+| the right half overwritten | the left half becomes a blank: ` x界` |
+| ECH 3, or EL, under a background colour | the erased cells take the background (BCE) |
+| `a` then REP 5 | `aaaaaa` |
+| `世` then REP 2 | `世世世`: REP repeats a wide character as well |
+| SU, SD and IL in a scroll region of rows 2–3 | only the region moves |
+| DECSTBM | moves the cursor home |
+| a style, then CUP | the style stays on |
+| mode 2027 on, a family emoji, VS16, a flag | **the same widths as without 2027** |
+
+`vt` follows Ghostty, except that it implements only Ghostty's path
+without 2027:
+- a zero-width mark joins the previous cell;
+- VS16 attaches to an emoji without widening it (`Vt/Print.geng:444`);
+- there is no replay of a cluster (puritty `docs/ghostty.md` §4.7).
+
+Setting 2027 records the mode and changes nothing else. So `vt` cannot test
+a layout made for a terminal in mode 2027.
+
+`bench/terminal-layer2/widths` made 5,000 random strings of one to eight
+pieces. The pieces were marks, ZWJ, VS15 and VS16, regional indicators,
+skin tones, CJK, halfwidth and fullwidth forms, Hangul jamo, Thai and
+Devanagari signs, soft hyphens, zero-width spaces and tag characters. For
+each string it compared how far `vt` moves the cursor with
+`Unicode.Width`:
+- `Unicode.Width.codepoints` agreed with `vt` on all **5,000**;
+- `Unicode.Width.string`, the 2027 measure, disagreed on **847**.
+
+So the width rule without 2027 has an oracle, and is exact against it. The
+rule with 2027 has none yet.
+
+### TU23.3 · What it means
+
+- **Overwriting half a wide character blanks both halves**, as `vt`,
+  Ghostty and ultraviolet do. ratatui's bug list is what the other way costs.
+  The buffer keeps the rule, so that the diff never has to repair it.
+- **A wide character that does not fit is a blank in its style**, as in
+  ultraviolet. Writing it would wrap with autowrap on, and drop it with
+  autowrap off (measured above).
+- **The buffer measures as the terminal does.** It has two width rules,
+  one for each way a terminal can measure.
+  - **Without 2027**, measured with `Unicode.Width.codepoints`. A cell
+    holds one codepoint and the zero-width ones after it, so the family
+    emoji is three cells of two, as `vt` draws it. This rule has `vt` for
+    an oracle.
+  - **With 2027**, measured with `Unicode.Width.string`. A cell holds the
+    whole cluster.
+
+  Whether a program ever turns 2027 on is Q19.
+- **The bottom-right cell.** `vt`, like xterm and Ghostty, does not scroll
+  when the bottom-right cell is written. A terminal without a pending wrap
+  would. ultraviolet's autowrap-off write costs 10 bytes, and only when
+  that cell changes. Correctness over everything says pay it.
+- **Background-colour erase is measured in `vt`.** EL and ECH can clear to
+  a colour, and the pen must be the cell's style when they are sent.
+- **REP** repeats a wide character in `vt`. ultraviolet does not trust it
+  beyond ASCII, and xterm's capabilities leave REP out. Since REP's bytes
+  are saved only on long runs, it is left out until a measurement asks for
+  it.
+- **Moved lines** (hard scroll) are ultraviolet's largest optimisation, and
+  it does not turn them on (Windows Terminal). They are left out until
+  measured. A list that scrolls by one row is the case to measure,
+  §TU23.5.
+
+### TU23.4 · What is proposed
+
+`TermUi.Screen`, pure. It imports `Ansi.Style`, `Ansi.Osc` and
+`Unicode.Width`.
+
+- **`Rect`** `{ x, y, width, height }`, in `Int` cells. Everything that
+  makes one clamps it, so a width or height is never negative:
+  `inner`, `intersect`, `split`.
+- **`Cell`**: the cluster, its style, a link (`Maybe` a URL and an id), and
+  its width, 1 or 2. The second column of a wide cell is a placeholder.
+- **`Buffer`**: a size, a width rule (`Clusters` or `Codepoints`), and the
+  cells by row. It has:
+  - `text : Rect -> Style -> String -> Buffer -> Buffer`, which measures by
+    the buffer's rule, drops controls, joins zero-width codepoints to the
+    cell before, and cuts at the `Rect`;
+  - `set`, for one cell;
+  - `fill`, for a `Rect` in one style;
+  - `cells`, to read the buffer back.
+
+  The two rules of §TU23.3 are the buffer's: half a wide character
+  overwritten blanks both halves, and a wide character that does not fit
+  is a blank.
+- **`Frame`**: a `Buffer`, and where the cursor is, if shown, and its
+  shape.
+- **`render : Terminal -> Frame -> Frame -> String`**: the bytes that turn
+  the first frame into the second on the screen. `Terminal` says:
+  - whether to wrap the frame in 2026 (Q16);
+  - whether the screen is the whole alternate screen or rows of the main
+    one (Q18);
+  - which erases to use. EL is VT100's. ultraviolet gives ECH to every
+    `$TERM` it knows, the linux console included
+    (`terminal_renderer.go:2011-2060`).
+
+  The bytes:
+  - **Cursor moves** are the cheapest of CUP, CHA, CUF and CR, chosen by
+    length, with no tabs and no CHT.
+  - **Styles** change by `Ansi.Style.change`, which is already the shorter
+    of the change and a reset. The pen is reset before any line feed.
+  - **Links** change by OSC 8, only when the link changes.
+  - **EL** clears a row's blank tail, and **ECH** a run of blanks longer
+    than its bytes, both under the blanks' own style.
+  - **The bottom-right cell** is written with autowrap off.
+  - The frame ends with the pen reset and the cursor where the frame puts
+    it.
+  - `render` from `blank` writes a whole frame, so a resize or a redraw is
+    `render blank`.
+- **Layout**: `split : Direction -> Array Constraint -> Rect -> Array Rect`,
+  with `Length`, `Min`, `Max`, `Percentage`, `Ratio` and `Fill`, and
+  spacing. It is solved directly, not with a Cassowary solver (Q17):
+  1. `Length`, `Percentage` and `Ratio` take their sizes.
+  2. `Min` and `Max` bound them.
+  3. `Fill` shares what is left by weight. Remainders go to the largest
+     fractions, then left to right.
+  4. When the area is too small, parts shrink in the reverse of that order
+     to their minimums, and then the last parts first.
+
+  The result is deterministic, in whole cells, and its sizes always sum to
+  the area less the spacing. Flex modes are `Start`, `End`, `Center` and
+  `SpaceBetween`, ratatui's most used. More wait for layer 4's needs.
+
+### TU23.5 · How it would be tested
+
+- **Against `vt`, by property.** Random frames A and B, with wide
+  characters, clusters, styles, links and blanks under colours. Feed
+  `render blank A` and then `render A B` to a `vt`. Its `Vt.dump` must be
+  B's: text, style runs and links. Then the same at sizes 1 × 1, 1 × n and
+  n × 1, and with the cursor at every edge.
+- **Against `vt`, by named cases**: each row of §TU23.2's table where the
+  renderer could go wrong.
+- **The buffer's rules**: half a wide character, a wide character at the
+  edge, zero-width joins, both width rules. Each is checked against
+  `Unicode.Width` and, for `Codepoints`, against `vt`.
+- **Bytes, measured and recorded.** These are not gated, as the register's
+  rule for speed is:
+  - a whole frame;
+  - one cell changed;
+  - a status line rewritten;
+  - a list scrolled by one row, which tells whether hard scroll pays;
+  - a colour change over a large area, which tells what ECH and EL save.
+- **Layout by property**: sizes sum to the area, every satisfiable
+  constraint is met, and `split` is deterministic. Plus named cases for
+  ratatui's TODO and for each flex mode.
+- **Mutations**, as for layer 1.
+- **On the BEAM and native**, through `suites.py`, as `terminal-ansi` is.
+
+### TU23.6 · Questions
+
+- **Q16. Synchronized output.** Wrap every frame in 2026 unless the probe
+  says `No`, or only when it says `Yes`? A terminal ignores a private mode
+  it does not know, so the bytes are harmless where they do nothing.
+  Leaning: unless `No`.
+- **Q17. Layout semantics.** The direct solver proposed, with its own
+  documented rules, or ratatui's semantics, by porting its Cassowary
+  setup? The first is smaller and its rules can be stated. The second
+  would let ratatui layouts be copied. Leaning: direct.
+- **Q18. Inline rendering in the first version.** §TU8.4's `TermUi.view`
+  draws once into the main screen, as a command-line tool printing a table
+  does, so it needs inline frames. The renderer then has to know where it
+  starts, which is CPR, `Ansi.Probe.positionQuery`. Leaning: yes, both
+  modes in the first version.
+- **Q19. Mode 2027.** With 2027, a cell's cluster has no oracle in `vt`
+  (§TU23.2), and Ghostty, kitty, WezTerm and foot would each be the
+  oracle. Ask 2027 of every terminal and use it where it is `Yes`, tested
+  only against `Unicode.Width.string`? Or leave 2027 off, measuring by
+  codepoints everywhere, until `vt` implements Ghostty's 2027 path?
+  Leaning: the second. One rule, with an oracle, is the guarantee. A
+  family emoji then shows as three faces, as it does in every terminal
+  without 2027.

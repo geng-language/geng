@@ -1,0 +1,75 @@
+module Main exposing (main)
+
+{-| What puritty's `vt` does with each edge a screen renderer meets, on a
+10 × 4 screen: `m4-terminal.md` §TU23.
+-}
+
+import Bytes
+import Console
+import Task exposing (Task)
+import Vt
+
+
+term : {} -> Vt.Term
+term _ =
+    Vt.new
+        { cols = 10
+        , rows = 4
+        , scrollbackBytes = Vt.scrollbackBytesFor { cols = 10, rows = 20 }
+        , pageRows = Vt.defaultPageRows
+        , checksums = False
+        , cellWidth = 9
+        , cellHeight = 18
+        }
+
+
+e : String
+e =
+    "\u{001B}["
+
+
+cases : Array { name : String, input : String }
+cases =
+    [ { name = "last column: 10 letters, the cursor is pending", input = "abcdefghij" }
+    , { name = "last column: 10 letters then one more wraps", input = "abcdefghijk" }
+    , { name = "bottom-right cell written: no scroll yet", input = e ++ "4;1H" ++ "abcdefghij" }
+    , { name = "bottom-right cell then CUP: no scroll", input = e ++ "4;1H" ++ "abcdefghij" ++ e ++ "1;1HX" }
+    , { name = "bottom-right with autowrap off", input = e ++ "?7l" ++ e ++ "4;1H" ++ "abcdefghijKL" }
+    , { name = "wide at the last column wraps, leaving column 10", input = "abcdefghi世" }
+    , { name = "wide at the last column, autowrap off", input = e ++ "?7l" ++ "abcdefghi世" }
+    , { name = "overwrite a wide char's left half", input = "世界" ++ e ++ "1;1Hx" }
+    , { name = "overwrite a wide char's right half", input = "世界" ++ e ++ "1;2Hx" }
+    , { name = "CUF over a wide char, then write", input = "世界" ++ e ++ "1;1H" ++ e ++ "1Cx" }
+    , { name = "ECH with a background colour: BCE", input = "abcdefghij" ++ e ++ "1;3H" ++ e ++ "44m" ++ e ++ "3X" ++ e ++ "0m" }
+    , { name = "EL with a background colour: BCE", input = "abcdefghij" ++ e ++ "1;6H" ++ e ++ "41m" ++ e ++ "K" ++ e ++ "0m" }
+    , { name = "REP: a then CSI 5 b", input = "a" ++ e ++ "5b" }
+    , { name = "REP after a wide char", input = "世" ++ e ++ "2b" }
+    , { name = "scroll region 2-3, SU 1", input = "1\u{000D}\n2\u{000D}\n3\u{000D}\n4" ++ e ++ "2;3r" ++ e ++ "1S" }
+    , { name = "scroll region 2-3, SD 1", input = "1\u{000D}\n2\u{000D}\n3\u{000D}\n4" ++ e ++ "2;3r" ++ e ++ "1T" }
+    , { name = "IL in the region at row 2", input = "1\u{000D}\n2\u{000D}\n3\u{000D}\n4" ++ e ++ "2;3r" ++ e ++ "2;1H" ++ e ++ "L" }
+    , { name = "DECSTBM homes the cursor", input = "xy" ++ e ++ "2;3r" ++ "Z" }
+    , { name = "family emoji, no 2027", input = "👨\u{200D}👩\u{200D}👧|" }
+    , { name = "family emoji, with 2027", input = e ++ "?2027h" ++ "👨\u{200D}👩\u{200D}👧|" }
+    , { name = "VS16 heart, no 2027", input = "❤\u{FE0F}|" }
+    , { name = "VS16 heart, with 2027", input = e ++ "?2027h" ++ "❤\u{FE0F}|" }
+    , { name = "combining acute, no 2027", input = "e\u{0301}|" }
+    , { name = "flag RI pair, no 2027", input = "🇯🇵|" }
+    , { name = "flag RI pair, with 2027", input = e ++ "?2027h" ++ "🇯🇵|" }
+    , { name = "a style left on is not reset by CUP", input = e ++ "1mab" ++ e ++ "2;1Hcd" }
+    , { name = "SGR 0 then erase: default background", input = e ++ "44mab" ++ e ++ "0m" ++ e ++ "2K" }
+    , { name = "a tab at column 1 moves to 9", input = "\tX" }
+    ]
+
+
+main : Task Never {}
+main =
+    Console.write
+        (String.join "\n"
+            (Array.map
+                (\c ->
+                    "== " ++ c.name ++ "\n" ++ Vt.dump (Vt.feed (Bytes.fromString c.input) (term {}))
+                )
+                cases
+            )
+            ++ "\n"
+        )
