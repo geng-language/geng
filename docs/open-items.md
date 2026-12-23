@@ -9028,6 +9028,13 @@ every milestone piece starts (a survey that is meant to find things):
       `Terminal.Native.nurseryOf` reads the manifest a second time instead.
       When stage 0 is a release with the field, the field replaces the
       read.
+- [ ] **Two copies of the parser** (`m4-self-host.md` §SH39, Dnene205).
+      The front's parser and tree are `internal/front`'s copy of 0.1.0's
+      `std/compiler`, changed there to carry what the Haskell's
+      canonicalizer reads and the Haskell's syntax errors, since the
+      compiler cannot use a type `std/compiler` changes before a stage 0
+      has it (Dgmk103). When 0.2.0 is stage 0, `std/compiler` takes the
+      front's parser and the copy goes.
 - [ ] **The Geng parser takes six programs the binary refuses**
       (`m4-self-host.md` §SH38): an `infix` declaration outside a kernel
       package, `instance` without `where`, `"\u{1F}"`, and an `else` or a

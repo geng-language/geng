@@ -1,0 +1,1080 @@
+module Geng.Front.Parse.Expression exposing
+    ( Error(..)
+    , defArgsAndBodyParser
+    , errorToString
+    , letDefNamedParser
+    , parser
+    )
+
+{-| This module provides parsers for Geng expressions.
+
+@docs parser, Error, errorToString, letDefNamedParser, defArgsAndBodyParser
+-}
+
+import Geng.Front.Ast.Source as AST
+import Geng.Front.Parse.Context exposing (Context)
+import Geng.Front.Parse.Number as Number
+import Geng.Front.Parse.Operator as Operator
+import Geng.Front.Parse.Pattern as Pattern
+import Geng.Front.Parse.Space as Space
+import Geng.Front.Parse.String as String
+import Geng.Front.Parse.Type as Type
+import Geng.Front.Parse.Variable as Variable
+import Geng.Front.SourcePosition as SourcePosition
+import Set exposing (Set)
+import String.Parser.Advanced as Parser exposing (Parser)
+
+
+{-| The kind of errors that can happen while parsing expressions.
+-}
+type Error
+    = ExpectedChar Char
+    | ExpectedKeyword String
+    | VariableError Variable.Error
+    | NumberError Number.Error
+    | StringError String.Error
+    | PatternError Pattern.Error
+    | TypeError Type.Error
+    | WildcardAttempt
+    | ExpectedLowerVariable AST.Expression
+    | NameMismatch { first : String, second : String }
+    | DefinitionNotUnderAnnotation String
+    | IndentError
+    | BadOperator String
+    | InvalidOperatorChar
+    | SpaceError Space.Error
+    | OperatorError Operator.Error
+    | InternalError
+
+
+{-| Returns a human-readable description of an `Error`.
+-}
+errorToString : Error -> String
+errorToString error =
+    when error is
+        ExpectedChar char ->
+            "Expected character '" ++ String.fromChar char ++ "'"
+
+        ExpectedKeyword keyword ->
+            "Expected keyword '" ++ keyword ++ "'"
+
+        VariableError varError ->
+            Variable.errorToString varError
+
+        NumberError numError ->
+            Number.errorToString numError
+
+        StringError strError ->
+            String.errorToString strError
+
+        PatternError patError ->
+            Pattern.errorToString patError
+
+        TypeError typeError ->
+            Type.errorToString typeError
+
+        WildcardAttempt ->
+            "Wildcard patterns are not allowed in expressions"
+
+        ExpectedLowerVariable _ ->
+            "Expected lower case variable"
+
+        NameMismatch { first, second } ->
+            "Name mismatch: expected '" ++ first ++ "' but got '" ++ second ++ "'"
+
+        DefinitionNotUnderAnnotation name ->
+            "Expected the definition of '" ++ name ++ "' to start in the column its type annotation does"
+
+        IndentError ->
+            "Indentation error"
+
+        BadOperator op ->
+            "Invalid operator: '" ++ op ++ "'"
+
+        InvalidOperatorChar ->
+            "Invalid operator character"
+
+        SpaceError spaceError ->
+            Space.errorToString spaceError
+
+        OperatorError opError ->
+            Operator.errorToString opError
+
+        InternalError ->
+            "Internal parser error"
+
+
+{-| Use this to parse expressions.
+
+    String.Parser.run parser Geng.Front.Parse.Context.empty source
+-}
+parser : Parser Context Error AST.Expression
+parser =
+    Parser.oneOf
+        [ blockParser
+            |> Parser.skip spaceParser
+        , possiblyNegativeTerm
+            |> Parser.andThen
+                (\firstTerm ->
+                    let
+                        completionParser =
+                            Parser.succeed identity
+                                |> Parser.skip spaceParser
+                                |> Parser.keep
+                                    (Parser.loop
+                                        { currentTerm = firstTerm, currentArgs = [], incompleteBinop = Nothing }
+                                        argOrOperatorLoop
+                                    )
+                                |> Parser.map
+                                    (\state ->
+                                        let
+                                            finalExpression =
+                                                toCall state.currentTerm state.currentArgs
+                                        in
+                                        when state.incompleteBinop is
+                                            Just incomplete ->
+                                                SourcePosition.at
+                                                    incomplete.left.start
+                                                    finalExpression.end
+                                                    (AST.Binops
+                                                        { left = incomplete.left
+                                                        , operator = incomplete.operator
+                                                        , right = finalExpression
+                                                        }
+                                                    )
+
+                                            Nothing ->
+                                                finalExpression
+                                    )
+                    in
+                    -- An argument is to the right of the enclosing indentation, as
+                    -- the Haskell parser's `checkIndent` has it (D86). A call whose
+                    -- function is a name used to be scoped to the line it began on,
+                    -- and so refused an argument on the next line at the name's own
+                    -- column, which `geng make` compiles.
+                    completionParser
+                )
+        ]
+
+
+{-| An `if`, `when`, `let` or lambda, which runs as far as it can and so is
+never a term: not a function applied to arguments, not an argument, and not an
+operator's left operand. It is a whole expression, or the last operand of an
+operator.
+-}
+blockParser : Parser Context Error AST.Expression
+blockParser =
+    Parser.oneOf
+        [ ifParser
+        , whenParser
+        , letParser
+        , lambdaParser
+        , meantParser
+        ]
+
+
+type alias ArgOrOperatorState =
+    { currentTerm : AST.Expression
+    , currentArgs : Array AST.Expression
+    , incompleteBinop : Maybe { left : AST.Expression, operator : SourcePosition.Located String }
+    }
+
+
+argOrOperatorLoop : ArgOrOperatorState -> Parser Context Error (Parser.Step ArgOrOperatorState ArgOrOperatorState)
+argOrOperatorLoop state =
+    Parser.oneOf
+        [ Parser.succeed identity
+            -- An operator is to the right of the enclosing indentation too,
+            -- as `chompExprEnd`'s `checkIndent` has it (D86). Without it a
+            -- branch that begins `-1 ->` (Dnene139) was read as the previous
+            -- branch's body going on with a subtraction.
+            |> Parser.skip checkIndent
+            |> Parser.keep (SourcePosition.parser operatorParser)
+            |> Parser.skip spaceParser
+            |> Parser.andThen
+                (\operator ->
+                    if operator.value == "-" then
+                        Parser.getPosition
+                            |> Parser.andThen
+                                (\pos ->
+                                    let
+                                        before =
+                                            Array.last state.currentArgs |> Maybe.withDefault state.currentTerm
+
+                                        -- `a-1` and `(a)-1`, a `-` tight against what is before
+                                        -- it, are subtraction, as `gren make` has them; only
+                                        -- `a -1` is a call (geng-lang review-2026-11-21 T4)
+                                        spaced =
+                                            before.end.row /= operator.start.row || before.end.col /= operator.start.col
+                                    in
+                                    -- A negation only when the term is tight against the `-` on its
+                                    -- row: an operand on a later row that happens to start one column
+                                    -- past it is subtraction (upstream c0dc2ea, compiler-common#35).
+                                    if spaced && operator.end.col == pos.col && operator.end.row == pos.row then
+                                        Parser.succeed (\term_ -> Parser.Loop <| pushStateArg (SourcePosition.at operator.start term_.end (AST.Negate term_)) state)
+                                            |> Parser.skip checkIndent
+                                            |> Parser.keep term
+
+                                    else
+                                        rightOperand operator state
+                                )
+
+                    else
+                        rightOperand operator state
+                )
+            |> Parser.skip spaceParser
+        , Parser.succeed (\arg -> Parser.Loop <| pushStateArg arg state)
+            |> Parser.skip checkIndent
+            |> Parser.keep term
+            |> Parser.skip spaceParser
+        , Parser.succeed (Parser.Done state)
+        ]
+
+
+{-| What follows an operator. A block is the last operand and ends the
+expression; a term may be followed by arguments and more operators.
+-}
+rightOperand : SourcePosition.Located String -> ArgOrOperatorState -> Parser Context Error (Parser.Step ArgOrOperatorState ArgOrOperatorState)
+rightOperand operator state =
+    Parser.oneOf
+        [ Parser.succeed (\block -> Parser.Done <| pushStateOperator block operator state)
+            |> Parser.keep blockParser
+        , Parser.succeed (\nextTerm -> Parser.Loop <| pushStateOperator nextTerm operator state)
+            |> Parser.keep possiblyNegativeTerm
+        ]
+
+
+{-| A state is stepped once, after its step has succeeded, so each push is onto
+the newest array and writes in place.
+-}
+pushStateArg : AST.Expression -> ArgOrOperatorState -> ArgOrOperatorState
+pushStateArg arg state =
+    { state | currentArgs = Array.pushLast arg state.currentArgs }
+
+
+pushStateOperator : AST.Expression -> SourcePosition.Located String -> ArgOrOperatorState -> ArgOrOperatorState
+pushStateOperator expr operator state =
+    let
+        leftExpression =
+            toCall state.currentTerm state.currentArgs
+
+        binopExpression =
+            SourcePosition.at
+                leftExpression.start
+                expr.end
+                (AST.Binops
+                    { left = leftExpression
+                    , operator = operator
+                    , right = expr
+                    }
+                )
+    in
+    when state.incompleteBinop is
+        Just existingBinop ->
+            { currentTerm = expr
+            , currentArgs = []
+            , incompleteBinop =
+                Just <|
+                    { left =
+                        SourcePosition.at
+                            existingBinop.left.start
+                            leftExpression.end
+                            (AST.Binops
+                                { left = existingBinop.left
+                                , operator = existingBinop.operator
+                                , right = leftExpression
+                                }
+                            )
+                    , operator = operator
+                    }
+            }
+
+        Nothing ->
+            { currentTerm = expr
+            , currentArgs = []
+            , incompleteBinop =
+                Just
+                    { left = leftExpression
+                    , operator = operator
+                    }
+            }
+
+
+toCall : AST.Expression -> Array AST.Expression -> AST.Expression
+toCall fn args =
+    if Array.isEmpty args then
+        fn
+
+    else
+        let
+            argsEnd =
+                Array.last args
+                    |> Maybe.map .end
+                    |> Maybe.withDefault fn.end
+        in
+        SourcePosition.at
+            fn.start
+            argsEnd
+            (AST.Call { fn = fn, args = args })
+
+
+operatorParser : Parser Context Error String
+operatorParser =
+    Parser.mapError OperatorError Operator.parser
+        |> Parser.backtrackable
+
+
+-- LET
+
+
+letParser : Parser Context Error AST.Expression
+letParser =
+    Parser.succeed
+        (\start firstDef defs body ->
+            -- The body's end, not the position after the space that follows it
+            -- (upstream 0b478c7, compiler-common#13).
+            SourcePosition.at
+                start
+                body.end
+                (AST.Let
+                    { defs = Array.pushFirst firstDef defs
+                    , body = body
+                    }
+                )
+        )
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip (Variable.keyword "let" (ExpectedKeyword "let"))
+        |> Parser.skip spaceParser
+        |> Parser.keep letDefParser
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.loop [] letDefLoopParser)
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> parser))
+
+
+letDefParser : Parser Context Error (SourcePosition.Located AST.Def)
+letDefParser =
+    Parser.oneOf
+        [ letDefNamedParser
+            |> Parser.map (\{ start, value, end } -> SourcePosition.at start end (AST.Define value))
+        , letDefDestructParser
+        ]
+        |> Space.scopeIndentToLineStart
+
+
+{-| Use this to parse named let definitions.
+
+    String.Parser.run letDefNamedParser Geng.Front.Parse.Context.empty source
+-}
+letDefNamedParser : Parser Context Error (SourcePosition.Located AST.DefineRecord)
+letDefNamedParser =
+    Parser.succeed identity
+        |> Parser.keep (SourcePosition.parser lowerCaseVariable)
+        |> Parser.skip spaceParser
+        |> Parser.andThen
+            (\var ->
+                Parser.succeed
+                    (\maybeSignature args body ->
+                        when maybeSignature is
+                            Just { tipe, realVar } ->
+                                SourcePosition.at
+                                    var.start
+                                    body.end
+                                    { name = realVar
+                                    , args = args
+                                    , body = body
+                                    , typeSignature = Just tipe
+                                    }
+
+                            Nothing ->
+                                SourcePosition.at
+                                    var.start
+                                    body.end
+                                    { name = var
+                                    , args = args
+                                    , body = body
+                                    , typeSignature = Nothing
+                                    }
+                    )
+                    |> Parser.keep
+                        (Parser.oneOf
+                            [ Parser.succeed (\t rv -> Just { tipe = t, realVar = rv })
+                                |> Parser.skip (Parser.chompChar ':' (ExpectedChar ':'))
+                                |> Parser.skip spaceParser
+                                |> Parser.keep
+                                    (Type.annotation
+                                        |> Parser.mapError TypeError
+                                    )
+                                |> Parser.keep
+                                    (SourcePosition.parser lowerCaseVariable
+                                        |> Parser.andThen
+                                            (\var2 ->
+                                                if var.value /= var2.value then
+                                                    Parser.problem <|
+                                                        NameMismatch
+                                                            { first = var.value
+                                                            , second = var2.value
+                                                            }
+
+                                                else if
+                                                    -- `gren make` holds the definition to the
+                                                    -- column of its annotation's name
+                                                    -- (geng-lang `m3-sweep.md` D685).
+                                                    var2.start.col /= var.start.col
+                                                then
+                                                    Parser.problem (DefinitionNotUnderAnnotation var.value)
+
+                                                else
+                                                    Parser.succeed var2
+                                            )
+                                    )
+                                |> Parser.skip spaceParser
+                            , Parser.succeed Nothing
+                            ]
+                        )
+                    |> Parser.scopedUpdatePayload
+                        (\_ -> var.start.col)
+                        .indent
+                        (\nextValue payload -> { payload | indent = nextValue })
+                    |> Parser.keep (Parser.loop [] (functionArgsParser "="))
+                    |> Parser.skip spaceParser
+                    -- The body is to the right of the definition's name, as `gren
+                    -- make` holds it (upstream 37df278).
+                    |> Parser.skip (rightOf var.start.col)
+                    |> Parser.keep (Parser.lazy (\_ -> parser))
+            )
+
+
+{-| The arguments and body of a named definition whose name has been read, up to
+the end of the body: an extern declaration's Geng body.
+-}
+defArgsAndBodyParser : Parser Context Error { args : Array AST.Pattern, body : AST.Expression }
+defArgsAndBodyParser =
+    Parser.succeed (\args body -> { args = args, body = body })
+        |> Parser.keep (Parser.loop [] (functionArgsParser "="))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> parser))
+
+
+letDefDestructParser : Parser Context Error (SourcePosition.Located AST.Def)
+letDefDestructParser =
+    Parser.succeed identity
+        |> Parser.keep (Parser.mapError PatternError Pattern.parser)
+        |> Parser.skip spaceParser
+        |> Parser.skip (Parser.chompChar '=' (ExpectedChar '='))
+        |> Parser.skip spaceParser
+        |> Parser.andThen
+            (\pattern ->
+                Parser.succeed
+                    (\body ->
+                        SourcePosition.at
+                            pattern.start
+                            body.end
+                            (AST.Destruct
+                                { pattern = pattern
+                                , body = body
+                                }
+                            )
+                    )
+                    -- To the right of the pattern, as a named definition's body is.
+                    |> Parser.skip (rightOf pattern.start.col)
+                    |> Parser.keep (Parser.lazy (\_ -> parser))
+            )
+
+
+letDefLoopParser : Array (SourcePosition.Located AST.Def) -> Parser Context Error (Parser.Step (Array (SourcePosition.Located AST.Def)) (Array (SourcePosition.Located AST.Def)))
+letDefLoopParser defs =
+    Parser.oneOf
+        [ Variable.keyword "in" (ExpectedKeyword "in")
+            |> Parser.map (\_ -> Parser.Done defs)
+        , Parser.succeed (\def -> Parser.Loop <| Array.pushLast def defs)
+            |> Parser.keep letDefParser
+            |> Parser.skip spaceParser
+        ]
+
+
+-- IF
+
+
+ifParser : Parser Context Error AST.Expression
+ifParser =
+    Parser.succeed (\startPos firstBranch -> { startPos = startPos, firstBranch = firstBranch })
+        |> Parser.keep Parser.getPosition
+        |> Parser.keep ifBranchParser
+        |> Parser.andThen
+            (\{ startPos, firstBranch } ->
+                Parser.loop [ firstBranch ] (ifElseLoop startPos)
+            )
+
+
+ifBranchParser : Parser Context Error AST.IfBranch
+ifBranchParser =
+    Parser.succeed (\test body -> { test = test, body = body })
+        |> Parser.skip (Variable.keyword "if" (ExpectedKeyword "if"))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> parser))
+        |> Parser.skip spaceParser
+        |> Parser.skip (Variable.keyword "then" (ExpectedKeyword "then"))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> parser))
+        |> Parser.skip spaceParser
+        |> Parser.skip (Variable.keyword "else" (ExpectedKeyword "else"))
+        |> Parser.skip spaceParser
+
+
+ifElseLoop : { row : Int, col : Int } -> Array AST.IfBranch -> Parser Context Error (Parser.Step (Array AST.IfBranch) AST.Expression)
+ifElseLoop startPos branches =
+    Parser.oneOf
+        [ Parser.succeed (\branch -> Parser.Loop (Array.pushLast branch branches))
+            |> Parser.keep ifBranchParser
+        , Parser.succeed
+            (\expr ->
+                Parser.Done <|
+                    SourcePosition.at
+                        startPos
+                        expr.end
+                        (AST.If
+                            { branches = branches
+                            , elseBranch = expr
+                            }
+                        )
+            )
+            |> Parser.keep parser
+            |> Parser.skip spaceParser
+        ]
+
+
+-- MEANT
+
+
+{-| `meant REASON EXPRESSION`: the keyword,
+a capitalized name, qualified or not, then an expression, which reaches as
+far as an `if`'s last branch does. -}
+meantParser : Parser Context Error AST.Expression
+meantParser =
+    Parser.succeed
+        (\start reason expr ->
+            SourcePosition.at start expr.end (AST.Meant { reason = reason, expression = expr })
+        )
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip (Variable.keyword "meant" (ExpectedKeyword "meant"))
+        |> Parser.skip spaceParser
+        |> Parser.keep
+            (SourcePosition.parser
+                (Variable.foreignUpper
+                    |> Parser.map Variable.foreignVarToString
+                    |> Parser.mapError VariableError
+                )
+            )
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> parser))
+
+
+-- WHEN IS
+
+
+whenParser : Parser Context Error AST.Expression
+whenParser =
+    Parser.succeed (\start expr -> { start = start, expr = expr })
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip (Variable.keyword "when" (ExpectedKeyword "when"))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> parser))
+        |> Parser.skip spaceParser
+        |> Parser.skip (Variable.keyword "is" (ExpectedKeyword "is"))
+        |> Parser.skip spaceParser
+        |> Parser.skip checkIndent
+        |> Parser.andThen
+            (\{ start, expr } ->
+                -- The first branch's column is the `when`'s indentation: what a
+                -- branch reads past its first line is to the right of it, and
+                -- every other branch begins at it. That is the Haskell parser's
+                -- `withIndent` and `checkAligned` (D86). This parser used to
+                -- scope the whole `when` to the line it began on, and so refused
+                -- branches written at the column of a `when` that begins a line
+                -- (`SemanticVersionRange.fromString`), which `geng make` compiles.
+                Parser.getCol
+                    |> Parser.andThen
+                        (\column ->
+                            Parser.succeed (\firstBranch -> firstBranch)
+                                |> Parser.keep whenBranchParser
+                                |> Parser.andThen (\firstBranch -> Parser.loop [ firstBranch ] (whenBranchLoopParser column))
+                                |> Space.scopeIndentToColumn
+                        )
+                    |> Parser.map
+                        (\branches ->
+                            let
+                                endLocation =
+                                    Array.last branches
+                                        |> Maybe.map .body
+                                        |> Maybe.map .end
+                                        |> Maybe.withDefault { row = 1, col = 1 }
+                            in
+                            SourcePosition.at
+                                start
+                                endLocation
+                                (AST.When { expression = expr, branches = branches })
+                        )
+            )
+
+
+whenBranchParser : Parser Context Error AST.WhenBranch
+whenBranchParser =
+    Parser.succeed (\pattern body -> { pattern = pattern, body = body })
+        |> Parser.keep (Parser.mapError PatternError Pattern.topLevelParser)
+        |> Parser.skip spaceParser
+        -- `token`, not `keyword`: an arrow is punctuation, so there is nothing
+        -- for a word boundary to separate it from. `keyword` refuses when the
+        -- next character is alphanumeric, which rejects `_ ->x`.
+        |> Parser.skip (Parser.token "->" (ExpectedKeyword "->"))
+        |> Parser.skip spaceParser
+        -- To the right of the branches' column, which is the indentation here
+        -- (upstream 37df278).
+        |> Parser.skip checkIndent
+        |> Parser.keep (Parser.lazy (\_ -> parser))
+
+
+whenBranchLoopParser : Int -> Array AST.WhenBranch -> Parser Context Error (Parser.Step (Array AST.WhenBranch) (Array AST.WhenBranch))
+whenBranchLoopParser column branches =
+    Parser.oneOf
+        [ Parser.succeed (\branch -> Parser.Loop (Array.pushLast branch branches))
+            |> Parser.skip (aligned column)
+            |> Parser.keep whenBranchParser
+        , Parser.succeed {}
+            |> Parser.map (\_ -> Parser.Done branches)
+        ]
+
+
+{-| Succeeds only at the given column.
+-}
+aligned : Int -> Parser Context Error {}
+aligned column =
+    Parser.getCol
+        |> Parser.andThen
+            (\col ->
+                if col == column then
+                    Parser.succeed {}
+
+                else
+                    Parser.problem IndentError
+            )
+
+
+-- FUNCTION
+
+
+{-| A lambda ends where its body does, and not at the position after
+`function`, which is past the spaces it skips at the end. So in
+`[ \a -> y` ⏎ `, 1` ⏎ `]` the lambda ends at `y`, not on the `,`'s row. A
+lambda is a block rather than a term.
+-}
+lambdaParser : Parser Context Error AST.Expression
+lambdaParser =
+    Parser.succeed
+        (\start expr fallback ->
+            let
+                end =
+                    when expr is
+                        AST.Lambda { body } ->
+                            body.end
+
+                        _ ->
+                            fallback
+            in
+            SourcePosition.at start end expr
+        )
+        |> Parser.keep Parser.getPosition
+        |> Parser.keep function
+        |> Parser.keep Parser.getPosition
+
+
+function : Parser Context Error AST.Expression_
+function =
+    Parser.succeed identity
+        |> Parser.skip (Parser.chompChar '\\' (ExpectedChar '\\'))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.mapError PatternError Pattern.parserNoAlias)
+        |> Parser.skip spaceParser
+        |> Parser.andThen
+            (\firstArg ->
+                Parser.succeed
+                    (\args body ->
+                        AST.Lambda
+                            { patterns = args
+                            , body = body
+                            }
+                    )
+                    |> Parser.keep (Parser.loop [ firstArg ] (functionArgsParser "->"))
+                    |> Parser.skip spaceParser
+                    |> Parser.keep parser
+                    |> Parser.skip spaceParser
+            )
+
+
+functionArgsParser : String -> Array AST.Pattern -> Parser Context Error (Parser.Step (Array AST.Pattern) (Array AST.Pattern))
+functionArgsParser terminator array =
+    Parser.oneOf
+        [ Parser.token terminator (ExpectedKeyword terminator)
+            |> Parser.map (\_ -> Parser.Done array)
+        , Parser.succeed (\expr -> Parser.Loop (Array.pushLast expr array))
+            -- An argument takes no `as` unless it is parenthesized, as `gren
+            -- make` holds it (upstream 8548e21).
+            |> Parser.keep (Parser.mapError PatternError Pattern.parserNoAlias)
+            |> Parser.skip spaceParser
+        ]
+
+
+-- TERM
+
+
+possiblyNegativeTerm : Parser Context Error AST.Expression
+possiblyNegativeTerm =
+    Parser.oneOf
+        [ Parser.succeed (\start expr end -> SourcePosition.at start end (AST.Negate expr))
+            |> Parser.keep Parser.getPosition
+            |> Parser.skip (Parser.chompChar '-' (ExpectedChar '-'))
+            |> Parser.keep term
+            |> Parser.keep Parser.getPosition
+        , term
+        ]
+
+
+{-| The end of a parenthesized expression: `)`, or an annotation and then `)`.
+
+`(e : T)` is an annotated expression. The
+expression has already stopped in front of the colon, because `operatorParser`
+refuses a lone `:` and backtracks. The type is `Type.expression` rather than
+`Type.annotation`, so a class context is refused here. An annotated expression is an `Annotated`
+inside the `Parens`.
+-}
+parenthesizedEnd : AST.Expression -> Parser Context Error AST.Expression
+parenthesizedEnd expr =
+    Parser.oneOf
+        [ Parser.succeed expr
+            |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+        , Parser.succeed
+            (\tipe ->
+                SourcePosition.at
+                    expr.start
+                    tipe.end
+                    (AST.Annotated { expression = expr, annotation = tipe })
+            )
+            |> Parser.skip (Parser.chompChar ':' (ExpectedChar ':'))
+            |> Parser.skip spaceParser
+            |> Parser.keep (Type.expression |> Parser.mapError TypeError)
+            |> Parser.skip spaceParser
+            |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+        ]
+
+
+term : Parser Context Error AST.Expression
+term =
+    Parser.succeed (\start expr end -> SourcePosition.at start end expr)
+        |> Parser.keep Parser.getPosition
+        |> Parser.keep
+            (Parser.oneOf
+                [ Parser.succeed AST.Parens
+                    |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
+                    |> Parser.skip spaceParser
+                    |> Parser.keep
+                        (Parser.oneOf
+                            [ Parser.succeed
+                                (\pos ->
+                                    { start = pos
+                                    , value = AST.Operator "-"
+                                    , end = { pos | col = pos.col + 1 }
+                                    }
+                                )
+                                |> Parser.keep Parser.getPosition
+                                -- TODO: Hacky. Doesn't support ( - ) (last spaces)
+                                |> Parser.skip (Parser.token "-)" (ExpectedChar '-'))
+                            , Parser.succeed identity
+                                |> Parser.keep (SourcePosition.parser operatorParser)
+                                |> Parser.skip spaceParser
+                                |> Parser.andThen
+                                    (\operator ->
+                                        Parser.succeed
+                                            { start = operator.start
+                                            , value = AST.Operator operator.value
+                                            , end = operator.end
+                                            }
+                                    )
+                                |> Parser.skip spaceParser
+                                |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+                            , Parser.lazy (\_ -> parser)
+                                |> Parser.skip spaceParser
+                                |> Parser.andThen parenthesizedEnd
+                            ]
+                        )
+                , lowerCaseVariable
+                    |> Parser.map (\name -> AST.Var { name = name, varType = AST.LowVar })
+                , Variable.foreignVar
+                    |> Parser.mapError VariableError
+                    |> Parser.andThen
+                        (\foreign ->
+                            when foreign is
+                                Variable.Unqualified name ->
+                                    Parser.succeed (AST.Var { name = name, varType = AST.CapVar })
+
+                                Variable.Qualified { module_, name } ->
+                                    when String.popFirst name is
+                                        Just { first } ->
+                                            Parser.succeed <|
+                                                if Char.isUpper first then
+                                                    AST.VarQual
+                                                        { name = name
+                                                        , qualifier = module_
+                                                        , varType = AST.CapVar
+                                                        }
+
+                                                else
+                                                    AST.VarQual
+                                                        { name = name
+                                                        , qualifier = module_
+                                                        , varType = AST.LowVar
+                                                        }
+
+                                        Nothing ->
+                                            Parser.problem InternalError
+                        )
+                , Number.parser
+                    |> Parser.mapError NumberError
+                    |> Parser.map AST.NumberLiteral
+                , String.char
+                    |> Parser.mapError StringError
+                    |> Parser.mapChompedString (\text value -> AST.CharLiteral { value = value, text = text })
+                , String.string
+                    |> Parser.mapError StringError
+                    |> Parser.mapChompedString (\text value -> AST.StringLiteral { value = value, text = text })
+                , arrayParser
+                    |> Parser.map AST.ArrayLiteral
+                , recordParser
+                , Parser.succeed AST.Accessor
+                    |> Parser.skip (Parser.chompChar '.' (ExpectedChar '.'))
+                    |> Parser.keep lowerCaseVariable
+                , Parser.succeed identity
+                    |> Parser.skip (Parser.chompChar '_' (ExpectedChar '_'))
+                    |> Parser.keep lowerCaseVariable
+                    |> Parser.andThen (\_ -> Parser.problem WildcardAttempt)
+                ]
+            )
+        |> Parser.keep Parser.getPosition
+        |> Parser.andThen
+            (\expr ->
+                when expr.value is
+                    AST.Var { varType = AST.LowVar } ->
+                        accessible expr
+
+                    AST.VarQual { varType = AST.LowVar } ->
+                        accessible expr
+
+                    AST.Record _ ->
+                        accessible expr
+
+                    AST.Update _ ->
+                        -- A record update is a term that yields a record, so
+                        -- `{ r | x = 1 }.x` is a field access like any other.
+                        -- Without this branch the `.x` fell through to the
+                        -- accessor-function term and the whole thing became an
+                        -- application — a different program, silently.
+                        accessible expr
+
+                    AST.Parens _ ->
+                        accessible expr
+
+                    AST.Lambda { body } ->
+                        -- Use body.end for entire expression
+                        Parser.succeed <|
+                            SourcePosition.at
+                                expr.start
+                                body.end
+                                expr.value
+
+                    _ ->
+                        Parser.succeed expr
+            )
+
+
+lowerCaseVariable : Parser Context Error String
+lowerCaseVariable =
+    Variable.lowerCase
+        |> Parser.mapError VariableError
+
+
+accessible : AST.Expression -> Parser Context Error AST.Expression
+accessible currentExpression =
+    Parser.oneOf
+        [ Parser.succeed
+            (\name end ->
+                SourcePosition.at
+                    currentExpression.start
+                    end
+                    (AST.Access
+                        { accessor = name
+                        , expression = currentExpression
+                        }
+                    )
+            )
+            |> Parser.skip (Parser.chompChar '.' (ExpectedChar '.'))
+            |> Parser.keep lowerCaseVariable
+            |> Parser.keep Parser.getPosition
+            |> Parser.andThen accessible
+        , Parser.succeed currentExpression
+        ]
+
+
+-- ARRAY
+
+
+arrayParser : Parser Context Error (Array AST.Expression)
+arrayParser =
+    Parser.succeed identity
+        |> Parser.skip (Parser.chompChar '[' (ExpectedChar '['))
+        |> Parser.skip spaceParser
+        |> Parser.keep
+            (Parser.oneOf
+                [ Parser.succeed []
+                    |> Parser.skip (Parser.chompChar ']' (ExpectedChar ']'))
+                , Parser.lazy (\_ -> parser)
+                    |> Parser.andThen
+                        (\firstElement ->
+                            Parser.succeed identity
+                                |> Parser.skip spaceParser
+                                |> Parser.keep (Parser.loop [ firstElement ] innerArrayParser)
+                        )
+                ]
+            )
+
+
+innerArrayParser : Array AST.Expression -> Parser Context Error (Parser.Step (Array AST.Expression) (Array AST.Expression))
+innerArrayParser array =
+    Parser.oneOf
+        [ Parser.chompChar ']' (ExpectedChar ']')
+            |> Parser.map (\_ -> Parser.Done array)
+        , Parser.succeed (\expr -> Parser.Loop (Array.pushLast expr array))
+            |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+            |> Parser.skip spaceParser
+            |> Parser.keep (Parser.lazy (\_ -> parser))
+            |> Parser.skip spaceParser
+        ]
+
+
+-- RECORD
+
+
+recordParser : Parser Context Error AST.Expression_
+recordParser =
+    Parser.succeed identity
+        |> Parser.skip (Parser.chompChar '{' (ExpectedChar '{'))
+        |> Parser.skip spaceParser
+        |> Parser.keep
+            (Parser.oneOf
+                [ Parser.succeed (AST.Record [])
+                    |> Parser.skip (Parser.chompChar '}' (ExpectedChar '}'))
+                , Parser.succeed identity
+                    |> Parser.keep (Parser.lazy (\_ -> parser))
+                    |> Parser.skip spaceParser
+                    |> Parser.andThen
+                        (\firstVarName ->
+                            Parser.oneOf
+                                [ Parser.succeed identity
+                                    |> Parser.skip (Parser.chompChar '|' (ExpectedChar '|'))
+                                    |> Parser.skip spaceParser
+                                    |> Parser.keep recordFieldParser
+                                    |> Parser.andThen
+                                        (\firstPair ->
+                                            Parser.succeed
+                                                (\fields ->
+                                                    AST.Update
+                                                        { record = firstVarName
+                                                        , newValues = fields
+                                                        }
+                                                )
+                                                |> Parser.skip spaceParser
+                                                |> Parser.keep (Parser.loop [ firstPair ] innerRecordParser)
+                                        )
+                                , Parser.succeed identity
+                                    |> Parser.skip (Parser.chompChar '=' (ExpectedChar '='))
+                                    |> Parser.skip spaceParser
+                                    |> Parser.keep (Parser.lazy (\_ -> parser))
+                                    |> Parser.skip spaceParser
+                                    |> Parser.andThen
+                                        (\value ->
+                                            when firstVarName.value is
+                                                AST.Var { name, varType = AST.LowVar } ->
+                                                    let
+                                                        locatedField =
+                                                            SourcePosition.at firstVarName.start firstVarName.end name
+                                                    in
+                                                    Parser.succeed AST.Record
+                                                        |> Parser.skip spaceParser
+                                                        |> Parser.keep
+                                                            (Parser.loop
+                                                                [ { field = locatedField, value = value } ]
+                                                                innerRecordParser
+                                                            )
+
+                                                _ ->
+                                                    Parser.problem (ExpectedLowerVariable firstVarName)
+                                        )
+                                ]
+                        )
+                ]
+            )
+
+
+recordFieldParser : Parser Context Error AST.RecordField
+recordFieldParser =
+    Parser.succeed
+        (\fieldStart field fieldEnd value ->
+            { field = SourcePosition.at fieldStart fieldEnd field
+            , value = value
+            }
+        )
+        |> Parser.keep Parser.getPosition
+        |> Parser.keep lowerCaseVariable
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
+        |> Parser.skip (Parser.chompChar '=' (ExpectedChar '='))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> parser))
+
+
+innerRecordParser : Array AST.RecordField -> Parser Context Error (Parser.Step (Array AST.RecordField) (Array AST.RecordField))
+innerRecordParser array =
+    Parser.oneOf
+        [ Parser.chompChar '}' (ExpectedChar '}')
+            |> Parser.map (\_ -> Parser.Done array)
+        , Parser.succeed (\expr -> Parser.Loop (Array.pushLast expr array))
+            |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+            |> Parser.skip spaceParser
+            |> Parser.keep recordFieldParser
+            |> Parser.skip spaceParser
+        ]
+
+
+spaceParser : Parser Context Error {}
+spaceParser =
+    Parser.mapError SpaceError Space.parser
+
+
+{-| Succeeds only to the right of the given column: a definition's body, which
+must be to the right of the definition's own column, wherever
+the line it is on began.
+-}
+rightOf : Int -> Parser Context Error {}
+rightOf column =
+    Parser.getCol
+        |> Parser.andThen
+            (\col ->
+                if col > column then
+                    Parser.succeed {}
+
+                else
+                    Parser.problem IndentError
+            )
+
+
+checkIndent : Parser Context Error {}
+checkIndent =
+    Parser.mapError (\_ -> IndentError) Space.checkIndent
