@@ -5,7 +5,7 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Nothing in it is decided but Dbee1. Section numbers are `LM`.
+Decisions are Dbee1 to Dbee4. Section numbers are `LM`.
 
 ## LM1 · The answer
 
@@ -276,6 +276,80 @@ For Gilbert to decide; nothing is taken.
    meanwhile.
 3. `Set` and `Dict` contracts (§LM6 item 2) before `@lemma`? Leaning: yes,
    they are small and the walkthrough's example needs them.
+
+*Answered 2026-12-23 (Gilbert): 1, the termination check, not the smaller
+fix (Dbee4); 2, no, all of it stays on `proofs` (Dbee2); 3, yes (Dbee3).*
+
+- **Dbee2 · Everything this work finds is fixed on `proofs`**, §LM4
+  included; Gilbert ports fixes to `main` and `0.1_fixes` later, himself.
+- **Dbee3 · `Set` and `Dict` say what `set` and `remove` do to `member` and
+  `count` before `@lemma` is built.**
+- **Dbee4 · §LM4 is closed by a termination check**, built as `@lemma`
+  will need it, and not first by refusing to trust a refined result inside
+  its recursive group.
+
+## LM8 · The plan, and what it asks first
+
+**Where the hole is, exactly.** A result refinement that speaks only of the
+result, `(r : Int where r < 3)`, is used only by using `r`, and a strict
+program that uses `r` makes the call, so a recursion that never answers
+hangs before anything unproved runs. What flows without the call is a fact
+about something else: an argument, `(r : {} where 0 <= n)`, as §LM4's, or
+another value the predicate names. So the obligation is not "every function
+ends": it is that **a recursive call at which the checker assumes the
+callee's result refinement must be shown to bring the recursion closer to
+its end.** A recursion whose functions carry no result refinement owes
+nothing, and neither does a call out of its group.
+
+**The steps, each measured before the next:**
+
+1. **A report, not yet a refusal.** The checker finds each recursive group
+   in Core (top-level and `let` functions, a strongly connected component
+   of the calls) and, at each call inside its own group where it assumes a
+   result refinement, writes a report line saying what decreases there:
+   - *structural*: an argument is a part of the matched value, a
+     constructor's field or a member of an array field
+     (`Array.member x node.children`, which callbacks are already handed);
+   - *ranked*: an `Int`, or a linear sum of them such as `n - i`, that the
+     path to the call bounds below and the call makes smaller, which is
+     the Omega test's question; `Array.length` and `String.count` of an
+     argument the same way;
+   - *none found*, with the call.
+   Run over `core` (`GENG_REFINE_CORE`), every `std` and `internal`
+   package, the front end and the corpus, and counted.
+2. **Refuse what step 1 cannot show**, with an error naming the call and
+   what was tried, once the counts say how much of `std` that is and what
+   it needs.
+3. **`@trusted`**, as `@measure` and `@candidate` are carried (attribute,
+   canonicalization, Core's list, the wire format, both parsers): a
+   signature whose refinements are assumed and not proved, listed in the
+   report as trusted.
+4. **`Set` and `Dict` contracts** (Dbee3), trusted, and `docs-model`
+   re-run. `Set.set`'s, as a result refinement today's predicates can
+   already write:
+   ```geng
+   set : (x : a) -> (s : Set a) -> (r : Set a where Set.member x r && (Set.member x s && Set.count r == Set.count s || not (Set.member x s) && Set.count r == Set.count s + 1))
+   ```
+5. Then `@lemma`, on top of 1 to 3.
+
+## LM9 · Questions for Gilbert
+
+1. **The obligation as §LM8 states it**: only at a recursive call where a
+   result refinement is assumed, not every function total as in Dafny?
+   Leaning: yes. Pure code with no refined results is untouched, and a
+   lemma always falls inside it.
+2. **What decreases is found, not written**, for now: structural and
+   ranked as §LM8 step 1 lists, with a written form (a `decreases` clause
+   or attribute) designed only if step 1's counts show calls neither
+   reaches? Leaning: yes.
+3. **A function that loops on purpose** (a parser's or a server's loop)
+   and carries a result refinement its recursion relies on: refused until
+   the refinement is dropped, or marked as one that does not end, under
+   which its result is not trusted inside its group? Leaning: decide on
+   step 1's counts.
+4. **Who may write `@trusted`**: only the standard packages until
+   `@lemma` comes, then anyone, each listed by `geng report proofs` and
+   `geng checks`? Leaning: yes.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
