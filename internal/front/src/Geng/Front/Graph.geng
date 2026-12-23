@@ -1,0 +1,179 @@
+module Geng.Front.Graph exposing
+    ( Scc(..)
+    , flatten
+    , stronglyConnComp
+    )
+
+{-| `Data.Graph`'s `stronglyConnComp` from `containers` 0.6.8, the binary's,
+step for step: canonicalize orders a module's aliases and declarations by
+it, and the declarations' order is the node ids' (geng-lang
+`m4-self-host.md` §SH40).
+
+The nodes are sorted by key, stably; an edge to a key no node has is
+dropped. The components are a depth-first search of the graph, in the
+reverse of the transposed graph's post-order, and the transposed graph's
+edges out of a vertex are in the reverse of the order they were found in,
+as `accumArray (flip (:))` builds them.
+
+@docs Scc, stronglyConnComp, flatten
+
+-}
+
+import Dict exposing (Dict)
+
+
+{-| -}
+type Scc a
+    = AcyclicScc a
+    | CyclicScc (Array a)
+
+
+type Tree
+    = Node { vertex : Int, children : Array Tree }
+
+
+{-| -}
+flatten : Array (Scc a) -> Array a
+flatten sccs =
+    Array.foldl
+        (\component acc ->
+            when component is
+                AcyclicScc a ->
+                    Array.pushLast a acc
+
+                CyclicScc nodes ->
+                    acc ++ nodes
+        )
+        []
+        sccs
+
+
+{-| Each node, its key, and the keys it points to; reverse topologically
+sorted.
+-}
+stronglyConnComp : Array { node : a, key : String, edges : Array String } -> Array (Scc a)
+stronglyConnComp edges0 =
+    if Array.isEmpty edges0 then
+        []
+
+    else
+        let
+            sorted =
+                Array.sortBy .key edges0
+
+            keyVertex =
+                Array.indexedMap (\i e -> { key = e.key, value = i }) sorted
+                    |> Array.foldl
+                        (\kv d ->
+                            if Dict.member kv.key d then
+                                d
+
+                            else
+                                Dict.set kv.key kv.value d
+                        )
+                        Dict.empty
+
+            graph =
+                Array.map (\e -> Array.mapAndKeepJust (\k -> Dict.get k keyVertex) e.edges) sorted
+
+            nodeOf v =
+                Array.get v sorted |> Maybe.map .node
+
+            forest =
+                scc graph
+
+            decode tree =
+                when tree is
+                    Node n ->
+                        if Array.isEmpty n.children then
+                            if Array.member n.vertex (adjacent graph n.vertex) then
+                                CyclicScc (Array.mapAndKeepJust nodeOf [ n.vertex ])
+
+                            else
+                                when nodeOf n.vertex is
+                                    Just a ->
+                                        AcyclicScc a
+
+                                    Nothing ->
+                                        CyclicScc []
+
+                        else
+                            CyclicScc (Array.mapAndKeepJust nodeOf (preorder tree))
+        in
+        Array.map decode forest
+
+
+adjacent : Array (Array Int) -> Int -> Array Int
+adjacent graph v =
+    Array.get v graph |> Maybe.withDefault []
+
+
+preorder : Tree -> Array Int
+preorder tree =
+    when tree is
+        Node n ->
+            Array.foldl (\child acc -> acc ++ preorder child) [ n.vertex ] n.children
+
+
+postorder : Array Tree -> Array Int
+postorder forest =
+    Array.foldl
+        (\tree acc ->
+            when tree is
+                Node n ->
+                    Array.pushLast n.vertex (acc ++ postorder n.children)
+        )
+        []
+        forest
+
+
+{-| `buildG (bounds g) (reverseE g)`.
+-}
+transpose : Array (Array Int) -> Array (Array Int)
+transpose graph =
+    Array.indexedMap (\v ws -> { v = v, ws = ws }) graph
+        |> Array.foldl
+            (\e acc ->
+                Array.foldl
+                    (\w t -> Array.set w (Array.pushFirst e.v (adjacent t w)) t)
+                    acc
+                    e.ws
+            )
+            (Array.map (\_ -> []) graph)
+
+
+scc : Array (Array Int) -> Array Tree
+scc graph =
+    let
+        vertices =
+            Array.indexedMap (\i _ -> i) graph
+
+        transposed =
+            transpose graph
+    in
+    dfs graph (Array.reverse (postorder (dfs transposed vertices)))
+
+
+dfs : Array (Array Int) -> Array Int -> Array Tree
+dfs graph roots =
+    (go graph roots Dict.empty).forest
+
+
+go : Array (Array Int) -> Array Int -> Dict Int {} -> { forest : Array Tree, visited : Dict Int {} }
+go graph vs visited =
+    Array.foldl
+        (\v acc ->
+            if Dict.member v acc.visited then
+                acc
+
+            else
+                let
+                    inner =
+                        go graph (adjacent graph v) (Dict.set v {} acc.visited)
+                in
+                { forest = Array.pushLast (Node { vertex = v, children = inner.forest }) acc.forest
+                , visited = inner.visited
+                }
+        )
+        { forest = [], visited = visited }
+        vs

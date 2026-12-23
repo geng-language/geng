@@ -2889,7 +2889,14 @@ directory of dumps is all a driver reads. In `internal/front`:
   module's own and the last first, which is the order an ambiguous name
   lists its homes in.
 
+`Geng.Front.Graph` is `containers` 0.6.8's `stronglyConnComp`, the
+binary's, step for step: nodes sorted by key stably, an edge to a missing
+key dropped, the components a search in the reverse of the transposed
+graph's post-order, and the transposed graph's edges in the reverse of the
+order they were found, as `accumArray (flip (:))` builds them. Held to
+`Data.Graph` itself on 400 random graphs of 1 to 12 nodes, with
+self-edges and edges to missing keys: the same components in the same
+order, all 400.
+
 Still to port: `Local`, `Expression`, `Pattern`, `Type`, `Module`,
-`NodeId`, and the instances, derivations and checks; `Data.Graph`'s
-`stronglyConnComp`, which orders the declarations and so the node ids,
-exactly.
+`NodeId`, and the instances, derivations and checks.
