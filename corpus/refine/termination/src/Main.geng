@@ -216,6 +216,36 @@ plain n =
         plain (n - 1)
 
 
+{-| McCarthy's 91 function, which nothing calls: no call establishes an
+invariant for it (m4-lemmas.md §LM14), and what goes down is `101 - n`, a
+bound written as a number, which the check does not take (Dbee11): both calls
+refused. -}
+mcCarthy : Int -> (r : Int where 91 <= r)
+mcCarthy n =
+    if n > 100 then
+        n - 10
+
+    else
+        mcCarthy (mcCarthy (n + 11))
+
+
+{-| The same, called only with 200: `n > 100` is inferred, under which the
+recursive calls are never reached, so each line says so and none is refused
+(§LM14). -}
+mcCarthyHigh : Int -> (r : Int where 91 <= r)
+mcCarthyHigh n =
+    if n > 100 then
+        n - 10
+
+    else
+        mcCarthyHigh (mcCarthyHigh (n + 11))
+
+
+twoHundred : Int
+twoHundred =
+    mcCarthyHigh 200
+
+
 main : Task Never {}
 main =
     Task.succeed {}

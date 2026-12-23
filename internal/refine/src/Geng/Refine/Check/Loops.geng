@@ -51,6 +51,13 @@ infer probed key captured =
             else if Array.any (\c -> Array.length c.args < Array.length params) calls then
                 none "a call gives it fewer arguments than it takes"
 
+            else if Basics.not (Array.any (\c -> Basics.not c.recursive) calls) then
+                -- With no call from outside, every candidate is established
+                -- by none, so all of them are kept, those that contradict the
+                -- path to a call inside too, and every question asked there
+                -- holds of nothing (`m4-lemmas.md` §LM14).
+                none "nothing calls it from outside, so no call establishes an invariant"
+
             else
                 let
                     values =

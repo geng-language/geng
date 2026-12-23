@@ -5,8 +5,9 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee13. Section numbers are `LM`. Built since: the
-termination check (§LM10, §LM12) and `@trusted` (§LM13).
+Decisions are Dbee1 to Dbee14. Section numbers are `LM`. Built since: the
+termination check (§LM10, §LM12), `@trusted` (§LM13), and loop inference
+made to agree with the final walk (§LM14).
 
 ## LM1 · The answer
 
@@ -651,7 +652,7 @@ lines there say `n goes down: proved`, at a call whose argument is
 `n + 11`. They are proved under the inferred `n > 100`, which contradicts
 the path to them (`n <= 100`), so they hold vacuously. The build is
 refused for the invariant, so nothing unsound is let through. But the line
-reads as if something went down, so it is in the register.
+reads as if something went down. §LM14 fixes it.
 
 **Measured** (2026-12-23, Beelink1's WSL):
 
@@ -676,6 +677,68 @@ that says it is assumed and not checked. `harness/wire/COVERAGE.txt` and
 `simulation`, `own`, `embed`, `cache`, `scaling`, `oracle`, `quad` and
 `resolve` gates. §LM12's simulation recordings still need recording again
 on a machine with devbox's toolchain.
+
+## LM14 · An invariant no call establishes, and a call no value reaches
+
+§LM13 found McCarthy's 91 function, unattributed, refused by an invariant
+the checker had made up, `n > 100`, and its termination lines saying `n goes
+down: proved` at a call of `n + 11`. Gilbert asked for the inference side to
+be fixed before step 4. The solver's questions (`GENG_REFINE_QUERIES` on
+`~/proofs-lab/mc91-plain`) showed two faults.
+
+**1. A loop nothing calls.** Houdini's method keeps a candidate while every
+call from outside the loop establishes it. With no such call, every
+candidate is kept. Under the candidate `n > 100`, assumed as the body
+starts, the `else` branch that holds both recursive calls is a path no value
+takes. So every question the probe asked there held, as did the termination
+questions, which had `v1 >= 101` and `not (v1 >= 101)` among their facts.
+The final walk asked the invariant again at the outer call. That question
+was about the inner call's result, and its cone held only that result's
+facts, so it was refuted. Now a loop with no call from outside gets no
+inferred invariant: its line says `inferred, since nothing calls it from
+outside, so no call establishes an invariant` (`Loops.infer`).
+
+**2. A call no value reaches.** The same disagreement comes without fault
+1. `mc91` called only with 200 really has the invariant `n > 100`: its
+recursive calls never run. The probe kept it, since every fact at the call
+was in its question. The final walk refuted it at the outer call, since the
+contradiction was outside the cone. So a program that is right was refused.
+`Goals.unreachableHere` now asks whether every fact in scope can hold at
+once (`F.satisfiable`), not just a cone. When they cannot, nothing reaches
+the place:
+- an invariant asked at a call there holds, as the probe found;
+- a recursive call there is left out of the size-change graphs, since a
+  call that never happens is no way round. Its termination line says why,
+  in place of a decrease: `never reached, under the invariant 101 <= n
+  inferred for the loop` when an inferred invariant is what rules the
+  place out, or `never reached, as what is known on the way here cannot
+  all hold` otherwise.
+
+It is sound because every fact in scope is one the build holds: argument
+refinements and the path are true where the walk is, and an inferred
+invariant is asked at every call into the loop. The circle, an invariant
+asked at a recursive call under itself, is the induction Houdini's method
+already makes. The whole-scope question is asked only where a cone's
+question failed and at each recorded recursive call, not at every goal.
+
+- **Dbee14 · No call from outside, no inferred invariant; no value, no way
+  round.** Claude's, for Gilbert to see. The other way out of fault 1, to
+  ask the probe's questions under the goal's cone the way the final walk
+  does, would keep the two in step but would drop true invariants a cone
+  cannot see. Answering at the call that nothing reaches it is the question
+  both of them were really asking.
+
+**Held by** `corpus/refine/termination`'s two new functions:
+- `mcCarthy`, which nothing calls: no invariant, and both calls refused,
+  `RECURSION MAY NOT END`, as the bound `101 - n` is Dbee11's;
+- `mcCarthyHigh`, called only with 200: `n > 100` inferred, and both lines
+  `never reached`, proved, with nothing refused.
+
+**Measured** (2026-12-23, Beelink1's WSL): `refine` 139/139, with only
+`termination` moved (its 2 new functions, 13 lines of the report and 2
+refusals). No other case's line changed, so no loop in the corpus, `std` or
+`internal` was relying on a vacuous invariant. Suites: `refine` 318, `core`
+1060.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

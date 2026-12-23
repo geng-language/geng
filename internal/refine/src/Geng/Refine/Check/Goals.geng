@@ -21,6 +21,7 @@ module Geng.Refine.Check.Goals exposing
     , requireEach
     , solve
     , spanKey
+    , unreachableHere
     )
 
 {-| A goal asked of the solver: the facts it is asked with, the cone of what
@@ -43,6 +44,7 @@ import Geng.Refine.Check.Values exposing (tagFact)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Omega exposing (Answer(..))
 import Geng.Refine.Omega as Omega
 import Geng.Refine.Width as Width exposing (Width)
 import UInt32
@@ -220,8 +222,23 @@ decideHow always env span about source goal state =
             asked =
                 chosen.asked
 
+            -- a loop's invariant asked at a call no value reaches holds
+            -- there, which is how inference kept it (§LM14): the probe asks
+            -- under every fact at the call, this under the goal's cone only
             outcome =
-                asked.outcome
+                when { about = about, outcome = asked.outcome } is
+                    { about = Invariant _, outcome = Proved } ->
+                        Proved
+
+                    { about = Invariant _, outcome = other } ->
+                        if isJust (unreachableHere env asked.state) then
+                            Proved
+
+                        else
+                            other
+
+                    _ ->
+                        asked.outcome
 
             after =
                 asked.state
@@ -2189,6 +2206,45 @@ owePowerLater sum later state =
 forgetLater : String -> State -> State
 forgetLater key state =
     { state | sums = Dict.update key (Maybe.map (\sum -> { sum | power = Maybe.map (\power -> { power | later = [] }) sum.power })) state.sums }
+
+
+{-| Why no value reaches this place, or `Nothing` when the facts in scope
+here can all hold (`m4-lemmas.md` §LM14). Every fact in scope is asked, not
+a goal's cone: a loop's inferred invariant that rules out the branch a call
+is in says nothing about the call's arguments, so a cone around them leaves
+the contradiction out. When what rules it out is an inferred invariant, the
+reason names it.
+-}
+unreachableHere : Env -> State -> Maybe String
+unreachableHere env state =
+    let
+        facts =
+            factsHere env state
+
+        isInferred f =
+            String.startsWith "inferred for the loop " f.origin
+
+        contradictory fs =
+            when F.satisfiable (Array.map .formula fs) is
+                Unsat ->
+                    True
+
+                _ ->
+                    False
+    in
+    if Basics.not (contradictory facts) then
+        Nothing
+
+    else
+        let
+            inferred =
+                Array.keepIf isInferred facts
+        in
+        if Basics.not (Array.isEmpty inferred) && Basics.not (contradictory (Array.keepIf (\f -> Basics.not (isInferred f)) facts)) then
+            Just ("never reached, under the invariant " ++ String.join " && " (Array.map (\f -> renderFormula state f.formula) inferred) ++ " " ++ (Array.first inferred |> Maybe.map .origin |> Maybe.withDefault ""))
+
+        else
+            Just "never reached, as what is known on the way here cannot all hold"
 
 
 {-| Whether `goal` follows from the facts here, raising no goal: the

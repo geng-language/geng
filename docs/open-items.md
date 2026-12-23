@@ -11823,7 +11823,7 @@ the way to build the first Geng-written compiler from source.
       `RECURSION MAY NOT END`, nothing going down on the way round, and so
       is the same pair inside a `let`. Not on `main` until Gilbert ports it
       (Dbee2).
-- [ ] **A termination line proved under an inferred invariant its path
+- [x] **A termination line proved under an inferred invariant its path
       contradicts** (`m4-lemmas.md` §LM13, found 2026-12-23 on `proofs`):
       McCarthy's 91 function, unattributed, is read as a loop with `n > 100`
       inferred, and its two termination lines say `n goes down: proved` at
@@ -11831,7 +11831,11 @@ the way to build the first Geng-written compiler from source.
       refused for the invariant, which the outer call cannot keep, so nothing
       unsound passes. The line should say what it was proved under, or the
       termination question should not be asked under an inferred invariant
-      the same build refutes.
+      the same build refutes. Closed on `proofs` by §LM14 (Dbee14): a loop
+      nothing calls from outside gets no inferred invariant, so the
+      unattributed function is refused, `RECURSION MAY NOT END`. Called only
+      with 200, it keeps `n > 100`, and its lines say `never reached` and are
+      not refuted.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300

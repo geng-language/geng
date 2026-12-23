@@ -25,7 +25,10 @@ that one checks `core`'s goals itself (`m4-refine-wrap.md` §WR94, Dnene73).
 where the checker assumes a result refinement of the group, proved when the
 recursion is shown to end, with what goes down there, and refused otherwise.
 It has one recursion of each kind the check tells apart; `core`'s 14 such
-calls are among its goals.
+calls are among its goals. Its two McCarthy functions (§LM14) are a loop
+nothing calls, which is given no inferred invariant and is refused, and one
+whose inferred invariant rules out its recursive calls, whose lines say
+`never reached`.
 
 `trusted/` is `@trusted`'s case (`docs/m4-lemmas.md` §LM13). Only a standard
 package may write the attribute, so the case has a `std/` of its own:

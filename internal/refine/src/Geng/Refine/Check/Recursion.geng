@@ -56,7 +56,7 @@ import Geng.Refine.Atom exposing (measureKey)
 import Geng.Refine.Check.Calls exposing (piped, stripLambda)
 import Geng.Refine.Check.Elements exposing (hasPredicate)
 import Geng.Refine.Check.Facts exposing (binderKey, newGoal, qualKey, spanText, stripTypes)
-import Geng.Refine.Check.Goals exposing (holdsQuietly)
+import Geng.Refine.Check.Goals exposing (holdsQuietly, unreachableHere)
 import Geng.Refine.Check.Loops exposing (refs)
 import Geng.Refine.Check.Types exposing (Env, Kind(..), Recursion, RecursiveCall, SizeArc, State, Value(..))
 import Geng.Refine.Check.Values exposing (containerOrInt, measureOf)
@@ -197,6 +197,7 @@ follow { home, promises, promisesLocal } defs =
                                     , callerQuantities = []
                                     , calleeQuantities = []
                                     , unseen = "it is used as a value, so its calls there are not seen"
+                                    , unreached = ""
                                     }
                                 )
                                 found.values
@@ -885,6 +886,7 @@ recordCall env c state =
                         , callerQuantities = Array.map (quantityText callerParams) callerQs
                         , calleeQuantities = Array.map (quantityText calleeParams) calleeQs
                         , unseen = unseen
+                        , unreached = unreachableHere env state |> Maybe.withDefault ""
                         }
                         st.recursiveCalls
             }
@@ -1048,8 +1050,11 @@ report groups calls =
 
             else
                 let
+                    -- a call no value reaches is no way round (§LM14)
                     graphs =
-                        Array.map (\x -> { from = x.c.caller, to = x.c.callee, arcs = x.c.arcs, via = [ x.i ] }) members
+                        members
+                            |> Array.keepIf (\x -> x.c.unreached == "")
+                            |> Array.map (\x -> { from = x.c.caller, to = x.c.callee, arcs = x.c.arcs, via = [ x.i ] })
 
                     verdict =
                         closure graphs
@@ -1081,7 +1086,11 @@ report groups calls =
                     |> Array.keepIf (\x -> x.c.assumes)
                     |> Array.map
                         (\x ->
-                            newGoal x.c.definition x.c.span (Termination (nameOf x.c.callee)) (downAt x.c) outcome
+                            if x.c.unreached /= "" then
+                                newGoal x.c.definition x.c.span (Termination (nameOf x.c.callee)) x.c.unreached Proved
+
+                            else
+                                newGoal x.c.definition x.c.span (Termination (nameOf x.c.callee)) (downAt x.c) outcome
                         )
     in
     Dict.foldl (\_ members acc -> acc ++ lines members) [] byGroup
