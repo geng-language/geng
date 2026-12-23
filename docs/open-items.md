@@ -9099,6 +9099,13 @@ every milestone piece starts (a survey that is meant to find things):
       minors' weak list (Dnene197) and work the binary's lazy fields never
       do; natively native's list of passes takes 49.8 s, the binary 42.5 s,
       node 155.1 s, every output byte for byte.*
+      *2026-12-22, on nene (`m4-self-host.md` §SH36): P4 surveyed. On a
+      cold build of `compiler/`, the binary's own work is about 3.4 s of
+      CPU (`perf`), a fifth of it writing Core for the worker, which goes
+      rather than being ported; the rest of its 26.6 s is its parallel
+      collector. Five questions wait for Gilbert: the interface format,
+      parallel builds, syntax errors and Dgmk102, the order, and the front
+      in the worker.*
       **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
       through refinement types and the native application that follows
       them; the self-hosted front end is ported after both.** M4's work is
