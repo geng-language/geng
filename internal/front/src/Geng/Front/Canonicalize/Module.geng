@@ -17,11 +17,14 @@ told of. An extern's type is not asked whether it crosses to JavaScript
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
 import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonicalize.Derive as Derive
 import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
 import Geng.Front.Canonicalize.Environment as Env exposing (Env)
 import Geng.Front.Canonicalize.Error as Error exposing (Error)
 import Geng.Front.Canonicalize.Expression as Expr
 import Geng.Front.Canonicalize.Foreign as Foreign
+import Geng.Front.Canonicalize.Implicit as Implicit
+import Geng.Front.Canonicalize.Instance as Instance exposing (Instances)
 import Geng.Front.Canonicalize.Local as Local
 import Geng.Front.Canonicalize.Pattern as Pattern
 import Geng.Front.Canonicalize.Type as Type
@@ -177,35 +180,51 @@ canonicalizeBody pkg ifaces modul =
                                 |> R.andThen (\_ -> canonicalizeExports values added.unions added.aliases added.classes cbinops modul.exports)
                                 |> R.andThen
                                     (\cexports ->
-                                        deriveInstances (Array.map .value modul.unions)
-                                            |> R.andThen (\_ -> canonicalizeInstances (Array.map .value modul.instances))
+                                        let
+                                            srcUnions =
+                                                Array.map .value modul.unions
+
+                                            imported =
+                                                importedInstances ifaces
+
+                                            boolU =
+                                                basicsUnion "Bool" home ifaces added.unions
+
+                                            orderU =
+                                                basicsUnion "Order" home ifaces added.unions
+                                        in
+                                        deriveInstances home boolU orderU env cexports added.unions srcUnions
+                                            |> R.andThen (\derived -> R.listen (Instance.canonicalizeInto pkg imported env derived (Array.map .value modul.instances)))
                                             |> R.andThen
-                                                (\_ ->
-                                                    implicitInstances added.unions
-                                                        |> R.andThen (\_ -> checkClosedClassesCovered added.classes)
-                                                        |> R.andThen (\_ -> candidateCheck modul.candidates)
-                                                        |> R.map
-                                                            (\_ ->
-                                                                { name = home
-                                                                , exports = cexports
-                                                                , docs = docs modul.docs
-                                                                , decls = cvalues
-                                                                , unions = toPairs added.unions
-                                                                , aliases = toPairs added.aliases
-                                                                , classes = toPairs added.classes
-                                                                , instances = []
-                                                                , binops = toPairs cbinops
-                                                                , externBodies = externBodies values
-                                                                , capabilities = nameSet (Array.map .value modul.capabilities)
-                                                                , inlines = nameSet (Array.map .value modul.inlines)
-                                                                , affines = nameSet (Array.map .value modul.affines)
-                                                                , ctorRefinements = toPairs added.ctorRefinements
-                                                                , measures = toPairs (Array.foldl (\m acc -> Dict.set m.name.value m.source acc) Dict.empty modul.measures)
-                                                                , meants = meants listened.warnings
-                                                                , ctorDocs = toPairs (ctorDocs (Array.map .value modul.unions))
-                                                                , candidates = nameSet (Array.map .value modul.candidates)
-                                                                , ctorElements = toPairs added.ctorElements
-                                                                }
+                                                (\written ->
+                                                    Implicit.add home (structuralClasses home ifaces added.classes) boolU orderU cexports added.unions (unionRegions srcUnions) imported written.value
+                                                        |> R.andThen
+                                                            (\cinstances ->
+                                                                checkClosedClassesCovered home (Array.map .value modul.classes) added.classes cinstances
+                                                                    |> R.andThen (\_ -> candidateCheck modul.candidates)
+                                                                    |> R.map
+                                                                        (\_ ->
+                                                                            { name = home
+                                                                            , exports = cexports
+                                                                            , docs = docs modul.docs
+                                                                            , decls = cvalues
+                                                                            , unions = toPairs added.unions
+                                                                            , aliases = toPairs added.aliases
+                                                                            , classes = toPairs added.classes
+                                                                            , instances = Instance.toPairs cinstances
+                                                                            , meants = meants (listened.warnings ++ written.warnings)
+                                                                            , binops = toPairs cbinops
+                                                                            , externBodies = externBodies values
+                                                                            , capabilities = nameSet (Array.map .value modul.capabilities)
+                                                                            , inlines = nameSet (Array.map .value modul.inlines)
+                                                                            , affines = nameSet (Array.map .value modul.affines)
+                                                                            , ctorRefinements = toPairs added.ctorRefinements
+                                                                            , measures = toPairs (Array.foldl (\m acc -> Dict.set m.name.value m.source acc) Dict.empty modul.measures)
+                                                                            , ctorDocs = toPairs (ctorDocs (Array.map .value modul.unions))
+                                                                            , candidates = nameSet (Array.map .value modul.candidates)
+                                                                            , ctorElements = toPairs added.ctorElements
+                                                                            }
+                                                                        )
                                                             )
                                                 )
                                     )
@@ -279,40 +298,193 @@ docs d =
 -- STAND-INS
 
 
-deriveInstances : Array (Can.Located Src.Union) -> Res {}
-deriveInstances unions =
-    if Array.all (\u -> Array.isEmpty u.value.derives) unions then
-        R.ok {}
+-- INSTANCES
+
+
+importedInstances : Dict String Interface -> Dict String {}
+importedInstances ifaces =
+    Dict.foldl (\_ iface acc -> Array.foldl (\entry inner -> Dict.set (Instance.keyString entry.key) {} inner) acc iface.instances) Dict.empty ifaces
+
+
+emptyUnion : Can.Union
+emptyUnion =
+    { vars = [], alts = [], numAlts = 0, opts = Can.Enum }
+
+
+basicsUnion : String -> Can.ModuleName -> Dict String Interface -> Dict String Can.Union -> Can.Union
+basicsUnion name home ifaces localUnions =
+    when Dict.get "Basics" ifaces is
+        Just iface ->
+            Dict.get name iface.unions
+                |> Maybe.andThen I.toPublicUnion
+                |> Maybe.withDefault emptyUnion
+
+        Nothing ->
+            if isCore "Basics" home then
+                Dict.get name localUnions |> Maybe.withDefault emptyUnion
+
+            else
+                emptyUnion
+
+
+structuralClasses : Can.ModuleName -> Dict String Interface -> Dict String Can.ClassDecl -> Array { class : Can.Class, decl : Can.ClassDecl }
+structuralClasses home ifaces localClasses =
+    [ { module_ = "Basics", name = "Eq" }, { module_ = "Basics", name = "Ord" }, { module_ = "Inspect", name = "Inspect" } ]
+        |> Array.mapAndKeepJust
+            (\c ->
+                let
+                    decl =
+                        when Dict.get c.module_ ifaces is
+                            Just iface ->
+                                Dict.get c.name iface.classes |> Maybe.andThen I.toPublicClass
+
+                            Nothing ->
+                                if home.module_ == c.module_ then
+                                    Dict.get c.name localClasses
+
+                                else
+                                    Nothing
+                in
+                decl |> Maybe.map (\d -> { class = { home = { package = "core", module_ = c.module_ }, name = c.name }, decl = d })
+            )
+
+
+unionRegions : Array (Can.Located Src.Union) -> Dict String Can.Region
+unionRegions unions =
+    Array.foldl (\u acc -> Dict.set u.value.name.value u.region acc) Dict.empty unions
+
+
+exportOf : Can.Exports -> String -> Maybe Can.Export
+exportOf exports name =
+    when exports is
+        Can.ExportEverything _ ->
+            Nothing
+
+        Can.Export entries ->
+            Array.findFirst (\e -> e.key == name) entries |> Maybe.map (\found -> found.value.value.value)
+
+
+isAbstract : Can.Exports -> String -> Bool
+isAbstract exports name =
+    exportOf exports name == Just Can.ExportUnionClosed
+
+
+isExposed : Can.Exports -> String -> Bool
+isExposed exports name =
+    when exports is
+        Can.ExportEverything _ ->
+            True
+
+        Can.Export entries ->
+            Array.any (\e -> e.key == name) entries
+
+
+deriveInstances : Can.ModuleName -> Can.Union -> Can.Union -> Env -> Can.Exports -> Dict String Can.Union -> Array (Can.Located Src.Union) -> Res Instances
+deriveInstances home boolU orderU env exports cunions unions =
+    unions
+        |> Array.keepIf (\u -> not (Array.isEmpty u.value.derives))
+        |> R.foldM
+            (\sofar u ->
+                let
+                    typeName =
+                        u.value.name.value
+                in
+                when Dict.get typeName cunions is
+                    Nothing ->
+                        R.ok sofar
+
+                    Just union ->
+                        R.foldM (deriveClass home boolU orderU env exports typeName union) sofar u.value.derives
+            )
+            { instances = Instance.empty, taken = Dict.empty }
+        |> R.map .instances
+
+
+deriveClass :
+    Can.ModuleName
+    -> Can.Union
+    -> Can.Union
+    -> Env
+    -> Can.Exports
+    -> String
+    -> Can.Union
+    -> { instances : Instances, taken : Dict String {} }
+    -> Can.Located String
+    -> Res { instances : Instances, taken : Dict String {} }
+deriveClass home boolU orderU env exports typeName union acc className =
+    if not (isAbstract exports typeName) then
+        R.throw (Error.DeriveOnTransparent { region = className.region, name = typeName, name2 = className.value, flag = isExposed exports typeName })
 
     else
-        notPorted "deriving"
+        Env.findClassDecl className.region env className.value
+            |> R.andThen
+                (\found ->
+                    let
+                        key =
+                            { class = found.class, home = home, name = typeName }
+                    in
+                    if Instance.member key acc.instances then
+                        R.throw (Error.DeriveTwice { region = className.region, name = typeName, name2 = className.value })
+
+                    else
+                        let
+                            witness =
+                                Instance.witnessNameOf acc.taken className.value typeName
+                        in
+                        Derive.derive home boolU orderU className.region typeName union found.class found.decl witness
+                            |> R.map (\inst -> { instances = Instance.insert key inst acc.instances, taken = Dict.set witness {} acc.taken })
+                )
 
 
-canonicalizeInstances : Array (Can.Located Src.Instance) -> Res {}
-canonicalizeInstances instances =
-    if Array.isEmpty instances then
-        R.ok {}
+{-| `Type.Class.fromDeclared`'s classes and `members`. -}
+closedMembers : Can.ModuleName -> String -> Maybe (Array String)
+closedMembers home name =
+    let
+        integral =
+            [ "Int", "Int64", "UInt32", "UInt64", "Int8", "UInt8", "Int16", "UInt16" ]
+    in
+    if isCore "Basics" home && name == "Num" then
+        Just (integral ++ [ "BigInt", "Float", "Float32" ])
+
+    else if isCore "Basics" home && name == "Integral" then
+        Just (integral ++ [ "BigInt" ])
+
+    else if isCore "Basics" home && name == "Fractional" then
+        Just [ "Float", "Float32" ]
+
+    else if isCore "Bitwise" home && name == "Bits" then
+        Just integral
 
     else
-        notPorted "instances"
+        Nothing
 
 
-implicitInstances : Dict String Can.Union -> Res {}
-implicitInstances unions =
-    if Dict.isEmpty unions then
-        R.ok {}
+checkClosedClassesCovered : Can.ModuleName -> Array (Can.Located Src.Class) -> Dict String Can.ClassDecl -> Instances -> Res {}
+checkClosedClassesCovered home classes cclasses cinstances =
+    let
+        regionOf name =
+            Array.findFirst (\c -> c.value.name.value == name) classes |> Maybe.map (\found -> found.value.value.name.region)
 
-    else
-        notPorted "implicit instances"
+        missing =
+            Dict.keys cclasses
+                |> Array.mapAndFlatten
+                    (\className ->
+                        when { members = closedMembers home className, region = regionOf className } is
+                            { members = Just members, region = Just region } ->
+                                members
+                                    |> Array.keepIf (\m -> not (Instance.member { class = { home = home, name = className }, home = { package = "core", module_ = "Basics" }, name = m } cinstances))
+                                    |> Array.map (\m -> { region = region, className = className, member = m })
 
+                            _ ->
+                                []
+                    )
+    in
+    when Array.first missing is
+        Nothing ->
+            R.ok {}
 
-checkClosedClassesCovered : Dict String Can.ClassDecl -> Res {}
-checkClosedClassesCovered classes =
-    if Dict.isEmpty classes then
-        R.ok {}
-
-    else
-        notPorted "closed classes"
+        Just m ->
+            R.throw (Error.ClosedClassMissingInstance { region = m.region, name = m.className, name2 = m.member })
 
 
 measureCheck : Array (Can.Located String) -> Res {}

@@ -2972,5 +2972,16 @@ each of the 35 others stops at a `NotPorted`: 18 at the implicit
 instances, 11 at written instances, 3 at a closed class, 2 at deriving and
 1 at an `exposing (..)`'s needs.
 
-Still to port: `Implicit`, `Instance`, `Derive`, `Measure`, `Candidate`
-and the needs of `exposing (..)`.
+`Instance`, `Derive` and `Implicit` are ported, and a closed class's
+coverage; an instance map is held in the order of `InstanceKey`'s derived
+`Ord` (the class's module, package and name, then the type's). Three
+regions the front's parser gave its own way now are the binary's: a
+constructor pattern ends after its argument's `)`, a record field's
+pattern runs from the field to its pattern's end, before the space the
+`as` is looked for in, and an exposed operator's region is its
+parentheses'. 58 of the 59 modules are the binary's, every one of `core`'s
+the two cases compile among them; the 59th stops at an `exposing (..)`'s
+needs.
+
+Still to port: `Measure`, `Candidate`, the needs of `exposing (..)`, and
+`Core.Extern.classify` for a JavaScript extern's type.

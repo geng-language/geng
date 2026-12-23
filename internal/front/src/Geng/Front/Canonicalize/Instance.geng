@@ -1,0 +1,477 @@
+module Geng.Front.Canonicalize.Instance exposing
+    ( Instances
+    , canonicalizeInto
+    , empty
+    , headVariables
+    , insert
+    , keyString
+    , member
+    , specialize
+    , toPairs
+    , witnessNameOf
+    , witnessesOf
+    )
+
+{-| `Canonicalize/Instance.hs`: a module's written instances (geng-lang
+`m4-self-host.md` §SH40).
+
+`Instances` is the Haskell's `Map InstanceKey Instance`, held by
+`keyString`, which orders keys as `InstanceKey`'s derived `Ord` does: the
+class's module, its package and its name, then the type's.
+
+@docs Instances, empty, insert, member, toPairs, keyString, canonicalizeInto, headVariables, specialize, witnessNameOf, witnessesOf
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonicalize.Dups as Dups
+import Geng.Front.Canonicalize.Environment as Env exposing (Env)
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Canonicalize.Expression as Expr
+import Geng.Front.Canonicalize.Pattern as Pattern
+import Geng.Front.Canonicalize.Type as Type
+import Geng.Front.Result as R
+import Geng.Front.Src as Src
+import Geng.Front.State as S
+import Geng.Front.Warning as W exposing (Warning)
+
+
+type alias Res a =
+    R.Result Warning Error a
+
+
+{-| -}
+type alias Instances =
+    Dict String { key : Can.InstanceKey, value : Can.Instance }
+
+
+{-| -}
+empty : Instances
+empty =
+    Dict.empty
+
+
+{-| -}
+keyString : Can.InstanceKey -> String
+keyString k =
+    String.join "\u{0000}" [ k.class.home.module_, k.class.home.package, k.class.name, k.home.module_, k.home.package, k.name ]
+
+
+{-| -}
+insert : Can.InstanceKey -> Can.Instance -> Instances -> Instances
+insert key value instances =
+    Dict.set (keyString key) { key = key, value = value } instances
+
+
+{-| -}
+member : Can.InstanceKey -> Instances -> Bool
+member key instances =
+    Dict.member (keyString key) instances
+
+
+{-| In the key's order. -}
+toPairs : Instances -> Array { key : Can.InstanceKey, value : Can.Instance }
+toPairs instances =
+    Dict.values instances
+
+
+instanceKey : Can.InstanceHead -> Can.InstanceKey
+instanceKey h =
+    { class = h.class, home = h.con, name = h.conName }
+
+
+instanceType : Can.InstanceHead -> Can.Type
+instanceType h =
+    Can.TType { home = h.con, name = h.conName, args = h.args }
+
+
+{-| The written instances added to `sofar`, the instances the module's
+imports declare beside them.
+-}
+canonicalizeInto : String -> Dict String {} -> Env -> Instances -> Array (Can.Located Src.Instance) -> Res Instances
+canonicalizeInto pkg imported env sofar instances =
+    R.foldM (addInstance pkg imported env) { instances = sofar, taken = witnessesOf sofar } instances
+        |> R.map .instances
+
+
+type alias Acc =
+    { instances : Instances, taken : Dict String {} }
+
+
+addInstance : String -> Dict String {} -> Env -> Acc -> Can.Located Src.Instance -> Res Acc
+addInstance pkg imported env acc located =
+    let
+        region =
+            located.region
+
+        inst =
+            located.value
+    in
+    splitHead inst.head
+        |> R.andThen
+            (\split ->
+                checkFirstParty pkg region split.className
+                    |> R.andThen
+                        (\_ ->
+                            when split.className is
+                                Unqualified name ->
+                                    Env.findClassDecl split.region env name
+
+                                Qualified q ->
+                                    Env.findClassDeclQual split.region env q.home q.name
+                        )
+                    |> R.andThen
+                        (\found ->
+                            let
+                                cls =
+                                    found.class
+
+                                className =
+                                    cls.name
+                            in
+                            checkNotClosed pkg region cls
+                                |> R.andThen (\_ -> Type.toAnnotation "InInstance" env inst.context split.arg)
+                                |> R.andThen
+                                    (\annotation ->
+                                        when annotation.type_ is
+                                            Can.TType t ->
+                                                headVariables split.arg.region className t.name t.args
+                                                    |> R.map
+                                                        (\_ ->
+                                                            let
+                                                                withoutMethods =
+                                                                    { home = env.home
+                                                                    , class = cls
+                                                                    , con = t.home
+                                                                    , conName = t.name
+                                                                    , args = t.args
+                                                                    , witness = witnessNameOf acc.taken className t.name
+                                                                    , context = annotation.freeVars
+                                                                    , methods = []
+                                                                    }
+                                                            in
+                                                            { withoutMethods | methods = methodTypes withoutMethods found.decl }
+                                                        )
+
+                                            Can.TAlias a ->
+                                                R.throw (Error.InstanceHeadIsAlias { region = split.arg.region, name = className, name2 = a.name })
+
+                                            _ ->
+                                                R.throw (Error.InstanceHeadNotType { region = split.arg.region, name = className })
+                                    )
+                                |> R.andThen
+                                    (\head_ ->
+                                        let
+                                            key =
+                                                instanceKey head_
+                                        in
+                                        if member key acc.instances || Dict.member (keyString key) imported then
+                                            R.throw (Error.InstanceDuplicate { region = region, name = className, name2 = head_.conName })
+
+                                        else
+                                            canonicalizeMethods env region className found.decl head_ inst.methods
+                                                |> R.map
+                                                    (\methods ->
+                                                        { instances = insert key { head = head_, origin = Can.Written, methods = methods, region = region } acc.instances
+                                                        , taken = Dict.set head_.witness {} acc.taken
+                                                        }
+                                                    )
+                                    )
+                        )
+            )
+
+
+{-| The head's arguments, each a variable and none twice. -}
+headVariables : Can.Region -> String -> String -> Array Can.Type -> Res (Array String)
+headVariables region className typeName args =
+    R.foldM
+        (\seen arg ->
+            when arg is
+                Can.TVar var ->
+                    if Array.member var seen then
+                        R.throw (Error.InstanceHeadRepeatsVariable { region = region, name = className, name2 = typeName, name3 = var })
+
+                    else
+                        R.ok (Array.pushLast var seen)
+
+                _ ->
+                    R.throw (Error.InstanceHeadArgumentNotVariable { region = region, name = className, name2 = typeName })
+        )
+        []
+        args
+
+
+methodTypes : Can.InstanceHead -> Can.ClassDecl -> Array { key : String, value : Can.Type }
+methodTypes head_ decl =
+    Array.map (\m -> { key = m.key, value = (specialize head_ decl.param m.value).type_ }) decl.methods
+
+
+{-| The first of `$i$<class>$<type>`, `…$1`, `…$2` not taken. -}
+witnessNameOf : Dict String {} -> String -> String -> String
+witnessNameOf taken className conName =
+    let
+        base =
+            "$i$" ++ className ++ "$" ++ conName
+
+        pick n =
+            let
+                candidate =
+                    if n == 0 then
+                        base
+
+                    else
+                        base ++ "$" ++ String.fromInt n
+            in
+            if Dict.member candidate taken then
+                pick (n + 1)
+
+            else
+                candidate
+    in
+    pick 0
+
+
+{-| -}
+witnessesOf : Instances -> Dict String {}
+witnessesOf sofar =
+    Dict.foldl (\_ entry acc -> Dict.set entry.value.head.witness {} acc) Dict.empty sofar
+
+
+isFirstParty : String -> Bool
+isFirstParty pkg =
+    let
+        standard =
+            not (String.isEmpty pkg)
+                && String.all (\c -> Char.isLower c || Char.isDigit c || c == '-') pkg
+                && not (String.startsWith "-" pkg)
+                && not (String.endsWith "-" pkg)
+                && pkg /= "app"
+                && pkg /= "kernel"
+    in
+    pkg == "core" || standard || String.startsWith "github.com/geng-language/" pkg
+
+
+checkFirstParty : String -> Can.Region -> ClassName -> Res {}
+checkFirstParty pkg region className =
+    if isFirstParty pkg then
+        R.ok {}
+
+    else
+        R.throw
+            (Error.InstanceDeclThirdParty
+                { region = region
+                , name =
+                    when className is
+                        Unqualified name ->
+                            name
+
+                        Qualified q ->
+                            q.name
+                }
+            )
+
+
+{-| `Type.Class.isClosed`: `Num`, `Integral`, `Fractional` and `Bits`. -}
+isClosed : Can.Class -> Bool
+isClosed cls =
+    cls.home.package == "core"
+        && ((cls.home.module_ == "Basics" && Array.member cls.name [ "Num", "Integral", "Fractional" ])
+                || (cls.home.module_ == "Bitwise" && cls.name == "Bits")
+           )
+
+
+checkNotClosed : String -> Can.Region -> Can.Class -> Res {}
+checkNotClosed pkg region cls =
+    if not (isClosed cls) || pkg == "core" then
+        R.ok {}
+
+    else
+        R.throw (Error.InstanceForClosedClass { region = region, name = cls.name })
+
+
+type ClassName
+    = Unqualified String
+    | Qualified { home : String, name : String }
+
+
+splitHead : Src.Type -> Res { region : Can.Region, className : ClassName, arg : Src.Type }
+splitHead head_ =
+    when head_.value is
+        Src.TType t ->
+            when t.args is
+                [ arg ] ->
+                    R.ok { region = t.region, className = Unqualified t.name, arg = arg }
+
+                _ ->
+                    R.throw (Error.InstanceHeadNotApplied head_.region)
+
+        Src.TTypeQual t ->
+            when t.args is
+                [ arg ] ->
+                    R.ok { region = t.region, className = Qualified { home = t.qualifier, name = t.name }, arg = arg }
+
+                _ ->
+                    R.throw (Error.InstanceHeadNotApplied head_.region)
+
+        Src.TParens inner ->
+            splitHead inner
+
+        _ ->
+            R.throw (Error.InstanceHeadNotApplied head_.region)
+
+
+canonicalizeMethods : Env -> Can.Region -> String -> Can.ClassDecl -> Can.InstanceHead -> Array (Can.Located Src.Value) -> Res (Array { key : String, value : Can.Def })
+canonicalizeMethods env region className decl head_ methods =
+    let
+        dups =
+            Array.foldr (\m d -> Dups.insert m.value.name.value m.value.name.region m.region d) Dups.none methods
+    in
+    Dups.detect (\name r1 r2 -> Error.DuplicateDecl { name = name, region = r1, region2 = r2 }) dups
+        |> R.andThen (\_ -> R.traverse (canonicalizeMethod env className decl.methods head_ decl.param) methods)
+        |> R.andThen
+            (\canMethods ->
+                let
+                    defined =
+                        Array.foldl (\m acc -> Dict.set m.key m.value acc) Dict.empty canMethods
+
+                    missing =
+                        decl.methods
+                            |> Array.map .key
+                            |> Array.keepIf (\k -> not (Dict.member k defined))
+                            |> Array.sort
+                in
+                if Array.isEmpty missing then
+                    R.ok (Dict.foldl (\k v acc -> Array.pushLast { key = k, value = v } acc) [] defined)
+
+                else
+                    R.throw (Error.InstanceMethodMissing { region = region, name = className, name2 = head_.conName, names = missing })
+            )
+
+
+canonicalizeMethod : Env -> String -> Array { key : String, value : Can.Annotation } -> Can.InstanceHead -> String -> Can.Located Src.Value -> Res { key : String, value : Can.Def }
+canonicalizeMethod env className published head_ param located =
+    let
+        value =
+            located.value
+
+        aname =
+            value.name
+
+        name =
+            aname.value
+    in
+    when Array.findFirst (\p -> p.key == name) published is
+        Nothing ->
+            R.throw (Error.InstanceMethodUnknown { region = aname.region, name = className, name2 = name, names = Array.sort (Array.map .key published) })
+
+        Just found ->
+            let
+                specialized =
+                    specialize head_ param found.value.value
+
+                step =
+                    (Pattern.verify ("(DPFuncArgs \"" ++ name ++ "\")") (Expr.gatherTypedArgs env name value.args specialized.type_ 0 [])
+                        |> S.andThen
+                            (\verified ->
+                                S.lift (Env.addLocals verified.bindings env)
+                                    |> S.andThen (\newEnv -> Expr.verifyBindings W.Pattern verified.bindings (Expr.canonicalize newEnv value.body))
+                                    |> S.map
+                                        (\body ->
+                                            { key = name
+                                            , value =
+                                                Can.TypedDef
+                                                    { name = aname
+                                                    , freeVars = specialized.freeVars
+                                                    , args = verified.value.args
+                                                    , body = body.value
+                                                    , result = verified.value.result
+                                                    , refinements = []
+                                                    }
+                                            }
+                                        )
+                            )
+                    )
+                        {}
+            in
+            { warnings = step.warnings, outcome = step.outcome }
+
+
+{-| A class method's annotation at an instance: the class's parameter is the
+instance's type, and a method variable that a context variable would
+capture is renamed first.
+-}
+specialize : Can.InstanceHead -> String -> Can.Annotation -> Can.Annotation
+specialize head_ param annotation =
+    let
+        context =
+            head_.context
+
+        renamed =
+            avoidCapture (Array.map .key context) param annotation.freeVars annotation.type_
+
+        tipe =
+            Dealias.substitute (Dict.singleton param (instanceType head_)) renamed.type_
+
+        constraintsOf var =
+            when Array.findFirst (\c -> c.key == var) context is
+                Just found ->
+                    found.value.value
+
+                Nothing ->
+                    Array.findFirst (\c -> c.key == var) renamed.freeVars
+                        |> Maybe.map (\found -> found.value.value)
+                        |> Maybe.withDefault []
+    in
+    { freeVars =
+        Type.addFreeVars Dict.empty tipe
+            |> Dict.keys
+            |> Array.map (\v -> { key = v, value = constraintsOf v })
+    , type_ = tipe
+    }
+
+
+avoidCapture : Array String -> String -> Can.FreeVars -> Can.Type -> { freeVars : Can.FreeVars, type_ : Can.Type }
+avoidCapture headVars param methodVars methodType =
+    let
+        taken0 =
+            Array.foldl (\v acc -> Dict.set v {} acc) Dict.empty (headVars ++ Array.map .key methodVars)
+
+        colliding =
+            methodVars
+                |> Array.map .key
+                |> Array.keepIf (\v -> v /= param && Array.member v headVars)
+
+        pick used v n =
+            let
+                candidate =
+                    v ++ String.fromInt n
+            in
+            if Dict.member candidate used then
+                pick used v (n + 1)
+
+            else
+                candidate
+
+        names =
+            Array.foldl
+                (\v acc ->
+                    let
+                        v2 =
+                            pick acc.used v 1
+                    in
+                    { used = Dict.set v2 {} acc.used, renaming = Dict.set v v2 acc.renaming }
+                )
+                { used = taken0, renaming = Dict.empty }
+                colliding
+                |> .renaming
+
+        renamedVars =
+            methodVars
+                |> Array.foldl (\entry acc -> Dict.set (Dict.get entry.key names |> Maybe.withDefault entry.key) entry.value acc) Dict.empty
+                |> Dict.foldl (\k v acc -> Array.pushLast { key = k, value = v } acc) []
+    in
+    { freeVars = renamedVars
+    , type_ = Dealias.substitute (Dict.map (\_ v -> Can.TVar v) names) methodType
+    }

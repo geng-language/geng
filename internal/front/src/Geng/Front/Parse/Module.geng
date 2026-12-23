@@ -293,13 +293,15 @@ parseExposingValue =
                     , Parser.succeed AST.Private
                     ]
                 )
-        , Parser.succeed AST.ExposedOperator
-            |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
-            |> Parser.keep
-                (SourcePosition.parser Operator.parser
-                    |> Parser.mapError OperatorError
-                )
-            |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+
+        -- its region is the parentheses', as the binary's `Src.Operator` is
+        , SourcePosition.parser
+            (Parser.succeed identity
+                |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
+                |> Parser.keep (Operator.parser |> Parser.mapError OperatorError)
+                |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+            )
+            |> Parser.map AST.ExposedOperator
         ]
 
 

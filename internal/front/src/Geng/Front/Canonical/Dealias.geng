@@ -1,8 +1,8 @@
-module Geng.Front.Canonical.Dealias exposing (dealias, deepDealias, iteratedDealias)
+module Geng.Front.Canonical.Dealias exposing (dealias, deepDealias, iteratedDealias, substitute)
 
 {-| `AST.Utils.Type`'s dealiasing.
 
-@docs dealias, deepDealias, iteratedDealias
+@docs dealias, deepDealias, iteratedDealias, substitute
 
 -}
 
@@ -20,6 +20,12 @@ dealias args aliasType =
 
         Can.Filled f ->
             f.type_
+
+
+{-| Each variable the table names replaced by its type. -}
+substitute : Dict String Can.Type -> Can.Type -> Can.Type
+substitute =
+    dealiasHelp
 
 
 dealiasHelp : Dict String Can.Type -> Can.Type -> Can.Type

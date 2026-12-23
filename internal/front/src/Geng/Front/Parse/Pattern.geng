@@ -67,7 +67,31 @@ errorToString error =
 -}
 parser : Parser Context Error AST.Pattern
 parser =
-    withAlias parserNoAlias
+    Parser.map .pattern parserEnd
+
+
+parserEnd : Parser Context Error Ended
+parserEnd =
+    withAliasOn (ending parserNoAlias)
+
+
+{-| A pattern and where it ends, which is after a `)` around it and before
+the space the alias's `as` is looked for in, as the binary's regions end.
+-}
+type alias Ended =
+    { pattern : AST.Pattern, end : SourcePosition.Position }
+
+
+ending : Parser Context Error AST.Pattern -> Parser Context Error Ended
+ending inner =
+    Parser.succeed (\pattern end -> { pattern = pattern, end = end })
+        |> Parser.keep inner
+        |> Parser.keep Parser.getPosition
+
+
+byRegion : Parser Context Error AST.Pattern -> Parser Context Error Ended
+byRegion inner =
+    Parser.map (\pattern -> { pattern = pattern, end = pattern.end }) inner
 
 
 {-| Accept an optional `as <name>` suffix after a pattern.
@@ -78,19 +102,22 @@ through here, including `topLevelParser`'s unparenthesized constructor
 argument, so `Just y as whole` in a `when` branch is one aliased pattern.
 
 -}
-withAlias : Parser Context Error AST.Pattern -> Parser Context Error AST.Pattern
-withAlias inner =
+withAliasOn : Parser Context Error Ended -> Parser Context Error Ended
+withAliasOn inner =
     Parser.succeed
-        (\pattern alias ->
+        (\ended alias ->
             when alias is
                 Just name ->
-                    SourcePosition.at
-                        pattern.start
-                        name.end
-                        (AST.PAlias { pattern = pattern, name = name })
+                    { pattern =
+                        SourcePosition.at
+                            ended.pattern.start
+                            name.end
+                            (AST.PAlias { pattern = ended.pattern, name = name })
+                    , end = name.end
+                    }
 
                 Nothing ->
-                    pattern
+                    ended
         )
         |> Parser.keep inner
         |> Parser.skip spaceParser
@@ -147,23 +174,23 @@ recordInnerLoop acc =
                 (\field ->
                     Parser.oneOf
                         [ Parser.chompChar '}' (ExpectedChar '}')
-                            |> Parser.map (\_ -> Parser.Done <| Array.pushLast { field = field, pattern = Nothing } acc)
+                            |> Parser.map (\_ -> Parser.Done <| Array.pushLast { field = field, pattern = Nothing, end = field.end } acc)
                         , Parser.chompChar ',' (ExpectedChar ',')
-                            |> Parser.map (\_ -> Parser.Loop <| Array.pushLast { field = field, pattern = Nothing } acc)
+                            |> Parser.map (\_ -> Parser.Loop <| Array.pushLast { field = field, pattern = Nothing, end = field.end } acc)
                             |> Parser.skip spaceParser
                         , Parser.succeed identity
                             |> Parser.skip (Parser.chompChar '=' (ExpectedChar '='))
                             |> Parser.skip spaceParser
-                            |> Parser.keep topLevelParser
+                            |> Parser.keep topLevelParserEnd
                             |> Parser.skip spaceParser
                             |> Parser.andThen
-                                (\pattern ->
+                                (\after ->
                                     Parser.oneOf
                                         [ Parser.chompChar ',' (ExpectedChar ',')
-                                            |> Parser.map (\_ -> Parser.Loop <| Array.pushLast { field = field, pattern = Just pattern } acc)
+                                            |> Parser.map (\_ -> Parser.Loop <| Array.pushLast { field = field, pattern = Just after.pattern, end = after.end } acc)
                                             |> Parser.skip spaceParser
                                         , Parser.chompChar '}' (ExpectedChar '}')
-                                            |> Parser.map (\_ -> Parser.Done <| Array.pushLast { field = field, pattern = Just pattern } acc)
+                                            |> Parser.map (\_ -> Parser.Done <| Array.pushLast { field = field, pattern = Just after.pattern, end = after.end } acc)
                                         ]
                                 )
                         ]
@@ -218,7 +245,12 @@ not two.
 -}
 topLevelParser : Parser Context Error AST.Pattern
 topLevelParser =
-    withAlias
+    Parser.map .pattern topLevelParserEnd
+
+
+topLevelParserEnd : Parser Context Error Ended
+topLevelParserEnd =
+    withAliasOn
         (Parser.oneOf
             -- A pattern matches a negative number (`-1 ->`), its minus sign
             -- right before the digits, as the Haskell parser now reads one too
@@ -227,15 +259,19 @@ topLevelParser =
             -- `geng-lang/docs/m1b-int.md` §I20). The signed reading is
             -- backtrackable: a lambda's arguments try for another pattern at
             -- `->`, and its `-` must not commit them to a number.
-            [ SourcePosition.parser (numberBy Number.zeroOrHigher)
-            , SourcePosition.parser (Parser.backtrackable (numberBy Number.parser))
+            [ byRegion (SourcePosition.parser (numberBy Number.zeroOrHigher))
+            , byRegion (SourcePosition.parser (Parser.backtrackable (numberBy Number.parser)))
+
+            -- a constructor's region ends after its argument, after any `)`
+            -- around it, as the binary's does
             , Parser.succeed (\var arg -> { ctor = var, arg = arg })
                 |> Parser.keep (SourcePosition.parser (Parser.mapError VariableError Variable.foreignUpper))
                 |> Parser.skip spaceParser
                 |> Parser.keep
                     (Parser.oneOf
-                        [ Parser.succeed Just
+                        [ Parser.succeed (\a argEnd -> Just { pattern = a, end = argEnd })
                             |> Parser.keep (Parser.lazy (\_ -> parserNoAlias))
+                            |> Parser.keep Parser.getPosition
                         , Parser.succeed Nothing
                         ]
                     )
@@ -248,7 +284,7 @@ topLevelParser =
                                     (Maybe.withDefault end (Maybe.map .end arg))
                                     (AST.PCtor
                                         { name = SourcePosition.at start end ctor
-                                        , arg = arg
+                                        , arg = Maybe.map .pattern arg
                                         }
                                     )
 
@@ -260,11 +296,12 @@ topLevelParser =
                                         { varRegion = { start = start, end = end }
                                         , module_ = module_
                                         , name = name
-                                        , arg = arg
+                                        , arg = Maybe.map .pattern arg
                                         }
                                     )
                     )
-            , Parser.lazy (\_ -> parser)
+                |> byRegion
+            , Parser.lazy (\_ -> parserEnd)
             ]
         )
 
