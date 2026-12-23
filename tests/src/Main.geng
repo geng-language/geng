@@ -1,0 +1,18 @@
+module Main exposing (main)
+
+import Node
+import Task exposing (Task)
+import Test.Decode
+import Test.KeysRoundTrip
+import Test.MouseAndPaste
+import Test.Runner.Node
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Test.Runner.Node.run env
+                    (Test.Decode.suites ++ Test.KeysRoundTrip.suites ++ Test.MouseAndPaste.suites)
+            )
