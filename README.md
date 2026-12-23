@@ -25,11 +25,14 @@ It is to hold three of the four layers geng-lang's `docs/m4-terminal.md`
   encodings, `modifyOtherKeys` and kitty's protocol. And the writer:
   `Ansi.Style` (SGR, and the shortest change from one style to the next),
   `Ansi.Cursor`, `Ansi.Edit`, `Ansi.Mode` (DEC's private modes and the
-  keyboard protocols) and `Ansi.Osc` (the title, links, the clipboard and
-  notifications). The probe is next.
+  keyboard protocols) and `Ansi.Osc` (the title, links, the clipboard,
+  notifications and the colours). And the probe: `Ansi.Probe` writes its
+  queries and DA1 after them, reads the replies the decoder gives as
+  `Reply` events, and answers each query `Yes`, `No` or `Unknown`.
 - `tests/`, its tests, which read back everything puritty's terminal core
   (`vt`) sends for a key, a mouse report and a paste, and feed it what the
-  writer writes and read the screen, the modes and the rest back. They reach `vt` by a
+  writer writes and read the screen, the modes and the rest back, and
+  probe it, and tmux 3.4's recorded replies. They reach `vt` by a
   path, `../../../../../puritty/vt`, so puritty has to be checked out beside
   geng-lang, as `scripts/pull.sh` there does.
 

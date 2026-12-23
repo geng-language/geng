@@ -44,10 +44,16 @@ that asks "which key sends these bytes" gets a true answer. Only kitty's
 keyboard protocol with "report all keys as escape codes" (flag 8) tells
 every key apart.
 
-## What it does not decode yet
+## Replies
 
-Replies to queries, and OSC, DCS and APC strings, come out as `NotDecoded`
-with `NotKnown`, whole, so that none of their bytes is taken for a key.
+The answers to `Ansi.Probe`'s queries come out as `Reply`s. Any other OSC,
+DCS, APC, PM or SOS string comes out whole as `NotDecoded` with `NotKnown`,
+so that none of its bytes is taken for a key.
+
+`CSI r ; c R` is the cursor's position, except `CSI 1 ; m R`, which xterm
+also sends for F3 with a modifier. That is read as a position only while
+the options' `expectPosition` is set, which a program sets when it has
+asked for one, and as F3 otherwise.
 
 @docs Decoder, new, Options, defaultOptions, MouseFormat, options, setOptions
 
@@ -56,7 +62,7 @@ with `NotKnown`, whole, so that none of their bytes is taken for a key.
 
 -}
 
-import Ansi.Event exposing (Action(..), Event(..), Key(..), KeyEvent, KeypadKey(..), MediaKey(..), ModifierKey(..), Mods, MouseAction(..), MouseButton(..), MouseEvent, Why(..), noMods)
+import Ansi.Event exposing (Action(..), Event(..), Key(..), KeyEvent, KeypadKey(..), MediaKey(..), ModifierKey(..), Mods, MouseAction(..), MouseButton(..), MouseEvent, Reply(..), Rgb, Scheme(..), Slot(..), Why(..), noMods)
 import Bitwise
 import Bytes exposing (Bytes)
 import UInt8
@@ -87,6 +93,8 @@ them, so it knows them.
   so the decoder waits for the rest of a sequence the long time.
 - `mouse`: the format mouse reports come in: X10's bytes when the program
   set none of 1005, 1006, 1015 and 1016.
+- `expectPosition`: the program asked for the cursor's position (CPR) and
+  has not had it yet, so `CSI 1 ; c R` is a position and not F3.
 
 -}
 type alias Options =
@@ -94,6 +102,7 @@ type alias Options =
     , modifyOtherKeys : Bool
     , kittyFlags : Int
     , mouse : MouseFormat
+    , expectPosition : Bool
     }
 
 
@@ -108,13 +117,14 @@ type MouseFormat
 
 
 {-| A terminal as it starts: no DECBKM, no `modifyOtherKeys`, no kitty
-flags, SGR mouse reports. -}
+flags, SGR mouse reports, no position asked for. -}
 defaultOptions : Options
 defaultOptions =
     { backarrow = False
     , modifyOtherKeys = False
     , kittyFlags = 0
     , mouse = MouseSgr
+    , expectPosition = False
     }
 
 
@@ -512,20 +522,144 @@ stringEnd buf i j len =
         NeedMore
 
     else if b == 0x07 then
-        Took { next = k + 1, event = NotDecoded { bytes = Bytes.slice i (k + 1) buf, why = NotKnown } }
+        Took { next = k + 1, event = stringEvent buf i k (k + 1) }
 
     else if b == esc then
         if k + 1 >= len then
             NeedMore
 
         else if at buf (k + 1) == 0x5C then
-            Took { next = k + 2, event = NotDecoded { bytes = Bytes.slice i (k + 2) buf, why = NotKnown } }
+            Took { next = k + 2, event = stringEvent buf i k (k + 2) }
 
         else
             Took { next = k, event = NotDecoded { bytes = Bytes.slice i k buf, why = Malformed } }
 
     else
         stringEnd buf i (k + 1) len
+
+
+{-| A whole string, from its ESC at `i` to its terminator at `k`, ending
+before `next`: a reply where it is one, or the bytes as they came. -}
+stringEvent : Bytes -> Int -> Int -> Int -> Event
+stringEvent buf i k next =
+    let
+        content =
+            Bytes.slice (i + 2) k buf
+
+        reply =
+            when at buf (i + 1) is
+                0x5D ->
+                    Maybe.andThen oscReply (Bytes.toString content)
+
+                0x50 ->
+                    Maybe.andThen dcsReply (Bytes.toString content)
+
+                _ ->
+                    Nothing
+    in
+    when reply is
+        Just r ->
+            Reply r
+
+        Nothing ->
+            NotDecoded { bytes = Bytes.slice i next buf, why = NotKnown }
+
+
+{-| OSC 10, 11 and 12's answers, `10;rgb:…`, and OSC 4's, `4;n;rgb:…`. -}
+oscReply : String -> Maybe Reply
+oscReply text =
+    let
+        colorOf slot spec =
+            Maybe.map (\c -> ColorIs { slot = slot, color = c }) (rgbOf spec)
+    in
+    when String.split ";" text is
+        [ "10", spec ] ->
+            colorOf ForegroundSlot spec
+
+        [ "11", spec ] ->
+            colorOf BackgroundSlot spec
+
+        [ "12", spec ] ->
+            colorOf CursorSlot spec
+
+        [ "4", n, spec ] ->
+            when String.toInt n is
+                Just index ->
+                    if index >= 0 && index <= 255 then
+                        colorOf (PaletteSlot index) spec
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| `rgb:R/G/B`, each 1 to 4 hex digits, scaled to 8 bits. -}
+rgbOf : String -> Maybe Rgb
+rgbOf spec =
+    if String.startsWith "rgb:" spec then
+        when Array.map channel (String.split "/" (String.dropFirst 4 spec)) is
+            [ Just r, Just g, Just b ] ->
+                Just { red = r, green = g, blue = b }
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| One channel's 1 to 4 hex digits, scaled to 0–255 and rounded. -}
+channel : String -> Maybe Int
+channel hex =
+    let
+        n =
+            String.count hex
+
+        most =
+            Bitwise.shiftLeftBy (4 * n) 1 - 1
+
+        value =
+            Array.foldl (\c acc -> Maybe.map2 (\a d -> a * 16 + d) acc (hexValue c)) (Just 0) (String.toArray hex)
+    in
+    if n < 1 || n > 4 then
+        Nothing
+
+    else
+        Maybe.map (\v -> (v * 255 + most // 2) // most) value
+
+
+hexValue : Char -> Maybe Int
+hexValue c =
+    let
+        n =
+            Char.toCode c
+    in
+    if n >= 0x30 && n <= 0x39 then
+        Just (n - 0x30)
+
+    else if n >= 0x41 && n <= 0x46 then
+        Just (n - 0x37)
+
+    else if n >= 0x61 && n <= 0x66 then
+        Just (n - 0x57)
+
+    else
+        Nothing
+
+
+{-| XTVERSION's answer, `>|name and version`. -}
+dcsReply : String -> Maybe Reply
+dcsReply text =
+    if String.startsWith ">|" text then
+        Just (Version (String.dropFirst 2 text))
+
+    else
+        Nothing
 
 
 -- CSI
@@ -578,7 +712,20 @@ csi opts buf i =
                 notKnown =
                     Took { next = q + 1, event = NotDecoded { bytes = whole, why = NotKnown } }
             in
-            if q /= p then
+            if q == p + 1 && at buf p == 0x24 && final == 0x79 then
+                -- DECRQM's answer, `CSI ? n ; s $ y`
+                when parseParams buf j p is
+                    Just parsed ->
+                        if Array.length parsed.params == 2 && (parsed.private == 0 || parsed.private == 0x3F) then
+                            Took { next = q + 1, event = Reply (ModeState { mode = param 0 parsed.params, private = parsed.private == 0x3F, state = param 1 parsed.params }) }
+
+                        else
+                            notKnown
+
+                    Nothing ->
+                        notKnown
+
+            else if q /= p then
                 notKnown
 
             else
@@ -629,6 +776,38 @@ csiEvent opts private params final =
         else
             Nothing
 
+    else if private == 0x3F then
+        when final is
+            0x63 ->
+                Just (Reply (PrimaryAttributes (Array.map (\ps -> Maybe.withDefault -1 (Array.first ps)) params)))
+
+            0x75 ->
+                if count == 1 && p0 >= 0 then
+                    Just (Reply (KittyFlags p0))
+
+                else
+                    Nothing
+
+            0x6E ->
+                if count == 2 && p0 == 997 && param 1 params == 1 then
+                    Just (Reply (ColorScheme Dark))
+
+                else if count == 2 && p0 == 997 && param 1 params == 2 then
+                    Just (Reply (ColorScheme Light))
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+    else if private == 0x3E then
+        if final == 0x63 then
+            Just (Reply (SecondaryAttributes (Array.map (\ps -> Maybe.withDefault -1 (Array.first ps)) params)))
+
+        else
+            Nothing
+
     else if private /= 0 then
         Nothing
 
@@ -673,6 +852,28 @@ csiEvent opts private params final =
 
             0x53 ->
                 letterKey (F 4)
+
+            0x52 ->
+                -- CPR, `CSI r ; c R`, or xterm's F3 with a modifier,
+                -- `CSI 1 ; m R`, which only `expectPosition` tells apart
+                if count == 2 && p0 >= 1 && param 1 params >= 1 && (p0 /= 1 || opts.expectPosition) then
+                    Just (Reply (Position { row = p0 - 1, column = param 1 params - 1 }))
+
+                else
+                    letterKey (F 3)
+
+            0x74 ->
+                if count == 3 && p0 == 4 then
+                    Just (Reply (TextAreaPixels { height = param 1 params, width = param 2 params }))
+
+                else if count == 3 && p0 == 6 then
+                    Just (Reply (CellPixels { height = param 1 params, width = param 2 params }))
+
+                else if count == 3 && p0 == 8 then
+                    Just (Reply (TextAreaCells { rows = param 1 params, columns = param 2 params }))
+
+                else
+                    Nothing
 
             0x5A ->
                 if count == 0 || (count <= 2 && (p0 == 1 || p0 == -1)) then

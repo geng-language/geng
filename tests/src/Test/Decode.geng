@@ -10,7 +10,7 @@ gives.
 -}
 
 import Ansi.Decode as Decode exposing (Wait(..))
-import Ansi.Event as Event exposing (Event(..), Key(..), MouseAction(..), MouseButton(..), Why(..), noMods)
+import Ansi.Event as Event exposing (Event(..), Key(..), MouseAction(..), MouseButton(..), Reply(..), Scheme(..), Why(..), noMods)
 import Bytes exposing (Bytes)
 import Expect
 import Random
@@ -84,13 +84,56 @@ suites =
                     (decodeWith { opts | mouse = Decode.MouseX10 } [ [ 0x1B, 0x5B, 0x4D, 32 + 34, 35, 36, 0x1B, 0x5B, 0x4D, 32 + 3, 35, 36 ] ])
             , pure "focus in and out" <| \_ ->
                 Expect.equal [ FocusIn, FocusOut ] (decodeAll "\u{001B}[I\u{001B}[O")
-            , pure "a reply it does not decode yet is kept whole" <| \_ ->
+            , pure "tmux 3.4's replies, as m4-terminal.md §TU5.3 recorded them, are replies" <| \_ ->
                 Expect.equal
-                    [ NotDecoded { bytes = Bytes.fromString "\u{001B}[?1;2c", why = NotKnown }
-                    , NotDecoded { bytes = Bytes.fromString "\u{001B}]11;rgb:0000/0000/0000\u{0007}", why = NotKnown }
-                    , NotDecoded { bytes = Bytes.fromString "\u{001B}P>|tmux 3.4\u{001B}\\", why = NotKnown }
+                    [ Reply (PrimaryAttributes [ 1, 2, 4 ])
+                    , Reply (SecondaryAttributes [ 84, 0, 0 ])
+                    , Reply (Version "tmux 3.4")
+                    , Reply (TextAreaPixels { height = 960, width = 1600 })
+                    , Reply (CellPixels { height = 32, width = 16 })
+                    , Reply (TextAreaCells { rows = 30, columns = 100 })
                     ]
-                    (decodeAll "\u{001B}[?1;2c\u{001B}]11;rgb:0000/0000/0000\u{0007}\u{001B}P>|tmux 3.4\u{001B}\\")
+                    (decodeAll "\u{001B}[?1;2;4c\u{001B}[>84;0;0c\u{001B}P>|tmux 3.4\u{001B}\\\u{001B}[4;960;1600t\u{001B}[6;32;16t\u{001B}[8;30;100t")
+            , pure "DECRQM's, kitty's, the scheme's and the colours' replies" <| \_ ->
+                Expect.equal
+                    [ Reply (ModeState { mode = 2026, private = True, state = 2 })
+                    , Reply (ModeState { mode = 4, private = False, state = 1 })
+                    , Reply (KittyFlags 15)
+                    , Reply (ColorScheme Dark)
+                    , Reply (ColorScheme Light)
+                    , Reply (ColorIs { slot = Event.ForegroundSlot, color = { red = 0x12, green = 0x34, blue = 0x78 } })
+                    , Reply (ColorIs { slot = Event.BackgroundSlot, color = { red = 0, green = 0, blue = 0 } })
+                    , Reply (ColorIs { slot = Event.CursorSlot, color = { red = 255, green = 0x88, blue = 0x11 } })
+                    , Reply (ColorIs { slot = Event.PaletteSlot 200, color = { red = 255, green = 0, blue = 0xD7 } })
+                    ]
+                    (decodeAll
+                        ("\u{001B}[?2026;2$y\u{001B}[4;1$y\u{001B}[?15u\u{001B}[?997;1n\u{001B}[?997;2n"
+                            ++ "\u{001B}]10;rgb:1212/3434/7878\u{001B}\\\u{001B}]11;rgb:0000/0000/0000\u{0007}\u{001B}]12;rgb:f/8/1\u{001B}\\\u{001B}]4;200;rgb:ffff/0000/d7d7\u{001B}\\"
+                        )
+                    )
+            , pure "a colour of 3 or 4 hex digits a channel is rounded to 8 bits, not cut" <| \_ ->
+                -- 0x800 * 255 / 0xFFF is 127.53, 0x8000 * 255 / 0xFFFF is 127.50, 0x7FFF's is 127.498
+                Expect.equal
+                    [ Reply (ColorIs { slot = Event.ForegroundSlot, color = { red = 128, green = 128, blue = 127 } }) ]
+                    (decodeAll "\u{001B}]10;rgb:8000/800/7fff\u{001B}\\")
+            , pure "CSI 1 ; 1 R is F3 unless a position is expected, and another row is always a position" <| \_ ->
+                Expect.equal
+                    { unasked = [ Key (key (F 3)), Reply (Position { row = 1, column = 4 }) ]
+                    , asked = [ Reply (Position { row = 0, column = 0 }), Reply (Position { row = 1, column = 4 }) ]
+                    , f3 = [ Key (withMods { noMods | shift = True } (key (F 3))) ]
+                    }
+                    { unasked = decodeAll "\u{001B}[1;1R\u{001B}[2;5R"
+                    , asked = decodeWithBytes { opts | expectPosition = True } [ Bytes.fromString "\u{001B}[1;1R\u{001B}[2;5R" ]
+                    , f3 = decodeAll "\u{001B}[1;2R"
+                    }
+            , pure "a string that is not a reply is kept whole" <| \_ ->
+                Expect.equal
+                    [ NotDecoded { bytes = Bytes.fromString "\u{001B}_Gi=1;OK\u{001B}\\", why = NotKnown }
+                    , NotDecoded { bytes = Bytes.fromString "\u{001B}]52;c;aGk=\u{0007}", why = NotKnown }
+                    , NotDecoded { bytes = Bytes.fromString "\u{001B}]10;#123456\u{001B}\\", why = NotKnown }
+                    , NotDecoded { bytes = Bytes.fromString "\u{001B}P1+r524742\u{001B}\\", why = NotKnown }
+                    ]
+                    (decodeAll "\u{001B}_Gi=1;OK\u{001B}\\\u{001B}]52;c;aGk=\u{0007}\u{001B}]10;#123456\u{001B}\\\u{001B}P1+r524742\u{001B}\\")
             , pure "a sequence broken by ESC is kept, and what follows is read" <| \_ ->
                 Expect.equal [ NotDecoded { bytes = Bytes.fromString "\u{001B}[12", why = Malformed }, Key (key Up) ] (decodeAll "\u{001B}[12\u{001B}[A")
             , pure "a sequence past 256 bytes is cut off" <| \_ ->

@@ -2,7 +2,9 @@ module Ansi.Osc exposing
     ( Clipboard(..)
     , hyperlink
     , notify
+    , resetColor
     , setClipboard
+    , setColor
     , title
     , tmuxPassthrough
     )
@@ -21,6 +23,7 @@ a link for its own panes.
 
 -}
 
+import Ansi.Event exposing (Rgb, Slot(..))
 import Bitwise
 import Bytes exposing (Bytes)
 import UInt8
@@ -99,6 +102,56 @@ uri url =
 hexDigit : Int -> String
 hexDigit n =
     String.slice n (n + 1) "0123456789ABCDEF"
+
+
+{-| OSC 10, 11, 12 and 4: the default foreground, background or cursor
+colour, or a palette entry, set. Each channel is taken from 0 to 255; one
+outside is written as the nearest. `Ansi.Probe` asks what they are. -}
+setColor : Slot -> Rgb -> String
+setColor slot color =
+    let
+        spec =
+            "rgb:" ++ hex2 color.red ++ "/" ++ hex2 color.green ++ "/" ++ hex2 color.blue
+    in
+    when slot is
+        ForegroundSlot ->
+            osc ++ "10;" ++ spec ++ st
+
+        BackgroundSlot ->
+            osc ++ "11;" ++ spec ++ st
+
+        CursorSlot ->
+            osc ++ "12;" ++ spec ++ st
+
+        PaletteSlot n ->
+            osc ++ "4;" ++ String.fromInt (clamp 0 255 n) ++ ";" ++ spec ++ st
+
+
+{-| OSC 110, 111, 112 and 104: the colour back to what the terminal's user
+chose. -}
+resetColor : Slot -> String
+resetColor slot =
+    when slot is
+        ForegroundSlot ->
+            osc ++ "110" ++ st
+
+        BackgroundSlot ->
+            osc ++ "111" ++ st
+
+        CursorSlot ->
+            osc ++ "112" ++ st
+
+        PaletteSlot n ->
+            osc ++ "104;" ++ String.fromInt (clamp 0 255 n) ++ st
+
+
+hex2 : Int -> String
+hex2 value =
+    let
+        v =
+            clamp 0 255 value
+    in
+    String.toLower (hexDigit (Bitwise.shiftRightZfBy 4 v) ++ hexDigit (Bitwise.and v 15))
 
 
 {-| Which of the terminal's clipboards. -}
