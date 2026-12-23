@@ -2929,5 +2929,15 @@ more than one entry fails. A refinement's source text is rewritten word by
 word (`prefixFields`, `renameSource`) with a character past ASCII taken as
 a letter, where the Haskell asks Unicode's `isAlphaNum`.
 
-Still to port: `Local`, `Expression`, `Pattern`, `Module`, `NodeId`, and
-the instances, derivations and checks.
+`Local` (Environment/Local.hs), `Pattern` and `Expression` are ported.
+`Reporting.Result` threads a state, the `info` a pattern gathers its
+bindings in and an expression counts its locals' uses in; `Geng.Front.State`
+is that result, the state passed on through a failure as through a success
+and `<*>` running its right side either way, and a computation that never
+reads the state is a `Geng.Front.Result` that `State.lift` makes one. A
+`prim` is refused as unknown until `Canonicalize.Prim`'s table is ported,
+and `RecursiveAlias` shows its `Src.Type` as `<Src.Type>`, since nothing
+writes the Haskell's `Show` of the source tree.
+
+Still to port: `Module`, `NodeId`, `Prim`, and the instances, derivations
+and checks.

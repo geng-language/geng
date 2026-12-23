@@ -8,6 +8,7 @@ module Geng.Front.Canonicalize.Type exposing
     , canonicalizeAliasBody
     , canonicalizeFieldElement
     , canonicalizeVariantArg
+    , checkBody
     , elementAliasesPlain
     , equatesConditions
     , isMeasure
@@ -21,9 +22,9 @@ refinements (geng-lang `m4-self-host.md` §SH40).
 
 A refinement's place, as `Error.RefinementPlace` names it, is its
 constructor's name (`InAlias`, `InTypeArgument`, …), since an error shows
-it so. `checkBody` comes with `NodeId`, which it reads.
+it so.
 
-@docs Signature, toAnnotation, toSignature, canonicalize, canonicalizeAliasBody, FieldElementSrc, aliasFieldElements, elementAliasesPlain, canonicalizeFieldElement, canonicalizeVariantArg, addFreeVars, equatesConditions, boolPath, isMeasure, operators
+@docs Signature, toAnnotation, toSignature, checkBody, canonicalize, canonicalizeAliasBody, FieldElementSrc, aliasFieldElements, elementAliasesPlain, canonicalizeFieldElement, canonicalizeVariantArg, addFreeVars, equatesConditions, boolPath, isMeasure, operators
 
 -}
 
@@ -657,6 +658,95 @@ toSignature env defName maybeContext srcType =
                                     )
                         )
             )
+
+
+{-| The names a signature gives and no predicate reads: each must be read
+by a refinement nested in the body that encloses this one.
+-}
+checkBody : Signature -> Can.Expr -> Res w {}
+checkBody signature body =
+    if Array.isEmpty signature.unread then
+        R.ok {}
+
+    else
+        let
+            nestedReads =
+                exprRefinements body
+                    |> Array.mapAndFlatten .enclosing
+                    |> Array.keepIf (\e -> e.def == signature.defName)
+                    |> Array.map (\e -> e.name.value)
+        in
+        R.traverse
+            (\unread ->
+                if Array.member unread.value nestedReads then
+                    R.ok {}
+
+                else
+                    R.throw (Error.RefinementNameUnused { region = unread.region, name = unread.value })
+            )
+            signature.unread
+            |> R.map (\_ -> {})
+
+
+{-| `NodeId.exprRefinements`: every refinement a body's definitions carry.
+-}
+exprRefinements : Can.Expr -> Array Can.Refinement
+exprRefinements e =
+    when e.value is
+        Can.Array items ->
+            Array.mapAndFlatten exprRefinements items
+
+        Can.Negate inner ->
+            exprRefinements inner
+
+        Can.Annotated a ->
+            exprRefinements a.expr
+
+        Can.Binop b ->
+            exprRefinements b.left ++ exprRefinements b.right
+
+        Can.Lambda l ->
+            exprRefinements l.body
+
+        Can.Call c ->
+            Array.mapAndFlatten exprRefinements (Array.pushFirst c.function c.args)
+
+        Can.If i ->
+            Array.mapAndFlatten (\b -> exprRefinements b.condition ++ exprRefinements b.branch) i.branches ++ exprRefinements i.final
+
+        Can.Let l ->
+            defRefinements l.def ++ exprRefinements l.body
+
+        Can.LetRec l ->
+            Array.mapAndFlatten defRefinements l.defs ++ exprRefinements l.body
+
+        Can.LetDestruct l ->
+            exprRefinements l.value ++ exprRefinements l.body
+
+        Can.Case c ->
+            exprRefinements c.subject ++ Array.mapAndFlatten (\b -> exprRefinements b.body) c.branches
+
+        Can.Access a ->
+            exprRefinements a.record
+
+        Can.Update u ->
+            exprRefinements u.record ++ Array.mapAndFlatten (\f -> exprRefinements f.value.value) u.fields
+
+        Can.Record fields ->
+            Array.mapAndFlatten (\f -> exprRefinements f.value) fields
+
+        _ ->
+            []
+
+
+defRefinements : Can.Def -> Array Can.Refinement
+defRefinements def =
+    when def is
+        Can.Def d ->
+            exprRefinements d.body
+
+        Can.TypedDef d ->
+            exprRefinements d.body ++ d.refinements
 
 
 type alias Named =

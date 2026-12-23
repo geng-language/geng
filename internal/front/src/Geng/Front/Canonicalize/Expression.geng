@@ -1,0 +1,840 @@
+module Geng.Front.Canonicalize.Expression exposing
+    ( FreeLocals
+    , Uses
+    , canonicalize
+    , gatherTypedArgs
+    , verifyBindings
+    )
+
+{-| `Canonicalize/Expression.hs`: an expression canonicalized, every local
+it reads counted in the state as it goes, as used now or only once a
+function is called (geng-lang `m4-self-host.md` §SH40).
+
+A `prim` is refused until `Canonicalize.Prim`'s table is ported.
+
+@docs FreeLocals, Uses, canonicalize, gatherTypedArgs, verifyBindings
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Dealias as Dealias
+import Geng.Front.Canonicalize.Binops as Binops
+import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
+import Geng.Front.Canonicalize.Environment as Env exposing (Env)
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Canonicalize.Pattern as Pattern
+import Geng.Front.Canonicalize.Type as Type
+import Geng.Front.Graph as Graph
+import Geng.Front.Result as R exposing (Outcome(..))
+import Geng.Front.Src as Src
+import Geng.Front.State as S exposing (State)
+import Geng.Front.Warning as W exposing (Warning)
+
+
+{-| -}
+type alias FreeLocals =
+    Dict String Uses
+
+
+{-| How often a local is read where it is bound, and how often only inside
+a function.
+-}
+type alias Uses =
+    { direct : Int, delayed : Int }
+
+
+type alias Canon i a =
+    State i Warning Error a
+
+
+lift : R.Result Warning Error a -> Canon i a
+lift =
+    S.lift
+
+
+combineUses : Uses -> Uses -> Uses
+combineUses a b =
+    { direct = a.direct + b.direct, delayed = a.delayed + b.delayed }
+
+
+delayUse : Uses -> Uses
+delayUse u =
+    { direct = 0, delayed = u.direct + u.delayed }
+
+
+{-| `Map.unionWith combineUses`.
+-}
+unionUses : FreeLocals -> FreeLocals -> FreeLocals
+unionUses left right =
+    Dict.foldl
+        (\k v acc ->
+            Dict.update k
+                (\old ->
+                    when old is
+                        Just o ->
+                            Just (combineUses o v)
+
+                        Nothing ->
+                            Just v
+                )
+                acc
+        )
+        left
+        right
+
+
+logVar : String -> a -> Canon FreeLocals a
+logVar name value freeLocals =
+    { info = unionUses freeLocals (Dict.singleton name { direct = 1, delayed = 0 }), warnings = [], outcome = Good value }
+
+
+exprValue : Can.Expr -> Can.Expr_
+exprValue e =
+    e.value
+
+
+negateInto : Can.Expr -> Can.Expr_
+negateInto inner =
+    when inner.value is
+        Can.Annotated a ->
+            Can.Annotated { expr = Can.at a.expr.region (Can.Negate a.expr), annotation = a.annotation }
+
+        _ ->
+            Can.Negate inner
+
+
+unparenthesized : Src.Expr -> Src.Expr
+unparenthesized e =
+    when e.value is
+        Src.Parens inner ->
+            unparenthesized inner
+
+        _ ->
+            e
+
+
+{-| -}
+canonicalize : Env -> Src.Expr -> Canon FreeLocals Can.Expr
+canonicalize env e =
+    let
+        region =
+            e.region
+    in
+    S.map (Can.at region)
+        (when e.value is
+            Src.Str string ->
+                S.ok (Can.Str string)
+
+            Src.Chr char ->
+                S.ok (Can.Chr char)
+
+            Src.Int i ->
+                S.ok (Can.Int i.value)
+
+            Src.Float float ->
+                S.ok (Can.Float float)
+
+            Src.Var v ->
+                when v.varType is
+                    Src.LowVar ->
+                        findVar region env v.name
+
+                    Src.CapVar ->
+                        lift (Env.findCtor region env v.name) |> S.map (toVarCtor v.name)
+
+            Src.VarQual v ->
+                when v.varType is
+                    Src.LowVar ->
+                        findVarQual region env v.qualifier v.name
+
+                    Src.CapVar ->
+                        lift (Env.findCtorQual region env v.qualifier v.name) |> S.map (toVarCtor v.name)
+
+            Src.Array exprs ->
+                S.map Can.Array (S.traverse (canonicalize env) exprs)
+
+            Src.Op op ->
+                lift (Env.findBinop region env op)
+                    |> S.map
+                        (\binop ->
+                            when binop.target is
+                                Can.OpValue t ->
+                                    Can.VarOperator { op = op, home = t.home, name = t.name, annotation = binop.annotation }
+
+                                Can.OpMethod t ->
+                                    Can.VarMethod { class = t.class, param = t.param, name = t.name, annotation = binop.annotation }
+                        )
+
+            Src.Negate inner ->
+                S.map negateInto (canonicalize env inner)
+
+            Src.Binops b ->
+                S.map exprValue (canonicalizeBinops region env b.segments b.final)
+
+            Src.Lambda l ->
+                delayedUsage
+                    (Pattern.verify "DPLambdaArgs" (S.traverse (Pattern.canonicalize env) l.patterns)
+                        |> S.andThen
+                            (\verified ->
+                                lift (Env.addLocals verified.bindings env)
+                                    |> S.andThen (\newEnv -> verifyBindings W.Pattern verified.bindings (canonicalize newEnv l.body))
+                                    |> S.map (\body -> { value = Can.Lambda { patterns = verified.value, body = body.value }, freeLocals = body.freeLocals })
+                            )
+                    )
+
+            Src.Call c ->
+                S.map2 (\f args -> Can.Call { function = f, args = args })
+                    (canonicalize env c.function)
+                    (S.traverse (canonicalize env) c.args)
+
+            Src.Meant m ->
+                let
+                    reasonRegion =
+                        m.reason.region
+
+                    reason =
+                        m.reason.value
+                in
+                lift
+                    (when reason.qualifier is
+                        Nothing ->
+                            Env.findCtor reasonRegion env reason.name
+
+                        Just home ->
+                            Env.findCtorQual reasonRegion env home reason.name
+                    )
+                    |> S.andThen
+                        (\ctor ->
+                            if Array.isEmpty ctor.args then
+                                S.warn (W.Meant { region = region, home = ctor.home, type_ = ctor.type_, reason = reason.name })
+                                    |> S.andThen (\_ -> S.map exprValue (canonicalize env m.expr))
+
+                            else
+                                S.throw (Error.MeantReasonTakesArguments { region = reasonRegion, name = reason.name, int = Array.length ctor.args })
+                        )
+
+            Src.If i ->
+                S.map2 (\branches final -> Can.If { branches = branches, final = final })
+                    (S.traverse
+                        (\b -> S.map2 (\c br -> { condition = c, branch = br }) (canonicalize env b.condition) (canonicalize env b.branch))
+                        i.branches
+                    )
+                    (canonicalize env i.final)
+
+            Src.Let l ->
+                S.map exprValue (canonicalizeLet region env l.defs l.body)
+
+            Src.Case c ->
+                S.map2 (\subject branches -> Can.Case { subject = subject, branches = branches })
+                    (canonicalize env c.subject)
+                    (S.traverse (canonicalizeCaseBranch env) c.branches)
+
+            Src.Accessor field ->
+                S.ok (Can.Accessor field)
+
+            Src.Access a ->
+                S.map (\record -> Can.Access { record = record, field = a.field }) (canonicalize env a.record)
+
+            Src.Update u ->
+                let
+                    makeCanFields =
+                        Dups.checkFields
+                            (Array.map
+                                (\f -> { name = f.field, value = { region = f.field.region, value = canonicalize env f.value |> S.map (\v -> { region = f.field.region, value = v }) } })
+                                u.fields
+                            )
+                in
+                S.map2 (\record fields -> Can.Update { record = record, fields = fields })
+                    (canonicalize env u.record)
+                    (lift makeCanFields
+                        |> S.andThen
+                            (\checked ->
+                                S.traverse (\entry -> entry.value.value |> S.map (\v -> { key = { region = entry.value.region, value = entry.key }, value = v })) checked
+                            )
+                    )
+
+            Src.Record fields ->
+                lift (Dups.checkFields (Array.map (\f -> { name = f.field, value = { region = f.field.region, value = f.value } }) fields))
+                    |> S.andThen
+                        (\checked ->
+                            S.traverse (\entry -> canonicalize env entry.value.value |> S.map (\v -> { key = { region = entry.value.region, value = entry.key }, value = v })) checked
+                        )
+                    |> S.map Can.Record
+
+            Src.Parens inner ->
+                let
+                    bare =
+                        unparenthesized inner
+                in
+                when bare.value is
+                    Src.Meant _ ->
+                        S.map exprValue (canonicalize env { region = region, value = bare.value })
+
+                    _ ->
+                        S.map exprValue (canonicalize env inner)
+
+            Src.Annotated a ->
+                S.map2 (\expr annotation -> Can.Annotated { expr = expr, annotation = annotation })
+                    (canonicalize env a.expr)
+                    (lift (Type.toAnnotation "InAnnotation" env Nothing a.type_))
+
+            Src.Prim primName ->
+                canonicalizePrim env primName
+
+            Src.Extern _ ->
+                S.throw (Error.ExternNotCompiledYet { region = region, name = "extern" })
+        )
+
+
+canonicalizePrim : Env -> Can.Located String -> Canon i Can.Expr_
+canonicalizePrim env primName =
+    if env.home.package /= "core" then
+        S.throw (Error.PrimOutsideCore { region = primName.region, name = primName.value })
+
+    else
+        S.throw (Error.PrimUnknown { region = primName.region, name = primName.value })
+
+
+canonicalizeCaseBranch : Env -> { pattern : Src.Pattern, body : Src.Expr } -> Canon FreeLocals Can.CaseBranch
+canonicalizeCaseBranch env branch =
+    directUsage
+        (Pattern.verify "DPCaseBranch" (Pattern.canonicalize env branch.pattern)
+            |> S.andThen
+                (\verified ->
+                    lift (Env.addLocals verified.bindings env)
+                        |> S.andThen (\newEnv -> verifyBindings W.Pattern verified.bindings (canonicalize newEnv branch.body))
+                        |> S.map (\body -> { value = { pattern = verified.value, body = body.value }, freeLocals = body.freeLocals })
+                )
+        )
+
+
+canonicalizeBinops : Can.Region -> Env -> Array { expr : Src.Expr, op : Can.Located String } -> Src.Expr -> Canon FreeLocals Can.Expr
+canonicalizeBinops overallRegion env ops final =
+    S.map2 (\pairs last -> Binops.More { pairs = pairs, final = last })
+        (S.traverse
+            (\segment ->
+                S.map2 (\expr op -> { expr = expr, op = op })
+                    (canonicalize env segment.expr)
+                    (lift (Env.findBinop segment.op.region env segment.op.value))
+            )
+            ops
+        )
+        (canonicalize env final)
+        |> S.andThen (\step -> lift (Binops.run overallRegion step))
+
+
+-- LET
+
+
+canonicalizeLet : Can.Region -> Env -> Array (Can.Located Src.Def) -> Src.Expr -> Canon FreeLocals Can.Expr
+canonicalizeLet letRegion env defs body =
+    directUsage
+        (lift (Dups.detect (\name r1 r2 -> Error.DuplicatePattern { shown = "DPLetBinding", name = name, region = r1, region2 = r2 }) (Array.foldl (\d acc -> addBindings acc d) Dups.none defs))
+            |> S.andThen
+                (\bindings ->
+                    lift (Env.addLocals bindings env)
+                        |> S.andThen
+                            (\newEnv ->
+                                verifyBindings W.Def
+                                    bindings
+                                    (S.foldM (addDefNodes newEnv) [] defs
+                                        |> S.andThen
+                                            (\nodes ->
+                                                canonicalize newEnv body
+                                                    |> S.andThen (\cbody -> lift (detectCycles letRegion (Graph.stronglyConnComp nodes) cbody))
+                                            )
+                                    )
+                            )
+                        |> S.map (\result -> { value = result.value, freeLocals = result.freeLocals })
+                )
+        )
+
+
+addBindings : Dups Can.Region -> Can.Located Src.Def -> Dups Can.Region
+addBindings bindings def =
+    when def.value is
+        Src.Define d ->
+            Dups.insert d.name.value d.name.region d.name.region bindings
+
+        Src.Destruct d ->
+            addBindingsHelp bindings d.pattern
+
+
+addBindingsHelp : Dups Can.Region -> Src.Pattern -> Dups Can.Region
+addBindingsHelp bindings pattern =
+    when pattern.value is
+        Src.PAnything _ ->
+            bindings
+
+        Src.PVar name ->
+            Dups.insert name pattern.region pattern.region bindings
+
+        Src.PRecord fields ->
+            Array.foldl (\f acc -> addBindingsHelp acc f.value.pattern) bindings fields
+
+        Src.PCtor c ->
+            Array.foldl (\p acc -> addBindingsHelp acc p) bindings c.args
+
+        Src.PCtorQual c ->
+            Array.foldl (\p acc -> addBindingsHelp acc p) bindings c.args
+
+        Src.PArray patterns ->
+            Array.foldl (\p acc -> addBindingsHelp acc p) bindings patterns
+
+        Src.PAlias a ->
+            Dups.insert a.name.value a.name.region a.name.region (addBindingsHelp bindings a.pattern)
+
+        Src.PChr _ ->
+            bindings
+
+        Src.PStr _ ->
+            bindings
+
+        Src.PInt _ ->
+            bindings
+
+
+type Binding
+    = Define Can.Def
+    | Edge (Can.Located String)
+    | Destruct { pattern : Can.Pattern, expr : Can.Expr }
+
+
+type alias Node =
+    { node : Binding, key : String, edges : Array String }
+
+
+addDefNodes : Env -> Array Node -> Can.Located Src.Def -> Canon FreeLocals (Array Node)
+addDefNodes env nodes def =
+    when def.value is
+        Src.Define d ->
+            let
+                name =
+                    d.name.value
+            in
+            when d.annotation is
+                Nothing ->
+                    Pattern.verify (funcArgs name) (S.traverse (Pattern.canonicalize env) d.args)
+                        |> S.andThen
+                            (\verified ->
+                                lift (Env.addLocals verified.bindings env)
+                                    |> S.andThen (\newEnv -> verifyBindings W.Pattern verified.bindings (canonicalize newEnv d.body))
+                                    |> S.andThen
+                                        (\body ->
+                                            let
+                                                cdef =
+                                                    Can.Def { id = Can.unnumbered, name = d.name, patterns = verified.value, body = body.value }
+                                            in
+                                            logLetLocals verified.value body.freeLocals (Array.pushFirst { node = Define cdef, key = name, edges = Dict.keys body.freeLocals } nodes)
+                                        )
+                            )
+
+                Just annotation ->
+                    lift (Type.toSignature env name annotation.context annotation.type_)
+                        |> S.andThen
+                            (\signature ->
+                                Pattern.verify (funcArgs name) (gatherTypedArgs env name d.args signature.annotation.type_ 0 [])
+                                    |> S.andThen
+                                        (\verified ->
+                                            lift (Env.addLocals verified.bindings signature.bodyEnv)
+                                                |> S.andThen (\newEnv -> verifyBindings W.Pattern verified.bindings (canonicalize newEnv d.body))
+                                                |> S.andThen
+                                                    (\body ->
+                                                        lift (Type.checkBody signature body.value)
+                                                            |> S.andThen
+                                                                (\_ ->
+                                                                    let
+                                                                        cdef =
+                                                                            Can.TypedDef
+                                                                                { name = d.name
+                                                                                , freeVars = signature.annotation.freeVars
+                                                                                , args = verified.value.args
+                                                                                , body = body.value
+                                                                                , result = verified.value.result
+                                                                                , refinements = signature.refinements
+                                                                                }
+                                                                    in
+                                                                    logLetLocals verified.value.args body.freeLocals (Array.pushFirst { node = Define cdef, key = name, edges = Dict.keys body.freeLocals } nodes)
+                                                                )
+                                                    )
+                                        )
+                            )
+
+        Src.Destruct d ->
+            Pattern.verify "DPDestruct" (Pattern.canonicalize env d.pattern)
+                |> S.andThen
+                    (\verified fs ->
+                        let
+                            step =
+                                canonicalize env d.body Dict.empty
+                        in
+                        when step.outcome is
+                            Bad es ->
+                                { info = unionUses step.info fs, warnings = step.warnings, outcome = Bad es }
+
+                            Good cbody ->
+                                let
+                                    names =
+                                        getPatternNames [] d.pattern
+
+                                    name =
+                                        fromManyNames (Array.map .value names)
+
+                                    node =
+                                        { node = Destruct { pattern = verified.value, expr = cbody }, key = name, edges = Dict.keys step.info }
+                                in
+                                { info = unionUses fs step.info
+                                , warnings = step.warnings
+                                , outcome = Good (Array.foldl (\n acc -> addEdge [ name ] acc n) (Array.pushFirst node nodes) names)
+                                }
+                    )
+
+
+funcArgs : String -> String
+funcArgs name =
+    "(DPFuncArgs \"" ++ name ++ "\")"
+
+
+{-| `Name.fromManyNames`: `_M$` and the first name.
+-}
+fromManyNames : Array String -> String
+fromManyNames names =
+    "_M$" ++ (Array.first names |> Maybe.withDefault "")
+
+
+logLetLocals : Array arg -> FreeLocals -> value -> Canon FreeLocals value
+logLetLocals args letLocals value freeLocals =
+    { info =
+        unionUses freeLocals
+            (if Array.isEmpty args then
+                letLocals
+
+             else
+                Dict.map (\_ u -> delayUse u) letLocals
+            )
+    , warnings = []
+    , outcome = Good value
+    }
+
+
+addEdge : Array String -> Array Node -> Can.Located String -> Array Node
+addEdge edges nodes aname =
+    Array.pushFirst { node = Edge aname, key = aname.value, edges = edges } nodes
+
+
+getPatternNames : Array (Can.Located String) -> Src.Pattern -> Array (Can.Located String)
+getPatternNames names pattern =
+    when pattern.value is
+        Src.PAnything _ ->
+            names
+
+        Src.PVar name ->
+            Array.pushFirst { region = pattern.region, value = name } names
+
+        Src.PRecord fields ->
+            Array.foldl (\f acc -> getPatternNames acc f.value.pattern) names fields
+
+        Src.PAlias a ->
+            getPatternNames (Array.pushFirst a.name names) a.pattern
+
+        Src.PCtor c ->
+            Array.foldl (\p acc -> getPatternNames acc p) names c.args
+
+        Src.PCtorQual c ->
+            Array.foldl (\p acc -> getPatternNames acc p) names c.args
+
+        Src.PArray patterns ->
+            Array.foldl (\p acc -> getPatternNames acc p) names patterns
+
+        Src.PChr _ ->
+            names
+
+        Src.PStr _ ->
+            names
+
+        Src.PInt _ ->
+            names
+
+
+-- TYPED ARGUMENTS
+
+
+{-| A typed definition's arguments, each with its type from the
+annotation, and the type left for the result.
+-}
+gatherTypedArgs : Env -> String -> Array Src.Pattern -> Can.Type -> Int -> Array { pattern : Can.Pattern, type_ : Can.Type } -> Pattern.PatternState Warning { args : Array { pattern : Can.Pattern, type_ : Can.Type }, result : Can.Type }
+gatherTypedArgs env name srcArgs tipe index typedArgs =
+    when Array.popFirst srcArgs is
+        Nothing ->
+            S.ok { args = typedArgs, result = tipe }
+
+        Just split ->
+            when Dealias.iteratedDealias tipe is
+                Can.TLambda l ->
+                    Pattern.canonicalize env split.first
+                        |> S.andThen (\arg -> gatherTypedArgs env name split.rest l.result (index + 1) (Array.pushLast { pattern = arg, type_ = l.argument } typedArgs))
+
+                _ ->
+                    let
+                        lastArg =
+                            Array.last srcArgs |> Maybe.withDefault split.first
+                    in
+                    S.throw (Error.AnnotationTooShort { region = { start = split.first.region.start, end = lastArg.region.end }, name = name, int = index, int2 = Array.length srcArgs })
+
+
+-- CYCLES
+
+
+detectCycles : Can.Region -> Array (Graph.Scc Binding) -> Can.Expr -> R.Result w Error Can.Expr
+detectCycles letRegion sccs body =
+    when Array.popFirst sccs is
+        Nothing ->
+            R.ok body
+
+        Just split ->
+            when split.first is
+                Graph.AcyclicScc binding ->
+                    when binding is
+                        Define def ->
+                            detectCycles letRegion split.rest body |> R.map (\rest -> Can.at letRegion (Can.Let { def = def, body = rest }))
+
+                        Edge _ ->
+                            detectCycles letRegion split.rest body
+
+                        Destruct d ->
+                            detectCycles letRegion split.rest body |> R.map (\rest -> Can.at letRegion (Can.LetDestruct { pattern = d.pattern, value = d.expr, body = rest }))
+
+                Graph.CyclicScc bindings ->
+                    R.map2 (\defs rest -> Can.at letRegion (Can.LetRec { defs = defs, body = rest }))
+                        (checkCycle bindings [])
+                        (detectCycles letRegion split.rest body)
+
+
+checkCycle : Array Binding -> Array Can.Def -> R.Result w Error (Array Can.Def)
+checkCycle bindings defs =
+    when Array.popFirst bindings is
+        Nothing ->
+            R.ok defs
+
+        Just split ->
+            when split.first is
+                Define def ->
+                    let
+                        info =
+                            defInfo def
+                    in
+                    if info.noArgs then
+                        R.throw (Error.RecursiveLet { located = info.name, names = toNames split.rest defs })
+
+                    else
+                        checkCycle split.rest (Array.pushFirst def defs)
+
+                Edge name ->
+                    R.throw (Error.RecursiveLet { located = name, names = toNames split.rest defs })
+
+                Destruct _ ->
+                    checkCycle split.rest defs
+
+
+defInfo : Can.Def -> { name : Can.Located String, noArgs : Bool }
+defInfo def =
+    when def is
+        Can.Def d ->
+            { name = d.name, noArgs = Array.isEmpty d.patterns }
+
+        Can.TypedDef d ->
+            { name = d.name, noArgs = Array.isEmpty d.args }
+
+
+toNames : Array Binding -> Array Can.Def -> Array String
+toNames bindings revDefs =
+    Array.mapAndKeepJust
+        (\b ->
+            when b is
+                Define def ->
+                    Just (defInfo def).name.value
+
+                Edge name ->
+                    Just name.value
+
+                Destruct _ ->
+                    Nothing
+        )
+        bindings
+        ++ Array.reverse (Array.map (\d -> (defInfo d).name.value) revDefs)
+
+
+-- USAGE
+
+
+{-| An expression's free locals, those its bindings bind taken out, and a
+warning for each binding it never reads.
+-}
+verifyBindings : W.Context -> Pattern.Bindings -> Canon FreeLocals value -> Canon info { value : value, freeLocals : FreeLocals }
+verifyBindings context bindings k info =
+    let
+        step =
+            k Dict.empty
+    in
+    when step.outcome is
+        Bad es ->
+            { info = info, warnings = step.warnings, outcome = Bad es }
+
+        Good value ->
+            let
+                freeLocals =
+                    step.info
+
+                bound =
+                    Array.foldl (\b acc -> Dict.set b.key b.value acc) Dict.empty bindings
+
+                outerFreeLocals =
+                    Dict.keepIf (\k2 _ -> not (Dict.member k2 bound)) freeLocals
+
+                warnings =
+                    if Dict.count bound + Dict.count outerFreeLocals == Dict.count freeLocals then
+                        step.warnings
+
+                    else
+                        step.warnings
+                            ++ Dict.foldl
+                                (\name region acc ->
+                                    if Dict.member name freeLocals then
+                                        acc
+
+                                    else
+                                        Array.pushLast (W.UnusedVariable { region = region, context = context, name = name }) acc
+                                )
+                                []
+                                bound
+            in
+            { info = info, warnings = warnings, outcome = Good { value = value, freeLocals = outerFreeLocals } }
+
+
+directUsage : Canon {} { value : expr, freeLocals : FreeLocals } -> Canon FreeLocals expr
+directUsage k freeLocals =
+    let
+        step =
+            k {}
+    in
+    when step.outcome is
+        Bad es ->
+            { info = freeLocals, warnings = step.warnings, outcome = Bad es }
+
+        Good found ->
+            { info = unionUses freeLocals found.freeLocals, warnings = step.warnings, outcome = Good found.value }
+
+
+delayedUsage : Canon {} { value : expr, freeLocals : FreeLocals } -> Canon FreeLocals expr
+delayedUsage k freeLocals =
+    let
+        step =
+            k {}
+    in
+    when step.outcome is
+        Bad es ->
+            { info = freeLocals, warnings = step.warnings, outcome = Bad es }
+
+        Good found ->
+            { info = unionUses freeLocals (Dict.map (\_ u -> delayUse u) found.freeLocals), warnings = step.warnings, outcome = Good found.value }
+
+
+-- VARIABLES
+
+
+findVar : Can.Region -> Env -> String -> Canon FreeLocals Can.Expr_
+findVar region env name =
+    when Dict.get name env.vars is
+        Just var ->
+            when var is
+                Env.Local _ ->
+                    logVar name (Can.VarLocal name)
+
+                Env.TopLevel _ ->
+                    logVar name (Can.VarTopLevel { home = env.home, name = name })
+
+                Env.Foreign f ->
+                    S.ok (foreign env f.home name f.annotation)
+
+                Env.Foreigns f ->
+                    S.throw (Error.AmbiguousVar { region = region, qualifier = Nothing, name = name, home = f.home, homes = f.homes })
+
+        Nothing ->
+            methodOrNotFound region env.methods Nothing name (S.throw (Error.NotFoundVar { region = region, qualifier = Nothing, name = name, possible = toPossibleNames env }))
+
+
+foreign : Env -> Can.ModuleName -> String -> Can.Annotation -> Can.Expr_
+foreign env home name annotation =
+    if home.package == "core" && home.module_ == "Debug" then
+        Can.VarDebug { home = env.home, name = name, annotation = annotation }
+
+    else
+        Can.VarForeign { home = home, name = name, annotation = annotation }
+
+
+findVarQual : Can.Region -> Env -> String -> String -> Canon FreeLocals Can.Expr_
+findVarQual region env prefix name =
+    when Dict.get prefix env.qVars is
+        Just qualified ->
+            when Dict.get name qualified is
+                Just (Env.Specific s) ->
+                    S.ok (foreign env s.home name s.value)
+
+                Just (Env.Ambiguous a) ->
+                    S.throw (Error.AmbiguousVar { region = region, qualifier = Just prefix, name = name, home = a.home, homes = a.homes })
+
+                Nothing ->
+                    methodOrNotFound region
+                        (Dict.get prefix env.qMethods |> Maybe.withDefault Dict.empty)
+                        (Just prefix)
+                        name
+                        (S.throw (Error.NotFoundVar { region = region, qualifier = Just prefix, name = name, possible = toPossibleNames env }))
+
+        Nothing ->
+            if String.startsWith "Gren.Kernel." prefix && env.home.package == "core" then
+                S.ok (Can.VarKernel { module_ = String.dropFirst 12 prefix, name = name })
+
+            else
+                S.throw (Error.NotFoundVar { region = region, qualifier = Just prefix, name = name, possible = toPossibleNames env })
+
+
+methodOrNotFound : Can.Region -> Env.Exposed Env.Method -> Maybe String -> String -> Canon FreeLocals Can.Expr_ -> Canon FreeLocals Can.Expr_
+methodOrNotFound region methods prefix name notFound =
+    when Dict.get name methods is
+        Just (Env.Specific s) ->
+            S.ok (Can.VarMethod { class = { home = s.home, name = s.value.class }, param = s.value.param, name = name, annotation = s.value.annotation })
+
+        Just (Env.Ambiguous a) ->
+            S.throw (Error.AmbiguousVar { region = region, qualifier = prefix, name = name, home = a.home, homes = a.homes })
+
+        Nothing ->
+            notFound
+
+
+toPossibleNames : Env -> Error.PossibleNames
+toPossibleNames env =
+    { locals = Dict.keys env.vars
+    , quals = Dict.foldr (\k v acc -> Array.pushFirst { key = k, value = Dict.keys v } acc) [] env.qVars
+    }
+
+
+toVarCtor : String -> Env.Ctor -> Can.Expr_
+toVarCtor name ctor =
+    let
+        vars =
+            ctor.union.vars
+
+        result =
+            Can.TType { home = ctor.home, name = ctor.type_, args = Array.map Can.TVar vars }
+
+        tipe =
+            Array.foldr (\arg acc -> Can.TLambda { argument = arg, result = acc }) result ctor.args
+    in
+    Can.VarCtor
+        { opts = ctor.union.opts
+        , home = ctor.home
+        , name = name
+        , index = ctor.index
+        , annotation = { freeVars = Array.map (\v -> { key = v, value = [] }) (Array.sort vars), type_ = tipe }
+        }

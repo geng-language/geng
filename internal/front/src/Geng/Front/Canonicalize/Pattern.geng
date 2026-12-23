@@ -1,0 +1,134 @@
+module Geng.Front.Canonicalize.Pattern exposing (Bindings, PatternState, canonicalize, verify)
+
+{-| `Canonicalize/Pattern.hs`: a pattern canonicalized, the names it binds
+gathered in the state as it goes.
+
+@docs PatternState, Bindings, canonicalize, verify
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
+import Geng.Front.Canonicalize.Environment as Env exposing (Env)
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Result as R exposing (Outcome(..))
+import Geng.Front.Src as Src
+import Geng.Front.State as S exposing (State)
+
+
+{-| A computation that binds names as it goes.
+-}
+type alias PatternState w a =
+    State (Dups Can.Region) w Error a
+
+
+{-| The names bound, each with where, in key order.
+-}
+type alias Bindings =
+    Array { key : String, value : Can.Region }
+
+
+{-| The names a pattern binds, each bound once. `context` is how the error
+shows the place, `DPLambdaArgs` and the rest.
+-}
+verify : String -> PatternState w a -> State i w Error { value : a, bindings : Bindings }
+verify context k info =
+    let
+        step =
+            k Dups.none
+    in
+    when step.outcome is
+        Bad es ->
+            { info = info, warnings = step.warnings, outcome = Bad es }
+
+        Good value ->
+            let
+                detected =
+                    Dups.detect (\name r1 r2 -> Error.DuplicatePattern { shown = context, name = name, region = r1, region2 = r2 }) step.info
+            in
+            { info = info
+            , warnings = step.warnings ++ detected.warnings
+            , outcome =
+                when detected.outcome is
+                    Good bindings ->
+                        Good { value = value, bindings = bindings }
+
+                    Bad es ->
+                        Bad es
+            }
+
+
+logVar : String -> Can.Region -> a -> PatternState w a
+logVar name region value bindings =
+    { info = Dups.insert name region region bindings, warnings = [], outcome = Good value }
+
+
+{-| -}
+canonicalize : Env -> Src.Pattern -> PatternState w Can.Pattern
+canonicalize env pattern =
+    let
+        region =
+            pattern.region
+    in
+    S.map (\p -> { region = region, value = p })
+        (when pattern.value is
+            Src.PAnything _ ->
+                S.ok Can.PAnything
+
+            Src.PVar name ->
+                logVar name region (Can.PVar name)
+
+            Src.PRecord fields ->
+                S.map Can.PRecord (S.traverse (canonicalizeRecordField env) fields)
+
+            Src.PCtor c ->
+                S.lift (Env.findCtor c.region env c.name)
+                    |> S.andThen (canonicalizeCtor env region c.name c.args)
+
+            Src.PCtorQual c ->
+                S.lift (Env.findCtorQual c.region env c.qualifier c.name)
+                    |> S.andThen (canonicalizeCtor env region c.name c.args)
+
+            Src.PArray patterns ->
+                S.map Can.PArray (S.traverse (canonicalize env) patterns)
+
+            Src.PAlias a ->
+                canonicalize env a.pattern
+                    |> S.andThen (\cpattern -> logVar a.name.value a.name.region (Can.PAlias { pattern = cpattern, name = a.name.value }))
+
+            Src.PChr chr ->
+                S.ok (Can.PChr chr)
+
+            Src.PStr str ->
+                S.ok (Can.PStr str)
+
+            Src.PInt i ->
+                S.ok (Can.PInt i.value)
+        )
+
+
+canonicalizeRecordField : Env -> Src.RecordFieldPattern -> PatternState w Can.PatternRecordField
+canonicalizeRecordField env field =
+    canonicalize env field.value.pattern
+        |> S.map (\cpattern -> { region = field.region, value = { field = field.value.field.value, pattern = cpattern } })
+
+
+canonicalizeCtor : Env -> Can.Region -> String -> Array Src.Pattern -> Env.Ctor -> PatternState w Can.Pattern_
+canonicalizeCtor env region name patterns ctor =
+    if Array.length patterns /= Array.length ctor.args then
+        S.throw (Error.BadArity { region = region, shown = "PatternArity", name = name, int = Array.length ctor.args, int2 = Array.length patterns })
+
+    else
+        S.traverse
+            (\entry -> canonicalize env entry.pattern |> S.map (\arg -> { index = entry.index, type_ = entry.type_, arg = arg }))
+            (Array.map2 (\p t -> { pattern = p, type_ = t }) patterns ctor.args
+                |> Array.indexedMap (\index e -> { index = index, pattern = e.pattern, type_ = e.type_ })
+            )
+            |> S.map
+                (\cargs ->
+                    if ctor.type_ == "Bool" && ctor.home.package == "core" && ctor.home.module_ == "Basics" then
+                        Can.PBool { union = ctor.union, value = name == "True" }
+
+                    else
+                        Can.PCtor { home = ctor.home, type_ = ctor.type_, union = ctor.union, name = name, index = ctor.index, args = cargs }
+                )

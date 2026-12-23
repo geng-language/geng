@@ -1,0 +1,187 @@
+module Geng.Front.State exposing
+    ( State
+    , Step
+    , andThen
+    , discard
+    , foldM
+    , lift
+    , map
+    , map2
+    , map3
+    , ok
+    , throw
+    , traverse
+    , warn
+    )
+
+{-| `Reporting.Result` with its first parameter, the `info` it threads: a
+pattern's bindings, an expression's free locals. The state goes on through
+a failure as through a success, and `<*>` runs its right side whether its
+left failed or not, so a pattern's bindings and an expression's uses are
+counted as the Haskell counts them.
+
+A computation that never looks at the state is a `Geng.Front.Result`, and
+`lift` makes it one of these.
+
+@docs State, Step, ok, throw, warn, lift, map, map2, map3, andThen, discard, traverse, foldM
+
+-}
+
+import Geng.Front.Result as R exposing (OneOrMore(..), Outcome(..))
+
+
+{-| What a computation leaves: the state, the warnings it made, in order,
+and its outcome.
+-}
+type alias Step i w e a =
+    { info : i, warnings : Array w, outcome : Outcome e a }
+
+
+{-| -}
+type alias State i w e a =
+    i -> Step i w e a
+
+
+{-| -}
+ok : a -> State i w e a
+ok a info =
+    { info = info, warnings = [], outcome = Good a }
+
+
+{-| -}
+throw : e -> State i w e a
+throw e info =
+    { info = info, warnings = [], outcome = Bad (One e) }
+
+
+{-| -}
+warn : w -> State i w e {}
+warn w info =
+    { info = info, warnings = [ w ], outcome = Good {} }
+
+
+{-| -}
+lift : R.Result w e a -> State i w e a
+lift r info =
+    { info = info, warnings = r.warnings, outcome = r.outcome }
+
+
+{-| -}
+map : (a -> b) -> State i w e a -> State i w e b
+map f s info =
+    let
+        step =
+            s info
+    in
+    { info = step.info
+    , warnings = step.warnings
+    , outcome =
+        when step.outcome is
+            Good a ->
+                Good (f a)
+
+            Bad es ->
+                Bad es
+    }
+
+
+{-| `liftA2`: the left, then the right from where the left left the state,
+whatever the left's outcome.
+-}
+map2 : (a -> b -> c) -> State i w e a -> State i w e b -> State i w e c
+map2 f sa sb info =
+    let
+        left =
+            sa info
+
+        right =
+            sb left.info
+    in
+    { info = right.info
+    , warnings = left.warnings ++ right.warnings
+    , outcome = joined f left.outcome right.outcome
+    }
+
+
+joined : (a -> b -> c) -> Outcome e a -> Outcome e b -> Outcome e c
+joined f oa ob =
+    when oa is
+        Good a ->
+            when ob is
+                Good b ->
+                    Good (f a b)
+
+                Bad e2 ->
+                    Bad e2
+
+        Bad e1 ->
+            when ob is
+                Good _ ->
+                    Bad e1
+
+                Bad e2 ->
+                    Bad (More { left = e1, right = e2 })
+
+
+{-| -}
+map3 : (a -> b -> c -> d) -> State i w e a -> State i w e b -> State i w e c -> State i w e d
+map3 f sa sb sc =
+    map2 (\g c -> g c) (map2 f sa sb) sc
+
+
+{-| `>>=`: the callback runs only on a success.
+-}
+andThen : (a -> State i w e b) -> State i w e a -> State i w e b
+andThen f s info =
+    let
+        first =
+            s info
+    in
+    when first.outcome is
+        Good a ->
+            let
+                next =
+                    f a first.info
+            in
+            { info = next.info, warnings = first.warnings ++ next.warnings, outcome = next.outcome }
+
+        Bad es ->
+            { info = first.info, warnings = first.warnings, outcome = Bad es }
+
+
+{-| `*>`.
+-}
+discard : State i w e a -> State i w e b -> State i w e b
+discard sa sb =
+    andThen (\_ -> sb) sa
+
+
+{-| A list's `traverse`: each in turn, the state threaded through all of
+them, the failures joined from the right.
+-}
+traverse : (a -> State i w e b) -> Array a -> State i w e (Array b)
+traverse f items info =
+    let
+        run =
+            Array.foldl
+                (\item acc ->
+                    let
+                        step =
+                            f item acc.info
+                    in
+                    { info = step.info, warnings = acc.warnings ++ step.warnings, outcomes = Array.pushLast step.outcome acc.outcomes }
+                )
+                { info = info, warnings = [], outcomes = [] }
+                items
+    in
+    { info = run.info
+    , warnings = run.warnings
+    , outcome = Array.foldr (\o acc -> joined (\x xs -> Array.pushFirst x xs) o acc) (Good []) run.outcomes
+    }
+
+
+{-| `foldM`: in order, stopping at the first failure.
+-}
+foldM : (acc -> a -> State i w e acc) -> acc -> Array a -> State i w e acc
+foldM f start items =
+    Array.foldl (\item s -> andThen (\acc -> f acc item) s) (ok start) items

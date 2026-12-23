@@ -1,0 +1,682 @@
+module Geng.Front.Canonicalize.Local exposing (Added, add)
+
+{-| `Canonicalize/Environment/Local.hs`: the module's own types, classes,
+values, operators and constructors, added to the environment its imports
+made (geng-lang `m4-self-host.md` §SH40).
+
+The module's declarations come as `categorizeDecls` gives them, the last
+first, and they are walked in that order, as the Haskell walks them.
+
+@docs Added, add
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Dups as Dups exposing (Dups)
+import Geng.Front.Canonicalize.Environment as Env exposing (Env)
+import Geng.Front.Canonicalize.Error as Error exposing (Error)
+import Geng.Front.Canonicalize.Type as Type
+import Geng.Front.Graph as Graph
+import Geng.Front.Result as R
+import Geng.Front.Src as Src
+
+
+type alias Res w a =
+    R.Result w Error a
+
+
+type alias Classes =
+    Dict String Can.ClassDecl
+
+
+{-| What `add` gives: the environment, and the module's unions, aliases,
+classes and its constructors' refinements and elements.
+-}
+type alias Added =
+    { env : Env
+    , unions : Dict String Can.Union
+    , aliases : Dict String Can.Alias
+    , classes : Classes
+    , ctorRefinements : Dict String Can.AliasRefinement
+    , ctorElements : Dict String (Array Can.Refinement)
+    }
+
+
+{-| `Map.union`: the left's entries win.
+-}
+unionLeft : Dict String a -> Dict String a -> Dict String a
+unionLeft left right =
+    Dict.foldl (\k v acc -> Dict.set k v acc) right left
+
+
+difference : Dict String a -> Dict String b -> Dict String a
+difference left right =
+    Dict.keepIf (\k _ -> not (Dict.member k right)) left
+
+
+fromPairs : Array { key : String, value : a } -> Dict String a
+fromPairs entries =
+    Array.foldl (\e acc -> Dict.set e.key e.value acc) Dict.empty entries
+
+
+toPairs : Dict String a -> Array { key : String, value : a }
+toPairs d =
+    Dict.foldl (\k v acc -> Array.pushLast { key = k, value = v } acc) [] d
+
+
+{-| -}
+add : Src.Module -> Env -> Res w Added
+add module_ env =
+    addTypes module_ env
+        |> R.andThen (addClasses module_)
+        |> R.andThen
+            (\withClasses_ ->
+                addVars module_ withClasses_.classes withClasses_.env
+                    |> R.andThen (addOwnBinops module_ withClasses_.classes)
+                    |> R.andThen (refineAliases module_)
+                    |> R.andThen (addCtors module_)
+                    |> R.map
+                        (\withCtors ->
+                            { env = withCtors.env
+                            , unions = withCtors.unions
+                            , aliases = withCtors.aliases
+                            , classes = withClasses_.classes
+                            , ctorRefinements = withCtors.ctorRefinements
+                            , ctorElements = withCtors.ctorElements
+                            }
+                        )
+            )
+
+
+-- OPERATORS
+
+
+addOwnBinops : Src.Module -> Classes -> Env -> Res w Env
+addOwnBinops module_ classes env =
+    let
+        home =
+            env.home
+
+        signatures =
+            Array.foldl
+                (\v acc ->
+                    when v.value.value.annotation is
+                        Just annotation ->
+                            Dict.set v.value.value.name.value annotation acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                module_.values
+
+        method func =
+            toPairs classes
+                |> Array.mapAndKeepJust
+                    (\c ->
+                        Array.findFirst (\m -> m.key == func) c.value.methods
+                            |> Maybe.map (\m -> { className = c.key, param = c.value.param, annotation = m.value.value })
+                    )
+                |> Array.first
+
+        one located =
+            let
+                infix =
+                    located.value
+            in
+            when method infix.name is
+                Just m ->
+                    R.ok [ { op = infix.op, binop = { op = infix.op, target = Can.OpMethod { class = { home = home, name = m.className }, param = m.param, name = infix.name }, annotation = m.annotation, associativity = infix.associativity, precedence = infix.precedence } } ]
+
+                Nothing ->
+                    when Dict.get infix.name signatures is
+                        Just annotation ->
+                            Type.toSignature env infix.name annotation.context annotation.type_
+                                |> R.map (\signature -> [ { op = infix.op, binop = { op = infix.op, target = Can.OpValue { home = home, name = infix.name }, annotation = signature.annotation, associativity = infix.associativity, precedence = infix.precedence } } ])
+
+                        Nothing ->
+                            R.ok []
+    in
+    R.traverse one module_.binops
+        |> R.map
+            (\nested ->
+                let
+                    found =
+                        Array.flatten nested
+                in
+                if Array.isEmpty found then
+                    env
+
+                else
+                    { env | binops = Array.foldr (\f acc -> Dict.set f.op (Env.Specific { home = home, value = f.binop }) acc) env.binops found }
+            )
+
+
+-- REFINED ALIASES
+
+
+refineAliases : Src.Module -> Env -> Res w Env
+refineAliases module_ env0 =
+    let
+        refined env located =
+            let
+                alias =
+                    located.value
+
+                arity =
+                    Array.length alias.vars
+            in
+            Type.aliasFieldElements env arity alias.name.value alias.type_
+                |> R.andThen
+                    (\found ->
+                        Type.canonicalizeAliasBody True (Type.elementAliasesPlain found.elements env) alias.name.value found.type_
+                            |> R.map
+                                (\body ->
+                                    when body.refinement is
+                                        Just _ ->
+                                            { env
+                                                | types =
+                                                    Dict.set alias.name.value
+                                                        (Env.Specific
+                                                            { home = env.home
+                                                            , value = Env.Alias { arity = arity, home = env.home, vars = Array.map .value alias.vars, type_ = body.type_, refinement = body.refinement, nominal = True }
+                                                            }
+                                                        )
+                                                        env.types
+                                            }
+
+                                        Nothing ->
+                                            env
+                                )
+                    )
+    in
+    R.foldM refined env0 (Graph.flatten (Graph.stronglyConnComp (Array.map (\a -> toNode a.value) module_.aliases)))
+
+
+-- VARIABLES
+
+
+addVars : Src.Module -> Classes -> Env -> Res w Env
+addVars module_ classes env =
+    collectVars module_ classes
+        |> R.map (\topLevelVars -> { env | vars = unionLeft topLevelVars (difference env.vars (methodIndex classes)) })
+
+
+collectVars : Src.Module -> Classes -> Res w (Dict String Env.Var)
+collectVars module_ canClasses =
+    let
+        withMethods =
+            Array.foldl
+                (\c acc ->
+                    Array.foldl (\m inner -> Dups.insert m.name.value m.name.region (Env.TopLevel m.name.region) inner) acc c.value.value.methods
+                )
+                Dups.none
+                module_.classes
+
+        dups =
+            Array.foldl
+                (\v inner -> Dups.insert v.value.value.name.value v.value.value.name.region (Env.TopLevel v.value.value.name.region) inner)
+                withMethods
+                module_.values
+    in
+    Dups.detect (\name r1 r2 -> Error.DuplicateDecl { name = name, region = r1, region2 = r2 }) dups
+        |> R.map (\both -> difference (fromPairs both) (methodIndex canClasses))
+
+
+-- CLASSES
+
+
+addClasses : Src.Module -> Env -> Res w { env : Env, classes : Classes }
+addClasses module_ env =
+    let
+        classes =
+            Array.map (\c -> c.value) module_.classes
+    in
+    R.traverse (canonicalizeClass (withClassNames env classes)) classes
+        |> R.map (\canClasses -> withClasses env (fromPairs canClasses))
+
+
+withClassNames : Env -> Array (Can.Located Src.Class) -> Env
+withClassNames env classes =
+    (withClasses env (Array.foldl (\c acc -> Dict.set c.value.name.value { param = c.value.param.value, methods = [] } acc) Dict.empty classes)).env
+
+
+withClasses : Env -> Classes -> { env : Env, classes : Classes }
+withClasses env decls =
+    { env =
+        { env
+            | classes = unionLeft (Dict.map (\_ d -> Env.Specific { home = env.home, value = d }) decls) env.classes
+            , methods = unionLeft (Dict.map (\_ m -> Env.Specific { home = env.home, value = m }) (methodIndex decls)) env.methods
+        }
+    , classes = decls
+    }
+
+
+methodIndex : Classes -> Dict String Env.Method
+methodIndex classes =
+    Dict.foldl
+        (\className decl acc ->
+            Array.foldl (\m inner -> Dict.set m.key { class = className, param = decl.param, annotation = m.value } inner) acc decl.methods
+        )
+        Dict.empty
+        classes
+
+
+canonicalizeClass : Env -> Can.Located Src.Class -> Res w { key : String, value : Can.ClassDecl }
+canonicalizeClass env located =
+    let
+        cls =
+            located.value
+    in
+    R.traverse (canonicalizeMethod env env.home cls.name.value cls.param.value) cls.methods
+        |> R.map (\canMethods -> { key = cls.name.value, value = { param = cls.param.value, methods = toPairs (fromPairs canMethods) } })
+
+
+canonicalizeMethod : Env -> Can.ModuleName -> String -> String -> Src.ClassMethod -> Res w { key : String, value : Can.Annotation }
+canonicalizeMethod env home className param m =
+    Type.toAnnotation "InMethod" env m.annotation.context m.annotation.type_
+        |> R.andThen
+            (\annotation ->
+                if Array.any (\fv -> fv.key == param) annotation.freeVars then
+                    R.ok
+                        { key = m.name.value
+                        , value =
+                            { freeVars =
+                                Array.map
+                                    (\fv ->
+                                        if fv.key == param then
+                                            { key = fv.key, value = [ { home = home, name = className } ] }
+
+                                        else
+                                            fv
+                                    )
+                                    annotation.freeVars
+                            , type_ = annotation.type_
+                            }
+                        }
+
+                else
+                    R.throw (Error.ClassMethodWithoutParam { region = m.name.region, name = className, name2 = param, name3 = m.name.value })
+            )
+
+
+-- TYPES
+
+
+addTypes : Src.Module -> Env -> Res w Env
+addTypes module_ env =
+    let
+        withAliases =
+            Array.foldl (\a dups -> Dups.insert a.value.value.name.value a.value.value.name.region {} dups) Dups.none module_.aliases
+
+        withUnions =
+            Array.foldl (\u dups -> Dups.insert u.value.value.name.value u.value.value.name.region {} dups) withAliases module_.unions
+
+        typeNameDups =
+            Array.foldl (\c dups -> Dups.insert c.value.value.name.value c.value.value.name.region {} dups) withUnions module_.classes
+    in
+    Dups.detect (\name r1 r2 -> Error.DuplicateType { name = name, region = r1, region2 = r2 }) typeNameDups
+        |> R.andThen (\_ -> R.foldM (addUnion env.home) env.types (Array.map .value module_.unions))
+        |> R.andThen (\types -> addAliases (Array.map .value module_.aliases) { env | types = types })
+
+
+addUnion : Can.ModuleName -> Env.Exposed Env.Type -> Can.Located Src.Union -> Res w (Env.Exposed Env.Type)
+addUnion home types union =
+    checkUnionFreeVars union
+        |> R.map (\arity -> Dict.set union.value.name.value (Env.Specific { home = home, value = Env.Union { arity = arity, home = home } }) types)
+
+
+addAliases : Array (Can.Located Src.Alias) -> Env -> Res w Env
+addAliases aliases env =
+    R.foldM addAlias env (Graph.stronglyConnComp (Array.map toNode aliases))
+
+
+addAlias : Env -> Graph.Scc (Can.Located Src.Alias) -> Res w Env
+addAlias env scc =
+    when scc is
+        Graph.AcyclicScc located ->
+            let
+                alias =
+                    located.value
+            in
+            checkAliasFreeVars located
+                |> R.andThen
+                    (\args ->
+                        Type.aliasFieldElements env (Array.length args) alias.name.value alias.type_
+                            |> R.andThen
+                                (\found ->
+                                    Type.canonicalizeAliasBody False (Type.elementAliasesPlain found.elements env) alias.name.value found.type_
+                                        |> R.map
+                                            (\body ->
+                                                { env
+                                                    | types =
+                                                        Dict.set alias.name.value
+                                                            (Env.Specific
+                                                                { home = env.home
+                                                                , value = Env.Alias { arity = Array.length args, home = env.home, vars = args, type_ = body.type_, refinement = body.refinement, nominal = body.refinement /= Nothing || not (Array.isEmpty found.elements) }
+                                                                }
+                                                            )
+                                                            env.types
+                                                }
+                                            )
+                                )
+                    )
+
+        Graph.CyclicScc members ->
+            when Array.popFirst members is
+                Nothing ->
+                    R.ok env
+
+                Just split ->
+                    checkAliasFreeVars split.first
+                        |> R.andThen
+                            (\args ->
+                                R.throw
+                                    (Error.RecursiveAlias
+                                        { region = split.first.value.name.region
+                                        , name = split.first.value.name.value
+                                        , names = args
+                                        , shown = notShown
+                                        , names2 = Array.map (\a -> a.value.name.value) split.rest
+                                        }
+                                    )
+                            )
+
+
+{-| `RecursiveAlias` shows the alias's `Src.Type`, comments and all, which
+nothing here writes yet.
+-}
+notShown : String
+notShown =
+    "<Src.Type>"
+
+
+toNode : Can.Located Src.Alias -> { node : Can.Located Src.Alias, key : String, edges : Array String }
+toNode located =
+    { node = located, key = located.value.name.value, edges = getEdges [] located.value.type_ }
+
+
+{-| The names a type mentions, the last met first, as the Haskell conses
+them.
+-}
+getEdges : Array String -> Src.Type -> Array String
+getEdges edges srcType =
+    when srcType.value is
+        Src.TLambda l ->
+            getEdges (getEdges edges l.argument) l.result
+
+        Src.TVar _ ->
+            edges
+
+        Src.TType t ->
+            Array.foldl (\arg acc -> getEdges acc arg) (Array.pushFirst t.name edges) t.args
+
+        Src.TTypeQual t ->
+            Array.foldl (\arg acc -> getEdges acc arg) edges t.args
+
+        Src.TRecord r ->
+            Array.foldl (\f acc -> getEdges acc f.type_) edges r.fields
+
+        Src.TParens inner ->
+            getEdges edges inner
+
+        Src.TNamed n ->
+            getEdges edges n.type_
+
+        Src.TWhere w ->
+            getEdges edges w.type_
+
+
+checkUnionFreeVars : Can.Located Src.Union -> Res w Int
+checkUnionFreeVars located =
+    let
+        union =
+            located.value
+
+        name =
+            union.name.value
+
+        args =
+            union.vars
+
+        bound =
+            Array.foldr (\arg dups -> Dups.insert arg.value arg.region arg.region dups) Dups.none args
+
+        freeVars =
+            Array.foldr (\ctor acc -> Array.foldl (\t inner -> addFreeVars inner t) acc ctor.args) Dict.empty union.variants
+    in
+    Dups.detect (\argName r1 r2 -> Error.DuplicateUnionArg { name = name, name2 = argName, region = r1, region2 = r2 }) bound
+        |> R.andThen
+            (\boundVars ->
+                when Array.popFirst (toPairs (difference freeVars (fromPairs boundVars))) is
+                    Nothing ->
+                        R.ok (Array.length args)
+
+                    Just split ->
+                        R.throw
+                            (Error.TypeVarsUnboundInUnion
+                                { region = located.region
+                                , name = name
+                                , names = Array.map .value args
+                                , binding = { name = split.first.key, region = split.first.value }
+                                , bindings = Array.map (\e -> { name = e.key, region = e.value }) split.rest
+                                }
+                            )
+            )
+
+
+checkAliasFreeVars : Can.Located Src.Alias -> Res w (Array String)
+checkAliasFreeVars located =
+    let
+        alias =
+            located.value
+
+        bound =
+            Array.foldr (\arg dups -> Dups.insert arg.value arg.region arg.region dups) Dups.none alias.vars
+    in
+    Dups.detect (\argName r1 r2 -> Error.DuplicateAliasArg { name = alias.name.value, name2 = argName, region = r1, region2 = r2 }) bound
+        |> R.andThen
+            (\boundPairs ->
+                let
+                    boundVars =
+                        fromPairs boundPairs
+
+                    freeVars =
+                        addFreeVars Dict.empty alias.type_
+
+                    overlap =
+                        Dict.count (Dict.keepIf (\k _ -> Dict.member k freeVars) boundVars)
+                in
+                if Dict.count boundVars == overlap && Dict.count freeVars == overlap then
+                    R.ok (Array.map .value alias.vars)
+
+                else
+                    R.throw
+                        (Error.TypeVarsMessedUpInAlias
+                            { region = located.region
+                            , name = alias.name.value
+                            , names = Array.map .value alias.vars
+                            , bindings = Array.map (\e -> { name = e.key, region = e.value }) (toPairs (difference boundVars freeVars))
+                            , bindings2 = Array.map (\e -> { name = e.key, region = e.value }) (toPairs (difference freeVars boundVars))
+                            }
+                        )
+            )
+
+
+addFreeVars : Dict String Can.Region -> Src.Type -> Dict String Can.Region
+addFreeVars freeVars srcType =
+    when srcType.value is
+        Src.TLambda l ->
+            addFreeVars (addFreeVars freeVars l.argument) l.result
+
+        Src.TVar name ->
+            Dict.set name srcType.region freeVars
+
+        Src.TType t ->
+            Array.foldl (\arg acc -> addFreeVars acc arg) freeVars t.args
+
+        Src.TTypeQual t ->
+            Array.foldl (\arg acc -> addFreeVars acc arg) freeVars t.args
+
+        Src.TRecord r ->
+            let
+                withExt =
+                    when r.extension is
+                        Just ext ->
+                            Dict.set ext.value ext.region freeVars
+
+                        Nothing ->
+                            freeVars
+            in
+            Array.foldl (\f acc -> addFreeVars acc f.type_) withExt r.fields
+
+        Src.TParens inner ->
+            addFreeVars freeVars inner
+
+        Src.TNamed n ->
+            addFreeVars freeVars n.type_
+
+        Src.TWhere w ->
+            addFreeVars freeVars w.type_
+
+
+-- CONSTRUCTORS
+
+
+type alias Refined =
+    { name : String, refinement : Maybe Can.AliasRefinement, elements : Array Can.Refinement }
+
+
+addCtors :
+    Src.Module
+    -> Env
+    -> Res w { env : Env, unions : Dict String Can.Union, aliases : Dict String Can.Alias, ctorRefinements : Dict String Can.AliasRefinement, ctorElements : Dict String (Array Can.Refinement) }
+addCtors module_ env =
+    R.traverse (canonicalizeUnion env) (Array.map .value module_.unions)
+        |> R.andThen
+            (\unionInfo ->
+                R.traverse (canonicalizeAlias env) (Array.map .value module_.aliases)
+                    |> R.andThen
+                        (\aliasInfo ->
+                            Dups.detect (\name r1 r2 -> Error.DuplicateCtor { name = name, region = r1, region2 = r2 })
+                                (Dups.union (Dups.unions (Array.map .dups unionInfo)) (Dups.unions (Array.map (\_ -> Dups.none) aliasInfo)))
+                                |> R.map
+                                    (\ctors ->
+                                        let
+                                            refined =
+                                                Array.mapAndFlatten .refined unionInfo
+                                        in
+                                        { env = { env | ctors = unionLeft (fromPairs ctors) env.ctors }
+                                        , unions = fromPairs (Array.map .union unionInfo)
+                                        , aliases = fromPairs aliasInfo
+                                        , ctorRefinements = Array.foldl (\r acc -> Maybe.map (\x -> Dict.set r.name x acc) r.refinement |> Maybe.withDefault acc) Dict.empty refined
+                                        , ctorElements =
+                                            Array.foldl
+                                                (\r acc ->
+                                                    if Array.isEmpty r.elements then
+                                                        acc
+
+                                                    else
+                                                        Dict.set r.name r.elements acc
+                                                )
+                                                Dict.empty
+                                                refined
+                                        }
+                                    )
+                        )
+            )
+
+
+canonicalizeAlias : Env -> Can.Located Src.Alias -> Res w { key : String, value : Can.Alias }
+canonicalizeAlias env located =
+    let
+        alias =
+            located.value
+
+        vars =
+            Array.map .value alias.vars
+    in
+    Type.aliasFieldElements env (Array.length vars) alias.name.value alias.type_
+        |> R.andThen
+            (\found ->
+                Type.canonicalizeAliasBody True (Type.elementAliasesPlain found.elements env) alias.name.value found.type_
+                    |> R.andThen
+                        (\body ->
+                            R.traverse (Type.canonicalizeFieldElement env body.type_) found.elements
+                                |> R.map (\celements -> { key = alias.name.value, value = { vars = vars, type_ = body.type_, refinement = body.refinement, elements = celements } })
+                        )
+            )
+
+
+canonicalizeUnion : Env -> Can.Located Src.Union -> Res w { union : { key : String, value : Can.Union }, dups : Dups (Env.Info Env.Ctor), refined : Array Refined }
+canonicalizeUnion env located =
+    let
+        u =
+            located.value
+    in
+    R.traverse (\entry -> canonicalizeCtor env entry.index entry.value) (Array.indexedMap (\i v -> { index = i, value = v }) u.variants)
+        |> R.map
+            (\canonical ->
+                let
+                    alts =
+                        Array.map (\c -> c.ctor.value) canonical
+
+                    union =
+                        { vars = Array.map .value u.vars, alts = alts, numAlts = Array.length alts, opts = toOpts u.variants }
+                in
+                { union = { key = u.name.value, value = union }
+                , dups = Dups.unions (Array.map (\c -> toCtor env.home u.name.value union c.ctor) canonical)
+                , refined = Array.map (\c -> { name = c.ctor.value.name, refinement = c.refinement, elements = c.elements }) canonical
+                }
+            )
+
+
+canonicalizeCtor : Env -> Int -> Src.UnionVariant -> Res w { ctor : Can.Located Can.Ctor, refinement : Maybe Can.AliasRefinement, elements : Array Can.Refinement }
+canonicalizeCtor env index variant =
+    let
+        argLength =
+            Array.length variant.args
+    in
+    if argLength > 1 then
+        R.throw (Error.CustomTypeTooManyParams { region = variant.name.region, name = variant.name.value, int = argLength })
+
+    else
+        R.traverse (Type.canonicalizeVariantArg env) variant.args
+            |> R.map
+                (\canonical ->
+                    let
+                        ctipes =
+                            Array.map .type_ canonical
+                    in
+                    { ctor = { region = variant.name.region, value = { name = variant.name.value, index = index, arity = Array.length ctipes, args = ctipes } }
+                    , refinement = Array.mapAndKeepJust .refinement canonical |> Array.first
+                    , elements = Array.mapAndFlatten .elements canonical
+                    }
+                )
+
+
+toOpts : Array Src.UnionVariant -> Can.CtorOpts
+toOpts ctors =
+    when ctors is
+        [ only ] ->
+            if Array.length only.args == 1 then
+                Can.Unbox
+
+            else if Array.isEmpty only.args then
+                Can.Enum
+
+            else
+                Can.Normal
+
+        _ ->
+            if Array.all (\c -> Array.isEmpty c.args) ctors then
+                Can.Enum
+
+            else
+                Can.Normal
+
+
+toCtor : Can.ModuleName -> String -> Can.Union -> Can.Located Can.Ctor -> Dups (Env.Info Env.Ctor)
+toCtor home typeName union located =
+    Dups.one located.value.name located.region (Env.Specific { home = home, value = { home = home, type_ = typeName, union = union, index = located.value.index, args = located.value.args } })
