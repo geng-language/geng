@@ -15,7 +15,7 @@ BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
 answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
 answered (Dgmk120), §TU21 its writer, and §TU22 its probe. §TU23 surveys
 layer 2, the screen, and asks Q16 to Q19, which §TU23.7 answers (Dgmk121).
-§TU24 builds layer 2.
+§TU24 builds layer 2. §TU25 surveys layer 4, `TermUi`, and asks Q20 to Q24.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -2501,4 +2501,373 @@ to what drawing only the new row costs.
 - **More flex modes** and wrapping parts, when layer 4 needs them.
 
 Layer 4, `TermUi`, is next.
+
+## TU25 · Layer 4, the framework: survey, 2026-12-23
+
+Layer 4 is `TermUi` (Dgmk119), §TU8's design: `TermUi.element` in
+`Browser.element`'s shape, a view that is a tree the runtime lays out,
+hit-tests and keeps focus in, and the drawing state that outlives a frame
+kept by the runtime under explicit ids (§TU8.3). §TU7 read ratatui and
+bubbletea. This section reads three frameworks whose view is a tree,
+measures what a frame costs on each backend, checks how a loop can batch
+messages, and reads what Geng's layer 3 gives each platform.
+
+### TU25.1 · What three frameworks do, read from source
+
+Shallow clones on 2026-12-23: brick `318e7fd` (Haskell), Textual `f69e7d7`
+(Python), Ink `011b1d1` (React). Paths are within each repository.
+
+**brick** is the nearest in spirit: pure, a `Widget n` built afresh each
+frame, the app's state a plain value.
+
+- **Layout is done while drawing.** A widget is two size policies, `Fixed`
+  or `Greedy`, and a render action (`src/Brick/Types/Internal.hs:133,144`).
+  A box renders its fixed children first, then splits what is left evenly
+  among the greedy ones, the leftover cells to the first
+  (`src/Brick/Widgets/Core.hs:615-700`). It has no weights, minimums or
+  maximums.
+- **Names are the app's own type**, `n`, usually an enum. A viewport,
+  something clickable, a cached widget, a cursor and an editor each need one.
+  Two widgets with one name are "undefined *which* of those you'll be
+  getting" (`docs/guide.rst:567-590`). Only viewports check, with a runtime
+  `error` (`Core.hs:1596-1609`).
+- **Mouse.** `clickable n` reports the extent it was drawn in. A click is
+  looked for from the top layer down, and stops at the first layer hit
+  (`src/Brick/Main.hs:513-528`). It reaches the app as `MouseDown n button
+  mods local`, in the widget's own coordinates, with a viewport's scroll
+  added. Clicks that fell through covered layers, extents lost under the
+  render cache, and clicks missed after a frame was skipped are all past
+  bugs in its changelog (`CHANGELOG.md:127-136, 811, 873`).
+- **Focus is the app's.** `FocusRing n` is a value the app keeps and turns
+  from its own Tab handler (`src/Brick/Focus.hs:27-45`). The runtime knows
+  nothing of it.
+- **Viewports' scroll offsets are the runtime's**, in a map by name. The app
+  asks with `vScrollBy` and the like, which queue requests applied when the
+  viewport is next drawn (`Main.hs:601-640`, `Core.hs:1644-1660`). Nothing
+  ever removes an entry: the map is only inserted into
+  (`Core.hs:1617,1660,1674,1695`). A viewport not drawn keeps its offset and
+  picks it up again when it comes back.
+- **An editor's text and cursor are the app's** (`Editor` in
+  `src/Brick/Widgets/Edit.hs:84`). Only its scroll is the runtime's.
+- **The loop** draws, reads one event, runs the handler, and draws again
+  after every event unless the handler says not to (`Main.hs:663`). Other
+  threads' events come through a bounded queue (`src/Brick/BChan.hs`).
+  `suspendAndResume` gives the terminal back, runs an action and takes it
+  again (`Main.hs:683-702`).
+
+**Textual** keeps a tree of widget objects, retained, with CSS.
+
+- **Sizes** resolve in cells, `fr`, `%` and `auto`, with exact fractions and
+  floored running sums, so rounding never piles up
+  (`src/textual/_resolve.py:18-118`). `fr` with minimums and maximums is
+  solved by fixing whatever breaks a bound and dividing again
+  (`_resolve.py:121-215`). This is the same idea as §TU23.4's direct
+  procedure.
+- **Hit-testing** scans the last layout's regions on the pointer's row, in
+  layer order, and takes the first that holds it
+  (`_compositor.py:768-848`). A mouse event bubbles to the parents
+  (`message_pump.py:834-839`), and a click focuses what it lands on if it
+  can be focused (`screen.py:1931-1937`).
+- **Focus is the runtime's.** The chain is recomputed on each use from the
+  displayed tree (`screen.py:772-826`). Siblings are ordered by position on
+  the screen, not by the order they were declared in
+  (`widget.py:2378-2382`). When the focused widget is removed, focus goes to
+  the **previous** one in the chain that is not being removed
+  (`screen.py:1020-1077`).
+- **Keys**: `priority` bindings, from the app down, first. Then the focused
+  widget, bubbling up to the screen and the app
+  (`app.py:3966-3986, 4136-4138`). An `Input` consumes the printable keys,
+  so the app's single-letter bindings do not fire while typing
+  (`screen.py:426-437`).
+- **Repainting** is on a timer at 60 frames a second, and only when
+  something is dirty (`screen.py:78, 1172-1260`). It redraws the regions
+  that changed, and does no diff against the last frame. Each frame is
+  wrapped in 2026 when a probe says the terminal has it
+  (`app.py:4581-4594`).
+- **Rebuilding children (`recompose`) keeps nothing.** The children are
+  removed and new ones mounted (`widget.py:1704-1715`). An input's value
+  and cursor, the children's scroll offsets and focus are all lost. Ids are
+  only for CSS and queries. That is §TU8.3's problem, in the one framework
+  here that rebuilds part of its view.
+
+**Ink** is React: a component tree laid out by Yoga's flexbox.
+
+- **Layout** is flexbox with gaps, padding, borders, `overflow: hidden`,
+  and text that wraps or truncates through a measure function
+  (`src/styles.ts`, `src/dom.ts:318-341`).
+- **Output** is drawn into a grid of styled cells, then written as whole
+  lines. By default a changed frame erases the last one and writes it again.
+  An opt-in mode skips unchanged lines (`src/log-update.ts`). Frames are
+  wrapped in 2026 and throttled to 30 a second (`src/ink.tsx:591`).
+- **`<Static>`** writes finished items once above the live frame, where
+  they scroll away into the scrollback (`src/components/Static.tsx`,
+  `src/renderer.ts:32-64`). This is what an inline program wants for its
+  log lines.
+- **Every key goes to every `useInput` hook**, whatever has focus, and each
+  component checks `isFocused` itself (`src/hooks/use-input.ts`).
+- **Focus** is the runtime's, in the order components registered. An id is
+  given or made by React. When the focused component goes away, nothing
+  is focused (`src/components/App.tsx:686-694`).
+- **No mouse.** Mouse reports are recognised only to be dropped
+  (`src/input-parser.ts:53,141`).
+- **No scrolling container.** There is clipping and an offset, and the
+  offset lives in the app's state. The README points to third-party
+  scroll views and virtual lists.
+
+What the five frameworks (with §TU7's two) agree on, and where they differ:
+
+| | ratatui | bubbletea | brick | Textual | Ink |
+|---|---|---|---|---|---|
+| view rebuilt each frame | yes | yes (a string) | yes | no | yes |
+| layout | solver | strings | fixed, then even | fractions | flexbox |
+| mouse to a handler | no | no | by name | by widget | no |
+| focus kept by | app | app | app | runtime | runtime |
+| scroll offsets kept by | app | app | runtime, never dropped | runtime | app |
+| text field's value kept by | app | app | app | widget | app |
+| redraws | when drawn | every message | every event | 60 a second, dirty only | 30 a second |
+
+Two things only §TU8 has: state that is **dropped** when its id is not
+drawn, and **duplicate ids reported**. brick leaks an undrawn viewport's
+offset forever and leaves duplicate names undefined. Textual and Ink key
+nothing across a rebuild.
+
+### TU25.2 · What Geng gives a loop
+
+- **`Browser.element`** (`std/browser/src/Browser.geng`) is the template:
+  draw, run the command, `Source.next`, update, again, and end when the
+  source answers `Nothing`. It reads one message per drawing.
+- **`Command` is in `std/browser`.** `Command` and `Command.Internal` import
+  only `Process`, `Source` and `Task`, all `core`'s. A terminal program
+  cannot use them without depending on the browser package.
+- **Input differs by platform**:
+  - node's is `Node`'s `stdin`, a `WebStream.Readable Bytes`;
+  - `os`'s is `Os.File.read` on `standardInput`, which lets the rest of the
+    program run while it waits (`Os.File`'s documentation);
+  - the BEAM's is `Beam.Terminal.onInput`, which emits into a `Source`
+    (§TU17).
+
+  Resize is `onResize` into a `Source` on all three, and raw mode, restore
+  bytes and `suspend` exist on all three (§TU14 to §TU17). The names
+  differ: node's `setStdInRawMode p True`, `Os.Terminal.makeRaw`,
+  `Beam.Terminal.makeRaw`.
+- **`Source` has no read that does not wait.** A loop that wants every
+  message already waiting races `Source.next` against `Process.sleep 0`.
+  `Task.race` loses nothing a losing read had not taken (`Task.race`'s
+  documentation).
+
+**Measured** by `bench/terminal-layer4/drain`. One process emits 1 to 2000
+in bursts of 100, sleeping 5 ms between bursts. The reader takes one
+message, then drains. Three runs on each backend:
+
+| backend | received, in order | batches | largest |
+|---|---|---|---|
+| node | 2000 of 2000, every run | 20, 20, 20 | 100 |
+| native | 2000 of 2000, every run | 20, 20, 20 | 100 |
+| BEAM | 2000 of 2000, every run | 48, 55, 56 | 100 |
+
+On the BEAM the emitter is an Erlang process running beside the reader, so
+a burst is often still arriving while the reader drains, and it comes in
+two or three batches. Nothing was lost or reordered.
+
+### TU25.3 · What a frame costs, measured
+
+`bench/terminal-layer4/frame-cost` builds one frame the way a TUI does:
+- `Layout.split` into a title, two panes and a status line;
+- 22 list rows, the selected one inverse;
+- a filled details pane;
+- the status line.
+
+Each frame is drawn, and rendered over the frame before it, with the
+selection one row further down. The list scrolls once the selection
+reaches the bottom, so after that every row changes. Each figure is the mean
+over 1000 frames (300 at 200 × 60), after a warm-up. Native is clang with the
+compiler's default flags. A frame draws two views, the old and the new,
+because the bench keeps no frame between steps; a loop would draw one.
+
+| backend | 80 × 24, draw and render | 80 × 24, one view drawn | 200 × 60, draw and render | 200 × 60, one view drawn |
+|---|---|---|---|---|
+| node | 545 µs | 69 µs | 2010 µs | 260 µs |
+| native | 173 µs | 28 µs | 1007 µs | 333 µs |
+| BEAM | 3028 µs | 519 µs | 11100 µs | 3470 µs |
+
+**The render is most of it**: on 80 × 24, about 400 µs of node's 545, and
+about 2 ms of the BEAM's 3. `render` reads both buffers whole through
+`Buffer.cells` and compares records cell by cell. That is the first place
+to look when it matters, and it does not matter yet.
+
+**What it means for the loop.** A key at a time is far below any of these.
+A paste of 1000 characters drawn after each one would take half a second on
+node and three on the BEAM. Drawing once per batch (§TU25.2) makes it one
+frame. With that, a frame cap like Ink's 30 or Textual's 60 has nothing left
+to do, except for a program that changes faster than it can be drawn, and
+such a program is told what it costs by these numbers.
+
+### TU25.4 · What it means
+
+- **Packages.** The loop is the same on every platform, but its reads and
+  writes are not. argparse solved the same shape with a pure package and a
+  runner per platform, `argparse-node`, `argparse-os` and `argparse-beam`
+  (§RL22.21, §RL22.24). A runner here would be small: it makes a record of
+  the platform's tasks (write, raw, restore, restore bytes, size, input and
+  resize into the program's `Source`, suspend) and hands it to the shared
+  loop.
+- **`Command` belongs in `core`.** Nothing in it is the browser's. Moving
+  it changes no browser program's imports, since every program depends on
+  `core`.
+- **A TUI often ends with an answer**: a picker's choice, a form's values.
+  `Browser.element` never ends. A terminal program must end, put the
+  terminal back, and then go on: print the choice, or exit with a status.
+- **Focus, mouse and scroll state as §TU8 proposed** are what Textual does
+  with a retained tree. brick shows the pure version of the scroll half.
+  The reading adds three rules:
+  - **drop** state that was not drawn, which brick never does;
+  - **report** a duplicate id, which brick leaves undefined;
+  - when the focused node goes, focus the **one before it**, as Textual
+    does. Ink focuses nothing, which leaves the keyboard dead until Tab.
+- **Keys bubble.** They go first to the focused node, then to its ancestors,
+  then to the screen, as in Textual. A text input consumes the printable
+  keys. Ink sends every key to every component, so each one checks focus
+  itself, and that is the bug it invites.
+- **Inline programs want Ink's `<Static>`**: lines written once above the
+  live frame, scrolling away. Layer 2's `makeRoom` already makes the room
+  below.
+
+### TU25.5 · What is proposed
+
+**The packages**, in `geng-language/terminal` (Q20):
+- **`ui`**, `github.com/geng-language/terminal/ui`, pure: `TermUi`,
+  `TermUi.Attributes` and `TermUi.Events`, the widgets, and
+  `TermUi.Runtime`, the pure step.
+- **One runner per platform**, `ui-node`, `ui-os` and `ui-beam`, with
+  `TermUi.Node`, `TermUi.Os` and `TermUi.Beam`, each with an `element`.
+
+**`Command` moves from `std/browser` to `std/core`** (Q21). It is a change
+to the standard library on `main`, which the `terminal` branch takes, and
+`std/browser` keeps nothing of it. The listener half (`Command.listen`)
+moves with it unchanged.
+
+**The program** (Q22):
+
+    TermUi.Node.element :
+        { init : { model : model, command : Command msg }
+        , update : msg -> model -> { model : model, command : Command msg }
+        , view : model -> TermUi.Screen msg
+        , done : model -> Maybe answer
+        }
+        -> Task Never answer
+
+After every update, `done` is asked. `Just` ends the loop and restores the
+terminal, and the task answers it. `view` gives a `Screen`:
+
+    { body : Ui msg
+    , placement : Alternate | Inline
+    , mouse : Bool
+    , title : Maybe String
+    , printed : Array String
+    }
+
+`printed` is lines to write once above an inline frame, Ink's `<Static>`.
+The runtime sets the terminal's modes from each screen, as bubbletea v2
+does, and keeps the restore bytes in step (Dgmk116).
+
+**The tree.** `Ui msg` is:
+- `text` with style spans, wrapping or truncating;
+- `row` and `column` with `TermUi.Screen.Layout`'s constraints and
+  spacing;
+- `block`, a border, a title and padding around one child;
+- `layers`, children drawn over each other, the last on top, for a popup;
+- the stateful widgets, which cannot be built without an `Id`: `scroll`,
+  `list` and `input`.
+
+Handlers are attributes: `onKey`, `onClick`, `onScroll` and `focusable`.
+
+**The runtime is a pure function**, §TU8.3's:
+
+    step : Input -> Ui msg -> Runtime -> { runtime : Runtime, messages : Array msg, buffer : Buffer }
+
+- It lays the tree out, draws it into a `Buffer`, and records every node's
+  `Rect`.
+- **A mouse report** is looked for among those rects, the top layer first,
+  and given to the deepest handler in the node's own coordinates.
+- **A key** goes to the focused node, then its ancestors, then the screen.
+  Tab and Shift-Tab move focus when no handler took them. The order is the
+  tree's, declared, since a view rebuilt each frame has no other order that
+  stays put.
+- **State by id**: scroll offsets, an input's cursor and selection, a
+  list's highlight when the view does not give it, and focus. It is dropped
+  for an id the frame did not draw, unless the node says `keep`. A frame
+  that draws one id twice is reported with both paths, through a message
+  the program sees (`TermUi.Runtime.Problem`), and the first is used.
+- **Controlled or not**, per property, as §TU8.3 says. The value of an
+  input is always the app's (`onInput`).
+- The app reaches the runtime's state through tasks: `TermUi.focus id`,
+  `TermUi.scrollTo id n` and `TermUi.viewport id`.
+
+**The loop** in each runner:
+1. Take one message, then drain the rest (§TU25.2).
+2. Update for each in turn.
+3. Draw once, after the batch, with `render` over the last frame.
+4. Run the commands.
+
+A resize draws from nothing (`render Nothing`), since layer 2 redraws a
+frame of another size whole. The decoder's lone-ESC wait (Dgmk120) is a
+`Process.sleep` raced with the input.
+
+**Keys the runtime takes when no handler does** (Q23):
+- **Tab and Shift-Tab** move focus.
+- **Ctrl-Z** suspends, through layer 3's `suspend`, and draws from nothing
+  on return.
+- **Ctrl-C** ends the program as `SIGINT` would have: restore, and exit with
+  status 130. A raw terminal turns it into a byte, so without this a
+  program that forgot it could not be stopped from the keyboard.
+
+**The first widgets**: text, block, list (selection and scroll), scroll
+(any child, a scrollbar optional), and a one-line input with a cursor,
+selection and the usual editing keys. A multi-line editor, tables and tabs
+come after the real program asks for them.
+
+**The real program** (Dgmk115; Q24). Proposed: a small example in this
+repository, `examples/inbox`, with a list, a details pane, a search input
+and a confirm popup. It is run on all three runners, in both placements.
+The other candidates were puritty's settings, run in a terminal, and `geng
+help`'s pager. puritty is a second, larger program for later.
+
+### TU25.6 · How it would be tested
+
+- **`step` without a terminal.** Each test feeds keys, clicks and resizes,
+  and checks the messages, the runtime's state and the buffer's cells. Ids
+  dropped and kept, a duplicate reported, focus after its node goes, keys
+  bubbling, a click on a covered layer: each is a named case, and each is
+  mutated to see it fail.
+- **`step` and `render` into `vt`**, as layer 2's properties are. A random
+  tree of the widgets drawn by the runtime gives the cells `vt` shows.
+- **Each runner on a pseudo-terminal**, as `corpus/accept/node-terminal`
+  and `beam-terminal` are run:
+  - a scripted session that types and clicks and reads the screen back;
+  - the restore after `done`, Ctrl-C, Ctrl-Z and `fg`, and a resize;
+  - a paste drawn as one frame.
+- **The example** run by the simulator (`m4-simulation.md`) with recorded
+  input, replayed.
+
+### TU25.7 · Questions
+
+- **Q20. The packages.** `ui` for `TermUi`, pure, and runners `ui-node`,
+  `ui-os` and `ui-beam`, all in `geng-language/terminal`, as argparse has
+  its runners. Leaning: yes. The alternative, one package that takes a
+  record of platform tasks from the program, puts that record in every
+  program's `main`.
+- **Q21. `Command` into `core`.** Leaning: move it, on `main`, with
+  `Browser` importing it from `core`. The alternative is a copy in
+  `TermUi`, and two `Command` types that a shared library cannot both
+  return.
+- **Q22. How a program ends.** `done : model -> Maybe answer`, asked after
+  each update, and the element's task answers it once the terminal is put
+  back. Leaning: yes. A `TermUi.exit` command was the other shape, but a
+  command is run after drawing, and the answer would have to travel through
+  a message.
+- **Q23. The keys the runtime takes when no handler does**: Tab and
+  Shift-Tab, Ctrl-Z, and Ctrl-C as `SIGINT`. Leaning: all three. A program
+  takes any of them by handling it.
+- **Q24. The real program.** Leaning: a small `examples/inbox` here first,
+  then puritty's settings.
 
