@@ -2798,3 +2798,37 @@ compares them after the text, as Dnene204 does a syntax error's
 constructor, and a pin with a column changed fails. The 65 cases the
 binary refuses in canonicalize say it now, recorded from the corpus's
 dump; `run.py -t geng-hs -k reject`, 539 case-runs: 531 pass, 8 skip.
+
+**A case for every constructor canonicalize can reach.** 61 cases more,
+`corpus/reject/canonicalize-*`, each probed with the binary under
+`GENG_DUMP_CANONICAL`, formatted by `geng fmt`, probed again, and recorded
+from `geng-hs`; they say `runs-where-recorded`, as the syntax cases do
+(Dnene204), since canonicalize is the front's and the same on every target.
+Fifteen of them carry a package, `github.com/geng-language/corpus-classes`,
+since a class or an instance may be declared only by a first-party package
+(`classes.md` §8.3), and their errors are that package's module's.
+
+With the 65 cases before, they reach 98 of the 107 constructors. The nine
+no case can reach, each read in the source:
+
+| constructor | why |
+|---|---|
+| `DuplicateBinop`, `ImportNotFound` | never raised: nothing in `Canonicalize/` throws them (the builder refuses a missing import first) |
+| `ExternNotCompiledYet` | the parser builds `Src.Extern` only where `Canonicalize.Module.toNodeOne` takes it first |
+| `PrimUnknown`, `PrimHasNoTypeYet` | `@prim` outside `core` is `PrimOutsideCore` first |
+| `ClosedClassMissingInstance` | only `core` declares a closed class |
+| `DeriveMethodMissing`, `DeriveMethodShape` | `Eq`, `Ord` and `Inspect`, `core`'s, have the methods and shapes derivation writes |
+| `AmbiguousBinop` | an operator imported by name replaces the one before it; two only meet through `exposing (..)`, which only the default imports may write, and no two of them expose one operator |
+
+So types, values, variants and classes are ambiguous only under one alias
+(`import A as X`, `import B as X`); exposed by name, the later import's
+replaces the earlier's.
+
+**Found on the way: the Geng parser refuses a program the binary parses.**
+`type T = T Int Int` is a parse error in `std/compiler`'s parser and
+canonicalize's `CustomTypeTooManyParams` in the binary's, which parses any
+number of arguments and refuses more than one after.
+`canonicalize-custom-type-too-many-params` says `"parses": false`; the
+front's parser has to parse it, and the register holds that. The 61 cases:
+`run.py -t geng-hs -f canonicalize-`, 61 pass; `fmt.py -f
+reject/canonicalize-`, 90 files, none changed, one not parsed.
