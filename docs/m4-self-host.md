@@ -2906,5 +2906,17 @@ found between the two trees is there (the declarations in
 operators, a string's escaped text, the regions the parser's tree does not
 keep), so that canonicalize's port is the Haskell's read line for line.
 
-Still to port: `ToSrc`, `Local`, `Expression`, `Pattern`, `Type`,
-`Module`, `NodeId`, and the instances, derivations and checks.
+`ToSrc` is written, unchecked until canonicalize runs on it. The front's
+parser now keeps the exposing list's region, from its `(` to its `)`, and
+where the space after it ends, which is a module's `NoDocs` region (the
+binary's `Warm` has `NoDocs (Region (Position 1 25) (Position 4 1))`).
+Still approximated there: the `(..)` of an exposed type, by its name's
+region; an access's field, by the expression's last characters; a
+predicate's and a measure's source text. A string is its `ES.String` from
+its text (Parse/String.hs's rules: `'` escaped in a string and `"` in a
+character, `\u{…}` as `\uXXXX` in capitals or a surrogate pair, a
+multi-line string's lines without the opening `"""`'s indentation, joined
+by `\n`); an integer's decimal text is `BigInt`'s.
+
+Still to port: `Local`, `Expression`, `Pattern`, `Type`, `Module`,
+`NodeId`, and the instances, derivations and checks.

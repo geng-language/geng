@@ -1,0 +1,995 @@
+module Geng.Front.ToSrc exposing (escapedChar, escapedString, module_)
+
+{-| The binary's source tree, `Geng.Front.Src`, from the front's parser's
+(geng-lang `m4-self-host.md` §SH39, §SH40). Every way the two trees differ
+is here:
+
+  - The declarations are `categorizeDecls`'s: each kind in its own list, in
+    the reverse of the source's order, each with its place in the source;
+    a primitive and an extern are values whose bodies say so.
+  - The imports are the defaults, the last first, then the module's own.
+  - A chain of operators is flat, as the binary parses it, not nested to
+    the left.
+  - A string or a character is its `ES.String`: its text as written, with
+    `'` (in a string) or `"` (in a character) escaped, a `\u{…}` escape as
+    JavaScript's `\uXXXX`, and a multi-line string's lines without their
+    indentation, joined by `\n`.
+  - An integer is its decimal text, a float its text as written.
+  - A module without docs has the region from its exposing list's end to
+    the first token after it; a doc comment is the binary's snippet of the
+    source between `{-|` and `-}`.
+
+The source is given too, for a doc comment's bytes.
+
+@docs module_, escapedString, escapedChar
+
+-}
+
+import BigInt
+import Bytes
+import Geng.Front.Ast.Source as AST
+import Geng.Front.Canonical as Can exposing (Located, Region)
+import Geng.Front.Parse.Number as Number
+import Geng.Front.SourcePosition as SourcePosition
+import Geng.Front.Src as Src
+
+
+region : { r | start : SourcePosition.Position, end : SourcePosition.Position } -> Region
+region r =
+    { start = r.start, end = r.end }
+
+
+located : SourcePosition.Located a -> Located a
+located l =
+    { region = region l, value = l.value }
+
+
+at : SourcePosition.Located a -> b -> Located b
+at l v =
+    { region = region l, value = v }
+
+
+zero : Region
+zero =
+    { start = { row = 0, col = 0 }, end = { row = 0, col = 0 } }
+
+
+-- THE MODULE
+
+
+type Decl
+    = DValue (Located Src.Value)
+    | DClass (Located Src.Class)
+    | DInstance (Located Src.Instance)
+    | DUnion (Located Src.Union)
+    | DAlias (Located Src.Alias)
+
+
+{-| -}
+module_ : String -> AST.Module -> Src.Module
+module_ source m =
+    let
+        valueDecls =
+            Array.map (\d -> { start = d.start, decl = DValue (at d (value d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.values
+
+        primDecls =
+            Array.map (\d -> { start = d.start, decl = DValue (at d (prim d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.prims
+
+        externDecls =
+            Array.map (\d -> { start = d.start, decl = DValue (at d (extern d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.externs
+
+        classDecls =
+            Array.map (\d -> { start = d.start, decl = DClass (at d (class source d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = d.value.value.methods }) m.classes
+
+        instanceDecls =
+            Array.map (\d -> { start = d.start, decl = DInstance (at d (instance d.value.value)), docs = d.value.docs, name = "", methods = [] }) m.instances
+
+        unionDecls =
+            Array.map (\d -> { start = d.start, decl = DUnion (at d (union source d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.unions
+
+        aliasDecls =
+            Array.map (\d -> { start = d.start, decl = DAlias (at d (alias d.value.value)), docs = d.value.docs, name = d.value.value.name.value, methods = [] }) m.aliases
+
+        decls =
+            (valueDecls ++ primDecls ++ externDecls ++ classDecls ++ instanceDecls ++ unionDecls ++ aliasDecls)
+                |> Array.sortBy (\d -> d.start.row * 65536 + d.start.col)
+                |> Array.indexedMap (\i d -> { order = i, decl = d.decl, docs = d.docs, name = d.name, methods = d.methods })
+
+        -- `categorizeDecls` conses: each list ends with the first.
+        pick f =
+            Array.foldl
+                (\d acc ->
+                    when f d.decl is
+                        Just v ->
+                            Array.pushFirst { order = d.order, value = v } acc
+
+                        Nothing ->
+                            acc
+                )
+                []
+                decls
+
+        attributed f =
+            Array.mapAndKeepJust
+                (\d ->
+                    if f d.value.value then
+                        Just (located d.value.value.name)
+
+                    else
+                        Nothing
+                )
+                (Array.sortBy (\d -> d.start.row * 65536 + d.start.col) m.values)
+    in
+    { name = Just (located m.name)
+    , exports = { region = region m.exportsRegion, value = exposing_ m.exports }
+    , docs =
+        when m.docs is
+            Nothing ->
+                Src.NoDocs { start = m.exportsRegion.end, end = m.afterExports }
+
+            Just overview ->
+                Src.YesDocs
+                    { overview = docComment source overview
+                    , named =
+                        Array.foldl
+                            (\d acc ->
+                                let
+                                    withDecl =
+                                        when d.docs is
+                                            Just doc ->
+                                                Array.pushFirst { name = d.name, comment = docComment source doc } acc
+
+                                            Nothing ->
+                                                acc
+                                in
+                                -- a class's methods' docs go before its own,
+                                -- first method first (`foldr`)
+                                Array.foldr
+                                    (\method inner ->
+                                        when method.value.doc is
+                                            Just doc ->
+                                                Array.pushFirst { name = method.value.name.value, comment = docComment source doc } inner
+
+                                            Nothing ->
+                                                inner
+                                    )
+                                    withDecl
+                                    d.methods
+                            )
+                            []
+                            (Array.keepIf (\d -> not (isInstance d.decl)) decls)
+                    , regioned =
+                        Array.mapAndKeepJust
+                            (\d ->
+                                when d.decl is
+                                    DInstance i ->
+                                        Maybe.map (\doc -> { region = i.region, comment = docComment source doc }) d.docs
+
+                                    _ ->
+                                        Nothing
+                            )
+                            decls
+                    }
+    , imports = Array.reverse defaultImports ++ Array.map import_ m.imports
+    , values = pick asValue
+    , classes = pick asClass
+    , instances = pick asInstance
+    , unions = pick asUnion
+    , aliases = pick asAlias
+    , binops = Array.map infix m.binops
+    , capabilities = attributed .capability
+    , inlines = attributed .inline
+    , affines =
+        m.unions
+            |> Array.sortBy (\d -> d.start.row * 65536 + d.start.col)
+            |> Array.mapAndKeepJust
+                (\d ->
+                    if d.value.value.affine then
+                        Just (located d.value.value.name)
+
+                    else
+                        Nothing
+                )
+    , measures =
+        m.values
+            |> Array.sortBy (\d -> d.start.row * 65536 + d.start.col)
+            |> Array.mapAndKeepJust
+                (\d ->
+                    if d.value.value.measure then
+                        Just { name = located d.value.value.name, source = measureSource source d }
+
+                    else
+                        Nothing
+                )
+    , candidates = attributed .candidate
+    }
+
+
+asValue : Decl -> Maybe (Located Src.Value)
+asValue d =
+    when d is
+        DValue v ->
+            Just v
+
+        _ ->
+            Nothing
+
+
+asClass : Decl -> Maybe (Located Src.Class)
+asClass d =
+    when d is
+        DClass v ->
+            Just v
+
+        _ ->
+            Nothing
+
+
+asInstance : Decl -> Maybe (Located Src.Instance)
+asInstance d =
+    when d is
+        DInstance v ->
+            Just v
+
+        _ ->
+            Nothing
+
+
+asUnion : Decl -> Maybe (Located Src.Union)
+asUnion d =
+    when d is
+        DUnion v ->
+            Just v
+
+        _ ->
+            Nothing
+
+
+asAlias : Decl -> Maybe (Located Src.Alias)
+asAlias d =
+    when d is
+        DAlias v ->
+            Just v
+
+        _ ->
+            Nothing
+
+
+isInstance : Decl -> Bool
+isInstance d =
+    when d is
+        DInstance _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| A `@measure`'s text, which the binary keeps: from the declaration's
+start to its end, as the source has it.
+-}
+measureSource : String -> AST.ModuleDeclaration AST.Value -> String
+measureSource source d =
+    slice source d.start d.end
+
+
+{-| The source between two positions, rows and columns counted from 1.
+-}
+slice : String -> SourcePosition.Position -> SourcePosition.Position -> String
+slice source start end =
+    let
+        lines =
+            String.lines source
+
+        line n =
+            Array.get (n - 1) lines |> Maybe.withDefault ""
+    in
+    if start.row == end.row then
+        String.slice (start.col - 1) (end.col - 1) (line start.row)
+
+    else
+        let
+            first =
+                String.dropFirst (start.col - 1) (line start.row)
+
+            middle =
+                Array.slice start.row (end.row - 1) lines
+
+            last =
+                String.takeFirst (end.col - 1) (line end.row)
+        in
+        String.join "\n" ([ first ] ++ middle ++ [ last ])
+
+
+{-| The bytes between `{-|` and `-}`, where they start in the file, and the
+row and column they start at.
+-}
+docComment : String -> SourcePosition.Located String -> Src.DocComment
+docComment source doc =
+    let
+        contentStart =
+            { row = doc.start.row, col = doc.start.col + 3 }
+
+        contentEnd =
+            { row = doc.end.row, col = doc.end.col - 2 }
+
+        content =
+            slice source contentStart contentEnd
+
+        before =
+            slice source { row = 1, col = 1 } contentStart
+
+        latin1 s =
+            String.foldl (\c acc -> acc ++ (utf8 (Char.toCode c) |> Array.map (\b -> Char.fromCode b |> Maybe.withDefault Char.replacementChar))) [] s
+                |> String.fromArray
+    in
+    { bytes = latin1 content
+    , offset = Bytes.length (Bytes.fromString before)
+    , length = Bytes.length (Bytes.fromString content)
+    , row = contentStart.row
+    , col = contentStart.col
+    }
+
+
+{-| A code point's UTF-8 bytes.
+-}
+utf8 : Int -> Array Int
+utf8 code =
+    if code < 0x80 then
+        [ code ]
+
+    else if code < 0x0800 then
+        [ 0xC0 + code // 64, 0x80 + remainderBy 64 code ]
+
+    else if code < 0x00010000 then
+        [ 0xE0 + code // 4096, 0x80 + remainderBy 64 (code // 64), 0x80 + remainderBy 64 code ]
+
+    else
+        [ 0xF0 + code // 262144, 0x80 + remainderBy 64 (code // 4096), 0x80 + remainderBy 64 (code // 64), 0x80 + remainderBy 64 code ]
+
+
+defaultImports : Array Src.Import
+defaultImports =
+    let
+        implicit name exposing__ =
+            { name = { region = zero, value = name }, alias = Nothing, exposing_ = exposing__, written = False }
+
+        typeOpen name =
+            Src.Explicit [ Src.Upper { name = { region = zero, value = name }, privacy = Src.Public zero } ]
+
+        typeClosed name =
+            Src.Explicit [ Src.Upper { name = { region = zero, value = name }, privacy = Src.Private } ]
+    in
+    [ implicit "Basics" Src.Open
+    , implicit "Debug" (Src.Explicit [])
+    , implicit "Inspect" (typeClosed "Inspect")
+    , implicit "Array" (typeClosed "Array")
+    , implicit "Maybe" (typeOpen "Maybe")
+    , implicit "Result" (typeOpen "Result")
+    , implicit "String" (typeClosed "String")
+    , implicit "Char" (typeClosed "Char")
+    ]
+
+
+import_ : SourcePosition.Located AST.Import -> Src.Import
+import_ i =
+    { name = located i.value.module_
+    , alias = i.value.alias
+    , exposing_ = exposing_ i.value.expose
+    , written = True
+    }
+
+
+exposing_ : AST.Exposing -> Src.Exposing
+exposing_ e =
+    when e is
+        AST.Open ->
+            Src.Open
+
+        AST.Explicit items ->
+            Src.Explicit
+                (Array.map
+                    (\item ->
+                        when item is
+                            AST.ExposedLower name ->
+                                Src.Lower (located name)
+
+                            AST.ExposedUpper u ->
+                                Src.Upper
+                                    { name = located u.name
+                                    , privacy =
+                                        when u.privacy is
+                                            AST.Public ->
+                                                -- the `(..)`'s own region is not in the parser's tree
+                                                Src.Public (region u.name)
+
+                                            AST.Private ->
+                                                Src.Private
+                                    }
+
+                            AST.ExposedOperator op ->
+                                Src.Operator { region = region op, name = op.value }
+                    )
+                    items
+                )
+
+
+infix : SourcePosition.Located AST.Infix -> Located Src.Infix
+infix i =
+    at i
+        { op = i.value.symbol
+        , associativity =
+            when i.value.associativity is
+                AST.OpALeft ->
+                    Can.Left
+
+                AST.OpANone ->
+                    Can.Non
+
+                AST.OpARight ->
+                    Can.Right
+        , precedence = i.value.precedence
+        , name = i.value.fn
+        }
+
+
+-- DECLARATIONS
+
+
+value : AST.Value -> Src.Value
+value v =
+    { name = located v.name
+    , args = Array.map pattern v.args
+    , body = expr v.body
+    , annotation =
+        Maybe.map
+            (\s -> { context = context s.constraints, type_ = type_ s.type_ })
+            v.signature
+    }
+
+
+prim : AST.Prim -> Src.Value
+prim p =
+    { name = located p.name
+    , args = []
+    , body = at p.primName (Src.Prim (located p.primName))
+    , annotation = Just { context = Nothing, type_ = type_ p.signature }
+    }
+
+
+extern : AST.Extern -> Src.Value
+extern e =
+    let
+        impls =
+            Array.map
+                (\i ->
+                    { pure = i.pure
+                    , language = located i.language
+                    , names = Array.map located i.names
+                    }
+                )
+                e.impls
+    in
+    { name = located e.name
+    , args =
+        e.definition
+            |> Maybe.map (\d -> Array.map pattern d.args)
+            |> Maybe.withDefault []
+    , body =
+        { region = region e.name
+        , value = Src.Extern { impls = impls, body = Maybe.map (\d -> expr d.body) e.definition }
+        }
+    , annotation = Just { context = Nothing, type_ = type_ e.signature }
+    }
+
+
+class : String -> AST.Class -> Src.Class
+class source c =
+    { name = located c.name
+    , param = located c.var
+    , methods =
+        Array.map
+            (\m ->
+                { doc = Maybe.map (docComment source) m.value.doc
+                , name = located m.value.name
+                , annotation = annotation m.value.signature
+                }
+            )
+            c.methods
+    }
+
+
+instance : AST.Instance -> Src.Instance
+instance i =
+    { context = context i.constraints
+    , head = type_ i.head
+    , methods = Array.map (\m -> at m (define m.value)) i.methods
+    }
+
+
+define : AST.DefineRecord -> Src.Value
+define d =
+    { name = located d.name
+    , args = Array.map pattern d.args
+    , body = expr d.body
+    , annotation = Maybe.map annotation d.typeSignature
+    }
+
+
+union : String -> AST.Union -> Src.Union
+union source u =
+    { name = located u.name
+    , vars = Array.map located u.vars
+    , variants =
+        Array.map
+            (\v ->
+                { doc = Maybe.map (docComment source) v.value.doc
+                , name = located v.value.name
+                , args =
+                    v.value.payload
+                        |> Maybe.map (\t -> [ type_ t ])
+                        |> Maybe.withDefault []
+                }
+            )
+            u.variants
+    , derives = Array.map located u.derives
+    }
+
+
+alias : AST.Alias -> Src.Alias
+alias a =
+    { name = located a.name
+    , vars = Array.map located a.vars
+    , type_ = type_ a.type_
+    }
+
+
+annotation : AST.Annotation -> Src.Annotation
+annotation a =
+    { context = context a.constraints, type_ = type_ a.type_ }
+
+
+context : Array AST.Constraint -> Maybe (Array (Located Src.Constraint))
+context constraints =
+    if Array.isEmpty constraints then
+        Nothing
+
+    else
+        Just
+            (Array.map
+                (\c ->
+                    let
+                        whole =
+                            { start = c.class.start, end = c.var.end }
+                    in
+                    { region = whole
+                    , value =
+                        when c.qualifier is
+                            Nothing ->
+                                Src.Constraint { region = region c.class, class = c.class.value, var = located c.var }
+
+                            Just q ->
+                                Src.ConstraintQual { region = region c.class, qualifier = q, class = c.class.value, var = located c.var }
+                    }
+                )
+                constraints
+            )
+
+
+-- EXPRESSIONS
+
+
+expr : AST.Expression -> Src.Expr
+expr e =
+    at e
+        (when e.value is
+            AST.CharLiteral c ->
+                Src.Chr (escapedChar c.text)
+
+            AST.StringLiteral s ->
+                Src.Str (escapedString e.start.col s.text)
+
+            AST.NumberLiteral n ->
+                when n is
+                    Number.Integer i ->
+                        Src.Int { value = decimal i.text, format = Src.DecimalInt }
+
+                    Number.Hex h ->
+                        Src.Int { value = decimal h.text, format = Src.HexInt }
+
+                    Number.FloatingPoint f ->
+                        Src.Float f.text
+
+            AST.Var v ->
+                Src.Var { varType = varType v.varType, name = v.name }
+
+            AST.VarQual v ->
+                Src.VarQual { varType = varType v.varType, qualifier = v.qualifier, name = v.name }
+
+            AST.ArrayLiteral items ->
+                Src.Array (Array.map expr items)
+
+            AST.Record fields ->
+                Src.Record (Array.map (\f -> { field = located f.field, value = expr f.value }) fields)
+
+            AST.Update u ->
+                Src.Update { record = expr u.record, fields = Array.map (\f -> { field = located f.field, value = expr f.value }) u.newValues }
+
+            AST.Operator op ->
+                Src.Op op
+
+            AST.Negate a ->
+                Src.Negate (expr a)
+
+            AST.Binops _ ->
+                let
+                    chain =
+                        flatten e
+                in
+                Src.Binops { segments = chain.segments, final = expr chain.final }
+
+            AST.Lambda l ->
+                Src.Lambda { patterns = Array.map pattern l.patterns, body = expr l.body }
+
+            AST.Call c ->
+                Src.Call { function = expr c.fn, args = Array.map expr c.args }
+
+            AST.Let l ->
+                Src.Let { defs = Array.map (\d -> at d (def d.value)) l.defs, body = expr l.body }
+
+            AST.If i ->
+                Src.If { branches = Array.map (\b -> { condition = expr b.test, branch = expr b.body }) i.branches, final = expr i.elseBranch }
+
+            AST.When w ->
+                Src.Case { subject = expr w.expression, branches = Array.map (\b -> { pattern = pattern b.pattern, body = expr b.body }) w.branches }
+
+            AST.Accessor field ->
+                Src.Accessor field
+
+            AST.Access a ->
+                -- the field's region is the expression's last characters
+                Src.Access
+                    { record = expr a.expression
+                    , field = { region = { start = { row = e.end.row, col = e.end.col - String.count a.accessor }, end = e.end }, value = a.accessor }
+                    }
+
+            AST.Parens inner ->
+                Src.Parens (expr inner)
+
+            AST.Annotated a ->
+                Src.Annotated { expr = expr a.expression, type_ = type_ a.annotation }
+
+            AST.Meant m ->
+                Src.Meant
+                    { reason =
+                        at m.reason
+                            (when String.split "." m.reason.value |> Array.reverse |> Array.popFirst is
+                                Just split ->
+                                    if Array.isEmpty split.rest then
+                                        { qualifier = Nothing, name = split.first }
+
+                                    else
+                                        { qualifier = Just (String.join "." (Array.reverse split.rest)), name = split.first }
+
+                                Nothing ->
+                                    { qualifier = Nothing, name = m.reason.value }
+                            )
+                    , expr = expr m.expression
+                    }
+        )
+
+
+{-| The left-nested chain as the binary's flat one: every operand but the
+last, each with the operator after it, and the last.
+-}
+flatten : AST.Expression -> { segments : Array { expr : Src.Expr, op : Located String }, final : AST.Expression }
+flatten e =
+    when e.value is
+        AST.Binops b ->
+            let
+                inner =
+                    flatten b.left
+            in
+            { segments = Array.pushLast { expr = expr inner.final, op = located b.operator } inner.segments
+            , final = b.right
+            }
+
+        _ ->
+            { segments = [], final = e }
+
+
+varType : AST.VarType -> Src.VarType
+varType v =
+    when v is
+        AST.LowVar ->
+            Src.LowVar
+
+        AST.CapVar ->
+            Src.CapVar
+
+
+def : AST.Def -> Src.Def
+def d =
+    when d is
+        AST.Define r ->
+            Src.Define { name = located r.name, args = Array.map pattern r.args, body = expr r.body, annotation = Maybe.map annotation r.typeSignature }
+
+        AST.Destruct r ->
+            Src.Destruct { pattern = pattern r.pattern, body = expr r.body }
+
+
+{-| An integer's decimal text, from its source text (`0x` for hex).
+-}
+decimal : String -> String
+decimal text =
+    BigInt.fromString text
+        |> Maybe.map BigInt.toString
+        |> Maybe.withDefault text
+
+
+-- PATTERNS
+
+
+pattern : AST.Pattern -> Src.Pattern
+pattern p =
+    at p
+        (when p.value is
+            AST.PAnything name ->
+                Src.PAnything name
+
+            AST.PVar name ->
+                Src.PVar name
+
+            AST.PRecord fields ->
+                Src.PRecord
+                    (Array.map
+                        (\f ->
+                            { region = region f.field
+                            , value =
+                                { field = located f.field
+                                , pattern =
+                                    when f.pattern is
+                                        Just inner ->
+                                            pattern inner
+
+                                        Nothing ->
+                                            at f.field (Src.PVar f.field.value)
+                                }
+                            }
+                        )
+                        fields
+                    )
+
+            AST.PAlias a ->
+                Src.PAlias { pattern = pattern a.pattern, name = located a.name }
+
+            AST.PCtor c ->
+                Src.PCtor { region = region c.name, name = c.name.value, args = c.arg |> Maybe.map (\a -> [ pattern a ]) |> Maybe.withDefault [] }
+
+            AST.PCtorQual c ->
+                Src.PCtorQual { region = region c.varRegion, qualifier = c.module_, name = c.name, args = c.arg |> Maybe.map (\a -> [ pattern a ]) |> Maybe.withDefault [] }
+
+            AST.PArray items ->
+                Src.PArray (Array.map pattern items)
+
+            AST.PChr c ->
+                Src.PChr (escapedChar c.text)
+
+            AST.PStr s ->
+                Src.PStr (escapedString p.start.col s.text)
+
+            AST.PInt i ->
+                Src.PInt
+                    { value = decimal i.text
+                    , format =
+                        if i.isHex then
+                            Src.HexInt
+
+                        else
+                            Src.DecimalInt
+                    }
+        )
+
+
+-- TYPES
+
+
+type_ : AST.Type -> Src.Type
+type_ t =
+    at t
+        (when t.value is
+            AST.TLambda l ->
+                Src.TLambda { argument = type_ l.from, result = type_ l.to }
+
+            AST.TVar name ->
+                Src.TVar name
+
+            AST.TType tt ->
+                Src.TType { region = region tt.name, name = tt.name.value, args = Array.map type_ tt.args }
+
+            AST.TTypeQual q ->
+                Src.TTypeQual { region = region q.varRegion, qualifier = q.qualifier, name = q.name, args = Array.map type_ q.args }
+
+            AST.TRecord r ->
+                Src.TRecord
+                    { fields =
+                        Array.map
+                            (\f ->
+                                { name = located f.field
+                                , type_ =
+                                    when f.refinement is
+                                        Nothing ->
+                                            type_ f.signature
+
+                                        Just refinement ->
+                                            { region = region f.signature
+                                            , value = Src.TWhere { type_ = type_ f.signature, predicate = { expr = expr refinement.predicate, source = "" } }
+                                            }
+                                }
+                            )
+                            r.fields
+                    , extension = Maybe.map located r.extending
+                    }
+
+            AST.TParens inner ->
+                Src.TParens (type_ inner)
+
+            AST.TNamed n ->
+                Src.TNamed
+                    { colon = Maybe.map (\p -> { start = p, end = p }) n.takenAt
+                    , name = located n.name
+                    , type_ = type_ n.type_
+                    , predicate = Maybe.map (\r -> { expr = expr r.predicate, source = "" }) n.refinement
+                    }
+        )
+
+
+-- STRINGS
+
+
+{-| A string literal's `ES.String`, from its text, quotes and all, and the
+column its first quote is at.
+-}
+escapedString : Int -> String -> String
+escapedString column text =
+    if String.startsWith "\"\"\"" text then
+        let
+            body =
+                text
+                    |> String.dropFirst 3
+                    |> String.dropLast 3
+                    |> dropFirstNewline
+
+            indent =
+                column - 1
+
+            lines =
+                String.split "\n" body
+                    |> Array.map
+                        (\l ->
+                            if String.endsWith "\r" l then
+                                String.dropLast 1 l
+
+                            else
+                                l
+                        )
+
+            dropIndent l =
+                dropSpaces indent l
+        in
+        lines
+            |> Array.slice 0 (Array.length lines - 1)
+            |> Array.map (\l -> escapeChunk '\'' (dropIndent l))
+            |> String.join "\\n"
+
+    else
+        escapeChunk '\'' (String.slice 1 (String.count text - 1) text)
+
+
+{-| A character literal's `ES.String`, from its text, quotes and all.
+-}
+escapedChar : String -> String
+escapedChar text =
+    escapeChunk '"' (String.slice 1 (String.count text - 1) text)
+
+
+dropFirstNewline : String -> String
+dropFirstNewline s =
+    if String.startsWith "\r\n" s then
+        String.dropFirst 2 s
+
+    else if String.startsWith "\n" s then
+        String.dropFirst 1 s
+
+    else
+        s
+
+
+dropSpaces : Int -> String -> String
+dropSpaces n s =
+    if n > 0 && String.startsWith " " s then
+        dropSpaces (n - 1) (String.dropFirst 1 s)
+
+    else
+        s
+
+
+{-| The text between the quotes: `quote` escaped, a `\u{…}` as `\uXXXX`
+(two of them past the Basic Multilingual Plane), every other escape as
+written.
+-}
+escapeChunk : Char -> String -> String
+escapeChunk quote text =
+    escapeHelp quote (String.toArray text) 0 ""
+
+
+escapeHelp : Char -> Array Char -> Int -> String -> String
+escapeHelp quote chars i acc =
+    when Array.get i chars is
+        Nothing ->
+            acc
+
+        Just c ->
+            if c == quote then
+                escapeHelp quote chars (i + 1) (acc ++ "\\" ++ String.fromChar c)
+
+            else if c == '\\' then
+                when Array.get (i + 1) chars is
+                    Just 'u' ->
+                        let
+                            close =
+                                findClose chars (i + 3)
+
+                            hex =
+                                Array.slice (i + 3) close chars |> String.fromArray
+
+                            code =
+                                BigInt.fromString ("0x" ++ hex)
+                                    |> Maybe.andThen BigInt.toInt
+                                    |> Maybe.withDefault 0
+                        in
+                        escapeHelp quote chars (close + 1) (acc ++ codePoint code)
+
+                    Just next ->
+                        escapeHelp quote chars (i + 2) (acc ++ "\\" ++ String.fromChar next)
+
+                    Nothing ->
+                        acc ++ "\\"
+
+            else
+                escapeHelp quote chars (i + 1) (acc ++ String.fromChar c)
+
+
+findClose : Array Char -> Int -> Int
+findClose chars i =
+    when Array.get i chars is
+        Just '}' ->
+            i
+
+        Just _ ->
+            findClose chars (i + 1)
+
+        Nothing ->
+            i
+
+
+codePoint : Int -> String
+codePoint code =
+    if code < 0x00010000 then
+        "\\u" ++ hex4 code
+
+    else
+        let
+            c =
+                code - 0x00010000
+        in
+        "\\u" ++ hex4 (0xD800 + c // 0x0400) ++ "\\u" ++ hex4 (0xDC00 + remainderBy 0x0400 c)
+
+
+hex4 : Int -> String
+hex4 n =
+    let
+        digit d =
+            String.slice d (d + 1) "0123456789ABCDEF"
+    in
+    digit (n // 4096 |> remainderBy 16) ++ digit (n // 256 |> remainderBy 16) ++ digit (n // 16 |> remainderBy 16) ++ digit (remainderBy 16 n)

@@ -113,7 +113,7 @@ headerParser =
 parser : Parser Context Error AST.Module
 parser =
     Parser.succeed
-        (\name exports docs imports binops decls ->
+        (\name exports afterExports docs imports binops decls ->
             let
                 values =
                     Array.mapAndKeepJust declarationToModuleValue decls
@@ -137,7 +137,9 @@ parser =
                     Array.mapAndKeepJust declarationToModuleExtern decls
             in
             { name = name
-            , exports = exports
+            , exports = exports.value
+            , exportsRegion = { start = exports.start, end = exports.end }
+            , afterExports = afterExports
             , docs = docs
             , imports = imports
             , values = values
@@ -172,8 +174,13 @@ parser =
         |> Parser.skip spaceParser
         |> Parser.keep moduleNameParser
         |> Parser.skip spaceParser
-        |> Parser.keep parseExposingStatement
+        |> Parser.skip (Variable.keyword "exposing" (ExpectedKeyword "exposing"))
         |> Parser.skip spaceParser
+        |> Parser.keep (SourcePosition.parser exposingList)
+        |> Parser.skip spaceParser
+        -- where the space after the list ends: a module without docs is
+        -- the binary's `NoDocs` from the list's end to here
+        |> Parser.keep Parser.getPosition
         |> Parser.keep (Declaration.docParser ExpectedKeyword)
         |> Parser.skip spaceParser
         |> Parser.keep (Parser.loop [] importLoopParser)
@@ -218,6 +225,15 @@ parseExposingStatement =
     Parser.succeed identity
         |> Parser.skip (Variable.keyword "exposing" (ExpectedKeyword "exposing"))
         |> Parser.skip spaceParser
+        |> Parser.keep exposingList
+
+
+{-| The list, from its `(` to its `)`, which is the region the binary gives
+it.
+-}
+exposingList : Parser Context Error AST.Exposing
+exposingList =
+    Parser.succeed identity
         |> Parser.skip (Parser.chompChar '(' (ExpectedChar '('))
         |> Parser.skip spaceParser
         |> Parser.keep
