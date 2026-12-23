@@ -12,7 +12,8 @@ questions; §TU16 looks again at the BEAM and Windows, and its §TU16.6 asks
 Q9 to Q11, which §TU16.7 answers (Dgmk117); §TU17 builds layer 3 on the
 BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
 §TU19 surveys layer 1, measures §TU11's Q4, and asks Q13 to Q15; §TU19.6
-answers Q13 and Q14 (Dgmk119).
+answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
+answered (Dgmk120), and §TU21 its writer.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -1722,3 +1723,159 @@ where OTP 27 gives the same warnings and has the same flag.
 Folding the update into the literal in Core would serve every backend, and
 would leave `erlc` nothing to warn about. It is not done: nothing has
 measured a cost.
+
+## TU21 · Layer 1's writer, built, 2026-12-23
+
+### TU21.1 · What was read first
+
+§TU4 lists what a program writes, and §TU19.4 says how it is checked: the
+output is fed to puritty's `vt` and read back. Before writing any of it,
+three things were read from the sources puritty vendors (§TU4.1's
+checkouts):
+
+- **What `vt` gives back.** `Vt.dump` writes each row's runs of style
+  (`  0-3 fg=1 bold ul=3`), the cursor, and which screen is up. `Term` is a
+  record, so a test reads `modes`, `title` and `cursorShape` directly. DECRQM
+  (`CSI ? n $ p`) answers every private mode the writer sets.
+  `Vt.keyOptions`, `linkAt`, `takeClipboard` and `takeNotices` give the
+  rest.
+- **SGR's forms.** Three terminals differ:
+  - **`21` is double underline in Ghostty and `vt`, and "bold off" in
+    alacritty** (`vte` 0.15.0, `ansi.rs:1849`). So double underline is
+    written `4:2`.
+  - **`22` turns off bold and faint together**, in all three
+    (`Vt/Sgr.geng:236`, `ansi.rs:1850`).
+  - **All three take `38;5;n`, `38;2;r;g;b` and `58;…` with semicolons.**
+- **How many parameters a CSI may have.** This was found by the tests
+  (§TU21.3), then read. Ghostty drops a whole CSI of more than 24 parameters,
+  counting each part a colon joins (`Parser.zig:209`). Its limit was 16 until
+  Kakoune needed 17. `vte` and PuTTY take 32, and wezterm 256.
+
+### TU21.2 · What was built
+
+Five modules in `github.com/geng-language/terminal/ansi`, beside the
+decoder. Each answers a `String`, since what it writes is ASCII and a
+program adds text to it.
+
+- **`Ansi.Style`**:
+  - `Style` is a record of everything SGR sets.
+  - `Color` is opaque. It is the default, `palette n`, or `rgb r g b`,
+    whose arguments are refined to 0–255, so a literal out of range is an
+    error at build time.
+  - `sgr` writes a style from a reset.
+  - `change from to` writes the changes, or a reset and the whole style,
+    whichever is shorter.
+  - `styled` writes text in a style, and plain again after it.
+  - No sequence has more than 16 parameters: a longer style is written as
+    several SGRs.
+- **`Ansi.Cursor`**: CUP, CHA, CUU, CUD, CUF and CUB, DECSC and DECRC,
+  DECTCEM, DECSCUSR. Places are counted from 0, as the decoder's mouse
+  reports are, and a move of 0 writes nothing, since a terminal reads
+  `CSI 0 A` as one.
+- **`Ansi.Edit`**: ED, EL, ECH, ICH, DCH, IL, DL, SU, SD and DECSTBM.
+- **`Ansi.Mode`**: eighteen DEC private modes, set or reset several at a
+  time in one sequence; `synchronized`; DECKPAM and DECKPNM; kitty's push and
+  pop, with its flags as a record; and `modifyOtherKeys`. `kittyBits` is the
+  number `Ansi.Decode.Options` takes.
+- **`Ansi.Osc`**:
+  - the title (OSC 2);
+  - links (OSC 8), with the address percent-encoded past printable ASCII;
+  - the clipboard set (OSC 52), with its own base64 encoder, since `core`
+    has none;
+  - a notification (OSC 777);
+  - tmux's passthrough.
+
+  A control character in a title or a notification is left out, since it
+  would end the command.
+
+Left for later: the palette and the default colours (OSC 4, 10, 11, 12),
+which come with the probe that reads them back; images; OSC 7, 22 and 133;
+and the queries, which are the probe's.
+
+### TU21.3 · How it is tested
+
+`tests/src/Test/Write.geng`: 35 tests, which make the suite's 73. Each
+feeds what the writer writes to `vt` and reads back what the terminal did
+with it. None compares the writer's strings with strings written by hand,
+except where the form is the point: `4:2` for double underline, base64's
+RFC 4648 vectors, and tmux's doubled ESC.
+
+- **Styles.** A style is drawn as the test's own `Spec`, which says it as
+  `vt`'s dump does, so the test knows what the dump must show without
+  asking `Ansi.Style`:
+  - each attribute and colour alone, at the edges of the palette and of
+    24-bit colour;
+  - 400 random styles written whole;
+  - 600 random styles in a row, half of them one attribute away from the
+    one before, as neighbouring cells are. For each pair, the change from
+    one to the next must give the same dump as writing the next whole, and
+    must be no longer.
+- **The cursor and the screen.**
+  - The cursor's places after each move, with moves of 0 that write
+    nothing.
+  - Save and restore, hide and show.
+  - Each DECSCUSR shape, as `vt` keeps it: its kind, and whether it blinks
+    as mode 12.
+  - Each erase, insert, delete and scroll, on three rows of ten that are
+    each different, read back as text, with a scroll region.
+- **Modes.**
+  - Each of the eighteen modes set and reset, as DECRQM answers, and
+    several in one sequence.
+  - The keypad, cursor keys, DECBKM and meta, as `vt`'s key options then
+    stand.
+  - `modifyOtherKeys`.
+  - Kitty's 32 combinations pushed and popped.
+  - What each flag does to `vt`'s encoder: `a`, Escape, a release and
+    shift+a under each.
+  - Under each combination, Escape as `vt` then sends it, read by a decoder
+    given `kittyBits`.
+- **OSC.**
+  - The title, with ESC, BEL and C1's ST taken out, and the screen after
+    it unchanged.
+  - A link on each cell of its text, with its address percent-encoded.
+  - The clipboard's text back from `vt` for lengths 0 to 6 and for UTF-8.
+  - A notification, with a `;` in its title.
+
+**What the tests found.**
+- **The parameter limit.** The change from a style to the next passed, but
+  writing the next whole did not: a style with three 24-bit colours and most
+  attributes is 25 parameters, and `vt` drops the whole sequence, as
+  Ghostty does (§TU21.1). `Ansi.Style` now writes at most 16 a sequence.
+- **Where a test was wrong, not the writer.** `vt` keeps a shape's kind and
+  its blink apart. `Vt.rowTexts` counts from the scrollback's top, so after
+  a scroll the screen starts at `Vt.rowsPushed`. `ESC [ 0 ; 2 m` is shorter
+  than `ESC [ 22 ; 2 m`, so `change` rightly chose it. And the fullest
+  style is 26 parameters, not 25.
+
+**Mutations.** Eighteen, each breaking one rule, and all eighteen fail the
+tests:
+- `22` not taken as turning faint off;
+- never the reset;
+- the bright colours off by one;
+- double underline as `21`;
+- overline off as `54`;
+- no split;
+- the underline colour in a short form;
+- `moveTo`'s row from 1;
+- a move of 0 written;
+- a bar's blink inverted;
+- erase to the start as erase all;
+- the scroll region from 0;
+- `MouseSgr` as 1005;
+- the title's controls kept;
+- base64's padding dropped;
+- the link's address not encoded;
+- two swaps of kitty's bits.
+
+The first swap of kitty's bits passed the tests at first. Every kitty test
+went through `kittyBits` on both sides, so a consistent wrong numbering
+passed. The test of what each flag does in `vt`'s encoder was added for
+it, and then both swaps failed.
+
+### TU21.4 · What is next
+
+The probe (§TU19.4): queries, then DA1, with the replies read through the
+decoder into *yes*, *no* and *unknown*, checked against `Vt.takeReplies` and
+tmux 3.4. With it come the palette and default-colour queries and sets
+(OSC 4, 10, 11, 12), which the writer left for it.
+

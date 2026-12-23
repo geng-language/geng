@@ -353,11 +353,12 @@ SUITES = [
     # spin lock, with and without fairness, a hung holder, a give-up weakly
     # and strongly fair, a wait that blocks, and breadthFirst's count beside
     Suite("explore", "vendor/geng-language/explore/tests", [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True),
-    # m4-terminal.md §TU20: geng-language/terminal's `Ansi.Decode`, named
-    # cases and every key, mouse report and paste puritty's `vt` sends, read
-    # back. Its tests reach `vt` by a path, so puritty is checked out beside
-    # this tree.
-    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 38, "failed": 0})], beam=True, native=True),
+    # m4-terminal.md §TU20, §TU21: geng-language/terminal's `Ansi.Decode`,
+    # named cases and every key, mouse report and paste puritty's `vt` sends,
+    # read back; and its writer, fed to `vt` and read back from it. 38 for
+    # the decoder, 35 for the writer. Its tests reach `vt` by a path, so
+    # puritty is checked out beside this tree.
+    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 73, "failed": 0})], beam=True, native=True),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
