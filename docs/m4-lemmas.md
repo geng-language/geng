@@ -8,7 +8,8 @@ to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 Decisions are Dbee1 to Dbee15. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
-(§LM15), and three faults in how a refusal is shown (§LM16).
+(§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
+what `@lemma` would add and proposes it with `@reflect`; §LM18 asks.
 
 ## LM1 · The answer
 
@@ -335,7 +336,8 @@ nothing, and neither does a call out of its group.
    set : (x : a) -> (s : Set a) -> (r : Set a where Set.member x r && (Set.member x s && Set.count r == Set.count s || not (Set.member x s) && Set.count r == Set.count s + 1))
    ```
    Built: §LM15, with the mixed `&&` and `||` in parentheses.
-5. Then `@lemma`, on top of 1 to 3.
+5. Then `@lemma`, on top of 1 to 3. Measured and proposed with `@reflect`:
+   §LM17, §LM18.
 
 ## LM9 · Questions for Gilbert
 
@@ -868,6 +870,129 @@ same two `erlc` cases as §LM13.
 
 **Still shown by its own name:** a `Result`'s recovered value, `member x
 v6#recovered` (`element-rows`). It is in the register.
+
+## LM17 · `@lemma`: what it adds, measured first (step 5)
+
+§LM5 sketched `@lemma` and `@reflect`. Before designing either, I measured
+what a lemma written today, a function answering a refined `{}`, already
+does (`~/proofs-lab/lemma-today`, 2026-12-23).
+
+```geng
+cellInGrid :
+    (w : Int where 0 < w && w <= 1000)
+    -> (h : Int where 0 < h && h <= 1000)
+    -> (x : Int where 0 <= x && x < w)
+    -> (y : Int where 0 <= y && y < h)
+    -> (r : {} where 0 <= y * w + x && y * w + x < w * h)
+cellInGrid w h x y =
+    {}
+```
+
+**What works today:**
+- **It is a lemma already.** Its promise is proved from its arguments' refinements.
+- **A caller uses it with `_ = cellInGrid w h x y`.** No name is needed:
+  the promise is assumed after the call, and each argument's refinement is
+  asked there.
+- **It costs nothing at run time.** The call is pure and nothing reads its
+  `{}`, so the backend drops it. `readCellUnderscore`'s JavaScript is the
+  read and nothing else.
+- **A recursive one owes a decrease** wherever its promise is assumed
+  (Dbee5, §LM12), so a lemma that recurses must end.
+
+This grid needs no lemma at all. `readCellNoLemma`, the same read with no
+lemma, is proved from the products alone (`geng help refinements`, "Products of two values").
+
+**What it cannot do is state a fact about the program's own functions.** A
+predicate applies only measures, and a measure takes one argument and does
+not recurse (TO14). `2 * sumTo n == n * (n + 1)` cannot be written while
+`sumTo` is recursive. Nor can `eval (simplify e) == eval e`, since `simplify
+e` is not a name. Every lemma that needs induction is about such a function.
+A lemma about measures and arithmetic alone, the only kind writable today,
+the checker can mostly prove at the call without the lemma, as it did here.
+
+**So `@lemma` alone adds little; `@reflect` is what lemmas need.** What
+`@reflect` could be, as the smallest step from what is built:
+- **A measure, widened.** A measure's arms are unfolded where a predicate
+  applies it (`Predicate.patternMatch`). A reflected function would be one
+  with several arguments, allowed to recurse, and unfolded one level at
+  each application a goal or fact holds.
+- **Its recursion must end.** The termination check of §LM12 asks this.
+  Without it, the unfolding `f n == f n + 1` would hold of a function that
+  never answers.
+- **Its arguments are names, fields, `Int` sums and other reflected calls.**
+  That widens the predicate grammar (D815): today it applies a measure only
+  to a name or a field.
+- **The first case, by induction:**
+
+```geng
+@reflect
+sumTo : (n : Int) -> Int
+sumTo n =
+    if n <= 0 then
+        0
+
+    else
+        n + sumTo (n - 1)
+
+
+@lemma
+sumToFormula : (n : Int where 0 <= n && n <= 1000) -> ({} where 2 * sumTo n == n * (n + 1))
+sumToFormula n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                sumToFormula (n - 1)
+        in
+        {}
+```
+
+The `else` branch holds once `sumTo n` is unfolded to `n + sumTo (n - 1)`
+and the recursive call's promise is assumed about `sumTo (n - 1)`. That
+needs the call's atom and the unfolded atom to be one, which the checker's
+equal pure calls already do (`call-reads`, `equal-calls`). A reflected
+function's arithmetic wraps as the program's does, and `sumTo 1000` is
+500,500, within an `Int`.
+
+**What `@lemma` itself would add, on top:**
+- the answer is `{}`, written `-> ({} where P)` with no name (§LM5);
+- every recursive call owes a decrease, whether or not its promise is used;
+- `geng report proofs` lists it as a lemma;
+- a call of it in code that is not a `let _ =` is refused, since a lemma's
+  answer means nothing.
+
+**For the standard library:** `@lemma @trusted` would be an axiom, under
+Dbee8's rule. The first would be §LM15's tie of a member to a count:
+
+```geng
+@lemma
+@trusted
+memberCounts : (x : a) -> (s : Set a where Set.member x s) -> ({} where 1 <= Set.count s)
+```
+
+**Not proposed yet:** lemmas a class's instances owe, `Ord`'s order laws
+among them (Dbee15). They need a lemma declared on a class and proved by
+each instance. That is a step after `@reflect`, in the register meanwhile.
+
+## LM18 · Questions for Gilbert
+
+1. **Build `@reflect` with `@lemma`, as one step?** A lemma without it can
+   state only what the checker mostly proves without it (§LM17). Leaning:
+   yes. The smallest `@reflect` is a measure widened: several arguments,
+   recursion that ends, one level unfolded at each application. It is
+   measured on `sumToFormula` first, then on `simplifyKeepsMeaning` (§LM5).
+2. **A lemma is used by calling it, `_ = lemma args`**, and is never
+   applied by the checker unasked, as Dafny's triggers and Liquid Haskell's
+   automatic instantiation are. Leaning: yes. It works today, a proof reads
+   in order, and the checker's questions stay as large as the program
+   makes them.
+3. **`@lemma @trusted` in the standard library, as axioms**, the first being
+   `Set.memberCounts` and `Dict.memberCounts`? Leaning: yes, under Dbee8.
+4. **`-> ({} where P)`, a refined result with no name, for lemmas only?**
+   Leaning: yes. Both parsers and the formatter carry it, and a named `{}`
+   stays accepted.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
