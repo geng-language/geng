@@ -424,6 +424,9 @@ def builds(kind: str, driver: Path, files: list[Path]) -> list[Path]:
             lines.append(f"{where}\t{step['command']}\t{step['out']}\t{step['action']}\n")
         shutil.rmtree(where / "geng-cache", ignore_errors=True)
         (where / "geng-cache").mkdir()
+    # The driver's dependency caches, beside the binary's homes, start empty.
+    for home in sorted({(where / "home.txt").read_text().strip() for where in dirs}):
+        shutil.rmtree(home + "-geng", ignore_errors=True)
     listing = WORK / "out" / kind / "builds.txt"
     listing.parent.mkdir(parents=True, exist_ok=True)
     listing.write_text("".join(lines))
@@ -466,6 +469,43 @@ def last_command(where: Path) -> Path:
     return max(found, key=lambda p: p.stat().st_mtime)
 
 
+def compare_dependencies(where: Path) -> tuple[int, int, int, int, list[str]]:
+    """One capture's dependencies: how many modules the binary compiled
+    here have its Core in the driver's cache, of how many, and how many of
+    the dependencies' interfaces the binary's modules were given are the
+    driver's, of how many, and what differs."""
+    with last_command(where).open() as f:
+        outline = json.loads(f.readline())["project-outline"]
+    own = "app" if outline["type"] == "application" else outline["name"]
+    label = where.relative_to(CAPTURES)
+    directories = {}
+    for line in (where / "geng" / "deps.txt").read_text().splitlines():
+        name, directory, what = line.split(" ")
+        directories[name] = None if what == "failed" else Path(directory)
+    cores = ifaces = core_total = iface_total = 0
+    differ = []
+    dump = where / "dump"
+    for package in sorted(p for p in dump.iterdir() if p.is_dir() and p.name != own) if dump.exists() else []:
+        directory = directories.get(package.name)
+        for core in sorted(package.glob("*.core.pb")):
+            core_total += 1
+            name = core.name[: -len(".core.pb")]
+            mine = directory / core.name if directory else None
+            if mine is not None and mine.exists() and mine.read_bytes() == core.read_bytes():
+                cores += 1
+            else:
+                differ.append(f"{label} {package.name} {name}: Core differs")
+        for iface in sorted(package.glob("*.iface.pb")):
+            iface_total += 1
+            name = iface.name[: -len(".iface.pb")]
+            mine = where / "geng" / "deps" / package.name / iface.name
+            if mine.exists() and mine.read_bytes() == iface.read_bytes():
+                ifaces += 1
+            else:
+                differ.append(f"{label} {package.name} {name}: interface differs")
+    return cores, core_total, ifaces, iface_total, differ
+
+
 def compare_build(where: Path) -> tuple[int, int, list[str], int]:
     """One capture: how many modules the driver compiled have the binary's
     Core and interface, how many it compiled, what differs, and its
@@ -477,6 +517,8 @@ def compare_build(where: Path) -> tuple[int, int, list[str], int]:
         name, what = line.split(" ", 1)
         if name == "ms":
             ms = int(what)
+        elif name == "deps":
+            ms += int(what)
         elif name != "cycle":
             fresh[name] = what
     compiled = sorted(n for n, w in fresh.items() if w in ("new", "same"))
@@ -590,6 +632,16 @@ def main() -> int:
             ms += t
         print(f"{kind}: {same} of {total} modules built with the binary's Core and interface, over {len(dirs)} builds; "
               f"{ms / 1000:.1f} s building")
+        dc = dct = di = dit = 0
+        for where in dirs:
+            c, ct, i, it, d = compare_dependencies(where)
+            dc += c
+            dct += ct
+            di += i
+            dit += it
+            differ += d
+        print(f"{kind}: {dc} of {dct} dependency modules the binary compiled have its Core, "
+              f"{di} of {dit} dependency interfaces it gave a module are the driver's")
         agreed, stepped = 0, []
         for where in dirs:
             a, d = compare_steps(where)

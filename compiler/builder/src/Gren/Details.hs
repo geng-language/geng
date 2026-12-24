@@ -1105,6 +1105,9 @@ compile platform pkg mvar errors status =
                       let ifaces = I.fromModule pkg importedIfaces canonical annotations
                           docs = makeDocs docsStatus canonical
                       InterfaceDump.writeOwnIfDumping ifaces (ModuleName._module (Can._name canonical))
+                      case InterfaceDump.directory of
+                        Just _ -> mapM_ (InterfaceDump.writeCoreIfDumping (Can._name canonical)) (encodeCore core)
+                        Nothing -> return ()
                       return (Just (RLocal ifaces core docs))
     SForeign iface ->
       return (Just (RForeign iface))

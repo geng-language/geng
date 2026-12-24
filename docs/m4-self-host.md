@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them, and natively the front is faster than the binary on the standard packages and puritty, `Main` 25.0 s against 27.9 s (§SH45); step 4 is surveyed (§SH46): the instance closure is 19.2 of the 31.7 MB of interfaces a build of `compiler/` reads, Geng decodes them at 67 MB/s natively, and the cache gate and the interface dump are its oracles; its five questions are decided as Dnene206–Dnene210 (§SH47); a module's interface is made in Geng, the binary's byte for byte on 1,176 modules, on node and natively (§SH48); SHA-256 and the fingerprints are in Geng, 769 of 769 the binary's cache names and `d.dat`s, hashing 13 MB/s on node and 280 MB/s natively (§SH49); the module graph and the project cache are in Geng, 948 of 948 modules the binary's Core and interface and 1,057 of 1,057 later builds recompiling what the binary did, the record protobuf (§SH50, Dnene211).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them, and natively the front is faster than the binary on the standard packages and puritty, `Main` 25.0 s against 27.9 s (§SH45); step 4 is surveyed (§SH46): the instance closure is 19.2 of the 31.7 MB of interfaces a build of `compiler/` reads, Geng decodes them at 67 MB/s natively, and the cache gate and the interface dump are its oracles; its five questions are decided as Dnene206–Dnene210 (§SH47); a module's interface is made in Geng, the binary's byte for byte on 1,176 modules, on node and natively (§SH48); SHA-256 and the fingerprints are in Geng, 769 of 769 the binary's cache names and `d.dat`s, hashing 13 MB/s on node and 280 MB/s natively (§SH49); the module graph and the project cache are in Geng, 948 of 948 modules the binary's Core and interface and 1,057 of 1,057 later builds recompiling what the binary did, the record protobuf (§SH50, Dnene211); the dependencies are built in Geng into a cache of a directory per package (§SH51, Dnene212), 1,812 of 1,812 dependency modules the binary's Core and 4,874 of 4,874 dependency interfaces the binary's.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -3910,3 +3910,91 @@ to the binary's: no build in the run refused, so the crawl's problems, the
 cycle and the phases' errors are held by step 5, with their messages.
 Step 4.4 moves the dependencies' caches to this layout, the closure made in
 memory there too.
+
+## SH51 · P4 step 4.4: the dependency cache in Geng (2026-12-24, on nene)
+
+Step 4.4 of §SH46's order: the project's dependencies built in Geng, each
+package once into a shared cache in Dnene207's layout, the instances an
+importer sees made in memory (Dnene206), and held as step 4.3 holds the
+project.
+
+- **`Geng.Front.Dependencies`** is `Gren.Details.build` and `compileDep`:
+  each package after its direct dependencies, read from the cache when it
+  can be and compiled when not. A package is compiled from its exposed
+  modules, crawled as `crawlModule` crawls them: a name a direct dependency
+  exposes is that package's module unless only `core` exposes it, it is
+  not a default import and the package has one of its own
+  (`gatherForeignInterfaces`' `finalize`, `givesWay`, Dnene137); a name two
+  expose is ambiguous; one nothing has is the binary's `CrawlCorruption`,
+  with its text. Each module is compiled after its imports, given those
+  imports' interfaces as `Details.compile` gives them.
+- **Dnene212 · A dependency's cache is a directory**,
+  `artifacts/<package>/<version>/<name>/`, `<name>` the package's
+  fingerprint's `toName` as the binary's `.dat` is named: each module's
+  Core in `<Module>.core.pb`, and `package.pb` written last, a `Package` of
+  `schema/geng/build/v1.proto`. It lists the modules in the order they were
+  compiled, each with whether the package exposes it, its interface with
+  its own instances only, the modules it imports that have an interface
+  and the package each is of, and its Core's fingerprint. Reading it
+  decodes the interfaces in that order and gives each the instances its
+  imports see (`Interface.withImports`), and reads no Core. A
+  `package.pb` that is missing, does not decode or names an import nothing
+  read gives means the package is compiled again; a package one of whose
+  modules' Core will not encode is not written at all, as
+  `writeDepArtifacts` writes no `.dat`.
+- **The binary dumps a dependency's Core**: under `GENG_DUMP_INTERFACE`,
+  each module `Details.compile` compiles writes `<home>/<Module>.core.pb`,
+  the wire bytes its `.dat` keeps, beside its interface.
+- **`bench/build`**: the driver builds the command's dependencies into a
+  cache beside the binary's `GENG_HOME` (`<home>-geng`), shared by the
+  captures that share the home, so a package is compiled once as the
+  binary compiles it once, and the project is built given the interfaces
+  read from it, not from the dump. The run holds each dependency module the
+  binary compiled in a capture to the Core in the driver's cache for that
+  package, and each interface of a dependency the binary gave a module to
+  the one the driver read or made, byte for byte.
+
+**Measured** (`bench/build/run.py --native --puritty --compiler`), 1,372
+commands:
+
+- **1,812 of 1,812 dependency modules** the binary compiled have its Core,
+  and **4,874 of 4,874 dependency interfaces** it gave a module are the
+  driver's, on node and natively.
+- 948 of 948 project modules with the binary's Core and interface, built
+  now against the interfaces the driver read; 1,057 of 1,057 later builds
+  recompiled what the binary did; 2,022 of 2,022 fingerprints.
+
+The corpus's dependencies are compiled once for the corpus's home before
+any case is captured (the harness's runner warms it), so its dumps hold
+only the packages of cases that have their own; `core` is held through the
+standard packages', puritty's and `compiler/`'s captures, each from an
+empty home.
+
+Natively, the dependencies and then the project, each capture's first
+build:
+
+| projects | builds | packages compiled, of read | dependencies | project |
+|---|---:|---:|---:|---:|
+| the corpus | 263 | 7 of 313 | 2.8 s | 7.2 s |
+| the standard packages | 24 | 52 of 52 | 13.9 s | 4.7 s |
+| puritty | 1 | 13 of 13 | 3.6 s | 35.3 s |
+| `compiler/` | 1 | 18 of 18 | 6.0 s | 2.8 s |
+
+The project's times are higher than §SH50's (puritty 31.4 s, the corpus
+2.8 s) in a run that also builds the dependencies; not looked into, and
+step 4.5 measures cold and warm builds apart. The cache: `compiler/`'s
+dependencies take 21.1 MB in the new layout, 11.6 MB of it the
+`package.pb`s, against 23.9 MB of the binary's `artifacts/`; puritty's
+12.2 MB against 13.3 MB.
+
+**Not yet carried**, each a refusal the binary makes of a dependency,
+held with the errors in step 5: `refuseDebug` (a package reached by a
+version that calls `Debug`, Dnene102) and `targetDrift` (D318), both asked
+of the Core, cached or not, which with Core not read on a cached package
+means keeping what they need in `package.pb`; a dependency's syntax,
+crawl and compile errors, which the module has, by their `show`. A
+dependency's documentation and `geng doc`'s side file are step 6's
+(Dnene210); the private interfaces of the indirect dependencies'
+modules, which only generation reads, go with step 7. No standard package
+has a kernel module, so the kernels are not carried; the files are
+written in place and not by rename.

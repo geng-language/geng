@@ -18,6 +18,7 @@
 -- is held too (§SH47, Dnene209).
 module Gren.InterfaceDump
   ( directory,
+    writeCoreIfDumping,
     writeImports,
     writeOwnIfDumping,
     writeSource,
@@ -70,6 +71,15 @@ writeOwnIfDumping :: I.Interface -> ModuleName.Raw -> IO ()
 writeOwnIfDumping iface name =
   forM_ directory $ \dir ->
     writeAtomically (fileOf dir (ModuleName.Canonical (I._home iface) name) "iface.pb") (interface iface)
+
+-- | A dependency's module's Core, the wire bytes its package's artifacts
+-- keep, as @<home>/<Module>.core.pb@, so that a dependency built in Geng is
+-- held to it as the project's modules are to their @.grenc@ (§SH51). The
+-- project's own modules are not written: their Core is the @.grenc@.
+writeCoreIfDumping :: ModuleName.Canonical -> BS.ByteString -> IO ()
+writeCoreIfDumping home bytes =
+  forM_ directory $ \dir ->
+    writeAtomically (fileOf dir home "core.pb") (B.byteString bytes)
 
 -- | The bytes the module was parsed from.
 writeSource :: FilePath -> ModuleName.Canonical -> BS.ByteString -> IO ()

@@ -8,6 +8,7 @@ import Builds
 import Bytes exposing (Bytes)
 import Console
 import Dict
+import Os.Directory as Directory
 import Os.Env
 import Os.Error
 import Os.File as File
@@ -26,6 +27,7 @@ main =
                 { read = read fs
                 , write = write fs
                 , remove = remove fs
+                , makeDirectory = makeDirectory fs
                 , now = Time.monotonic
                 }
         in
@@ -60,6 +62,12 @@ write fs path data =
 remove : File.Permission -> String -> Task String {}
 remove fs path =
     File.remove fs (Path.fromString path)
+        |> Task.mapError Os.Error.toString
+
+
+makeDirectory : File.Permission -> String -> Task String {}
+makeDirectory fs path =
+    Directory.createAll fs (Path.fromString path)
         |> Task.mapError Os.Error.toString
 
 

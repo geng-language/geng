@@ -1,24 +1,31 @@
 module Builds exposing (Io, run)
 
 {-| What both drivers run on one captured build (geng-lang `m4-self-host.md`
-§SH50): the project the command names built by `Geng.Front.Build`, its
-dependencies' interfaces read from what the binary dumped, and what it
-compiled written for the run to hold to the binary's.
+§SH50, §SH51): the dependencies the command names built by
+`Geng.Front.Dependencies` into a cache beside the binary's, the project
+built by `Geng.Front.Build`, and what each compiled written for the run to
+hold to the binary's.
 
-A capture's directory holds the command, `foreign.txt` (a line `<package>
-TAB <Module>` for each interface of another package the binary dumped below
+A capture's directory holds the command, `home.txt` (the binary's
+`GENG_HOME`, whose name with `-geng` added is the driver's), `foreign.txt`
+(a line `<package> TAB <Module>` for each interface the binary dumped below
 `dump/`), and the builder's cache, `geng-cache/`. The driver writes below
-`geng/` (or the directory a step names): each module it compiled, its interface as importers see it,
-`<Module>.iface.pb`, and its Core, `<Module>.core.pb`; and `build.txt`, a
-line `<Module> <what>` for each module the build reached, `what` one of
-`new`, `same`, `cached`, `failed`, `missing`, `blocked`, `foreign` and
-`kernel`, a line `cycle <Module> …` if a cycle stopped it, then `ms <ms>`,
-the build's milliseconds, reading the interfaces not counted.
+`geng/` (or the directory a step names): each module it compiled, its
+interface as importers see it, `<Module>.iface.pb`, and its Core,
+`<Module>.core.pb`; below `deps/<package>/`, the interface an importer sees
+of each module of a dependency that `foreign.txt` lists; `deps.txt`, a line
+`<package> <directory> compiled|cached|failed` for each dependency; and
+`build.txt`, a line `<Module> <what>` for each module the build reached,
+`what` one of `new`, `same`, `cached`, `failed`, `missing`, `blocked`,
+`foreign` and `kernel`, a line `cycle <Module> …` if a cycle stopped it,
+then `deps <ms>` and `ms <ms>`, the milliseconds of the dependencies and
+of the project's build.
 -}
 
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Geng.Front.Build as Build
+import Geng.Front.Dependencies as Dependencies
 import Geng.Front.Fingerprint as FP
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
@@ -27,18 +34,19 @@ import Int64
 import Json.Decode as D
 import Json.Encode
 import Prints
-import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
 import Task exposing (Task)
 import Time
 
 
 {-| What a driver gives `run`: its files and its clock. `read` fails on a
-file that is not there. -}
+file that is not there; `makeDirectory` makes a directory and the ones
+above it, and is no error when it is there. -}
 type alias Io =
     { read : String -> Task String Bytes
     , write : String -> Bytes -> Task String {}
     , remove : String -> Task String {}
+    , makeDirectory : String -> Task String {}
     , now : Task String Time.Duration
     }
 
@@ -79,16 +87,25 @@ run io dir file out action =
 
             Ok c ->
                 Task.await (before io (dir ++ "/geng-cache") c action) <| \_ ->
+                Task.await (io.read (dir ++ "/home.txt")) <| \home ->
                 Task.await (io.read (dir ++ "/foreign.txt")) <| \listing ->
-                Task.await (interfaces io dir c listing) <| \ifaces ->
                 Task.await io.now <| \t0 ->
-                Task.await (Build.build (builderIo io) (project dir c ifaces)) <| \outcome ->
+                Task.await (Dependencies.build (builderIo io) (text home ++ "-geng/artifacts") (packages c) (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))) <| \built ->
                 Task.await io.now <| \t1 ->
+                Task.await (writeDependencies io (dir ++ "/" ++ out) built listing) <| \_ ->
+                Task.await (Build.build (builderIo io) (project dir c (Dependencies.exposedInterfaces c.outline.direct built))) <| \outcome ->
+                Task.await io.now <| \t2 ->
                 Task.await (writeOutcome io (dir ++ "/" ++ out) outcome) <| \_ ->
                 Task.await (after io (dir ++ "/geng-cache") action) <| \_ ->
                     io.write (dir ++ "/" ++ out ++ "/build.txt")
                         (Bytes.fromString
-                            (summary outcome ++ "ms " ++ String.fromInt (Int64.toInt (Time.inMilliseconds t1 - Time.inMilliseconds t0)) ++ "\n")
+                            (summary outcome
+                                ++ "deps "
+                                ++ String.fromInt (Int64.toInt (Time.inMilliseconds t1 - Time.inMilliseconds t0))
+                                ++ "\nms "
+                                ++ String.fromInt (Int64.toInt (Time.inMilliseconds t2 - Time.inMilliseconds t1))
+                                ++ "\n"
+                            )
                         )
 
 
@@ -134,7 +151,7 @@ after io cache action =
 builderIo : Io -> Build.Io
 builderIo io =
     { read = \path -> io.read path |> Task.map Just |> Task.onError (\_ -> Task.succeed Nothing)
-    , write = io.write
+    , write = \path bytes -> Task.await (io.makeDirectory (parentOf path)) <| \_ -> io.write path bytes
     , remove = \path -> io.remove path |> Task.onError (\_ -> Task.succeed {})
     }
 
@@ -209,40 +226,90 @@ platformOf name =
             Lower.Common
 
 
-{-| The interfaces of other packages the binary dumped, the instances they
-can see included. -}
-interfaces : Io -> String -> Command -> Bytes -> Task String (Dict String (Dict String I.Interface))
-interfaces io dir c listing =
-    (Bytes.toString listing |> Maybe.withDefault "")
-        |> String.lines
-        |> Array.mapAndKeepJust
-            (\line ->
-                when String.split "\t" line is
-                    [ home, name ] ->
-                        Just { home = home, name = name }
+parentOf : String -> String
+parentOf path =
+    String.split "/" path |> Array.dropLast 1 |> String.join "/"
 
-                    _ ->
-                        Nothing
-            )
-        |> Array.map
-            (\entry ->
-                io.read (dir ++ "/dump/" ++ entry.home ++ "/" ++ entry.name ++ ".iface.pb")
-                    |> Task.andThen
-                        (\data ->
-                            when Decode.decode V1.decodeInterface data is
-                                Ok v1 ->
-                                    Task.succeed { home = entry.home, name = entry.name, iface = I.fromV1 v1 }
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "" |> String.trim
+
+
+{-| The command's dependencies as `Dependencies` takes them; an
+application among them, which the binary refuses, is left out. -}
+packages : Command -> Dict String Dependencies.Package
+packages c =
+    Dict.foldl
+        (\name d acc ->
+            when d.package.manifest is
+                Just manifest ->
+                    Dict.set name
+                        { version = d.package.version
+                        , platform = platformOf manifest.platform
+                        , exposed = manifest.exposed
+                        , dependencies = d.package.dependencies
+                        , sources = Dict.map (\_ bytes -> Bytes.toString bytes |> Maybe.withDefault "") d.package.sources
+                        }
+                        acc
+
+                Nothing ->
+                    acc
+        )
+        Dict.empty
+        c.dependencies
+
+
+{-| `deps.txt`, and below `deps/` the interface of each module of a
+dependency that `listing` names. -}
+writeDependencies : Io -> String -> Dict String (Result Dependencies.Failure Dependencies.Artifacts) -> Bytes -> Task String {}
+writeDependencies io to built listing =
+    let
+        summaryLines =
+            Dict.foldl
+                (\name result acc ->
+                    acc
+                        ++ (when result is
+                                Ok artifacts ->
+                                    name
+                                        ++ " "
+                                        ++ artifacts.directory
+                                        ++ (if artifacts.compiled then
+                                                " compiled\n"
+
+                                            else
+                                                " cached\n"
+                                           )
 
                                 Err _ ->
-                                    Task.fail (entry.home ++ "/" ++ entry.name ++ ".iface.pb: does not decode")
-                        )
-            )
+                                    name ++ " - failed\n"
+                           )
+                )
+                ""
+                built
+
+        files =
+            text listing
+                |> String.lines
+                |> Array.mapAndKeepJust
+                    (\line ->
+                        when String.split "\t" line is
+                            [ home, name ] ->
+                                when Dict.get home built is
+                                    Just (Ok artifacts) ->
+                                        Dict.get name artifacts.interfaces
+                                            |> Maybe.map (\iface -> (builderIo io).write (to ++ "/deps/" ++ home ++ "/" ++ name ++ ".iface.pb") (Encode.encode V1.encodeInterface (I.toV1 iface)))
+
+                                    _ ->
+                                        Nothing
+
+                            _ ->
+                                Nothing
+                    )
+    in
+    Array.pushLast (io.write (to ++ "/deps.txt") (Bytes.fromString summaryLines)) files
         |> Task.sequence
-        |> Task.map
-            (Array.foldl
-                (\e acc -> Dict.set e.home (Dict.set e.name e.iface (Dict.get e.home acc |> Maybe.withDefault Dict.empty)) acc)
-                Dict.empty
-            )
+        |> Task.map (\_ -> {})
 
 
 writeOutcome : Io -> String -> Build.Outcome -> Task String {}

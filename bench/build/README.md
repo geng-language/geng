@@ -1,6 +1,6 @@
 # The builder in Geng against the Haskell's
 
-`docs/m4-self-host.md` §SH49 and §SH50, P4 step 4 of the compiler in Geng:
+`docs/m4-self-host.md` §SH49 to §SH51, P4 step 4 of the compiler in Geng:
 what the binary keeps between builds, made in Geng and held to the binary's
 (Dnene209). Step 4.2 is here, the fingerprints that name the dependencies'
 caches and say whether the project's own record still applies; and step
@@ -58,3 +58,13 @@ the instances it sees and its Core, and `build.txt`, what became of each
 module. The run holds the first build's Core to the binary's `.grenc` and
 its interfaces to the binary's dump, byte for byte, and each later step's
 compiled modules to the ones the binary lowered.
+
+**The dependencies** (§SH51). The binary also dumps the Core of each
+dependency module it compiles, `dump/<package>/<Module>.core.pb`. The
+driver builds the command's dependencies with `Geng.Front.Dependencies`
+into `<GENG_HOME>-geng/artifacts`, beside the binary's home and shared as
+it is, and builds the project against the interfaces it read there; it
+writes `deps.txt`, each dependency's directory and whether it was
+compiled, and below `deps/` the interfaces of the dependencies' modules
+the dump has. The run holds each dumped Core to the one in the driver's
+cache and each dumped interface of a dependency to the driver's.

@@ -1,6 +1,7 @@
 // A project's record of what it compiled: what the Haskell compiler's
 // `.geng/<key>/d.dat` holds (`Gren.Details.Header`), as the builder in Geng
-// keeps it.
+// keeps it; and a dependency's package as the shared cache keeps it, what
+// the binary's `artifacts/<package>/<version>/<name>.dat` holds.
 // generates: internal/front/src/Geng/Build/V1.geng
 //
 // Dnene211 (geng-lang `docs/m4-self-host.md` §SH50): the builder in Geng keeps
@@ -10,8 +11,15 @@
 // and each module's Core in Core's wire format (Dnene207). The record is
 // written last, so a build that dies part way leaves files nothing trusts.
 //
+// Dnene212 (§SH51): a dependency's cache is a directory,
+// `artifacts/<package>/<version>/<name>/`, of each module's Core in
+// `<Module>.core.pb` and its `package.pb`, a `Package`, written last
+// (Dnene207). An interface keeps only its own instances, and the instances
+// an importer sees are made again in memory when the package is read.
+//
 // ORDER. Each field is written in tag order and a scalar at its default is
-// not written; `locals` is in its modules' names' order.
+// not written; `locals` is in its modules' names' order, and a package's
+// `modules` in the order they were compiled, each after its imports.
 syntax = "proto3";
 
 package geng.build.v1;
@@ -53,4 +61,31 @@ message Local {
   // read back has to have; absent when none was written.
   Fingerprint interface = 7;
   Fingerprint core = 8;
+}
+
+// A dependency's package, compiled: each of its modules that has an
+// interface, a kernel module not among them.
+message Package {
+  repeated Module modules = 1;
+}
+
+message Module {
+  string name = 1;
+  // Whether the package exposes it, so that its importers may.
+  bool exposed = 2;
+  // Its interface in `schema/geng/interface/v1.proto`, its own instances
+  // only (Dnene206).
+  bytes interface = 3;
+  // The modules it imports that have an interface, in name order, and the
+  // package each is of: this one's, or a direct dependency's.
+  repeated Import imports = 4;
+  // The fingerprint of its `<Module>.core.pb`. A package one of whose
+  // modules' Core will not encode is not written at all, as the binary's
+  // is not (`writeDepArtifacts`).
+  Fingerprint core = 5;
+}
+
+message Import {
+  string name = 1;
+  string package = 2;
 }

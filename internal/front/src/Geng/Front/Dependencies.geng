@@ -1,0 +1,609 @@
+module Geng.Front.Dependencies exposing
+    ( Artifacts
+    , Failure
+    , Package
+    , Problem(..)
+    , build
+    , exposedInterfaces
+    )
+
+{-| A project's dependencies built, each package once into the shared
+cache, or read from it: the binary's `Gren.Details.verifyDependencies`,
+`build` and `compileDep` (geng-lang `m4-self-host.md` §SH51, Dnene212).
+
+A package's cache is a directory named for its fingerprint,
+`<cache>/<package>/<version>/<name>/`: each module's Core in
+`<Module>.core.pb`, and `package.pb` written last, each module's interface
+with its own instances only (Dnene206), its imports and the fingerprint of
+its Core. Reading a package decodes its interfaces and makes, in memory,
+the instances each one's importers see from its imports', in the order the
+modules were compiled; it reads no Core (Dnene207). A package whose
+`package.pb` is missing, does not decode, or names an import nothing read
+gives is compiled again, as the binary compiles a `.dat` it cannot read.
+
+A package is compiled from its exposed modules, as `compileDep` crawls
+them: a name one of its direct dependencies exposes is that package's
+module, unless only `core` exposes it, it is not one of the default
+imports, and the package has a module of its own of that name
+(`Details.givesWay`, Dnene137). Each module is compiled after its imports.
+
+@docs Package, Artifacts, Problem, Failure, build, exposedInterfaces
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Build.V1 as B
+import Geng.Core.Wire as Wire
+import Geng.Front.Build as Build
+import Geng.Front.Compile as Compile
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Interface as I
+import Geng.Front.Lower.Module as Lower
+import Geng.Front.Src as Src
+import Geng.Interface.V1 as V1
+import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
+import Task exposing (Task)
+
+
+{-| A dependency as the build is given it: its version, platform and
+exposed modules from its outline, its direct dependencies (`core` among
+them for every package but `core`), and its modules' sources by name. -}
+type alias Package =
+    { version : String
+    , platform : Lower.Platform
+    , exposed : Array String
+    , dependencies : Array String
+    , sources : Dict String String
+    }
+
+
+{-| A package built or read: the interface of each of its modules as an
+importer sees it, the instances included, and which it exposes; whether
+it was compiled in this build, and then each module's Core as written,
+`Nothing` when one would not encode and nothing was.
+-}
+type alias Artifacts =
+    { interfaces : Dict String I.Interface
+    , exposed : Array String
+    , cores : Maybe (Dict String Bytes)
+    , compiled : Bool
+    , directory : String
+    }
+
+
+{-| Why a package was not built: one of its own direct dependencies was
+not (`Left Nothing`, which the binary does not report again); its modules
+could not all be found (`CrawlCorruption`, the binary's text); some did not
+parse; or some did not compile. -}
+type Problem
+    = DependencyFailed
+    | Corrupt String
+    | Syntax (Array { name : String, error : String })
+    | Compile (Array { name : String, error : Compile.Error })
+
+
+{-| -}
+type alias Failure =
+    { package : String
+    , problem : Problem
+    }
+
+
+{-| Each package of `packages` built into `cache` or read from it,
+`prints` their fingerprints (`Fingerprint.packageFingerprints`). -}
+build : Build.Io -> String -> Dict String Package -> Dict String FP.Fingerprint -> Task String (Dict String (Result Failure Artifacts))
+build io cache packages prints =
+    Dict.foldl
+        (\name _ acc -> Task.andThen (ensure io cache packages prints [] name) acc)
+        (Task.succeed Dict.empty)
+        packages
+
+
+{-| The exposed modules' interfaces of the packages named, as
+`Build.Project`'s `interfaces` takes them. -}
+exposedInterfaces : Array String -> Dict String (Result Failure Artifacts) -> Dict String (Dict String I.Interface)
+exposedInterfaces names built =
+    Array.foldl
+        (\name acc ->
+            when Dict.get name built is
+                Just (Ok artifacts) ->
+                    Dict.set name (Dict.keepIf (\m _ -> Array.member m artifacts.exposed) artifacts.interfaces) acc
+
+                _ ->
+                    acc
+        )
+        Dict.empty
+        names
+
+
+type alias Built =
+    Dict String (Result Failure Artifacts)
+
+
+{-| The package `name` and every one it depends on, each once. -}
+ensure : Build.Io -> String -> Dict String Package -> Dict String FP.Fingerprint -> Array String -> String -> Built -> Task String Built
+ensure io cache packages prints visiting name built =
+    if Dict.member name built || Array.member name visiting then
+        Task.succeed built
+
+    else
+        when { package = Dict.get name packages, print = Dict.get name prints } is
+            { package = Just package, print = Just print } ->
+                let
+                    direct =
+                        Array.keepIf (\d -> Dict.member d packages) package.dependencies
+                in
+                Array.foldl
+                    (\dep acc -> Task.andThen (ensure io cache packages prints (Array.pushLast name visiting) dep) acc)
+                    (Task.succeed built)
+                    direct
+                    |> Task.andThen
+                        (\withDeps ->
+                            let
+                                results =
+                                    Array.mapAndKeepJust (\d -> Dict.get d withDeps |> Maybe.map (\r -> { name = d, result = r })) direct
+
+                                ready =
+                                    Array.mapAndKeepJust
+                                        (\r ->
+                                            when r.result is
+                                                Ok a ->
+                                                    Just { name = r.name, artifacts = a }
+
+                                                Err _ ->
+                                                    Nothing
+                                        )
+                                        results
+                            in
+                            if Array.length ready /= Array.length direct then
+                                Task.succeed (Dict.set name (Err { package = name, problem = DependencyFailed }) withDeps)
+
+                            else
+                                let
+                                    directArtifacts =
+                                        Array.foldl (\r acc -> Dict.set r.name r.artifacts acc) Dict.empty ready
+
+                                    directory =
+                                        cache ++ "/" ++ name ++ "/" ++ package.version ++ "/" ++ FP.toName print
+                                in
+                                Task.await (io.read (directory ++ "/package.pb")) <| \found ->
+                                    when found |> Maybe.andThen (load name directory directArtifacts) is
+                                        Just artifacts ->
+                                            Task.succeed (Dict.set name (Ok artifacts) withDeps)
+
+                                        Nothing ->
+                                            compilePackage io directory name package directArtifacts
+                                                |> Task.map (\result -> Dict.set name result withDeps)
+                        )
+
+            _ ->
+                Task.succeed built
+
+
+-- READING A PACKAGE
+
+
+{-| A `package.pb` made whole: each module's interface given back the
+instances its imports see, in the order they were compiled. -}
+load : String -> String -> Dict String Artifacts -> Bytes -> Maybe Artifacts
+load name directory direct data =
+    when Decode.decode B.decodePackage data is
+        Err _ ->
+            Nothing
+
+        Ok (B.Package package) ->
+            Array.foldl
+                (\(B.Module m) acc ->
+                    acc
+                        |> Maybe.andThen
+                            (\sofar ->
+                                let
+                                    imports =
+                                        Array.foldl
+                                            (\(B.Import i) inner ->
+                                                inner
+                                                    |> Maybe.andThen
+                                                        (\dict ->
+                                                            (if i.package == name then
+                                                                Dict.get i.name sofar.interfaces
+
+                                                             else
+                                                                Dict.get i.package direct |> Maybe.andThen (\a -> Dict.get i.name a.interfaces)
+                                                            )
+                                                                |> Maybe.map (\iface -> Dict.set i.name iface dict)
+                                                        )
+                                            )
+                                            (Just Dict.empty)
+                                            m.imports
+                                in
+                                when { imports = imports, own = Decode.decode V1.decodeInterface m.interface } is
+                                    { imports = Just dict, own = Ok v1 } ->
+                                        Just
+                                            { sofar
+                                                | interfaces = Dict.set m.name (I.withImports dict (I.fromV1 v1)) sofar.interfaces
+                                                , exposed =
+                                                    if m.exposed then
+                                                        Array.pushLast m.name sofar.exposed
+
+                                                    else
+                                                        sofar.exposed
+                                            }
+
+                                    _ ->
+                                        Nothing
+                            )
+                )
+                (Just { interfaces = Dict.empty, exposed = [], cores = Nothing, compiled = False, directory = directory })
+                package.modules
+
+
+-- COMPILING A PACKAGE
+
+
+type Foreign
+    = Specific I.Interface
+    | Ambiguous
+
+
+type Status
+    = Local { deps : Array String, modul : Src.Module }
+    | ForeignModule I.Interface
+    | KernelForeign
+
+
+type CrawlError
+    = CrawlCorruption String
+    | CrawlSyntax String
+
+
+{-| `gatherForeignInterfaces`: each name the direct dependencies expose,
+the packages' interfaces in descending order of package, made one or
+ambiguous once core gives way. -}
+foreignsOf : Dict String Artifacts -> Dict String Foreign
+foreignsOf direct =
+    Dict.foldr
+        (\_ artifacts acc ->
+            Array.foldl
+                (\m inner ->
+                    when Dict.get m artifacts.interfaces is
+                        Just iface ->
+                            Dict.set m (Array.pushLast iface (Dict.get m inner |> Maybe.withDefault [])) inner
+
+                        Nothing ->
+                            inner
+                )
+                acc
+                artifacts.exposed
+        )
+        Dict.empty
+        direct
+        |> Dict.map
+            (\name ifaces ->
+                when Array.keepIf (\i -> not (Array.isEmpty (Build.givesWay name [ i.home ]))) ifaces is
+                    [ one ] ->
+                        Specific one
+
+                    [] ->
+                        when ifaces is
+                            [ one ] ->
+                                Specific one
+
+                            _ ->
+                                Ambiguous
+
+                    _ ->
+                        Ambiguous
+            )
+
+
+compilePackage : Build.Io -> String -> String -> Package -> Dict String Artifacts -> Task String (Result Failure Artifacts)
+compilePackage io directory name package direct =
+    let
+        foreigns =
+            foreignsOf direct
+
+        crawled =
+            Array.foldl (\m acc -> crawl name package foreigns Nothing m acc) Dict.empty package.exposed
+
+        syntax =
+            Dict.foldl
+                (\m status acc ->
+                    when status is
+                        Err (CrawlSyntax text) ->
+                            Array.pushLast { name = m, error = text } acc
+
+                        _ ->
+                            acc
+                )
+                []
+                crawled
+
+        corrupt =
+            Dict.foldl
+                (\_ status acc ->
+                    when { acc = acc, status = status } is
+                        { acc = Nothing, status = Err (CrawlCorruption why) } ->
+                            Just why
+
+                        _ ->
+                            acc
+                )
+                Nothing
+                crawled
+    in
+    if not (Array.isEmpty syntax) then
+        Task.succeed (Err { package = name, problem = Syntax syntax })
+
+    else
+        when corrupt is
+            Just why ->
+                Task.succeed (Err { package = name, problem = Corrupt why })
+
+            Nothing ->
+                let
+                    statuses =
+                        Dict.foldl
+                            (\m status acc ->
+                                when status is
+                                    Ok s ->
+                                        Dict.set m s acc
+
+                                    Err _ ->
+                                        acc
+                            )
+                            Dict.empty
+                            crawled
+
+                    compiled =
+                        Dict.foldl (\m _ acc -> compileModule name package statuses [] m acc) { results = Dict.empty, order = [], errors = [] } statuses
+                in
+                if not (Array.isEmpty compiled.errors) then
+                    Task.succeed (Err { package = name, problem = Compile compiled.errors })
+
+                else
+                    write io directory name package compiled
+
+
+{-| `crawlModule`: the module `m` and what it imports, each name once. -}
+crawl : String -> Package -> Dict String Foreign -> Maybe String -> String -> Dict String (Result CrawlError Status) -> Dict String (Result CrawlError Status)
+crawl pkg package foreigns importer m done =
+    if Dict.member m done then
+        done
+
+    else
+        let
+            importedBy =
+                when importer is
+                    Nothing ->
+                        ""
+
+                    Just from ->
+                        ", which " ++ from ++ " imports"
+
+            fromFile source =
+                when Compile.parse pkg source is
+                    Err text ->
+                        Dict.set m (Err (CrawlSyntax text)) done
+
+                    Ok modul ->
+                        when modul.name is
+                            Just actual ->
+                                if actual.value == m then
+                                    let
+                                        deps =
+                                            Array.map (\i -> i.name.value) modul.imports
+                                    in
+                                    Array.foldl (\d acc -> crawl pkg package foreigns (Just m) d acc)
+                                        (Dict.set m (Ok (Local { deps = deps, modul = modul })) done)
+                                        deps
+
+                                else
+                                    Dict.set m (Err (CrawlCorruption ("the file of its module " ++ m ++ " says it is module " ++ actual.value))) done
+
+                            Nothing ->
+                                Dict.set m (Err (CrawlCorruption ("the file of its module " ++ m ++ " has no module header"))) done
+        in
+        when { foreign = Dict.get m foreigns, source = Dict.get m package.sources } is
+            { foreign = Just Ambiguous } ->
+                Dict.set m (Err (CrawlCorruption ("more than one of its dependencies has a module named " ++ m ++ importedBy))) done
+
+            { foreign = Just (Specific iface), source = Nothing } ->
+                Dict.set m (Ok (ForeignModule iface)) done
+
+            { foreign = Just (Specific iface), source = Just source } ->
+                if Array.isEmpty (Build.givesWay m [ iface.home ]) then
+                    fromFile source
+
+                else
+                    Dict.set m (Err (CrawlCorruption (m ++ " is both one of its own modules and a module of one of its dependencies"))) done
+
+            { source = Just source } ->
+                fromFile source
+
+            _ ->
+                if pkg == "core" && String.startsWith "Gren.Kernel." m then
+                    Dict.set m (Ok KernelForeign) done
+
+                else
+                    Dict.set m
+                        (Err
+                            (CrawlCorruption
+                                (when importer is
+                                    Nothing ->
+                                        "it exposes a module named " ++ m ++ ", and has no such module"
+
+                                    Just _ ->
+                                        "neither it nor any of its dependencies has a module named " ++ m ++ importedBy
+                                )
+                            )
+                        )
+                        done
+
+
+type alias Compiled =
+    { results : Dict String (Maybe { interface : Maybe I.Interface, local : Maybe { core : Maybe Bytes, deps : Array String } })
+    , order : Array String
+    , errors : Array { name : String, error : Compile.Error }
+    }
+
+
+{-| The module `m` compiled after its imports, as `Details.compile`
+compiles it: given the interfaces of its imports that have one. A module
+whose import failed is not compiled, and not reported again. -}
+compileModule : String -> Package -> Dict String Status -> Array String -> String -> Compiled -> Compiled
+compileModule pkg package statuses visiting m acc =
+    if Dict.member m acc.results || Array.member m visiting then
+        acc
+
+    else
+        when Dict.get m statuses is
+            Just (Local local) ->
+                let
+                    deps =
+                        Array.keepIf (\d -> Dict.member d statuses) local.deps
+
+                    after =
+                        Array.foldl (\d inner -> compileModule pkg package statuses (Array.pushLast m visiting) d inner) acc deps
+
+                    imported =
+                        Array.foldl
+                            (\d inner ->
+                                when { inner = inner, result = Dict.get d after.results } is
+                                    { inner = Just dict, result = Just (Just r) } ->
+                                        when r.interface is
+                                            Just iface ->
+                                                Just (Dict.set d iface dict)
+
+                                            Nothing ->
+                                                Just dict
+
+                                    _ ->
+                                        Nothing
+                            )
+                            (Just Dict.empty)
+                            deps
+                in
+                when imported is
+                    Nothing ->
+                        { after | results = Dict.set m Nothing after.results }
+
+                    Just ifaces ->
+                        when Compile.compile package.platform False pkg ifaces local.modul is
+                            Err err ->
+                                { after
+                                    | results = Dict.set m Nothing after.results
+                                    , errors = Array.pushLast { name = m, error = err } after.errors
+                                }
+
+                            Ok artifacts ->
+                                { after
+                                    | results =
+                                        Dict.set m
+                                            (Just
+                                                { interface = Just (I.fromModule pkg ifaces artifacts.canonical artifacts.annotations)
+                                                , local = Just { core = Wire.write artifacts.core |> Result.toMaybe, deps = Dict.keys ifaces }
+                                                }
+                                            )
+                                            after.results
+                                    , order = Array.pushLast m after.order
+                                }
+
+            Just (ForeignModule iface) ->
+                { acc | results = Dict.set m (Just { interface = Just iface, local = Nothing }) acc.results }
+
+            Just KernelForeign ->
+                { acc | results = Dict.set m (Just { interface = Nothing, local = Nothing }) acc.results }
+
+            Nothing ->
+                acc
+
+
+{-| Each module's Core, then `package.pb`; nothing at all when a module's
+Core will not encode (`writeDepArtifacts`). -}
+write : Build.Io -> String -> String -> Package -> Compiled -> Task String (Result Failure Artifacts)
+write io directory pkg package compiled =
+    let
+        modules =
+            Array.mapAndKeepJust
+                (\m ->
+                    when Dict.get m compiled.results is
+                        Just (Just { interface = Just iface, local = Just local }) ->
+                            Just { name = m, interface = iface, core = local.core, deps = local.deps }
+
+                        _ ->
+                            Nothing
+                )
+                compiled.order
+
+        interfaces =
+            Array.foldl (\m acc -> Dict.set m.name m.interface acc) Dict.empty modules
+
+        exposed =
+            Array.keepIf (\m -> Dict.member m interfaces) package.exposed
+
+        cores =
+            Array.foldl
+                (\m acc ->
+                    when { acc = acc, core = m.core } is
+                        { acc = Just dict, core = Just bytes } ->
+                            Just (Dict.set m.name bytes dict)
+
+                        _ ->
+                            Nothing
+                )
+                (Just Dict.empty)
+                modules
+
+        artifacts =
+            { interfaces = interfaces, exposed = exposed, cores = cores, compiled = True, directory = directory }
+
+        homeOf d =
+            when Dict.get d compiled.results is
+                Just (Just { interface = Just iface }) ->
+                    iface.home
+
+                _ ->
+                    pkg
+    in
+    when cores is
+        Nothing ->
+            Task.succeed (Ok artifacts)
+
+        Just dict ->
+            let
+                record =
+                    B.Package
+                        { modules =
+                            Array.map
+                                (\m ->
+                                    B.Module
+                                        { name = m.name
+                                        , exposed = Array.member m.name exposed
+                                        , interface =
+                                            m.interface
+                                                |> I.ownOnly { package = pkg, module_ = m.name }
+                                                |> I.toV1
+                                                |> Encode.encode V1.encodeInterface
+                                        , imports = Array.map (\d -> B.Import { name = d, package = homeOf d, unknown_fields = [] }) m.deps
+                                        , core =
+                                            Dict.get m.name dict
+                                                |> Maybe.map
+                                                    (\bytes ->
+                                                        let
+                                                            fp =
+                                                                FP.ofBytes bytes
+                                                        in
+                                                        B.Fingerprint { count = FP.count fp, digest = FP.digest fp, unknown_fields = [] }
+                                                    )
+                                        , unknown_fields = []
+                                        }
+                                )
+                                modules
+                        , unknown_fields = []
+                        }
+            in
+            Dict.foldl (\m bytes acc -> Task.andThen (\_ -> io.write (directory ++ "/" ++ m ++ ".core.pb") bytes) acc) (Task.succeed {}) dict
+                |> Task.andThen (\_ -> io.write (directory ++ "/package.pb") (Encode.encode B.encodePackage record))
+                |> Task.map (\_ -> Ok artifacts)

@@ -34,6 +34,7 @@ run vars fs =
             { read = read fs
             , write = write fs
             , remove = remove fs
+            , makeDirectory = makeDirectory fs
             , now = Time.monotonic
             }
     in
@@ -62,6 +63,13 @@ write fs path data =
 remove : FileSystem.Permission -> String -> Task String {}
 remove fs path =
     FileSystem.remove fs { recursive = False } (Path.fromPosixString path)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\_ -> {})
+
+
+makeDirectory : FileSystem.Permission -> String -> Task String {}
+makeDirectory fs path =
+    FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString path)
         |> Task.mapError FileSystem.errorToString
         |> Task.map (\_ -> {})
 
