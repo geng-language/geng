@@ -1,0 +1,58 @@
+module Main exposing (main)
+
+{-| `Prints` on node. `BUILD_LIST` names a file of lines, each a captured
+command's file; each one's fingerprints are written beside it, with
+`.prints.txt` added to its name.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path
+import Node
+import Prints
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Node.getEnvironmentVariables
+        |> Task.andThen (\vars -> Task.await FileSystem.initialize (run vars))
+        |> Task.onError
+            (\problem ->
+                Console.writeErr (problem ++ "\n")
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+            )
+
+
+run : Dict String String -> FileSystem.Permission -> Task String {}
+run vars fs =
+    let
+        io =
+            { read = read fs
+            , write = write fs
+            , now = Time.monotonic
+            }
+    in
+    Task.await (read fs (Dict.get "BUILD_LIST" vars |> Maybe.withDefault "")) <| \list ->
+        (Bytes.toString list |> Maybe.withDefault "")
+            |> String.lines
+            |> Array.keepIf (\line -> not (String.isEmpty line))
+            |> Array.map (\file -> Prints.run io file (file ++ ".prints.txt"))
+            |> Task.sequence
+            |> Task.map (\_ -> {})
+
+
+read : FileSystem.Permission -> String -> Task String Bytes
+read fs file =
+    FileSystem.readFile fs (Path.fromPosixString file)
+        |> Task.mapError FileSystem.errorToString
+
+
+write : FileSystem.Permission -> String -> Bytes -> Task String {}
+write fs path data =
+    FileSystem.writeFile fs data (Path.fromPosixString path)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\_ -> {})

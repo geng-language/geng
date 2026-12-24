@@ -1,0 +1,246 @@
+module Geng.Front.Fingerprint exposing
+    ( Fingerprint
+    , Package
+    , bytes
+    , chars
+    , count
+    , dependencyFingerprint
+    , digest
+    , empty
+    , fingerprint
+    , ofBytes
+    , packageFingerprints
+    , toHex
+    , toName
+    , word64
+    )
+
+{-| What a build was made from, as a number: the binary's `Gren.Fingerprint`
+and its `Gren.Details.packageFingerprints`, feed for feed (Dnene208).
+
+A fingerprint is the count of bytes fed in and a SHA-256 chain over them: each
+run of bytes replaces the digest with SHA-256 over the digest before it, the
+run's length as eight bytes least significant first, and the run. A file name
+in the shared cache carries the count and 128 bits of the digest (`toName`).
+
+@docs Fingerprint, empty, bytes, chars, word64, fingerprint, ofBytes
+@docs count, digest, toHex, toName
+@docs Package, packageFingerprints, dependencyFingerprint
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+import Dict exposing (Dict)
+import Geng.Front.Sha256 as Sha256
+import UInt32
+import UInt64
+
+
+{-| How many bytes went in, and the 32 bytes of the chain over them.
+-}
+type Fingerprint
+    = Fingerprint { count : UInt64, digest : Bytes }
+
+
+{-| Nothing fed in yet: no bytes, and a digest of 32 zero bytes.
+-}
+empty : Fingerprint
+empty =
+    Fingerprint
+        { count = 0
+        , digest = Encode.encode (Encode.sequence (Array.repeat 32 (Encode.unsignedInt8 0)))
+        }
+
+
+{-| Feed a run of bytes, its length first, so the fold is injective over a
+sequence of runs.
+-}
+bytes : Bytes -> Fingerprint -> Fingerprint
+bytes run (Fingerprint fp) =
+    let
+        n =
+            UInt64.fromInt (Bytes.length run)
+    in
+    Fingerprint
+        { count = fp.count + 8 + n
+        , digest = Sha256.hash (Bytes.flatten [ fp.digest, le64 n, run ])
+        }
+
+
+{-| Feed text, as its UTF-8 bytes, length first.
+-}
+chars : String -> Fingerprint -> Fingerprint
+chars text =
+    bytes (Bytes.fromString text)
+
+
+{-| Feed a number, as eight bytes, least significant first.
+-}
+word64 : UInt64 -> Fingerprint -> Fingerprint
+word64 n (Fingerprint fp) =
+    Fingerprint
+        { count = fp.count + 8
+        , digest = Sha256.hash (Bytes.flatten [ fp.digest, le64 n ])
+        }
+
+
+{-| Feed another fingerprint, its count and its whole digest: what makes a
+package's fingerprint a Merkle hash over its dependencies'.
+-}
+fingerprint : Fingerprint -> Fingerprint -> Fingerprint
+fingerprint (Fingerprint other) fp =
+    bytes other.digest (word64 other.count fp)
+
+
+{-| One run of bytes and nothing else.
+-}
+ofBytes : Bytes -> Fingerprint
+ofBytes run =
+    bytes run empty
+
+
+{-| The count of bytes fed in.
+-}
+count : Fingerprint -> UInt64
+count (Fingerprint fp) =
+    fp.count
+
+
+{-| The 32 bytes of the digest.
+-}
+digest : Fingerprint -> Bytes
+digest (Fingerprint fp) =
+    fp.digest
+
+
+{-| The first 64 bits of the digest, as sixteen hex digits.
+-}
+toHex : Fingerprint -> String
+toHex (Fingerprint fp) =
+    Bytes.toHexString { padding = False } (Bytes.slice 0 8 fp.digest)
+
+
+{-| The count as sixteen hex digits, a dash, and 128 bits of the digest: the
+name of a dependency's file in the shared cache.
+-}
+toName : Fingerprint -> String
+toName (Fingerprint fp) =
+    Bytes.toHexString { padding = False } (be64 fp.count)
+        ++ "-"
+        ++ Bytes.toHexString { padding = False } (Bytes.slice 0 16 fp.digest)
+
+
+le64 : UInt64 -> Bytes
+le64 n =
+    Encode.encode
+        (Encode.sequence
+            [ Encode.unsignedInt32 Bytes.LE (UInt32.fromUInt64Wrap n)
+            , Encode.unsignedInt32 Bytes.LE (UInt32.fromUInt64Wrap (Bitwise.shiftRightZfBy 32 n))
+            ]
+        )
+
+
+be64 : UInt64 -> Bytes
+be64 n =
+    Encode.encode
+        (Encode.sequence
+            [ Encode.unsignedInt32 Bytes.BE (UInt32.fromUInt64Wrap (Bitwise.shiftRightZfBy 32 n))
+            , Encode.unsignedInt32 Bytes.BE (UInt32.fromUInt64Wrap n)
+            ]
+        )
+
+
+-- PACKAGES
+
+
+{-| What of a dependency its fingerprint covers: its name and version, for a
+package its manifest's exposed modules and platform (Nothing for an
+application, which `build` refuses), its sources by module name, and the names
+of its direct dependencies, `core` among them for every package but `core`.
+-}
+type alias Package =
+    { version : String
+    , manifest : Maybe { exposed : Array String, platform : String }
+    , sources : Dict String Bytes
+    , dependencies : Array String
+    }
+
+
+{-| Every package's fingerprint: its name, version, manifest and sources, then
+the fingerprints of its direct dependencies in the solution, in name order.
+The graph is acyclic, as the binary assumes; each is made once.
+-}
+packageFingerprints : Dict String Package -> Dict String Fingerprint
+packageFingerprints solution =
+    Dict.foldl (\name _ done -> (ensure solution name done).done) Dict.empty solution
+
+
+ensure : Dict String Package -> String -> Dict String Fingerprint -> { done : Dict String Fingerprint, print : Fingerprint }
+ensure solution name done =
+    when Dict.get name done is
+        Just print ->
+            { done = done, print = print }
+
+        Nothing ->
+            when Dict.get name solution is
+                Nothing ->
+                    { done = done, print = empty }
+
+                Just package ->
+                    let
+                        named =
+                            chars package.version (chars name empty)
+
+                        manifested =
+                            when package.manifest is
+                                Nothing ->
+                                    named
+
+                                Just manifest ->
+                                    let
+                                        exposed =
+                                            Array.sort manifest.exposed
+
+                                        listed =
+                                            Array.foldl chars (word64 (UInt64.fromInt (Array.length exposed)) named) exposed
+                                    in
+                                    chars manifest.platform listed
+
+                        sourced =
+                            Dict.foldl (\moduleName source acc -> bytes source (chars moduleName acc)) manifested package.sources
+
+                        direct =
+                            Array.foldl
+                                (\dep acc ->
+                                    if Dict.member dep solution then
+                                        Dict.set dep {} acc
+
+                                    else
+                                        acc
+                                )
+                                Dict.empty
+                                package.dependencies
+
+                        folded =
+                            Dict.foldl
+                                (\dep _ acc ->
+                                    let
+                                        sub =
+                                            ensure solution dep acc.done
+                                    in
+                                    { done = sub.done, print = fingerprint sub.print (chars dep acc.print) }
+                                )
+                                { done = done, print = sourced }
+                                direct
+                    in
+                    { done = Dict.set name folded.print folded.done, print = folded.print }
+
+
+{-| The whole dependency set as one number, for the project's `d.dat`: each
+package's name and fingerprint, in name order.
+-}
+dependencyFingerprint : Dict String Fingerprint -> Fingerprint
+dependencyFingerprint prints =
+    Dict.foldl (\name print acc -> fingerprint print (chars name acc)) empty prints

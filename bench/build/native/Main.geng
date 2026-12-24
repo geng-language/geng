@@ -1,0 +1,55 @@
+module Main exposing (main)
+
+{-| `Prints` as a native executable over `os`: the node driver's
+`BUILD_LIST`, and the same files written.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict
+import Os.Env
+import Os.Error
+import Os.File as File
+import Os.Path as Path
+import Prints
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Task.await Os.Env.getEnvironmentVariables <| \vars ->
+    Task.await File.initialize <| \fs ->
+        let
+            io =
+                { read = read fs
+                , write = write fs
+                , now = Time.monotonic
+                }
+        in
+        (Task.await (read fs (Dict.get "BUILD_LIST" vars |> Maybe.withDefault "")) <| \list ->
+            (Bytes.toString list |> Maybe.withDefault "")
+                |> String.lines
+                |> Array.keepIf (\line -> not (String.isEmpty line))
+                |> Array.map (\file -> Prints.run io file (file ++ ".prints.txt"))
+                |> Task.sequence
+                |> Task.map (\_ -> {})
+        )
+            |> Task.onError
+                (\problem ->
+                    Console.writeErr (problem ++ "\n")
+                        |> Task.andThen (\_ -> Os.Env.setExitCode 1)
+                )
+
+
+read : File.Permission -> String -> Task String Bytes
+read fs file =
+    File.readFile fs (Path.fromString file)
+        |> Task.mapError Os.Error.toString
+
+
+write : File.Permission -> String -> Bytes -> Task String {}
+write fs path data =
+    File.writeFile fs data (Path.fromString path)
+        |> Task.mapError Os.Error.toString
+        |> Task.map (\_ -> {})

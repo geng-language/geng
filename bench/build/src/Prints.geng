@@ -1,0 +1,140 @@
+module Prints exposing (Io, run)
+
+{-| What both drivers run on one captured command (geng-lang
+`m4-self-host.md` §SH49): the JSON the command line gives the binary, its
+dependencies made `Geng.Front.Fingerprint.Package`s, and each one's
+fingerprint written as the name of its file in the shared cache, then the
+whole set's, as the project's `d.dat` records it.
+
+The file written has a line per package, `<name> <version> <toName>`, then
+`project <toName> <digest>` for the set, then `hash <ms> <bytes>`: the
+milliseconds the fingerprints took, the JSON's decoding not counted, and
+the bytes fed to SHA-256 by the packages' own feeds.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Front.Fingerprint as FP
+import Int64
+import Json.Decode as D
+import Task exposing (Task)
+import Time
+import UInt64
+
+
+{-| What a driver gives `run`: its files and its clock. -}
+type alias Io =
+    { read : String -> Task String Bytes
+    , write : String -> Bytes -> Task String {}
+    , now : Task String Time.Duration
+    }
+
+
+{-| The command in the file `from`, its fingerprints written to `to`. -}
+run : Io -> String -> String -> Task String {}
+run io from to =
+    Task.await (io.read from) <| \data ->
+        -- The command is the first line; the command line writes `go` after it.
+        when D.decodeString command (Bytes.toString data |> Maybe.withDefault "" |> String.lines |> Array.first |> Maybe.withDefault "") is
+            Err problem ->
+                Task.fail (from ++ ": " ++ D.errorToString problem)
+
+            Ok packages ->
+                Task.await io.now <| \t0 ->
+                    let
+                        prints =
+                            FP.packageFingerprints (Dict.map (\_ p -> p.package) packages)
+
+                        project =
+                            FP.dependencyFingerprint prints
+                    in
+                    Task.await io.now <| \t1 ->
+                        let
+                            fed =
+                                Dict.foldl (\_ p acc -> acc + UInt64.toInt (FP.count p)) 0 prints
+
+                            lines =
+                                Dict.foldl
+                                    (\name print acc ->
+                                        let
+                                            version =
+                                                Dict.get name packages |> Maybe.map .package |> Maybe.map .version |> Maybe.withDefault ""
+                                        in
+                                        Array.pushLast (name ++ " " ++ version ++ " " ++ FP.toName print) acc
+                                    )
+                                    []
+                                    prints
+                        in
+                        io.write to
+                            (Bytes.fromString
+                                (String.join "\n" lines
+                                    ++ "\nproject "
+                                    ++ FP.toName project
+                                    ++ " "
+                                    ++ Bytes.toHexString { padding = False } (FP.digest project)
+                                    ++ "\nhash "
+                                    ++ String.fromInt (Int64.toInt (Time.inMilliseconds t1 - Time.inMilliseconds t0))
+                                    ++ " "
+                                    ++ String.fromInt fed
+                                    ++ "\n"
+                                )
+                            )
+
+
+type alias Dependency =
+    { package : FP.Package }
+
+
+command : D.Decoder (Dict String Dependency)
+command =
+    D.field "dependencies" (D.dict dependency)
+
+
+dependency : D.Decoder Dependency
+dependency =
+    D.map2 (\read sources -> { package = { read | sources = Dict.map (\_ text -> Bytes.fromString text) sources } })
+        (D.field "outline" outline)
+        (D.field "sources" (D.dict D.string))
+
+
+{-| A dependency's outline as `Gren.Details.packageFingerprints` reads it:
+an application has version 1.0.0 and no manifest or dependencies, and a
+package's dependencies are its manifest's with `core` (Gren.Details's
+`directDependencies`).
+-}
+outline : D.Decoder FP.Package
+outline =
+    D.field "type" D.string
+        |> D.andThen
+            (\kind ->
+                if kind == "application" then
+                    D.succeed { version = "1.0.0", manifest = Nothing, sources = Dict.empty, dependencies = [] }
+
+                else
+                    D.map5
+                        (\name version platform modules deps ->
+                            { version = version
+                            , manifest = Just { exposed = modules, platform = platform }
+                            , sources = Dict.empty
+                            , dependencies =
+                                if name == "core" || Array.member "core" deps then
+                                    deps
+
+                                else
+                                    Array.pushLast "core" deps
+                            }
+                        )
+                        (D.field "name" D.string)
+                        (D.field "version" D.string)
+                        (D.field "platform" D.string)
+                        (D.field "exposed-modules" exposed)
+                        (D.field "dependencies" (D.dict D.value |> D.map Dict.keys))
+            )
+
+
+exposed : D.Decoder (Array String)
+exposed =
+    D.oneOf
+        [ D.array D.string
+        , D.dict (D.array D.string) |> D.map (\groups -> Dict.foldl (\_ names acc -> acc ++ names) [] groups)
+        ]
