@@ -93,6 +93,7 @@ data Elaboration = Elaboration
     -- to have one.
     _inferred :: Inferred
   }
+  deriving (Show)
 
 type Uses =
   Map.Map Can.NodeId Use
@@ -130,6 +131,7 @@ data Answer
     Defaulted [Substitution]
   | -- | Uses that cannot be elaborated at all.
     Refused (NE.List E.Error)
+  deriving (Show)
 
 -- | §0's rule applied to one definition's variables.
 --
@@ -149,6 +151,7 @@ data Substitution = Substitution
     _sNodes :: [Can.NodeId],
     _sTypes :: Map.Map Name Can.Type
   }
+  deriving (Show)
 
 -- | What one use of a constrained name elaborates to.
 data Use
@@ -162,6 +165,7 @@ data Use
   | -- | Any other use of a name whose annotation is constrained: the witnesses
     -- to apply it to. Never empty.
     Applied [Witness]
+  deriving (Show)
 
 -- | An instance, as a value a call site can hand over.
 data Witness
@@ -205,6 +209,7 @@ data Witness
     -- instance of it is written, so its holes are the type variables alone,
     -- and a backend generates a check over Geng's own representation of @t@.
     FromMigrate [(Can.Type, Witness)] Can.Type Can.Type
+  deriving (Show)
 
 -- WHAT GOES IN
 

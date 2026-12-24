@@ -9051,6 +9051,8 @@ every milestone piece starts (a survey that is meant to find things):
       (§SH43): 113.9 s on puritty's `Main`, against §SH12's 69.1 s, where
       natively the same comparison is 16.0 s against 14.9 s. Not bisected;
       the node version moved from 22.22.3 to 22.24.0 between them.
+      Both node items are notes, not work (Gilbert, 2026-12-23): node is the
+      host only until P5's native one, so the slowdown is temporary.
 - [ ] **An accessor whose field is a function crashes Core's lowering**
       (found in `m4-self-host.md` §SH41, 2026-12-23). `apply : { f : Int ->
       Int } -> Int -> Int` with `apply = .f` typechecks, then the compiler

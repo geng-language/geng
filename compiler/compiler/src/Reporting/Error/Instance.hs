@@ -41,6 +41,7 @@ import Reporting.Report qualified as Report
 data Wanted
   = ForMethod Name.Name
   | ForValue Name.Name
+  deriving (Show)
 
 data Error
   = -- | The class, the type it has to hold at, and the chain of instances being
@@ -60,6 +61,7 @@ data Error
     ValueContext A.Region Wanted Can.Class Name.Name Name.Name [(Can.Class, Can.Type)]
   | -- | A class method whose own signature names a second class.
     MethodContext A.Region Name.Name Can.Class Can.Class
+  deriving (Show)
 
 -- TO REPORT
 

@@ -14,6 +14,8 @@ import Core.Dump qualified as Dump
 import Core.Lower.Module qualified as Lower
 import Core.Lower.Type qualified as LowerType
 import Core.Pretty qualified as Pretty
+import Core.Wire qualified as Wire
+import Data.ByteString qualified as BS
 import Data.List qualified as List
 import Data.Map qualified as Map
 import Data.Maybe qualified as Maybe
@@ -22,6 +24,7 @@ import Data.NonEmptyList qualified as NE
 import Data.OneOrMore qualified as OneOrMore
 import Data.Word (Word16)
 import Environment qualified
+import Gren.FrontTimes qualified as FrontTimes
 import Gren.Interface qualified as I
 import Gren.InterfaceDump qualified as InterfaceDump
 import Gren.ModuleName qualified as ModuleName
@@ -70,7 +73,8 @@ compile platform application pkg ifaces modul =
     canonical <- NodeId.number <$> canonicalize pkg ifaces modul
     () <- dumpCanonical canonical
     () <- checkCapabilities application pkg ifaces canonical
-    Type.Solved solved nodeTypes coreNodeTypes defaults literalWidths <- typeCheck ifaces modul canonical
+    typed@(Type.Solved solved nodeTypes coreNodeTypes defaults literalWidths) <- typeCheck ifaces modul canonical
+    () <- laterTimes platform application pkg ifaces modul canonical typed
     () <- checkNodeTypes canonical nodeTypes
     -- Before the annotations, because half of one may come from it: an
     -- unannotated definition's open constraints are the elaborator's answer
@@ -85,6 +89,42 @@ compile platform application pkg ifaces modul =
     let core = Lower.lower platform annotations nodeTypes' coreNodeTypes' elaboration canonical
     () <- dumpCore canonical core
     return (Artifacts canonical annotations nodeTypes' core)
+
+-- | What comes after the solve, run again from the solve's result and timed,
+-- if @GENG_DUMP_FRONT_TIMES@ names a directory ("Gren.FrontTimes", geng-lang
+-- @m4-self-host.md@ §SH44): @<Module>.later.ns@. The solver's Core node
+-- types are lazy, so they are forced first, as @core-types@, and are not
+-- counted as the lowering's.
+laterTimes :: P.Platform -> Bool -> Pkg.Name -> Map.Map ModuleName.Raw I.Interface -> Src.Module -> Can.Module -> Type.Solved -> Either E.Error ()
+laterTimes platform application pkg ifaces modul canonical (Type.Solved solved nodeTypes coreNodeTypes defaults literalWidths) =
+  case FrontTimes.directory of
+    Nothing ->
+      Right ()
+    Just dir ->
+      unsafePerformIO $
+        do
+          let home = Can._name canonical
+          coreTypes <- FrontTimes.forced (return coreNodeTypes) (return . sum . map Core.typeId . Map.elems)
+          let resolved = resolveInstances modul ifaces canonical defaults solved nodeTypes coreNodeTypes
+          resolve <- FrontTimes.forced (return resolved) (return . either (const 0) (\(e, _, _, _) -> length (show e)))
+          case resolved of
+            Left _ ->
+              FrontTimes.write dir home "later" [("core-types", coreTypes), ("resolve", resolve)]
+            Right (elaboration, solved', nodeTypes', coreNodeTypes') ->
+              do
+                let annotations = withContexts canonical (Resolve._inferred elaboration) solved'
+                    outcome = either (const (1 :: Int)) (const 0)
+                    checks =
+                      [ checkCapabilities application pkg ifaces canonical,
+                        nitpick canonical,
+                        checkLiterals literalWidths,
+                        checkMain platform modul annotations canonical
+                      ]
+                checked <- FrontTimes.forced (return checks) (return . sum . map outcome)
+                let core = Lower.lower platform annotations nodeTypes' coreNodeTypes' elaboration canonical
+                lowered <- FrontTimes.forced (return core) (return . either length BS.length . Wire.encode)
+                FrontTimes.write dir home "later" [("core-types", coreTypes), ("resolve", resolve), ("checks", checked), ("lower", lowered)]
+          return (Right ())
 
 -- | Put each open context back on the annotation the solver produced.
 --

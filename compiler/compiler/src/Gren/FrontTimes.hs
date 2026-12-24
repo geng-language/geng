@@ -9,7 +9,12 @@
 -- and @constrain-solve@, the constraint made and solved: a phase's name, a
 -- space and its nanoseconds by the monotonic clock. A module canonicalize
 -- refuses has no @constrain-solve@ line, and one the parser refuses writes
--- nothing.
+-- nothing. "Compile" writes @<Module>.later.ns@ too, for what comes after the
+-- solve (P4 step 3, §SH44): @core-types@ (the solver's lazy Core node
+-- types), @resolve@ (the instances, defaulting's rounds
+-- and the elaboration, forced by its 'show'), @checks@ (capabilities,
+-- patterns, literals and @main@) and @lower@ (the module's Core, forced by
+-- its wire encoding).
 --
 -- Each phase runs again from its input, beside the build's own, so that
 -- it is timed from nothing evaluated. The Haskell is lazy and the clock
@@ -24,6 +29,8 @@ module Gren.FrontTimes
   ( directory,
     parse,
     front,
+    forced,
+    write,
   )
 where
 
