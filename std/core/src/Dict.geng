@@ -20,6 +20,7 @@ module Dict exposing
     , map
     , mapAndKeepJust
     , member
+    , memberCounts
     , merge
     , partition
     , remove
@@ -84,11 +85,19 @@ reads only their common prefix.
 
 @docs fromStringPairs
 
+
+## Facts
+
+A fact the refinement checker is given and does not prove, called as a fact
+of its own where a refinement needs it (`geng help refinements`).
+
+@docs memberCounts
+
 -}
 
 import Array exposing (Array)
 import Array.Builder
-import Basics exposing ((&&), (*), (+), (<), (<|), (==), (>), (>=), (|>), (||), Bool(..), Eq, Int, Ord, Order(..), not)
+import Basics exposing ((&&), (*), (+), (<), (<=), (<|), (==), (>), (>=), (|>), (||), Bool(..), Eq, Int, Ord, Order(..), not)
 import Inspect exposing (Inspect)
 import Maybe exposing (Maybe(..))
 import String exposing (String)
@@ -201,6 +210,21 @@ member key dict =
 
         Nothing ->
             False
+
+
+{-| A dictionary with `key` in it has at least one entry: after `_ =
+Dict.memberCounts key d`, the refinement checker knows `1 <= Dict.count d`.
+
+It is an axiom, assumed and not proved, which holds of every `Ord` that is a
+total order. It costs nothing: the call is pure and its answer is read by
+nothing.
+
+-}
+@lemma
+@trusted
+memberCounts : (key : k) -> (d : Dict k v where Dict.member key d) -> ({} where 1 <= Dict.count d)
+memberCounts _ _ =
+    {}
 
 
 {-| Determine the number of key-value pairs in the dictionary.

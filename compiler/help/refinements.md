@@ -1188,6 +1188,11 @@ Elsewhere in `core`:
   a key. These four are `@trusted` (below): they hold of every `Ord` that
   is a total order, as `Set` and `Dict` need anyway, and a hand-written
   `compare` that is not one makes them false.
+- A set with `x` in it has at least one member, and a dictionary with a
+  key at least one entry, but only where you say so: `_ =
+  Set.memberCounts x s` and `_ = Dict.memberCounts key d` are axioms,
+  lemmas the standard library assumes (`@lemma @trusted`, below), and
+  after one the checker knows `1 <= Set.count s` or `1 <= Dict.count d`.
 - Two strings, arrays or dictionaries that are equal have one size, and
   two empty ones are equal: `sep == ""` is `String.count sep == 0` to the
   checker.

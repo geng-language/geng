@@ -11847,7 +11847,8 @@ the way to build the first Geng-written compiler from source.
       (`m4-lemmas.md` §LM15): a counterexample can give `Dict.count d = 0`
       with `k` a member of `d`. Nothing says a member makes a count of at
       least 1, nor that no value is a member of an empty one. A lemma for
-      `@lemma`.
+      `@lemma`. The first half is said, when asked, by §LM21's
+      `Set.memberCounts` and `Dict.memberCounts`; the second is not yet.
 - [x] **Three faults in how a refused goal is shown** (`m4-lemmas.md`
       §LM15):
       - a counterexample names a `Dict`'s keys `v2#keys`, where it should
@@ -11865,9 +11866,9 @@ the way to build the first Geng-written compiler from source.
       stays within Int: refuted`. Owing it is sound. The line names the
       caller at a span in `twice`'s body, and the argument is in two pairs
       of parentheses.
-- [ ] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
-      `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`, the
-      next checkpoint.
+- [x] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
+      `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`.
+      Closed on `proofs` by §LM21.
 - [ ] **A product of sums is not expanded** (`m4-lemmas.md` §LM19):
       `sumToFormula`, `2 * sumTo n == n * (n + 1)`, is undecided in
       `corpus/refine/recursive-measures`, since its hypothesis holds

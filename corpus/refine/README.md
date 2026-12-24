@@ -30,6 +30,10 @@ nothing calls, which is given no inferred invariant and is refused, and one
 whose inferred invariant rules out its recursive calls, whose lines say
 `never reached`.
 
+`axioms/` holds the standard library's first axioms, `Set.memberCounts`
+and `Dict.memberCounts` (`docs/m4-lemmas.md` §LM21): a count of at least 1
+proved with each, and refused without it.
+
 `lemmas/` is `@lemma`'s case (`docs/m4-lemmas.md` §LM20): a lemma whose
 answer is written `({} where P)`, proved by induction, a function proved
 with it called as a fact, and its answer read and the lemma passed as a

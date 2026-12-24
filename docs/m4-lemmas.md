@@ -12,7 +12,8 @@ to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 what `@lemma` would add and proposes it with `@reflect`; §LM18 asks.
 §LM19 builds the first part of the answer: a measure of an `Int` that calls
 itself, and lemmas about it proved by induction. §LM20 builds `@lemma`
-itself, with its answer written `({} where P)`.
+itself, with its answer written `({} where P)`. §LM21 writes the standard
+library's first axioms.
 
 ## LM1 · The answer
 
@@ -1197,7 +1198,7 @@ P)` is still accepted.
 answering a named `{}`, which still works and is what §LM19 measured.
 
 **Not yet:** the standard library's axioms, `Set.memberCounts` and
-`Dict.memberCounts` (Dbee18), the next checkpoint.
+`Dict.memberCounts` (Dbee18), which §LM21 writes.
 
 **Found while measuring it.** Called in code with nothing known of its
 argument, a recursive measure's unfolding owes its body's arithmetic where a
@@ -1208,6 +1209,49 @@ holds only if the sum does not wrap, and one level down nothing bounds
 the register:
 - the line is attributed to `useIt` at a span inside `twice`'s body;
 - the call reads `twice ((k - 1))`.
+
+## LM21 · The standard library's first axioms (step 5, third part)
+
+Dbee18's first two axioms are written, in `core`'s `Set` and `Dict`:
+
+```geng
+@lemma
+@trusted
+memberCounts : (x : a) -> (s : Set a where Set.member x s) -> ({} where 1 <= Set.count s)
+memberCounts _ _ =
+    {}
+```
+
+`Dict.memberCounts key d` says the same of a key, `1 <= Dict.count d`.
+Each is documented in a `Facts` section of its module's docs.
+
+**What it measured** (`corpus/refine/axioms`):
+- with `_ = Set.memberCounts user s`, `1 <= Set.count s` is proved;
+- without it, refuted with `Set.count s = 0`, as §LM15's register item
+  found;
+- the same holds for `Dict`.
+
+Each axiom asks its argument's refinement of the caller, `Set.member x s`,
+as any lemma's call does. The checker applies neither unasked (Dbee17), so
+a program that needs the fact writes the call.
+
+Its line in `core`'s report is `@trusted`'s, `what memberCounts promises of
+its result: not checked: it is declared @trusted`. Like the four contracts
+of §LM15, the two hold of every `Ord` that is a total order (Dbee15), and
+the register keeps that caveat.
+
+**Recorded again:**
+- `corpus/refine/core`: the two axioms' lines, and lines moved;
+- `compiler/core-proved`;
+- the core-golden hashes of `core.Dict` and `core.Set`;
+- the wire gate's `COVERAGE.txt` and `SIZES.txt`, whose counts moved with
+  the two modules' Core.
+
+Each module also imports `(<=)` from `Basics`, for the axiom's predicate.
+
+**Not yet:** that no value is a member of an empty container, the other
+half of §LM15's item. It is an axiom of the same kind, and none of these
+cases needs it.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
