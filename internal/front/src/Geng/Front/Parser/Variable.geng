@@ -1,0 +1,475 @@
+module Geng.Front.Parser.Variable exposing
+    ( Upper(..)
+    , chompInnerChars
+    , chompLower
+    , foreignAlpha
+    , foreignUpper
+    , getInnerWidth
+    , getUpperWidth
+    , isReservedWord
+    , lower
+    , moduleName
+    , upper
+    )
+
+{-| `Parse/Variable.hs` (geng-lang `m4-self-host.md` §SH54): names. Above
+ASCII, what a letter is comes from `Geng.Front.Parser.Letters`, the table
+the Haskell's `Parse.Letters` is generated beside (§T23).
+
+@docs Upper, upper, lower, isReservedWord, moduleName, foreignUpper, foreignAlpha, chompLower, chompInnerChars, getUpperWidth, getInnerWidth
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import Geng.Front.Parser.Letters as Letters
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Src as Src
+
+
+type alias Chomped =
+    { pos : Int, col : Int }
+
+
+{-| A capitalized name. -}
+upper : (Int -> Int -> x) -> P.Parser x String
+upper toError =
+    P.Parser
+        (\state ->
+            let
+                chomped =
+                    chompUpper state.src state.pos state.end state.col
+            in
+            if state.pos == chomped.pos then
+                P.Eerr { row = state.row, col = state.col, toError = toError }
+
+            else
+                P.Cok { value = P.slice state.src state.pos chomped.pos, state = { state | pos = chomped.pos, col = chomped.col } }
+        )
+
+
+{-| A lower-case name that is not a reserved word. -}
+lower : (Int -> Int -> x) -> P.Parser x String
+lower toError =
+    P.Parser
+        (\state ->
+            let
+                chomped =
+                    chompLower state.src state.pos state.end state.col
+            in
+            if state.pos == chomped.pos then
+                P.Eerr { row = state.row, col = state.col, toError = toError }
+
+            else
+                let
+                    name =
+                        P.slice state.src state.pos chomped.pos
+                in
+                if isReservedWord name then
+                    P.Eerr { row = state.row, col = state.col, toError = toError }
+
+                else
+                    P.Cok { value = name, state = { state | pos = chomped.pos, col = chomped.col } }
+        )
+
+
+{-| -}
+isReservedWord : String -> Bool
+isReservedWord name =
+    when name is
+        "if" ->
+            True
+
+        "then" ->
+            True
+
+        "else" ->
+            True
+
+        "when" ->
+            True
+
+        "is" ->
+            True
+
+        "meant" ->
+            True
+
+        "let" ->
+            True
+
+        "in" ->
+            True
+
+        "type" ->
+            True
+
+        "module" ->
+            True
+
+        "where" ->
+            True
+
+        "import" ->
+            True
+
+        "exposing" ->
+            True
+
+        "as" ->
+            True
+
+        _ ->
+            False
+
+
+-- MODULE NAME
+
+
+{-| Dot-separated capitalized names, each of ASCII letters and digits
+(D171). -}
+moduleName : (Int -> Int -> x) -> P.Parser x String
+moduleName toError =
+    P.Parser
+        (\state ->
+            let
+                first =
+                    chompUpper state.src state.pos state.end state.col
+            in
+            if state.pos == first.pos then
+                P.Eerr { row = state.row, col = state.col, toError = toError }
+
+            else
+                let
+                    rest =
+                        moduleNameHelp state.src first.pos state.end first.col
+                in
+                if rest.good then
+                    let
+                        name =
+                            P.slice state.src state.pos rest.pos
+                    in
+                    if isAsciiModuleName name then
+                        P.Cok { value = name, state = { state | pos = rest.pos, col = rest.col } }
+
+                    else
+                        P.Cerr { row = state.row, col = state.col, toError = toError }
+
+                else
+                    P.Cerr { row = state.row, col = rest.col, toError = toError }
+        )
+
+
+isAsciiModuleName : String -> Bool
+isAsciiModuleName name =
+    String.split "." name |> Array.all isAsciiSegment
+
+
+isAsciiSegment : String -> Bool
+isAsciiSegment segment =
+    when String.popFirst segment is
+        Just { first, rest } ->
+            Char.isUpper first && Char.toCode first < 128 && String.all (\c -> Char.toCode c < 128 && Char.isAlphaNum c) rest
+
+        Nothing ->
+            False
+
+
+moduleNameHelp : Bytes -> Int -> Int -> Int -> { good : Bool, pos : Int, col : Int }
+moduleNameHelp src pos end col =
+    if isDot src pos end then
+        let
+            next =
+                chompUpper src (pos + 1) end (col + 1)
+        in
+        if next.pos == pos + 1 then
+            { good = False, pos = next.pos, col = next.col }
+
+        else
+            moduleNameHelp src next.pos end next.col
+
+    else
+        { good = True, pos = pos, col = col }
+
+
+-- FOREIGN UPPER
+
+
+{-| -}
+type Upper
+    = Unqualified String
+    | Qualified { home : String, name : String }
+
+
+{-| A capitalized name, perhaps qualified. -}
+foreignUpper : (Int -> Int -> x) -> P.Parser x Upper
+foreignUpper toError =
+    P.Parser
+        (\state ->
+            let
+                found =
+                    foreignUpperHelp state.src state.pos state.end state.col
+            in
+            if found.start == found.end then
+                P.Eerr { row = state.row, col = found.col, toError = toError }
+
+            else
+                let
+                    name =
+                        P.slice state.src found.start found.end
+
+                    upperName =
+                        if found.start == state.pos then
+                            Unqualified name
+
+                        else
+                            Qualified { home = P.slice state.src state.pos (found.start - 1), name = name }
+                in
+                P.Cok { value = upperName, state = { state | pos = found.end, col = found.col } }
+        )
+
+
+foreignUpperHelp : Bytes -> Int -> Int -> Int -> { start : Int, end : Int, col : Int }
+foreignUpperHelp src pos end col =
+    let
+        chomped =
+            chompUpper src pos end col
+    in
+    if pos == chomped.pos then
+        { start = pos, end = pos, col = col }
+
+    else if isDot src chomped.pos end then
+        foreignUpperHelp src (chomped.pos + 1) end (chomped.col + 1)
+
+    else
+        { start = pos, end = chomped.pos, col = chomped.col }
+
+
+-- FOREIGN ALPHA
+
+
+{-| A name, perhaps qualified, as the variable it is. -}
+foreignAlpha : (Int -> Int -> x) -> P.Parser x Src.Expr_
+foreignAlpha toError =
+    P.Parser
+        (\state ->
+            let
+                found =
+                    foreignAlphaHelp state.src state.pos state.end state.col
+            in
+            if found.start == found.end then
+                P.Eerr { row = state.row, col = found.col, toError = toError }
+
+            else
+                let
+                    name =
+                        P.slice state.src found.start found.end
+
+                    newState =
+                        { state | pos = found.end, col = found.col }
+                in
+                if found.start == state.pos then
+                    if isReservedWord name then
+                        P.Eerr { row = state.row, col = state.col, toError = toError }
+
+                    else
+                        P.Cok { value = Src.Var { varType = found.varType, name = name }, state = newState }
+
+                else
+                    P.Cok { value = Src.VarQual { varType = found.varType, qualifier = P.slice state.src state.pos (found.start - 1), name = name }, state = newState }
+        )
+
+
+foreignAlphaHelp : Bytes -> Int -> Int -> Int -> { start : Int, end : Int, col : Int, varType : Src.VarType }
+foreignAlphaHelp src pos end col =
+    let
+        lowered =
+            chompLower src pos end col
+    in
+    if pos < lowered.pos then
+        { start = pos, end = lowered.pos, col = lowered.col, varType = Src.LowVar }
+
+    else
+        let
+            uppered =
+                chompUpper src pos end col
+        in
+        if pos == uppered.pos then
+            { start = pos, end = pos, col = col, varType = Src.CapVar }
+
+        else if isDot src uppered.pos end then
+            foreignAlphaHelp src (uppered.pos + 1) end (uppered.col + 1)
+
+        else
+            { start = pos, end = uppered.pos, col = uppered.col, varType = Src.CapVar }
+
+
+-- CHARACTERS
+
+
+isDot : Bytes -> Int -> Int -> Bool
+isDot src pos end =
+    pos < end && P.byteAt src pos == 0x2E
+
+
+chompUpper : Bytes -> Int -> Int -> Int -> Chomped
+chompUpper src pos end col =
+    let
+        width =
+            getUpperWidth src pos end
+    in
+    if width == 0 then
+        { pos = pos, col = col }
+
+    else
+        chompInnerChars src (pos + width) end (col + 1)
+
+
+{-| -}
+getUpperWidth : Bytes -> Int -> Int -> Int
+getUpperWidth src pos end =
+    if pos < end then
+        let
+            word =
+                P.byteAt src pos
+        in
+        if 0x41 <= word && word <= 0x5A then
+            1
+
+        else
+            wideWidth src pos word (\class -> class == Letters.upper)
+
+    else
+        0
+
+
+{-| -}
+chompLower : Bytes -> Int -> Int -> Int -> Chomped
+chompLower src pos end col =
+    let
+        width =
+            getLowerWidth src pos end
+    in
+    if width == 0 then
+        { pos = pos, col = col }
+
+    else
+        chompInnerChars src (pos + width) end (col + 1)
+
+
+getLowerWidth : Bytes -> Int -> Int -> Int
+getLowerWidth src pos end =
+    if pos < end then
+        let
+            word =
+                P.byteAt src pos
+        in
+        if 0x61 <= word && word <= 0x7A then
+            1
+
+        else
+            wideWidth src pos word (\class -> class == Letters.lower)
+
+    else
+        0
+
+
+{-| -}
+chompInnerChars : Bytes -> Int -> Int -> Int -> Chomped
+chompInnerChars src pos end col =
+    let
+        width =
+            getInnerWidth src pos end
+    in
+    if width == 0 then
+        { pos = pos, col = col }
+
+    else
+        chompInnerChars src (pos + width) end (col + 1)
+
+
+{-| -}
+getInnerWidth : Bytes -> Int -> Int -> Int
+getInnerWidth src pos end =
+    if pos < end then
+        let
+            word =
+                P.byteAt src pos
+        in
+        if (0x61 <= word && word <= 0x7A) || (0x41 <= word && word <= 0x5A) || (0x30 <= word && word <= 0x39) || word == 0x5F then
+            1
+
+        else
+            wideWidth src pos word (\class -> class /= 0)
+
+    else
+        0
+
+
+{-| The width of the character above ASCII at `pos` if its letter class
+is one `accepts` does, else 0. -}
+wideWidth : Bytes -> Int -> Int -> (Int -> Bool) -> Int
+wideWidth src pos word accepts =
+    if word < 0xC0 then
+        0
+
+    else if word < 0xE0 then
+        accepted (Bitwise.shiftLeftBy 6 (word - 0xC0) + continuation src (pos + 1)) 2 accepts
+
+    else if word < 0xF0 then
+        accepted (Bitwise.shiftLeftBy 12 (word - 0xE0) + Bitwise.shiftLeftBy 6 (continuation src (pos + 1)) + continuation src (pos + 2)) 3 accepts
+
+    else if word < 0xF8 then
+        accepted
+            (Bitwise.shiftLeftBy 18 (word - 0xF0)
+                + Bitwise.shiftLeftBy 12 (continuation src (pos + 1))
+                + Bitwise.shiftLeftBy 6 (continuation src (pos + 2))
+                + continuation src (pos + 3)
+            )
+            4
+            accepts
+
+    else
+        0
+
+
+continuation : Bytes -> Int -> Int
+continuation src pos =
+    P.byteAt src pos - 0x80
+
+
+accepted : Int -> Int -> (Int -> Bool) -> Int
+accepted code width accepts =
+    if accepts (letterClass code) then
+        width
+
+    else
+        0
+
+
+letterClass : Int -> Int
+letterClass code =
+    searchLetters code 0 (Array.length Letters.ranges // 3 - 1)
+
+
+searchLetters : Int -> Int -> Int -> Int
+searchLetters code low high =
+    if low > high then
+        0
+
+    else
+        let
+            mid =
+                low + (high - low) // 2
+
+            at i =
+                Array.get i Letters.ranges |> Maybe.withDefault 0
+        in
+        if code < at (mid * 3) then
+            searchLetters code low (mid - 1)
+
+        else if code > at (mid * 3 + 1) then
+            searchLetters code (mid + 1) high
+
+        else
+            at (mid * 3 + 2)

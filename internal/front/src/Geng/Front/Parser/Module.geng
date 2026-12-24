@@ -1,0 +1,645 @@
+module Geng.Front.Parser.Module exposing (fromBytes)
+
+{-| `Parse/Module.hs` (geng-lang `m4-self-host.md` §SH54): a module, its
+header, its imports, `core`'s infix declarations and its declarations,
+and the `Src.Module` they make. A module of `core` is given no default
+imports and may declare infixes, as `Parse.Module` decides by
+`Pkg.isKernel`, whose one kernel package is `core`.
+
+Each declaration's place in the source is its index among the
+declarations; the Haskell's also counts the runs of top-level comments
+between them, which the front's tree does not keep, and nothing reads the
+indices but their order.
+
+@docs fromBytes
+
+-}
+
+import Bytes exposing (Bytes)
+import Geng.Front.Canonical as Can
+import Geng.Front.Parser.Declaration as Decl
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Keyword as Keyword
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Space as Space
+import Geng.Front.Parser.Symbol as Symbol
+import Geng.Front.Parser.Variable as Var
+import Geng.Front.Src as Src
+
+
+{-| A module's source; `core` when it is one of `core`'s. -}
+fromBytes : Bool -> Bytes -> Result E.Error Src.Module
+fromBytes core source =
+    when P.fromBytes (chompModule core) E.moduleBadEnd source is
+        Ok modul ->
+            Ok (checkModule modul)
+
+        Err err ->
+            Err (E.ParseError err)
+
+
+-- MODULE
+
+
+type alias Module =
+    { header : Maybe Header
+    , imports : Array Src.Import
+    , infixes : Array (Can.Located Src.Infix)
+    , decls : Array Decl.Decl
+    }
+
+
+chompModule : Bool -> P.Parser E.Module Module
+chompModule core =
+    chompHeader
+        |> P.andThen
+            (\header ->
+                chompImports
+                    (if core then
+                        []
+
+                     else
+                        Array.reverse defaultImports
+                    )
+                    |> P.andThen
+                        (\imports ->
+                            (if core then
+                                chompInfixes []
+
+                             else
+                                P.succeed []
+                            )
+                                |> P.andThen
+                                    (\infixes ->
+                                        P.specialize E.declarations (chompDecls [])
+                                            |> P.map (\decls -> { header = header, imports = imports, infixes = infixes, decls = decls })
+                                    )
+                        )
+            )
+
+
+{-| `Gren.Compiler.Imports.defaults`, in the order `chompImports` leaves
+them in front of the module's own. -}
+defaultImports : Array Src.Import
+defaultImports =
+    let
+        zero =
+            { start = { row = 0, col = 0 }, end = { row = 0, col = 0 } }
+
+        implicit name exposing__ =
+            { name = { region = zero, value = name }, alias = Nothing, exposing_ = exposing__, written = False }
+
+        typeOpen name =
+            Src.Explicit [ Src.Upper { name = { region = zero, value = name }, privacy = Src.Public zero } ]
+
+        typeClosed name =
+            Src.Explicit [ Src.Upper { name = { region = zero, value = name }, privacy = Src.Private } ]
+    in
+    [ implicit "Basics" Src.Open
+    , implicit "Debug" (Src.Explicit [])
+    , implicit "Inspect" (typeClosed "Inspect")
+    , implicit "Array" (typeClosed "Array")
+    , implicit "Maybe" (typeOpen "Maybe")
+    , implicit "Result" (typeOpen "Result")
+    , implicit "String" (typeClosed "String")
+    , implicit "Char" (typeClosed "Char")
+    ]
+
+
+-- CHECK MODULE
+
+
+type alias Categorized =
+    { values : Array { order : Int, value : Can.Located Src.Value }
+    , classes : Array { order : Int, value : Can.Located Src.Class }
+    , instances : Array { order : Int, value : Can.Located Src.Instance }
+    , unions : Array { order : Int, value : Can.Located Src.Union }
+    , aliases : Array { order : Int, value : Can.Located Src.Alias }
+    }
+
+
+checkModule : Module -> Src.Module
+checkModule modul =
+    let
+        sorted =
+            Array.indexedMap (\index decl -> { index = index, decl = decl }) modul.decls
+                |> Array.foldl categorize { values = [], classes = [], instances = [], unions = [], aliases = [] }
+
+        one =
+            { start = { row = 1, col = 1 }, end = { row = 1, col = 1 } }
+
+        rest =
+            { imports = modul.imports
+            , values = sorted.values
+            , classes = sorted.classes
+            , instances = sorted.instances
+            , unions = sorted.unions
+            , aliases = sorted.aliases
+            , binops = modul.infixes
+            , capabilities = Array.mapAndKeepJust capability modul.decls
+            , inlines = Array.mapAndKeepJust inline modul.decls
+            , affines = Array.mapAndKeepJust affine modul.decls
+            , measures = Array.mapAndKeepJust measure modul.decls
+            , candidates = Array.mapAndKeepJust candidate modul.decls
+            }
+    in
+    when modul.header is
+        Just header ->
+            { name = Just header.name
+            , exports = header.exports
+            , docs = toDocs header.docs modul.decls
+            , imports = rest.imports
+            , values = rest.values
+            , classes = rest.classes
+            , instances = rest.instances
+            , unions = rest.unions
+            , aliases = rest.aliases
+            , binops = rest.binops
+            , capabilities = rest.capabilities
+            , inlines = rest.inlines
+            , affines = rest.affines
+            , measures = rest.measures
+            , candidates = rest.candidates
+            }
+
+        Nothing ->
+            { name = Nothing
+            , exports = { region = one, value = Src.Open }
+            , docs = Src.NoDocs one
+            , imports = rest.imports
+            , values = rest.values
+            , classes = rest.classes
+            , instances = rest.instances
+            , unions = rest.unions
+            , aliases = rest.aliases
+            , binops = rest.binops
+            , capabilities = rest.capabilities
+            , inlines = rest.inlines
+            , affines = rest.affines
+            , measures = rest.measures
+            , candidates = rest.candidates
+            }
+
+
+{-| `categorizeDecls` conses: each list ends with the first. -}
+categorize : { index : Int, decl : Decl.Decl } -> Categorized -> Categorized
+categorize entry acc =
+    let
+        i =
+            entry.index
+    in
+    when entry.decl is
+        Decl.Value d ->
+            { acc | values = Array.pushFirst { order = i, value = d.value } acc.values }
+
+        Decl.Capability d ->
+            { acc | values = Array.pushFirst { order = i, value = d.value } acc.values }
+
+        Decl.Inline d ->
+            { acc | values = Array.pushFirst { order = i, value = d.value } acc.values }
+
+        Decl.Measure d ->
+            { acc | values = Array.pushFirst { order = i, value = d.value } acc.values }
+
+        Decl.Candidate d ->
+            { acc | values = Array.pushFirst { order = i, value = d.value } acc.values }
+
+        Decl.Class d ->
+            { acc | classes = Array.pushFirst { order = i, value = d.value } acc.classes }
+
+        Decl.Instance d ->
+            { acc | instances = Array.pushFirst { order = i, value = d.value } acc.instances }
+
+        Decl.Affine d ->
+            { acc | unions = Array.pushFirst { order = i, value = d.value } acc.unions }
+
+        Decl.Union d ->
+            { acc | unions = Array.pushFirst { order = i, value = d.value } acc.unions }
+
+        Decl.Alias d ->
+            { acc | aliases = Array.pushFirst { order = i, value = d.value } acc.aliases }
+
+
+capability : Decl.Decl -> Maybe (Can.Located String)
+capability decl =
+    when decl is
+        Decl.Capability d ->
+            Just d.value.value.name
+
+        _ ->
+            Nothing
+
+
+inline : Decl.Decl -> Maybe (Can.Located String)
+inline decl =
+    when decl is
+        Decl.Inline d ->
+            Just d.value.value.name
+
+        _ ->
+            Nothing
+
+
+candidate : Decl.Decl -> Maybe (Can.Located String)
+candidate decl =
+    when decl is
+        Decl.Candidate d ->
+            Just d.value.value.name
+
+        _ ->
+            Nothing
+
+
+measure : Decl.Decl -> Maybe { name : Can.Located String, source : String }
+measure decl =
+    when decl is
+        Decl.Measure d ->
+            Just { name = d.value.value.name, source = d.source }
+
+        _ ->
+            Nothing
+
+
+affine : Decl.Decl -> Maybe (Can.Located String)
+affine decl =
+    when decl is
+        Decl.Affine d ->
+            Just d.value.value.name
+
+        _ ->
+            Nothing
+
+
+-- TO DOCS
+
+
+type ModuleDocs
+    = Undocumented Can.Region
+    | Documented Src.DocComment
+
+
+toDocs : ModuleDocs -> Array Decl.Decl -> Src.Docs
+toDocs comment decls =
+    when comment is
+        Documented overview ->
+            Src.YesDocs { overview = overview, named = Array.foldl docComments [] decls, regioned = Array.mapAndKeepJust instanceComment decls }
+
+        Undocumented region ->
+            Src.NoDocs region
+
+
+{-| `getDocComments` conses, and a class's methods' docs go in front of
+its own, the first method first (`foldr`). -}
+docComments : Decl.Decl -> Array { name : String, comment : Src.DocComment } -> Array { name : String, comment : Src.DocComment }
+docComments decl comments =
+    when decl is
+        Decl.Value d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Capability d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Inline d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Measure d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Candidate d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Class d ->
+            Array.foldr (\method acc -> addComment method.doc method.name acc) (addComment d.docs d.value.value.name comments) d.value.value.methods
+
+        Decl.Instance _ ->
+            comments
+
+        Decl.Union d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Affine d ->
+            addComment d.docs d.value.value.name comments
+
+        Decl.Alias d ->
+            addComment d.docs d.value.value.name comments
+
+
+instanceComment : Decl.Decl -> Maybe { region : Can.Region, comment : Src.DocComment }
+instanceComment decl =
+    when decl is
+        Decl.Instance d ->
+            Maybe.map (\comment -> { region = d.value.region, comment = comment }) d.docs
+
+        _ ->
+            Nothing
+
+
+addComment : Maybe Src.DocComment -> Can.Located String -> Array { name : String, comment : Src.DocComment } -> Array { name : String, comment : Src.DocComment }
+addComment maybeComment name comments =
+    when maybeComment is
+        Just comment ->
+            Array.pushFirst { name = name.value, comment = comment } comments
+
+        Nothing ->
+            comments
+
+
+-- FRESH LINES
+
+
+freshLine : (Int -> Int -> E.Module) -> P.Parser E.Module {}
+freshLine toFreshLineError =
+    Space.chomp E.moduleSpace
+        |> P.skip (Space.checkFreshLine toFreshLineError)
+
+
+-- DECLARATIONS
+
+
+chompDecls : Array Decl.Decl -> P.Parser E.Decl (Array Decl.Decl)
+chompDecls decls =
+    Decl.declaration
+        |> P.andThen
+            (\decl ->
+                let
+                    newDecls =
+                        Array.pushLast decl.value decls
+                in
+                P.oneOfWithFallback
+                    [ Space.checkFreshLine E.declStart |> P.skip (chompDecls newDecls) ]
+                    newDecls
+            )
+
+
+chompInfixes : Array (Can.Located Src.Infix) -> P.Parser E.Module (Array (Can.Located Src.Infix))
+chompInfixes infixes =
+    P.oneOfWithFallback
+        [ Decl.infix_ |> P.andThen (\binop -> chompInfixes (Array.pushLast binop infixes)) ]
+        infixes
+
+
+-- HEADER
+
+
+type alias Header =
+    { name : Can.Located String
+    , exports : Can.Located Src.Exposing
+    , docs : ModuleDocs
+    }
+
+
+chompModuleDocCommentSpace : P.Parser E.Module ModuleDocs
+chompModuleDocCommentSpace =
+    P.addLocation (freshLine E.freshLine)
+        |> P.andThen
+            (\space ->
+                P.oneOfWithFallback
+                    [ Space.docComment E.importStart E.moduleSpace
+                        |> P.andThen
+                            (\doc ->
+                                Space.chomp E.moduleSpace
+                                    |> P.skip (Space.checkFreshLine E.freshLine)
+                                    |> P.map (\_ -> Documented doc)
+                            )
+                    ]
+                    (Undocumented space.region)
+            )
+
+
+chompHeader : P.Parser E.Module (Maybe Header)
+chompHeader =
+    freshLine E.freshLine
+        |> P.skip refuseRemovedHeader
+        |> P.skip
+            (P.oneOfWithFallback
+                [ Keyword.module_ E.moduleProblem
+                    |> P.skip (Space.chompAndCheckIndent E.moduleSpace E.moduleProblem)
+                    |> P.skip (P.addLocation (Var.moduleName E.moduleName))
+                    |> P.andThen
+                        (\name ->
+                            Space.chompAndCheckIndent E.moduleSpace E.moduleProblem
+                                |> P.skip (Keyword.exposing_ E.moduleProblem)
+                                |> P.skip (Space.chompAndCheckIndent E.moduleSpace E.moduleProblem)
+                                |> P.skip (P.addLocation (P.specialize E.moduleExposing listing))
+                                |> P.andThen
+                                    (\exports ->
+                                        chompModuleDocCommentSpace
+                                            |> P.map (\docs -> Just { name = name, exports = exports, docs = docs })
+                                    )
+                        )
+                ]
+                Nothing
+            )
+
+
+{-| `port module` and `effect module`, which Geng has no more (D280):
+refused only when the word is followed by `module`, neither word being
+reserved. -}
+refuseRemovedHeader : P.Parser E.Module {}
+refuseRemovedHeader =
+    P.Parser
+        (\state ->
+            if wordThenModule state.src state.pos state.end "port" then
+                P.Cerr { row = state.row, col = state.col, toError = E.portModuleHeader }
+
+            else if wordThenModule state.src state.pos state.end "effect" then
+                P.Cerr { row = state.row, col = state.col, toError = E.effectModuleHeader }
+
+            else
+                P.Eok { value = {}, state = state }
+        )
+
+
+wordThenModule : Bytes -> Int -> Int -> String -> Bool
+wordThenModule src pos end word =
+    let
+        afterWord =
+            pos + String.count word
+
+        afterSpace =
+            skipSpace src afterWord end
+    in
+    bytesAt src pos end word
+        && afterSpace > afterWord
+        && bytesAt src afterSpace end "module"
+        && Var.getInnerWidth src (afterSpace + 6) end == 0
+
+
+bytesAt : Bytes -> Int -> Int -> String -> Bool
+bytesAt src pos end word =
+    pos + String.count word <= end && P.slice src pos (pos + String.count word) == word
+
+
+skipSpace : Bytes -> Int -> Int -> Int
+skipSpace src pos end =
+    let
+        word =
+            P.byteAt src pos
+    in
+    if pos < end && (word == 0x20 || word == 0x0A || word == 0x0D) then
+        skipSpace src (pos + 1) end
+
+    else
+        pos
+
+
+-- IMPORTS
+
+
+chompImports : Array Src.Import -> P.Parser E.Module (Array Src.Import)
+chompImports imports =
+    P.oneOfWithFallback
+        [ chompImport |> P.andThen (\i -> chompImports (Array.pushLast i imports)) ]
+        imports
+
+
+chompImport : P.Parser E.Module Src.Import
+chompImport =
+    Keyword.import_ E.importStart
+        |> P.skip (Space.chompAndCheckIndent E.moduleSpace E.importIndentName)
+        |> P.skip (P.addLocation (Var.moduleName E.importName))
+        |> P.andThen
+            (\name ->
+                Space.chompIndentedMoreThan 1 E.moduleSpace
+                    |> P.skip (Space.chomp E.moduleSpace)
+                    |> P.skip
+                        (P.oneOf E.importEnd
+                            [ Space.checkFreshLine E.importEnd
+                                |> P.map (\_ -> { name = name, alias = Nothing, exposing_ = Src.Explicit [], written = True })
+                            , Space.checkIndent name.region.end E.importEnd
+                                |> P.skip
+                                    (P.oneOf E.importAs
+                                        [ chompAs name
+                                        , chompExposing name Nothing
+                                        ]
+                                    )
+                            ]
+                        )
+            )
+
+
+chompAs : Can.Located String -> P.Parser E.Module Src.Import
+chompAs name =
+    Keyword.as_ E.importAs
+        |> P.skip (Space.chompAndCheckIndent E.moduleSpace E.importIndentAlias)
+        |> P.skip (Var.moduleName E.importAlias)
+        |> P.andThen
+            (\alias ->
+                P.getPosition
+                    |> P.andThen
+                        (\end ->
+                            Space.chompIndentedMoreThan 1 E.moduleSpace
+                                |> P.skip (Space.chomp E.moduleSpace)
+                                |> P.skip
+                                    (P.oneOf E.importEnd
+                                        [ Space.checkFreshLine E.importEnd
+                                            |> P.map (\_ -> { name = name, alias = Just alias, exposing_ = Src.Explicit [], written = True })
+                                        , Space.checkIndent end E.importEnd
+                                            |> P.skip (chompExposing name (Just alias))
+                                        ]
+                                    )
+                        )
+            )
+
+
+chompExposing : Can.Located String -> Maybe String -> P.Parser E.Module Src.Import
+chompExposing name maybeAlias =
+    Keyword.exposing_ E.importExposing
+        |> P.skip (Space.chompAndCheckIndent E.moduleSpace E.importIndentExposingArray)
+        |> P.skip (P.specialize E.importExposingArray listing)
+        |> P.andThen
+            (\exposed ->
+                Space.chompIndentedMoreThan 1 E.moduleSpace
+                    |> P.skip (freshLine E.importEnd)
+                    |> P.map (\_ -> { name = name, alias = maybeAlias, exposing_ = exposed, written = True })
+            )
+
+
+-- LISTING
+
+
+listing : P.Parser E.Exposing Src.Exposing
+listing =
+    P.word1 0x28 E.exposingStart
+        |> P.skip (Space.chompAndCheckIndent E.exposingSpace E.exposingIndentValue)
+        |> P.skip
+            (P.oneOf E.exposingValue
+                [ P.word2 0x2E 0x2E E.exposingValue
+                    |> P.skip (Space.chompAndCheckIndent E.exposingSpace E.exposingIndentEnd)
+                    |> P.skip (P.word1 0x29 E.exposingEnd)
+                    |> P.map (\_ -> Src.Open)
+                , chompExposed
+                    |> P.andThen
+                        (\exposed ->
+                            Space.chompAndCheckIndent E.exposingSpace E.exposingIndentEnd
+                                |> P.skip (exposingHelp [ exposed ])
+                        )
+                ]
+            )
+
+
+exposingHelp : Array Src.Exposed -> P.Parser E.Exposing Src.Exposing
+exposingHelp exposed =
+    P.oneOf E.exposingEnd
+        [ P.word1 0x2C E.exposingEnd
+            |> P.skip (Space.chompAndCheckIndent E.exposingSpace E.exposingIndentValue)
+            |> P.skip chompExposed
+            |> P.andThen
+                (\next ->
+                    Space.chompAndCheckIndent E.exposingSpace E.exposingIndentEnd
+                        |> P.skip (exposingHelp (Array.pushLast next exposed))
+                )
+        , P.word1 0x29 E.exposingEnd |> P.map (\_ -> Src.Explicit exposed)
+        ]
+
+
+chompExposed : P.Parser E.Exposing Src.Exposed
+chompExposed =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.oneOf E.exposingValue
+                    [ Var.lower E.exposingValue
+                        |> P.andThen (\name -> P.getPosition |> P.map (\end -> Src.Lower (P.at start end name)))
+                    , P.word1 0x28 E.exposingValue
+                        |> P.skip (Symbol.operator E.exposingOperator E.exposingOperatorReserved)
+                        |> P.andThen
+                            (\op ->
+                                P.word1 0x29 E.exposingOperatorRightParen
+                                    |> P.skip P.getPosition
+                                    |> P.map (\end -> Src.Operator { region = { start = start, end = end }, name = op })
+                            )
+                    , Var.upper E.exposingValue
+                        |> P.andThen
+                            (\name ->
+                                P.getPosition
+                                    |> P.andThen
+                                        (\end ->
+                                            Space.chompAndCheckIndent E.exposingSpace E.exposingIndentEnd
+                                                |> P.skip privacy
+                                                |> P.map (\p -> Src.Upper { name = P.at start end name, privacy = p })
+                                        )
+                            )
+                    ]
+            )
+
+
+privacy : P.Parser E.Exposing Src.Privacy
+privacy =
+    P.oneOfWithFallback
+        [ P.word1 0x28 E.exposingTypePrivacy
+            |> P.skip (Space.chompAndCheckIndent E.exposingSpace E.exposingTypePrivacy)
+            |> P.skip P.getPosition
+            |> P.andThen
+                (\start ->
+                    P.word2 0x2E 0x2E E.exposingTypePrivacy
+                        |> P.skip P.getPosition
+                        |> P.andThen
+                            (\end ->
+                                Space.chompAndCheckIndent E.exposingSpace E.exposingTypePrivacy
+                                    |> P.skip (P.word1 0x29 E.exposingTypePrivacy)
+                                    |> P.map (\_ -> Src.Public { start = start, end = end })
+                            )
+                )
+        ]
+        Src.Private

@@ -15,6 +15,7 @@ rest as the values their `show`s take.
 
 -}
 
+import Bytes
 import Dict exposing (Dict)
 import Geng.Core as Core
 import Geng.Front.Canonical as Can
@@ -28,15 +29,13 @@ import Geng.Front.Lower.Type as LowerType
 import Geng.Front.Nitpick as Nitpick
 import Geng.Front.Nitpick.Main as NitpickMain
 import Geng.Front.Nitpick.PatternMatches as PatternMatches
-import Geng.Front.Parse.Context as Context
-import Geng.Front.Parse.Module as PM
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Module as PModule
 import Geng.Front.Resolve as Resolve
 import Geng.Front.Result as R
 import Geng.Front.Src as Src
-import Geng.Front.ToSrc as ToSrc
 import Geng.Solve as Solve
 import Geng.Solve.Type as T
-import String.Parser.Advanced as Parser
 
 
 {-| What a module that compiled leaves: its canonical form, its annotations
@@ -53,8 +52,7 @@ type alias Artifacts =
 {-| The first phase that refused the module, and why.
 -}
 type Error
-    = Syntax String
-    | Names String
+    = Names String
     | Capabilities (Array Nitpick.CapabilityError)
     | Types (Array T.Error)
     | Instances (Array Resolve.Error)
@@ -63,26 +61,14 @@ type Error
     | Main NitpickMain.Error
 
 
-{-| A module of `package` parsed and made the binary's source tree, or the
-parser's errors as the binary writes them. A module of `core` is not given
-the default imports, as `Parse.Module` gives them every other package's.
+{-| A module of `package` parsed, or the parser's error, the Haskell's
+`Reporting.Error.Syntax.Error` (§SH54, Dnene213). A module of `core` is
+given no default imports and may declare infixes, as `Parse.Module`
+decides.
 -}
-parse : String -> String -> Result String Src.Module
+parse : String -> String -> Result E.Error Src.Module
 parse package source =
-    when Parser.run PM.parser Context.empty source is
-        Err deadEnds ->
-            Err (PM.errorsToString source deadEnds)
-
-        Ok ast ->
-            let
-                src =
-                    ToSrc.module_ source ast
-            in
-            if package == "core" then
-                Ok { src | imports = Array.keepIf .written src.imports }
-
-            else
-                Ok src
+    PModule.fromBytes (package == "core") (Bytes.fromString source)
 
 
 {-| One module of `package` compiled for `platform`, given the interfaces of

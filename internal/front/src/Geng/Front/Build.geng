@@ -6,7 +6,6 @@ module Geng.Front.Build exposing
     , Outcome
     , Problem(..)
     , Project
-    , SyntaxError(..)
     , build
     , givesWay
     )
@@ -30,7 +29,7 @@ A module's interface file keeps only its own instances (Dnene206); the
 instances it can see are made again in memory, from its imports', when it
 is read back.
 
-@docs Io, Project, Problem, SyntaxError, ModuleError, ErrorKind, Outcome, Compiled
+@docs Io, Project, Problem, ModuleError, ErrorKind, Outcome, Compiled
 @docs build, givesWay
 
 -}
@@ -44,6 +43,7 @@ import Geng.Front.Fingerprint as FP
 import Geng.Front.Graph as Graph
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
+import Geng.Front.Parser.Error as E
 import Geng.Front.Src as Src
 import Geng.Interface.V1 as V1
 import Protobuf.Decode as Decode
@@ -104,14 +104,6 @@ type Problem
     | AmbiguousForeign (Array String)
 
 
-{-| What the parser, or the module's header, refused. -}
-type SyntaxError
-    = Parse String
-    | NameUnspecified String
-    | NameMismatch { expected : String, actual : String }
-    | NameReserved String
-
-
 {-| A module that did not compile, and why. -}
 type alias ModuleError =
     { name : String
@@ -122,7 +114,7 @@ type alias ModuleError =
 
 {-| -}
 type ErrorKind
-    = BadSyntax SyntaxError
+    = BadSyntax E.Error
     | BadImports (Array { name : String, problem : Problem })
     | BadCompile Compile.Error
 
@@ -365,7 +357,7 @@ type Status
     = SCached Local
     | SChanged { local : Local, modul : Src.Module }
     | SBadImport Problem
-    | SBadSyntax { path : String, error : SyntaxError }
+    | SBadSyntax { path : String, error : E.Error }
     | SForeign String
     | SKernel
 
@@ -526,20 +518,20 @@ crawlKnown env docs name src =
 crawlFile : Env -> String -> { path : String, source : String } -> FP.Fingerprint -> Status
 crawlFile env expected src print =
     when Compile.parse env.project.package src.source is
-        Err text ->
-            SBadSyntax { path = src.path, error = Parse text }
+        Err problem ->
+            SBadSyntax { path = src.path, error = problem }
 
         Ok modul ->
             when modul.name is
                 Nothing ->
-                    SBadSyntax { path = src.path, error = NameUnspecified expected }
+                    SBadSyntax { path = src.path, error = E.ModuleNameUnspecified expected }
 
                 Just actual ->
                     if actual.value /= expected then
-                        SBadSyntax { path = src.path, error = NameMismatch { expected = expected, actual = actual.value } }
+                        SBadSyntax { path = src.path, error = E.ModuleNameMismatch { name = expected, located = actual } }
 
                     else if isReserved actual.value then
-                        SBadSyntax { path = src.path, error = NameReserved actual.value }
+                        SBadSyntax { path = src.path, error = E.ModuleNameReserved actual }
 
                     else
                         let
@@ -775,8 +767,8 @@ reparse env name local ifaces state =
         Just (Ok modul) ->
             compile env name local ifaces modul state
 
-        Just (Err text) ->
-            Task.succeed { result = RProblem { name = name, path = local.path, error = BadSyntax (Parse text) }, state = state }
+        Just (Err problem) ->
+            Task.succeed { result = RProblem { name = name, path = local.path, error = BadSyntax problem }, state = state }
 
         Nothing ->
             Task.fail ("no source for " ++ name)

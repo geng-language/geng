@@ -1,0 +1,353 @@
+module Geng.Front.Parser.Pattern exposing
+    ( expression
+    , term
+    )
+
+{-| `Parse/Pattern.hs` (geng-lang `m4-self-host.md` §SH54): patterns. The
+recursive parsers are functions of `{}`.
+
+@docs term, expression
+
+-}
+
+import Bytes
+import Geng.Front.Canonical as Can
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Keyword as Keyword
+import Geng.Front.Parser.Number as Number
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Space as Space
+import Geng.Front.Parser.String as String
+import Geng.Front.Parser.Variable as Var
+import Geng.Front.Src as Src
+
+
+-- TERM
+
+
+{-| -}
+term : {} -> P.Parser E.Pattern Src.Pattern
+term {} =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.oneOf E.pStart
+                    [ record start
+                    , array start
+                    , parenthesized
+                    , termHelp start
+                    ]
+            )
+
+
+termHelp : Can.Position -> P.Parser E.Pattern Src.Pattern
+termHelp start =
+    P.oneOf E.pStart
+        [ wildcard |> P.andThen (\name -> P.addEnd start (Src.PAnything name))
+        , Var.lower E.pStart |> P.andThen (\name -> P.addEnd start (Src.PVar name))
+        , Var.foreignUpper E.pStart
+            |> P.andThen
+                (\upper ->
+                    P.getPosition
+                        |> P.map
+                            (\end ->
+                                let
+                                    region =
+                                        { start = start, end = end }
+                                in
+                                P.at start
+                                    end
+                                    (when upper is
+                                        Var.Unqualified name ->
+                                            Src.PCtor { region = region, name = name, args = [] }
+
+                                        Var.Qualified q ->
+                                            Src.PCtorQual { region = region, qualifier = q.home, name = q.name, args = [] }
+                                    )
+                            )
+                )
+        , number start (\value -> value)
+        , minusBeforeDigit |> P.skip (number start negate)
+        , String.string E.pStart E.pString |> P.andThen (\str -> P.addEnd start (Src.PStr str.value))
+        , String.character E.pStart E.pChar |> P.andThen (\chr -> P.addEnd start (Src.PChr chr))
+        ]
+
+
+{-| A number, its value given to `sign`; a float is refused. A minus
+sign before the digits makes a negative number, as in an expression
+(Dnene139). -}
+number : Can.Position -> (String -> String) -> P.Parser E.Pattern Src.Pattern
+number start sign =
+    Number.number E.pStart E.pNumber
+        |> P.andThen
+            (\n ->
+                P.getPosition
+                    |> P.andThen
+                        (\end ->
+                            when n is
+                                Number.Int i ->
+                                    P.succeed (P.at start end (Src.PInt { value = sign i.value, format = i.format }))
+
+                                Number.Float float ->
+                                    P.Parser
+                                        (\state ->
+                                            let
+                                                width =
+                                                    Bytes.length (Bytes.fromString float)
+                                            in
+                                            P.Cerr { row = state.row, col = state.col - width, toError = E.pFloat width }
+                                        )
+                        )
+            )
+
+
+negate : String -> String
+negate digits =
+    if digits == "0" then
+        "0"
+
+    else
+        "-" ++ digits
+
+
+{-| A minus sign with a digit right after it, consumed alone (Dnene139). -}
+minusBeforeDigit : P.Parser E.Pattern {}
+minusBeforeDigit =
+    P.Parser
+        (\state ->
+            if state.pos + 1 < state.end && P.byteAt state.src state.pos == 0x2D && Number.isDecimalDigit (P.byteAt state.src (state.pos + 1)) then
+                P.Cok { value = {}, state = { state | pos = state.pos + 1, col = state.col + 1 } }
+
+            else
+                P.Eerr { row = state.row, col = state.col, toError = E.pStart }
+        )
+
+
+{-| `_`, and the name after it, which may not be a reserved word. -}
+wildcard : P.Parser E.Pattern String
+wildcard =
+    P.Parser
+        (\state ->
+            if state.pos == state.end || P.byteAt state.src state.pos /= 0x5F then
+                P.Eerr { row = state.row, col = state.col, toError = E.pStart }
+
+            else
+                let
+                    chomped =
+                        Var.chompLower state.src (state.pos + 1) state.end (state.col + 1)
+
+                    name =
+                        P.slice state.src (state.pos + 1) chomped.pos
+                in
+                if Var.isReservedWord name then
+                    P.Eerr { row = state.row, col = state.col, toError = E.pStart }
+
+                else
+                    P.Cok { value = name, state = { state | pos = chomped.pos, col = chomped.col } }
+        )
+
+
+-- PARENTHESIZED
+
+
+parenthesized : P.Parser E.Pattern Src.Pattern
+parenthesized =
+    P.inContext E.pParenthesized
+        (P.word1 0x28 E.pStart)
+        (Space.chompAndCheckIndent E.pParenthesizedSpace E.pParenthesizedIndentPattern
+            |> P.skip (P.specialize E.pParenthesizedPattern (expression {}))
+            |> P.andThen
+                (\pattern ->
+                    Space.checkIndent pattern.end E.pParenthesizedIndentEnd
+                        |> P.skip (P.word1 0x29 E.pParenthesizedEnd)
+                        |> P.map (\_ -> pattern.value)
+                )
+        )
+
+
+-- RECORDS
+
+
+record : Can.Position -> P.Parser E.Pattern Src.Pattern
+record start =
+    P.inContext E.pRecord
+        (P.word1 0x7B E.pStart)
+        (Space.chompAndCheckIndent E.pRecordSpace E.pRecordIndentOpen
+            |> P.skip
+                (P.oneOf E.pRecordOpen
+                    [ P.word1 0x7D E.pRecordEnd |> P.skip (P.addEnd start (Src.PRecord []))
+                    , recordPatternHelp start []
+                    ]
+                )
+        )
+
+
+recordPatternHelp : Can.Position -> Array Src.RecordFieldPattern -> P.Parser E.PRecord Src.Pattern
+recordPatternHelp start patterns =
+    P.getPosition
+        |> P.andThen
+            (\fieldStart ->
+                Var.lower E.pRecordField
+                    |> P.andThen
+                        (\var ->
+                            P.getPosition
+                                |> P.andThen
+                                    (\varEnd ->
+                                        Space.chompAndCheckIndent E.pRecordSpace E.pRecordIndentEnd
+                                            |> P.skip
+                                                (P.oneOf E.pRecordEnd
+                                                    [ P.word1 0x3D E.pRecordEquals
+                                                        |> P.skip (Space.chompAndCheckIndent E.pRecordSpace E.pRecordIndentField)
+                                                        |> P.skip (P.specialize E.pRecordExpr (expression {}))
+                                                        |> P.andThen
+                                                            (\pattern ->
+                                                                Space.chompAndCheckIndent E.pRecordSpace E.pRecordIndentEnd
+                                                                    |> P.skip
+                                                                        (recordContinuationHelp start
+                                                                            (Array.pushLast
+                                                                                (P.at fieldStart pattern.end { field = P.at fieldStart varEnd var, pattern = pattern.value })
+                                                                                patterns
+                                                                            )
+                                                                        )
+                                                            )
+                                                    , recordContinuationHelp start
+                                                        (Array.pushLast
+                                                            (P.at fieldStart varEnd { field = P.at fieldStart varEnd var, pattern = P.at fieldStart varEnd (Src.PVar var) })
+                                                            patterns
+                                                        )
+                                                    ]
+                                                )
+                                    )
+                        )
+            )
+
+
+recordContinuationHelp : Can.Position -> Array Src.RecordFieldPattern -> P.Parser E.PRecord Src.Pattern
+recordContinuationHelp start patterns =
+    P.oneOf E.pRecordEnd
+        [ P.word1 0x2C E.pRecordEnd
+            |> P.skip (Space.chompAndCheckIndent E.pRecordSpace E.pRecordIndentField)
+            |> P.skip (recordPatternHelp start patterns)
+        , P.word1 0x7D E.pRecordEnd |> P.skip (P.addEnd start (Src.PRecord patterns))
+        ]
+
+
+-- ARRAY
+
+
+array : Can.Position -> P.Parser E.Pattern Src.Pattern
+array start =
+    P.inContext E.pArray
+        (P.word1 0x5B E.pStart)
+        (Space.chompAndCheckIndent E.pArraySpace E.pArrayIndentOpen
+            |> P.skip
+                (P.oneOf E.pArrayOpen
+                    [ P.specialize E.pArrayExpr (expression {})
+                        |> P.andThen
+                            (\pattern ->
+                                Space.checkIndent pattern.end E.pArrayIndentEnd
+                                    |> P.skip (arrayHelp start [ pattern.value ])
+                            )
+                    , P.word1 0x5D E.pArrayEnd |> P.skip (P.addEnd start (Src.PArray []))
+                    ]
+                )
+        )
+
+
+arrayHelp : Can.Position -> Array Src.Pattern -> P.Parser E.PArray Src.Pattern
+arrayHelp start patterns =
+    P.oneOf E.pArrayEnd
+        [ P.word1 0x2C E.pArrayEnd
+            |> P.skip (Space.chompAndCheckIndent E.pArraySpace E.pArrayIndentExpr)
+            |> P.skip (P.specialize E.pArrayExpr (expression {}))
+            |> P.andThen
+                (\pattern ->
+                    Space.checkIndent pattern.end E.pArrayIndentEnd
+                        |> P.skip (arrayHelp start (Array.pushLast pattern.value patterns))
+                )
+        , P.word1 0x5D E.pArrayEnd |> P.skip (P.addEnd start (Src.PArray patterns))
+        ]
+
+
+-- EXPRESSION
+
+
+type alias Ended =
+    { value : Src.Pattern, end : Can.Position }
+
+
+{-| -}
+expression : {} -> Space.Parser E.Pattern Src.Pattern
+expression {} =
+    P.getPosition
+        |> P.andThen (\start -> exprPart |> P.andThen (\part -> exprHelp start part))
+
+
+exprHelp : Can.Position -> Ended -> Space.Parser E.Pattern Src.Pattern
+exprHelp start part =
+    P.oneOfWithFallback
+        [ Space.checkIndent part.end E.pIndentStart
+            |> P.skip (Keyword.as_ E.pStart)
+            |> P.skip (Space.chompAndCheckIndent E.pSpace E.pIndentAlias)
+            |> P.skip P.getPosition
+            |> P.andThen
+                (\nameStart ->
+                    Var.lower E.pAlias
+                        |> P.andThen
+                            (\name ->
+                                P.getPosition
+                                    |> P.andThen
+                                        (\newEnd ->
+                                            Space.chomp E.pSpace
+                                                |> P.map (\_ -> { value = P.at start newEnd (Src.PAlias { pattern = part.value, name = P.at nameStart newEnd name }), end = newEnd })
+                                        )
+                            )
+                )
+        ]
+        part
+
+
+exprPart : Space.Parser E.Pattern Src.Pattern
+exprPart =
+    P.oneOf E.pStart
+        [ P.getPosition
+            |> P.andThen
+                (\start ->
+                    Var.foreignUpper E.pStart
+                        |> P.andThen
+                            (\upper ->
+                                P.getPosition
+                                    |> P.andThen (\end -> exprTermHelp { start = start, end = end } upper start [])
+                            )
+                )
+        , term {}
+            |> P.andThen (\eterm -> Space.chomp E.pSpace |> P.map (\_ -> { value = eterm, end = eterm.region.end }))
+        ]
+
+
+exprTermHelp : Can.Region -> Var.Upper -> Can.Position -> Array Src.Pattern -> Space.Parser E.Pattern Src.Pattern
+exprTermHelp region upper start args =
+    P.getPosition
+        |> P.andThen
+            (\end ->
+                Space.chomp E.pSpace
+                    |> P.skip
+                        (P.oneOfWithFallback
+                            [ Space.checkIndent end E.pIndentStart
+                                |> P.skip (term {})
+                                |> P.andThen (\arg -> exprTermHelp region upper start (Array.pushLast arg args))
+                            ]
+                            { value =
+                                P.at start
+                                    end
+                                    (when upper is
+                                        Var.Unqualified name ->
+                                            Src.PCtor { region = region, name = name, args = args }
+
+                                        Var.Qualified q ->
+                                            Src.PCtorQual { region = region, qualifier = q.home, name = q.name, args = args }
+                                    )
+                            , end = end
+                            }
+                        )
+            )

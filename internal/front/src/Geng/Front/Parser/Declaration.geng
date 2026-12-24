@@ -1,0 +1,993 @@
+module Geng.Front.Parser.Declaration exposing
+    ( Decl(..)
+    , declaration
+    , infix_
+    )
+
+{-| `Parse/Declaration.hs` (geng-lang `m4-self-host.md` §SH54): a
+module's declarations, each after its doc comment and its attribute, and
+`core`'s infix declarations. The Haskell's `TopLevelComments` has no
+counterpart: the front's tree keeps no comments.
+
+@docs Decl, declaration, infix_
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Expression as Expr
+import Geng.Front.Parser.Keyword as Keyword
+import Geng.Front.Parser.Number as Number
+import Geng.Front.Parser.Pattern as Pattern
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Space as Space
+import Geng.Front.Parser.String as Str
+import Geng.Front.Parser.Symbol as Symbol
+import Geng.Front.Parser.Type as Type
+import Geng.Front.Parser.Variable as Var
+import Geng.Front.Src as Src
+
+
+{-| A declaration and its doc comment. A value under `@capability`,
+`@inline`, `@measure` (with its declaration's text, R17) or `@candidate`,
+and a custom type under `@affine`, are ordinary declarations that
+`Parse.Module` also collects by name. -}
+type Decl
+    = Value { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
+    | Capability { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
+    | Inline { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
+    | Measure { docs : Maybe Src.DocComment, value : Can.Located Src.Value, source : String }
+    | Candidate { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
+    | Affine { docs : Maybe Src.DocComment, value : Can.Located Src.Union }
+    | Class { docs : Maybe Src.DocComment, value : Can.Located Src.Class }
+    | Instance { docs : Maybe Src.DocComment, value : Can.Located Src.Instance }
+    | Union { docs : Maybe Src.DocComment, value : Can.Located Src.Union }
+    | Alias { docs : Maybe Src.DocComment, value : Can.Located Src.Alias }
+
+
+type alias Ended =
+    { value : Decl, end : Can.Position }
+
+
+{-| An annotated value: what `@capability`, `@inline`, `@measure` and
+`@candidate` must be on. -}
+annotatedValue : Decl -> Maybe { docs : Maybe Src.DocComment, value : Can.Located Src.Value }
+annotatedValue decl =
+    when decl is
+        Value v ->
+            when v.value.value.annotation is
+                Just _ ->
+                    Just v
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| -}
+declaration : Space.Parser E.Decl Decl
+declaration =
+    chompDocComment
+        |> P.andThen
+            (\maybeDocs ->
+                chompAttribute
+                    |> P.andThen
+                        (\attribute ->
+                            P.getPosition
+                                |> P.andThen (\start -> afterAttribute maybeDocs start attribute)
+                        )
+            )
+
+
+afterAttribute : Maybe Src.DocComment -> Can.Position -> Maybe Attribute -> Space.Parser E.Decl Decl
+afterAttribute maybeDocs start attribute =
+    when attribute is
+        Just (Derive classes) ->
+            -- `@derive` belongs on a custom type (D53); the fallback fires only
+            -- when `type` is absent
+            P.oneOf E.declStart
+                [ typeDecl maybeDocs start classes
+                , refuseHere (\row col -> E.declAttribute (E.attributeNotOnCustomType row col) row col)
+                ]
+
+        Just (Prim primName) ->
+            primDecl maybeDocs start primName
+
+        Just (Extern first) ->
+            externDecl maybeDocs first
+
+        Just CapabilityAttribute ->
+            -- an annotated value and nothing else (D258)
+            valueDecl maybeDocs start
+                |> P.andThen
+                    (\decl ->
+                        when annotatedValue decl.value is
+                            Just v ->
+                                P.succeed { value = Capability v, end = decl.end }
+
+                            Nothing ->
+                                refuseAt start E.attributeCapabilityAnnotation
+                    )
+
+        Just InlineAttribute ->
+            P.oneOf E.declStart
+                [ valueDecl maybeDocs start
+                    |> P.andThen
+                        (\decl ->
+                            when annotatedValue decl.value is
+                                Just v ->
+                                    P.succeed { value = Inline v, end = decl.end }
+
+                                Nothing ->
+                                    refuseAt start E.attributeInlineNotOnValue
+                        )
+                , refuseAt start E.attributeInlineNotOnValue
+                ]
+
+        Just MeasureAttribute ->
+            P.oneOf E.declStart
+                [ Type.withSource (valueDecl maybeDocs start)
+                    |> P.andThen
+                        (\decl ->
+                            when annotatedValue decl.value is
+                                Just v ->
+                                    P.succeed { value = Measure { docs = v.docs, value = v.value, source = decl.text }, end = decl.end }
+
+                                Nothing ->
+                                    refuseAt start E.attributeMeasureNotOnValue
+                        )
+                , refuseAt start E.attributeMeasureNotOnValue
+                ]
+
+        Just CandidateAttribute ->
+            P.oneOf E.declStart
+                [ valueDecl maybeDocs start
+                    |> P.andThen
+                        (\decl ->
+                            when annotatedValue decl.value is
+                                Just v ->
+                                    P.succeed { value = Candidate v, end = decl.end }
+
+                                Nothing ->
+                                    refuseAt start E.attributeCandidateNotOnValue
+                        )
+                , refuseAt start E.attributeCandidateNotOnValue
+                ]
+
+        Just AffineAttribute ->
+            -- a custom type and nothing else (D944)
+            P.oneOf E.declStart
+                [ typeDecl maybeDocs start []
+                    |> P.andThen
+                        (\decl ->
+                            when decl.value is
+                                Union u ->
+                                    P.succeed { value = Affine u, end = decl.end }
+
+                                _ ->
+                                    refuseAt start E.attributeAffineNotOnCustomType
+                        )
+                , refuseAt start E.attributeAffineNotOnCustomType
+                ]
+
+        Nothing ->
+            P.oneOf E.declStart
+                [ typeDecl maybeDocs start []
+                , classDecl maybeDocs start
+                , instanceDecl maybeDocs start
+                , valueDecl maybeDocs start
+                ]
+
+
+{-| A misplaced attribute, reported where the declaration starts. -}
+refuseAt : Can.Position -> (Int -> Int -> E.Attribute) -> P.Parser E.Decl a
+refuseAt position toProblem =
+    P.Parser (\_ -> P.Cerr { row = position.row, col = position.col, toError = E.declAttribute (toProblem position.row position.col) })
+
+
+refuseHere : (Int -> Int -> x) -> P.Parser x a
+refuseHere toError =
+    P.Parser (\state -> P.Cerr { row = state.row, col = state.col, toError = toError })
+
+
+-- ATTRIBUTES
+
+
+type Attribute
+    = Derive (Array (Can.Located String))
+    | Prim (Can.Located String)
+    | Extern Src.ExternImpl
+    | CapabilityAttribute
+    | InlineAttribute
+    | AffineAttribute
+    | MeasureAttribute
+    | CandidateAttribute
+
+
+chompAttribute : P.Parser E.Decl (Maybe Attribute)
+chompAttribute =
+    P.oneOfWithFallback
+        [ P.inContext E.declAttribute
+            (P.word1 0x40 E.declStart)
+            (Var.lower E.attributeName
+                |> P.andThen
+                    (\name ->
+                        P.getPosition
+                            |> P.andThen
+                                (\nameEnd ->
+                                    when name is
+                                        "derive" ->
+                                            chompDeriveArgs |> P.map (\classes -> Just (Derive classes))
+
+                                        "capability" ->
+                                            chompBareAttributeEnd |> P.map (\_ -> Just CapabilityAttribute)
+
+                                        "inline" ->
+                                            chompBareAttributeEnd |> P.map (\_ -> Just InlineAttribute)
+
+                                        "affine" ->
+                                            chompBareAttributeEnd |> P.map (\_ -> Just AffineAttribute)
+
+                                        "measure" ->
+                                            chompBareAttributeEnd |> P.map (\_ -> Just MeasureAttribute)
+
+                                        "candidate" ->
+                                            chompBareAttributeEnd |> P.map (\_ -> Just CandidateAttribute)
+
+                                        "prim" ->
+                                            chompPrimArg |> P.map (\primName -> Just (Prim primName))
+
+                                        _ ->
+                                            when externPurity name is
+                                                Just isPure ->
+                                                    chompExternArgs isPure |> P.map (\impl -> Just (Extern impl))
+
+                                                Nothing ->
+                                                    P.Parser (\_ -> P.Cerr { row = nameEnd.row, col = nameEnd.col, toError = E.attributeUnknown name })
+                                )
+                    )
+            )
+        ]
+        Nothing
+
+
+{-| The end of an attribute with no arguments: the declaration starts on
+the next fresh line. -}
+chompBareAttributeEnd : P.Parser E.Attribute {}
+chompBareAttributeEnd =
+    Space.chomp E.attributeSpace
+        |> P.skip (Space.checkFreshLine E.attributeIndentDecl)
+
+
+chompDeriveArgs : P.Parser E.Attribute (Array (Can.Located String))
+chompDeriveArgs =
+    Space.chompAndCheckIndent E.attributeSpace E.attributeIndentOpen
+        |> P.skip (P.word1 0x28 E.attributeOpen)
+        |> P.skip (Space.chompAndCheckIndent E.attributeSpace E.attributeIndentClass)
+        |> P.skip (chompDeriveClasses [])
+        |> P.andThen
+            (\classes ->
+                Space.chomp E.attributeSpace
+                    |> P.skip (Space.checkFreshLine E.attributeIndentDecl)
+                    |> P.map (\_ -> classes)
+            )
+
+
+{-| The primitive's name, as a string literal: `@prim("i32_add")`. -}
+chompPrimArg : P.Parser E.Attribute (Can.Located String)
+chompPrimArg =
+    Space.chompAndCheckIndent E.attributeSpace E.attributeIndentOpen
+        |> P.skip (P.word1 0x28 E.attributeOpen)
+        |> P.skip (Space.chompAndCheckIndent E.attributeSpace E.attributeIndentPrimName)
+        |> P.skip (P.addLocation (Str.string E.attributePrimName E.attributePrimString |> P.map .value))
+        |> P.andThen
+            (\name ->
+                Space.chompAndCheckIndent E.attributeSpace E.attributeIndentEnd
+                    |> P.skip (P.word1 0x29 E.attributeEnd)
+                    |> P.skip (Space.chomp E.attributeSpace)
+                    |> P.skip (Space.checkFreshLine E.attributeIndentDecl)
+                    |> P.map (\_ -> name)
+            )
+
+
+-- EXTERN ATTRIBUTES
+
+
+{-| Whether an attribute's name is one of the two extern spellings, and
+which (`syntax.md` S2). -}
+externPurity : String -> Maybe Bool
+externPurity name =
+    when name is
+        "extern" ->
+            Just False
+
+        "externPure" ->
+            Just True
+
+        _ ->
+            Nothing
+
+
+{-| `(js, "geng_time", "now")`: a language, then its names as strings. -}
+chompExternArgs : Bool -> P.Parser E.Attribute Src.ExternImpl
+chompExternArgs isPure =
+    Space.chompAndCheckIndent E.attributeSpace E.attributeIndentOpen
+        |> P.skip (P.word1 0x28 E.attributeOpen)
+        |> P.skip (Space.chompAndCheckIndent E.attributeSpace E.attributeIndentLanguage)
+        |> P.skip (P.addLocation (Var.lower E.attributeLanguage))
+        |> P.andThen
+            (\language ->
+                Space.chompAndCheckIndent E.attributeSpace E.attributeIndentEnd
+                    |> P.skip (chompExternNames [])
+                    |> P.andThen
+                        (\names ->
+                            Space.chomp E.attributeSpace
+                                |> P.skip (Space.checkFreshLine E.attributeIndentDecl)
+                                |> P.map (\_ -> { pure = isPure, language = language, names = names })
+                        )
+            )
+
+
+chompExternNames : Array (Can.Located String) -> P.Parser E.Attribute (Array (Can.Located String))
+chompExternNames names =
+    P.oneOf E.attributeEnd
+        [ P.word1 0x2C E.attributeEnd
+            |> P.skip (Space.chompAndCheckIndent E.attributeSpace E.attributeIndentExternName)
+            |> P.skip (P.addLocation (Str.string E.attributeExternName E.attributePrimString |> P.map .value))
+            |> P.andThen
+                (\name ->
+                    Space.chompAndCheckIndent E.attributeSpace E.attributeIndentEnd
+                        |> P.skip (chompExternNames (Array.pushLast name names))
+                )
+        , P.word1 0x29 E.attributeEnd |> P.map (\_ -> names)
+        ]
+
+
+{-| The rest of an extern declaration: any further `@extern` rows, then
+the annotation, and a Geng body if a definition of the same name follows
+on the next fresh line (D222). -}
+externDecl : Maybe Src.DocComment -> Src.ExternImpl -> Space.Parser E.Decl Decl
+externDecl maybeDocs first =
+    chompMoreExterns [ first ]
+        |> P.andThen
+            (\impls ->
+                P.getPosition
+                    |> P.andThen
+                        (\start ->
+                            Var.lower E.declStart
+                                |> P.andThen
+                                    (\name ->
+                                        P.getPosition
+                                            |> P.andThen (\nameEnd -> P.specialize (E.declDef name) (externAnnotation maybeDocs impls start name nameEnd))
+                                    )
+                        )
+            )
+
+
+externAnnotation : Maybe Src.DocComment -> Array Src.ExternImpl -> Can.Position -> String -> Can.Position -> Space.Parser E.DeclDef Decl
+externAnnotation maybeDocs impls start name nameEnd =
+    Space.chompAndCheckIndent E.declDefSpace E.declDefIndentEquals
+        |> P.skip (P.word1 0x3A E.declDefEquals)
+        |> P.skip (Space.chompAndCheckIndent E.declDefSpace E.declDefIndentType)
+        |> P.skip (P.specialize E.declDefType (Type.expression {}))
+        |> P.andThen
+            (\tipe ->
+                let
+                    annotation =
+                        { context = Nothing, type_ = tipe.value }
+
+                    located =
+                        P.at start nameEnd name
+                in
+                P.oneOfWithFallback [ P.lookAhead (definitionAhead name) |> P.map (\_ -> True) ] False
+                    |> P.andThen
+                        (\hasBody ->
+                            if hasBody then
+                                chompMatchingName name
+                                    |> P.andThen
+                                        (\defName ->
+                                            Space.chompAndCheckIndent E.declDefSpace E.declDefIndentEquals
+                                                |> P.skip (chompDefArgsAndBody maybeDocs start defName (Just annotation) [])
+                                                |> P.map
+                                                    (\decl ->
+                                                        when decl.value is
+                                                            Value v ->
+                                                                let
+                                                                    body =
+                                                                        P.at start nameEnd (Src.Extern { impls = impls, body = Just v.value.value.body })
+                                                                in
+                                                                { value = Value { docs = v.docs, value = { region = v.value.region, value = { name = located, args = v.value.value.args, body = body, annotation = Just annotation } } }
+                                                                , end = decl.end
+                                                                }
+
+                                                            _ ->
+                                                                decl
+                                                    )
+                                        )
+
+                            else
+                                P.succeed
+                                    { value =
+                                        Value
+                                            { docs = maybeDocs
+                                            , value = P.at start tipe.end { name = located, args = [], body = P.at start nameEnd (Src.Extern { impls = impls, body = Nothing }), annotation = Just annotation }
+                                            }
+                                    , end = tipe.end
+                                    }
+                        )
+            )
+
+
+{-| On a fresh line, a definition of `name`; only ever run under
+`lookAhead`. -}
+definitionAhead : String -> P.Parser E.DeclDef {}
+definitionAhead name =
+    Space.checkFreshLine E.declDefNameRepeat
+        |> P.skip (chompMatchingName name)
+        |> P.map (\_ -> {})
+
+
+{-| Further attribute rows under an `@extern`, which may only be externs. -}
+chompMoreExterns : Array Src.ExternImpl -> P.Parser E.Decl (Array Src.ExternImpl)
+chompMoreExterns impls =
+    P.oneOfWithFallback
+        [ P.inContext E.declAttribute
+            (P.word1 0x40 E.declStart)
+            (Var.lower E.attributeName
+                |> P.andThen
+                    (\name ->
+                        P.getPosition
+                            |> P.andThen
+                                (\nameEnd ->
+                                    when externPurity name is
+                                        Just isPure ->
+                                            chompExternArgs isPure |> P.map Just
+
+                                        Nothing ->
+                                            P.Parser (\_ -> P.Cerr { row = nameEnd.row, col = nameEnd.col, toError = E.attributeAfterExtern name })
+                                )
+                    )
+            )
+        ]
+        Nothing
+        |> P.andThen
+            (\more ->
+                when more is
+                    Just impl ->
+                        chompMoreExterns (Array.pushLast impl impls)
+
+                    Nothing ->
+                        P.succeed impls
+            )
+
+
+chompDeriveClasses : Array (Can.Located String) -> P.Parser E.Attribute (Array (Can.Located String))
+chompDeriveClasses classes =
+    P.addLocation (Var.upper E.attributeClass)
+        |> P.andThen
+            (\derived ->
+                Space.chompAndCheckIndent E.attributeSpace E.attributeIndentEnd
+                    |> P.skip
+                        (P.oneOf E.attributeEnd
+                            [ P.word1 0x2C E.attributeEnd
+                                |> P.skip (Space.chompAndCheckIndent E.attributeSpace E.attributeIndentClass)
+                                |> P.skip (chompDeriveClasses (Array.pushLast derived classes))
+                            , P.word1 0x29 E.attributeEnd |> P.map (\_ -> Array.pushLast derived classes)
+                            ]
+                        )
+            )
+
+
+-- DOC COMMENT
+
+
+chompDocComment : P.Parser E.Decl (Maybe Src.DocComment)
+chompDocComment =
+    P.oneOfWithFallback
+        [ Space.docComment E.declStart E.declSpace
+            |> P.andThen
+                (\doc ->
+                    Space.chomp E.declSpace
+                        |> P.skip (Space.checkFreshLine E.declFreshLineAfterDocComment)
+                        |> P.map (\_ -> Just doc)
+                )
+        ]
+        Nothing
+
+
+-- DEFINITION AND ANNOTATION
+
+
+valueDecl : Maybe Src.DocComment -> Can.Position -> Space.Parser E.Decl Decl
+valueDecl maybeDocs start =
+    Var.lower E.declStart
+        |> P.andThen
+            (\name ->
+                P.getPosition
+                    |> P.andThen
+                        (\end ->
+                            P.specialize (E.declDef name)
+                                (Space.chompAndCheckIndent E.declDefSpace E.declDefIndentEquals
+                                    |> P.skip
+                                        (P.oneOf E.declDefEquals
+                                            [ P.word1 0x3A E.declDefEquals
+                                                |> P.skip (Space.chompAndCheckIndent E.declDefSpace E.declDefIndentType)
+                                                |> P.skip (P.specialize E.declDefType Type.annotation)
+                                                |> P.andThen
+                                                    (\annotation ->
+                                                        Space.checkFreshLine E.declDefNameRepeat
+                                                            |> P.skip (chompMatchingName name)
+                                                            |> P.andThen
+                                                                (\defName ->
+                                                                    Space.chompAndCheckIndent E.declDefSpace E.declDefIndentEquals
+                                                                        |> P.skip (chompDefArgsAndBody maybeDocs start defName (Just annotation.value) [])
+                                                                )
+                                                    )
+                                            , chompDefArgsAndBody maybeDocs start (P.at start end name) Nothing []
+                                            ]
+                                        )
+                                )
+                        )
+            )
+
+
+chompDefArgsAndBody : Maybe Src.DocComment -> Can.Position -> Can.Located String -> Maybe Src.Annotation -> Array Src.Pattern -> Space.Parser E.DeclDef Decl
+chompDefArgsAndBody maybeDocs start name tipe args =
+    P.oneOf E.declDefEquals
+        [ P.specialize E.declDefArg (Pattern.term {})
+            |> P.andThen
+                (\arg ->
+                    Space.chompAndCheckIndent E.declDefSpace E.declDefIndentEquals
+                        |> P.skip (chompDefArgsAndBody maybeDocs start name tipe (Array.pushLast arg args))
+                )
+        , P.word1 0x3D E.declDefEquals
+            |> P.skip (Space.chompAndCheckIndent E.declDefSpace E.declDefIndentBody)
+            |> P.skip (P.specialize E.declDefBody (Expr.expression {}))
+            |> P.map
+                (\body ->
+                    { value = Value { docs = maybeDocs, value = P.at start body.end { name = name, args = args, body = body.value, annotation = tipe } }
+                    , end = body.end
+                    }
+                )
+        ]
+
+
+chompMatchingName : String -> P.Parser E.DeclDef (Can.Located String)
+chompMatchingName expectedName =
+    P.Parser
+        (\state ->
+            let
+                located name newState =
+                    { region = { start = { row = state.row, col = state.col }, end = { row = newState.row, col = newState.col } }, value = name }
+            in
+            when P.run (Var.lower E.declDefNameRepeat) state is
+                P.Cok ok ->
+                    if expectedName == ok.value then
+                        P.Cok { value = located ok.value ok.state, state = ok.state }
+
+                    else
+                        P.Cerr { row = state.row, col = state.col, toError = E.declDefNameMatch ok.value }
+
+                P.Eok ok ->
+                    if expectedName == ok.value then
+                        P.Eok { value = located ok.value ok.state, state = ok.state }
+
+                    else
+                        P.Eerr { row = state.row, col = state.col, toError = E.declDefNameMatch ok.value }
+
+                P.Cerr e ->
+                    P.Cerr e
+
+                P.Eerr e ->
+                    P.Eerr e
+        )
+
+
+{-| `@prim("i32_add")` and the annotation under it (`core.md` C13): a
+value whose body is the primitive. -}
+primDecl : Maybe Src.DocComment -> Can.Position -> Can.Located String -> Space.Parser E.Decl Decl
+primDecl maybeDocs start primName =
+    Var.lower E.declStart
+        |> P.andThen
+            (\name ->
+                P.getPosition
+                    |> P.andThen
+                        (\nameEnd ->
+                            P.specialize (E.declDef name)
+                                (Space.chompAndCheckIndent E.declDefSpace E.declDefIndentEquals
+                                    |> P.skip (P.word1 0x3A E.declDefEquals)
+                                    |> P.skip (Space.chompAndCheckIndent E.declDefSpace E.declDefIndentType)
+                                    |> P.skip (P.specialize E.declDefType (Type.expression {}))
+                                    |> P.map
+                                        (\tipe ->
+                                            { value =
+                                                Value
+                                                    { docs = maybeDocs
+                                                    , value =
+                                                        P.at start
+                                                            tipe.end
+                                                            { name = P.at start nameEnd name
+                                                            , args = []
+                                                            , body = { region = primName.region, value = Src.Prim primName }
+                                                            , annotation = Just { context = Nothing, type_ = tipe.value }
+                                                            }
+                                                    }
+                                            , end = tipe.end
+                                            }
+                                        )
+                                )
+                        )
+            )
+
+
+-- CLASS DECLARATIONS
+
+
+{-| `class Eq a where` and the annotations under it, or `class Num a`
+alone (D117, D133). -}
+classDecl : Maybe Src.DocComment -> Can.Position -> Space.Parser E.Decl Decl
+classDecl maybeDocs start =
+    P.lookAhead classDeclAhead
+        |> P.skip
+            (P.inContext E.declClass
+                (Keyword.class_ E.declStart)
+                (Space.chompAndCheckIndent E.classSpace E.classIndentName
+                    |> P.skip (P.addLocation (Var.upper E.className))
+                    |> P.andThen
+                        (\name ->
+                            Space.chompAndCheckIndent E.classSpace E.classIndentVar
+                                |> P.skip (P.addLocation (Var.lower E.classVar))
+                                |> P.andThen
+                                    (\var ->
+                                        P.oneOfWithFallback [ P.lookAhead classBodyAhead |> P.map (\_ -> True) ] False
+                                            |> P.andThen
+                                                (\hasBody ->
+                                                    (if hasBody then
+                                                        Space.chompAndCheckIndent E.classSpace E.classIndentWhere
+                                                            |> P.skip (Keyword.where_ E.classWhere)
+                                                            |> P.skip (Space.chompAndCheckIndent E.classSpace E.classIndentBody)
+                                                            |> P.skip
+                                                                (P.withIndent
+                                                                    (chompClassMethod
+                                                                        |> P.andThen (\method -> chompClassMethods [ method.value ] method.end)
+                                                                    )
+                                                                )
+
+                                                     else
+                                                        Space.chomp E.classSpace |> P.map (\_ -> { value = [], end = var.region.end })
+                                                    )
+                                                        |> P.map
+                                                            (\methods ->
+                                                                { value = Class { docs = maybeDocs, value = P.at start methods.end { name = name, param = var, methods = methods.value } }
+                                                                , end = methods.end
+                                                                }
+                                                            )
+                                                )
+                                    )
+                        )
+                )
+            )
+
+
+classDeclAhead : P.Parser E.Decl {}
+classDeclAhead =
+    Keyword.class_ E.declStart
+        |> P.skip (Space.chompAndCheckIndent E.declSpace E.declStart)
+        |> P.skip (Var.upper E.declStart)
+        |> P.map (\_ -> {})
+
+
+classBodyAhead : P.Parser E.DeclClass {}
+classBodyAhead =
+    Space.chompAndCheckIndent E.classSpace E.classIndentWhere
+        |> P.skip (Keyword.where_ E.classWhere)
+
+
+chompClassMethods : Array Src.ClassMethod -> Can.Position -> Space.Parser E.DeclClass (Array Src.ClassMethod)
+chompClassMethods methods end =
+    P.oneOfWithFallback
+        [ Space.checkAligned E.classMethodAlignment
+            |> P.skip chompClassMethod
+            |> P.andThen (\method -> chompClassMethods (Array.pushLast method.value methods) method.end)
+        ]
+        { value = methods, end = end }
+
+
+chompClassMethod : Space.Parser E.DeclClass Src.ClassMethod
+chompClassMethod =
+    -- a method's own doc comment, on the rows above its name and at its
+    -- column (Dnene128)
+    P.oneOfWithFallback
+        [ Space.docComment E.classMethodName E.classSpace
+            |> P.andThen
+                (\d ->
+                    Space.chomp E.classSpace
+                        |> P.skip (Space.checkAligned E.classMethodAlignment)
+                        |> P.map (\_ -> Just d)
+                )
+        ]
+        Nothing
+        |> P.andThen
+            (\doc ->
+                P.addLocation (Var.lower E.classMethodName)
+                    |> P.andThen
+                        (\name ->
+                            Space.chompAndCheckIndent E.classSpace E.classIndentMethodColon
+                                |> P.skip (P.word1 0x3A E.classMethodColon)
+                                |> P.skip (Space.chompAndCheckIndent E.classSpace E.classIndentMethodType)
+                                |> P.skip (P.specialize (E.classMethodType name.value) Type.annotation)
+                                |> P.map (\annotation -> { value = { doc = doc, name = name, annotation = annotation.value }, end = annotation.end })
+                        )
+            )
+
+
+-- INSTANCE DECLARATIONS
+
+
+{-| `instance Eq a => Eq (Array a) where` and the definitions under it; the
+head is read by `Type.annotation`. -}
+instanceDecl : Maybe Src.DocComment -> Can.Position -> Space.Parser E.Decl Decl
+instanceDecl maybeDocs start =
+    P.lookAhead instanceDeclAhead
+        |> P.skip
+            (P.inContext E.declInstance
+                (Keyword.instance_ E.declStart)
+                (Space.chompAndCheckIndent E.instanceSpace E.instanceIndentHead
+                    |> P.skip (P.specialize E.instanceHead Type.annotation)
+                    |> P.andThen
+                        (\head ->
+                            Keyword.where_ E.instanceWhere
+                                |> P.skip (Space.chompAndCheckIndent E.instanceSpace E.instanceIndentBody)
+                                |> P.skip
+                                    (P.withIndent
+                                        (chompInstanceMethod
+                                            |> P.andThen (\method -> chompInstanceMethods [ method.value ] method.end)
+                                        )
+                                    )
+                                |> P.map
+                                    (\methods ->
+                                        { value = Instance { docs = maybeDocs, value = P.at start methods.end { context = head.value.context, head = head.value.type_, methods = methods.value } }
+                                        , end = methods.end
+                                        }
+                                    )
+                        )
+                )
+            )
+
+
+{-| `instance` and then the start of a head: an upper-case name, or a
+context of several constraints, told from a pattern by its `=>`. -}
+instanceDeclAhead : P.Parser E.Decl {}
+instanceDeclAhead =
+    Keyword.instance_ E.declStart
+        |> P.skip (Space.chompAndCheckIndent E.declSpace E.declStart)
+        |> P.skip
+            (P.oneOf E.declStart
+                [ Var.upper E.declStart |> P.map (\_ -> {})
+                , P.specialize (\t row col -> E.declInstance (E.instanceHead t row col) row col) Type.context |> P.map (\_ -> {})
+                ]
+            )
+
+
+chompInstanceMethods : Array (Can.Located Src.Value) -> Can.Position -> Space.Parser E.DeclInstance (Array (Can.Located Src.Value))
+chompInstanceMethods methods end =
+    P.oneOfWithFallback
+        [ Space.checkAligned E.instanceMethodAlignment
+            |> P.skip chompInstanceMethod
+            |> P.andThen (\method -> chompInstanceMethods (Array.pushLast method.value methods) method.end)
+        ]
+        { value = methods, end = end }
+
+
+chompInstanceMethod : Space.Parser E.DeclInstance (Can.Located Src.Value)
+chompInstanceMethod =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.addLocation (Var.lower E.instanceMethodName)
+                    |> P.andThen
+                        (\name ->
+                            Space.chompAndCheckIndent E.instanceSpace E.instanceIndentMethodEquals
+                                |> P.skip (chompInstanceMethodArgs start name [])
+                        )
+            )
+
+
+chompInstanceMethodArgs : Can.Position -> Can.Located String -> Array Src.Pattern -> Space.Parser E.DeclInstance (Can.Located Src.Value)
+chompInstanceMethodArgs start name args =
+    P.oneOf E.instanceMethodEquals
+        [ P.specialize E.instanceMethodArg (Pattern.term {})
+            |> P.andThen
+                (\arg ->
+                    Space.chompAndCheckIndent E.instanceSpace E.instanceIndentMethodEquals
+                        |> P.skip (chompInstanceMethodArgs start name (Array.pushLast arg args))
+                )
+        , P.word1 0x3D E.instanceMethodEquals
+            |> P.skip (Space.chompAndCheckIndent E.instanceSpace E.instanceIndentMethodBody)
+            |> P.skip (P.specialize (E.instanceMethodBody name.value) (Expr.expression {}))
+            |> P.map (\body -> { value = P.at start body.end { name = name, args = args, body = body.value, annotation = Nothing }, end = body.end })
+        ]
+
+
+-- TYPE DECLARATIONS
+
+
+typeDecl : Maybe Src.DocComment -> Can.Position -> Array (Can.Located String) -> Space.Parser E.Decl Decl
+typeDecl maybeDocs start derives =
+    P.inContext E.declType
+        (Keyword.type_ E.declStart)
+        (Space.chompAndCheckIndent E.dT_Space E.dT_IndentName
+            |> P.skip
+                (P.oneOf E.dT_Name
+                    [ P.inContext E.dT_Alias
+                        (Keyword.alias_ E.dT_Name)
+                        -- an alias is transparent, so `@derive` on one is an
+                        -- error (`classes.md` §8.1)
+                        (aliasTakesNoAttribute derives
+                            |> P.skip (Space.chompAndCheckIndent E.aliasSpace E.aliasIndentEquals)
+                            |> P.skip chompAliasNameToEquals
+                            |> P.andThen
+                                (\head ->
+                                    P.specialize E.aliasBody (Type.expression {})
+                                        |> P.map
+                                            (\tipe ->
+                                                { value = Alias { docs = maybeDocs, value = P.at start tipe.end { name = head.name, vars = head.args, type_ = tipe.value } }
+                                                , end = tipe.end
+                                                }
+                                            )
+                                )
+                        )
+                    , P.specialize E.dT_Union
+                        (chompCustomNameToEquals
+                            |> P.andThen
+                                (\head ->
+                                    Type.variant
+                                        |> P.andThen (\first -> chompVariants [ first.value ] first.end)
+                                        |> P.map
+                                            (\variants ->
+                                                { value = Union { docs = maybeDocs, value = P.at start variants.end { name = head.name, vars = head.args, variants = variants.value, derives = derives } }
+                                                , end = variants.end
+                                                }
+                                            )
+                                )
+                        )
+                    ]
+                )
+        )
+
+
+aliasTakesNoAttribute : Array (Can.Located String) -> P.Parser E.TypeAlias {}
+aliasTakesNoAttribute derives =
+    if Array.isEmpty derives then
+        P.succeed {}
+
+    else
+        refuseHere E.aliasTakesNoAttribute
+
+
+type alias Head =
+    { name : Can.Located String, args : Array (Can.Located String) }
+
+
+chompAliasNameToEquals : P.Parser E.TypeAlias Head
+chompAliasNameToEquals =
+    P.addLocation (Var.upper E.aliasName)
+        |> P.andThen
+            (\name ->
+                Space.chompAndCheckIndent E.aliasSpace E.aliasIndentEquals
+                    |> P.skip (chompAliasNameToEqualsHelp name [])
+            )
+
+
+chompAliasNameToEqualsHelp : Can.Located String -> Array (Can.Located String) -> P.Parser E.TypeAlias Head
+chompAliasNameToEqualsHelp name args =
+    P.oneOf E.aliasEquals
+        [ P.addLocation (Var.lower E.aliasEquals)
+            |> P.andThen
+                (\arg ->
+                    Space.chompAndCheckIndent E.aliasSpace E.aliasIndentEquals
+                        |> P.skip (chompAliasNameToEqualsHelp name (Array.pushLast arg args))
+                )
+        , P.word1 0x3D E.aliasEquals
+            |> P.skip (Space.chompAndCheckIndent E.aliasSpace E.aliasIndentBody)
+            |> P.map (\_ -> { name = name, args = args })
+        ]
+
+
+chompCustomNameToEquals : P.Parser E.CustomType Head
+chompCustomNameToEquals =
+    P.addLocation (Var.upper E.cT_Name)
+        |> P.andThen
+            (\name ->
+                Space.chompAndCheckIndent E.cT_Space E.cT_IndentEquals
+                    |> P.skip (chompCustomNameToEqualsHelp name [])
+            )
+
+
+chompCustomNameToEqualsHelp : Can.Located String -> Array (Can.Located String) -> P.Parser E.CustomType Head
+chompCustomNameToEqualsHelp name args =
+    P.oneOf E.cT_Equals
+        [ P.addLocation (Var.lower E.cT_Equals)
+            |> P.andThen
+                (\arg ->
+                    Space.chompAndCheckIndent E.cT_Space E.cT_IndentEquals
+                        |> P.skip (chompCustomNameToEqualsHelp name (Array.pushLast arg args))
+                )
+        , P.word1 0x3D E.cT_Equals
+            |> P.skip (Space.chompAndCheckIndent E.cT_Space E.cT_IndentAfterEquals)
+            |> P.map (\_ -> { name = name, args = args })
+        ]
+
+
+chompVariants : Array Src.UnionVariant -> Can.Position -> Space.Parser E.CustomType (Array Src.UnionVariant)
+chompVariants variants end =
+    P.oneOfWithFallback
+        [ Space.checkIndent end E.cT_IndentBar
+            |> P.skip (P.word1 0x7C E.cT_Bar)
+            |> P.skip (Space.chompAndCheckIndent E.cT_Space E.cT_IndentAfterBar)
+            |> P.skip Type.variant
+            |> P.andThen (\variant -> chompVariants (Array.pushLast variant.value variants) variant.end)
+        ]
+        { value = variants, end = end }
+
+
+-- INFIX
+
+
+{-| `infix left 6 (+) = add`; it always chomps to a fresh line. -}
+infix_ : P.Parser E.Module (Can.Located Src.Infix)
+infix_ =
+    let
+        err =
+            E.infix_
+
+        spaceErr =
+            \_ -> E.infix_
+
+        space =
+            Space.chompAndCheckIndent spaceErr err
+    in
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                Keyword.infix_ err
+                    |> P.skip space
+                    |> P.skip
+                        (P.oneOf err
+                            [ Keyword.left_ err |> P.map (\_ -> Can.Left)
+                            , Keyword.right_ err |> P.map (\_ -> Can.Right)
+                            , Keyword.non_ err |> P.map (\_ -> Can.Non)
+                            ]
+                        )
+                    |> P.andThen
+                        (\associativity ->
+                            space
+                                |> P.skip (Number.precedence err)
+                                |> P.andThen
+                                    (\precedence ->
+                                        space
+                                            |> P.skip (P.word1 0x28 err)
+                                            |> P.skip (Symbol.operator err spaceErr)
+                                            |> P.andThen
+                                                (\op ->
+                                                    P.word1 0x29 err
+                                                        |> P.skip space
+                                                        |> P.skip (P.word1 0x3D err)
+                                                        |> P.skip space
+                                                        |> P.skip (Var.lower err)
+                                                        |> P.andThen
+                                                            (\name ->
+                                                                P.getPosition
+                                                                    |> P.andThen
+                                                                        (\end ->
+                                                                            Space.chomp spaceErr
+                                                                                |> P.skip (Space.checkFreshLine err)
+                                                                                |> P.map (\_ -> P.at start end { op = op, associativity = associativity, precedence = precedence, name = name })
+                                                                        )
+                                                            )
+                                                )
+                                    )
+                        )
+            )

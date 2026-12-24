@@ -1,0 +1,336 @@
+module Geng.Front.Parser.Space exposing
+    ( Parser
+    , checkAligned
+    , checkFreshLine
+    , checkIndent
+    , chomp
+    , chompAndCheckIndent
+    , chompIndentedMoreThan
+    , docComment
+    )
+
+{-| `Parse/Space.hs` (geng-lang `m4-self-host.md` §SH54): white space and
+comments between tokens, and the checks made right after them. The
+front's tree keeps no comments, so where the Haskell's `chomp` answers the
+comments it passed, this one answers nothing; it reads and refuses what
+the Haskell's does.
+
+@docs Parser, chomp, chompIndentedMoreThan, chompAndCheckIndent, checkIndent, checkAligned, checkFreshLine, docComment
+
+-}
+
+import Bytes exposing (Bytes)
+import Geng.Front.Canonical as Can
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Primitives as P
+
+
+{-| A parser that answers where what it read ended, before the space after
+it. -}
+type alias Parser x a =
+    P.Parser x { value : a, end : Can.Position }
+
+
+{-| -}
+chomp : (E.Space -> Int -> Int -> x) -> P.Parser x {}
+chomp =
+    chompIndentedMoreThan 0
+
+
+type Status
+    = Good
+    | HasTab
+    | EndlessMultiComment
+    | HasBidiControl Int
+
+
+type alias Eaten =
+    { status : Status, pos : Int, row : Int, col : Int }
+
+
+{-| -}
+chompIndentedMoreThan : Int -> (E.Space -> Int -> Int -> x) -> P.Parser x {}
+chompIndentedMoreThan requiredIndent toError =
+    P.Parser
+        (\state ->
+            let
+                eaten =
+                    eatSpaces state.src requiredIndent state.pos state.end state.row state.col
+            in
+            when eaten.status is
+                Good ->
+                    P.Cok { value = {}, state = { state | pos = eaten.pos, row = eaten.row, col = eaten.col } }
+
+                HasTab ->
+                    P.Cerr { row = eaten.row, col = eaten.col, toError = toError E.HasTab }
+
+                EndlessMultiComment ->
+                    P.Cerr { row = eaten.row, col = eaten.col, toError = toError E.EndlessMultiComment }
+
+                HasBidiControl code ->
+                    P.Cerr { row = eaten.row, col = eaten.col, toError = toError (E.HasBidiControl code) }
+        )
+
+
+-- CHECKS, made right after a `chomp`
+
+
+{-| -}
+checkIndent : Can.Position -> (Int -> Int -> x) -> P.Parser x {}
+checkIndent end toError =
+    P.Parser
+        (\state ->
+            if state.col > state.indent && state.col > 1 then
+                P.Eok { value = {}, state = state }
+
+            else
+                P.Eerr { row = end.row, col = end.col, toError = toError }
+        )
+
+
+{-| -}
+checkAligned : (Int -> Int -> Int -> x) -> P.Parser x {}
+checkAligned toError =
+    P.Parser
+        (\state ->
+            if state.col == state.indent then
+                P.Eok { value = {}, state = state }
+
+            else
+                P.Eerr { row = state.row, col = state.col, toError = toError state.indent }
+        )
+
+
+{-| -}
+checkFreshLine : (Int -> Int -> x) -> P.Parser x {}
+checkFreshLine toError =
+    P.Parser
+        (\state ->
+            if state.col == 1 then
+                P.Eok { value = {}, state = state }
+
+            else
+                P.Eerr { row = state.row, col = state.col, toError = toError }
+        )
+
+
+{-| -}
+chompAndCheckIndent : (E.Space -> Int -> Int -> x) -> (Int -> Int -> x) -> P.Parser x {}
+chompAndCheckIndent toSpaceError toIndentError =
+    P.Parser
+        (\state ->
+            let
+                eaten =
+                    eatSpaces state.src 0 state.pos state.end state.row state.col
+            in
+            when eaten.status is
+                Good ->
+                    if eaten.col > state.indent && eaten.col > 1 then
+                        P.Cok { value = {}, state = { state | pos = eaten.pos, row = eaten.row, col = eaten.col } }
+
+                    else
+                        P.Cerr { row = state.row, col = state.col, toError = toIndentError }
+
+                HasTab ->
+                    P.Cerr { row = eaten.row, col = eaten.col, toError = toSpaceError E.HasTab }
+
+                EndlessMultiComment ->
+                    P.Cerr { row = eaten.row, col = eaten.col, toError = toSpaceError E.EndlessMultiComment }
+
+                HasBidiControl code ->
+                    P.Cerr { row = eaten.row, col = eaten.col, toError = toSpaceError (E.HasBidiControl code) }
+        )
+
+
+-- EAT SPACES
+
+
+eatSpaces : Bytes -> Int -> Int -> Int -> Int -> Int -> Eaten
+eatSpaces src indent pos end row col =
+    if pos >= end then
+        { status = Good, pos = pos, row = row, col = col }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x20 then
+            eatSpaces src indent (pos + 1) end row (col + 1)
+
+        else if word == 0x0A then
+            eatSpaces src indent (pos + 1) end (row + 1) 1
+
+        else if word == 0x7B then
+            if col > indent then
+                eatMultiComment src indent pos end row col
+
+            else
+                { status = Good, pos = pos, row = row, col = col }
+
+        else if word == 0x2D then
+            if pos + 1 < end && col > indent && P.byteAt src (pos + 1) == 0x2D then
+                eatLineComment src indent (pos + 2) end row (col + 2)
+
+            else
+                { status = Good, pos = pos, row = row, col = col }
+
+        else if word == 0x0D then
+            eatSpaces src indent (pos + 1) end row col
+
+        else if word == 0x09 then
+            { status = HasTab, pos = pos, row = row, col = col }
+
+        else
+            { status = Good, pos = pos, row = row, col = col }
+
+
+eatLineComment : Bytes -> Int -> Int -> Int -> Int -> Int -> Eaten
+eatLineComment src indent pos end row col =
+    if pos >= end then
+        { status = Good, pos = pos, row = row, col = col }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x0A then
+            eatSpaces src indent (pos + 1) end (row + 1) 1
+
+        else
+            when P.bidiControl src pos end is
+                Just code ->
+                    { status = HasBidiControl code, pos = pos, row = row, col = col }
+
+                Nothing ->
+                    eatLineComment src indent (pos + P.getCharWidth word) end row (col + 1)
+
+
+eatMultiComment : Bytes -> Int -> Int -> Int -> Int -> Int -> Eaten
+eatMultiComment src indent pos end row col =
+    if pos + 2 >= end then
+        { status = Good, pos = pos, row = row, col = col }
+
+    else if P.byteAt src (pos + 1) == 0x2D then
+        if P.byteAt src (pos + 2) == 0x7C then
+            { status = Good, pos = pos, row = row, col = col }
+
+        else
+            let
+                multi =
+                    eatMultiCommentHelp src (pos + 2) end row (col + 2) 1
+            in
+            when multi.status is
+                MultiGood ->
+                    eatSpaces src indent multi.pos end multi.row multi.col
+
+                MultiTab ->
+                    { status = HasTab, pos = multi.pos, row = multi.row, col = multi.col }
+
+                MultiBidi code ->
+                    { status = HasBidiControl code, pos = multi.pos, row = multi.row, col = multi.col }
+
+                MultiEndless ->
+                    { status = EndlessMultiComment, pos = pos, row = row, col = col }
+
+    else
+        { status = Good, pos = pos, row = row, col = col }
+
+
+type MultiStatus
+    = MultiGood
+    | MultiTab
+    | MultiBidi Int
+    | MultiEndless
+
+
+eatMultiCommentHelp : Bytes -> Int -> Int -> Int -> Int -> Int -> { status : MultiStatus, pos : Int, row : Int, col : Int }
+eatMultiCommentHelp src pos end row col openComments =
+    if pos >= end then
+        { status = MultiEndless, pos = pos, row = row, col = col }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x0A then
+            eatMultiCommentHelp src (pos + 1) end (row + 1) 1 openComments
+
+        else if word == 0x09 then
+            { status = MultiTab, pos = pos, row = row, col = col }
+
+        else if word == 0x2D && P.isWord src (pos + 1) end 0x7D then
+            if openComments == 1 then
+                { status = MultiGood, pos = pos + 2, row = row, col = col + 2 }
+
+            else
+                eatMultiCommentHelp src (pos + 2) end row (col + 2) (openComments - 1)
+
+        else if word == 0x7B && P.isWord src (pos + 1) end 0x2D then
+            eatMultiCommentHelp src (pos + 2) end row (col + 2) (openComments + 1)
+
+        else
+            when P.bidiControl src pos end is
+                Just code ->
+                    { status = MultiBidi code, pos = pos, row = row, col = col }
+
+                Nothing ->
+                    eatMultiCommentHelp src (pos + P.getCharWidth word) end row (col + 1) openComments
+
+
+-- DOCUMENTATION COMMENT
+
+
+{-| A documentation comment: the bytes between its markers, each a
+character as the Haskell's `Snippet` shows them, and where they start. -}
+docComment : (Int -> Int -> x) -> (E.Space -> Int -> Int -> x) -> P.Parser x Can.DocComment
+docComment toExpectation toSpaceError =
+    P.Parser
+        (\state ->
+            let
+                pos3 =
+                    state.pos + 3
+            in
+            if
+                pos3 <= state.end
+                    && P.byteAt state.src state.pos == 0x7B
+                    && P.byteAt state.src (state.pos + 1) == 0x2D
+                    && P.byteAt state.src (state.pos + 2) == 0x7C
+            then
+                let
+                    col3 =
+                        state.col + 3
+
+                    multi =
+                        eatMultiCommentHelp state.src pos3 state.end state.row col3 1
+                in
+                when multi.status is
+                    MultiGood ->
+                        P.Cok
+                            { value = { bytes = latin1 state.src pos3 (multi.pos - 2) "", offset = pos3, length = multi.pos - pos3 - 2, row = state.row, col = col3 }
+                            , state = { state | pos = multi.pos, row = multi.row, col = multi.col }
+                            }
+
+                    MultiTab ->
+                        P.Cerr { row = multi.row, col = multi.col, toError = toSpaceError E.HasTab }
+
+                    MultiBidi code ->
+                        P.Cerr { row = multi.row, col = multi.col, toError = toSpaceError (E.HasBidiControl code) }
+
+                    MultiEndless ->
+                        P.Cerr { row = state.row, col = state.col, toError = toSpaceError E.EndlessMultiComment }
+
+            else
+                P.Eerr { row = state.row, col = state.col, toError = toExpectation }
+        )
+
+
+latin1 : Bytes -> Int -> Int -> String -> String
+latin1 src pos end acc =
+    if pos >= end then
+        acc
+
+    else
+        latin1 src (pos + 1) end (acc ++ String.fromChar (Char.fromCode (P.byteAt src pos) |> Maybe.withDefault Char.replacementChar))

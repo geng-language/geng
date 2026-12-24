@@ -40,6 +40,7 @@ import Geng.Front.Compile as Compile
 import Geng.Front.Fingerprint as FP
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
+import Geng.Front.Parser.Error as E
 import Geng.Front.Src as Src
 import Geng.Interface.V1 as V1
 import Protobuf.Decode as Decode
@@ -80,7 +81,7 @@ parse; or some did not compile. -}
 type Problem
     = DependencyFailed
     | Corrupt String
-    | Syntax (Array { name : String, error : String })
+    | Syntax (Array { name : String, error : E.Error })
     | Compile (Array { name : String, error : Compile.Error })
 
 
@@ -255,7 +256,7 @@ type Status
 
 type CrawlError
     = CrawlCorruption String
-    | CrawlSyntax String
+    | CrawlSyntax E.Error
 
 
 {-| `gatherForeignInterfaces`: each name the direct dependencies expose,
@@ -311,8 +312,8 @@ compilePackage io directory name package direct =
             Dict.foldl
                 (\m status acc ->
                     when status is
-                        Err (CrawlSyntax text) ->
-                            Array.pushLast { name = m, error = text } acc
+                        Err (CrawlSyntax problem) ->
+                            Array.pushLast { name = m, error = problem } acc
 
                         _ ->
                             acc
@@ -384,8 +385,8 @@ crawl pkg package foreigns importer m done =
 
             fromFile source =
                 when Compile.parse pkg source is
-                    Err text ->
-                        Dict.set m (Err (CrawlSyntax text)) done
+                    Err problem ->
+                        Dict.set m (Err (CrawlSyntax problem)) done
 
                     Ok modul ->
                         when modul.name is

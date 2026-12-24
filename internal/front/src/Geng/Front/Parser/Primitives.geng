@@ -1,0 +1,569 @@
+module Geng.Front.Parser.Primitives exposing
+    ( Parser(..)
+    , Snippet
+    , State
+    , Step(..)
+    , addEnd
+    , addLocation
+    , andThen
+    , at
+    , await
+    , bidiControl
+    , byteAt
+    , fromBytes
+    , fromSnippet
+    , getCharWidth
+    , getCol
+    , getIndent
+    , getPosition
+    , inContext
+    , isWord
+    , lookAhead
+    , map
+    , oneOf
+    , oneOfWithFallback
+    , run
+    , setIndent
+    , skip
+    , slice
+    , specialize
+    , succeed
+    , withBacksetIndent
+    , withIndent
+    , word1
+    , word2
+    )
+
+{-| `Parse/Primitives.hs`, the binary's parser primitives (geng-lang
+`m4-self-host.md` §SH54, Dnene213), in direct style: where the Haskell's
+parser is given four continuations, the consumed and the empty success
+and the consumed and the empty failure, this one answers which of the four
+it came to, a `Step`. Each combinator does what the Haskell's does with
+its continuations, so a parser ported from the Haskell's commits, backs
+out and reports where the Haskell's does.
+
+The source is UTF-8 bytes and a position is a byte's index; the row and
+the column count from 1, the column in characters. A failure carries the
+row and column it was found at and the function that makes the error from
+them, as the Haskell's does, so that `inContext` and `specialize` can wrap
+it in the context it was in.
+
+The Haskell's row and column are 16 bits and wrap past 65,535; these do
+not.
+
+@docs Parser, State, Step, Snippet, run, succeed, map, await, andThen, skip, at, oneOf, oneOfWithFallback, lookAhead, inContext, specialize
+@docs getPosition, getCol, addLocation, addEnd, getIndent, setIndent, withIndent, withBacksetIndent
+@docs word1, word2, byteAt, isWord, slice, getCharWidth, bidiControl, fromBytes, fromSnippet
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import Geng.Front.Canonical as Can
+import UInt8
+
+
+{-| -}
+type Parser x a
+    = Parser (State -> Step x a)
+
+
+{-| Where the parser is: `src` and the end of what it may read, `pos` the
+next byte, the indentation it is in, and the row and column of `pos`. -}
+type alias State =
+    { src : Bytes
+    , pos : Int
+    , end : Int
+    , indent : Int
+    , row : Int
+    , col : Int
+    }
+
+
+{-| Which of the Haskell's four continuations the parser came to. -}
+type Step x a
+    = Cok { value : a, state : State }
+    | Eok { value : a, state : State }
+    | Cerr { row : Int, col : Int, toError : Int -> Int -> x }
+    | Eerr { row : Int, col : Int, toError : Int -> Int -> x }
+
+
+{-| A part of the source, as a doc comment keeps it: the bytes, where they
+start and how many, and the row and column of the first. -}
+type alias Snippet =
+    { src : Bytes
+    , offset : Int
+    , length : Int
+    , row : Int
+    , col : Int
+    }
+
+
+{-| -}
+run : Parser x a -> State -> Step x a
+run (Parser parser) state =
+    parser state
+
+
+-- FUNCTOR, APPLICATIVE, MONAD
+
+
+{-| `pure`. -}
+succeed : a -> Parser x a
+succeed value =
+    Parser (\state -> Eok { value = value, state = state })
+
+
+{-| `fmap`. -}
+map : (a -> b) -> Parser x a -> Parser x b
+map f (Parser parser) =
+    Parser
+        (\state ->
+            when parser state is
+                Cok ok ->
+                    Cok { value = f ok.value, state = ok.state }
+
+                Eok ok ->
+                    Eok { value = f ok.value, state = ok.state }
+
+                Cerr e ->
+                    Cerr e
+
+                Eerr e ->
+                    Eerr e
+        )
+
+
+{-| `>>=`: what follows a parser that consumed has consumed, whatever it
+does. -}
+await : Parser x a -> (a -> Parser x b) -> Parser x b
+await (Parser parserA) callback =
+    Parser
+        (\state ->
+            when parserA state is
+                Cok ok ->
+                    when run (callback ok.value) ok.state is
+                        Eok b ->
+                            Cok b
+
+                        Eerr e ->
+                            Cerr e
+
+                        other ->
+                            other
+
+                Eok ok ->
+                    run (callback ok.value) ok.state
+
+                Cerr e ->
+                    Cerr e
+
+                Eerr e ->
+                    Eerr e
+        )
+
+
+{-| `await`, its arguments flipped for a pipeline. -}
+andThen : (a -> Parser x b) -> Parser x a -> Parser x b
+andThen callback parser =
+    await parser callback
+
+
+{-| `first |> skip next`: `first`, then `next`, its value what `next`
+answers. -}
+skip : Parser x b -> Parser x a -> Parser x b
+skip next first =
+    await first (\_ -> next)
+
+
+{-| `value` with the region from `start` to `end`. -}
+at : Can.Position -> Can.Position -> a -> Can.Located a
+at start end value =
+    { region = { start = start, end = end }, value = value }
+
+
+-- ONE OF
+
+
+{-| The first parser that does not fail having consumed nothing; if every
+one does, `toError` where the parser is. -}
+oneOf : (Int -> Int -> x) -> Array (Parser x a) -> Parser x a
+oneOf toError parsers =
+    Parser (\state -> oneOfHelp state toError parsers 0)
+
+
+oneOfHelp : State -> (Int -> Int -> x) -> Array (Parser x a) -> Int -> Step x a
+oneOfHelp state toError parsers index =
+    when Array.get index parsers is
+        Just parser ->
+            when run parser state is
+                Eerr _ ->
+                    oneOfHelp state toError parsers (index + 1)
+
+                step ->
+                    step
+
+        Nothing ->
+            Eerr { row = state.row, col = state.col, toError = toError }
+
+
+{-| The parser run for its answer, the input not consumed and nothing
+committed to: a success rewinds, and a failure is one that consumed
+nothing, where the parser was. -}
+lookAhead : Parser x a -> Parser x a
+lookAhead parser =
+    Parser
+        (\state ->
+            when run parser state is
+                Cok ok ->
+                    Eok { value = ok.value, state = state }
+
+                Eok ok ->
+                    Eok { value = ok.value, state = state }
+
+                Cerr e ->
+                    Eerr { row = state.row, col = state.col, toError = e.toError }
+
+                Eerr e ->
+                    Eerr { row = state.row, col = state.col, toError = e.toError }
+        )
+
+
+{-| The first parser that does not fail having consumed nothing, or
+`fallback` having consumed nothing. -}
+oneOfWithFallback : Array (Parser x a) -> a -> Parser x a
+oneOfWithFallback parsers fallback =
+    Parser (\state -> fallbackHelp state parsers fallback 0)
+
+
+fallbackHelp : State -> Array (Parser x a) -> a -> Int -> Step x a
+fallbackHelp state parsers fallback index =
+    when Array.get index parsers is
+        Just parser ->
+            when run parser state is
+                Eerr _ ->
+                    fallbackHelp state parsers fallback (index + 1)
+
+                step ->
+                    step
+
+        Nothing ->
+            Eok { value = fallback, state = state }
+
+
+-- RUNNING
+
+
+{-| The parser on all of `src`; `toBadEnd` if it stops before the end. -}
+fromBytes : Parser x a -> (Int -> Int -> x) -> Bytes -> Result x a
+fromBytes parser toBadEnd src =
+    finish toBadEnd (run parser { src = src, pos = 0, end = Bytes.length src, indent = 0, row = 1, col = 1 })
+
+
+{-| The parser on a snippet, from its row and column. -}
+fromSnippet : Parser x a -> (Int -> Int -> x) -> Snippet -> Result x a
+fromSnippet parser toBadEnd snippet =
+    finish toBadEnd
+        (run parser
+            { src = snippet.src
+            , pos = snippet.offset
+            , end = snippet.offset + snippet.length
+            , indent = 0
+            , row = snippet.row
+            , col = snippet.col
+            }
+        )
+
+
+finish : (Int -> Int -> x) -> Step x a -> Result x a
+finish toBadEnd step =
+    when step is
+        Cok ok ->
+            atEnd toBadEnd ok.value ok.state
+
+        Eok ok ->
+            atEnd toBadEnd ok.value ok.state
+
+        Cerr e ->
+            Err (e.toError e.row e.col)
+
+        Eerr e ->
+            Err (e.toError e.row e.col)
+
+
+atEnd : (Int -> Int -> x) -> a -> State -> Result x a
+atEnd toBadEnd value state =
+    if state.pos == state.end then
+        Ok value
+
+    else
+        Err (toBadEnd state.row state.col)
+
+
+-- POSITION
+
+
+{-| -}
+getCol : Parser x Int
+getCol =
+    Parser (\state -> Eok { value = state.col, state = state })
+
+
+{-| -}
+getPosition : Parser x Can.Position
+getPosition =
+    Parser (\state -> Eok { value = { row = state.row, col = state.col }, state = state })
+
+
+{-| The parser's value with the region from where it started to where it
+ended. -}
+addLocation : Parser x a -> Parser x (Can.Located a)
+addLocation parser =
+    Parser
+        (\state ->
+            let
+                located value end =
+                    { region = { start = { row = state.row, col = state.col }, end = { row = end.row, col = end.col } }, value = value }
+            in
+            when run parser state is
+                Cok ok ->
+                    Cok { value = located ok.value ok.state, state = ok.state }
+
+                Eok ok ->
+                    Eok { value = located ok.value ok.state, state = ok.state }
+
+                Cerr e ->
+                    Cerr e
+
+                Eerr e ->
+                    Eerr e
+        )
+
+
+{-| `value` with the region from `start` to where the parser is. -}
+addEnd : Can.Position -> a -> Parser x (Can.Located a)
+addEnd start value =
+    Parser (\state -> Eok { value = { region = { start = start, end = { row = state.row, col = state.col } }, value = value }, state = state })
+
+
+-- INDENT
+
+
+{-| -}
+getIndent : Parser x Int
+getIndent =
+    Parser (\state -> Eok { value = state.indent, state = state })
+
+
+{-| -}
+setIndent : Int -> Parser x {}
+setIndent indent =
+    Parser (\state -> Eok { value = {}, state = { state | indent = indent } })
+
+
+{-| The parser with the indentation the column it starts at, and the
+indentation as it was after. -}
+withIndent : Parser x a -> Parser x a
+withIndent parser =
+    Parser (\state -> restoreIndent state.indent (run parser { state | indent = state.col }))
+
+
+{-| `withIndent`, the indentation `backset` columns left of where it
+starts. -}
+withBacksetIndent : Int -> Parser x a -> Parser x a
+withBacksetIndent backset parser =
+    Parser (\state -> restoreIndent state.indent (run parser { state | indent = state.col - backset }))
+
+
+restoreIndent : Int -> Step x a -> Step x a
+restoreIndent indent step =
+    when step is
+        Cok ok ->
+            Cok { value = ok.value, state = withIndentOf indent ok.state }
+
+        Eok ok ->
+            Eok { value = ok.value, state = withIndentOf indent ok.state }
+
+        Cerr e ->
+            Cerr e
+
+        Eerr e ->
+            Eerr e
+
+
+withIndentOf : Int -> State -> State
+withIndentOf indent state =
+    { state | indent = indent }
+
+
+-- CONTEXT
+
+
+{-| `start`, then the parser, its failures in the context `addContext`
+makes, at where `start` began. -}
+inContext : (x -> Int -> Int -> y) -> Parser y start -> Parser x a -> Parser y a
+inContext addContext parserStart parserA =
+    Parser
+        (\state ->
+            let
+                wrap e =
+                    { row = state.row, col = state.col, toError = addContext (e.toError e.row e.col) }
+            in
+            when run parserStart state is
+                Cok started ->
+                    when run parserA started.state is
+                        Cok ok ->
+                            Cok ok
+
+                        Eok ok ->
+                            Cok ok
+
+                        Cerr e ->
+                            Cerr (wrap e)
+
+                        Eerr e ->
+                            Cerr (wrap e)
+
+                Eok started ->
+                    when run parserA started.state is
+                        Cok ok ->
+                            Cok ok
+
+                        Eok ok ->
+                            Eok ok
+
+                        Cerr e ->
+                            Cerr (wrap e)
+
+                        Eerr e ->
+                            Eerr (wrap e)
+
+                Cerr e ->
+                    Cerr e
+
+                Eerr e ->
+                    Eerr e
+        )
+
+
+{-| The parser, its failures in the context `addContext` makes, at where
+it began. -}
+specialize : (x -> Int -> Int -> y) -> Parser x a -> Parser y a
+specialize addContext parser =
+    Parser
+        (\state ->
+            let
+                wrap e =
+                    { row = state.row, col = state.col, toError = addContext (e.toError e.row e.col) }
+            in
+            when run parser state is
+                Cok ok ->
+                    Cok ok
+
+                Eok ok ->
+                    Eok ok
+
+                Cerr e ->
+                    Cerr (wrap e)
+
+                Eerr e ->
+                    Eerr (wrap e)
+        )
+
+
+-- SYMBOLS
+
+
+{-| The byte `word`, or `toError` having consumed nothing. -}
+word1 : Int -> (Int -> Int -> x) -> Parser x {}
+word1 word toError =
+    Parser
+        (\state ->
+            if state.pos < state.end && byteAt state.src state.pos == word then
+                Cok { value = {}, state = { state | pos = state.pos + 1, col = state.col + 1 } }
+
+            else
+                Eerr { row = state.row, col = state.col, toError = toError }
+        )
+
+
+{-| The bytes `w1` and `w2`, or `toError` having consumed nothing. -}
+word2 : Int -> Int -> (Int -> Int -> x) -> Parser x {}
+word2 w1 w2 toError =
+    Parser
+        (\state ->
+            if state.pos + 1 < state.end && byteAt state.src state.pos == w1 && byteAt state.src (state.pos + 1) == w2 then
+                Cok { value = {}, state = { state | pos = state.pos + 2, col = state.col + 2 } }
+
+            else
+                Eerr { row = state.row, col = state.col, toError = toError }
+        )
+
+
+-- LOW-LEVEL CHECKS
+
+
+{-| The byte at `index`, or -1 past the end. -}
+byteAt : Bytes -> Int -> Int
+byteAt src index =
+    when Bytes.get index src is
+        Just b ->
+            UInt8.toInt b
+
+        Nothing ->
+            -1
+
+
+{-| -}
+isWord : Bytes -> Int -> Int -> Int -> Bool
+isWord src pos end word =
+    pos < end && byteAt src pos == word
+
+
+{-| The text of the bytes from `from` to `to`, which the parser has read
+as UTF-8. -}
+slice : Bytes -> Int -> Int -> String
+slice src from to =
+    Bytes.slice from to src |> Bytes.toString |> Maybe.withDefault ""
+
+
+{-| The direction control that starts at `pos`, if one does: U+202A to
+U+202E and U+2066 to U+2069, each three bytes in UTF-8 (D604). -}
+bidiControl : Bytes -> Int -> Int -> Maybe Int
+bidiControl src pos end =
+    if end - pos >= 3 && byteAt src pos == 0xE2 then
+        let
+            b1 =
+                byteAt src (pos + 1)
+
+            b2 =
+                byteAt src (pos + 2)
+        in
+        if (b1 == 0x80 && b2 >= 0xAA && b2 <= 0xAE) || (b1 == 0x81 && b2 >= 0xA6 && b2 <= 0xA9) then
+            Just (0x2000 + Bitwise.and b1 0x3F * 64 + Bitwise.and b2 0x3F)
+
+        else
+            Nothing
+
+    else
+        Nothing
+
+
+{-| How many bytes the character starting with `word` takes. The source
+is valid UTF-8, so a continuation byte is never asked of; 1 for one. -}
+getCharWidth : Int -> Int
+getCharWidth word =
+    if word < 0x80 then
+        1
+
+    else if word < 0xC0 then
+        1
+
+    else if word < 0xE0 then
+        2
+
+    else if word < 0xF0 then
+        3
+
+    else
+        4

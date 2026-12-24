@@ -1,0 +1,3755 @@
+module Geng.Front.Parser.Error exposing
+    ( Attribute(..)
+    , BadOperator(..)
+    , Case(..)
+    , CustomType(..)
+    , Decl(..)
+    , DeclClass(..)
+    , DeclDef(..)
+    , DeclInstance(..)
+    , DeclType(..)
+    , Def(..)
+    , Destruct(..)
+    , EArray(..)
+    , EChar(..)
+    , EString(..)
+    , Error(..)
+    , Escape(..)
+    , Exposing(..)
+    , Expr(..)
+    , Func(..)
+    , If(..)
+    , Let(..)
+    , Module(..)
+    , Number(..)
+    , PArray(..)
+    , PParenthesized(..)
+    , PRecord(..)
+    , Parenthesized(..)
+    , Pattern(..)
+    , Record(..)
+    , Space(..)
+    , Suffix(..)
+    , TParenthesis(..)
+    , TRecord(..)
+    , Type(..)
+    , TypeAlias(..)
+    , WildCard(..)
+    , access
+    , aliasBody
+    , aliasEquals
+    , aliasIndentBody
+    , aliasIndentEquals
+    , aliasName
+    , aliasSpace
+    , aliasTakesNoAttribute
+    , array
+    , arrayEnd
+    , arrayExpr
+    , arrayIndentEnd
+    , arrayIndentExpr
+    , arrayIndentOpen
+    , arrayOpen
+    , arraySpace
+    , attributeAffineNotOnCustomType
+    , attributeAfterExtern
+    , attributeCandidateNotOnValue
+    , attributeCapabilityAnnotation
+    , attributeClass
+    , attributeEnd
+    , attributeExternName
+    , attributeIndentClass
+    , attributeIndentDecl
+    , attributeIndentEnd
+    , attributeIndentExternName
+    , attributeIndentLanguage
+    , attributeIndentName
+    , attributeIndentOpen
+    , attributeIndentPrimName
+    , attributeInlineNotOnValue
+    , attributeLanguage
+    , attributeMeasureNotOnValue
+    , attributeName
+    , attributeNotOnCustomType
+    , attributeOpen
+    , attributePrimName
+    , attributePrimString
+    , attributeSpace
+    , attributeUnknown
+    , badUnicodeLength
+    , cT_Bar
+    , cT_Equals
+    , cT_IndentAfterBar
+    , cT_IndentAfterEquals
+    , cT_IndentBar
+    , cT_IndentEquals
+    , cT_Name
+    , cT_Space
+    , cT_Variant
+    , cT_VariantArg
+    , caseArrow
+    , caseBranch
+    , caseExpr
+    , caseIndentArrow
+    , caseIndentBranch
+    , caseIndentExpr
+    , caseIndentOf
+    , caseIndentPattern
+    , caseOf
+    , casePattern
+    , casePatternAlignment
+    , caseSpace
+    , case_
+    , char
+    , classIndentBody
+    , classIndentMethodColon
+    , classIndentMethodType
+    , classIndentName
+    , classIndentVar
+    , classIndentWhere
+    , classMethodAlignment
+    , classMethodColon
+    , classMethodName
+    , classMethodType
+    , className
+    , classSpace
+    , classVar
+    , classWhere
+    , dT_Alias
+    , dT_IndentName
+    , dT_Name
+    , dT_Space
+    , dT_Union
+    , declAttribute
+    , declClass
+    , declDef
+    , declDefArg
+    , declDefBody
+    , declDefEquals
+    , declDefIndentBody
+    , declDefIndentEquals
+    , declDefIndentType
+    , declDefNameMatch
+    , declDefNameRepeat
+    , declDefSpace
+    , declDefType
+    , declFreshLineAfterDocComment
+    , declInstance
+    , declSpace
+    , declStart
+    , declType
+    , declarations
+    , defAlignment
+    , defArg
+    , defBody
+    , defEquals
+    , defIndentBody
+    , defIndentEquals
+    , defIndentType
+    , defNameMatch
+    , defNameRepeat
+    , defSpace
+    , defType
+    , destructBody
+    , destructEquals
+    , destructIndentBody
+    , destructIndentEquals
+    , destructPattern
+    , destructSpace
+    , dot
+    , effectModuleHeader
+    , exposingEnd
+    , exposingIndentEnd
+    , exposingIndentValue
+    , exposingOperator
+    , exposingOperatorReserved
+    , exposingOperatorRightParen
+    , exposingSpace
+    , exposingStart
+    , exposingTypePrivacy
+    , exposingValue
+    , expressionBadEnd
+    , freshLine
+    , func
+    , funcArg
+    , funcArrow
+    , funcBody
+    , funcIndentArg
+    , funcIndentArrow
+    , funcIndentBody
+    , funcSpace
+    , ifCondition
+    , ifElse
+    , ifElseBranch
+    , ifElseBranchStart
+    , ifIndentCondition
+    , ifIndentElse
+    , ifIndentElseBranch
+    , ifIndentThen
+    , ifIndentThenBranch
+    , ifSpace
+    , ifThen
+    , ifThenBranch
+    , if_
+    , importAlias
+    , importAs
+    , importEnd
+    , importExposing
+    , importExposingArray
+    , importIndentAlias
+    , importIndentExposingArray
+    , importIndentName
+    , importName
+    , importStart
+    , indentOperatorRight
+    , infix_
+    , instanceHead
+    , instanceIndentBody
+    , instanceIndentHead
+    , instanceIndentMethodBody
+    , instanceIndentMethodEquals
+    , instanceIndentWhere
+    , instanceMethodAlignment
+    , instanceMethodArg
+    , instanceMethodBody
+    , instanceMethodEquals
+    , instanceMethodName
+    , instanceSpace
+    , instanceWhere
+    , letBody
+    , letDef
+    , letDefAlignment
+    , letDefName
+    , letDestruct
+    , letIn
+    , letIndentBody
+    , letIndentDef
+    , letIndentIn
+    , letSpace
+    , let_
+    , meantReason
+    , moduleBadEnd
+    , moduleExposing
+    , moduleName
+    , moduleNameMismatch
+    , moduleProblem
+    , moduleSpace
+    , number
+    , numberSuffix
+    , operatorReserved
+    , operatorRight
+    , pAlias
+    , pArray
+    , pArrayEnd
+    , pArrayExpr
+    , pArrayIndentEnd
+    , pArrayIndentExpr
+    , pArrayIndentOpen
+    , pArrayOpen
+    , pArraySpace
+    , pChar
+    , pFloat
+    , pIndentAlias
+    , pIndentStart
+    , pNumber
+    , pParenthesized
+    , pParenthesizedEnd
+    , pParenthesizedIndentEnd
+    , pParenthesizedIndentPattern
+    , pParenthesizedPattern
+    , pParenthesizedSpace
+    , pRecord
+    , pRecordEnd
+    , pRecordEquals
+    , pRecordExpr
+    , pRecordField
+    , pRecordIndentEnd
+    , pRecordIndentField
+    , pRecordIndentOpen
+    , pRecordOpen
+    , pRecordSpace
+    , pSpace
+    , pStart
+    , pString
+    , parenthesized
+    , parenthesizedEnd
+    , parenthesizedExpr
+    , parenthesizedIndentEnd
+    , parenthesizedIndentExpr
+    , parenthesizedIndentOpen
+    , parenthesizedOpen
+    , parenthesizedOperatorClose
+    , parenthesizedOperatorReserved
+    , parenthesizedSpace
+    , parenthesizedType
+    , portModuleHeader
+    , record
+    , recordEnd
+    , recordEquals
+    , recordExpr
+    , recordField
+    , recordIndentEnd
+    , recordIndentEquals
+    , recordIndentExpr
+    , recordIndentField
+    , recordIndentOpen
+    , recordOpen
+    , recordPipe
+    , recordSpace
+    , recordUpdateExpr
+    , showAttribute
+    , showBadOperator
+    , showCase
+    , showCustomType
+    , showDecl
+    , showDeclClass
+    , showDeclDef
+    , showDeclInstance
+    , showDeclType
+    , showDef
+    , showDestruct
+    , showEArray
+    , showEChar
+    , showEString
+    , showError
+    , showEscape
+    , showExposing
+    , showExpr
+    , showFunc
+    , showIf
+    , showLet
+    , showModule
+    , showNumber
+    , showPArray
+    , showPParenthesized
+    , showPRecord
+    , showParenthesized
+    , showPattern
+    , showRecord
+    , showSpace
+    , showSuffix
+    , showTParenthesis
+    , showTRecord
+    , showType
+    , showTypeAlias
+    , showWildCard
+    , space
+    , start
+    , string
+    , tIndentStart
+    , tParenthesis
+    , tParenthesisEnd
+    , tParenthesisIndentEnd
+    , tParenthesisIndentOpen
+    , tParenthesisMoved
+    , tParenthesisPredicate
+    , tParenthesisSpace
+    , tParenthesisType
+    , tRecord
+    , tRecordColon
+    , tRecordEnd
+    , tRecordField
+    , tRecordIndentColon
+    , tRecordIndentEnd
+    , tRecordIndentField
+    , tRecordIndentOpen
+    , tRecordIndentType
+    , tRecordOpen
+    , tRecordSpace
+    , tRecordType
+    , tSpace
+    , tStart
+    , wildCard
+    )
+
+{-| The parser's errors, `Reporting/Error/Syntax.hs`'s data types (and
+`Parse.Symbol.BadOperator`, `Gren.Number.Suffix`), with GHC's derived
+`Show` of each, as the binary's `GENG_DUMP_SYNTAX` writes them (geng-lang
+`m4-self-host.md` §SH54, Dnene213). Generated from the Haskell by
+`scripts/front-syntax-errors.py`, and not edited by hand; a
+constructor of more than one field takes a record, its fields named for
+their types, and has a curried function, its name the constructor's
+lowercased (with `_` after a keyword), to pass where the Haskell passes
+the constructor. `Array`, `String` and `Char` are `EArray`, `EString` and
+`EChar`, which `show` does not say.
+
+@docs Error, Module, Exposing, Decl, DeclDef, DeclClass, Attribute, DeclInstance, DeclType, TypeAlias, CustomType, Expr, Record, EArray, Func, Case, If, Let, Parenthesized, Def, Destruct, Pattern, PParenthesized, PRecord, PArray, Type, TRecord, TParenthesis, EChar, EString, Escape, Number, WildCard, Space, BadOperator, Suffix
+@docs showError, showModule, showExposing, showDecl, showDeclDef, showDeclClass, showAttribute, showDeclInstance, showDeclType, showTypeAlias, showCustomType, showExpr, showRecord, showEArray, showFunc, showCase, showIf, showLet, showParenthesized, showDef, showDestruct, showPattern, showPParenthesized, showPRecord, showPArray, showType, showTRecord, showTParenthesis, showEChar, showEString, showEscape, showNumber, showWildCard, showSpace, showBadOperator, showSuffix
+@docs moduleNameMismatch, moduleSpace, moduleBadEnd, moduleProblem, moduleName, moduleExposing, portModuleHeader, effectModuleHeader, freshLine, importStart, importName, importAs, importAlias, importExposing, importExposingArray, importEnd, importIndentName, importIndentAlias, importIndentExposingArray, infix_, declarations, exposingSpace, exposingStart, exposingValue, exposingOperator, exposingOperatorReserved, exposingOperatorRightParen, exposingTypePrivacy, exposingEnd, exposingIndentEnd, exposingIndentValue, declStart, declSpace, declClass, declInstance, declAttribute, declType, declDef, declFreshLineAfterDocComment, declDefSpace, declDefEquals, declDefType, declDefArg, declDefBody, declDefNameRepeat, declDefNameMatch, declDefIndentType, declDefIndentEquals, declDefIndentBody, classSpace, className, classVar, classWhere, classMethodName, classMethodColon, classMethodType, classIndentName, classIndentVar, classIndentWhere, classIndentBody, classIndentMethodColon, classIndentMethodType, classMethodAlignment, attributeSpace, attributeName, attributeUnknown, attributeOpen, attributeClass, attributePrimName, attributePrimString, attributeEnd, attributeNotOnCustomType, attributeLanguage, attributeExternName, attributeAfterExtern, attributeCapabilityAnnotation, attributeInlineNotOnValue, attributeMeasureNotOnValue, attributeCandidateNotOnValue, attributeAffineNotOnCustomType, attributeIndentName, attributeIndentOpen, attributeIndentClass, attributeIndentPrimName, attributeIndentEnd, attributeIndentDecl, attributeIndentLanguage, attributeIndentExternName, instanceSpace, instanceHead, instanceWhere, instanceMethodName, instanceMethodEquals, instanceMethodArg, instanceMethodBody, instanceIndentHead, instanceIndentWhere, instanceIndentBody, instanceIndentMethodEquals, instanceIndentMethodBody, instanceMethodAlignment, dT_Space, dT_Name, dT_Alias, dT_Union, dT_IndentName, aliasSpace, aliasName, aliasEquals, aliasBody, aliasTakesNoAttribute, aliasIndentEquals, aliasIndentBody, cT_Space, cT_Name, cT_Equals, cT_Bar, cT_Variant, cT_VariantArg, cT_IndentEquals, cT_IndentBar, cT_IndentAfterBar, cT_IndentAfterEquals, expressionBadEnd, let_, case_, if_, parenthesized, array, record, func, dot, access, operatorRight, operatorReserved, start, char, string, number, space, indentOperatorRight, wildCard, meantReason, recordOpen, recordEnd, recordField, recordEquals, recordPipe, recordExpr, recordUpdateExpr, recordSpace, recordIndentOpen, recordIndentEnd, recordIndentField, recordIndentEquals, recordIndentExpr, arraySpace, arrayOpen, arrayExpr, arrayEnd, arrayIndentOpen, arrayIndentEnd, arrayIndentExpr, funcSpace, funcArg, funcBody, funcArrow, funcIndentArg, funcIndentArrow, funcIndentBody, caseSpace, caseOf, casePattern, caseArrow, caseExpr, caseBranch, caseIndentOf, caseIndentExpr, caseIndentPattern, caseIndentArrow, caseIndentBranch, casePatternAlignment, ifSpace, ifThen, ifElse, ifElseBranchStart, ifCondition, ifThenBranch, ifElseBranch, ifIndentCondition, ifIndentThen, ifIndentThenBranch, ifIndentElseBranch, ifIndentElse, letSpace, letIn, letDefAlignment, letDefName, letDef, letDestruct, letBody, letIndentDef, letIndentIn, letIndentBody, parenthesizedOpen, parenthesizedEnd, parenthesizedExpr, parenthesizedType, parenthesizedOperatorReserved, parenthesizedOperatorClose, parenthesizedSpace, parenthesizedIndentOpen, parenthesizedIndentEnd, parenthesizedIndentExpr, defSpace, defType, defNameRepeat, defNameMatch, defArg, defEquals, defBody, defIndentEquals, defIndentType, defIndentBody, defAlignment, destructSpace, destructPattern, destructEquals, destructBody, destructIndentEquals, destructIndentBody, pParenthesized, pRecord, pArray, pStart, pChar, pString, pNumber, pFloat, pAlias, pSpace, pIndentStart, pIndentAlias, pParenthesizedSpace, pParenthesizedIndentPattern, pParenthesizedPattern, pParenthesizedIndentEnd, pParenthesizedEnd, pRecordOpen, pRecordEnd, pRecordField, pRecordSpace, pRecordEquals, pRecordExpr, pRecordIndentOpen, pRecordIndentEnd, pRecordIndentField, pArrayOpen, pArrayEnd, pArrayExpr, pArraySpace, pArrayIndentOpen, pArrayIndentEnd, pArrayIndentExpr, tRecord, tParenthesis, tStart, tSpace, tIndentStart, tRecordOpen, tRecordEnd, tRecordField, tRecordColon, tRecordType, tRecordSpace, tRecordIndentOpen, tRecordIndentField, tRecordIndentColon, tRecordIndentType, tRecordIndentEnd, tParenthesisEnd, tParenthesisType, tParenthesisSpace, tParenthesisIndentOpen, tParenthesisIndentEnd, tParenthesisPredicate, tParenthesisMoved, badUnicodeLength, numberSuffix
+
+-}
+
+import Geng.Front.Canonical exposing (Located)
+import Geng.Front.Canonical.Show as CShow
+import Geng.Front.Show as S
+
+
+{-| `Error`. -}
+type Error
+    = ModuleNameUnspecified String
+    | ModuleNameMismatch { name : String, located : Located String }
+    | ModuleNameReserved (Located String)
+    | ParseError Module
+
+
+{-| `Module`. -}
+type Module
+    = ModuleSpace { problem : Space, row : Int, col : Int }
+    | ModuleBadEnd { row : Int, col : Int }
+    | ModuleProblem { row : Int, col : Int }
+    | ModuleName { row : Int, col : Int }
+    | ModuleExposing { problem : Exposing, row : Int, col : Int }
+    | PortModuleHeader { row : Int, col : Int }
+    | EffectModuleHeader { row : Int, col : Int }
+    | FreshLine { row : Int, col : Int }
+    | ImportStart { row : Int, col : Int }
+    | ImportName { row : Int, col : Int }
+    | ImportAs { row : Int, col : Int }
+    | ImportAlias { row : Int, col : Int }
+    | ImportExposing { row : Int, col : Int }
+    | ImportExposingArray { problem : Exposing, row : Int, col : Int }
+    | ImportEnd { row : Int, col : Int }
+    | ImportIndentName { row : Int, col : Int }
+    | ImportIndentAlias { row : Int, col : Int }
+    | ImportIndentExposingArray { row : Int, col : Int }
+    | Infix { row : Int, col : Int }
+    | Declarations { problem : Decl, row : Int, col : Int }
+
+
+{-| `Exposing`. -}
+type Exposing
+    = ExposingSpace { problem : Space, row : Int, col : Int }
+    | ExposingStart { row : Int, col : Int }
+    | ExposingValue { row : Int, col : Int }
+    | ExposingOperator { row : Int, col : Int }
+    | ExposingOperatorReserved { problem : BadOperator, row : Int, col : Int }
+    | ExposingOperatorRightParen { row : Int, col : Int }
+    | ExposingTypePrivacy { row : Int, col : Int }
+    | ExposingEnd { row : Int, col : Int }
+    | ExposingIndentEnd { row : Int, col : Int }
+    | ExposingIndentValue { row : Int, col : Int }
+
+
+{-| `Decl`. -}
+type Decl
+    = DeclStart { row : Int, col : Int }
+    | DeclSpace { problem : Space, row : Int, col : Int }
+    | DeclClass { problem : DeclClass, row : Int, col : Int }
+    | DeclInstance { problem : DeclInstance, row : Int, col : Int }
+    | DeclAttribute { problem : Attribute, row : Int, col : Int }
+    | DeclType { problem : DeclType, row : Int, col : Int }
+    | DeclDef { name : String, problem : DeclDef, row : Int, col : Int }
+    | DeclFreshLineAfterDocComment { row : Int, col : Int }
+
+
+{-| `DeclDef`. -}
+type DeclDef
+    = DeclDefSpace { problem : Space, row : Int, col : Int }
+    | DeclDefEquals { row : Int, col : Int }
+    | DeclDefType { problem : Type, row : Int, col : Int }
+    | DeclDefArg { problem : Pattern, row : Int, col : Int }
+    | DeclDefBody { problem : Expr, row : Int, col : Int }
+    | DeclDefNameRepeat { row : Int, col : Int }
+    | DeclDefNameMatch { name : String, row : Int, col : Int }
+    | DeclDefIndentType { row : Int, col : Int }
+    | DeclDefIndentEquals { row : Int, col : Int }
+    | DeclDefIndentBody { row : Int, col : Int }
+
+
+{-| `DeclClass`. -}
+type DeclClass
+    = ClassSpace { problem : Space, row : Int, col : Int }
+    | ClassName { row : Int, col : Int }
+    | ClassVar { row : Int, col : Int }
+    | ClassWhere { row : Int, col : Int }
+    | ClassMethodName { row : Int, col : Int }
+    | ClassMethodColon { row : Int, col : Int }
+    | ClassMethodType { name : String, problem : Type, row : Int, col : Int }
+    | ClassIndentName { row : Int, col : Int }
+    | ClassIndentVar { row : Int, col : Int }
+    | ClassIndentWhere { row : Int, col : Int }
+    | ClassIndentBody { row : Int, col : Int }
+    | ClassIndentMethodColon { row : Int, col : Int }
+    | ClassIndentMethodType { row : Int, col : Int }
+    | ClassMethodAlignment { width : Int, row : Int, col : Int }
+
+
+{-| `Attribute`. -}
+type Attribute
+    = AttributeSpace { problem : Space, row : Int, col : Int }
+    | AttributeName { row : Int, col : Int }
+    | AttributeUnknown { name : String, row : Int, col : Int }
+    | AttributeOpen { row : Int, col : Int }
+    | AttributeClass { row : Int, col : Int }
+    | AttributePrimName { row : Int, col : Int }
+    | AttributePrimString { problem : EString, row : Int, col : Int }
+    | AttributeEnd { row : Int, col : Int }
+    | AttributeNotOnCustomType { row : Int, col : Int }
+    | AttributeLanguage { row : Int, col : Int }
+    | AttributeExternName { row : Int, col : Int }
+    | AttributeAfterExtern { name : String, row : Int, col : Int }
+    | AttributeCapabilityAnnotation { row : Int, col : Int }
+    | AttributeInlineNotOnValue { row : Int, col : Int }
+    | AttributeMeasureNotOnValue { row : Int, col : Int }
+    | AttributeCandidateNotOnValue { row : Int, col : Int }
+    | AttributeAffineNotOnCustomType { row : Int, col : Int }
+    | AttributeIndentName { row : Int, col : Int }
+    | AttributeIndentOpen { row : Int, col : Int }
+    | AttributeIndentClass { row : Int, col : Int }
+    | AttributeIndentPrimName { row : Int, col : Int }
+    | AttributeIndentEnd { row : Int, col : Int }
+    | AttributeIndentDecl { row : Int, col : Int }
+    | AttributeIndentLanguage { row : Int, col : Int }
+    | AttributeIndentExternName { row : Int, col : Int }
+
+
+{-| `DeclInstance`. -}
+type DeclInstance
+    = InstanceSpace { problem : Space, row : Int, col : Int }
+    | InstanceHead { problem : Type, row : Int, col : Int }
+    | InstanceWhere { row : Int, col : Int }
+    | InstanceMethodName { row : Int, col : Int }
+    | InstanceMethodEquals { row : Int, col : Int }
+    | InstanceMethodArg { problem : Pattern, row : Int, col : Int }
+    | InstanceMethodBody { name : String, problem : Expr, row : Int, col : Int }
+    | InstanceIndentHead { row : Int, col : Int }
+    | InstanceIndentWhere { row : Int, col : Int }
+    | InstanceIndentBody { row : Int, col : Int }
+    | InstanceIndentMethodEquals { row : Int, col : Int }
+    | InstanceIndentMethodBody { row : Int, col : Int }
+    | InstanceMethodAlignment { width : Int, row : Int, col : Int }
+
+
+{-| `DeclType`. -}
+type DeclType
+    = DT_Space { problem : Space, row : Int, col : Int }
+    | DT_Name { row : Int, col : Int }
+    | DT_Alias { problem : TypeAlias, row : Int, col : Int }
+    | DT_Union { problem : CustomType, row : Int, col : Int }
+    | DT_IndentName { row : Int, col : Int }
+
+
+{-| `TypeAlias`. -}
+type TypeAlias
+    = AliasSpace { problem : Space, row : Int, col : Int }
+    | AliasName { row : Int, col : Int }
+    | AliasEquals { row : Int, col : Int }
+    | AliasBody { problem : Type, row : Int, col : Int }
+    | AliasTakesNoAttribute { row : Int, col : Int }
+    | AliasIndentEquals { row : Int, col : Int }
+    | AliasIndentBody { row : Int, col : Int }
+
+
+{-| `CustomType`. -}
+type CustomType
+    = CT_Space { problem : Space, row : Int, col : Int }
+    | CT_Name { row : Int, col : Int }
+    | CT_Equals { row : Int, col : Int }
+    | CT_Bar { row : Int, col : Int }
+    | CT_Variant { row : Int, col : Int }
+    | CT_VariantArg { problem : Type, row : Int, col : Int }
+    | CT_IndentEquals { row : Int, col : Int }
+    | CT_IndentBar { row : Int, col : Int }
+    | CT_IndentAfterBar { row : Int, col : Int }
+    | CT_IndentAfterEquals { row : Int, col : Int }
+
+
+{-| `Expr`. -}
+type Expr
+    = ExpressionBadEnd { row : Int, col : Int }
+    | Let { problem : Let, row : Int, col : Int }
+    | Case { problem : Case, row : Int, col : Int }
+    | If { problem : If, row : Int, col : Int }
+    | Parenthesized { problem : Parenthesized, row : Int, col : Int }
+    | Array { problem : EArray, row : Int, col : Int }
+    | Record { problem : Record, row : Int, col : Int }
+    | Func { problem : Func, row : Int, col : Int }
+    | Dot { row : Int, col : Int }
+    | Access { row : Int, col : Int }
+    | OperatorRight { name : String, row : Int, col : Int }
+    | OperatorReserved { problem : BadOperator, row : Int, col : Int }
+    | Start { row : Int, col : Int }
+    | Char { problem : EChar, row : Int, col : Int }
+    | String { problem : EString, row : Int, col : Int }
+    | Number { problem : Number, row : Int, col : Int }
+    | Space { problem : Space, row : Int, col : Int }
+    | IndentOperatorRight { name : String, row : Int, col : Int }
+    | WildCard { problem : WildCard, row : Int, col : Int }
+    | MeantReason { row : Int, col : Int }
+
+
+{-| `Record`. -}
+type Record
+    = RecordOpen { row : Int, col : Int }
+    | RecordEnd { row : Int, col : Int }
+    | RecordField { row : Int, col : Int }
+    | RecordEquals { row : Int, col : Int }
+    | RecordPipe { row : Int, col : Int }
+    | RecordExpr { problem : Expr, row : Int, col : Int }
+    | RecordUpdateExpr { problem : Expr, row : Int, col : Int }
+    | RecordSpace { problem : Space, row : Int, col : Int }
+    | RecordIndentOpen { row : Int, col : Int }
+    | RecordIndentEnd { row : Int, col : Int }
+    | RecordIndentField { row : Int, col : Int }
+    | RecordIndentEquals { row : Int, col : Int }
+    | RecordIndentExpr { row : Int, col : Int }
+
+
+{-| `Array`. -}
+type EArray
+    = ArraySpace { problem : Space, row : Int, col : Int }
+    | ArrayOpen { row : Int, col : Int }
+    | ArrayExpr { problem : Expr, row : Int, col : Int }
+    | ArrayEnd { row : Int, col : Int }
+    | ArrayIndentOpen { row : Int, col : Int }
+    | ArrayIndentEnd { row : Int, col : Int }
+    | ArrayIndentExpr { row : Int, col : Int }
+
+
+{-| `Func`. -}
+type Func
+    = FuncSpace { problem : Space, row : Int, col : Int }
+    | FuncArg { problem : Pattern, row : Int, col : Int }
+    | FuncBody { problem : Expr, row : Int, col : Int }
+    | FuncArrow { row : Int, col : Int }
+    | FuncIndentArg { row : Int, col : Int }
+    | FuncIndentArrow { row : Int, col : Int }
+    | FuncIndentBody { row : Int, col : Int }
+
+
+{-| `Case`. -}
+type Case
+    = CaseSpace { problem : Space, row : Int, col : Int }
+    | CaseOf { row : Int, col : Int }
+    | CasePattern { problem : Pattern, row : Int, col : Int }
+    | CaseArrow { row : Int, col : Int }
+    | CaseExpr { problem : Expr, row : Int, col : Int }
+    | CaseBranch { problem : Expr, row : Int, col : Int }
+    | CaseIndentOf { row : Int, col : Int }
+    | CaseIndentExpr { row : Int, col : Int }
+    | CaseIndentPattern { row : Int, col : Int }
+    | CaseIndentArrow { row : Int, col : Int }
+    | CaseIndentBranch { row : Int, col : Int }
+    | CasePatternAlignment { width : Int, row : Int, col : Int }
+
+
+{-| `If`. -}
+type If
+    = IfSpace { problem : Space, row : Int, col : Int }
+    | IfThen { row : Int, col : Int }
+    | IfElse { row : Int, col : Int }
+    | IfElseBranchStart { row : Int, col : Int }
+    | IfCondition { problem : Expr, row : Int, col : Int }
+    | IfThenBranch { problem : Expr, row : Int, col : Int }
+    | IfElseBranch { problem : Expr, row : Int, col : Int }
+    | IfIndentCondition { row : Int, col : Int }
+    | IfIndentThen { row : Int, col : Int }
+    | IfIndentThenBranch { row : Int, col : Int }
+    | IfIndentElseBranch { row : Int, col : Int }
+    | IfIndentElse { row : Int, col : Int }
+
+
+{-| `Let`. -}
+type Let
+    = LetSpace { problem : Space, row : Int, col : Int }
+    | LetIn { row : Int, col : Int }
+    | LetDefAlignment { width : Int, row : Int, col : Int }
+    | LetDefName { row : Int, col : Int }
+    | LetDef { name : String, problem : Def, row : Int, col : Int }
+    | LetDestruct { problem : Destruct, row : Int, col : Int }
+    | LetBody { problem : Expr, row : Int, col : Int }
+    | LetIndentDef { row : Int, col : Int }
+    | LetIndentIn { row : Int, col : Int }
+    | LetIndentBody { row : Int, col : Int }
+
+
+{-| `Parenthesized`. -}
+type Parenthesized
+    = ParenthesizedOpen { row : Int, col : Int }
+    | ParenthesizedEnd { row : Int, col : Int }
+    | ParenthesizedExpr { problem : Expr, row : Int, col : Int }
+    | ParenthesizedType { problem : Type, row : Int, col : Int }
+    | ParenthesizedOperatorReserved { problem : BadOperator, row : Int, col : Int }
+    | ParenthesizedOperatorClose { row : Int, col : Int }
+    | ParenthesizedSpace { problem : Space, row : Int, col : Int }
+    | ParenthesizedIndentOpen { row : Int, col : Int }
+    | ParenthesizedIndentEnd { row : Int, col : Int }
+    | ParenthesizedIndentExpr { row : Int, col : Int }
+
+
+{-| `Def`. -}
+type Def
+    = DefSpace { problem : Space, row : Int, col : Int }
+    | DefType { problem : Type, row : Int, col : Int }
+    | DefNameRepeat { row : Int, col : Int }
+    | DefNameMatch { name : String, row : Int, col : Int }
+    | DefArg { problem : Pattern, row : Int, col : Int }
+    | DefEquals { row : Int, col : Int }
+    | DefBody { problem : Expr, row : Int, col : Int }
+    | DefIndentEquals { row : Int, col : Int }
+    | DefIndentType { row : Int, col : Int }
+    | DefIndentBody { row : Int, col : Int }
+    | DefAlignment { width : Int, row : Int, col : Int }
+
+
+{-| `Destruct`. -}
+type Destruct
+    = DestructSpace { problem : Space, row : Int, col : Int }
+    | DestructPattern { problem : Pattern, row : Int, col : Int }
+    | DestructEquals { row : Int, col : Int }
+    | DestructBody { problem : Expr, row : Int, col : Int }
+    | DestructIndentEquals { row : Int, col : Int }
+    | DestructIndentBody { row : Int, col : Int }
+
+
+{-| `Pattern`. -}
+type Pattern
+    = PParenthesized { problem : PParenthesized, row : Int, col : Int }
+    | PRecord { problem : PRecord, row : Int, col : Int }
+    | PArray { problem : PArray, row : Int, col : Int }
+    | PStart { row : Int, col : Int }
+    | PChar { problem : EChar, row : Int, col : Int }
+    | PString { problem : EString, row : Int, col : Int }
+    | PNumber { problem : Number, row : Int, col : Int }
+    | PFloat { width : Int, row : Int, col : Int }
+    | PAlias { row : Int, col : Int }
+    | PSpace { problem : Space, row : Int, col : Int }
+    | PIndentStart { row : Int, col : Int }
+    | PIndentAlias { row : Int, col : Int }
+
+
+{-| `PParenthesized`. -}
+type PParenthesized
+    = PParenthesizedSpace { problem : Space, row : Int, col : Int }
+    | PParenthesizedIndentPattern { row : Int, col : Int }
+    | PParenthesizedPattern { problem : Pattern, row : Int, col : Int }
+    | PParenthesizedIndentEnd { row : Int, col : Int }
+    | PParenthesizedEnd { row : Int, col : Int }
+
+
+{-| `PRecord`. -}
+type PRecord
+    = PRecordOpen { row : Int, col : Int }
+    | PRecordEnd { row : Int, col : Int }
+    | PRecordField { row : Int, col : Int }
+    | PRecordSpace { problem : Space, row : Int, col : Int }
+    | PRecordEquals { row : Int, col : Int }
+    | PRecordExpr { problem : Pattern, row : Int, col : Int }
+    | PRecordIndentOpen { row : Int, col : Int }
+    | PRecordIndentEnd { row : Int, col : Int }
+    | PRecordIndentField { row : Int, col : Int }
+
+
+{-| `PArray`. -}
+type PArray
+    = PArrayOpen { row : Int, col : Int }
+    | PArrayEnd { row : Int, col : Int }
+    | PArrayExpr { problem : Pattern, row : Int, col : Int }
+    | PArraySpace { problem : Space, row : Int, col : Int }
+    | PArrayIndentOpen { row : Int, col : Int }
+    | PArrayIndentEnd { row : Int, col : Int }
+    | PArrayIndentExpr { row : Int, col : Int }
+
+
+{-| `Type`. -}
+type Type
+    = TRecord { problem : TRecord, row : Int, col : Int }
+    | TParenthesis { problem : TParenthesis, row : Int, col : Int }
+    | TStart { row : Int, col : Int }
+    | TSpace { problem : Space, row : Int, col : Int }
+    | TIndentStart { row : Int, col : Int }
+
+
+{-| `TRecord`. -}
+type TRecord
+    = TRecordOpen { row : Int, col : Int }
+    | TRecordEnd { row : Int, col : Int }
+    | TRecordField { row : Int, col : Int }
+    | TRecordColon { row : Int, col : Int }
+    | TRecordType { problem : Type, row : Int, col : Int }
+    | TRecordSpace { problem : Space, row : Int, col : Int }
+    | TRecordIndentOpen { row : Int, col : Int }
+    | TRecordIndentField { row : Int, col : Int }
+    | TRecordIndentColon { row : Int, col : Int }
+    | TRecordIndentType { row : Int, col : Int }
+    | TRecordIndentEnd { row : Int, col : Int }
+
+
+{-| `TParenthesis`. -}
+type TParenthesis
+    = TParenthesisEnd { row : Int, col : Int }
+    | TParenthesisType { problem : Type, row : Int, col : Int }
+    | TParenthesisSpace { problem : Space, row : Int, col : Int }
+    | TParenthesisIndentOpen { row : Int, col : Int }
+    | TParenthesisIndentEnd { row : Int, col : Int }
+    | TParenthesisPredicate { row : Int, col : Int }
+    | TParenthesisMoved { row : Int, col : Int }
+
+
+{-| `Char`. -}
+type EChar
+    = CharEndless
+    | CharEscape Escape
+    | CharNotString Int
+    | CharBidiControl Int
+
+
+{-| `String`. -}
+type EString
+    = StringEndless_Single
+    | StringEndless_Multi
+    | StringEscape Escape
+    | StringMultilineWithoutLeadingNewline
+    | StringInvalidNewline
+    | StringMultilineMisaligned
+    | StringBidiControl Int
+
+
+{-| `Escape`. -}
+type Escape
+    = EscapeUnknown
+    | BadUnicodeFormat Int
+    | BadUnicodeCode Int
+    | BadUnicodeLength { width : Int, int1 : Int, int2 : Int }
+
+
+{-| `Number`. -}
+type Number
+    = NumberEnd
+    | NumberDot String
+    | NumberHexDigit
+    | NumberNoLeadingZero
+    | NumberSuffix { suffix : Suffix, text : String }
+
+
+{-| `WildCard`. -}
+type WildCard
+    = WildCardAttempt String
+
+
+{-| `Space`. -}
+type Space
+    = HasTab
+    | EndlessMultiComment
+    | HasBidiControl Int
+
+
+{-| `BadOperator`. -}
+type BadOperator
+    = BadDot
+    | BadPipe
+    | BadArrow
+    | BadEquals
+    | BadHasType
+
+
+{-| `Suffix`. -}
+type Suffix
+    = I64
+    | U32
+    | U64
+    | F32
+    | I8
+    | U8
+    | I16
+    | U16
+
+
+{-| -}
+showError : Error -> S.Shows
+showError e =
+    when e is
+        ModuleNameUnspecified a ->
+            S.constructor "ModuleNameUnspecified" [ S.utf8 a ]
+
+        ModuleNameMismatch r ->
+            S.constructor "ModuleNameMismatch" [ S.utf8 r.name, locatedName r.located ]
+
+        ModuleNameReserved a ->
+            S.constructor "ModuleNameReserved" [ locatedName a ]
+
+        ParseError a ->
+            S.constructor "ParseError" [ showModule a ]
+
+
+{-| -}
+showModule : Module -> S.Shows
+showModule e =
+    when e is
+        ModuleSpace r ->
+            S.constructor "ModuleSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        ModuleBadEnd r ->
+            S.constructor "ModuleBadEnd" [ S.int r.row, S.int r.col ]
+
+        ModuleProblem r ->
+            S.constructor "ModuleProblem" [ S.int r.row, S.int r.col ]
+
+        ModuleName r ->
+            S.constructor "ModuleName" [ S.int r.row, S.int r.col ]
+
+        ModuleExposing r ->
+            S.constructor "ModuleExposing" [ showExposing r.problem, S.int r.row, S.int r.col ]
+
+        PortModuleHeader r ->
+            S.constructor "PortModuleHeader" [ S.int r.row, S.int r.col ]
+
+        EffectModuleHeader r ->
+            S.constructor "EffectModuleHeader" [ S.int r.row, S.int r.col ]
+
+        FreshLine r ->
+            S.constructor "FreshLine" [ S.int r.row, S.int r.col ]
+
+        ImportStart r ->
+            S.constructor "ImportStart" [ S.int r.row, S.int r.col ]
+
+        ImportName r ->
+            S.constructor "ImportName" [ S.int r.row, S.int r.col ]
+
+        ImportAs r ->
+            S.constructor "ImportAs" [ S.int r.row, S.int r.col ]
+
+        ImportAlias r ->
+            S.constructor "ImportAlias" [ S.int r.row, S.int r.col ]
+
+        ImportExposing r ->
+            S.constructor "ImportExposing" [ S.int r.row, S.int r.col ]
+
+        ImportExposingArray r ->
+            S.constructor "ImportExposingArray" [ showExposing r.problem, S.int r.row, S.int r.col ]
+
+        ImportEnd r ->
+            S.constructor "ImportEnd" [ S.int r.row, S.int r.col ]
+
+        ImportIndentName r ->
+            S.constructor "ImportIndentName" [ S.int r.row, S.int r.col ]
+
+        ImportIndentAlias r ->
+            S.constructor "ImportIndentAlias" [ S.int r.row, S.int r.col ]
+
+        ImportIndentExposingArray r ->
+            S.constructor "ImportIndentExposingArray" [ S.int r.row, S.int r.col ]
+
+        Infix r ->
+            S.constructor "Infix" [ S.int r.row, S.int r.col ]
+
+        Declarations r ->
+            S.constructor "Declarations" [ showDecl r.problem, S.int r.row, S.int r.col ]
+
+
+{-| -}
+showExposing : Exposing -> S.Shows
+showExposing e =
+    when e is
+        ExposingSpace r ->
+            S.constructor "ExposingSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        ExposingStart r ->
+            S.constructor "ExposingStart" [ S.int r.row, S.int r.col ]
+
+        ExposingValue r ->
+            S.constructor "ExposingValue" [ S.int r.row, S.int r.col ]
+
+        ExposingOperator r ->
+            S.constructor "ExposingOperator" [ S.int r.row, S.int r.col ]
+
+        ExposingOperatorReserved r ->
+            S.constructor "ExposingOperatorReserved" [ showBadOperator r.problem, S.int r.row, S.int r.col ]
+
+        ExposingOperatorRightParen r ->
+            S.constructor "ExposingOperatorRightParen" [ S.int r.row, S.int r.col ]
+
+        ExposingTypePrivacy r ->
+            S.constructor "ExposingTypePrivacy" [ S.int r.row, S.int r.col ]
+
+        ExposingEnd r ->
+            S.constructor "ExposingEnd" [ S.int r.row, S.int r.col ]
+
+        ExposingIndentEnd r ->
+            S.constructor "ExposingIndentEnd" [ S.int r.row, S.int r.col ]
+
+        ExposingIndentValue r ->
+            S.constructor "ExposingIndentValue" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showDecl : Decl -> S.Shows
+showDecl e =
+    when e is
+        DeclStart r ->
+            S.constructor "DeclStart" [ S.int r.row, S.int r.col ]
+
+        DeclSpace r ->
+            S.constructor "DeclSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        DeclClass r ->
+            S.constructor "DeclClass" [ showDeclClass r.problem, S.int r.row, S.int r.col ]
+
+        DeclInstance r ->
+            S.constructor "DeclInstance" [ showDeclInstance r.problem, S.int r.row, S.int r.col ]
+
+        DeclAttribute r ->
+            S.constructor "DeclAttribute" [ showAttribute r.problem, S.int r.row, S.int r.col ]
+
+        DeclType r ->
+            S.constructor "DeclType" [ showDeclType r.problem, S.int r.row, S.int r.col ]
+
+        DeclDef r ->
+            S.constructor "DeclDef" [ S.utf8 r.name, showDeclDef r.problem, S.int r.row, S.int r.col ]
+
+        DeclFreshLineAfterDocComment r ->
+            S.constructor "DeclFreshLineAfterDocComment" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showDeclDef : DeclDef -> S.Shows
+showDeclDef e =
+    when e is
+        DeclDefSpace r ->
+            S.constructor "DeclDefSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        DeclDefEquals r ->
+            S.constructor "DeclDefEquals" [ S.int r.row, S.int r.col ]
+
+        DeclDefType r ->
+            S.constructor "DeclDefType" [ showType r.problem, S.int r.row, S.int r.col ]
+
+        DeclDefArg r ->
+            S.constructor "DeclDefArg" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        DeclDefBody r ->
+            S.constructor "DeclDefBody" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        DeclDefNameRepeat r ->
+            S.constructor "DeclDefNameRepeat" [ S.int r.row, S.int r.col ]
+
+        DeclDefNameMatch r ->
+            S.constructor "DeclDefNameMatch" [ S.utf8 r.name, S.int r.row, S.int r.col ]
+
+        DeclDefIndentType r ->
+            S.constructor "DeclDefIndentType" [ S.int r.row, S.int r.col ]
+
+        DeclDefIndentEquals r ->
+            S.constructor "DeclDefIndentEquals" [ S.int r.row, S.int r.col ]
+
+        DeclDefIndentBody r ->
+            S.constructor "DeclDefIndentBody" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showDeclClass : DeclClass -> S.Shows
+showDeclClass e =
+    when e is
+        ClassSpace r ->
+            S.constructor "ClassSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        ClassName r ->
+            S.constructor "ClassName" [ S.int r.row, S.int r.col ]
+
+        ClassVar r ->
+            S.constructor "ClassVar" [ S.int r.row, S.int r.col ]
+
+        ClassWhere r ->
+            S.constructor "ClassWhere" [ S.int r.row, S.int r.col ]
+
+        ClassMethodName r ->
+            S.constructor "ClassMethodName" [ S.int r.row, S.int r.col ]
+
+        ClassMethodColon r ->
+            S.constructor "ClassMethodColon" [ S.int r.row, S.int r.col ]
+
+        ClassMethodType r ->
+            S.constructor "ClassMethodType" [ S.utf8 r.name, showType r.problem, S.int r.row, S.int r.col ]
+
+        ClassIndentName r ->
+            S.constructor "ClassIndentName" [ S.int r.row, S.int r.col ]
+
+        ClassIndentVar r ->
+            S.constructor "ClassIndentVar" [ S.int r.row, S.int r.col ]
+
+        ClassIndentWhere r ->
+            S.constructor "ClassIndentWhere" [ S.int r.row, S.int r.col ]
+
+        ClassIndentBody r ->
+            S.constructor "ClassIndentBody" [ S.int r.row, S.int r.col ]
+
+        ClassIndentMethodColon r ->
+            S.constructor "ClassIndentMethodColon" [ S.int r.row, S.int r.col ]
+
+        ClassIndentMethodType r ->
+            S.constructor "ClassIndentMethodType" [ S.int r.row, S.int r.col ]
+
+        ClassMethodAlignment r ->
+            S.constructor "ClassMethodAlignment" [ S.int r.width, S.int r.row, S.int r.col ]
+
+
+{-| -}
+showAttribute : Attribute -> S.Shows
+showAttribute e =
+    when e is
+        AttributeSpace r ->
+            S.constructor "AttributeSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        AttributeName r ->
+            S.constructor "AttributeName" [ S.int r.row, S.int r.col ]
+
+        AttributeUnknown r ->
+            S.constructor "AttributeUnknown" [ S.utf8 r.name, S.int r.row, S.int r.col ]
+
+        AttributeOpen r ->
+            S.constructor "AttributeOpen" [ S.int r.row, S.int r.col ]
+
+        AttributeClass r ->
+            S.constructor "AttributeClass" [ S.int r.row, S.int r.col ]
+
+        AttributePrimName r ->
+            S.constructor "AttributePrimName" [ S.int r.row, S.int r.col ]
+
+        AttributePrimString r ->
+            S.constructor "AttributePrimString" [ showEString r.problem, S.int r.row, S.int r.col ]
+
+        AttributeEnd r ->
+            S.constructor "AttributeEnd" [ S.int r.row, S.int r.col ]
+
+        AttributeNotOnCustomType r ->
+            S.constructor "AttributeNotOnCustomType" [ S.int r.row, S.int r.col ]
+
+        AttributeLanguage r ->
+            S.constructor "AttributeLanguage" [ S.int r.row, S.int r.col ]
+
+        AttributeExternName r ->
+            S.constructor "AttributeExternName" [ S.int r.row, S.int r.col ]
+
+        AttributeAfterExtern r ->
+            S.constructor "AttributeAfterExtern" [ S.utf8 r.name, S.int r.row, S.int r.col ]
+
+        AttributeCapabilityAnnotation r ->
+            S.constructor "AttributeCapabilityAnnotation" [ S.int r.row, S.int r.col ]
+
+        AttributeInlineNotOnValue r ->
+            S.constructor "AttributeInlineNotOnValue" [ S.int r.row, S.int r.col ]
+
+        AttributeMeasureNotOnValue r ->
+            S.constructor "AttributeMeasureNotOnValue" [ S.int r.row, S.int r.col ]
+
+        AttributeCandidateNotOnValue r ->
+            S.constructor "AttributeCandidateNotOnValue" [ S.int r.row, S.int r.col ]
+
+        AttributeAffineNotOnCustomType r ->
+            S.constructor "AttributeAffineNotOnCustomType" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentName r ->
+            S.constructor "AttributeIndentName" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentOpen r ->
+            S.constructor "AttributeIndentOpen" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentClass r ->
+            S.constructor "AttributeIndentClass" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentPrimName r ->
+            S.constructor "AttributeIndentPrimName" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentEnd r ->
+            S.constructor "AttributeIndentEnd" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentDecl r ->
+            S.constructor "AttributeIndentDecl" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentLanguage r ->
+            S.constructor "AttributeIndentLanguage" [ S.int r.row, S.int r.col ]
+
+        AttributeIndentExternName r ->
+            S.constructor "AttributeIndentExternName" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showDeclInstance : DeclInstance -> S.Shows
+showDeclInstance e =
+    when e is
+        InstanceSpace r ->
+            S.constructor "InstanceSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        InstanceHead r ->
+            S.constructor "InstanceHead" [ showType r.problem, S.int r.row, S.int r.col ]
+
+        InstanceWhere r ->
+            S.constructor "InstanceWhere" [ S.int r.row, S.int r.col ]
+
+        InstanceMethodName r ->
+            S.constructor "InstanceMethodName" [ S.int r.row, S.int r.col ]
+
+        InstanceMethodEquals r ->
+            S.constructor "InstanceMethodEquals" [ S.int r.row, S.int r.col ]
+
+        InstanceMethodArg r ->
+            S.constructor "InstanceMethodArg" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        InstanceMethodBody r ->
+            S.constructor "InstanceMethodBody" [ S.utf8 r.name, showExpr r.problem, S.int r.row, S.int r.col ]
+
+        InstanceIndentHead r ->
+            S.constructor "InstanceIndentHead" [ S.int r.row, S.int r.col ]
+
+        InstanceIndentWhere r ->
+            S.constructor "InstanceIndentWhere" [ S.int r.row, S.int r.col ]
+
+        InstanceIndentBody r ->
+            S.constructor "InstanceIndentBody" [ S.int r.row, S.int r.col ]
+
+        InstanceIndentMethodEquals r ->
+            S.constructor "InstanceIndentMethodEquals" [ S.int r.row, S.int r.col ]
+
+        InstanceIndentMethodBody r ->
+            S.constructor "InstanceIndentMethodBody" [ S.int r.row, S.int r.col ]
+
+        InstanceMethodAlignment r ->
+            S.constructor "InstanceMethodAlignment" [ S.int r.width, S.int r.row, S.int r.col ]
+
+
+{-| -}
+showDeclType : DeclType -> S.Shows
+showDeclType e =
+    when e is
+        DT_Space r ->
+            S.constructor "DT_Space" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        DT_Name r ->
+            S.constructor "DT_Name" [ S.int r.row, S.int r.col ]
+
+        DT_Alias r ->
+            S.constructor "DT_Alias" [ showTypeAlias r.problem, S.int r.row, S.int r.col ]
+
+        DT_Union r ->
+            S.constructor "DT_Union" [ showCustomType r.problem, S.int r.row, S.int r.col ]
+
+        DT_IndentName r ->
+            S.constructor "DT_IndentName" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showTypeAlias : TypeAlias -> S.Shows
+showTypeAlias e =
+    when e is
+        AliasSpace r ->
+            S.constructor "AliasSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        AliasName r ->
+            S.constructor "AliasName" [ S.int r.row, S.int r.col ]
+
+        AliasEquals r ->
+            S.constructor "AliasEquals" [ S.int r.row, S.int r.col ]
+
+        AliasBody r ->
+            S.constructor "AliasBody" [ showType r.problem, S.int r.row, S.int r.col ]
+
+        AliasTakesNoAttribute r ->
+            S.constructor "AliasTakesNoAttribute" [ S.int r.row, S.int r.col ]
+
+        AliasIndentEquals r ->
+            S.constructor "AliasIndentEquals" [ S.int r.row, S.int r.col ]
+
+        AliasIndentBody r ->
+            S.constructor "AliasIndentBody" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showCustomType : CustomType -> S.Shows
+showCustomType e =
+    when e is
+        CT_Space r ->
+            S.constructor "CT_Space" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        CT_Name r ->
+            S.constructor "CT_Name" [ S.int r.row, S.int r.col ]
+
+        CT_Equals r ->
+            S.constructor "CT_Equals" [ S.int r.row, S.int r.col ]
+
+        CT_Bar r ->
+            S.constructor "CT_Bar" [ S.int r.row, S.int r.col ]
+
+        CT_Variant r ->
+            S.constructor "CT_Variant" [ S.int r.row, S.int r.col ]
+
+        CT_VariantArg r ->
+            S.constructor "CT_VariantArg" [ showType r.problem, S.int r.row, S.int r.col ]
+
+        CT_IndentEquals r ->
+            S.constructor "CT_IndentEquals" [ S.int r.row, S.int r.col ]
+
+        CT_IndentBar r ->
+            S.constructor "CT_IndentBar" [ S.int r.row, S.int r.col ]
+
+        CT_IndentAfterBar r ->
+            S.constructor "CT_IndentAfterBar" [ S.int r.row, S.int r.col ]
+
+        CT_IndentAfterEquals r ->
+            S.constructor "CT_IndentAfterEquals" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showExpr : Expr -> S.Shows
+showExpr e =
+    when e is
+        ExpressionBadEnd r ->
+            S.constructor "ExpressionBadEnd" [ S.int r.row, S.int r.col ]
+
+        Let r ->
+            S.constructor "Let" [ showLet r.problem, S.int r.row, S.int r.col ]
+
+        Case r ->
+            S.constructor "Case" [ showCase r.problem, S.int r.row, S.int r.col ]
+
+        If r ->
+            S.constructor "If" [ showIf r.problem, S.int r.row, S.int r.col ]
+
+        Parenthesized r ->
+            S.constructor "Parenthesized" [ showParenthesized r.problem, S.int r.row, S.int r.col ]
+
+        Array r ->
+            S.constructor "Array" [ showEArray r.problem, S.int r.row, S.int r.col ]
+
+        Record r ->
+            S.constructor "Record" [ showRecord r.problem, S.int r.row, S.int r.col ]
+
+        Func r ->
+            S.constructor "Func" [ showFunc r.problem, S.int r.row, S.int r.col ]
+
+        Dot r ->
+            S.constructor "Dot" [ S.int r.row, S.int r.col ]
+
+        Access r ->
+            S.constructor "Access" [ S.int r.row, S.int r.col ]
+
+        OperatorRight r ->
+            S.constructor "OperatorRight" [ S.utf8 r.name, S.int r.row, S.int r.col ]
+
+        OperatorReserved r ->
+            S.constructor "OperatorReserved" [ showBadOperator r.problem, S.int r.row, S.int r.col ]
+
+        Start r ->
+            S.constructor "Start" [ S.int r.row, S.int r.col ]
+
+        Char r ->
+            S.constructor "Char" [ showEChar r.problem, S.int r.row, S.int r.col ]
+
+        String r ->
+            S.constructor "String" [ showEString r.problem, S.int r.row, S.int r.col ]
+
+        Number r ->
+            S.constructor "Number" [ showNumber r.problem, S.int r.row, S.int r.col ]
+
+        Space r ->
+            S.constructor "Space" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        IndentOperatorRight r ->
+            S.constructor "IndentOperatorRight" [ S.utf8 r.name, S.int r.row, S.int r.col ]
+
+        WildCard r ->
+            S.constructor "WildCard" [ showWildCard r.problem, S.int r.row, S.int r.col ]
+
+        MeantReason r ->
+            S.constructor "MeantReason" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showRecord : Record -> S.Shows
+showRecord e =
+    when e is
+        RecordOpen r ->
+            S.constructor "RecordOpen" [ S.int r.row, S.int r.col ]
+
+        RecordEnd r ->
+            S.constructor "RecordEnd" [ S.int r.row, S.int r.col ]
+
+        RecordField r ->
+            S.constructor "RecordField" [ S.int r.row, S.int r.col ]
+
+        RecordEquals r ->
+            S.constructor "RecordEquals" [ S.int r.row, S.int r.col ]
+
+        RecordPipe r ->
+            S.constructor "RecordPipe" [ S.int r.row, S.int r.col ]
+
+        RecordExpr r ->
+            S.constructor "RecordExpr" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        RecordUpdateExpr r ->
+            S.constructor "RecordUpdateExpr" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        RecordSpace r ->
+            S.constructor "RecordSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        RecordIndentOpen r ->
+            S.constructor "RecordIndentOpen" [ S.int r.row, S.int r.col ]
+
+        RecordIndentEnd r ->
+            S.constructor "RecordIndentEnd" [ S.int r.row, S.int r.col ]
+
+        RecordIndentField r ->
+            S.constructor "RecordIndentField" [ S.int r.row, S.int r.col ]
+
+        RecordIndentEquals r ->
+            S.constructor "RecordIndentEquals" [ S.int r.row, S.int r.col ]
+
+        RecordIndentExpr r ->
+            S.constructor "RecordIndentExpr" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showEArray : EArray -> S.Shows
+showEArray e =
+    when e is
+        ArraySpace r ->
+            S.constructor "ArraySpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        ArrayOpen r ->
+            S.constructor "ArrayOpen" [ S.int r.row, S.int r.col ]
+
+        ArrayExpr r ->
+            S.constructor "ArrayExpr" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        ArrayEnd r ->
+            S.constructor "ArrayEnd" [ S.int r.row, S.int r.col ]
+
+        ArrayIndentOpen r ->
+            S.constructor "ArrayIndentOpen" [ S.int r.row, S.int r.col ]
+
+        ArrayIndentEnd r ->
+            S.constructor "ArrayIndentEnd" [ S.int r.row, S.int r.col ]
+
+        ArrayIndentExpr r ->
+            S.constructor "ArrayIndentExpr" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showFunc : Func -> S.Shows
+showFunc e =
+    when e is
+        FuncSpace r ->
+            S.constructor "FuncSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        FuncArg r ->
+            S.constructor "FuncArg" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        FuncBody r ->
+            S.constructor "FuncBody" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        FuncArrow r ->
+            S.constructor "FuncArrow" [ S.int r.row, S.int r.col ]
+
+        FuncIndentArg r ->
+            S.constructor "FuncIndentArg" [ S.int r.row, S.int r.col ]
+
+        FuncIndentArrow r ->
+            S.constructor "FuncIndentArrow" [ S.int r.row, S.int r.col ]
+
+        FuncIndentBody r ->
+            S.constructor "FuncIndentBody" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showCase : Case -> S.Shows
+showCase e =
+    when e is
+        CaseSpace r ->
+            S.constructor "CaseSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        CaseOf r ->
+            S.constructor "CaseOf" [ S.int r.row, S.int r.col ]
+
+        CasePattern r ->
+            S.constructor "CasePattern" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        CaseArrow r ->
+            S.constructor "CaseArrow" [ S.int r.row, S.int r.col ]
+
+        CaseExpr r ->
+            S.constructor "CaseExpr" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        CaseBranch r ->
+            S.constructor "CaseBranch" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        CaseIndentOf r ->
+            S.constructor "CaseIndentOf" [ S.int r.row, S.int r.col ]
+
+        CaseIndentExpr r ->
+            S.constructor "CaseIndentExpr" [ S.int r.row, S.int r.col ]
+
+        CaseIndentPattern r ->
+            S.constructor "CaseIndentPattern" [ S.int r.row, S.int r.col ]
+
+        CaseIndentArrow r ->
+            S.constructor "CaseIndentArrow" [ S.int r.row, S.int r.col ]
+
+        CaseIndentBranch r ->
+            S.constructor "CaseIndentBranch" [ S.int r.row, S.int r.col ]
+
+        CasePatternAlignment r ->
+            S.constructor "CasePatternAlignment" [ S.int r.width, S.int r.row, S.int r.col ]
+
+
+{-| -}
+showIf : If -> S.Shows
+showIf e =
+    when e is
+        IfSpace r ->
+            S.constructor "IfSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        IfThen r ->
+            S.constructor "IfThen" [ S.int r.row, S.int r.col ]
+
+        IfElse r ->
+            S.constructor "IfElse" [ S.int r.row, S.int r.col ]
+
+        IfElseBranchStart r ->
+            S.constructor "IfElseBranchStart" [ S.int r.row, S.int r.col ]
+
+        IfCondition r ->
+            S.constructor "IfCondition" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        IfThenBranch r ->
+            S.constructor "IfThenBranch" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        IfElseBranch r ->
+            S.constructor "IfElseBranch" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        IfIndentCondition r ->
+            S.constructor "IfIndentCondition" [ S.int r.row, S.int r.col ]
+
+        IfIndentThen r ->
+            S.constructor "IfIndentThen" [ S.int r.row, S.int r.col ]
+
+        IfIndentThenBranch r ->
+            S.constructor "IfIndentThenBranch" [ S.int r.row, S.int r.col ]
+
+        IfIndentElseBranch r ->
+            S.constructor "IfIndentElseBranch" [ S.int r.row, S.int r.col ]
+
+        IfIndentElse r ->
+            S.constructor "IfIndentElse" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showLet : Let -> S.Shows
+showLet e =
+    when e is
+        LetSpace r ->
+            S.constructor "LetSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        LetIn r ->
+            S.constructor "LetIn" [ S.int r.row, S.int r.col ]
+
+        LetDefAlignment r ->
+            S.constructor "LetDefAlignment" [ S.int r.width, S.int r.row, S.int r.col ]
+
+        LetDefName r ->
+            S.constructor "LetDefName" [ S.int r.row, S.int r.col ]
+
+        LetDef r ->
+            S.constructor "LetDef" [ S.utf8 r.name, showDef r.problem, S.int r.row, S.int r.col ]
+
+        LetDestruct r ->
+            S.constructor "LetDestruct" [ showDestruct r.problem, S.int r.row, S.int r.col ]
+
+        LetBody r ->
+            S.constructor "LetBody" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        LetIndentDef r ->
+            S.constructor "LetIndentDef" [ S.int r.row, S.int r.col ]
+
+        LetIndentIn r ->
+            S.constructor "LetIndentIn" [ S.int r.row, S.int r.col ]
+
+        LetIndentBody r ->
+            S.constructor "LetIndentBody" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showParenthesized : Parenthesized -> S.Shows
+showParenthesized e =
+    when e is
+        ParenthesizedOpen r ->
+            S.constructor "ParenthesizedOpen" [ S.int r.row, S.int r.col ]
+
+        ParenthesizedEnd r ->
+            S.constructor "ParenthesizedEnd" [ S.int r.row, S.int r.col ]
+
+        ParenthesizedExpr r ->
+            S.constructor "ParenthesizedExpr" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        ParenthesizedType r ->
+            S.constructor "ParenthesizedType" [ showType r.problem, S.int r.row, S.int r.col ]
+
+        ParenthesizedOperatorReserved r ->
+            S.constructor "ParenthesizedOperatorReserved" [ showBadOperator r.problem, S.int r.row, S.int r.col ]
+
+        ParenthesizedOperatorClose r ->
+            S.constructor "ParenthesizedOperatorClose" [ S.int r.row, S.int r.col ]
+
+        ParenthesizedSpace r ->
+            S.constructor "ParenthesizedSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        ParenthesizedIndentOpen r ->
+            S.constructor "ParenthesizedIndentOpen" [ S.int r.row, S.int r.col ]
+
+        ParenthesizedIndentEnd r ->
+            S.constructor "ParenthesizedIndentEnd" [ S.int r.row, S.int r.col ]
+
+        ParenthesizedIndentExpr r ->
+            S.constructor "ParenthesizedIndentExpr" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showDef : Def -> S.Shows
+showDef e =
+    when e is
+        DefSpace r ->
+            S.constructor "DefSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        DefType r ->
+            S.constructor "DefType" [ showType r.problem, S.int r.row, S.int r.col ]
+
+        DefNameRepeat r ->
+            S.constructor "DefNameRepeat" [ S.int r.row, S.int r.col ]
+
+        DefNameMatch r ->
+            S.constructor "DefNameMatch" [ S.utf8 r.name, S.int r.row, S.int r.col ]
+
+        DefArg r ->
+            S.constructor "DefArg" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        DefEquals r ->
+            S.constructor "DefEquals" [ S.int r.row, S.int r.col ]
+
+        DefBody r ->
+            S.constructor "DefBody" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        DefIndentEquals r ->
+            S.constructor "DefIndentEquals" [ S.int r.row, S.int r.col ]
+
+        DefIndentType r ->
+            S.constructor "DefIndentType" [ S.int r.row, S.int r.col ]
+
+        DefIndentBody r ->
+            S.constructor "DefIndentBody" [ S.int r.row, S.int r.col ]
+
+        DefAlignment r ->
+            S.constructor "DefAlignment" [ S.int r.width, S.int r.row, S.int r.col ]
+
+
+{-| -}
+showDestruct : Destruct -> S.Shows
+showDestruct e =
+    when e is
+        DestructSpace r ->
+            S.constructor "DestructSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        DestructPattern r ->
+            S.constructor "DestructPattern" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        DestructEquals r ->
+            S.constructor "DestructEquals" [ S.int r.row, S.int r.col ]
+
+        DestructBody r ->
+            S.constructor "DestructBody" [ showExpr r.problem, S.int r.row, S.int r.col ]
+
+        DestructIndentEquals r ->
+            S.constructor "DestructIndentEquals" [ S.int r.row, S.int r.col ]
+
+        DestructIndentBody r ->
+            S.constructor "DestructIndentBody" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showPattern : Pattern -> S.Shows
+showPattern e =
+    when e is
+        PParenthesized r ->
+            S.constructor "PParenthesized" [ showPParenthesized r.problem, S.int r.row, S.int r.col ]
+
+        PRecord r ->
+            S.constructor "PRecord" [ showPRecord r.problem, S.int r.row, S.int r.col ]
+
+        PArray r ->
+            S.constructor "PArray" [ showPArray r.problem, S.int r.row, S.int r.col ]
+
+        PStart r ->
+            S.constructor "PStart" [ S.int r.row, S.int r.col ]
+
+        PChar r ->
+            S.constructor "PChar" [ showEChar r.problem, S.int r.row, S.int r.col ]
+
+        PString r ->
+            S.constructor "PString" [ showEString r.problem, S.int r.row, S.int r.col ]
+
+        PNumber r ->
+            S.constructor "PNumber" [ showNumber r.problem, S.int r.row, S.int r.col ]
+
+        PFloat r ->
+            S.constructor "PFloat" [ S.int r.width, S.int r.row, S.int r.col ]
+
+        PAlias r ->
+            S.constructor "PAlias" [ S.int r.row, S.int r.col ]
+
+        PSpace r ->
+            S.constructor "PSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        PIndentStart r ->
+            S.constructor "PIndentStart" [ S.int r.row, S.int r.col ]
+
+        PIndentAlias r ->
+            S.constructor "PIndentAlias" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showPParenthesized : PParenthesized -> S.Shows
+showPParenthesized e =
+    when e is
+        PParenthesizedSpace r ->
+            S.constructor "PParenthesizedSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        PParenthesizedIndentPattern r ->
+            S.constructor "PParenthesizedIndentPattern" [ S.int r.row, S.int r.col ]
+
+        PParenthesizedPattern r ->
+            S.constructor "PParenthesizedPattern" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        PParenthesizedIndentEnd r ->
+            S.constructor "PParenthesizedIndentEnd" [ S.int r.row, S.int r.col ]
+
+        PParenthesizedEnd r ->
+            S.constructor "PParenthesizedEnd" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showPRecord : PRecord -> S.Shows
+showPRecord e =
+    when e is
+        PRecordOpen r ->
+            S.constructor "PRecordOpen" [ S.int r.row, S.int r.col ]
+
+        PRecordEnd r ->
+            S.constructor "PRecordEnd" [ S.int r.row, S.int r.col ]
+
+        PRecordField r ->
+            S.constructor "PRecordField" [ S.int r.row, S.int r.col ]
+
+        PRecordSpace r ->
+            S.constructor "PRecordSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        PRecordEquals r ->
+            S.constructor "PRecordEquals" [ S.int r.row, S.int r.col ]
+
+        PRecordExpr r ->
+            S.constructor "PRecordExpr" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        PRecordIndentOpen r ->
+            S.constructor "PRecordIndentOpen" [ S.int r.row, S.int r.col ]
+
+        PRecordIndentEnd r ->
+            S.constructor "PRecordIndentEnd" [ S.int r.row, S.int r.col ]
+
+        PRecordIndentField r ->
+            S.constructor "PRecordIndentField" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showPArray : PArray -> S.Shows
+showPArray e =
+    when e is
+        PArrayOpen r ->
+            S.constructor "PArrayOpen" [ S.int r.row, S.int r.col ]
+
+        PArrayEnd r ->
+            S.constructor "PArrayEnd" [ S.int r.row, S.int r.col ]
+
+        PArrayExpr r ->
+            S.constructor "PArrayExpr" [ showPattern r.problem, S.int r.row, S.int r.col ]
+
+        PArraySpace r ->
+            S.constructor "PArraySpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        PArrayIndentOpen r ->
+            S.constructor "PArrayIndentOpen" [ S.int r.row, S.int r.col ]
+
+        PArrayIndentEnd r ->
+            S.constructor "PArrayIndentEnd" [ S.int r.row, S.int r.col ]
+
+        PArrayIndentExpr r ->
+            S.constructor "PArrayIndentExpr" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showType : Type -> S.Shows
+showType e =
+    when e is
+        TRecord r ->
+            S.constructor "TRecord" [ showTRecord r.problem, S.int r.row, S.int r.col ]
+
+        TParenthesis r ->
+            S.constructor "TParenthesis" [ showTParenthesis r.problem, S.int r.row, S.int r.col ]
+
+        TStart r ->
+            S.constructor "TStart" [ S.int r.row, S.int r.col ]
+
+        TSpace r ->
+            S.constructor "TSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        TIndentStart r ->
+            S.constructor "TIndentStart" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showTRecord : TRecord -> S.Shows
+showTRecord e =
+    when e is
+        TRecordOpen r ->
+            S.constructor "TRecordOpen" [ S.int r.row, S.int r.col ]
+
+        TRecordEnd r ->
+            S.constructor "TRecordEnd" [ S.int r.row, S.int r.col ]
+
+        TRecordField r ->
+            S.constructor "TRecordField" [ S.int r.row, S.int r.col ]
+
+        TRecordColon r ->
+            S.constructor "TRecordColon" [ S.int r.row, S.int r.col ]
+
+        TRecordType r ->
+            S.constructor "TRecordType" [ showType r.problem, S.int r.row, S.int r.col ]
+
+        TRecordSpace r ->
+            S.constructor "TRecordSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        TRecordIndentOpen r ->
+            S.constructor "TRecordIndentOpen" [ S.int r.row, S.int r.col ]
+
+        TRecordIndentField r ->
+            S.constructor "TRecordIndentField" [ S.int r.row, S.int r.col ]
+
+        TRecordIndentColon r ->
+            S.constructor "TRecordIndentColon" [ S.int r.row, S.int r.col ]
+
+        TRecordIndentType r ->
+            S.constructor "TRecordIndentType" [ S.int r.row, S.int r.col ]
+
+        TRecordIndentEnd r ->
+            S.constructor "TRecordIndentEnd" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showTParenthesis : TParenthesis -> S.Shows
+showTParenthesis e =
+    when e is
+        TParenthesisEnd r ->
+            S.constructor "TParenthesisEnd" [ S.int r.row, S.int r.col ]
+
+        TParenthesisType r ->
+            S.constructor "TParenthesisType" [ showType r.problem, S.int r.row, S.int r.col ]
+
+        TParenthesisSpace r ->
+            S.constructor "TParenthesisSpace" [ showSpace r.problem, S.int r.row, S.int r.col ]
+
+        TParenthesisIndentOpen r ->
+            S.constructor "TParenthesisIndentOpen" [ S.int r.row, S.int r.col ]
+
+        TParenthesisIndentEnd r ->
+            S.constructor "TParenthesisIndentEnd" [ S.int r.row, S.int r.col ]
+
+        TParenthesisPredicate r ->
+            S.constructor "TParenthesisPredicate" [ S.int r.row, S.int r.col ]
+
+        TParenthesisMoved r ->
+            S.constructor "TParenthesisMoved" [ S.int r.row, S.int r.col ]
+
+
+{-| -}
+showEChar : EChar -> S.Shows
+showEChar e =
+    when e is
+        CharEndless ->
+            S.constructor "CharEndless" []
+
+        CharEscape a ->
+            S.constructor "CharEscape" [ showEscape a ]
+
+        CharNotString a ->
+            S.constructor "CharNotString" [ S.int a ]
+
+        CharBidiControl a ->
+            S.constructor "CharBidiControl" [ S.int a ]
+
+
+{-| -}
+showEString : EString -> S.Shows
+showEString e =
+    when e is
+        StringEndless_Single ->
+            S.constructor "StringEndless_Single" []
+
+        StringEndless_Multi ->
+            S.constructor "StringEndless_Multi" []
+
+        StringEscape a ->
+            S.constructor "StringEscape" [ showEscape a ]
+
+        StringMultilineWithoutLeadingNewline ->
+            S.constructor "StringMultilineWithoutLeadingNewline" []
+
+        StringInvalidNewline ->
+            S.constructor "StringInvalidNewline" []
+
+        StringMultilineMisaligned ->
+            S.constructor "StringMultilineMisaligned" []
+
+        StringBidiControl a ->
+            S.constructor "StringBidiControl" [ S.int a ]
+
+
+{-| -}
+showEscape : Escape -> S.Shows
+showEscape e =
+    when e is
+        EscapeUnknown ->
+            S.constructor "EscapeUnknown" []
+
+        BadUnicodeFormat a ->
+            S.constructor "BadUnicodeFormat" [ S.int a ]
+
+        BadUnicodeCode a ->
+            S.constructor "BadUnicodeCode" [ S.int a ]
+
+        BadUnicodeLength r ->
+            S.constructor "BadUnicodeLength" [ S.int r.width, S.int r.int1, S.int r.int2 ]
+
+
+{-| -}
+showNumber : Number -> S.Shows
+showNumber e =
+    when e is
+        NumberEnd ->
+            S.constructor "NumberEnd" []
+
+        NumberDot a ->
+            S.constructor "NumberDot" [ S.text a ]
+
+        NumberHexDigit ->
+            S.constructor "NumberHexDigit" []
+
+        NumberNoLeadingZero ->
+            S.constructor "NumberNoLeadingZero" []
+
+        NumberSuffix r ->
+            S.constructor "NumberSuffix" [ showSuffix r.suffix, S.haskellString r.text ]
+
+
+{-| -}
+showWildCard : WildCard -> S.Shows
+showWildCard e =
+    when e is
+        WildCardAttempt a ->
+            S.constructor "WildCardAttempt" [ S.utf8 a ]
+
+
+{-| -}
+showSpace : Space -> S.Shows
+showSpace e =
+    when e is
+        HasTab ->
+            S.constructor "HasTab" []
+
+        EndlessMultiComment ->
+            S.constructor "EndlessMultiComment" []
+
+        HasBidiControl a ->
+            S.constructor "HasBidiControl" [ S.int a ]
+
+
+{-| -}
+showBadOperator : BadOperator -> S.Shows
+showBadOperator e =
+    when e is
+        BadDot ->
+            S.constructor "BadDot" []
+
+        BadPipe ->
+            S.constructor "BadPipe" []
+
+        BadArrow ->
+            S.constructor "BadArrow" []
+
+        BadEquals ->
+            S.constructor "BadEquals" []
+
+        BadHasType ->
+            S.constructor "BadHasType" []
+
+
+{-| -}
+showSuffix : Suffix -> S.Shows
+showSuffix e =
+    when e is
+        I64 ->
+            S.constructor "I64" []
+
+        U32 ->
+            S.constructor "U32" []
+
+        U64 ->
+            S.constructor "U64" []
+
+        F32 ->
+            S.constructor "F32" []
+
+        I8 ->
+            S.constructor "I8" []
+
+        U8 ->
+            S.constructor "U8" []
+
+        I16 ->
+            S.constructor "I16" []
+
+        U16 ->
+            S.constructor "U16" []
+
+
+{-| `ModuleNameMismatch`, curried. -}
+moduleNameMismatch : String -> (Located String) -> Error
+moduleNameMismatch name located =
+    ModuleNameMismatch { name = name, located = located }
+
+
+{-| `ModuleSpace`, curried. -}
+moduleSpace : Space -> Int -> Int -> Module
+moduleSpace problem row col =
+    ModuleSpace { problem = problem, row = row, col = col }
+
+
+{-| `ModuleBadEnd`, curried. -}
+moduleBadEnd : Int -> Int -> Module
+moduleBadEnd row col =
+    ModuleBadEnd { row = row, col = col }
+
+
+{-| `ModuleProblem`, curried. -}
+moduleProblem : Int -> Int -> Module
+moduleProblem row col =
+    ModuleProblem { row = row, col = col }
+
+
+{-| `ModuleName`, curried. -}
+moduleName : Int -> Int -> Module
+moduleName row col =
+    ModuleName { row = row, col = col }
+
+
+{-| `ModuleExposing`, curried. -}
+moduleExposing : Exposing -> Int -> Int -> Module
+moduleExposing problem row col =
+    ModuleExposing { problem = problem, row = row, col = col }
+
+
+{-| `PortModuleHeader`, curried. -}
+portModuleHeader : Int -> Int -> Module
+portModuleHeader row col =
+    PortModuleHeader { row = row, col = col }
+
+
+{-| `EffectModuleHeader`, curried. -}
+effectModuleHeader : Int -> Int -> Module
+effectModuleHeader row col =
+    EffectModuleHeader { row = row, col = col }
+
+
+{-| `FreshLine`, curried. -}
+freshLine : Int -> Int -> Module
+freshLine row col =
+    FreshLine { row = row, col = col }
+
+
+{-| `ImportStart`, curried. -}
+importStart : Int -> Int -> Module
+importStart row col =
+    ImportStart { row = row, col = col }
+
+
+{-| `ImportName`, curried. -}
+importName : Int -> Int -> Module
+importName row col =
+    ImportName { row = row, col = col }
+
+
+{-| `ImportAs`, curried. -}
+importAs : Int -> Int -> Module
+importAs row col =
+    ImportAs { row = row, col = col }
+
+
+{-| `ImportAlias`, curried. -}
+importAlias : Int -> Int -> Module
+importAlias row col =
+    ImportAlias { row = row, col = col }
+
+
+{-| `ImportExposing`, curried. -}
+importExposing : Int -> Int -> Module
+importExposing row col =
+    ImportExposing { row = row, col = col }
+
+
+{-| `ImportExposingArray`, curried. -}
+importExposingArray : Exposing -> Int -> Int -> Module
+importExposingArray problem row col =
+    ImportExposingArray { problem = problem, row = row, col = col }
+
+
+{-| `ImportEnd`, curried. -}
+importEnd : Int -> Int -> Module
+importEnd row col =
+    ImportEnd { row = row, col = col }
+
+
+{-| `ImportIndentName`, curried. -}
+importIndentName : Int -> Int -> Module
+importIndentName row col =
+    ImportIndentName { row = row, col = col }
+
+
+{-| `ImportIndentAlias`, curried. -}
+importIndentAlias : Int -> Int -> Module
+importIndentAlias row col =
+    ImportIndentAlias { row = row, col = col }
+
+
+{-| `ImportIndentExposingArray`, curried. -}
+importIndentExposingArray : Int -> Int -> Module
+importIndentExposingArray row col =
+    ImportIndentExposingArray { row = row, col = col }
+
+
+{-| `Infix`, curried. -}
+infix_ : Int -> Int -> Module
+infix_ row col =
+    Infix { row = row, col = col }
+
+
+{-| `Declarations`, curried. -}
+declarations : Decl -> Int -> Int -> Module
+declarations problem row col =
+    Declarations { problem = problem, row = row, col = col }
+
+
+{-| `ExposingSpace`, curried. -}
+exposingSpace : Space -> Int -> Int -> Exposing
+exposingSpace problem row col =
+    ExposingSpace { problem = problem, row = row, col = col }
+
+
+{-| `ExposingStart`, curried. -}
+exposingStart : Int -> Int -> Exposing
+exposingStart row col =
+    ExposingStart { row = row, col = col }
+
+
+{-| `ExposingValue`, curried. -}
+exposingValue : Int -> Int -> Exposing
+exposingValue row col =
+    ExposingValue { row = row, col = col }
+
+
+{-| `ExposingOperator`, curried. -}
+exposingOperator : Int -> Int -> Exposing
+exposingOperator row col =
+    ExposingOperator { row = row, col = col }
+
+
+{-| `ExposingOperatorReserved`, curried. -}
+exposingOperatorReserved : BadOperator -> Int -> Int -> Exposing
+exposingOperatorReserved problem row col =
+    ExposingOperatorReserved { problem = problem, row = row, col = col }
+
+
+{-| `ExposingOperatorRightParen`, curried. -}
+exposingOperatorRightParen : Int -> Int -> Exposing
+exposingOperatorRightParen row col =
+    ExposingOperatorRightParen { row = row, col = col }
+
+
+{-| `ExposingTypePrivacy`, curried. -}
+exposingTypePrivacy : Int -> Int -> Exposing
+exposingTypePrivacy row col =
+    ExposingTypePrivacy { row = row, col = col }
+
+
+{-| `ExposingEnd`, curried. -}
+exposingEnd : Int -> Int -> Exposing
+exposingEnd row col =
+    ExposingEnd { row = row, col = col }
+
+
+{-| `ExposingIndentEnd`, curried. -}
+exposingIndentEnd : Int -> Int -> Exposing
+exposingIndentEnd row col =
+    ExposingIndentEnd { row = row, col = col }
+
+
+{-| `ExposingIndentValue`, curried. -}
+exposingIndentValue : Int -> Int -> Exposing
+exposingIndentValue row col =
+    ExposingIndentValue { row = row, col = col }
+
+
+{-| `DeclStart`, curried. -}
+declStart : Int -> Int -> Decl
+declStart row col =
+    DeclStart { row = row, col = col }
+
+
+{-| `DeclSpace`, curried. -}
+declSpace : Space -> Int -> Int -> Decl
+declSpace problem row col =
+    DeclSpace { problem = problem, row = row, col = col }
+
+
+{-| `DeclClass`, curried. -}
+declClass : DeclClass -> Int -> Int -> Decl
+declClass problem row col =
+    DeclClass { problem = problem, row = row, col = col }
+
+
+{-| `DeclInstance`, curried. -}
+declInstance : DeclInstance -> Int -> Int -> Decl
+declInstance problem row col =
+    DeclInstance { problem = problem, row = row, col = col }
+
+
+{-| `DeclAttribute`, curried. -}
+declAttribute : Attribute -> Int -> Int -> Decl
+declAttribute problem row col =
+    DeclAttribute { problem = problem, row = row, col = col }
+
+
+{-| `DeclType`, curried. -}
+declType : DeclType -> Int -> Int -> Decl
+declType problem row col =
+    DeclType { problem = problem, row = row, col = col }
+
+
+{-| `DeclDef`, curried. -}
+declDef : String -> DeclDef -> Int -> Int -> Decl
+declDef name problem row col =
+    DeclDef { name = name, problem = problem, row = row, col = col }
+
+
+{-| `DeclFreshLineAfterDocComment`, curried. -}
+declFreshLineAfterDocComment : Int -> Int -> Decl
+declFreshLineAfterDocComment row col =
+    DeclFreshLineAfterDocComment { row = row, col = col }
+
+
+{-| `DeclDefSpace`, curried. -}
+declDefSpace : Space -> Int -> Int -> DeclDef
+declDefSpace problem row col =
+    DeclDefSpace { problem = problem, row = row, col = col }
+
+
+{-| `DeclDefEquals`, curried. -}
+declDefEquals : Int -> Int -> DeclDef
+declDefEquals row col =
+    DeclDefEquals { row = row, col = col }
+
+
+{-| `DeclDefType`, curried. -}
+declDefType : Type -> Int -> Int -> DeclDef
+declDefType problem row col =
+    DeclDefType { problem = problem, row = row, col = col }
+
+
+{-| `DeclDefArg`, curried. -}
+declDefArg : Pattern -> Int -> Int -> DeclDef
+declDefArg problem row col =
+    DeclDefArg { problem = problem, row = row, col = col }
+
+
+{-| `DeclDefBody`, curried. -}
+declDefBody : Expr -> Int -> Int -> DeclDef
+declDefBody problem row col =
+    DeclDefBody { problem = problem, row = row, col = col }
+
+
+{-| `DeclDefNameRepeat`, curried. -}
+declDefNameRepeat : Int -> Int -> DeclDef
+declDefNameRepeat row col =
+    DeclDefNameRepeat { row = row, col = col }
+
+
+{-| `DeclDefNameMatch`, curried. -}
+declDefNameMatch : String -> Int -> Int -> DeclDef
+declDefNameMatch name row col =
+    DeclDefNameMatch { name = name, row = row, col = col }
+
+
+{-| `DeclDefIndentType`, curried. -}
+declDefIndentType : Int -> Int -> DeclDef
+declDefIndentType row col =
+    DeclDefIndentType { row = row, col = col }
+
+
+{-| `DeclDefIndentEquals`, curried. -}
+declDefIndentEquals : Int -> Int -> DeclDef
+declDefIndentEquals row col =
+    DeclDefIndentEquals { row = row, col = col }
+
+
+{-| `DeclDefIndentBody`, curried. -}
+declDefIndentBody : Int -> Int -> DeclDef
+declDefIndentBody row col =
+    DeclDefIndentBody { row = row, col = col }
+
+
+{-| `ClassSpace`, curried. -}
+classSpace : Space -> Int -> Int -> DeclClass
+classSpace problem row col =
+    ClassSpace { problem = problem, row = row, col = col }
+
+
+{-| `ClassName`, curried. -}
+className : Int -> Int -> DeclClass
+className row col =
+    ClassName { row = row, col = col }
+
+
+{-| `ClassVar`, curried. -}
+classVar : Int -> Int -> DeclClass
+classVar row col =
+    ClassVar { row = row, col = col }
+
+
+{-| `ClassWhere`, curried. -}
+classWhere : Int -> Int -> DeclClass
+classWhere row col =
+    ClassWhere { row = row, col = col }
+
+
+{-| `ClassMethodName`, curried. -}
+classMethodName : Int -> Int -> DeclClass
+classMethodName row col =
+    ClassMethodName { row = row, col = col }
+
+
+{-| `ClassMethodColon`, curried. -}
+classMethodColon : Int -> Int -> DeclClass
+classMethodColon row col =
+    ClassMethodColon { row = row, col = col }
+
+
+{-| `ClassMethodType`, curried. -}
+classMethodType : String -> Type -> Int -> Int -> DeclClass
+classMethodType name problem row col =
+    ClassMethodType { name = name, problem = problem, row = row, col = col }
+
+
+{-| `ClassIndentName`, curried. -}
+classIndentName : Int -> Int -> DeclClass
+classIndentName row col =
+    ClassIndentName { row = row, col = col }
+
+
+{-| `ClassIndentVar`, curried. -}
+classIndentVar : Int -> Int -> DeclClass
+classIndentVar row col =
+    ClassIndentVar { row = row, col = col }
+
+
+{-| `ClassIndentWhere`, curried. -}
+classIndentWhere : Int -> Int -> DeclClass
+classIndentWhere row col =
+    ClassIndentWhere { row = row, col = col }
+
+
+{-| `ClassIndentBody`, curried. -}
+classIndentBody : Int -> Int -> DeclClass
+classIndentBody row col =
+    ClassIndentBody { row = row, col = col }
+
+
+{-| `ClassIndentMethodColon`, curried. -}
+classIndentMethodColon : Int -> Int -> DeclClass
+classIndentMethodColon row col =
+    ClassIndentMethodColon { row = row, col = col }
+
+
+{-| `ClassIndentMethodType`, curried. -}
+classIndentMethodType : Int -> Int -> DeclClass
+classIndentMethodType row col =
+    ClassIndentMethodType { row = row, col = col }
+
+
+{-| `ClassMethodAlignment`, curried. -}
+classMethodAlignment : Int -> Int -> Int -> DeclClass
+classMethodAlignment width row col =
+    ClassMethodAlignment { width = width, row = row, col = col }
+
+
+{-| `AttributeSpace`, curried. -}
+attributeSpace : Space -> Int -> Int -> Attribute
+attributeSpace problem row col =
+    AttributeSpace { problem = problem, row = row, col = col }
+
+
+{-| `AttributeName`, curried. -}
+attributeName : Int -> Int -> Attribute
+attributeName row col =
+    AttributeName { row = row, col = col }
+
+
+{-| `AttributeUnknown`, curried. -}
+attributeUnknown : String -> Int -> Int -> Attribute
+attributeUnknown name row col =
+    AttributeUnknown { name = name, row = row, col = col }
+
+
+{-| `AttributeOpen`, curried. -}
+attributeOpen : Int -> Int -> Attribute
+attributeOpen row col =
+    AttributeOpen { row = row, col = col }
+
+
+{-| `AttributeClass`, curried. -}
+attributeClass : Int -> Int -> Attribute
+attributeClass row col =
+    AttributeClass { row = row, col = col }
+
+
+{-| `AttributePrimName`, curried. -}
+attributePrimName : Int -> Int -> Attribute
+attributePrimName row col =
+    AttributePrimName { row = row, col = col }
+
+
+{-| `AttributePrimString`, curried. -}
+attributePrimString : EString -> Int -> Int -> Attribute
+attributePrimString problem row col =
+    AttributePrimString { problem = problem, row = row, col = col }
+
+
+{-| `AttributeEnd`, curried. -}
+attributeEnd : Int -> Int -> Attribute
+attributeEnd row col =
+    AttributeEnd { row = row, col = col }
+
+
+{-| `AttributeNotOnCustomType`, curried. -}
+attributeNotOnCustomType : Int -> Int -> Attribute
+attributeNotOnCustomType row col =
+    AttributeNotOnCustomType { row = row, col = col }
+
+
+{-| `AttributeLanguage`, curried. -}
+attributeLanguage : Int -> Int -> Attribute
+attributeLanguage row col =
+    AttributeLanguage { row = row, col = col }
+
+
+{-| `AttributeExternName`, curried. -}
+attributeExternName : Int -> Int -> Attribute
+attributeExternName row col =
+    AttributeExternName { row = row, col = col }
+
+
+{-| `AttributeAfterExtern`, curried. -}
+attributeAfterExtern : String -> Int -> Int -> Attribute
+attributeAfterExtern name row col =
+    AttributeAfterExtern { name = name, row = row, col = col }
+
+
+{-| `AttributeCapabilityAnnotation`, curried. -}
+attributeCapabilityAnnotation : Int -> Int -> Attribute
+attributeCapabilityAnnotation row col =
+    AttributeCapabilityAnnotation { row = row, col = col }
+
+
+{-| `AttributeInlineNotOnValue`, curried. -}
+attributeInlineNotOnValue : Int -> Int -> Attribute
+attributeInlineNotOnValue row col =
+    AttributeInlineNotOnValue { row = row, col = col }
+
+
+{-| `AttributeMeasureNotOnValue`, curried. -}
+attributeMeasureNotOnValue : Int -> Int -> Attribute
+attributeMeasureNotOnValue row col =
+    AttributeMeasureNotOnValue { row = row, col = col }
+
+
+{-| `AttributeCandidateNotOnValue`, curried. -}
+attributeCandidateNotOnValue : Int -> Int -> Attribute
+attributeCandidateNotOnValue row col =
+    AttributeCandidateNotOnValue { row = row, col = col }
+
+
+{-| `AttributeAffineNotOnCustomType`, curried. -}
+attributeAffineNotOnCustomType : Int -> Int -> Attribute
+attributeAffineNotOnCustomType row col =
+    AttributeAffineNotOnCustomType { row = row, col = col }
+
+
+{-| `AttributeIndentName`, curried. -}
+attributeIndentName : Int -> Int -> Attribute
+attributeIndentName row col =
+    AttributeIndentName { row = row, col = col }
+
+
+{-| `AttributeIndentOpen`, curried. -}
+attributeIndentOpen : Int -> Int -> Attribute
+attributeIndentOpen row col =
+    AttributeIndentOpen { row = row, col = col }
+
+
+{-| `AttributeIndentClass`, curried. -}
+attributeIndentClass : Int -> Int -> Attribute
+attributeIndentClass row col =
+    AttributeIndentClass { row = row, col = col }
+
+
+{-| `AttributeIndentPrimName`, curried. -}
+attributeIndentPrimName : Int -> Int -> Attribute
+attributeIndentPrimName row col =
+    AttributeIndentPrimName { row = row, col = col }
+
+
+{-| `AttributeIndentEnd`, curried. -}
+attributeIndentEnd : Int -> Int -> Attribute
+attributeIndentEnd row col =
+    AttributeIndentEnd { row = row, col = col }
+
+
+{-| `AttributeIndentDecl`, curried. -}
+attributeIndentDecl : Int -> Int -> Attribute
+attributeIndentDecl row col =
+    AttributeIndentDecl { row = row, col = col }
+
+
+{-| `AttributeIndentLanguage`, curried. -}
+attributeIndentLanguage : Int -> Int -> Attribute
+attributeIndentLanguage row col =
+    AttributeIndentLanguage { row = row, col = col }
+
+
+{-| `AttributeIndentExternName`, curried. -}
+attributeIndentExternName : Int -> Int -> Attribute
+attributeIndentExternName row col =
+    AttributeIndentExternName { row = row, col = col }
+
+
+{-| `InstanceSpace`, curried. -}
+instanceSpace : Space -> Int -> Int -> DeclInstance
+instanceSpace problem row col =
+    InstanceSpace { problem = problem, row = row, col = col }
+
+
+{-| `InstanceHead`, curried. -}
+instanceHead : Type -> Int -> Int -> DeclInstance
+instanceHead problem row col =
+    InstanceHead { problem = problem, row = row, col = col }
+
+
+{-| `InstanceWhere`, curried. -}
+instanceWhere : Int -> Int -> DeclInstance
+instanceWhere row col =
+    InstanceWhere { row = row, col = col }
+
+
+{-| `InstanceMethodName`, curried. -}
+instanceMethodName : Int -> Int -> DeclInstance
+instanceMethodName row col =
+    InstanceMethodName { row = row, col = col }
+
+
+{-| `InstanceMethodEquals`, curried. -}
+instanceMethodEquals : Int -> Int -> DeclInstance
+instanceMethodEquals row col =
+    InstanceMethodEquals { row = row, col = col }
+
+
+{-| `InstanceMethodArg`, curried. -}
+instanceMethodArg : Pattern -> Int -> Int -> DeclInstance
+instanceMethodArg problem row col =
+    InstanceMethodArg { problem = problem, row = row, col = col }
+
+
+{-| `InstanceMethodBody`, curried. -}
+instanceMethodBody : String -> Expr -> Int -> Int -> DeclInstance
+instanceMethodBody name problem row col =
+    InstanceMethodBody { name = name, problem = problem, row = row, col = col }
+
+
+{-| `InstanceIndentHead`, curried. -}
+instanceIndentHead : Int -> Int -> DeclInstance
+instanceIndentHead row col =
+    InstanceIndentHead { row = row, col = col }
+
+
+{-| `InstanceIndentWhere`, curried. -}
+instanceIndentWhere : Int -> Int -> DeclInstance
+instanceIndentWhere row col =
+    InstanceIndentWhere { row = row, col = col }
+
+
+{-| `InstanceIndentBody`, curried. -}
+instanceIndentBody : Int -> Int -> DeclInstance
+instanceIndentBody row col =
+    InstanceIndentBody { row = row, col = col }
+
+
+{-| `InstanceIndentMethodEquals`, curried. -}
+instanceIndentMethodEquals : Int -> Int -> DeclInstance
+instanceIndentMethodEquals row col =
+    InstanceIndentMethodEquals { row = row, col = col }
+
+
+{-| `InstanceIndentMethodBody`, curried. -}
+instanceIndentMethodBody : Int -> Int -> DeclInstance
+instanceIndentMethodBody row col =
+    InstanceIndentMethodBody { row = row, col = col }
+
+
+{-| `InstanceMethodAlignment`, curried. -}
+instanceMethodAlignment : Int -> Int -> Int -> DeclInstance
+instanceMethodAlignment width row col =
+    InstanceMethodAlignment { width = width, row = row, col = col }
+
+
+{-| `DT_Space`, curried. -}
+dT_Space : Space -> Int -> Int -> DeclType
+dT_Space problem row col =
+    DT_Space { problem = problem, row = row, col = col }
+
+
+{-| `DT_Name`, curried. -}
+dT_Name : Int -> Int -> DeclType
+dT_Name row col =
+    DT_Name { row = row, col = col }
+
+
+{-| `DT_Alias`, curried. -}
+dT_Alias : TypeAlias -> Int -> Int -> DeclType
+dT_Alias problem row col =
+    DT_Alias { problem = problem, row = row, col = col }
+
+
+{-| `DT_Union`, curried. -}
+dT_Union : CustomType -> Int -> Int -> DeclType
+dT_Union problem row col =
+    DT_Union { problem = problem, row = row, col = col }
+
+
+{-| `DT_IndentName`, curried. -}
+dT_IndentName : Int -> Int -> DeclType
+dT_IndentName row col =
+    DT_IndentName { row = row, col = col }
+
+
+{-| `AliasSpace`, curried. -}
+aliasSpace : Space -> Int -> Int -> TypeAlias
+aliasSpace problem row col =
+    AliasSpace { problem = problem, row = row, col = col }
+
+
+{-| `AliasName`, curried. -}
+aliasName : Int -> Int -> TypeAlias
+aliasName row col =
+    AliasName { row = row, col = col }
+
+
+{-| `AliasEquals`, curried. -}
+aliasEquals : Int -> Int -> TypeAlias
+aliasEquals row col =
+    AliasEquals { row = row, col = col }
+
+
+{-| `AliasBody`, curried. -}
+aliasBody : Type -> Int -> Int -> TypeAlias
+aliasBody problem row col =
+    AliasBody { problem = problem, row = row, col = col }
+
+
+{-| `AliasTakesNoAttribute`, curried. -}
+aliasTakesNoAttribute : Int -> Int -> TypeAlias
+aliasTakesNoAttribute row col =
+    AliasTakesNoAttribute { row = row, col = col }
+
+
+{-| `AliasIndentEquals`, curried. -}
+aliasIndentEquals : Int -> Int -> TypeAlias
+aliasIndentEquals row col =
+    AliasIndentEquals { row = row, col = col }
+
+
+{-| `AliasIndentBody`, curried. -}
+aliasIndentBody : Int -> Int -> TypeAlias
+aliasIndentBody row col =
+    AliasIndentBody { row = row, col = col }
+
+
+{-| `CT_Space`, curried. -}
+cT_Space : Space -> Int -> Int -> CustomType
+cT_Space problem row col =
+    CT_Space { problem = problem, row = row, col = col }
+
+
+{-| `CT_Name`, curried. -}
+cT_Name : Int -> Int -> CustomType
+cT_Name row col =
+    CT_Name { row = row, col = col }
+
+
+{-| `CT_Equals`, curried. -}
+cT_Equals : Int -> Int -> CustomType
+cT_Equals row col =
+    CT_Equals { row = row, col = col }
+
+
+{-| `CT_Bar`, curried. -}
+cT_Bar : Int -> Int -> CustomType
+cT_Bar row col =
+    CT_Bar { row = row, col = col }
+
+
+{-| `CT_Variant`, curried. -}
+cT_Variant : Int -> Int -> CustomType
+cT_Variant row col =
+    CT_Variant { row = row, col = col }
+
+
+{-| `CT_VariantArg`, curried. -}
+cT_VariantArg : Type -> Int -> Int -> CustomType
+cT_VariantArg problem row col =
+    CT_VariantArg { problem = problem, row = row, col = col }
+
+
+{-| `CT_IndentEquals`, curried. -}
+cT_IndentEquals : Int -> Int -> CustomType
+cT_IndentEquals row col =
+    CT_IndentEquals { row = row, col = col }
+
+
+{-| `CT_IndentBar`, curried. -}
+cT_IndentBar : Int -> Int -> CustomType
+cT_IndentBar row col =
+    CT_IndentBar { row = row, col = col }
+
+
+{-| `CT_IndentAfterBar`, curried. -}
+cT_IndentAfterBar : Int -> Int -> CustomType
+cT_IndentAfterBar row col =
+    CT_IndentAfterBar { row = row, col = col }
+
+
+{-| `CT_IndentAfterEquals`, curried. -}
+cT_IndentAfterEquals : Int -> Int -> CustomType
+cT_IndentAfterEquals row col =
+    CT_IndentAfterEquals { row = row, col = col }
+
+
+{-| `ExpressionBadEnd`, curried. -}
+expressionBadEnd : Int -> Int -> Expr
+expressionBadEnd row col =
+    ExpressionBadEnd { row = row, col = col }
+
+
+{-| `Let`, curried. -}
+let_ : Let -> Int -> Int -> Expr
+let_ problem row col =
+    Let { problem = problem, row = row, col = col }
+
+
+{-| `Case`, curried. -}
+case_ : Case -> Int -> Int -> Expr
+case_ problem row col =
+    Case { problem = problem, row = row, col = col }
+
+
+{-| `If`, curried. -}
+if_ : If -> Int -> Int -> Expr
+if_ problem row col =
+    If { problem = problem, row = row, col = col }
+
+
+{-| `Parenthesized`, curried. -}
+parenthesized : Parenthesized -> Int -> Int -> Expr
+parenthesized problem row col =
+    Parenthesized { problem = problem, row = row, col = col }
+
+
+{-| `Array`, curried. -}
+array : EArray -> Int -> Int -> Expr
+array problem row col =
+    Array { problem = problem, row = row, col = col }
+
+
+{-| `Record`, curried. -}
+record : Record -> Int -> Int -> Expr
+record problem row col =
+    Record { problem = problem, row = row, col = col }
+
+
+{-| `Func`, curried. -}
+func : Func -> Int -> Int -> Expr
+func problem row col =
+    Func { problem = problem, row = row, col = col }
+
+
+{-| `Dot`, curried. -}
+dot : Int -> Int -> Expr
+dot row col =
+    Dot { row = row, col = col }
+
+
+{-| `Access`, curried. -}
+access : Int -> Int -> Expr
+access row col =
+    Access { row = row, col = col }
+
+
+{-| `OperatorRight`, curried. -}
+operatorRight : String -> Int -> Int -> Expr
+operatorRight name row col =
+    OperatorRight { name = name, row = row, col = col }
+
+
+{-| `OperatorReserved`, curried. -}
+operatorReserved : BadOperator -> Int -> Int -> Expr
+operatorReserved problem row col =
+    OperatorReserved { problem = problem, row = row, col = col }
+
+
+{-| `Start`, curried. -}
+start : Int -> Int -> Expr
+start row col =
+    Start { row = row, col = col }
+
+
+{-| `Char`, curried. -}
+char : EChar -> Int -> Int -> Expr
+char problem row col =
+    Char { problem = problem, row = row, col = col }
+
+
+{-| `String`, curried. -}
+string : EString -> Int -> Int -> Expr
+string problem row col =
+    String { problem = problem, row = row, col = col }
+
+
+{-| `Number`, curried. -}
+number : Number -> Int -> Int -> Expr
+number problem row col =
+    Number { problem = problem, row = row, col = col }
+
+
+{-| `Space`, curried. -}
+space : Space -> Int -> Int -> Expr
+space problem row col =
+    Space { problem = problem, row = row, col = col }
+
+
+{-| `IndentOperatorRight`, curried. -}
+indentOperatorRight : String -> Int -> Int -> Expr
+indentOperatorRight name row col =
+    IndentOperatorRight { name = name, row = row, col = col }
+
+
+{-| `WildCard`, curried. -}
+wildCard : WildCard -> Int -> Int -> Expr
+wildCard problem row col =
+    WildCard { problem = problem, row = row, col = col }
+
+
+{-| `MeantReason`, curried. -}
+meantReason : Int -> Int -> Expr
+meantReason row col =
+    MeantReason { row = row, col = col }
+
+
+{-| `RecordOpen`, curried. -}
+recordOpen : Int -> Int -> Record
+recordOpen row col =
+    RecordOpen { row = row, col = col }
+
+
+{-| `RecordEnd`, curried. -}
+recordEnd : Int -> Int -> Record
+recordEnd row col =
+    RecordEnd { row = row, col = col }
+
+
+{-| `RecordField`, curried. -}
+recordField : Int -> Int -> Record
+recordField row col =
+    RecordField { row = row, col = col }
+
+
+{-| `RecordEquals`, curried. -}
+recordEquals : Int -> Int -> Record
+recordEquals row col =
+    RecordEquals { row = row, col = col }
+
+
+{-| `RecordPipe`, curried. -}
+recordPipe : Int -> Int -> Record
+recordPipe row col =
+    RecordPipe { row = row, col = col }
+
+
+{-| `RecordExpr`, curried. -}
+recordExpr : Expr -> Int -> Int -> Record
+recordExpr problem row col =
+    RecordExpr { problem = problem, row = row, col = col }
+
+
+{-| `RecordUpdateExpr`, curried. -}
+recordUpdateExpr : Expr -> Int -> Int -> Record
+recordUpdateExpr problem row col =
+    RecordUpdateExpr { problem = problem, row = row, col = col }
+
+
+{-| `RecordSpace`, curried. -}
+recordSpace : Space -> Int -> Int -> Record
+recordSpace problem row col =
+    RecordSpace { problem = problem, row = row, col = col }
+
+
+{-| `RecordIndentOpen`, curried. -}
+recordIndentOpen : Int -> Int -> Record
+recordIndentOpen row col =
+    RecordIndentOpen { row = row, col = col }
+
+
+{-| `RecordIndentEnd`, curried. -}
+recordIndentEnd : Int -> Int -> Record
+recordIndentEnd row col =
+    RecordIndentEnd { row = row, col = col }
+
+
+{-| `RecordIndentField`, curried. -}
+recordIndentField : Int -> Int -> Record
+recordIndentField row col =
+    RecordIndentField { row = row, col = col }
+
+
+{-| `RecordIndentEquals`, curried. -}
+recordIndentEquals : Int -> Int -> Record
+recordIndentEquals row col =
+    RecordIndentEquals { row = row, col = col }
+
+
+{-| `RecordIndentExpr`, curried. -}
+recordIndentExpr : Int -> Int -> Record
+recordIndentExpr row col =
+    RecordIndentExpr { row = row, col = col }
+
+
+{-| `ArraySpace`, curried. -}
+arraySpace : Space -> Int -> Int -> EArray
+arraySpace problem row col =
+    ArraySpace { problem = problem, row = row, col = col }
+
+
+{-| `ArrayOpen`, curried. -}
+arrayOpen : Int -> Int -> EArray
+arrayOpen row col =
+    ArrayOpen { row = row, col = col }
+
+
+{-| `ArrayExpr`, curried. -}
+arrayExpr : Expr -> Int -> Int -> EArray
+arrayExpr problem row col =
+    ArrayExpr { problem = problem, row = row, col = col }
+
+
+{-| `ArrayEnd`, curried. -}
+arrayEnd : Int -> Int -> EArray
+arrayEnd row col =
+    ArrayEnd { row = row, col = col }
+
+
+{-| `ArrayIndentOpen`, curried. -}
+arrayIndentOpen : Int -> Int -> EArray
+arrayIndentOpen row col =
+    ArrayIndentOpen { row = row, col = col }
+
+
+{-| `ArrayIndentEnd`, curried. -}
+arrayIndentEnd : Int -> Int -> EArray
+arrayIndentEnd row col =
+    ArrayIndentEnd { row = row, col = col }
+
+
+{-| `ArrayIndentExpr`, curried. -}
+arrayIndentExpr : Int -> Int -> EArray
+arrayIndentExpr row col =
+    ArrayIndentExpr { row = row, col = col }
+
+
+{-| `FuncSpace`, curried. -}
+funcSpace : Space -> Int -> Int -> Func
+funcSpace problem row col =
+    FuncSpace { problem = problem, row = row, col = col }
+
+
+{-| `FuncArg`, curried. -}
+funcArg : Pattern -> Int -> Int -> Func
+funcArg problem row col =
+    FuncArg { problem = problem, row = row, col = col }
+
+
+{-| `FuncBody`, curried. -}
+funcBody : Expr -> Int -> Int -> Func
+funcBody problem row col =
+    FuncBody { problem = problem, row = row, col = col }
+
+
+{-| `FuncArrow`, curried. -}
+funcArrow : Int -> Int -> Func
+funcArrow row col =
+    FuncArrow { row = row, col = col }
+
+
+{-| `FuncIndentArg`, curried. -}
+funcIndentArg : Int -> Int -> Func
+funcIndentArg row col =
+    FuncIndentArg { row = row, col = col }
+
+
+{-| `FuncIndentArrow`, curried. -}
+funcIndentArrow : Int -> Int -> Func
+funcIndentArrow row col =
+    FuncIndentArrow { row = row, col = col }
+
+
+{-| `FuncIndentBody`, curried. -}
+funcIndentBody : Int -> Int -> Func
+funcIndentBody row col =
+    FuncIndentBody { row = row, col = col }
+
+
+{-| `CaseSpace`, curried. -}
+caseSpace : Space -> Int -> Int -> Case
+caseSpace problem row col =
+    CaseSpace { problem = problem, row = row, col = col }
+
+
+{-| `CaseOf`, curried. -}
+caseOf : Int -> Int -> Case
+caseOf row col =
+    CaseOf { row = row, col = col }
+
+
+{-| `CasePattern`, curried. -}
+casePattern : Pattern -> Int -> Int -> Case
+casePattern problem row col =
+    CasePattern { problem = problem, row = row, col = col }
+
+
+{-| `CaseArrow`, curried. -}
+caseArrow : Int -> Int -> Case
+caseArrow row col =
+    CaseArrow { row = row, col = col }
+
+
+{-| `CaseExpr`, curried. -}
+caseExpr : Expr -> Int -> Int -> Case
+caseExpr problem row col =
+    CaseExpr { problem = problem, row = row, col = col }
+
+
+{-| `CaseBranch`, curried. -}
+caseBranch : Expr -> Int -> Int -> Case
+caseBranch problem row col =
+    CaseBranch { problem = problem, row = row, col = col }
+
+
+{-| `CaseIndentOf`, curried. -}
+caseIndentOf : Int -> Int -> Case
+caseIndentOf row col =
+    CaseIndentOf { row = row, col = col }
+
+
+{-| `CaseIndentExpr`, curried. -}
+caseIndentExpr : Int -> Int -> Case
+caseIndentExpr row col =
+    CaseIndentExpr { row = row, col = col }
+
+
+{-| `CaseIndentPattern`, curried. -}
+caseIndentPattern : Int -> Int -> Case
+caseIndentPattern row col =
+    CaseIndentPattern { row = row, col = col }
+
+
+{-| `CaseIndentArrow`, curried. -}
+caseIndentArrow : Int -> Int -> Case
+caseIndentArrow row col =
+    CaseIndentArrow { row = row, col = col }
+
+
+{-| `CaseIndentBranch`, curried. -}
+caseIndentBranch : Int -> Int -> Case
+caseIndentBranch row col =
+    CaseIndentBranch { row = row, col = col }
+
+
+{-| `CasePatternAlignment`, curried. -}
+casePatternAlignment : Int -> Int -> Int -> Case
+casePatternAlignment width row col =
+    CasePatternAlignment { width = width, row = row, col = col }
+
+
+{-| `IfSpace`, curried. -}
+ifSpace : Space -> Int -> Int -> If
+ifSpace problem row col =
+    IfSpace { problem = problem, row = row, col = col }
+
+
+{-| `IfThen`, curried. -}
+ifThen : Int -> Int -> If
+ifThen row col =
+    IfThen { row = row, col = col }
+
+
+{-| `IfElse`, curried. -}
+ifElse : Int -> Int -> If
+ifElse row col =
+    IfElse { row = row, col = col }
+
+
+{-| `IfElseBranchStart`, curried. -}
+ifElseBranchStart : Int -> Int -> If
+ifElseBranchStart row col =
+    IfElseBranchStart { row = row, col = col }
+
+
+{-| `IfCondition`, curried. -}
+ifCondition : Expr -> Int -> Int -> If
+ifCondition problem row col =
+    IfCondition { problem = problem, row = row, col = col }
+
+
+{-| `IfThenBranch`, curried. -}
+ifThenBranch : Expr -> Int -> Int -> If
+ifThenBranch problem row col =
+    IfThenBranch { problem = problem, row = row, col = col }
+
+
+{-| `IfElseBranch`, curried. -}
+ifElseBranch : Expr -> Int -> Int -> If
+ifElseBranch problem row col =
+    IfElseBranch { problem = problem, row = row, col = col }
+
+
+{-| `IfIndentCondition`, curried. -}
+ifIndentCondition : Int -> Int -> If
+ifIndentCondition row col =
+    IfIndentCondition { row = row, col = col }
+
+
+{-| `IfIndentThen`, curried. -}
+ifIndentThen : Int -> Int -> If
+ifIndentThen row col =
+    IfIndentThen { row = row, col = col }
+
+
+{-| `IfIndentThenBranch`, curried. -}
+ifIndentThenBranch : Int -> Int -> If
+ifIndentThenBranch row col =
+    IfIndentThenBranch { row = row, col = col }
+
+
+{-| `IfIndentElseBranch`, curried. -}
+ifIndentElseBranch : Int -> Int -> If
+ifIndentElseBranch row col =
+    IfIndentElseBranch { row = row, col = col }
+
+
+{-| `IfIndentElse`, curried. -}
+ifIndentElse : Int -> Int -> If
+ifIndentElse row col =
+    IfIndentElse { row = row, col = col }
+
+
+{-| `LetSpace`, curried. -}
+letSpace : Space -> Int -> Int -> Let
+letSpace problem row col =
+    LetSpace { problem = problem, row = row, col = col }
+
+
+{-| `LetIn`, curried. -}
+letIn : Int -> Int -> Let
+letIn row col =
+    LetIn { row = row, col = col }
+
+
+{-| `LetDefAlignment`, curried. -}
+letDefAlignment : Int -> Int -> Int -> Let
+letDefAlignment width row col =
+    LetDefAlignment { width = width, row = row, col = col }
+
+
+{-| `LetDefName`, curried. -}
+letDefName : Int -> Int -> Let
+letDefName row col =
+    LetDefName { row = row, col = col }
+
+
+{-| `LetDef`, curried. -}
+letDef : String -> Def -> Int -> Int -> Let
+letDef name problem row col =
+    LetDef { name = name, problem = problem, row = row, col = col }
+
+
+{-| `LetDestruct`, curried. -}
+letDestruct : Destruct -> Int -> Int -> Let
+letDestruct problem row col =
+    LetDestruct { problem = problem, row = row, col = col }
+
+
+{-| `LetBody`, curried. -}
+letBody : Expr -> Int -> Int -> Let
+letBody problem row col =
+    LetBody { problem = problem, row = row, col = col }
+
+
+{-| `LetIndentDef`, curried. -}
+letIndentDef : Int -> Int -> Let
+letIndentDef row col =
+    LetIndentDef { row = row, col = col }
+
+
+{-| `LetIndentIn`, curried. -}
+letIndentIn : Int -> Int -> Let
+letIndentIn row col =
+    LetIndentIn { row = row, col = col }
+
+
+{-| `LetIndentBody`, curried. -}
+letIndentBody : Int -> Int -> Let
+letIndentBody row col =
+    LetIndentBody { row = row, col = col }
+
+
+{-| `ParenthesizedOpen`, curried. -}
+parenthesizedOpen : Int -> Int -> Parenthesized
+parenthesizedOpen row col =
+    ParenthesizedOpen { row = row, col = col }
+
+
+{-| `ParenthesizedEnd`, curried. -}
+parenthesizedEnd : Int -> Int -> Parenthesized
+parenthesizedEnd row col =
+    ParenthesizedEnd { row = row, col = col }
+
+
+{-| `ParenthesizedExpr`, curried. -}
+parenthesizedExpr : Expr -> Int -> Int -> Parenthesized
+parenthesizedExpr problem row col =
+    ParenthesizedExpr { problem = problem, row = row, col = col }
+
+
+{-| `ParenthesizedType`, curried. -}
+parenthesizedType : Type -> Int -> Int -> Parenthesized
+parenthesizedType problem row col =
+    ParenthesizedType { problem = problem, row = row, col = col }
+
+
+{-| `ParenthesizedOperatorReserved`, curried. -}
+parenthesizedOperatorReserved : BadOperator -> Int -> Int -> Parenthesized
+parenthesizedOperatorReserved problem row col =
+    ParenthesizedOperatorReserved { problem = problem, row = row, col = col }
+
+
+{-| `ParenthesizedOperatorClose`, curried. -}
+parenthesizedOperatorClose : Int -> Int -> Parenthesized
+parenthesizedOperatorClose row col =
+    ParenthesizedOperatorClose { row = row, col = col }
+
+
+{-| `ParenthesizedSpace`, curried. -}
+parenthesizedSpace : Space -> Int -> Int -> Parenthesized
+parenthesizedSpace problem row col =
+    ParenthesizedSpace { problem = problem, row = row, col = col }
+
+
+{-| `ParenthesizedIndentOpen`, curried. -}
+parenthesizedIndentOpen : Int -> Int -> Parenthesized
+parenthesizedIndentOpen row col =
+    ParenthesizedIndentOpen { row = row, col = col }
+
+
+{-| `ParenthesizedIndentEnd`, curried. -}
+parenthesizedIndentEnd : Int -> Int -> Parenthesized
+parenthesizedIndentEnd row col =
+    ParenthesizedIndentEnd { row = row, col = col }
+
+
+{-| `ParenthesizedIndentExpr`, curried. -}
+parenthesizedIndentExpr : Int -> Int -> Parenthesized
+parenthesizedIndentExpr row col =
+    ParenthesizedIndentExpr { row = row, col = col }
+
+
+{-| `DefSpace`, curried. -}
+defSpace : Space -> Int -> Int -> Def
+defSpace problem row col =
+    DefSpace { problem = problem, row = row, col = col }
+
+
+{-| `DefType`, curried. -}
+defType : Type -> Int -> Int -> Def
+defType problem row col =
+    DefType { problem = problem, row = row, col = col }
+
+
+{-| `DefNameRepeat`, curried. -}
+defNameRepeat : Int -> Int -> Def
+defNameRepeat row col =
+    DefNameRepeat { row = row, col = col }
+
+
+{-| `DefNameMatch`, curried. -}
+defNameMatch : String -> Int -> Int -> Def
+defNameMatch name row col =
+    DefNameMatch { name = name, row = row, col = col }
+
+
+{-| `DefArg`, curried. -}
+defArg : Pattern -> Int -> Int -> Def
+defArg problem row col =
+    DefArg { problem = problem, row = row, col = col }
+
+
+{-| `DefEquals`, curried. -}
+defEquals : Int -> Int -> Def
+defEquals row col =
+    DefEquals { row = row, col = col }
+
+
+{-| `DefBody`, curried. -}
+defBody : Expr -> Int -> Int -> Def
+defBody problem row col =
+    DefBody { problem = problem, row = row, col = col }
+
+
+{-| `DefIndentEquals`, curried. -}
+defIndentEquals : Int -> Int -> Def
+defIndentEquals row col =
+    DefIndentEquals { row = row, col = col }
+
+
+{-| `DefIndentType`, curried. -}
+defIndentType : Int -> Int -> Def
+defIndentType row col =
+    DefIndentType { row = row, col = col }
+
+
+{-| `DefIndentBody`, curried. -}
+defIndentBody : Int -> Int -> Def
+defIndentBody row col =
+    DefIndentBody { row = row, col = col }
+
+
+{-| `DefAlignment`, curried. -}
+defAlignment : Int -> Int -> Int -> Def
+defAlignment width row col =
+    DefAlignment { width = width, row = row, col = col }
+
+
+{-| `DestructSpace`, curried. -}
+destructSpace : Space -> Int -> Int -> Destruct
+destructSpace problem row col =
+    DestructSpace { problem = problem, row = row, col = col }
+
+
+{-| `DestructPattern`, curried. -}
+destructPattern : Pattern -> Int -> Int -> Destruct
+destructPattern problem row col =
+    DestructPattern { problem = problem, row = row, col = col }
+
+
+{-| `DestructEquals`, curried. -}
+destructEquals : Int -> Int -> Destruct
+destructEquals row col =
+    DestructEquals { row = row, col = col }
+
+
+{-| `DestructBody`, curried. -}
+destructBody : Expr -> Int -> Int -> Destruct
+destructBody problem row col =
+    DestructBody { problem = problem, row = row, col = col }
+
+
+{-| `DestructIndentEquals`, curried. -}
+destructIndentEquals : Int -> Int -> Destruct
+destructIndentEquals row col =
+    DestructIndentEquals { row = row, col = col }
+
+
+{-| `DestructIndentBody`, curried. -}
+destructIndentBody : Int -> Int -> Destruct
+destructIndentBody row col =
+    DestructIndentBody { row = row, col = col }
+
+
+{-| `PParenthesized`, curried. -}
+pParenthesized : PParenthesized -> Int -> Int -> Pattern
+pParenthesized problem row col =
+    PParenthesized { problem = problem, row = row, col = col }
+
+
+{-| `PRecord`, curried. -}
+pRecord : PRecord -> Int -> Int -> Pattern
+pRecord problem row col =
+    PRecord { problem = problem, row = row, col = col }
+
+
+{-| `PArray`, curried. -}
+pArray : PArray -> Int -> Int -> Pattern
+pArray problem row col =
+    PArray { problem = problem, row = row, col = col }
+
+
+{-| `PStart`, curried. -}
+pStart : Int -> Int -> Pattern
+pStart row col =
+    PStart { row = row, col = col }
+
+
+{-| `PChar`, curried. -}
+pChar : EChar -> Int -> Int -> Pattern
+pChar problem row col =
+    PChar { problem = problem, row = row, col = col }
+
+
+{-| `PString`, curried. -}
+pString : EString -> Int -> Int -> Pattern
+pString problem row col =
+    PString { problem = problem, row = row, col = col }
+
+
+{-| `PNumber`, curried. -}
+pNumber : Number -> Int -> Int -> Pattern
+pNumber problem row col =
+    PNumber { problem = problem, row = row, col = col }
+
+
+{-| `PFloat`, curried. -}
+pFloat : Int -> Int -> Int -> Pattern
+pFloat width row col =
+    PFloat { width = width, row = row, col = col }
+
+
+{-| `PAlias`, curried. -}
+pAlias : Int -> Int -> Pattern
+pAlias row col =
+    PAlias { row = row, col = col }
+
+
+{-| `PSpace`, curried. -}
+pSpace : Space -> Int -> Int -> Pattern
+pSpace problem row col =
+    PSpace { problem = problem, row = row, col = col }
+
+
+{-| `PIndentStart`, curried. -}
+pIndentStart : Int -> Int -> Pattern
+pIndentStart row col =
+    PIndentStart { row = row, col = col }
+
+
+{-| `PIndentAlias`, curried. -}
+pIndentAlias : Int -> Int -> Pattern
+pIndentAlias row col =
+    PIndentAlias { row = row, col = col }
+
+
+{-| `PParenthesizedSpace`, curried. -}
+pParenthesizedSpace : Space -> Int -> Int -> PParenthesized
+pParenthesizedSpace problem row col =
+    PParenthesizedSpace { problem = problem, row = row, col = col }
+
+
+{-| `PParenthesizedIndentPattern`, curried. -}
+pParenthesizedIndentPattern : Int -> Int -> PParenthesized
+pParenthesizedIndentPattern row col =
+    PParenthesizedIndentPattern { row = row, col = col }
+
+
+{-| `PParenthesizedPattern`, curried. -}
+pParenthesizedPattern : Pattern -> Int -> Int -> PParenthesized
+pParenthesizedPattern problem row col =
+    PParenthesizedPattern { problem = problem, row = row, col = col }
+
+
+{-| `PParenthesizedIndentEnd`, curried. -}
+pParenthesizedIndentEnd : Int -> Int -> PParenthesized
+pParenthesizedIndentEnd row col =
+    PParenthesizedIndentEnd { row = row, col = col }
+
+
+{-| `PParenthesizedEnd`, curried. -}
+pParenthesizedEnd : Int -> Int -> PParenthesized
+pParenthesizedEnd row col =
+    PParenthesizedEnd { row = row, col = col }
+
+
+{-| `PRecordOpen`, curried. -}
+pRecordOpen : Int -> Int -> PRecord
+pRecordOpen row col =
+    PRecordOpen { row = row, col = col }
+
+
+{-| `PRecordEnd`, curried. -}
+pRecordEnd : Int -> Int -> PRecord
+pRecordEnd row col =
+    PRecordEnd { row = row, col = col }
+
+
+{-| `PRecordField`, curried. -}
+pRecordField : Int -> Int -> PRecord
+pRecordField row col =
+    PRecordField { row = row, col = col }
+
+
+{-| `PRecordSpace`, curried. -}
+pRecordSpace : Space -> Int -> Int -> PRecord
+pRecordSpace problem row col =
+    PRecordSpace { problem = problem, row = row, col = col }
+
+
+{-| `PRecordEquals`, curried. -}
+pRecordEquals : Int -> Int -> PRecord
+pRecordEquals row col =
+    PRecordEquals { row = row, col = col }
+
+
+{-| `PRecordExpr`, curried. -}
+pRecordExpr : Pattern -> Int -> Int -> PRecord
+pRecordExpr problem row col =
+    PRecordExpr { problem = problem, row = row, col = col }
+
+
+{-| `PRecordIndentOpen`, curried. -}
+pRecordIndentOpen : Int -> Int -> PRecord
+pRecordIndentOpen row col =
+    PRecordIndentOpen { row = row, col = col }
+
+
+{-| `PRecordIndentEnd`, curried. -}
+pRecordIndentEnd : Int -> Int -> PRecord
+pRecordIndentEnd row col =
+    PRecordIndentEnd { row = row, col = col }
+
+
+{-| `PRecordIndentField`, curried. -}
+pRecordIndentField : Int -> Int -> PRecord
+pRecordIndentField row col =
+    PRecordIndentField { row = row, col = col }
+
+
+{-| `PArrayOpen`, curried. -}
+pArrayOpen : Int -> Int -> PArray
+pArrayOpen row col =
+    PArrayOpen { row = row, col = col }
+
+
+{-| `PArrayEnd`, curried. -}
+pArrayEnd : Int -> Int -> PArray
+pArrayEnd row col =
+    PArrayEnd { row = row, col = col }
+
+
+{-| `PArrayExpr`, curried. -}
+pArrayExpr : Pattern -> Int -> Int -> PArray
+pArrayExpr problem row col =
+    PArrayExpr { problem = problem, row = row, col = col }
+
+
+{-| `PArraySpace`, curried. -}
+pArraySpace : Space -> Int -> Int -> PArray
+pArraySpace problem row col =
+    PArraySpace { problem = problem, row = row, col = col }
+
+
+{-| `PArrayIndentOpen`, curried. -}
+pArrayIndentOpen : Int -> Int -> PArray
+pArrayIndentOpen row col =
+    PArrayIndentOpen { row = row, col = col }
+
+
+{-| `PArrayIndentEnd`, curried. -}
+pArrayIndentEnd : Int -> Int -> PArray
+pArrayIndentEnd row col =
+    PArrayIndentEnd { row = row, col = col }
+
+
+{-| `PArrayIndentExpr`, curried. -}
+pArrayIndentExpr : Int -> Int -> PArray
+pArrayIndentExpr row col =
+    PArrayIndentExpr { row = row, col = col }
+
+
+{-| `TRecord`, curried. -}
+tRecord : TRecord -> Int -> Int -> Type
+tRecord problem row col =
+    TRecord { problem = problem, row = row, col = col }
+
+
+{-| `TParenthesis`, curried. -}
+tParenthesis : TParenthesis -> Int -> Int -> Type
+tParenthesis problem row col =
+    TParenthesis { problem = problem, row = row, col = col }
+
+
+{-| `TStart`, curried. -}
+tStart : Int -> Int -> Type
+tStart row col =
+    TStart { row = row, col = col }
+
+
+{-| `TSpace`, curried. -}
+tSpace : Space -> Int -> Int -> Type
+tSpace problem row col =
+    TSpace { problem = problem, row = row, col = col }
+
+
+{-| `TIndentStart`, curried. -}
+tIndentStart : Int -> Int -> Type
+tIndentStart row col =
+    TIndentStart { row = row, col = col }
+
+
+{-| `TRecordOpen`, curried. -}
+tRecordOpen : Int -> Int -> TRecord
+tRecordOpen row col =
+    TRecordOpen { row = row, col = col }
+
+
+{-| `TRecordEnd`, curried. -}
+tRecordEnd : Int -> Int -> TRecord
+tRecordEnd row col =
+    TRecordEnd { row = row, col = col }
+
+
+{-| `TRecordField`, curried. -}
+tRecordField : Int -> Int -> TRecord
+tRecordField row col =
+    TRecordField { row = row, col = col }
+
+
+{-| `TRecordColon`, curried. -}
+tRecordColon : Int -> Int -> TRecord
+tRecordColon row col =
+    TRecordColon { row = row, col = col }
+
+
+{-| `TRecordType`, curried. -}
+tRecordType : Type -> Int -> Int -> TRecord
+tRecordType problem row col =
+    TRecordType { problem = problem, row = row, col = col }
+
+
+{-| `TRecordSpace`, curried. -}
+tRecordSpace : Space -> Int -> Int -> TRecord
+tRecordSpace problem row col =
+    TRecordSpace { problem = problem, row = row, col = col }
+
+
+{-| `TRecordIndentOpen`, curried. -}
+tRecordIndentOpen : Int -> Int -> TRecord
+tRecordIndentOpen row col =
+    TRecordIndentOpen { row = row, col = col }
+
+
+{-| `TRecordIndentField`, curried. -}
+tRecordIndentField : Int -> Int -> TRecord
+tRecordIndentField row col =
+    TRecordIndentField { row = row, col = col }
+
+
+{-| `TRecordIndentColon`, curried. -}
+tRecordIndentColon : Int -> Int -> TRecord
+tRecordIndentColon row col =
+    TRecordIndentColon { row = row, col = col }
+
+
+{-| `TRecordIndentType`, curried. -}
+tRecordIndentType : Int -> Int -> TRecord
+tRecordIndentType row col =
+    TRecordIndentType { row = row, col = col }
+
+
+{-| `TRecordIndentEnd`, curried. -}
+tRecordIndentEnd : Int -> Int -> TRecord
+tRecordIndentEnd row col =
+    TRecordIndentEnd { row = row, col = col }
+
+
+{-| `TParenthesisEnd`, curried. -}
+tParenthesisEnd : Int -> Int -> TParenthesis
+tParenthesisEnd row col =
+    TParenthesisEnd { row = row, col = col }
+
+
+{-| `TParenthesisType`, curried. -}
+tParenthesisType : Type -> Int -> Int -> TParenthesis
+tParenthesisType problem row col =
+    TParenthesisType { problem = problem, row = row, col = col }
+
+
+{-| `TParenthesisSpace`, curried. -}
+tParenthesisSpace : Space -> Int -> Int -> TParenthesis
+tParenthesisSpace problem row col =
+    TParenthesisSpace { problem = problem, row = row, col = col }
+
+
+{-| `TParenthesisIndentOpen`, curried. -}
+tParenthesisIndentOpen : Int -> Int -> TParenthesis
+tParenthesisIndentOpen row col =
+    TParenthesisIndentOpen { row = row, col = col }
+
+
+{-| `TParenthesisIndentEnd`, curried. -}
+tParenthesisIndentEnd : Int -> Int -> TParenthesis
+tParenthesisIndentEnd row col =
+    TParenthesisIndentEnd { row = row, col = col }
+
+
+{-| `TParenthesisPredicate`, curried. -}
+tParenthesisPredicate : Int -> Int -> TParenthesis
+tParenthesisPredicate row col =
+    TParenthesisPredicate { row = row, col = col }
+
+
+{-| `TParenthesisMoved`, curried. -}
+tParenthesisMoved : Int -> Int -> TParenthesis
+tParenthesisMoved row col =
+    TParenthesisMoved { row = row, col = col }
+
+
+{-| `BadUnicodeLength`, curried. -}
+badUnicodeLength : Int -> Int -> Int -> Escape
+badUnicodeLength width int1 int2 =
+    BadUnicodeLength { width = width, int1 = int1, int2 = int2 }
+
+
+{-| `NumberSuffix`, curried. -}
+numberSuffix : Suffix -> String -> Number
+numberSuffix suffix text =
+    NumberSuffix { suffix = suffix, text = text }
+
+
+locatedName : Located String -> S.Shows
+locatedName =
+    CShow.locatedName

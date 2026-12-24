@@ -1,0 +1,508 @@
+module Geng.Front.Parser.String exposing
+    ( StringFormat(..)
+    , character
+    , string
+    )
+
+{-| `Parse/String.hs` (geng-lang `m4-self-host.md` §SH54): string and
+character literals. A literal is answered as `Gren.String` writes it: the
+text between the quotes with the other quote escaped, a `\u{…}` as
+`\uXXXX` (two of them past the Basic Multilingual Plane), a multi-line
+string's line breaks as `\n`, and every other escape as written.
+
+@docs StringFormat, string, character
+
+-}
+
+import Bytes exposing (Bytes)
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Number as Number
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Variable as Var
+
+
+{-| -}
+type StringFormat
+    = SingleLineString
+    | MultilineString
+
+
+{-| The pieces of a literal, in order. -}
+type alias Chunks =
+    Array String
+
+
+slice : Bytes -> Int -> Int -> String
+slice src from to =
+    P.slice src from to
+
+
+fromChunks : Chunks -> String
+fromChunks chunks =
+    String.join "" chunks
+
+
+singleQuote : String
+singleQuote =
+    "\\'"
+
+
+doubleQuote : String
+doubleQuote =
+    "\\\""
+
+
+newline : String
+newline =
+    "\\n"
+
+
+codePoint : Int -> String
+codePoint code =
+    if code < 0x00010000 then
+        "\\u" ++ hex4 code
+
+    else
+        let
+            c =
+                code - 0x00010000
+        in
+        "\\u" ++ hex4 (0xD800 + c // 0x0400) ++ "\\u" ++ hex4 (0xDC00 + remainderBy 0x0400 c)
+
+
+hex4 : Int -> String
+hex4 n =
+    let
+        digit d =
+            String.slice d (d + 1) "0123456789ABCDEF"
+    in
+    digit (n // 4096 |> remainderBy 16) ++ digit (n // 256 |> remainderBy 16) ++ digit (n // 16 |> remainderBy 16) ++ digit (remainderBy 16 n)
+
+
+-- CHARACTER
+
+
+type CharResult
+    = Good { pos : Int, col : Int, numChars : Int, mostRecent : String }
+    | CharEndless Int
+    | CharEscape { row : Int, col : Int, escape : E.Escape }
+    | CharBidi { col : Int, code : Int }
+
+
+{-| -}
+character : (Int -> Int -> x) -> (E.EChar -> Int -> Int -> x) -> P.Parser x String
+character toExpectation toError =
+    P.Parser
+        (\state ->
+            if state.pos >= state.end || P.byteAt state.src state.pos /= 0x27 then
+                P.Eerr { row = state.row, col = state.col, toError = toExpectation }
+
+            else
+                when chompChar state.src (state.pos + 1) state.end state.row (state.col + 1) 0 (codePoint 0xFFFD) is
+                    Good good ->
+                        if good.numChars /= 1 then
+                            P.Cerr { row = state.row, col = state.col, toError = toError (E.CharNotString (good.col - state.col)) }
+
+                        else
+                            P.Cok { value = good.mostRecent, state = { state | pos = good.pos, col = good.col } }
+
+                    CharEndless col ->
+                        P.Cerr { row = state.row, col = col, toError = toError E.CharEndless }
+
+                    CharEscape e ->
+                        P.Cerr { row = e.row, col = e.col, toError = toError (E.CharEscape e.escape) }
+
+                    CharBidi b ->
+                        P.Cerr { row = state.row, col = b.col, toError = toError (E.CharBidiControl b.code) }
+        )
+
+
+chompChar : Bytes -> Int -> Int -> Int -> Int -> Int -> String -> CharResult
+chompChar src pos end row col numChars mostRecent =
+    if pos >= end then
+        CharEndless col
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x27 then
+            Good { pos = pos + 1, col = col + 1, numChars = numChars, mostRecent = mostRecent }
+
+        else if word == 0x0A then
+            CharEndless col
+
+        else if word == 0x22 then
+            chompChar src (pos + 1) end row (col + 1) (numChars + 1) doubleQuote
+
+        else if word == 0x5C then
+            when eatEscape src (pos + 1) end row col is
+                EscapeNormal ->
+                    chompChar src (pos + 2) end row (col + 2) (numChars + 1) (slice src pos (pos + 2))
+
+                EscapeUnicode u ->
+                    chompChar src (pos + u.delta) end row (col + u.delta) (numChars + 1) (codePoint u.code)
+
+                EscapeProblem p ->
+                    CharEscape { row = p.row, col = p.col, escape = p.escape }
+
+                EscapeEndOfFile ->
+                    CharEndless col
+
+        else
+            when P.bidiControl src pos end is
+                Just code ->
+                    CharBidi { col = col, code = code }
+
+                Nothing ->
+                    let
+                        width =
+                            P.getCharWidth word
+                    in
+                    chompChar src (pos + width) end row (col + 1) (numChars + 1) (slice src pos (pos + width))
+
+
+-- STRINGS
+
+
+type StringResult
+    = Ok { pos : Int, row : Int, col : Int, format : StringFormat, value : String }
+    | Err { row : Int, col : Int, problem : E.EString }
+
+
+{-| -}
+string : (Int -> Int -> x) -> (E.EString -> Int -> Int -> x) -> P.Parser x { value : String, format : StringFormat }
+string toExpectation toError =
+    P.Parser
+        (\state ->
+            let
+                src =
+                    state.src
+
+                pos =
+                    state.pos
+
+                end =
+                    state.end
+            in
+            if isDoubleQuote src pos end then
+                let
+                    result =
+                        if isDoubleQuote src (pos + 1) end then
+                            if isDoubleQuote src (pos + 2) end then
+                                multiString src (pos + 3) end state.row state.col
+
+                            else
+                                Ok { pos = pos + 2, row = state.row, col = state.col + 2, format = SingleLineString, value = "" }
+
+                        else
+                            singleString src (pos + 1) end state.row (state.col + 1) (pos + 1) []
+                in
+                when result is
+                    Ok ok ->
+                        P.Cok { value = { value = ok.value, format = ok.format }, state = { state | pos = ok.pos, row = ok.row, col = ok.col } }
+
+                    Err e ->
+                        P.Cerr { row = e.row, col = e.col, toError = toError e.problem }
+
+            else
+                P.Eerr { row = state.row, col = state.col, toError = toExpectation }
+        )
+
+
+isDoubleQuote : Bytes -> Int -> Int -> Bool
+isDoubleQuote src pos end =
+    pos < end && P.byteAt src pos == 0x22
+
+
+finalize : Bytes -> Int -> Int -> Chunks -> String
+finalize src start end revChunks =
+    if start == end then
+        fromChunks revChunks
+
+    else
+        fromChunks (Array.pushLast (slice src start end) revChunks)
+
+
+{-| A multi-line string drops the line break before its closing quotes. -}
+finalizeMultiString : Bytes -> Int -> Int -> Chunks -> String
+finalizeMultiString src start end revChunks =
+    if start == end then
+        if Array.last revChunks == Just newline then
+            fromChunks (Array.dropLast 1 revChunks)
+
+        else
+            fromChunks revChunks
+
+    else
+        fromChunks (Array.pushLast (slice src start end) revChunks)
+
+
+addEscape : String -> Bytes -> Int -> Int -> Chunks -> Chunks
+addEscape chunk src start end revChunks =
+    if start == end then
+        Array.pushLast chunk revChunks
+
+    else
+        revChunks |> Array.pushLast (slice src start end) |> Array.pushLast chunk
+
+
+-- SINGLE STRINGS
+
+
+singleString : Bytes -> Int -> Int -> Int -> Int -> Int -> Chunks -> StringResult
+singleString src pos end row col initialPos revChunks =
+    if pos >= end then
+        Err { row = row, col = col, problem = E.StringEndless_Single }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x22 then
+            Ok { pos = pos + 1, row = row, col = col + 1, format = SingleLineString, value = finalize src initialPos pos revChunks }
+
+        else if word == 0x0A then
+            Err { row = row, col = col, problem = E.StringEndless_Single }
+
+        else if word == 0x27 then
+            singleString src (pos + 1) end row (col + 1) (pos + 1) (addEscape singleQuote src initialPos pos revChunks)
+
+        else if word == 0x5C then
+            when eatEscape src (pos + 1) end row col is
+                EscapeNormal ->
+                    singleString src (pos + 2) end row (col + 2) initialPos revChunks
+
+                EscapeUnicode u ->
+                    singleString src (pos + u.delta) end row (col + u.delta) (pos + u.delta) (addEscape (codePoint u.code) src initialPos pos revChunks)
+
+                EscapeProblem p ->
+                    Err { row = p.row, col = p.col, problem = E.StringEscape p.escape }
+
+                EscapeEndOfFile ->
+                    Err { row = row, col = col + 1, problem = E.StringEndless_Single }
+
+        else
+            when P.bidiControl src pos end is
+                Just code ->
+                    Err { row = row, col = col, problem = E.StringBidiControl code }
+
+                Nothing ->
+                    singleString src (pos + P.getCharWidth word) end row (col + 1) initialPos revChunks
+
+
+-- MULTI STRINGS
+
+
+type alias Start =
+    { row : Int, col : Int }
+
+
+multiString : Bytes -> Int -> Int -> Int -> Int -> StringResult
+multiString src pos end sr sc =
+    let
+        start =
+            { row = sr, col = sc }
+
+        indent =
+            sc - 1
+    in
+    if pos >= end then
+        Err { row = sr, col = sc, problem = E.StringEndless_Multi }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x0A then
+            dropIndentation 0 indent src (pos + 1) end (sr + 1) 1 start []
+
+        else if word == 0x0D then
+            if pos + 1 >= end then
+                Err { row = sr, col = sc, problem = E.StringEndless_Multi }
+
+            else if P.byteAt src (pos + 1) == 0x0A then
+                dropIndentation 0 indent src (pos + 2) end (sr + 1) 1 start []
+
+            else
+                Err { row = sr, col = sc, problem = E.StringInvalidNewline }
+
+        else
+            Err { row = sr, col = sc, problem = E.StringMultilineWithoutLeadingNewline }
+
+
+{-| A line starts with as many spaces as there are columns before the
+opening quotes, which are not part of the string (D603); a blank line may
+have fewer. -}
+dropIndentation : Int -> Int -> Bytes -> Int -> Int -> Int -> Int -> Start -> Chunks -> StringResult
+dropIndentation count indent src pos end row col start revChunks =
+    if pos >= end then
+        Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if count < indent && word == 0x20 then
+            dropIndentation (count + 1) indent src (pos + 1) end row (col + 1) start revChunks
+
+        else if count == indent || word == 0x0A || word == 0x0D then
+            multiStringBody indent src pos end row col pos start revChunks
+
+        else
+            Err { row = row, col = col, problem = E.StringMultilineMisaligned }
+
+
+multiStringBody : Int -> Bytes -> Int -> Int -> Int -> Int -> Int -> Start -> Chunks -> StringResult
+multiStringBody indent src pos end row col initialPos start revChunks =
+    if pos >= end then
+        Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x22 && isDoubleQuote src (pos + 1) end && isDoubleQuote src (pos + 2) end then
+            if col /= start.col then
+                Err { row = row, col = col, problem = E.StringMultilineMisaligned }
+
+            else
+                Ok { pos = pos + 3, row = row, col = col + 3, format = MultilineString, value = finalizeMultiString src initialPos pos revChunks }
+
+        else if word == 0x27 then
+            multiStringBody indent src (pos + 1) end row (col + 1) (pos + 1) start (addEscape singleQuote src initialPos pos revChunks)
+
+        else if word == 0x0A then
+            dropIndentation 0 indent src (pos + 1) end (row + 1) 1 start (addEscape newline src initialPos pos revChunks)
+
+        else if word == 0x0D then
+            if pos + 1 >= end then
+                Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
+
+            else if P.byteAt src (pos + 1) == 0x0A then
+                dropIndentation 0 indent src (pos + 2) end (row + 1) 1 start (addEscape newline src initialPos pos revChunks)
+
+            else
+                Err { row = row, col = col, problem = E.StringInvalidNewline }
+
+        else if word == 0x5C then
+            when eatEscape src (pos + 1) end row col is
+                EscapeNormal ->
+                    multiStringBody indent src (pos + 2) end row (col + 2) initialPos start revChunks
+
+                EscapeUnicode u ->
+                    multiStringBody indent src (pos + u.delta) end row (col + u.delta) (pos + u.delta) start (addEscape (codePoint u.code) src initialPos pos revChunks)
+
+                EscapeProblem p ->
+                    Err { row = p.row, col = p.col, problem = E.StringEscape p.escape }
+
+                EscapeEndOfFile ->
+                    Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
+
+        else
+            when P.bidiControl src pos end is
+                Just code ->
+                    Err { row = row, col = col, problem = E.StringBidiControl code }
+
+                Nothing ->
+                    multiStringBody indent src (pos + P.getCharWidth word) end row (col + 1) initialPos start revChunks
+
+
+-- ESCAPES
+
+
+type Escape
+    = EscapeNormal
+    | EscapeUnicode { delta : Int, code : Int }
+    | EscapeEndOfFile
+    | EscapeProblem { row : Int, col : Int, escape : E.Escape }
+
+
+eatEscape : Bytes -> Int -> Int -> Int -> Int -> Escape
+eatEscape src pos end row col =
+    if pos >= end then
+        EscapeEndOfFile
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x6E || word == 0x72 || word == 0x74 || word == 0x22 || word == 0x27 || word == 0x5C then
+            EscapeNormal
+
+        else if word == 0x75 then
+            eatUnicode src (pos + 1) end row col
+
+        else
+            EscapeProblem { row = row, col = col, escape = E.EscapeUnknown }
+
+
+eatUnicode : Bytes -> Int -> Int -> Int -> Int -> Escape
+eatUnicode src pos end row col =
+    if pos >= end || P.byteAt src pos /= 0x7B then
+        EscapeProblem { row = row, col = col, escape = E.BadUnicodeFormat 2 }
+
+    else
+        let
+            digitPos =
+                pos + 1
+
+            hex =
+                chompHex src digitPos end 0 0
+
+            newPos =
+                hex.pos
+
+            numDigits =
+                newPos - digitPos
+        in
+        if newPos >= end || P.byteAt src newPos /= 0x7D then
+            EscapeProblem { row = row, col = col, escape = E.BadUnicodeFormat (2 + (newPos - pos)) }
+
+        else if hex.bad || numDigits == 0 || 0x10FFFF < hex.code || (0xD800 <= hex.code && hex.code <= 0xDFFF) then
+            EscapeProblem { row = row, col = col, escape = E.BadUnicodeCode (3 + (newPos - pos)) }
+
+        else if numDigits < 4 || 6 < numDigits then
+            EscapeProblem { row = row, col = col, escape = E.BadUnicodeLength { width = 3 + (newPos - pos), int1 = numDigits, int2 = hex.code } }
+
+        else
+            EscapeUnicode { delta = numDigits + 4, code = hex.code }
+
+
+{-| `Parse.Number.chompHex` as an escape uses it: the digits from `pos`,
+stopping at the first that is not one; `bad` if a letter or digit that
+does not start a retired suffix ends them, and `code` capped past 0x10FFFF so that it stays an `Int`. -}
+chompHex : Bytes -> Int -> Int -> Int -> Int -> { pos : Int, code : Int, bad : Bool }
+chompHex src pos end count code =
+    if pos >= end then
+        { pos = pos, code = code, bad = False }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+
+            digit =
+                if 0x30 <= word && word <= 0x39 then
+                    word - 0x30
+
+                else if 0x61 <= word && word <= 0x66 then
+                    word - 0x61 + 10
+
+                else if 0x41 <= word && word <= 0x46 then
+                    word - 0x41 + 10
+
+                else
+                    -1
+        in
+        if digit >= 0 then
+            chompHex src (pos + 1) end (count + 1) (min 0x00110000 (code * 16 + digit))
+
+        else
+            { pos = pos, code = code, bad = not (Number.isHexSuffix src pos end) && Var.getInnerWidth src pos end > 0 }

@@ -12,7 +12,7 @@ binary's `.elab.txt`, the checks after them, the first to refuse as its
 
 Each phase is a function of its own, and `run` reads the clock between
 them and writes each one's milliseconds in `<Module>.times.txt` (§SH42):
-`parse` (the parser and `ToSrc`), `canonicalize` (numbering included),
+`parse` (the parser, `Geng.Front.Parser`), `canonicalize` (numbering included),
 `constrain`, `solve`, `resolve`, `checks` and `lower` (the encoding
 included), the phases `GENG_DUMP_FRONT_TIMES` times in the binary. What only the bench needs, the texts and the dump, is not timed.
 -}
@@ -25,6 +25,7 @@ import Geng.Front.Canonical.NodeId as NodeId
 import Geng.Front.Canonical.Show as CanShow
 import Geng.Front.Canonicalize.Error as Error
 import Geng.Front.Canonicalize.Module as Module
+import Geng.Front.Compile as Compile
 import Geng.Front.Constrain.Dump as Dump
 import Geng.Front.Constrain.Module as Constrain
 import Geng.Front.Interface as I
@@ -33,21 +34,18 @@ import Geng.Front.Lower.Type as LowerType
 import Geng.Front.Nitpick as Nitpick
 import Geng.Front.Nitpick.Main as NitpickMain
 import Geng.Front.Nitpick.PatternMatches as PatternMatches
-import Geng.Front.Parse.Context as Context
-import Geng.Front.Parse.Module as PM
+import Geng.Front.Parser.Error as SyntaxError
 import Geng.Front.Resolve as Resolve
 import Geng.Front.Resolve.Show as ResolveShow
 import Geng.Front.Result as R
 import Geng.Front.Show as S
 import Geng.Front.Src as Src
-import Geng.Front.ToSrc as ToSrc
 import Geng.Interface.V1 as V1
 import Geng.Solve as Solve
 import Geng.Solve.Render as Render
 import Int64
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
-import String.Parser.Advanced as Parser
 import Task exposing (Task)
 import Time
 
@@ -435,17 +433,13 @@ writeResolved out files =
         |> Task.map (\_ -> {})
 
 
-{-| The source parsed and made the binary's source tree, or the parser's
-errors as the binary writes them.
+{-| The source parsed, or the parser's error, shown as the binary's
+`GENG_DUMP_SYNTAX` shows it.
 -}
 parse : Module -> Result String Src.Module
 parse m =
-    when Parser.run PM.parser Context.empty m.source is
-        Err deadEnds ->
-            Err (PM.errorsToString m.source deadEnds)
-
-        Ok ast ->
-            Ok (ToSrc.module_ m.source ast)
+    Compile.parse m.package m.source
+        |> Result.mapError (\problem -> S.render (SyntaxError.showError problem) ++ "\n")
 
 
 {-| The module canonicalized and numbered, or canonicalize's errors as the

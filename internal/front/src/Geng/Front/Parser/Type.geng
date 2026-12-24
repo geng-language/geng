@@ -1,0 +1,864 @@
+module Geng.Front.Parser.Type exposing
+    ( annotation
+    , context
+    , expression
+    , variant
+    , withSource
+    )
+
+{-| `Parse/Type.hs` (geng-lang `m4-self-host.md` §SH54): types, an
+annotation's constraint context, a variant, and a refinement's predicate,
+which is read by its own grammar (D815). The recursive parsers are
+functions of `{}`, so that no value is defined in terms of itself.
+
+@docs annotation, context, expression, variant, withSource
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Keyword as Keyword
+import Geng.Front.Parser.Number as Number
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Space as Space
+import Geng.Front.Parser.Symbol as Symbol
+import Geng.Front.Parser.Variable as Var
+import Geng.Front.Src as Src
+
+
+at : Can.Position -> Can.Position -> a -> Can.Located a
+at start end value =
+    { region = { start = start, end = end }, value = value }
+
+
+{-| `first |> skip next`: `first`, then `next`, its value what `next`
+answers. -}
+skip : P.Parser x b -> P.Parser x a -> P.Parser x b
+skip next first =
+    first |> P.andThen (\_ -> next)
+
+
+-- TYPE TERMS
+
+
+term : {} -> P.Parser E.Type Src.Type
+term {} =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.oneOf E.tStart
+                    [ Var.foreignUpper E.tStart
+                        |> P.andThen
+                            (\upper ->
+                                P.getPosition
+                                    |> P.map
+                                        (\end ->
+                                            let
+                                                region =
+                                                    { start = start, end = end }
+                                            in
+                                            { region = region
+                                            , value =
+                                                when upper is
+                                                    Var.Unqualified name ->
+                                                        Src.TType { region = region, name = name, args = [] }
+
+                                                    Var.Qualified q ->
+                                                        Src.TTypeQual { region = region, qualifier = q.home, name = q.name, args = [] }
+                                            }
+                                        )
+                            )
+                    , Var.lower E.tStart |> P.andThen (\var -> P.addEnd start (Src.TVar var))
+                    , P.inContext E.tParenthesis (P.word1 0x28 E.tStart) (parenthesized start)
+                    , P.inContext E.tRecord (P.word1 0x7B E.tStart) (record start)
+                    ]
+            )
+
+
+parenthesized : Can.Position -> P.Parser E.TParenthesis Src.Type
+parenthesized start =
+    Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisIndentOpen
+        |> skip
+            (P.oneOfWithFallback
+                [ P.lookAhead takenHead |> P.map (\_ -> Just True)
+                , P.lookAhead movedHead |> P.andThen (\_ -> refuseMoved)
+                , P.lookAhead namedHead |> P.map (\_ -> Just False)
+                ]
+                Nothing
+            )
+        |> P.andThen
+            (\named ->
+                when named is
+                    Just taken ->
+                        namedType taken start
+
+                    Nothing ->
+                        P.specialize E.tParenthesisType (expression {})
+                            |> P.andThen
+                                (\tipe ->
+                                    Space.checkIndent tipe.end E.tParenthesisIndentEnd
+                                        |> skip (P.word1 0x29 E.tParenthesisEnd)
+                                        |> skip (P.addEnd start (Src.TParens tipe.value))
+                                )
+            )
+
+
+record : Can.Position -> P.Parser E.TRecord Src.Type
+record start =
+    Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentOpen
+        |> skip
+            (P.oneOf E.tRecordOpen
+                [ P.word1 0x7D E.tRecordEnd |> skip (P.addEnd start (Src.TRecord { fields = [], extension = Nothing }))
+                , P.addLocation (Var.lower E.tRecordField)
+                    |> P.andThen
+                        (\name ->
+                            Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentColon
+                                |> skip
+                                    (P.oneOf E.tRecordColon
+                                        [ P.word1 0x7C E.tRecordColon
+                                            |> skip (Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentField)
+                                            |> skip (chompField {})
+                                            |> P.andThen (\field -> chompRecordEnd [ field ])
+                                            |> P.andThen (\fields -> P.addEnd start (Src.TRecord { fields = fields, extension = Just name }))
+                                        , P.word1 0x3A E.tRecordColon
+                                            |> skip (Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentType)
+                                            |> skip fieldType
+                                            |> P.andThen (\tipe -> chompRecordEnd [ { name = name, type_ = tipe } ])
+                                            |> P.andThen (\fields -> P.addEnd start (Src.TRecord { fields = fields, extension = Nothing }))
+                                        ]
+                                    )
+                        )
+                ]
+            )
+
+
+-- NAMED TYPES
+
+
+{-| A lowercase name and then a colon: only looked at, never consumed. -}
+namedHead : P.Parser E.TParenthesis {}
+namedHead =
+    Var.lower E.tParenthesisEnd
+        |> skip (Space.chomp E.tParenthesisSpace)
+        |> skip (P.word1 0x3A E.tParenthesisEnd)
+
+
+{-| `taken`, a name and a colon (D920). -}
+takenHead : P.Parser E.TParenthesis {}
+takenHead =
+    Keyword.taken_ E.tParenthesisEnd
+        |> skip (Space.chomp E.tParenthesisSpace)
+        |> skip namedHead
+
+
+{-| `moved`, a name and a colon: the mark's word until Dnene18. -}
+movedHead : P.Parser E.TParenthesis {}
+movedHead =
+    Keyword.retiredMoved_ E.tParenthesisEnd
+        |> skip (Space.chomp E.tParenthesisSpace)
+        |> skip namedHead
+
+
+refuseMoved : P.Parser E.TParenthesis a
+refuseMoved =
+    P.Parser (\state -> P.Cerr { row = state.row, col = state.col, toError = E.tParenthesisMoved })
+
+
+{-| `(name : Type)` or `(name : Type where predicate)` (D814), after its
+`(`, with `taken` before the name when `takenHead` saw it (D920). -}
+namedType : Bool -> Can.Position -> P.Parser E.TParenthesis Src.Type
+namedType taken start =
+    (if taken then
+        P.getPosition
+            |> P.andThen
+                (\takenStart ->
+                    Keyword.taken_ E.tParenthesisEnd
+                        |> skip P.getPosition
+                        |> P.andThen
+                            (\takenEnd ->
+                                Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisIndentEnd
+                                    |> P.map (\_ -> Just { start = takenStart, end = takenEnd })
+                            )
+                )
+
+     else
+        P.succeed Nothing
+    )
+        |> P.andThen
+            (\takenAt ->
+                P.addLocation (Var.lower E.tParenthesisEnd)
+                    |> P.andThen
+                        (\name ->
+                            Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisIndentEnd
+                                |> skip (P.word1 0x3A E.tParenthesisEnd)
+                                |> skip (Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisIndentOpen)
+                                |> skip (P.specialize E.tParenthesisType (expression {}))
+                                |> P.andThen
+                                    (\tipe ->
+                                        Space.checkIndent tipe.end E.tParenthesisIndentEnd
+                                            |> skip
+                                                (P.oneOfWithFallback
+                                                    [ Keyword.where_ E.tParenthesisEnd
+                                                        |> skip (Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisPredicate)
+                                                        |> skip (withText (chain {}))
+                                                        |> P.andThen
+                                                            (\predicate ->
+                                                                Space.checkIndent predicate.end E.tParenthesisIndentEnd
+                                                                    |> P.map (\_ -> Just { expr = predicate.value, source = predicate.text })
+                                                            )
+                                                    ]
+                                                    Nothing
+                                                )
+                                            |> P.andThen
+                                                (\maybePredicate ->
+                                                    P.word1 0x29 E.tParenthesisEnd
+                                                        |> skip (P.addEnd start (Src.TNamed { colon = takenAt, name = name, type_ = tipe.value, predicate = maybePredicate }))
+                                                )
+                                    )
+                        )
+            )
+
+
+-- PREDICATES
+
+
+{-| A predicate and its source text (D812): from where the parser started
+to the end of the predicate's region. -}
+withText : P.Parser x { value : Src.Expr, end : Can.Position } -> P.Parser x { value : Src.Expr, end : Can.Position, text : String }
+withText parser =
+    P.Parser
+        (\state ->
+            let
+                finish ok =
+                    { value = ok.value.value
+                    , end = ok.value.end
+                    , text = upTo { row = state.row, col = state.col } ok.value.value.region.end (String.toArray (P.slice state.src state.pos ok.state.pos)) 0 ""
+                    }
+            in
+            when P.run parser state is
+                P.Cok ok ->
+                    P.Cok { value = finish ok, state = ok.state }
+
+                P.Eok ok ->
+                    P.Eok { value = finish ok, state = ok.state }
+
+                P.Cerr e ->
+                    P.Cerr e
+
+                P.Eerr e ->
+                    P.Eerr e
+        )
+
+
+{-| What a parser reads and its source text, from where it started to the
+end it answers: a `@measure`'s declaration (R17). -}
+withSource : P.Parser x { value : a, end : Can.Position } -> P.Parser x { value : a, end : Can.Position, text : String }
+withSource parser =
+    P.Parser
+        (\state ->
+            let
+                finish ok =
+                    { value = ok.value.value
+                    , end = ok.value.end
+                    , text = upTo { row = state.row, col = state.col } ok.value.end (String.toArray (P.slice state.src state.pos ok.state.pos)) 0 ""
+                    }
+            in
+            when P.run parser state is
+                P.Cok ok ->
+                    P.Cok { value = finish ok, state = ok.state }
+
+                P.Eok ok ->
+                    P.Eok { value = finish ok, state = ok.state }
+
+                P.Cerr e ->
+                    P.Cerr e
+
+                P.Eerr e ->
+                    P.Eerr e
+        )
+
+
+{-| The characters from one position up to another, a column a character
+and a row a newline. -}
+upTo : Can.Position -> Can.Position -> Array Char -> Int -> String -> String
+upTo here end chars index acc =
+    when Array.get index chars is
+        Just ch ->
+            if here /= end then
+                upTo
+                    (if ch == '\n' then
+                        { row = here.row + 1, col = 1 }
+
+                     else
+                        { row = here.row, col = here.col + 1 }
+                    )
+                    end
+                    chars
+                    (index + 1)
+                    (acc ++ String.fromChar ch)
+
+            else
+                acc
+
+        Nothing ->
+            acc
+
+
+{-| A predicate's operators, read as a chain, as the expression parser
+reads them; canonicalization gives them their precedence. -}
+chain : {} -> P.Parser E.TParenthesis { value : Src.Expr, end : Can.Position }
+chain {} =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                operand {}
+                    |> P.andThen (\first -> chainHelp start [] first.value first.end)
+            )
+
+
+type alias Segment =
+    { expr : Src.Expr, op : Can.Located String }
+
+
+chainHelp : Can.Position -> Array Segment -> Src.Expr -> Can.Position -> P.Parser E.TParenthesis { value : Src.Expr, end : Can.Position }
+chainHelp start ops current currentEnd =
+    Space.chomp E.tParenthesisSpace
+        |> skip
+            (P.oneOfWithFallback
+                [ Space.checkIndent currentEnd E.tParenthesisIndentEnd
+                    |> skip P.getPosition
+                    |> P.andThen
+                        (\opStart ->
+                            Symbol.operator E.tParenthesisPredicate (\_ -> E.tParenthesisPredicate)
+                                |> P.andThen
+                                    (\op ->
+                                        P.getPosition
+                                            |> P.andThen
+                                                (\opEnd ->
+                                                    (if Array.member op predicateOperators then
+                                                        P.succeed {}
+
+                                                     else
+                                                        refuseAt opStart
+                                                    )
+                                                        |> skip (Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisPredicate)
+                                                        |> skip (operand {})
+                                                        |> P.andThen
+                                                            (\next ->
+                                                                chainHelp start (Array.pushLast { expr = current, op = at opStart opEnd op } ops) next.value next.end
+                                                            )
+                                                )
+                                    )
+                        )
+                ]
+                { value =
+                    if Array.isEmpty ops then
+                        current
+
+                    else
+                        at start currentEnd (Src.Binops { segments = ops, final = current })
+                , end = currentEnd
+                }
+            )
+
+
+predicateOperators : Array String
+predicateOperators =
+    [ "+", "-", "*", "//", "^", "<", "<=", ">", ">=", "==", "/=", "&&", "||" ]
+
+
+remainders : Array String
+remainders =
+    [ "modBy", "divFloor", "remainderBy" ]
+
+
+{-| `AST.Predicate.qualifiedArities`: `Bitwise`'s methods (§WR12), the
+`BigInt` functions (§WR43) and a container's `member` (§WR47), by name. -}
+qualifiedArities : Array { name : String, arity : Int }
+qualifiedArities =
+    [ { name = "and", arity = 2 }
+    , { name = "or", arity = 2 }
+    , { name = "xor", arity = 2 }
+    , { name = "complement", arity = 1 }
+    , { name = "popCount", arity = 1 }
+    , { name = "shiftLeftBy", arity = 2 }
+    , { name = "shiftRightBy", arity = 2 }
+    , { name = "shiftRightZfBy", arity = 2 }
+    , { name = "add", arity = 2 }
+    , { name = "mul", arity = 2 }
+    , { name = "subBy", arity = 2 }
+    , { name = "negate", arity = 1 }
+    , { name = "abs", arity = 1 }
+    , { name = "min", arity = 2 }
+    , { name = "max", arity = 2 }
+    , { name = "fromInt", arity = 1 }
+    , { name = "fromInt64", arity = 1 }
+    , { name = "isZero", arity = 1 }
+    , { name = "isNegative", arity = 1 }
+    , { name = "isEven", arity = 1 }
+    , { name = "isOdd", arity = 1 }
+    , { name = "fitsSigned", arity = 2 }
+    , { name = "fitsUnsigned", arity = 2 }
+    , { name = "maskTo", arity = 2 }
+    , { name = "toSigned", arity = 2 }
+    , { name = "member", arity = 2 }
+    ]
+
+
+arityOf : String -> Maybe Int
+arityOf name =
+    Array.findFirst (\q -> q.name == name) qualifiedArities |> Maybe.map (\found -> found.value.arity)
+
+
+type alias Operand =
+    { value : Src.Expr, end : Can.Position }
+
+
+operand : {} -> P.Parser E.TParenthesis Operand
+operand {} =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.oneOf E.tParenthesisPredicate
+                    [ parenthesizedChain start
+                    , P.word1 0x2D E.tParenthesisPredicate
+                        |> skip (operand {})
+                        |> P.map (\inner -> { value = at start inner.end (Src.Negate inner.value), end = inner.end })
+                    , literal start
+                    , Var.foreignAlpha E.tParenthesisPredicate
+                        |> P.andThen
+                            (\var ->
+                                P.getPosition
+                                    |> P.andThen (\end -> variable start (at start end var) end)
+                            )
+                    ]
+            )
+
+
+predicateSpace : P.Parser E.TParenthesis {}
+predicateSpace =
+    Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisPredicate
+
+
+call : Can.Position -> Src.Expr -> Array Src.Expr -> Can.Position -> Operand
+call start func args end =
+    { value = at start end (Src.Call { function = func, args = args }), end = end }
+
+
+{-| A name and its fields, as a measure's argument. -}
+argument : P.Parser E.TParenthesis Operand
+argument =
+    P.getPosition
+        |> P.andThen
+            (\argStart ->
+                Var.lower E.tParenthesisPredicate
+                    |> P.andThen
+                        (\argName ->
+                            P.getPosition
+                                |> P.andThen (\nameEnd -> predicateFields argStart (at argStart nameEnd (Src.Var { varType = Src.LowVar, name = argName })) nameEnd)
+                        )
+            )
+
+
+variable : Can.Position -> Src.Expr -> Can.Position -> P.Parser E.TParenthesis Operand
+variable start func end =
+    when func.value is
+        Src.Var v ->
+            when v.varType is
+                Src.LowVar ->
+                    if v.name == "not" then
+                        predicateSpace
+                            |> skip (operand {})
+                            |> P.map (\arg -> call start func [ arg.value ] arg.end)
+
+                    else if Array.member v.name remainders then
+                        predicateSpace
+                            |> skip (remainderOperand {})
+                            |> P.andThen
+                                (\divisor ->
+                                    predicateSpace
+                                        |> skip (remainderOperand {})
+                                        |> P.map (\dividend -> call start func [ divisor.value, dividend.value ] dividend.end)
+                                )
+
+                    else
+                        P.oneOfWithFallback
+                            [ P.lookAhead (predicateSpace |> skip (Var.lower E.tParenthesisPredicate)) |> P.map (\_ -> True) ]
+                            False
+                            |> P.andThen
+                                (\called ->
+                                    if called then
+                                        predicateSpace
+                                            |> skip argument
+                                            |> P.map (\arg -> call start func [ arg.value ] arg.end)
+
+                                    else
+                                        predicateFields start func end
+                                )
+
+                Src.CapVar ->
+                    if v.name == "True" || v.name == "False" then
+                        P.succeed { value = func, end = end }
+
+                    else
+                        refuseAt start
+
+        Src.VarQual q ->
+            when q.varType is
+                Src.LowVar ->
+                    when arityOf q.name is
+                        Just arity ->
+                            predicateSpace
+                                |> skip (remainderOperand {})
+                                |> P.andThen
+                                    (\a ->
+                                        if arity == 1 then
+                                            P.succeed (call start func [ a.value ] a.end)
+
+                                        else
+                                            predicateSpace
+                                                |> skip (remainderOperand {})
+                                                |> P.map (\b -> call start func [ a.value, b.value ] b.end)
+                                    )
+
+                        Nothing ->
+                            predicateSpace
+                                |> skip argument
+                                |> P.map (\arg -> call start func [ arg.value ] arg.end)
+
+                Src.CapVar ->
+                    refuseAt start
+
+        _ ->
+            refuseAt start
+
+
+{-| A remainder's divisor or dividend: a literal, a name and its fields, a
+negation of one of these, or a chain in parentheses; never a call (§WR9). -}
+remainderOperand : {} -> P.Parser E.TParenthesis Operand
+remainderOperand {} =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.oneOf E.tParenthesisPredicate
+                    [ Var.lower E.tParenthesisPredicate
+                        |> P.andThen
+                            (\name ->
+                                P.getPosition
+                                    |> P.andThen (\end -> predicateFields start (at start end (Src.Var { varType = Src.LowVar, name = name })) end)
+                            )
+                    , P.word1 0x2D E.tParenthesisPredicate
+                        |> skip (remainderOperand {})
+                        |> P.map (\inner -> { value = at start inner.end (Src.Negate inner.value), end = inner.end })
+                    , literal start
+                    , parenthesizedChain start
+                    ]
+            )
+
+
+parenthesizedChain : Can.Position -> P.Parser E.TParenthesis Operand
+parenthesizedChain start =
+    P.word1 0x28 E.tParenthesisPredicate
+        |> skip predicateSpace
+        |> skip (chain {})
+        |> P.andThen
+            (\inner ->
+                Space.chompAndCheckIndent E.tParenthesisSpace E.tParenthesisIndentEnd
+                    |> skip (Space.checkIndent inner.end E.tParenthesisIndentEnd)
+                    |> skip (P.word1 0x29 E.tParenthesisEnd)
+                    |> skip P.getPosition
+                    |> P.map (\end -> { value = at start end (Src.Parens inner.value), end = end })
+            )
+
+
+{-| An integer literal; a float is refused where it stands. -}
+literal : Can.Position -> P.Parser E.TParenthesis Operand
+literal start =
+    Number.number E.tParenthesisPredicate (\_ -> E.tParenthesisPredicate)
+        |> P.andThen
+            (\number ->
+                P.getPosition
+                    |> P.andThen
+                        (\end ->
+                            when number is
+                                Number.Int i ->
+                                    P.succeed { value = at start end (Src.Int { value = i.value, format = i.format }), end = end }
+
+                                Number.Float _ ->
+                                    refuseAt start
+                        )
+            )
+
+
+predicateFields : Can.Position -> Src.Expr -> Can.Position -> P.Parser E.TParenthesis Operand
+predicateFields start expr end =
+    P.oneOfWithFallback
+        [ P.word1 0x2E E.tParenthesisPredicate
+            |> skip P.getPosition
+            |> P.andThen
+                (\pos ->
+                    Var.lower E.tParenthesisPredicate
+                        |> P.andThen
+                            (\field ->
+                                P.getPosition
+                                    |> P.andThen (\fieldEnd -> predicateFields start (at start fieldEnd (Src.Access { record = expr, field = at pos fieldEnd field })) fieldEnd)
+                            )
+                )
+        ]
+        { value = expr, end = end }
+
+
+{-| What D808 does not allow: an operator outside its list, a float, a
+constructor other than `True` and `False`. -}
+refuseAt : Can.Position -> P.Parser E.TParenthesis a
+refuseAt position =
+    P.Parser (\_ -> P.Cerr { row = position.row, col = position.col, toError = E.tParenthesisPredicate })
+
+
+-- ANNOTATIONS
+
+
+{-| A type, perhaps qualified by a constraint context, `Eq a => a -> Bool`:
+the context is read once under `lookAhead` to find whether there is one,
+then again for real. -}
+annotation : Space.Parser E.Type Src.Annotation
+annotation =
+    P.oneOfWithFallback [ P.lookAhead context |> skip (context |> P.map Just) ] Nothing
+        |> P.andThen
+            (\maybeContext ->
+                expression {} |> P.map (\tipe -> { value = { context = maybeContext, type_ = tipe.value }, end = tipe.end })
+            )
+
+
+{-| -}
+context : P.Parser E.Type (Array (Can.Located Src.Constraint))
+context =
+    P.oneOf E.tStart
+        [ P.word1 0x28 E.tStart
+            |> skip (Space.chompAndCheckIndent E.tSpace E.tIndentStart)
+            |> skip (chompContextEntries [])
+            |> P.andThen (\entries -> Space.chompAndCheckIndent E.tSpace E.tIndentStart |> P.map (\_ -> entries))
+        , chompConstraint |> P.map (\entry -> [ entry ])
+        ]
+        |> P.andThen
+            (\entries ->
+                P.word2 0x3D 0x3E E.tStart
+                    |> skip (Space.chompAndCheckIndent E.tSpace E.tIndentStart)
+                    |> P.map (\_ -> entries)
+            )
+
+
+chompContextEntries : Array (Can.Located Src.Constraint) -> P.Parser E.Type (Array (Can.Located Src.Constraint))
+chompContextEntries entries =
+    chompConstraint
+        |> P.andThen
+            (\entry ->
+                P.oneOf E.tStart
+                    [ P.word1 0x2C E.tStart
+                        |> skip (Space.chompAndCheckIndent E.tSpace E.tIndentStart)
+                        |> skip (chompContextEntries (Array.pushLast entry entries))
+                    , P.word1 0x29 E.tStart |> P.map (\_ -> Array.pushLast entry entries)
+                    ]
+            )
+
+
+{-| `Eq a`: a class applied to a type variable, and only to one. -}
+chompConstraint : P.Parser E.Type (Can.Located Src.Constraint)
+chompConstraint =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                Var.foreignUpper E.tStart
+                    |> P.andThen
+                        (\upper ->
+                            Space.chompAndCheckIndent E.tSpace E.tIndentStart
+                                |> skip (P.addLocation (Var.lower E.tStart))
+                                |> P.andThen
+                                    (\var ->
+                                        P.getPosition
+                                            |> P.andThen
+                                                (\end ->
+                                                    let
+                                                        region =
+                                                            { start = start, end = end }
+                                                    in
+                                                    Space.chomp E.tSpace
+                                                        |> P.map
+                                                            (\_ ->
+                                                                { region = region
+                                                                , value =
+                                                                    when upper is
+                                                                        Var.Unqualified name ->
+                                                                            Src.Constraint { region = region, class = name, var = var }
+
+                                                                        Var.Qualified q ->
+                                                                            Src.ConstraintQual { region = region, qualifier = q.home, class = q.name, var = var }
+                                                                }
+                                                            )
+                                                )
+                                    )
+                        )
+            )
+
+
+-- TYPE EXPRESSIONS
+
+
+{-| -}
+expression : {} -> Space.Parser E.Type Src.Type
+expression {} =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.oneOf E.tStart
+                    [ app start
+                    , term {}
+                        |> P.andThen
+                            (\eterm ->
+                                P.getPosition
+                                    |> P.andThen (\end -> Space.chomp E.tSpace |> P.map (\_ -> { value = eterm, end = end }))
+                            )
+                    ]
+                    |> P.andThen
+                        (\term1 ->
+                            P.oneOfWithFallback
+                                [ Space.checkIndent term1.end E.tIndentStart
+                                    |> skip (P.word2 0x2D 0x3E E.tStart)
+                                    |> skip (Space.chompAndCheckIndent E.tSpace E.tIndentStart)
+                                    |> skip (expression {})
+                                    |> P.map (\tipe2 -> { value = at start tipe2.end (Src.TLambda { argument = term1.value, result = tipe2.value }), end = tipe2.end })
+                                ]
+                                term1
+                        )
+            )
+
+
+app : Can.Position -> Space.Parser E.Type Src.Type
+app start =
+    Var.foreignUpper E.tStart
+        |> P.andThen
+            (\upper ->
+                P.getPosition
+                    |> P.andThen
+                        (\upperEnd ->
+                            Space.chomp E.tSpace
+                                |> skip (chompArgs [] upperEnd)
+                                |> P.map
+                                    (\args ->
+                                        let
+                                            region =
+                                                { start = start, end = upperEnd }
+
+                                            tipe =
+                                                when upper is
+                                                    Var.Unqualified name ->
+                                                        Src.TType { region = region, name = name, args = args.value }
+
+                                                    Var.Qualified q ->
+                                                        Src.TTypeQual { region = region, qualifier = q.home, name = q.name, args = args.value }
+                                        in
+                                        { value = at start args.end tipe, end = args.end }
+                                    )
+                        )
+            )
+
+
+chompArgs : Array Src.Type -> Can.Position -> Space.Parser E.Type (Array Src.Type)
+chompArgs args end =
+    P.oneOfWithFallback
+        [ Space.checkIndent end E.tIndentStart
+            |> skip (term {})
+            |> P.andThen
+                (\arg ->
+                    P.getPosition
+                        |> P.andThen (\newEnd -> Space.chomp E.tSpace |> skip (chompArgs (Array.pushLast arg args) newEnd))
+                )
+        ]
+        { value = args, end = end }
+
+
+-- RECORD
+
+
+type alias Field =
+    { name : Can.Located String, type_ : Src.Type }
+
+
+chompRecordEnd : Array Field -> P.Parser E.TRecord (Array Field)
+chompRecordEnd fields =
+    P.oneOf E.tRecordEnd
+        [ P.word1 0x2C E.tRecordEnd
+            |> skip (Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentField)
+            |> skip (chompField {})
+            |> P.andThen (\field -> chompRecordEnd (Array.pushLast field fields))
+        , P.word1 0x7D E.tRecordEnd |> P.map (\_ -> fields)
+        ]
+
+
+chompField : {} -> P.Parser E.TRecord Field
+chompField {} =
+    P.addLocation (Var.lower E.tRecordField)
+        |> P.andThen
+            (\name ->
+                Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentColon
+                    |> skip (P.word1 0x3A E.tRecordColon)
+                    |> skip (Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentType)
+                    |> skip fieldType
+                    |> P.map (\tipe -> { name = name, type_ = tipe })
+            )
+
+
+{-| A field's type, and the predicate after it when a `where` follows
+(TO8, Dnene15). -}
+fieldType : P.Parser E.TRecord Src.Type
+fieldType =
+    P.getPosition
+        |> P.andThen
+            (\start ->
+                P.specialize E.tRecordType (expression {})
+                    |> P.andThen
+                        (\tipe ->
+                            Space.checkIndent tipe.end E.tRecordIndentEnd
+                                |> skip
+                                    (P.oneOfWithFallback
+                                        [ Keyword.where_ E.tRecordEnd
+                                            |> skip (Space.chompAndCheckIndent E.tRecordSpace E.tRecordIndentType)
+                                            |> skip (P.specialize inPredicate (withText (chain {})))
+                                            |> P.andThen
+                                                (\predicate ->
+                                                    Space.checkIndent predicate.end E.tRecordIndentEnd
+                                                        |> P.map (\_ -> at start predicate.end (Src.TWhere { type_ = tipe.value, predicate = { expr = predicate.value, source = predicate.text } }))
+                                                )
+                                        ]
+                                        tipe.value
+                                    )
+                        )
+            )
+
+
+inPredicate : E.TParenthesis -> Int -> Int -> E.TRecord
+inPredicate problem row col =
+    E.TRecordType { problem = E.TParenthesis { problem = problem, row = row, col = col }, row = row, col = col }
+
+
+-- VARIANT
+
+
+{-| A variant, its own doc comment before its name (TO24). -}
+variant : Space.Parser E.CustomType Src.UnionVariant
+variant =
+    P.oneOfWithFallback
+        [ Space.docComment E.cT_Variant E.cT_Space
+            |> P.andThen (\d -> Space.chomp E.cT_Space |> P.map (\_ -> Just d))
+        ]
+        Nothing
+        |> P.andThen
+            (\doc ->
+                P.addLocation (Var.upper E.cT_Variant)
+                    |> P.andThen
+                        (\name ->
+                            Space.chomp E.cT_Space
+                                |> skip (P.specialize E.cT_VariantArg (chompArgs [] name.region.end))
+                                |> P.map (\args -> { value = { doc = doc, name = name, args = args.value }, end = args.end })
+                        )
+            )
