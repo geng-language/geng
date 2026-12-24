@@ -9028,7 +9028,7 @@ every milestone piece starts (a survey that is meant to find things):
       `Terminal.Native.nurseryOf` reads the manifest a second time instead.
       When stage 0 is a release with the field, the field replaces the
       read.
-- [ ] **A Core type's interning key costs the native solve 9 s on puritty's
+- [x] **A Core type's interning key costs the native solve 9 s on puritty's
       `Main`** (`m4-self-host.md` §SH42, 2026-12-23). Dnene195's `tCon`,
       `tFun`, `tRecord`, `tVar` and `tForall` build each node's key as a
       string (a tag, every child's id in decimal, the names joined) before
@@ -9041,6 +9041,16 @@ every milestone piece starts (a survey that is meant to find things):
       that is not a string: the
       tag, the names and the children's ids handed to the table as they
       are, hashed there, and copied only the first time.
+      Done (§SH43): `internNode` takes the tag, names and ids, and the
+      native solve takes 18.4 to 19.0 s.
+- [ ] **Interning still costs node 34 s on puritty's `Main`'s solve**
+      (`m4-self-host.md` §SH43, 2026-12-23): 143.5 to 149.9 s, against
+      113.9 s with no id worked out. The JavaScript table joins each node
+      into one string key, which V8 hashes in full for every look-up.
+- [ ] **Node's solve is 45 s slower than §SH12's with no id at all**
+      (§SH43): 113.9 s on puritty's `Main`, against §SH12's 69.1 s, where
+      natively the same comparison is 16.0 s against 14.9 s. Not bisected;
+      the node version moved from 22.22.3 to 22.24.0 between them.
 - [ ] **An accessor whose field is a function crashes Core's lowering**
       (found in `m4-self-host.md` §SH41, 2026-12-23). `apply : { f : Int ->
       Int } -> Int -> Int` with `apply = .f` typechecks, then the compiler

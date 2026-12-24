@@ -300,7 +300,7 @@ typeNamed t =
 
 tVar : String -> Type
 tVar name =
-    TVar { name = name, meta = { id = intern ("v" ++ str name), height = 1, closed = False, named = False } }
+    TVar { name = name, meta = { id = internNode 1 [ name ] [], height = 1, closed = False, named = False } }
 
 
 {-| `Int`, `Array a`, `Dict k v`, `MyType a b`. -}
@@ -310,7 +310,7 @@ tCon c =
         { name = c.name
         , args = c.args
         , meta =
-            { id = intern ("c" ++ ids c.args ++ qual c.name)
+            { id = internNode 2 (qual c.name) (ids c.args)
             , height = 1 + tallest c.args
             , closed = Array.all typeClosed c.args
             , named = Array.any typeNamed c.args
@@ -325,7 +325,7 @@ tFun f =
         { args = f.args
         , result = f.result
         , meta =
-            { id = intern ("f" ++ ids f.args ++ ids [ f.result ])
+            { id = internNode 3 [] (Array.pushLast (typeId f.result) (ids f.args))
             , height = 1 + max (typeHeight f.result) (tallest f.args)
             , closed = typeClosed f.result && Array.all typeClosed f.args
             , named = typeNamed f.result || Array.any typeNamed f.args
@@ -346,7 +346,7 @@ tRecord r =
         , row = r.row
         , alias = r.alias
         , meta =
-            { id = intern ("r" ++ ids types ++ strs (Array.map .field r.fields) ++ maybeStr r.row ++ maybeStr (Maybe.map qual r.alias))
+            { id = internNode (recordTag r) (recordNames r) (ids types)
             , height = 1 + tallest types
             , closed = r.row == Nothing && Array.all typeClosed types
             , named = r.alias /= Nothing || Array.any typeNamed types
@@ -365,7 +365,7 @@ tForall f =
         , constraints = f.constraints
         , body = f.body
         , meta =
-            { id = intern ("a" ++ ids [ f.body ] ++ ids types ++ strs f.vars ++ strs (Array.map (\c -> qual c.className) f.constraints))
+            { id = internNode 8 (f.vars ++ Array.flatten (Array.map (\c -> qual c.className) f.constraints)) (Array.pushFirst (typeId f.body) (ids types))
             , height = 1 + max (typeHeight f.body) (tallest types)
             , closed = False
             , named = typeNamed f.body || Array.any typeNamed types
@@ -378,45 +378,70 @@ tallest types =
     Array.foldl (\t acc -> max (typeHeight t) acc) 0 types
 
 
-{-| The children's ids, counted, so that no two nodes' keys are one string. -}
-ids : Array Type -> String
+ids : Array Type -> Array Int
 ids types =
-    String.fromInt (Array.length types) ++ ":" ++ String.join "," (Array.map (\t -> String.fromInt (typeId t)) types) ++ ";"
+    Array.map typeId types
 
 
-str : String -> String
-str text =
-    String.fromInt (String.count text) ++ ":" ++ text
+{-| A record's tag says which of its row and its alias it has, so that its
+names are its fields, then its row, then its alias's three parts. -}
+recordTag : { fields : Array FieldType, row : Maybe String, alias : Maybe QualName } -> Int
+recordTag r =
+    4
+        + (when r.row is
+            Just _ ->
+                1
+
+            Nothing ->
+                0
+          )
+        + (when r.alias is
+            Just _ ->
+                2
+
+            Nothing ->
+                0
+          )
 
 
-strs : Array String -> String
-strs texts =
-    String.fromInt (Array.length texts) ++ ":" ++ String.join "" (Array.map str texts)
+recordNames : { fields : Array FieldType, row : Maybe String, alias : Maybe QualName } -> Array String
+recordNames r =
+    Array.map .field r.fields
+        ++ (when r.row is
+                Just row ->
+                    [ row ]
+
+                Nothing ->
+                    []
+           )
+        ++ (when r.alias is
+                Just q ->
+                    qual q
+
+                Nothing ->
+                    []
+           )
 
 
-maybeStr : Maybe String -> String
-maybeStr m =
-    when m is
-        Just text ->
-            "j" ++ str text
-
-        Nothing ->
-            "n"
-
-
-qual : QualName -> String
+qual : QualName -> Array String
 qual q =
-    str q.home.package ++ str q.home.module_ ++ str q.name
+    [ q.home.package, q.home.module_, q.name ]
 
 
-{-| The one id for a node's key, from a table that lives as long as the
-process and is never emptied (Dnene195, the binary's D744): equal keys, one
-id. The key is the node with its children's ids, so a look-up costs the
-node's own size and not its type's. -}
-@externPure(js, "CoreTypes", "intern")
-@externPure(c, "geng_core_wire_intern")
-@externPure(erlang, "geng_core_wire_types", "intern")
-intern : String -> Int
+{-| The one id for a node, from a table that lives as long as the process
+and is never emptied (Dnene195, the binary's D744): equal nodes, one id. A
+node is its constructor's tag, its names and its children's ids, so a
+look-up costs the node's own size and not its type's. Natively the table
+hashes them as they are and copies them only the first time, and on
+JavaScript it joins them into one key; on the BEAM the key is the term
+`{Tag, Names, Ids}` itself. Nothing here builds a string, which on
+puritty's `Main` was 9 s of the native solve (geng-lang `m4-self-host.md`
+§SH42, §SH43).
+-}
+@externPure(js, "CoreTypes", "internNode")
+@externPure(c, "geng_core_wire_intern_node")
+@externPure(erlang, "geng_core_wire_types", "intern_node")
+internNode : Int -> Array String -> Array Int -> Int
 
 
 {-| One field of a record type. Fields are alphabetical everywhere they appear,
