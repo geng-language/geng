@@ -161,9 +161,12 @@ while IFS=$'\t' read -r slug commit backup branch; do
     git -C "$dir" show-ref --verify --quiet refs/heads/$branch \
         || { printf '  %-30s no %s branch\n' "$owner/$repo" "$branch"; continue; }
 
-    # A checkout whose geng is still the pinned fork point has nothing of its
-    # own to lose, so it needs no backup remote and is not a gap.
-    if [ "$(git -C "$dir" rev-list --count "$commit..$branch")" = "0" ]; then
+    # A fork whose geng is still the pinned fork point has nothing of its own
+    # to lose, so it needs no backup remote and is not a gap. A repository the
+    # user owns is asked instead, since its pin can be a commit made here and
+    # never pushed: terminal's first commit was (m4-terminal.md, Dgmk115).
+    if { [ "$owner" = "gren-lang" ] || [ -n "$backup" ]; } \
+        && [ "$(git -C "$dir" rev-list --count "$commit..$branch")" = "0" ]; then
         printf '  %-30s nothing on %s\n' "$owner/$repo" "$branch"
         skipped=$((skipped + 1))
         continue

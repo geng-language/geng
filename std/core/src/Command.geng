@@ -8,12 +8,13 @@ module Command exposing
     , none
     , perform
     , remove
+    , run
     )
 
 {-| What a program's `update` asks for besides its next model.
 
 A command is work that runs after `update` answers, each piece in a process
-of its own, so a slow one holds up neither the page nor the others. What it
+of its own, so a slow one holds up neither the program nor the others. What it
 ends with is a message, which comes back to `update`.
 
 @docs Command, none, batch, perform, map
@@ -49,8 +50,18 @@ after `listen`, so a program that must not start two keeps a state for
 
 @docs Listener, listener, listen, remove
 
+
+## Running commands
+
+A program's loop, such as `Browser.element`'s or a terminal framework's,
+runs the command `update` answered:
+
+@docs run
+
 -}
 
+import Array exposing (Array)
+import Basics exposing (Never)
 import Command.Internal as Internal exposing (Piece(..))
 import Source exposing (Source)
 import Task exposing (Task)
@@ -124,3 +135,23 @@ listen start toMsg =
 remove : Listener -> Command msg
 remove (Internal.Listener stop) =
     Internal.Command [ Stop stop ]
+
+
+{-| Start every piece of a command, each in a process of its own, and answer
+once they are started, without waiting for any to finish. A task's result,
+and a listener's handle, are emitted into `source`, the loop's own; one
+that comes after the loop has closed its source is dropped.
+
+This is for a loop that reads `source` and calls `update`, and runs each
+command after it draws the model that came with it:
+
+    loop program source answer =
+        draw answer.model
+            |> Task.andThen (\_ -> Command.run source answer.command)
+            |> Task.andThen (\_ -> Source.next source)
+            |> ...
+
+-}
+run : Source msg -> Command msg -> Task Never {}
+run =
+    Internal.run
