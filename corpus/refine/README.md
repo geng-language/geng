@@ -39,6 +39,11 @@ answer is written `({} where P)`, proved by induction, a function proved
 with it called as a fact, and its answer read and the lemma passed as a
 value, both refused.
 
+`measure-arithmetic/` holds a measure's arithmetic owed at a call of it
+(`docs/m4-lemmas.md` §LM22): a sum in the body of `sides`, and of `twice`
+called without a lemma, each refused at the call that unfolds it and named
+by that call.
+
 `recursive-measures/` holds a measure of an `Int` that calls itself and
 lemmas about it proved by induction (`docs/m4-lemmas.md` §LM19): two
 proved, one refused at its base case, one undecided for want of expanding a

@@ -559,8 +559,13 @@ callDirect ctx env e head args state =
 its parameter bound to the argument's value, so a `when` over the argument's
 constructors is a condition per constructor, and its value is what the arm
 under the constructor the argument is answers. Nothing in the body is a goal:
-its arithmetic is the measure's, and a measure is checked where it is
-declared. -}
+a measure is checked where it is declared.
+
+A sum it does is owed, as any sum is, when a goal reaches it, which is here,
+since a measure's definition has no refinement of its own to reach it. It is
+owed at this call, and says it is the call's unfolding (`m4-lemmas.md`
+§LM22): `the sum 2 + twice (k - 1), in twice k unfolded`, not a place in the
+measure's body with the caller's name on it. -}
 unfold : Context -> Env -> Expr -> { key : String, def : MeasureDef, arg : Expr } -> State -> Walked
 unfold ctx env e measure state =
     let
@@ -575,8 +580,43 @@ unfold ctx env e measure state =
 
         after =
             walked.state
+
+        -- an `Int` argument as it is known here, any other by its name
+        calledAs =
+            when { value = walkedArg.value, arg = (stripTypes measure.arg).node } is
+                { value = VInt _ } ->
+                    measureName measure.key ++ " " ++ callArgShown before walkedArg.value
+
+                { arg = EVar name } ->
+                    measureName measure.key ++ " " ++ name
+
+                _ ->
+                    measureName measure.key ++ " " ++ callArgShown before walkedArg.value
+
+        -- the sums the body did, owed at this call: a sum of a measure
+        -- unfolded inside this one keeps its own call's name
+        atCall sum =
+            if sum.index < before.fresh then
+                sum
+
+            else if sum.unfolded == "" then
+                { sum | span = e.span, unfolded = calledAs }
+
+            else
+                { sum | span = e.span }
     in
-    { value = walked.value, state = { after | unfolding = state.unfolding } }
+    { value = walked.value, state = { after | unfolding = state.unfolding, sums = Dict.map (\_ sum -> atCall sum) after.sums } }
+
+
+{-| A measure's name as a program writes it, from its key, `app:Main.twice`. -}
+measureName : String -> String
+measureName key =
+    when String.split "." key |> Array.last is
+        Just name ->
+            name
+
+        Nothing ->
+            key
 
 
 {-| A recursive measure's call (`m4-lemmas.md` §LM19, Dbee16): the call's
@@ -596,7 +636,7 @@ unfoldOnce ctx env e head args measure state =
             unfold ctx env e measure called.state
 
         origin =
-            "from the definition of `" ++ measure.key ++ "`"
+            "from the definition of `" ++ measureName measure.key ++ "`"
 
         equal =
             when { call = called.value, body = unfolded.value } is

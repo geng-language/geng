@@ -11860,12 +11860,16 @@ the way to build the first Geng-written compiler from source.
 
       Closed on `proofs` by §LM16, which also gave a measure called through
       a prefix no import gives an error of its own.
-- [ ] **A measure's unfolding owes its arithmetic at the caller, shown
+- [x] **A measure's unfolding owes its arithmetic at the caller, shown
       oddly** (`m4-lemmas.md` §LM20): `useIt` calling `twice k` with no
       lemma has the line `Main.useIt 13:9 the sum 2 + twice ((k - 1))
       stays within Int: refuted`. Owing it is sound. The line names the
       caller at a span in `twice`'s body, and the argument is in two pairs
-      of parentheses.
+      of parentheses. Closed on `proofs` by §LM22: the line is at
+      the call, `in twice k unfolded`, and the argument in one pair.
+- [ ] **A refused goal at a measure's call names places in its body**
+      (`m4-lemmas.md` §LM22): what it knows reads `the case at 37:5` and
+      `the test on line 37`, the measure's `if`.
 - [x] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
       `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`.
       Closed on `proofs` by §LM21.

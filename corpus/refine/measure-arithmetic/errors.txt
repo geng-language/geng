@@ -1,0 +1,109 @@
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `s.Polygon.0 + 1`, which is what `sides s` is by its
+definition, stays inside `Int` here:
+
+31|     sides s
+        ^^^^^^^
+
+What I know here:
+
+    s is Polygon    from the patterns on line 20
+
+With `s.Polygon.0 = 2147483647`, `s.Polygon.0 + 1` is 2147483648, past the
+largest `Int`, 2147483647.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `2 + twice ((k - 1) - 1)`, which is what `twice (k - 1)` is
+by its definition, stays inside `Int` here:
+
+53|     twice (k - 1)
+        ^^^^^^^^^^^^^
+
+What I know here:
+
+    0 < k && k <= 10    from the refinement on `k`
+    0 < k - 1           from the test on line 37
+
+With `k = 2` and `twice ((k - 1) - 1) = 2147483646`, `2 + twice ((k - 1) - 1)`
+is 2147483648, past the largest `Int`, 2147483647.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`below` promises this of its result:
+
+    r == 2 * k - 2
+
+and I cannot show it here:
+
+53|     twice (k - 1)
+        ^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    2 * k == twice (k - 1) + 2
+
+What I know here:
+
+    0 < k && k <= 10                     from the refinement on `k`
+    the case at 37:5 == twice (k - 1)    from the definition of `twice`
+    (k - 1 <= 0 && the case at 37:5 == 0)
+        || (0 < k - 1 && 2 + twice ((k - 1) - 1) == the case at 37:5)
+        from the case on line 37
+
+With `k = 2`, `the case at 37:5 = 0`, `twice ((k - 1) - 1) = -2` and `twice (k -
+1) = 0`, it is False.
+
+These values give `twice (k - 1)`, `twice ((k - 1) - 1)` results I do not check
+the calls can answer, so they may be values the program cannot have.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `2 + twice (k - 1)`, which is what `twice k` is by its
+definition, stays inside `Int` here:
+
+47|     twice k
+        ^^^^^^^
+
+What I know here:
+
+    0 <= k && k <= 10    from the refinement on `k`
+    0 < k                from the test on line 37
+
+With `k = 1` and `twice (k - 1) = 2147483646`, `2 + twice (k - 1)` is
+2147483648, past the largest `Int`, 2147483647.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`twiceOf` promises this of its result:
+
+    r == 2 * k
+
+and I cannot show it here:
+
+47|     twice k
+        ^^^^^^^
+
+Here, with this value for its result, that is:
+
+    2 * k == twice k
+
+What I know here:
+
+    0 <= k && k <= 10              from the refinement on `k`
+    the case at 37:5 == twice k    from the definition of `twice`
+    (k <= 0 && the case at 37:5 == 0)
+        || (0 < k && 2 + twice (k - 1) == the case at 37:5)
+        from the case on line 37
+
+With `k = 1`, `the case at 37:5 = 0`, `twice (k - 1) = -2` and `twice k = 0`, it
+is False.
+
+These values give `twice (k - 1)`, `twice k` results I do not check the calls
+can answer, so they may be values the program cannot have.
+

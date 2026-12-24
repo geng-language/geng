@@ -55,8 +55,8 @@ suites =
                     |> Expect.equal (Ok [ False ])
             , pure "arithmetic names its type when it is not Int (m4-refine-wrap.md §WR15)" <| \_ ->
                 Report.json (\_ -> Nothing)
-                    [ { refutedArgument | about = Obligation { kind = "the sum", text = "b + 1", width = "UInt8" } }
-                    , { refutedArgument | about = Obligation { kind = "the sum", text = "a + 1", width = "Int" } }
+                    [ { refutedArgument | about = Obligation { kind = "the sum", text = "b + 1", width = "UInt8", unfolded = "" } }
+                    , { refutedArgument | about = Obligation { kind = "the sum", text = "a + 1", width = "Int", unfolded = "" } }
                     ]
                     |> D.decodeString (D.field "goals" (D.array (D.maybe (D.at [ "about", "type" ] D.string))))
                     |> Expect.equal (Ok [ Just "UInt8", Nothing ])
@@ -101,7 +101,7 @@ suites =
                         goals =
                             [ { refutedArgument | requirement = "", here = "", facts = [], candidate = True }
                             , { refutedArgument | exact = Just "256", rewrite = Just "a < 255", notes = [ "first", "second" ] }
-                            , { refutedArgument | about = Obligation { kind = "the product", text = "a * b", width = "UInt16" }, exact = Just "" }
+                            , { refutedArgument | about = Obligation { kind = "the product", text = "a * b", width = "UInt16", unfolded = "" }, exact = Just "" }
                             ]
                     in
                     Report.json (\_ -> Nothing) goals
@@ -172,7 +172,7 @@ everyAbout =
     , OwnRefinements "f"
     , Invariant "go"
     , TypeInvariant "Ring"
-    , Obligation { kind = "the sum", text = "a + 1", width = "Int" }
+    , Obligation { kind = "the sum", text = "a + 1", width = "Int", unfolded = "" }
     , InvariantLost { kind = "the sum", text = "a + byteAt data i", width = "Int", loop = "go" }
     , InvariantLost { kind = "the product", text = "3 * i", width = "UInt16", loop = "foldl's step" }
     , Fallback { kind = "case", text = "_", meantReason = "", meantWords = "" }

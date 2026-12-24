@@ -244,13 +244,23 @@ opening goal undecided =
         TypeInvariant name ->
             stated ("Every `" ++ name ++ "` keeps this, so one made here must:")
 
-        Obligation { text, width = intType } ->
+        Obligation { text, width = intType, unfolded } ->
+            let
+                -- a sum a measure's unfolding does, shown at the call
+                -- (`m4-lemmas.md` §LM22)
+                what =
+                    if unfolded == "" then
+                        "`" ++ text ++ "`"
+
+                    else
+                        "`" ++ text ++ "`, which is what `" ++ unfolded ++ "` is by its definition,"
+            in
             [ Prose
                 (if undecided then
-                    "I could not decide whether `" ++ text ++ "` stays inside `" ++ intType ++ "` here:"
+                    "I could not decide whether " ++ what ++ " stays inside `" ++ intType ++ "` here:"
 
                  else
-                    "I cannot show that `" ++ text ++ "` stays inside `" ++ intType ++ "` here:"
+                    "I cannot show that " ++ what ++ " stays inside `" ++ intType ++ "` here:"
                 )
             ]
 

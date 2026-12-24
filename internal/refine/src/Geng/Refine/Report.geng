@@ -216,6 +216,12 @@ about a =
                         else
                             [ { key = "type", value = o.width } ]
                        )
+                    ++ (if o.unfolded == "" then
+                            []
+
+                        else
+                            [ { key = "unfolded", value = o.unfolded } ]
+                       )
                 )
 
         InvariantLost o ->
@@ -391,10 +397,11 @@ aboutDecoder =
                         D.map TypeInvariant (s "type")
 
                     "arithmetic" ->
-                        D.map3 (\k text width -> Obligation { kind = k, text = text, width = width })
+                        D.map4 (\k text width unfolded -> Obligation { kind = k, text = text, width = width, unfolded = unfolded })
                             (s "operation")
                             (s "written")
                             (D.maybe (s "type") |> D.map (Maybe.withDefault "Int"))
+                            (D.maybe (s "unfolded") |> D.map (Maybe.withDefault ""))
 
                     "invariant-lost" ->
                         D.map4 (\k text width loop -> InvariantLost { kind = k, text = text, width = width, loop = loop })

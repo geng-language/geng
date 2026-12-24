@@ -13,7 +13,8 @@ what `@lemma` would add and proposes it with `@reflect`; §LM18 asks.
 §LM19 builds the first part of the answer: a measure of an `Int` that calls
 itself, and lemmas about it proved by induction. §LM20 builds `@lemma`
 itself, with its answer written `({} where P)`. §LM21 writes the standard
-library's first axioms.
+library's first axioms. §LM22 shows a measure's arithmetic at the call
+that owes it.
 
 ## LM1 · The answer
 
@@ -1210,6 +1211,8 @@ the register:
 - the line is attributed to `useIt` at a span inside `twice`'s body;
 - the call reads `twice ((k - 1))`.
 
+§LM22 fixes both.
+
 ## LM21 · The standard library's first axioms (step 5, third part)
 
 Dbee18's first two axioms are written, in `core`'s `Set` and `Dict`:
@@ -1252,6 +1255,51 @@ Each module also imports `(<=)` from `Basics`, for the axiom's predicate.
 **Not yet:** that no value is a member of an empty container, the other
 half of §LM15's item. It is an axiom of the same kind, and none of these
 cases needs it.
+
+## LM22 · A measure's arithmetic, shown at the call
+
+§LM20 found two faults in how a measure's unfolding shows the arithmetic it
+owes, and they are fixed.
+
+**Owing it stays.** A call of a measure in code is unfolded: its body is
+walked with the parameter bound to the argument. A sum done there is owed,
+as any sum is, when a goal reaches it. Nothing else owes it:
+- the measure's declaration has no refinement of its own to reach it, so
+  `twice`'s `2 + twice (n - 1)` and `sides`'s `n + 1` owe nothing there;
+- the definition read as exact arithmetic, `twice k == 2 + twice (k - 1)`,
+  holds of the code only if the sum does not wrap.
+
+I tried first defining the call by the measure's definition alone, as a
+refinement's call is, and not walking the body. That dropped the
+obligation, and with it the soundness, and was undone. The same holds of a
+measure that does not call itself: `total` returning `sides s` owes
+`n + 1`, which was already so (`m4-refine-t1.md` TO14's "nothing in the
+body is a goal" is true of goals, not of the sums they reach).
+
+**What changed is how it is shown** (`corpus/refine/measure-arithmetic`):
+- A sum an unfolding did is owed at the call, with the call it comes from.
+  `Sum` and `Goal.Obligation` have a field `unfolded`, `""` for a sum the
+  program writes where it is owed. The report line is `Main.twiceOf 47:5
+  the sum 2 + twice (k - 1), in twice k unfolded, stays within Int:
+  refuted`, where it was `13:9`, a place in `twice`'s body. The error says
+  ``I cannot show that `2 + twice (k - 1)`, which is what `twice k` is by its
+  definition, stays inside `Int` here:`` over the call. The report's JSON
+  carries the call as `unfolded`, only when there is one.
+- The call names its argument as it is known at the call, `twice (k - 1)`,
+  and a local of another type by its name, `sides s`. A measure unfolded
+  inside another keeps its own call's name and takes the outer call's span.
+- A written sum's atom as a call's argument was put in parentheses twice,
+  by `renderLin` and again by `callArgShown`: `twice ((k - 1))`. It is put in
+  them once. That moved three recordings, each only by a pair of
+  parentheses: `bits-between`, `bits-predicates` (`Bitwise.and x (x - 1)`)
+  and `power-bases` (`pow 3 (k + 1)`).
+- The fact the unfolding adds is `from the definition of `twice``, where it
+  named the measure's key, `app:Main.twice`.
+
+**Not yet:** what a refused goal knows still names the body's `if` as `the
+case at 37:5`, and its test as `the test on line 37`, places in the
+measure's body. They are true, and the reader can find them, but a goal
+about `twiceOf` would read better without them.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

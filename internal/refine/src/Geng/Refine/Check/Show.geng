@@ -43,8 +43,9 @@ callArgShown state v =
                 written =
                     operand state l
             in
-            -- a call or a remainder as an argument, in parentheses
-            if isAtom l && String.contains " " written then
+            -- a call or a remainder as an argument, in parentheses, which
+            -- a written sum's atom has already (`m4-lemmas.md` §LM22)
+            if isAtom l && String.contains " " written && Basics.not (Array.any (isWrittenSum state) (Lin.variables l)) then
                 "(" ++ written ++ ")"
 
             else

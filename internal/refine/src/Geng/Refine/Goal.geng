@@ -72,7 +72,7 @@ type About
     | OwnRefinements String
     | Invariant String
     | TypeInvariant String
-    | Obligation { kind : String, text : String, width : String }
+    | Obligation { kind : String, text : String, width : String, unfolded : String }
     | InvariantLost { kind : String, text : String, width : String, loop : String }
     | Fallback { kind : String, text : String, meantReason : String, meantWords : String }
     | NotAFallback String
@@ -112,8 +112,12 @@ aboutText about =
         TypeInvariant name ->
             "the invariant of " ++ name
 
-        Obligation { kind, text, width } ->
-            kind ++ " " ++ text ++ " stays within " ++ width
+        Obligation { kind, text, width, unfolded } ->
+            if unfolded == "" then
+                kind ++ " " ++ text ++ " stays within " ++ width
+
+            else
+                kind ++ " " ++ text ++ ", in " ++ unfolded ++ " unfolded, stays within " ++ width
 
         InvariantLost { kind, text, width, loop } ->
             kind ++ " " ++ text ++ " stays within " ++ width ++ ", for " ++ loop ++ "'s invariant"
