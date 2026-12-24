@@ -91,10 +91,12 @@ shell cp script =
 
 
 {-| A shell that continues this program after a while, started before it is
-stopped. -}
+stopped. While the program is stopped it puts the terminal's modes back to
+cooked, as a shell with job control does when its job stops, so that the
+program's own raw again is the one seen after (m4-terminal.md §TU26). -}
 continueLater : Process.Permission -> Task x {}
 continueLater cp =
-    Process.spawn cp "sh" [ "-c", "sleep 0.5; kill -CONT $PPID" ] (Process.defaultSpawnOptions Ignored)
+    Process.spawn cp "sh" [ "-c", "sleep 0.5; stty icanon echo < /dev/tty; kill -CONT $PPID" ] (Process.defaultSpawnOptions Ignored)
         |> Task.map (\_ -> {})
         |> Task.onError (\_ -> Task.succeed {})
 

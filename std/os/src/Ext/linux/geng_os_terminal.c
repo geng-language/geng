@@ -107,7 +107,12 @@ static void stopping(int signo) {
     (void) signo;
     int saved = errno;
     restore_now();
-    kill(getpid(), SIGSTOP);
+    /* to this thread, not the process (`raise`, not `kill`): a signal for the
+     * process may be taken by another thread while this one runs on, and it
+     * made the terminal raw again before the stop, so the shell's cooked
+     * modes stood after `fg` (§TU26). SIGSTOP cannot be blocked, so this
+     * thread stops before `raise` returns, and runs on only when continued. */
+    raise(SIGSTOP);
     /* continued */
     if (is_raw) tcsetattr(0, TCSANOW, &raw_termios);
     errno = saved;
@@ -229,7 +234,8 @@ geng_cancel geng_os_terminal_suspend(geng_wait *wait) {
     sigset_t previous;
     block_ours(&previous);
     restore_now();
-    kill(getpid(), SIGSTOP);
+    /* this thread's own, as `stopping`'s is */
+    raise(SIGSTOP);
     if (is_raw) tcsetattr(0, TCSANOW, &raw_termios);
     pthread_sigmask(SIG_SETMASK, &previous, NULL);
     return geng_os_succeed(wait, geng_slot_U(0));

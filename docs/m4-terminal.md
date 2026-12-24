@@ -15,7 +15,8 @@ BEAM, and §TU17.2 answers its Q12 (Dgmk118); §TU18 builds it on Windows.
 answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
 answered (Dgmk120), §TU21 its writer, and §TU22 its probe. §TU23 surveys
 layer 2, the screen, and asks Q16 to Q19, which §TU23.7 answers (Dgmk121).
-§TU24 builds layer 2. §TU25 surveys layer 4, `TermUi`, and asks Q20 to Q24.
+§TU24 builds layer 2. §TU25 surveys layer 4, `TermUi`, and asks Q20 to Q24,
+which §TU25.8 answers (Dgmk122). §TU26 builds layer 4.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -2871,3 +2872,186 @@ help`'s pager. puritty is a second, larger program for later.
 - **Q24. The real program.** Leaning: a small `examples/inbox` here first,
   then puritty's settings.
 
+### TU25.8 · Decided
+
+**Dgmk122 · Layer 4 is a pure `ui` package with a runner per platform;
+`Command` moves into `core`; a program ends by `done`; the runtime takes
+Tab, Ctrl-Z and Ctrl-C when no handler does; the first real program is
+`examples/inbox`** (Gilbert, 2026-12-23; Q20 to Q24, as leaned).
+
+- **Q20.** `github.com/geng-language/terminal/ui` holds `TermUi`, pure.
+  `ui-node`, `ui-os` and `ui-beam` hold `TermUi.Node`, `TermUi.Os` and
+  `TermUi.Beam`, each with an `element`. All are in
+  `geng-language/terminal`.
+- **Q21.** `Command` and `Command.Internal` move from `std/browser` to
+  `std/core`, on `main`, and `Browser` imports them from there
+  (`browser.md` §BR25).
+- **Q22.** `done : model -> Maybe answer` is asked after each update, and
+  `element`'s task answers it once the terminal is put back.
+- **Q23.** With no handler for them: Tab and Shift-Tab move focus, Ctrl-Z
+  suspends, and Ctrl-C ends the program with status 130.
+- **Q24.** `examples/inbox` comes first, on all three runners and in both
+  placements. puritty's settings come later.
+
+
+## TU26 · Layer 4, the framework, built, 2026-12-23
+
+Built in `geng-language/terminal` (b783173) as Dgmk122 decided (§TU25.8): the pure
+package `ui`, the runners `ui-node`, `ui-os` and `ui-beam`, and
+`examples/inbox`. `Command` came into `core` first, on `main`
+(`browser.md` §BR25), and `terminal` took it by a merge.
+
+### TU26.1 · What is built
+
+- **`TermUi`**: the `Program` (`init`, `update`, `view`, `done`) and the
+  `Screen` a view gives, its `body`, `placement` (`Alternate` or
+  `Inline rows`), `mouse`, `title`, `printed`, `focus`, `onFocus`, `onKey`
+  and `onProblem`. The tree: `text`, `styled`, `paragraph` of `span`s,
+  `column` and `row` of `length`, `fill` and `percentage` parts, `block`,
+  `layers`, `centered`, `background`; `focusable`, `onKey`, `onClick`,
+  `map`; and the widgets that keep state by id, `list`, `scroll` and
+  `input`, with `keep`.
+- **`TermUi.Runtime`**, pure. `draw` lays a view out into a `Buffer` and
+  records each focusable node, click target and wheel target with its
+  rectangle; `handle` takes one decoded event and answers the messages, the
+  next runtime and the key nothing took. A key goes to the focused widget's
+  own keys first, then the `onKey`s around it from the inside out, then
+  the screen's, then Tab and Shift-Tab; a click to the topmost target under
+  it; the wheel to the list or scroll under it; a paste to a focused input.
+  State by id: focus, a list's highlight and top, a scroll's offset and an
+  input's caret, dropped for an id the frame did not draw unless it says
+  `keep`, and an id drawn twice is a problem the view's `onProblem` is
+  told, naming both places, with the second drawn with no state of its own.
+  When the focused node is gone, focus goes to the one drawn before it in
+  the last frame's order that is still drawn, else the first.
+- **`TermUi.Loop`**, the loop over a `Device`, the record of what a
+  platform gives: raw and back, the restore bytes, the size, input and
+  resizes as messages, writing, suspending and exiting. It takes the first
+  input, drains the rest, and for each event in turn handles it, updates,
+  and lays the view out again before the next; then it renders once, over
+  the last frame. Modes follow the screen: the alternate screen entered and
+  left, mouse reporting on and off, the title, and the restore bytes kept
+  in step. Inline, it asks the cursor's row (`CSI 6n`, waiting at most 1 s,
+  keeping what else came), makes room, and writes `printed`'s new lines
+  above the frame. Ctrl-C nothing took restores and exits with 130; Ctrl-Z
+  suspends and draws from nothing after. `done` answering `Just` draws the
+  last frame, puts the terminal back, and answers.
+- **The runners**, 60 to 90 lines each, are the `Device` for node, native
+  and the BEAM.
+- **`examples/inbox`**: a search input that filters forty messages, the
+  list, the selected message beside it in a scroll, `d` for a popup that
+  asks before deleting, Enter to end with the message's subject, and inline
+  a line printed above the frame for each delete. 316 lines, and a `main` of
+  about 50 for each platform.
+
+### TU26.2 · Where it differs from §TU25.5
+
+- **`element` takes the permissions.** D258 lets only the application call
+  a `@capability` (`Terminal.initialize`, `Node.getEnvironment`,
+  `Os.Terminal.initialize`, `Os.File.initialize`,
+  `Beam.Terminal.initialize`), so a runner cannot make its own:
+  `TermUi.Node.element { terminal, stdin }`, `TermUi.Os.element
+  { terminal, input }` and `TermUi.Beam.element permission`, each with the
+  program after. The inbox's `main`s are where they are made.
+- **The view decides, with no tasks.** §TU25.5 had the app reach the
+  runtime's state through `TermUi.focus id`, `scrollTo` and `viewport`. A
+  pure update has no way to send one to the runtime but a command, and a
+  command runs after the frame. What is built instead is §TU8.3's other
+  half: focus and a list's highlight are controlled when the view gives
+  them (`Screen.focus`, the list's `selected`), and the runtime then only
+  tells (`onFocus`, `onSelect`) and keeps what the view last drew. A
+  program that wants to scroll a pane gives it a new id, or a `list` with
+  `selected`. A scroll's offset and an input's caret are the runtime's.
+- **The last frame is kept as what drew it**, its screen, runtime and
+  size, not as cells. A `Buffer` cannot live in state that closures hold,
+  and the loop's state is held by its tasks. Drawing it again is pure and
+  gives the same cells, at the cost of a second `draw` per frame. That is
+  the shape §TU25.3 measured, which drew both views too: one view is 13 to
+  17% of the frame at 80 × 24, and 13 to 33% at 200 × 60.
+- **Laid out per event, rendered per batch.** A key in a batch is handled
+  against the view the one before it left, so Down then Enter, read
+  together, opens the row Down moved to. §TU25.3's measurement is why this
+  is affordable: `draw` costs 69 µs of the 545 µs frame on node.
+- **One module, `TermUi`,** where §TU25.5 named `TermUi.Attributes` and
+  `TermUi.Events` too: the handlers are four functions and fit beside the
+  tree.
+
+### TU26.3 · Found while building
+
+- **A pasted new line is CR.** tmux pastes a new line as `\r`, as a
+  terminal sends Enter, and the input dropped it as a control character.
+  Each of `\r\n`, `\n` and `\r` is now a space.
+- **The wrapper dropped indentation.** It dropped spaces at the start of
+  every row, so `"a\n  b"` lost its two spaces. A wrapped row never starts
+  with a space anyway, since the run of spaces a row breaks at is dropped,
+  so the check could only ever drop indentation. It is gone, and the
+  documentation says which spaces are dropped.
+- **Native `suspend` came back cooked after `fg`.** `Os.Terminal`'s
+  `suspend`, and its `SIGTSTP` handler, stopped the process with
+  `kill(getpid(), SIGSTOP)` and made the terminal raw again on the next
+  line. Under strace the next line ran before the stop: a signal sent to
+  the process may be taken by another of its threads while the sending one
+  runs on. bash, seeing its job stop, puts its own cooked modes back, and
+  then nothing made the terminal raw after `fg`: the inbox echoed `^[`
+  for Escape. stty read the pane cooked after `fg` and still cooked 2 s
+  later on native, and raw on node and the BEAM. Both places now stop with
+  `raise(SIGSTOP)`, which is this thread's own and cannot be blocked, so
+  the thread stops before `raise` returns. `corpus/accept/os-terminal`'s
+  continuing shell now puts cooked modes back while the program is stopped,
+  as job control does. On the old C, both its suspend rows read
+  `icanon echo` where `-icanon -echo` is expected; on the new one the case
+  passes three runs in three on `geng-c`, and on `geng-c-gc` and
+  `geng-c-gcc`. `sh -c` with no job control is why the row passed before.
+
+### TU26.4 · Tested
+
+- **42 tests in `tests/src/Test/Ui.geng`**, in the `terminal-ansi` suite
+  with the 123 before them, 165 in all, which pass on node, the BEAM and
+  native (`suites.py`'s `terminal-ansi`, `-beam` and `-native`):
+  - drawing (7), focus and keys (8), widgets (13) and the mouse (4), on
+    `TermUi.Runtime` with no terminal, reading the buffer's cells and
+    styles;
+  - the loop (10), on a fake `Device` that records what it is asked and
+    plays a script of reads and resizes 20 ms apart, its writes fed to
+    `vt` and its screen and cursor read back: inline below the row the
+    terminal answers, the drain into one frame, a key per event against
+    the last one's view, the alternate screen entered and left, Ctrl-C
+    taken and not, Ctrl-Z, a resize, and mouse mode with the restore bytes.
+- **36 mutations of `ui`**, of focus, the key chain, controlled values,
+  the list, the input, the scroll, the click order, the wrapper, the
+  border's title, Ctrl-C and Ctrl-Z, the drain, the restore bytes, the
+  inline row and line, the mouse mode, the alternate screen, the relayout,
+  `printed`, and the suspend's redraw. The first run left ten standing:
+  - eight wanted a test that tells them apart (focus going to the first
+    rather than the one before, the key chain outside in, a controlled
+    focus or highlight moved by the runtime, typing at the end, the caret
+    and a scroll left past a shortened value, the inline row ignored);
+  - one, the wrapper's dropped spaces, was the bug in §TU26.3;
+  - one, a resize drawn over the last frame, could not fail:
+    `Render.render` already draws a frame of another size from nothing,
+    so the loop's own check was taken out.
+
+  Ten tests were added for them and for the CR paste, which is why the suite
+  went from 155 to 165. The wrapper's mutation was turned round, putting the
+  dropped spaces back, and one for the CR was added. All 36 are caught, 34
+  by a failing test and two by a test that never ends (focus never given,
+  Ctrl-C never taken).
+- **`examples/inbox/pty.py`**: the inbox on a pseudo-terminal, in a tmux on
+  a socket of its own, on each runner. The alternate screen and inline,
+  each typing a search, Tab, Down, a delete through the popup and Enter,
+  with the answer printed and the prompt back; Ctrl-C, with status 130 and
+  the alternate screen left; Ctrl-Z, `fg`, and Escape read after it; a
+  resize to 70 by 24; a paste with a new line in it, typed into the search
+  as text; and a click on the third message, shown beside the list. 21 of
+  21 pass, after the native suspend's fix.
+
+### TU26.5 · What is left
+
+- **The input's selection**, and a scrollbar for `scroll`, which §TU25.5
+  listed with the first widgets.
+- **`onScroll`** for any node: the wheel reaches only lists and scrolls.
+- **A random tree against `vt`**, §TU25.6's property test, and **the
+  inbox replayed by the simulator** (`m4-simulation.md`).
+- **`pty.py` in a gate.** It needs tmux and the three builds; for now it is
+  run by hand.
+- **puritty's settings**, the second program (Q24).
