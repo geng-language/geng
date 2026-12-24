@@ -1,18 +1,23 @@
 module Geng.Front.Canonical.Show exposing
-    ( docs
+    ( class
+    , docs
     , expr
+    , instanceKey
+    , integer
     , locatedName
     , moduleName
     , module_
+    , nodeId
     , region
     , type_
+    , union
     , zeroBased
     )
 
 {-| A canonical module as the binary's derived `Show` writes it: the text of
 `GENG_DUMP_CANONICAL`'s `.can.txt` (geng-lang `m4-self-host.md` §SH40).
 
-@docs module_, docs, expr, type_, region, moduleName, locatedName, zeroBased
+@docs module_, docs, expr, type_, region, moduleName, locatedName, zeroBased, class, instanceKey, nodeId, union, integer
 
 -}
 
@@ -188,6 +193,7 @@ definition d =
                 ]
 
 
+{-| -}
 nodeId : Int -> Shows
 nodeId id =
     S.constructor "NodeId" [ S.int id ]
@@ -503,6 +509,7 @@ freeVarsShow vars =
     nameMap (\classes -> S.list (Array.map class classes)) vars
 
 
+{-| -}
 class : Can.Class -> Shows
 class c =
     S.constructor "Class" [ moduleName c.home, S.utf8 c.name ]
@@ -549,6 +556,7 @@ aliasType a =
 -- UNIONS, ALIASES, CLASSES, INSTANCES, OPERATORS
 
 
+{-| -}
 union : Can.Union -> Shows
 union u =
     S.record "Union"
@@ -597,6 +605,7 @@ classDecl c =
         ]
 
 
+{-| -}
 instanceKey : Can.InstanceKey -> Shows
 instanceKey k =
     S.constructor "InstanceKey" [ class k.class, moduleName k.home, S.utf8 k.name ]

@@ -83,8 +83,9 @@ compile platform application pkg ifaces modul =
     (elaboration, solved', nodeTypes', coreNodeTypes') <-
       resolveInstances modul ifaces canonical defaults solved nodeTypes coreNodeTypes
     let annotations = withContexts canonical (Resolve._inferred elaboration) solved'
+    () <- dumpElaboration platform canonical elaboration annotations
     () <- nitpick canonical
-    () <- checkLiterals literalWidths
+    () <- checkLiterals (Can._name canonical) literalWidths
     () <- checkMain platform modul annotations canonical
     let core = Lower.lower platform annotations nodeTypes' coreNodeTypes' elaboration canonical
     () <- dumpCore canonical core
@@ -117,7 +118,7 @@ laterTimes platform application pkg ifaces modul canonical (Type.Solved solved n
                     checks =
                       [ checkCapabilities application pkg ifaces canonical,
                         nitpick canonical,
-                        checkLiterals literalWidths,
+                        checkLiterals home literalWidths,
                         checkMain platform modul annotations canonical
                       ]
                 checked <- FrontTimes.forced (return checks) (return . sum . map outcome)
@@ -185,7 +186,7 @@ checkCapabilities :: Bool -> Pkg.Name -> Map.Map ModuleName.Raw I.Interface -> C
 checkCapabilities application pkg ifaces canonical =
   case Capability.check application pkg ifaces canonical of
     [] -> Right ()
-    e : es -> Left (E.BadCapabilities (NE.List e es))
+    e : es -> refuse (Can._name canonical) "capabilities" (NE.List e es) (E.BadCapabilities (NE.List e es))
 
 canonicalize :: Pkg.Name -> Map.Map ModuleName.Raw I.Interface -> Src.Module -> Either E.Error Can.Module
 canonicalize pkg ifaces modul =
@@ -297,7 +298,7 @@ resolveInstances modul ifaces canonical defaults solved nodeTypes coreNodeTypes 
           Resolve.Answered elaboration ->
             Right (elaboration, anns, types, cores)
           Resolve.Refused errors ->
-            Left (E.BadInstances (Localizer.fromModule modul) errors)
+            refuse (Can._name canonical) "instances" errors (E.BadInstances (Localizer.fromModule modul) errors)
           Resolve.Defaulted subs ->
             let types' = foldr closeNodes types subs
              in ask (foldr closeAnnotation anns subs) types' (lowerClosed types' subs cores)
@@ -451,8 +452,49 @@ dumpCanonical canonical =
 -- complete one. Nothing is dropped any more — the manager went to Core at C17
 -- and the ports at C18 — so the trailer is gone with the function that computed
 -- it.
+-- | The elaboration and the annotations it completes, if @GENG_DUMP_SOLVE@
+-- names a directory (geng-lang @m4-self-host.md@ §SH44).
+dumpElaboration :: P.Platform -> Can.Module -> Resolve.Elaboration -> Map.Map Name.Name Can.Annotation -> Either E.Error ()
+dumpElaboration platform canonical elaboration annotations =
+  case SolveDump.directory of
+    Just dir
+      | not SolveDump.timesOnly ->
+          unsafePerformIO $
+            do
+              SolveDump.writeElaboration dir (Can._name canonical) elaboration annotations
+              SolveDump.writePlatform dir (Can._name canonical) platform
+              return (Right ())
+    _ ->
+      Right ()
+
+-- | A refusal after the solve, its errors written first if @GENG_DUMP_SOLVE@
+-- names a directory: which phase refused, and the 'show' of what it found.
+refuse :: Show e => ModuleName.Canonical -> String -> e -> E.Error -> Either E.Error a
+refuse home phase errors err =
+  case SolveDump.directory of
+    Just dir
+      | not SolveDump.timesOnly ->
+          unsafePerformIO $
+            do
+              SolveDump.writeRefusal dir home phase errors
+              return (Left err)
+    _ ->
+      Left err
+
 dumpCore :: Can.Module -> Core.Module -> Either E.Error ()
 dumpCore canonical core =
+  case SolveDump.directory of
+    Just dir
+      | not SolveDump.timesOnly ->
+          unsafePerformIO $
+            do
+              SolveDump.writeCore dir (Can._name canonical) (Wire.encode core)
+              return (dumpCoreText canonical core)
+    _ ->
+      dumpCoreText canonical core
+
+dumpCoreText :: Can.Module -> Core.Module -> Either E.Error ()
+dumpCoreText canonical core =
   case Dump.moduleDir of
     Nothing ->
       Right ()
@@ -486,14 +528,14 @@ dumpCore canonical core =
 -- against a constant the lowering picked the width of. So a pattern at a
 -- variable is refused rather than lowered at @Int@, and so is one at a float
 -- type, which the backend had no pattern for at all.
-checkLiterals :: [(Type.LiteralSite, A.Region, Integer, Maybe Name.Name)] -> Either E.Error ()
-checkLiterals widths =
+checkLiterals :: ModuleName.Canonical -> [(Type.LiteralSite, A.Region, Integer, Maybe Name.Name)] -> Either E.Error ()
+checkLiterals home widths =
   -- Sorted, because the solver visits a module in constraint order and not in
   -- source order — a `CLet` body before the definitions after it — and a person
   -- reading six of these wants them the way the file is written.
   case List.sortOn sourceOrder (Maybe.mapMaybe checkLiteral widths) of
     [] -> Right ()
-    e : es -> Left (E.BadLiterals (NE.List e es))
+    e : es -> refuse home "literals" (NE.List e es) (E.BadLiterals (NE.List e es))
 
 sourceOrder :: Literal.Error -> (Word16, Word16)
 sourceOrder err =
@@ -549,7 +591,7 @@ nitpick canonical =
     Right () ->
       Right ()
     Left errors ->
-      Left (E.BadPatterns errors)
+      refuse (Can._name canonical) "patterns" errors (E.BadPatterns errors)
 
 -- | The three rejections the old pipeline used to make on the way past.
 --
@@ -563,4 +605,4 @@ checkMain platform modul annotations canonical =
     Right () ->
       Right ()
     Left err ->
-      Left (E.BadMains (Localizer.fromModule modul) (OneOrMore.one err))
+      refuse (Can._name canonical) "main" err (E.BadMains (Localizer.fromModule modul) (OneOrMore.one err))

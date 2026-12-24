@@ -1,0 +1,114 @@
+module Geng.Front.Nitpick.Main exposing (Error(..), check, show)
+
+{-| `Nitpick/Main.hs`: a module's `main` is one its platform can run, and is
+not in a recursive group (geng-lang `m4-self-host.md` §SH44, D72, D619);
+shown as the binary's `.refused.txt` shows `Reporting.Error.Main.Error`.
+
+@docs check, Error, show
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Show as CanShow
+import Geng.Front.Lower.Module as Lower
+import Geng.Front.Resolve.Show as ResolveShow
+import Geng.Front.Show as S exposing (Shows)
+import Geng.Solve.Type as T exposing (CanType)
+
+
+{-| `Reporting.Error.Main.Error`. -}
+type Error
+    = BadType { region : Can.Region, tipe : CanType, allowed : Array String }
+    | BadCycle { region : Can.Region, name : String, others : Array String }
+    | BadTask { region : Can.Region, tipe : CanType, badErr : Bool, badAnswer : Bool }
+    | MainOnHost Can.Region
+
+
+{-| The first `main` that is wrong, in declaration order. -}
+check : Lower.Platform -> Dict String T.Annotation -> Can.Module -> Maybe Error
+check platform annotations modul =
+    go platform annotations modul.decls
+
+
+go : Lower.Platform -> Dict String T.Annotation -> Can.Decls -> Maybe Error
+go platform annotations decls =
+    when decls is
+        Can.Declare d ->
+            if defName d.def == "main" then
+                when mainType platform annotations (defRegion d.def) is
+                    Just err ->
+                        Just err
+
+                    Nothing ->
+                        go platform annotations d.rest
+
+            else
+                go platform annotations d.rest
+
+        Can.DeclareRec d ->
+            when Array.findFirst (\x -> defName x == "main") (Array.pushFirst d.def d.defs) is
+                Nothing ->
+                    go platform annotations d.rest
+
+                Just found ->
+                    Just (BadCycle { region = defRegion found.value, name = defName d.def, others = Array.map defName d.defs })
+
+        Can.SaveTheEnvironment ->
+            Nothing
+
+
+mainType : Lower.Platform -> Dict String T.Annotation -> Can.Region -> Maybe Error
+mainType platform annotations region =
+    when Lower.mainOf platform annotations is
+        Lower.NoMain ->
+            Nothing
+
+        Lower.IsMain ->
+            Nothing
+
+        Lower.NotRunnable n ->
+            Just (BadType { region = region, tipe = n.tipe, allowed = n.allowed })
+
+        Lower.BadTask b ->
+            Just (BadTask { region = region, tipe = b.tipe, badErr = b.badErr, badAnswer = b.badAnswer })
+
+        Lower.MainOnHost ->
+            Just (MainOnHost region)
+
+
+defName : Can.Def -> String
+defName d =
+    when d is
+        Can.Def x ->
+            x.name.value
+
+        Can.TypedDef x ->
+            x.name.value
+
+
+defRegion : Can.Def -> Can.Region
+defRegion d =
+    when d is
+        Can.Def x ->
+            x.name.region
+
+        Can.TypedDef x ->
+            x.name.region
+
+
+{-| -}
+show : Error -> Shows
+show err =
+    when err is
+        BadType e ->
+            S.constructor "BadType" [ CanShow.region e.region, ResolveShow.canType e.tipe, S.list (Array.map S.haskellString e.allowed) ]
+
+        BadCycle e ->
+            S.constructor "BadCycle" [ CanShow.region e.region, S.haskellString e.name, S.list (Array.map S.haskellString e.others) ]
+
+        BadTask e ->
+            S.constructor "BadTask" [ CanShow.region e.region, ResolveShow.canType e.tipe, S.bool e.badErr, S.bool e.badAnswer ]
+
+        MainOnHost region ->
+            S.constructor "MainOnHost" [ CanShow.region region ]

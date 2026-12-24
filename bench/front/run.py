@@ -256,12 +256,22 @@ def driver(kind: str, front: Path, heap: int) -> list[str]:
     return ["sh", "-c", f'ulimit -s 1048576 && exec "{run.devbox_bin() / "node"}" --stack-size=1000000 --max-old-space-size={heap} "{front}"']
 
 
+# An elaboration whose text is longer than this is not written by the driver
+# (puritty's `Main`'s is a gigabyte, which node cannot hold): its Core is
+# compared instead.
+ELAB_LIMIT = 256 * 1024 * 1024
+
+
+def elab_flag(binary: Path) -> str:
+    return "\t-elab" if binary.exists() and binary.stat().st_size > ELAB_LIMIT else ""
+
+
 def canonicalize(kind: str, front: Path, case: Path, entries: list[tuple[str, str]]) -> str:
     out = OUT / kind / case.relative_to(DUMPS)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     listing = out / "modules.tsv"
-    listing.write_text("".join(f"{p}\t{m}\n" for p, m in entries))
+    listing.write_text("".join(f"{p}\t{m}{elab_flag(case / p / (m + '.elab.txt'))}\n" for p, m in entries))
     env = {**os.environ, "FRONT_IN": str(case), "FRONT_OUT": str(out), "FRONT_LIST": str(listing)}
     # puritty's `Main` shows as 664 MB of text, which with its constraint
     # solved takes 19.4 GB on node.
@@ -291,10 +301,11 @@ def first_byte(want: bytes, got: bytes) -> str:
     return f"{len(want)} bytes, the port's {len(got)}, first apart at byte {n}"
 
 
-def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]]]:
+def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]]]:
     """One driver's canonical modules, the constraints of those the binary
-    solved, and what `Geng.Solve` made of the port's constraint: each how
-    many are the same, and what differs."""
+    solved, what `Geng.Solve` made of the port's constraint, the instances
+    resolved where the binary resolved them, and the Core where it lowered
+    (§SH44): each how many are the same, and what differs."""
     by_case = collections.defaultdict(list)
     for case, package, name in modules():
         by_case[case].append((package, name))
@@ -303,6 +314,8 @@ def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], t
     same, differ = 0, []
     solved, unsolved = 0, []
     right, wrong = 0, []
+    resolved, unresolved = 0, []
+    lowered, unlowered = 0, []
     for case, entries in by_case.items():
         if failed[case]:
             differ.append(f"{case.relative_to(DUMPS)}: the driver failed: {failed[case][:400]}")
@@ -338,7 +351,53 @@ def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], t
                         wrong.append(f"{label}.solved.txt: {first_difference(text.read_bytes(), mine.read_bytes())}")
                     else:
                         right += 1
-    return (same, differ), (solved, unsolved), (right, wrong)
+                verdict = resolution(case / package, out / package, name)
+                if verdict is None:
+                    pass
+                elif verdict:
+                    unresolved.append(f"{label}{verdict}")
+                else:
+                    resolved += 1
+                core = case / package / (name + ".core.pb")
+                if core.exists():
+                    mine = out / package / (name + ".core.pb")
+                    if not mine.exists():
+                        other = out / package / (name + ".core.txt")
+                        unlowered.append(f"{label}.core.pb: nothing written" + (f": {other.read_text()[:300]}" if other.exists() else ""))
+                    elif mine.read_bytes() != core.read_bytes():
+                        unlowered.append(f"{label}.core.pb: {first_byte(core.read_bytes(), mine.read_bytes())}")
+                    else:
+                        lowered += 1
+    return (same, differ), (solved, unsolved), (right, wrong), (resolved, unresolved), (lowered, unlowered)
+
+
+PORTED = (b"instances", b"capabilities", b"patterns", b"literals", b"main")
+
+
+def resolution(binary: Path, driver: Path, name: str) -> str | None:
+    """`None` where the binary wrote nothing after the solve that the port
+    makes (§SH44), `""` where the driver wrote what the binary did, and what
+    differs otherwise: `.elab.txt`, and `.refused.txt` when the phase that
+    refused is one ported."""
+    wanted = []
+    if elab_flag(binary / (name + ".elab.txt")):
+        pass
+    elif (binary / (name + ".elab.txt")).exists():
+        wanted.append(".elab.txt")
+    refused = binary / (name + ".refused.txt")
+    if refused.exists() and refused.read_bytes().split(b"\n", 1)[0] in PORTED:
+        wanted.append(".refused.txt")
+    if not wanted:
+        return None
+    for suffix in wanted:
+        want = binary / (name + suffix)
+        mine = driver / (name + suffix)
+        if not mine.exists():
+            other = [s for s in (".elab.txt", ".refused.txt") if (driver / (name + s)).exists()]
+            return f"{suffix}: nothing written" + (f", but {other[0]}" if other else "")
+        if mine.read_bytes() != want.read_bytes():
+            return f"{suffix}: {first_difference(want.read_bytes(), mine.read_bytes())}"
+    return ""
 
 
 # TIMES
@@ -423,7 +482,7 @@ def main() -> int:
     drivers = build(args.native or args.times)
     failed = False
     for kind, front in drivers.items():
-        (same, differ), (solved, unsolved), (right, wrong) = compare(kind, front, jobs)
+        (same, differ), (solved, unsolved), (right, wrong), (resolved, unresolved), (lowered, unlowered) = compare(kind, front, jobs)
         print(f"{kind}: {same} of {same + len(differ)} modules the same")
         for d in differ[: args.show]:
             print(f"  {d}")
@@ -433,7 +492,13 @@ def main() -> int:
         print(f"{kind}: {right} of {right + len(wrong)} solves the same")
         for d in wrong[: args.show]:
             print(f"  {d}")
-        failed = failed or bool(differ or unsolved or wrong)
+        print(f"{kind}: {resolved} of {resolved + len(unresolved)} resolves the same")
+        for d in unresolved[: args.show]:
+            print(f"  {d}")
+        print(f"{kind}: {lowered} of {lowered + len(unlowered)} lowerings the same")
+        for d in unlowered[: args.show]:
+            print(f"  {d}")
+        failed = failed or bool(differ or unsolved or wrong or unresolved or unlowered)
     if args.times:
         report_times(list(drivers))
     return 1 if failed else 0

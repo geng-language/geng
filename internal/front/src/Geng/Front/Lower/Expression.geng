@@ -1,0 +1,2095 @@
+module Geng.Front.Lower.Expression exposing
+    ( Env
+    , bindName
+    , ctorNamed
+    , decodeText
+    , def
+    , definitionBinder
+    , expr
+    , fieldElement
+    , freeLocals
+    , globals
+    , named
+    , signatures
+    , span
+    , typed
+    , witnessRecordBind
+    , zeroSpan
+    )
+
+{-| `Core/Lower/Expression.hs`: canonical expressions, definitions and
+patterns as Core (geng-lang `m4-self-host.md` §SH44, `core.md` C2).
+
+Every node's type is the solver's, by node id: its Core type as the solve
+built it, or, for a node defaulting closed, its `CanType` lowered again. A
+use of a constrained name takes the witnesses `Geng.Front.Resolve` gave it,
+and a constrained definition binds its own (§G26). A pattern argument is a
+generated binder, `$0`, `$1`, with a `case` around the body; a constructor
+is saturated, and eta-expanded where it is not applied; `Debug.todo` is a
+crash (D335); `&&` and `||` are a `case` (D344); a `let` run is grouped and
+put in C14's order, by where each item is written (D941); a record's fields
+are evaluated in the order written (D934).
+
+@docs Env, expr, def, decodeText, definitionBinder, signatures, typed, named, ctorNamed, fieldElement, witnessRecordBind, span, zeroSpan, bindName, freeLocals, globals
+
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Float32
+import Geng.Core as Core
+import Geng.Core.Order as Order
+import Geng.Core.Prim as Prim
+import Geng.Front.Canonical as Can
+import Geng.Front.Constrain.Type as G
+import Geng.Front.Literal as Literal
+import Geng.Front.Lower.Type exposing (annotation, lowerType)
+import Geng.Front.Resolve as Resolve exposing (Witness(..))
+import Geng.Solve.Type as T exposing (CanType(..))
+import Int64
+import Set exposing (Set)
+import UInt32
+import UInt64
+
+
+-- ENVIRONMENT
+
+
+{-| What the lowering reads beside the module: the solver's types, by node,
+as `CanType` and as Core; the elaboration; and how many record literals
+and updates the node being lowered sits in a field of, which names the
+binders `writtenOrder` invents.
+-}
+type alias Env =
+    { types : Dict Int CanType
+    , coreTypes : Dict Int Core.Type
+    , uses : Dict Int Resolve.Use
+    , params : Dict Int (Array Resolve.Param)
+    , inferred : Dict Int Resolve.Context
+    , recordDepth : Int
+    }
+
+
+canTypeOf : Env -> Int -> CanType
+canTypeOf env nid =
+    when Dict.get nid env.types is
+        Just tipe ->
+            tipe
+
+        Nothing ->
+            TVar ("$untyped" ++ String.fromInt nid)
+
+
+typeOf : Env -> Int -> Core.Type
+typeOf env nid =
+    when Dict.get nid env.coreTypes is
+        Just tipe ->
+            tipe
+
+        Nothing ->
+            lowerType (canTypeOf env nid)
+
+
+typeOfExpr : Env -> Can.Expr -> Core.Type
+typeOfExpr env e =
+    typeOf env e.id
+
+
+paramsOf : Env -> Int -> Array Resolve.Param
+paramsOf env nid =
+    Maybe.withDefault [] (Dict.get nid env.params)
+
+
+{-| A region as a span into the module's own file, 0. -}
+span : Can.Region -> Core.Span
+span region =
+    { file = UInt32.fromInt 0
+    , startRow = UInt32.fromInt region.start.row
+    , startCol = UInt32.fromInt region.start.col
+    , endRow = UInt32.fromInt region.end.row
+    , endCol = UInt32.fromInt region.end.col
+    }
+
+
+{-| -}
+zeroSpan : Core.Span
+zeroSpan =
+    let
+        z =
+            UInt32.fromInt 0
+    in
+    { file = z, startRow = z, startCol = z, endRow = z, endCol = z }
+
+
+at : Core.Type -> Core.Span -> Core.Node -> Core.Expr
+at tipe sp node =
+    { node = node, type_ = tipe, span = sp }
+
+
+-- NAMES
+
+
+core : String -> Can.ModuleName
+core name =
+    { package = "core", module_ = name }
+
+
+basics : Can.ModuleName
+basics =
+    core "Basics"
+
+
+qual : Can.ModuleName -> String -> Core.QualName
+qual home name =
+    { home = home, name = name }
+
+
+tcon : Can.ModuleName -> String -> Array Core.Type -> Core.Type
+tcon home name args =
+    Core.tCon { name = qual home name, args = args }
+
+
+boolType : Core.Type
+boolType =
+    tcon basics "Bool" []
+
+
+orderType : Core.Type
+orderType =
+    tcon basics "Order" []
+
+
+stringType : Core.Type
+stringType =
+    tcon (core "String") "String" []
+
+
+arrayOf : Core.Type -> Core.Type
+arrayOf element =
+    tcon (core "Array") "Array" [ element ]
+
+
+handleType : Core.Type
+handleType =
+    tcon (core "Extern") "Handle" []
+
+
+entryType : Core.Type
+entryType =
+    Core.tRecord { fields = [ { field = "name", type_ = stringType }, { field = "value", type_ = stringType } ], row = Nothing, alias = Nothing }
+
+
+generated : Int -> String
+generated index =
+    "$" ++ String.fromInt index
+
+
+variable : Core.Span -> Core.Binder -> Core.Expr
+variable sp b =
+    at b.type_ sp (Core.EVar b.name)
+
+
+binder : String -> Core.Type -> Core.Span -> Core.Binder
+binder name tipe sp =
+    { name = name, type_ = tipe, span = sp }
+
+
+-- WITNESSES
+
+
+witness : Core.Span -> Witness -> Core.Expr
+witness sp w =
+    when w is
+        FromParam p ->
+            at (lowerType p.tipe) sp (Core.EVar p.name)
+
+        FromInstance i ->
+            let
+                table =
+                    lowerType i.tipe
+
+                global =
+                    at table sp (Core.EGlobal (qual i.home i.name))
+            in
+            if Array.isEmpty i.args then
+                global
+
+            else
+                at table sp (Core.EWitApp { fn = global, args = Array.map (witness sp) i.args })
+
+        FromRecord r ->
+            recordWitness sp r.class r.fields (lowerType r.actual) (lowerType r.tipe)
+
+        FromInbound b ->
+            checkWitness sp "Inbound" "check" "inbound" b.holes (\subject -> Core.tFun { args = [ stringType, handleType ], result = subject }) (lowerType b.actual)
+
+        FromOutbound b ->
+            checkWitness sp "Outbound" "out" "outbound" b.holes (\subject -> Core.tFun { args = [ subject ], result = handleType }) (lowerType b.actual)
+
+        FromMigrate b ->
+            checkWitness sp "Migrate" "check" "migrate" b.holes (\subject -> Core.tFun { args = [ stringType, handleType ], result = subject }) (lowerType b.actual)
+
+
+{-| The table for `Inbound t`, `Outbound t` or `Migrate t` the compiler
+supplies (D422, D428, D458): `{ inbound = Inbound.check h1 … hn }`, the
+reference typed at `t`, each `hi` a hole's own method.
+-}
+checkWitness : Core.Span -> String -> String -> String -> Array { hole : CanType, witness : Witness } -> (Core.Type -> Core.Type) -> Core.Type -> Core.Expr
+checkWitness sp moduleName function methodName holes typed_ subject =
+    let
+        checkType =
+            typed_ subject
+
+        tipe =
+            Core.tRecord { fields = [ { field = methodName, type_ = checkType } ], row = Nothing, alias = Nothing }
+
+        handed =
+            Array.map (\h -> method sp methodName h.witness) holes
+
+        reference t =
+            at t sp (Core.EGlobal (qual (core moduleName) function))
+
+        value =
+            if Array.isEmpty handed then
+                reference checkType
+
+            else
+                at checkType sp (Core.EApp { fn = reference (Core.tFun { args = Array.map .type_ handed, result = checkType }), args = handed })
+    in
+    at tipe sp (Core.ERecord { fields = [ { field = methodName, value = value } ] })
+
+
+{-| The method table for a record type, written out at its use (§G38). -}
+recordWitness : Core.Span -> Can.Class -> Array { name : String, witness : Witness } -> Core.Type -> Core.Type -> Core.Expr
+recordWitness sp cls fs subject tipe =
+    if cls.name == "Ord" then
+        at tipe sp (Core.ERecord { fields = [ { field = "compare", value = ordMethod sp fs subject } ] })
+
+    else if cls.name == "Inspect" then
+        at tipe
+            sp
+            (Core.ERecord
+                { fields =
+                    [ { field = "inspect", value = inspectMethod sp fs subject }
+                    , { field = "inspectAnnotation", value = noAnnotation sp subject }
+                    ]
+                }
+            )
+
+    else
+        at tipe sp (Core.ERecord { fields = [ { field = "eq", value = eqMethod sp fs subject } ] })
+
+
+eqMethod : Core.Span -> Array { name : String, witness : Witness } -> Core.Type -> Core.Expr
+eqMethod sp fs subject =
+    let
+        compare_ f =
+            at boolType sp (Core.EApp { fn = method sp "eq" f.witness, args = [ access sp subject witLeft f.name, access sp subject witRight f.name ] })
+    in
+    lambda2 sp subject boolType (conjunction sp (Array.map compare_ fs))
+
+
+ordMethod : Core.Span -> Array { name : String, witness : Witness } -> Core.Type -> Core.Expr
+ordMethod sp fs subject =
+    let
+        compare_ f =
+            at orderType sp (Core.EApp { fn = method sp "compare" f.witness, args = [ access sp subject witLeft f.name, access sp subject witRight f.name ] })
+    in
+    lambda2 sp subject orderType (firstUnequal sp (Array.map compare_ fs))
+
+
+inspectMethod : Core.Span -> Array { name : String, witness : Witness } -> Core.Type -> Core.Expr
+inspectMethod sp fs subject =
+    let
+        entry f =
+            at entryType
+                sp
+                (Core.ERecord
+                    { fields =
+                        [ { field = "name", value = at stringType sp (Core.ELit (Core.LString f.name)) }
+                        , { field = "value", value = at stringType sp (Core.EApp { fn = method sp "inspect" f.witness, args = [ access sp subject witLeft f.name ] }) }
+                        ]
+                    }
+                )
+
+        entries =
+            at (arrayOf entryType) sp (Core.EArray { items = Array.map entry fs })
+
+        called =
+            at stringType sp (Core.EApp { fn = at (Core.tFun { args = [ arrayOf entryType ], result = stringType }) sp (Core.EGlobal (qual (core "Inspect") "record")), args = [ entries ] })
+    in
+    at (Core.tFun { args = [ subject ], result = stringType }) sp (Core.ELam { binders = [ binder witLeft subject sp ], body = called })
+
+
+noAnnotation : Core.Span -> Core.Type -> Core.Expr
+noAnnotation sp subject =
+    let
+        proxy =
+            tcon (core "Inspect") "Proxy" [ subject ]
+
+        maybeString =
+            tcon (core "Maybe") "Maybe" [ stringType ]
+    in
+    at (Core.tFun { args = [ proxy ], result = maybeString })
+        sp
+        (Core.ELam { binders = [ binder witLeft proxy sp ], body = at maybeString sp (Core.EGlobal (qual (core "Inspect") "none")) })
+
+
+witLeft : String
+witLeft =
+    "$el"
+
+
+witRight : String
+witRight =
+    "$er"
+
+
+access : Core.Span -> Core.Type -> String -> String -> Core.Expr
+access sp subject side field =
+    at (fieldType subject field) sp (Core.EAccess { base = at subject sp (Core.EVar side), field = field })
+
+
+lambda2 : Core.Span -> Core.Type -> Core.Type -> Core.Expr -> Core.Expr
+lambda2 sp subject result body =
+    at (Core.tFun { args = [ subject, subject ], result = result }) sp (Core.ELam { binders = [ binder witLeft subject sp, binder witRight subject sp ], body = body })
+
+
+method : Core.Span -> String -> Witness -> Core.Expr
+method sp name w =
+    let
+        table =
+            witness sp w
+    in
+    at (fieldType table.type_ name) sp (Core.EAccess { base = table, field = name })
+
+
+conjunction : Core.Span -> Array Core.Expr -> Core.Expr
+conjunction sp conditions =
+    when Array.popFirst conditions is
+        Nothing ->
+            at boolType sp (Core.ECtor { name = qual basics "True", tag = UInt32.fromInt 0, args = [] })
+
+        Just { first, rest } ->
+            if Array.isEmpty rest then
+                first
+
+            else
+                at boolType
+                    sp
+                    (Core.ECase
+                        { scrutinee = first
+                        , alts =
+                            [ { pattern = boolPattern True, body = conjunction sp rest }
+                            , { pattern = boolPattern False, body = at boolType sp (Core.ECtor { name = qual basics "False", tag = UInt32.fromInt 1, args = [] }) }
+                            ]
+                        , fallback = Nothing
+                        }
+                    )
+
+
+firstUnequal : Core.Span -> Array Core.Expr -> Core.Expr
+firstUnequal sp comparisons =
+    when Array.popFirst comparisons is
+        Nothing ->
+            at orderType sp (Core.ECtor { name = qual basics "EQ", tag = UInt32.fromInt 1, args = [] })
+
+        Just { first, rest } ->
+            if Array.isEmpty rest then
+                first
+
+            else
+                at orderType
+                    sp
+                    (Core.ECase
+                        { scrutinee = first
+                        , alts =
+                            [ { pattern = Core.PCtor { name = qual basics "EQ", tag = UInt32.fromInt 1, args = [] }, body = firstUnequal sp rest }
+                            , { pattern = Core.PVar (binder "$o" orderType sp), body = at orderType sp (Core.EVar "$o") }
+                            ]
+                        , fallback = Nothing
+                        }
+                    )
+
+
+applied : Env -> Int -> Core.Span -> Core.Expr -> Core.Expr
+applied env nid sp fn =
+    when Dict.get nid env.uses is
+        Just (Resolve.Applied args) ->
+            witnessApp sp fn args
+
+        _ ->
+            fn
+
+
+witnessApp : Core.Span -> Core.Expr -> Array Witness -> Core.Expr
+witnessApp sp fn args =
+    if Array.isEmpty args then
+        fn
+
+    else
+        at fn.type_ sp (Core.EWitApp { fn = fn, args = Array.map (witness sp) args })
+
+
+witnessLam : Env -> Core.Span -> Int -> Core.Expr -> Core.Expr
+witnessLam env sp bodyNid body =
+    let
+        params =
+            paramsOf env bodyNid
+    in
+    if Array.isEmpty params then
+        body
+
+    else
+        at body.type_ sp (Core.EWitLam { binders = Array.map (\p -> binder p.name (lowerType p.tipe) sp) params, body = body })
+
+
+{-| A method use: the instance's binding, or the method out of a witness.
+-}
+methodUse : Env -> Int -> Core.Span -> Core.Type -> Maybe Core.Expr
+methodUse env nid sp tipe =
+    when Dict.get nid env.uses is
+        Just (Resolve.Instantiated i) ->
+            Just (witnessApp sp (at tipe sp (Core.EGlobal (qual i.home i.name))) i.witnesses)
+
+        Just (Resolve.Projected p) ->
+            Just (at tipe sp (Core.EAccess { base = witness sp p.witness, field = p.name }))
+
+        _ ->
+            Nothing
+
+
+-- EXPRESSIONS
+
+
+{-| -}
+expr : Env -> Can.Expr -> Core.Expr
+expr env e =
+    let
+        nid =
+            e.id
+
+        tipe =
+            typeOf env nid
+
+        sp =
+            span e.region
+
+        node v =
+            at tipe sp v
+    in
+    when e.value is
+        Can.VarLocal name ->
+            applied env nid sp (node (Core.EVar name))
+
+        Can.VarTopLevel v ->
+            if sameModule v.home (core "Debug") && v.name == "todo" then
+                todoValue tipe sp (todoPlace v.home e.region)
+
+            else
+                applied env nid sp (node (Core.EGlobal (qual v.home v.name)))
+
+        Can.VarForeign v ->
+            applied env nid sp (node (Core.EGlobal (qual v.home v.name)))
+
+        Can.VarMethod _ ->
+            when methodUse env nid sp tipe is
+                Just used ->
+                    used
+
+                Nothing ->
+                    node (Core.ECrash Core.Unreachable)
+
+        Can.VarOperator v ->
+            applied env nid sp (node (Core.EGlobal (qual v.home v.name)))
+
+        Can.VarPrim v ->
+            primValue tipe sp (primCode v.prim)
+
+        Can.VarExtern _ ->
+            node (Core.ECrash Core.Unreachable)
+
+        Can.VarKernel v ->
+            node (Core.EGlobal (qual { package = "kernel", module_ = v.module_ } v.name))
+
+        Can.VarDebug v ->
+            if v.name == "todo" then
+                todoValue tipe sp (todoPlace v.home e.region)
+
+            else
+                applied env nid sp (node (Core.EGlobal (qual (core "Debug") v.name)))
+
+        Can.VarCtor v ->
+            ctorValue tipe sp (qual v.home v.name) v.index
+
+        Can.Chr s ->
+            node (Core.ELit (chr s))
+
+        Can.Str s ->
+            node (Core.ELit (Core.LString (decodeText s)))
+
+        Can.Int n ->
+            literal env nid sp tipe "Int" (int tipe (bigInt n))
+
+        Can.Float f ->
+            literal env nid sp tipe "Float" (float tipe f)
+
+        Can.Array items ->
+            node (Core.EArray { items = Array.map (expr env) items })
+
+        Can.Annotated a ->
+            expr env a.expr
+
+        Can.Negate inner ->
+            when inner.value is
+                Can.Int n ->
+                    literal env nid sp tipe "Int" (int tipe (BigInt.negate (bigInt n)))
+
+                _ ->
+                    let
+                        negType =
+                            Core.tFun { args = [ tipe ], result = tipe }
+                    in
+                    when methodUse env nid sp negType is
+                        Just fn ->
+                            node (Core.EApp { fn = fn, args = [ expr env inner ] })
+
+                        Nothing ->
+                            node (Core.ECrash Core.Unreachable)
+
+        Can.Binop b ->
+            let
+                opType =
+                    Core.tFun { args = [ typeOfExpr env b.left, typeOfExpr env b.right ], result = tipe }
+
+                call2 fn =
+                    node (Core.EApp { fn = fn, args = [ expr env b.left, expr env b.right ] })
+            in
+            when b.target is
+                Can.OpValue v ->
+                    when shortCircuit v.name is
+                        Just decided ->
+                            if sameModule v.home basics then
+                                node (shortCircuitCase sp decided (expr env b.left) (expr env b.right))
+
+                            else
+                                call2 (applied env nid sp (at opType sp (Core.EGlobal (qual v.home v.name))))
+
+                        Nothing ->
+                            call2 (applied env nid sp (at opType sp (Core.EGlobal (qual v.home v.name))))
+
+                Can.OpMethod _ ->
+                    when methodUse env nid sp opType is
+                        Just fn ->
+                            call2 fn
+
+                        Nothing ->
+                            node (Core.ECrash Core.Unreachable)
+
+        Can.Lambda l ->
+            node (lambda env tipe sp l.patterns (expr env l.body))
+
+        Can.Call c ->
+            node (call env c.function c.args)
+
+        Can.If i ->
+            node (ifChain env tipe i.branches i.final)
+
+        Can.Let _ ->
+            letRun env tipe sp e
+
+        Can.LetRec _ ->
+            letRun env tipe sp e
+
+        Can.LetDestruct _ ->
+            letRun env tipe sp e
+
+        Can.Case c ->
+            let
+                scrutineeType =
+                    typeOfExpr env c.subject
+            in
+            node
+                (Core.ECase
+                    { scrutinee = expr env c.subject
+                    , alts = Array.map (\b -> { pattern = pattern scrutineeType b.pattern, body = expr env b.body }) c.branches
+                    , fallback = Nothing
+                    }
+                )
+
+        Can.Accessor field ->
+            node (accessor tipe sp field)
+
+        Can.Access a ->
+            node (Core.EAccess { base = expr env a.record, field = a.field.value })
+
+        Can.Update u ->
+            let
+                inner =
+                    { env | recordDepth = env.recordDepth + 1 }
+            in
+            writtenOrder env
+                tipe
+                sp
+                (Array.map (\f -> { region = f.key.region, name = f.key.value, value = expr inner f.value.value }) u.fields)
+                (\fs -> Core.EUpdate { base = expr env u.record, fields = fs, inPlace = False })
+
+        Can.Record fs ->
+            let
+                inner =
+                    { env | recordDepth = env.recordDepth + 1 }
+            in
+            writtenOrder env
+                tipe
+                sp
+                (Array.map (\f -> { region = f.key.region, name = f.key.value, value = expr inner f.value }) fs)
+                (\built -> Core.ERecord { fields = built })
+
+
+sameModule : Can.ModuleName -> Can.ModuleName -> Bool
+sameModule a b =
+    a.package == b.package && a.module_ == b.module_
+
+
+literal : Env -> Int -> Core.Span -> Core.Type -> String -> Core.Literal -> Core.Expr
+literal env nid sp tipe argName value =
+    let
+        argType =
+            tcon basics argName []
+
+        methodType =
+            Core.tFun { args = [ argType ], result = tipe }
+    in
+    when Dict.get nid env.uses is
+        Just (Resolve.Projected p) ->
+            if p.name == "fromInt" || p.name == "fromFloat" then
+                at tipe sp (Core.EApp { fn = at methodType sp (Core.EAccess { base = witness sp p.witness, field = p.name }), args = [ at argType sp (Core.ELit value) ] })
+
+            else
+                at tipe sp (Core.ELit value)
+
+        _ ->
+            at tipe sp (Core.ELit value)
+
+
+-- APPLICATION
+
+
+call : Env -> Can.Expr -> Array Can.Expr -> Core.Node
+call env func args =
+    let
+        plain =
+            Core.EApp { fn = expr env func, args = Array.map (expr env) args }
+
+        todo home =
+            when Array.popFirst args is
+                Just { first, rest } ->
+                    todoCall env func.id func.region home first rest
+
+                Nothing ->
+                    plain
+    in
+    when func.value is
+        Can.VarDebug v ->
+            if v.name == "todo" then
+                todo v.home
+
+            else
+                plain
+
+        Can.VarTopLevel v ->
+            if sameModule v.home (core "Debug") && v.name == "todo" then
+                todo v.home
+
+            else
+                plain
+
+        Can.VarCtor v ->
+            if arity (typeOf env func.id) == Array.length args then
+                Core.ECtor { name = qual v.home v.name, tag = UInt32.fromInt v.index, args = Array.map (expr env) args }
+
+            else
+                plain
+
+        _ ->
+            plain
+
+
+todoCall : Env -> Int -> Can.Region -> Can.ModuleName -> Can.Expr -> Array Can.Expr -> Core.Node
+todoCall env nid region home message rest =
+    let
+        sp =
+            span region
+
+        crash =
+            at (afterOne (typeOf env nid)) sp (Core.ECrash (Core.Todo { todo = todoPlace home region, message = expr env message }))
+    in
+    if Array.isEmpty rest then
+        crash.node
+
+    else
+        Core.EApp { fn = crash, args = Array.map (expr env) rest }
+
+
+todoValue : Core.Type -> Core.Span -> String -> Core.Expr
+todoValue tipe sp place =
+    when tipe is
+        Core.TFun f ->
+            when Array.first f.args is
+                Just argType ->
+                    let
+                        b =
+                            binder (generated 0) argType sp
+
+                        after =
+                            afterOne tipe
+                    in
+                    at (Core.tFun { args = [ argType ], result = after }) sp (Core.ELam { binders = [ b ], body = at after sp (Core.ECrash (Core.Todo { todo = place, message = variable sp b })) })
+
+                Nothing ->
+                    at tipe sp (Core.ECrash Core.Unreachable)
+
+        _ ->
+            at tipe sp (Core.ECrash Core.Unreachable)
+
+
+todoPlace : Can.ModuleName -> Can.Region -> String
+todoPlace home region =
+    "TODO in module `"
+        ++ home.module_
+        ++ "` "
+        ++ (if region.start.row == region.end.row then
+                "on line " ++ String.fromInt region.start.row
+
+            else
+                "on lines " ++ String.fromInt region.start.row ++ " through " ++ String.fromInt region.end.row
+           )
+
+
+afterOne : Core.Type -> Core.Type
+afterOne tipe =
+    when tipe is
+        Core.TFun f ->
+            when Array.popFirst f.args is
+                Just { rest } ->
+                    if Array.isEmpty rest then
+                        f.result
+
+                    else
+                        Core.tFun { args = rest, result = f.result }
+
+                Nothing ->
+                    tipe
+
+        _ ->
+            tipe
+
+
+primCodes : Dict String Int
+primCodes =
+    Array.indexedFoldl (\i n acc -> Dict.set n i acc) Dict.empty Prim.names
+
+
+primCode : String -> UInt32
+primCode op =
+    UInt32.fromInt (Maybe.withDefault 0 (Dict.get op primCodes))
+
+
+primValue : Core.Type -> Core.Span -> UInt32 -> Core.Expr
+primValue tipe sp op =
+    when tipe is
+        Core.TFun f ->
+            let
+                binders =
+                    Array.indexedMap (\i t -> binder (generated i) t sp) f.args
+            in
+            at tipe sp (Core.ELam { binders = binders, body = at f.result sp (Core.EPrim { op = op, args = Array.map (variable sp) binders }) })
+
+        _ ->
+            at tipe sp (Core.EPrim { op = op, args = [] })
+
+
+ctorValue : Core.Type -> Core.Span -> Core.QualName -> Int -> Core.Expr
+ctorValue tipe sp name tag =
+    when tipe is
+        Core.TFun f ->
+            let
+                binders =
+                    Array.indexedMap (\i t -> binder (generated i) t sp) f.args
+            in
+            at tipe sp (Core.ELam { binders = binders, body = at f.result sp (Core.ECtor { name = name, tag = UInt32.fromInt tag, args = Array.map (variable sp) binders }) })
+
+        _ ->
+            at tipe sp (Core.ECtor { name = name, tag = UInt32.fromInt tag, args = [] })
+
+
+accessor : Core.Type -> Core.Span -> String -> Core.Node
+accessor tipe sp field =
+    when tipe is
+        Core.TFun f ->
+            when f.args is
+                [ recordType ] ->
+                    let
+                        b =
+                            binder "$r" recordType sp
+                    in
+                    Core.ELam { binders = [ b ], body = at f.result sp (Core.EAccess { base = variable sp b, field = field }) }
+
+                _ ->
+                    Core.ECrash Core.Unreachable
+
+        _ ->
+            Core.ECrash Core.Unreachable
+
+
+-- RECORD FIELDS
+
+
+type alias Written =
+    { region : Can.Region, name : String, value : Core.Expr }
+
+
+{-| A record's fields evaluated in the order written (D934): bound by a
+`let` each, in that order, where the active ones are not already in name
+order. -}
+writtenOrder : Env -> Core.Type -> Core.Span -> Array Written -> (Array Core.FieldExpr -> Core.Node) -> Core.Expr
+writtenOrder env tipe sp fs build =
+    let
+        inert e =
+            when e.node is
+                Core.ELit _ ->
+                    True
+
+                Core.EGlobal _ ->
+                    True
+
+                _ ->
+                    False
+
+        active =
+            Array.keepIf (\f -> not (inert f.value)) fs
+
+        written =
+            Array.sortWith (\a b -> comparePosition (span a.region) (span b.region)) active
+
+        suffix =
+            if env.recordDepth == 0 then
+                ""
+
+            else
+                "$" ++ String.fromInt env.recordDepth
+    in
+    if Array.map .name written == Array.map .name active then
+        at tipe sp (build (Array.map (\f -> { field = f.name, value = f.value }) fs))
+
+    else
+        let
+            bound =
+                Array.foldl
+                    (\f acc -> Dict.set f.name (binder ("$f" ++ f.name ++ suffix) f.value.type_ f.value.span) acc)
+                    Dict.empty
+                    active
+
+            record =
+                at tipe
+                    sp
+                    (build
+                        (Array.map
+                            (\f ->
+                                when Dict.get f.name bound is
+                                    Just b ->
+                                        { field = f.name, value = variable f.value.span b }
+
+                                    Nothing ->
+                                        { field = f.name, value = f.value }
+                            )
+                            fs
+                        )
+                    )
+        in
+        Array.foldr
+            (\f inner ->
+                when Dict.get f.name bound is
+                    Just b ->
+                        at tipe sp (Core.ELet { binds = [ { binder = b, value = f.value } ], body = inner })
+
+                    Nothing ->
+                        inner
+            )
+            record
+            written
+
+
+comparePosition : Core.Span -> Core.Span -> Order
+comparePosition a b =
+    when compare (UInt32.toInt a.startRow) (UInt32.toInt b.startRow) is
+        EQ ->
+            compare (UInt32.toInt a.startCol) (UInt32.toInt b.startCol)
+
+        other ->
+            other
+
+
+-- LET RUNS
+
+
+type What
+    = Binds (Array Core.Bind)
+    | Destructure { pattern : Core.Pattern, scrutinee : Core.Expr }
+
+
+type alias Item =
+    { row : Int
+    , col : Int
+    , least : Maybe String
+    , names : Set String
+    , uses : Set String
+    , what : What
+    }
+
+
+compareItems : Item -> Item -> Order
+compareItems a b =
+    when compare a.row b.row is
+        EQ ->
+            when compare a.col b.col is
+                EQ ->
+                    when a.least is
+                        Nothing ->
+                            when b.least is
+                                Nothing ->
+                                    EQ
+
+                                Just _ ->
+                                    LT
+
+                        Just x ->
+                            when b.least is
+                                Nothing ->
+                                    GT
+
+                                Just y ->
+                                    compare x y
+
+                other ->
+                    other
+
+        other ->
+            other
+
+
+letRun : Env -> Core.Type -> Core.Span -> Can.Expr -> Core.Expr
+letRun env tipe sp e =
+    let
+        run =
+            collect env e []
+    in
+    Array.foldr (frame tipe sp) run.body (arrange run.items)
+
+
+collect : Env -> Can.Expr -> Array Item -> { items : Array Item, body : Core.Expr }
+collect env e items =
+    when e.value is
+        Can.Let l ->
+            collect env l.body (Array.pushLast (bindsItem [ def env l.def ]) items)
+
+        Can.LetRec l ->
+            collect env l.body (Array.pushLast (bindsItem (Array.map (def env) l.defs)) items)
+
+        Can.LetDestruct l ->
+            collect env l.body (Array.pushLast (destructItem (pattern (typeOfExpr env l.value) l.pattern) l.pattern.region (expr env l.value)) items)
+
+        _ ->
+            { items = items, body = expr env e }
+
+
+bindsItem : Array Core.Bind -> Item
+bindsItem binds =
+    let
+        keyOf b =
+            { row = UInt32.toInt b.binder.span.startRow, col = UInt32.toInt b.binder.span.startCol, least = Just b.binder.name, names = Set.empty, uses = Set.empty, what = Binds [] }
+
+        least =
+            Array.foldl
+                (\b acc ->
+                    when acc is
+                        Nothing ->
+                            Just (keyOf b)
+
+                        Just k ->
+                            if compareItems (keyOf b) k == LT then
+                                Just (keyOf b)
+
+                            else
+                                acc
+                )
+                Nothing
+                binds
+    in
+    when least is
+        Just k ->
+            { k
+                | names = Set.fromArray (Array.map bindName binds)
+                , uses = Array.foldl (\b acc -> Set.union (freeLocals b.value) acc) Set.empty binds
+                , what = Binds binds
+            }
+
+        Nothing ->
+            { row = 0, col = 0, least = Nothing, names = Set.empty, uses = Set.empty, what = Binds binds }
+
+
+destructItem : Core.Pattern -> Can.Region -> Core.Expr -> Item
+destructItem p region scrutinee =
+    let
+        names =
+            patternBinders p
+    in
+    { row = region.start.row
+    , col = region.start.col
+    , least = Set.first names
+    , names = names
+    , uses = freeLocals scrutinee
+    , what = Destructure { pattern = p, scrutinee = scrutinee }
+    }
+
+
+{-| The run's items grouped and ordered by C14, by where each is written. -}
+arrange : Array Item -> Array (Array Item)
+arrange items =
+    let
+        sorted =
+            Array.sortWith compareItems items
+
+        ids =
+            Array.indexedMap (\i _ -> String.padLeft 8 '0' (String.fromInt i)) sorted
+
+        owner =
+            Array.indexedFoldl
+                (\i item acc -> Set.foldl (\n inner -> Dict.set n (idAt i) inner) acc item.names)
+                Dict.empty
+                sorted
+
+        idAt i =
+            String.padLeft 8 '0' (String.fromInt i)
+
+        deps =
+            Array.indexedFoldl
+                (\i item acc ->
+                    Dict.set (idAt i)
+                        (Set.foldl
+                            (\n inner ->
+                                when Dict.get n owner is
+                                    Just o ->
+                                        Set.set o inner
+
+                                    Nothing ->
+                                        inner
+                            )
+                            Set.empty
+                            item.uses
+                        )
+                        acc
+                )
+                Dict.empty
+                sorted
+
+        byId =
+            Array.indexedFoldl (\i item acc -> Dict.set (idAt i) item acc) Dict.empty sorted
+    in
+    Array.map (\g -> Array.mapAndKeepJust (\k -> Dict.get k byId) g) (Order.groups ids deps)
+
+
+frame : Core.Type -> Core.Span -> Array Item -> Core.Expr -> Core.Expr
+frame tipe sp group inner =
+    when group is
+        [ one ] ->
+            when one.what is
+                Destructure d ->
+                    at tipe sp (Core.ECase { scrutinee = d.scrutinee, alts = [ { pattern = d.pattern, body = inner } ], fallback = Nothing })
+
+                Binds binds ->
+                    bindsFrame tipe sp binds inner
+
+        _ ->
+            when allBinds group is
+                Just binds ->
+                    bindsFrame tipe sp binds inner
+
+                Nothing ->
+                    Array.foldr (\item acc -> frame tipe sp [ item ] acc) inner group
+
+
+bindsFrame : Core.Type -> Core.Span -> Array Core.Bind -> Core.Expr -> Core.Expr
+bindsFrame tipe sp binds inner =
+    let
+        recursive =
+            Array.length binds > 1 || Array.any (\b -> Set.member (bindName b) (freeLocals b.value)) binds
+
+        ordered =
+            Array.sortBy bindName binds
+    in
+    if recursive then
+        at tipe sp (Core.ELetRec { binds = ordered, body = inner })
+
+    else
+        at tipe sp (Core.ELet { binds = ordered, body = inner })
+
+
+allBinds : Array Item -> Maybe (Array Core.Bind)
+allBinds group =
+    Array.foldl
+        (\item acc ->
+            when acc is
+                Nothing ->
+                    Nothing
+
+                Just so ->
+                    when item.what is
+                        Binds binds ->
+                            Just (so ++ binds)
+
+                        Destructure _ ->
+                            Nothing
+        )
+        (Just [])
+        group
+
+
+{-| -}
+bindName : Core.Bind -> String
+bindName b =
+    b.binder.name
+
+
+-- LAMBDAS AND DEFINITIONS
+
+
+lambda : Env -> Core.Type -> Core.Span -> Array Can.Pattern -> Core.Expr -> Core.Node
+lambda env tipe sp args body =
+    let
+        split =
+            arguments (Array.length args) tipe
+
+        bs =
+            binderList sp split.args args
+    in
+    Core.ELam { binders = bs.binders, body = bs.wrap body }
+
+
+{-| A definition as a Core binding, under the context it carries. -}
+def : Env -> Can.Def -> Core.Bind
+def env d =
+    when d is
+        Can.Def dd ->
+            let
+                context =
+                    Maybe.withDefault Dict.empty (Dict.get dd.id env.inferred)
+            in
+            quantified env (span dd.name.region) dd.name.value (contextVars context) (canTypeOf env dd.id) dd.patterns dd.body
+
+        Can.TypedDef t ->
+            quantified env (span t.name.region) t.name.value (freeVars t.freeVars) (G.canType (declaredType t.args t.result)) (Array.map .pattern t.args) t.body
+
+
+declaredType : Array { pattern : Can.Pattern, type_ : Can.Type } -> Can.Type -> Can.Type
+declaredType args result =
+    Array.foldr (\a acc -> Can.TLambda { argument = a.type_, result = acc }) result args
+
+
+contextVars : Resolve.Context -> Array T.FreeVar
+contextVars context =
+    Dict.foldl (\name classes acc -> Array.pushLast { name = name, classes = classes } acc) [] context
+
+
+freeVars : Can.FreeVars -> Array T.FreeVar
+freeVars vars =
+    Array.map (\v -> { name = v.key, classes = v.value }) vars
+
+
+quantified : Env -> Core.Span -> String -> Array T.FreeVar -> CanType -> Array Can.Pattern -> Can.Expr -> Core.Bind
+quantified env sp name vars declared args body =
+    let
+        value =
+            bindValue sp (lowerType declared) args (expr env body)
+
+        b =
+            definitionBinder sp name vars declared
+    in
+    if Array.isEmpty (Resolve.contextOrder vars) then
+        { binder = b, value = value }
+
+    else
+        { binder = b, value = witnessLam env sp body.id value }
+
+
+{-| A definition's binder: quantified exactly when it is constrained. -}
+definitionBinder : Core.Span -> String -> Array T.FreeVar -> CanType -> Core.Binder
+definitionBinder sp name vars declared =
+    if Array.isEmpty (Resolve.contextOrder vars) then
+        binder name (lowerType declared) sp
+
+    else
+        binder name (annotation { vars = vars, tipe = declared }) sp
+
+
+bindValue : Core.Span -> Core.Type -> Array Can.Pattern -> Core.Expr -> Core.Expr
+bindValue sp tipe args body =
+    if Array.isEmpty args then
+        body
+
+    else
+        let
+            split =
+                arguments (Array.length args) tipe
+
+            bs =
+                binderList sp split.args args
+        in
+        at (Core.tFun { args = split.args, result = split.result }) sp (Core.ELam { binders = bs.binders, body = bs.wrap body })
+
+
+binderList : Core.Span -> Array Core.Type -> Array Can.Pattern -> { binders : Array Core.Binder, wrap : Core.Expr -> Core.Expr }
+binderList sp argTypes args =
+    let
+        parts =
+            Array.indexedMap
+                (\i arg ->
+                    let
+                        tipe =
+                            Maybe.withDefault (Core.tVar "$missing") (Array.get i argTypes)
+
+                        argSpan =
+                            span arg.region
+                    in
+                    when arg.value is
+                        Can.PVar name ->
+                            { binder = binder name tipe argSpan, wrap = Nothing }
+
+                        Can.PAnything ->
+                            { binder = binder (generated i) tipe argSpan, wrap = Nothing }
+
+                        _ ->
+                            let
+                                b =
+                                    binder (generated i) tipe argSpan
+                            in
+                            { binder = b, wrap = Just { binder = b, pattern = pattern tipe arg } }
+                )
+                args
+    in
+    { binders = Array.map .binder parts
+    , wrap =
+        \body ->
+            Array.foldr
+                (\part inner ->
+                    when part.wrap is
+                        Just w ->
+                            at inner.type_ sp (Core.ECase { scrutinee = variable sp w.binder, alts = [ { pattern = w.pattern, body = inner } ], fallback = Nothing })
+
+                        Nothing ->
+                            inner
+                )
+                body
+                parts
+    }
+
+
+-- SIGNATURES
+
+
+{-| Every signature among these definitions and the `let`s inside them that
+names an argument or its result, sorted by where its binder starts (D824). -}
+signatures : Env -> Array Can.Def -> Array Core.Signature
+signatures env defs =
+    Array.mapAndFlatten definitionsIn defs
+        |> Array.mapAndKeepJust
+            (\d ->
+                when d is
+                    Can.TypedDef t ->
+                        if Array.isEmpty t.refinements then
+                            Nothing
+
+                        else
+                            Just
+                                { binder = definitionBinder (span t.name.region) t.name.value (freeVars t.freeVars) (G.canType (declaredType t.args t.result))
+                                , named = Array.map (named env) t.refinements
+                                }
+
+                    Can.Def _ ->
+                        Nothing
+            )
+        |> Array.sortWith (\a b -> comparePosition a.binder.span b.binder.span)
+
+
+{-| The binder of every definition written with a signature, sorted by where
+it starts (D920). -}
+typed : Env -> Array Can.Def -> Array Core.Binder
+typed env defs =
+    Array.mapAndFlatten definitionsIn defs
+        |> Array.mapAndKeepJust
+            (\d ->
+                when d is
+                    Can.TypedDef t ->
+                        Just (definitionBinder (span t.name.region) t.name.value (freeVars t.freeVars) (G.canType (declaredType t.args t.result)))
+
+                    Can.Def _ ->
+                        Nothing
+            )
+        |> Array.sortWith (\a b -> comparePosition a.span b.span)
+
+
+{-| -}
+named : Env -> Can.Refinement -> Core.Named
+named env r =
+    { path = Array.map step r.path
+    , binder = binder r.name.value (lowerType (G.canType r.type_)) (span r.name.region)
+    , predicate = Maybe.map (expr env) r.predicate
+    , source = r.source
+    , taken = r.taken
+    }
+
+
+step : Can.RefinementStep -> Core.Step
+step s =
+    when s is
+        Can.Arg i ->
+            Core.StepArg i
+
+        Can.Result ->
+            Core.StepResult
+
+        Can.Element ->
+            Core.StepElement
+
+        Can.Key ->
+            Core.StepKey
+
+        Can.Field f ->
+            Core.StepField f
+
+
+{-| A constructor's contract (TO13). -}
+ctorNamed : Env -> Can.Type -> Can.AliasRefinement -> Core.Named
+ctorNamed env argType r =
+    { path = [ Core.StepArg 0 ]
+    , binder = binder r.name (lowerType (G.canType argType)) (span r.predicate.region)
+    , predicate = Just (expr env r.predicate)
+    , source = r.source
+    , taken = False
+    }
+
+
+{-| An element a record alias's field names (§WR32). -}
+fieldElement : Env -> Can.FieldElement -> Core.FieldElement
+fieldElement env f =
+    { field = f.field
+    , record = f.record
+    , named =
+        { path = [ Core.StepArg 0, Core.StepElement ]
+        , binder = binder f.name (lowerType (G.canType f.type_)) (span f.predicate.region)
+        , predicate = Just (expr env f.predicate)
+        , source = f.source
+        , taken = False
+        }
+    }
+
+
+definitionsIn : Can.Def -> Array Can.Def
+definitionsIn d =
+    Array.pushFirst d
+        (when d is
+            Can.Def dd ->
+                inExpr dd.body
+
+            Can.TypedDef t ->
+                inExpr t.body
+        )
+
+
+inExpr : Can.Expr -> Array Can.Def
+inExpr e =
+    when e.value is
+        Can.Let l ->
+            definitionsIn l.def ++ inExpr l.body
+
+        Can.LetRec l ->
+            Array.mapAndFlatten definitionsIn l.defs ++ inExpr l.body
+
+        Can.LetDestruct l ->
+            inExpr l.value ++ inExpr l.body
+
+        Can.Array items ->
+            Array.mapAndFlatten inExpr items
+
+        Can.Negate inner ->
+            inExpr inner
+
+        Can.Annotated a ->
+            inExpr a.expr
+
+        Can.Binop b ->
+            inExpr b.left ++ inExpr b.right
+
+        Can.Lambda l ->
+            inExpr l.body
+
+        Can.Call c ->
+            Array.mapAndFlatten inExpr (Array.pushFirst c.function c.args)
+
+        Can.If i ->
+            Array.mapAndFlatten (\b -> inExpr b.condition ++ inExpr b.branch) i.branches ++ inExpr i.final
+
+        Can.Case c ->
+            inExpr c.subject ++ Array.mapAndFlatten (\b -> inExpr b.body) c.branches
+
+        Can.Access a ->
+            inExpr a.record
+
+        Can.Update u ->
+            inExpr u.record ++ Array.mapAndFlatten (\f -> inExpr f.value.value) u.fields
+
+        Can.Record fs ->
+            Array.mapAndFlatten (\f -> inExpr f.value) fs
+
+        _ ->
+            []
+
+
+-- INSTANCES
+
+
+{-| An instance's witness binding: its method table, a lambda over its own
+context's witnesses when it has one (D125). -}
+witnessRecordBind : Array Resolve.Param -> Can.InstanceHead -> Core.Bind
+witnessRecordBind params head_ =
+    let
+        sp =
+            zeroSpan
+
+        methods =
+            Array.foldl (\m acc -> Dict.set m.key (G.canType m.value) acc) Dict.empty head_.methods
+
+        recordType =
+            Resolve.witnessRecord methods
+
+        binders =
+            Array.map (\p -> binder p.name (lowerType p.tipe) sp) params
+
+        passed =
+            Array.map (variable sp) binders
+
+        field m =
+            let
+                t =
+                    lowerType (G.canType m.value)
+
+                global =
+                    at t sp (Core.EGlobal (qual head_.home (head_.witness ++ "$" ++ m.key)))
+            in
+            { field = m.key
+            , value =
+                if Array.isEmpty passed then
+                    global
+
+                else
+                    at t sp (Core.EWitApp { fn = global, args = passed })
+            }
+
+        table =
+            at (lowerType recordType) sp (Core.ERecord { fields = Array.map field head_.methods })
+    in
+    if Array.isEmpty binders then
+        { binder = binder head_.witness (lowerType recordType) sp, value = table }
+
+    else
+        { binder = binder head_.witness (annotation { vars = freeVars head_.context, tipe = recordType }) sp
+        , value = at (lowerType recordType) sp (Core.EWitLam { binders = binders, body = table })
+        }
+
+
+-- CONDITIONALS
+
+
+ifChain : Env -> Core.Type -> Array { condition : Can.Expr, branch : Can.Expr } -> Can.Expr -> Core.Node
+ifChain env tipe branches final =
+    when Array.popFirst branches is
+        Nothing ->
+            Core.ECrash Core.Unreachable
+
+        Just { first, rest } ->
+            Core.ECase
+                { scrutinee = expr env first.condition
+                , alts =
+                    [ { pattern = boolPattern True, body = expr env first.branch }
+                    , { pattern = boolPattern False
+                      , body =
+                            when Array.first rest is
+                                Nothing ->
+                                    expr env final
+
+                                Just next ->
+                                    at tipe (span next.condition.region) (ifChain env tipe rest final)
+                      }
+                    ]
+                , fallback = Nothing
+                }
+
+
+-- PATTERNS
+
+
+pattern : Core.Type -> Can.Pattern -> Core.Pattern
+pattern tipe p =
+    let
+        sp =
+            span p.region
+    in
+    when p.value is
+        Can.PAnything ->
+            Core.PWild
+
+        Can.PVar name ->
+            Core.PVar (binder name tipe sp)
+
+        Can.PAlias a ->
+            Core.PAs { binder = binder a.name tipe sp, pattern = pattern tipe a.pattern }
+
+        Can.PRecord fs ->
+            Core.PRecord
+                { fields =
+                    Array.map (\f -> { field = f.value.field, pattern = pattern (fieldType tipe f.value.field) f.value.pattern }) fs
+                        |> Array.sortBy .field
+                }
+
+        Can.PArray entries ->
+            Core.PArray { items = Array.map (pattern (elementType tipe)) entries, tail = Nothing }
+
+        Can.PBool b ->
+            boolPattern b.value
+
+        Can.PChr c ->
+            Core.PLit (chr c)
+
+        Can.PStr s ->
+            Core.PLit (Core.LString (decodeText s))
+
+        Can.PInt n ->
+            Core.PLit (int tipe (bigInt n))
+
+        Can.PCtor c ->
+            let
+                instantiate =
+                    substitution c.union.vars tipe
+            in
+            Core.PCtor
+                { name = qual c.home c.name
+                , tag = UInt32.fromInt c.index
+                , args = Array.map (\a -> pattern (instantiate (lowerType (G.canType a.type_))) a.arg) c.args
+                }
+
+
+substitution : Array String -> Core.Type -> (Core.Type -> Core.Type)
+substitution params tipe =
+    when tipe is
+        Core.TCon c ->
+            if Array.length c.args == Array.length params then
+                substitute (Dict.fromStringPairs (Array.map2 (\k v -> { key = k, value = v }) params c.args))
+
+            else
+                identity
+
+        _ ->
+            identity
+
+
+substitute : Dict String Core.Type -> Core.Type -> Core.Type
+substitute bindings tipe =
+    when tipe is
+        Core.TVar v ->
+            Maybe.withDefault tipe (Dict.get v.name bindings)
+
+        Core.TCon c ->
+            Core.tCon { name = c.name, args = Array.map (substitute bindings) c.args }
+
+        Core.TFun f ->
+            Core.tFun { args = Array.map (substitute bindings) f.args, result = substitute bindings f.result }
+
+        Core.TRecord r ->
+            let
+                fs =
+                    Array.map (\f -> { field = f.field, type_ = substitute bindings f.type_ }) r.fields
+            in
+            when r.row is
+                Nothing ->
+                    Core.tRecord { fields = fs, row = Nothing, alias = r.alias }
+
+                Just _ ->
+                    Core.tRecord { fields = fs, row = r.row, alias = Nothing }
+
+        Core.TForall f ->
+            Core.tForall { vars = f.vars, constraints = f.constraints, body = substitute (Array.foldl Dict.remove bindings f.vars) f.body }
+
+
+fieldType : Core.Type -> String -> Core.Type
+fieldType tipe name =
+    when tipe is
+        Core.TRecord r ->
+            when Array.findFirst (\f -> f.field == name) r.fields is
+                Just found ->
+                    found.value.type_
+
+                Nothing ->
+                    Core.tVar "$nofield"
+
+        _ ->
+            Core.tVar "$nofield"
+
+
+elementType : Core.Type -> Core.Type
+elementType tipe =
+    when tipe is
+        Core.TCon c ->
+            when c.args is
+                [ element ] ->
+                    element
+
+                _ ->
+                    Core.tVar "$noelement"
+
+        _ ->
+            Core.tVar "$noelement"
+
+
+-- BOOLEANS
+
+
+shortCircuit : String -> Maybe Bool
+shortCircuit name =
+    if name == "and" then
+        Just False
+
+    else if name == "or" then
+        Just True
+
+    else
+        Nothing
+
+
+shortCircuitCase : Core.Span -> Bool -> Core.Expr -> Core.Expr -> Core.Node
+shortCircuitCase sp decided left right =
+    let
+        answer b =
+            if b == decided then
+                boolValue sp decided
+
+            else
+                right
+    in
+    Core.ECase
+        { scrutinee = left
+        , alts =
+            [ { pattern = boolPattern True, body = answer True }
+            , { pattern = boolPattern False, body = answer False }
+            ]
+        , fallback = Nothing
+        }
+
+
+boolValue : Core.Span -> Bool -> Core.Expr
+boolValue sp b =
+    at boolType sp (Core.ECtor { name = qual basics (boolName b), tag = UInt32.fromInt (boolTag b), args = [] })
+
+
+boolPattern : Bool -> Core.Pattern
+boolPattern b =
+    Core.PCtor { name = qual basics (boolName b), tag = UInt32.fromInt (boolTag b), args = [] }
+
+
+boolName : Bool -> String
+boolName b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+boolTag : Bool -> Int
+boolTag b =
+    if b then
+        0
+
+    else
+        1
+
+
+-- TYPES
+
+
+arguments : Int -> Core.Type -> { args : Array Core.Type, result : Core.Type }
+arguments n tipe =
+    when tipe is
+        Core.TFun f ->
+            let
+                taken =
+                    Array.takeFirst n f.args
+
+                left =
+                    Array.dropFirst n f.args
+            in
+            if Array.isEmpty left then
+                { args = taken, result = f.result }
+
+            else
+                { args = taken, result = Core.tFun { args = left, result = f.result } }
+
+        _ ->
+            { args = [], result = tipe }
+
+
+arity : Core.Type -> Int
+arity tipe =
+    when tipe is
+        Core.TFun f ->
+            Array.length f.args
+
+        _ ->
+            0
+
+
+-- LITERALS
+
+
+decodeText : String -> String
+decodeText text =
+    String.fromArray (Array.map (\c -> Maybe.withDefault '\u{FFFD}' (Char.fromCode c)) (Literal.decode text))
+
+
+chr : String -> Core.Literal
+chr text =
+    Core.LChar (Maybe.withDefault 0 (Array.first (Literal.decode text)))
+
+
+bigInt : String -> BigInt
+bigInt text =
+    Maybe.withDefault BigInt.zero (BigInt.fromString text)
+
+
+numericType : Core.Type -> Maybe String
+numericType tipe =
+    when tipe is
+        Core.TCon c ->
+            if Array.isEmpty c.args && sameModule c.name.home basics then
+                Just c.name.name
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+two : Int -> BigInt
+two n =
+    BigInt.powBy n (BigInt.fromInt 2)
+
+
+{-| `fromIntegral` at a 64-bit signed width: the value modulo 2^64, as a
+signed number. -}
+wrap64 : BigInt -> Int64
+wrap64 n =
+    let
+        m =
+            Maybe.withDefault BigInt.zero (BigInt.modBy (two 64) n)
+
+        signed =
+            if BigInt.compare m (two 63) /= LT then
+                BigInt.subBy (two 64) m
+
+            else
+                m
+    in
+    Maybe.withDefault (Int64.fromInt 0) (BigInt.toInt64 signed)
+
+
+narrow : Int -> Bool -> BigInt -> Int
+narrow width signed n =
+    let
+        m =
+            Maybe.withDefault BigInt.zero (BigInt.modBy (two width) n)
+
+        v =
+            if signed && BigInt.compare m (two (width - 1)) /= LT then
+                BigInt.subBy (two width) m
+
+            else
+                m
+    in
+    Int64.toIntWrap (wrap64 v)
+
+
+int : Core.Type -> BigInt -> Core.Literal
+int tipe n =
+    when numericType tipe is
+        Just "Int64" ->
+            Core.LInt64 (wrap64 n)
+
+        Just "UInt32" ->
+            Core.LUInt32 (UInt32.fromInt64Wrap (wrap64 n))
+
+        Just "UInt64" ->
+            Core.LUInt64 (UInt64.fromInt64Wrap (wrap64 n))
+
+        Just "BigInt" ->
+            Core.LBigInt (BigInt.toString n)
+
+        Just "Float" ->
+            Core.LFloat (BigInt.toFloat n)
+
+        Just "Float32" ->
+            Core.LFloat32 (Float32.fromFloat (BigInt.toFloat n))
+
+        Just "Int8" ->
+            Core.LInt (narrow 8 True n)
+
+        Just "UInt8" ->
+            Core.LInt (narrow 8 False n)
+
+        Just "Int16" ->
+            Core.LInt (narrow 16 True n)
+
+        Just "UInt16" ->
+            Core.LInt (narrow 16 False n)
+
+        _ ->
+            Core.LInt (Int64.toIntWrap (wrap64 n))
+
+
+float : Core.Type -> String -> Core.Literal
+float tipe written =
+    let
+        value =
+            Maybe.withDefault 0 (String.toFloat written)
+    in
+    if numericType tipe == Just "Float32" then
+        Core.LFloat32 (Float32.fromFloat value)
+
+    else
+        Core.LFloat value
+
+
+-- REFERENCES
+
+
+{-| `Core.Refs.freeLocals`. -}
+freeLocals : Core.Expr -> Set String
+freeLocals e =
+    when e.node is
+        Core.EVar n ->
+            Set.singleton n
+
+        Core.EGlobal _ ->
+            Set.empty
+
+        Core.ELit _ ->
+            Set.empty
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo t ->
+                    freeLocals t.message
+
+                _ ->
+                    Set.empty
+
+        Core.ELam l ->
+            without l.binders (freeLocals l.body)
+
+        Core.EApp a ->
+            unions (Array.pushFirst a.fn a.args)
+
+        Core.ELet l ->
+            Set.union (unions (Array.map .value l.binds)) (without (Array.map .binder l.binds) (freeLocals l.body))
+
+        Core.ELetRec l ->
+            without (Array.map .binder l.binds) (unions (Array.pushFirst l.body (Array.map .value l.binds)))
+
+        Core.EJoin l ->
+            without (Array.map .binder l.binds) (unions (Array.pushFirst l.body (Array.map .value l.binds)))
+
+        Core.EJump j ->
+            unions j.args
+
+        Core.ECase c ->
+            Array.foldl Set.union
+                (freeLocals c.scrutinee)
+                (Array.map (\alt -> Set.diff (freeLocals alt.body) (patternBinders alt.pattern)) c.alts
+                    ++ (when c.fallback is
+                            Just f ->
+                                [ freeLocals f ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+
+        Core.ECtor c ->
+            unions c.args
+
+        Core.ERecord r ->
+            unions (Array.map .value r.fields)
+
+        Core.EUpdate u ->
+            unions (Array.pushFirst u.base (Array.map .value u.fields))
+
+        Core.EAccess a ->
+            freeLocals a.base
+
+        Core.EArray a ->
+            unions a.items
+
+        Core.EPrim p ->
+            unions p.args
+
+        Core.ETyLam l ->
+            freeLocals l.body
+
+        Core.ETyApp a ->
+            freeLocals a.fn
+
+        Core.EWitLam l ->
+            without l.binders (freeLocals l.body)
+
+        Core.EWitApp a ->
+            unions (Array.pushFirst a.fn a.args)
+
+
+unions : Array Core.Expr -> Set String
+unions es =
+    Array.foldl (\e acc -> Set.union (freeLocals e) acc) Set.empty es
+
+
+without : Array Core.Binder -> Set String -> Set String
+without binders set =
+    Array.foldl (\b acc -> Set.remove b.name acc) set binders
+
+
+patternBinders : Core.Pattern -> Set String
+patternBinders p =
+    when p is
+        Core.PVar b ->
+            Set.singleton b.name
+
+        Core.PWild ->
+            Set.empty
+
+        Core.PLit _ ->
+            Set.empty
+
+        Core.PCtor c ->
+            Array.foldl (\a acc -> Set.union (patternBinders a) acc) Set.empty c.args
+
+        Core.PRecord r ->
+            Array.foldl (\f acc -> Set.union (patternBinders f.pattern) acc) Set.empty r.fields
+
+        Core.PArray a ->
+            Array.foldl (\i acc -> Set.union (patternBinders i) acc)
+                (when a.tail is
+                    Just b ->
+                        Set.singleton b.name
+
+                    Nothing ->
+                        Set.empty
+                )
+                a.items
+
+        Core.PAs a ->
+            Set.set a.binder.name (patternBinders a.pattern)
+
+
+{-| The module-level names an expression refers to, in `home`: what orders a
+module's definitions (C14). -}
+globals : Can.ModuleName -> Core.Expr -> Set String
+globals home e =
+    let
+        here es =
+            Array.foldl (\x acc -> Set.union (globals home x) acc) Set.empty es
+    in
+    when e.node is
+        Core.EGlobal q ->
+            if sameModule q.home home then
+                Set.singleton q.name
+
+            else
+                Set.empty
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo t ->
+                    globals home t.message
+
+                _ ->
+                    Set.empty
+
+        Core.ELam l ->
+            globals home l.body
+
+        Core.EApp a ->
+            here (Array.pushFirst a.fn a.args)
+
+        Core.ELet l ->
+            here (Array.pushFirst l.body (Array.map .value l.binds))
+
+        Core.ELetRec l ->
+            here (Array.pushFirst l.body (Array.map .value l.binds))
+
+        Core.EJoin l ->
+            here (Array.pushFirst l.body (Array.map .value l.binds))
+
+        Core.EJump j ->
+            here j.args
+
+        Core.ECase c ->
+            here
+                (Array.pushFirst c.scrutinee (Array.map .body c.alts)
+                    ++ (when c.fallback is
+                            Just f ->
+                                [ f ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+
+        Core.ECtor c ->
+            here c.args
+
+        Core.ERecord r ->
+            here (Array.map .value r.fields)
+
+        Core.EUpdate u ->
+            here (Array.pushFirst u.base (Array.map .value u.fields))
+
+        Core.EAccess a ->
+            globals home a.base
+
+        Core.EArray a ->
+            here a.items
+
+        Core.EPrim p ->
+            here p.args
+
+        Core.ETyLam l ->
+            globals home l.body
+
+        Core.ETyApp a ->
+            globals home a.fn
+
+        Core.EWitLam l ->
+            globals home l.body
+
+        Core.EWitApp a ->
+            here (Array.pushFirst a.fn a.args)
+
+        _ ->
+            Set.empty

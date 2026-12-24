@@ -1,0 +1,572 @@
+module Geng.Front.Nitpick.PatternMatches exposing (Context(..), Error(..), Pattern(..), check)
+
+{-| `Nitpick/PatternMatches.hs`: a `when` that leaves a value out, an argument
+or a `let` whose pattern does not cover its type, and a branch no value
+reaches (geng-lang `m4-self-host.md` §SH44, D694).
+
+@docs check, Error, Context, Pattern
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Literal as Literal
+import Set exposing (Set)
+
+
+-- PATTERNS
+
+
+{-| A pattern with what the check does not read taken out. A literal is a
+key: its kind and the text it spells, decoded, or its number.
+-}
+type Pattern
+    = Anything
+    | Literal String
+    | Array (Array Pattern)
+    | Record (Dict String Pattern)
+    | Ctor { union : Can.Union, name : String, args : Array Pattern }
+
+
+simplify : Can.Pattern -> Pattern
+simplify p =
+    when p.value is
+        Can.PAnything ->
+            Anything
+
+        Can.PVar _ ->
+            Anything
+
+        Can.PRecord fields ->
+            Record (Array.foldl (\f acc -> Dict.set f.value.field (simplify f.value.pattern) acc) Dict.empty fields)
+
+        Can.PCtor x ->
+            Ctor { union = x.union, name = x.name, args = Array.map (\a -> simplify a.arg) x.args }
+
+        Can.PArray entries ->
+            Array (Array.map simplify entries)
+
+        Can.PAlias x ->
+            simplify x.pattern
+
+        Can.PInt n ->
+            Literal ("i" ++ n)
+
+        Can.PStr s ->
+            Literal ("s" ++ codes s)
+
+        Can.PChr c ->
+            Literal ("c" ++ codes c)
+
+        Can.PBool x ->
+            Ctor
+                { union = x.union
+                , name =
+                    if x.value then
+                        "True"
+
+                    else
+                        "False"
+                , args = []
+                }
+
+
+codes : String -> String
+codes text =
+    String.join "," (Array.map String.fromInt (Literal.decode text))
+
+
+-- ERRORS
+
+
+{-| -}
+type Error
+    = Incomplete { region : Can.Region, context : Context, unhandled : Array Pattern }
+    | Redundant { region : Can.Region, pattern : Can.Region, index : Int }
+
+
+{-| -}
+type Context
+    = BadArg
+    | BadDestruct
+    | BadCase
+
+
+-- CHECK
+
+
+{-| Every definition's patterns, the errors in the order the Haskell's list
+holds them.
+-}
+check : Can.Module -> Array Error
+check modul =
+    checkDecls modul.decls []
+
+
+checkDecls : Can.Decls -> Array Error -> Array Error
+checkDecls decls errors =
+    when decls is
+        Can.Declare x ->
+            checkDef x.def (checkDecls x.rest errors)
+
+        Can.DeclareRec x ->
+            checkDef x.def (Array.foldr checkDef (checkDecls x.rest errors) x.defs)
+
+        Can.SaveTheEnvironment ->
+            errors
+
+
+checkDef : Can.Def -> Array Error -> Array Error
+checkDef d errors =
+    when d is
+        Can.Def x ->
+            Array.foldr checkArg (checkExpr x.body errors) x.patterns
+
+        Can.TypedDef x ->
+            Array.foldr (\a acc -> checkArg a.pattern acc) (checkExpr x.body errors) x.args
+
+
+checkArg : Can.Pattern -> Array Error -> Array Error
+checkArg p errors =
+    checkPatterns p.region BadArg [ p ] errors
+
+
+checkExpr : Can.Expr -> Array Error -> Array Error
+checkExpr e errors =
+    when e.value is
+        Can.Array entries ->
+            Array.foldr checkExpr errors entries
+
+        Can.Negate inner ->
+            checkExpr inner errors
+
+        Can.Annotated x ->
+            checkExpr x.expr errors
+
+        Can.Binop x ->
+            checkExpr x.left (checkExpr x.right errors)
+
+        Can.Lambda x ->
+            Array.foldr checkArg (checkExpr x.body errors) x.patterns
+
+        Can.Call x ->
+            checkExpr x.function (Array.foldr checkExpr errors x.args)
+
+        Can.If x ->
+            Array.foldr (\b acc -> checkExpr b.condition (checkExpr b.branch acc)) (checkExpr x.final errors) x.branches
+
+        Can.Let x ->
+            checkDef x.def (checkExpr x.body errors)
+
+        Can.LetRec x ->
+            Array.foldr checkDef (checkExpr x.body errors) x.defs
+
+        Can.LetDestruct x ->
+            checkPatterns x.pattern.region BadDestruct [ x.pattern ] (checkExpr x.value (checkExpr x.body errors))
+
+        Can.Case x ->
+            checkExpr x.subject (checkCases e.region x.branches errors)
+
+        Can.Access x ->
+            checkExpr x.record errors
+
+        Can.Update x ->
+            checkExpr x.record (Array.foldr (\f acc -> checkExpr f.value.value acc) errors x.fields)
+
+        Can.Record fields ->
+            Array.foldr (\f acc -> checkExpr f.value acc) errors fields
+
+        _ ->
+            errors
+
+
+checkCases : Can.Region -> Array Can.CaseBranch -> Array Error -> Array Error
+checkCases region branches errors =
+    checkPatterns region BadCase (Array.map .pattern branches) (Array.foldr (\b acc -> checkExpr b.body acc) errors branches)
+
+
+checkPatterns : Can.Region -> Context -> Array Can.Pattern -> Array Error -> Array Error
+checkPatterns region context patterns errors =
+    when toNonRedundantRows region patterns is
+        Err err ->
+            Array.pushFirst err errors
+
+        Ok matrix ->
+            let
+                bad =
+                    isExhaustive matrix 1
+            in
+            if Array.isEmpty bad then
+                errors
+
+            else
+                Array.pushFirst (Incomplete { region = region, context = context, unhandled = Array.mapAndKeepJust Array.first bad }) errors
+
+
+-- EXHAUSTIVE PATTERNS
+
+
+{-| The rows of patterns no row matches, `n` wide, from rows `n` wide. -}
+isExhaustive : Array (Array Pattern) -> Int -> Array (Array Pattern)
+isExhaustive matrix n =
+    if Array.isEmpty matrix then
+        [ Array.repeat n Anything ]
+
+    else if n == 0 then
+        []
+
+    else
+        let
+            ctors =
+                collectCtors matrix
+        in
+        when Dict.first ctors is
+            Nothing ->
+                when extractRecordPatterns matrix is
+                    Nothing ->
+                        Array.map (Array.pushFirst Anything) (isExhaustive (Array.mapAndKeepJust specializeRowByAnything matrix) (n - 1))
+
+                    Just baseRecord ->
+                        let
+                            fieldCount =
+                                Dict.count baseRecord
+
+                            fields =
+                                Dict.keys baseRecord
+
+                            recoverRecord patterns =
+                                Array.pushFirst
+                                    (Record (Array.foldl (\pair acc -> Dict.set pair.f pair.p acc) Dict.empty (Array.map2 (\f p -> { f = f, p = p }) fields (Array.takeFirst fieldCount patterns))))
+                                    (Array.dropFirst fieldCount patterns)
+                        in
+                        Array.map recoverRecord (isExhaustive (Array.mapAndKeepJust (specializeRowByRecord baseRecord) matrix) (fieldCount + n - 1))
+
+            Just found ->
+                let
+                    alts =
+                        found.value
+                in
+                if Dict.count ctors < alts.numAlts then
+                    let
+                        rest =
+                            isExhaustive (Array.mapAndKeepJust specializeRowByAnything matrix) (n - 1)
+                    in
+                    if Array.isEmpty rest then
+                        []
+
+                    else
+                        Array.mapAndFlatten
+                            (\missing -> Array.map (Array.pushFirst missing) rest)
+                            (Array.mapAndKeepJust (isMissing alts ctors) alts.alts)
+
+                else
+                    let
+                        split =
+                            splitRows ctorHead (Array.indexedMap (\i row -> { i = i, row = row }) matrix)
+
+                        isAltExhaustive ctor =
+                            Array.map (recoverCtor alts ctor.name ctor.arity)
+                                (isExhaustive
+                                    (Array.map .row
+                                        (mergeByIndex
+                                            (Dict.get ctor.name split.tested |> Maybe.withDefault [])
+                                            (Array.map (\r -> { i = r.i, row = Array.prepend (Array.repeat ctor.arity Anything) r.row }) split.untested)
+                                        )
+                                    )
+                                    (ctor.arity + n - 1)
+                                )
+                    in
+                    Array.mapAndFlatten isAltExhaustive alts.alts
+
+
+isMissing : Can.Union -> Dict String a -> Can.Ctor -> Maybe Pattern
+isMissing union ctors ctor =
+    if Dict.member ctor.name ctors then
+        Nothing
+
+    else
+        Just (Ctor { union = union, name = ctor.name, args = Array.repeat ctor.arity Anything })
+
+
+recoverCtor : Can.Union -> String -> Int -> Array Pattern -> Array Pattern
+recoverCtor union name arity patterns =
+    Array.pushFirst (Ctor { union = union, name = name, args = Array.takeFirst arity patterns }) (Array.dropFirst arity patterns)
+
+
+-- REDUNDANT PATTERNS
+
+
+toNonRedundantRows : Can.Region -> Array Can.Pattern -> Result Error (Array (Array Pattern))
+toNonRedundantRows region patterns =
+    let
+        rows =
+            Array.map (\p -> [ simplify p ]) patterns
+
+        useful =
+            usefulRows (Array.indexedMap (\i row -> { i = i, row = row }) rows)
+    in
+    when Array.findFirst (\pair -> not (Set.member pair.i useful)) (Array.indexedMap (\i p -> { i = i, p = p }) patterns) is
+        Just found ->
+            Err (Redundant { region = region, pattern = found.value.p.region, index = found.value.i + 1 })
+
+        Nothing ->
+            Ok (Array.reverse rows)
+
+
+type alias Row =
+    { i : Int, row : Array Pattern }
+
+
+{-| The rows some value matches before it matches any row above them. -}
+usefulRows : Array Row -> Set Int
+usefulRows rows =
+    when Array.first rows is
+        Nothing ->
+            Set.empty
+
+        Just top ->
+            if Array.isEmpty top.row then
+                Set.singleton top.i
+
+            else
+                when Array.findFirst (\r -> not (isAnything (Array.first r.row))) rows |> Maybe.andThen (\f -> Array.first f.value.row) is
+                    Nothing ->
+                        usefulRows (Array.map (\r -> { r | row = Array.dropFirst 1 r.row }) rows)
+
+                    Just (Ctor c) ->
+                        let
+                            split =
+                                splitRows ctorHead rows
+
+                            arities =
+                                Array.foldl
+                                    (\r acc ->
+                                        when Array.first r.row is
+                                            Just (Ctor x) ->
+                                                Dict.set x.name (Array.length x.args) acc
+
+                                            _ ->
+                                                acc
+                                    )
+                                    Dict.empty
+                                    rows
+
+                            group name these =
+                                let
+                                    arity =
+                                        Dict.get name arities |> Maybe.withDefault 0
+                                in
+                                usefulRows (mergeByIndex these (Array.map (\r -> { r | row = Array.prepend (Array.repeat arity Anything) r.row }) split.untested))
+
+                            defaults =
+                                if Dict.count split.tested == c.union.numAlts then
+                                    Set.empty
+
+                                else
+                                    usefulRows split.untested
+                        in
+                        Dict.foldl (\name these acc -> Set.union acc (group name these)) defaults split.tested
+
+                    Just (Literal _) ->
+                        let
+                            split =
+                                splitRows litHead rows
+                        in
+                        Dict.foldl (\_ these acc -> Set.union acc (usefulRows (mergeByIndex these split.untested))) (usefulRows split.untested) split.tested
+
+                    Just (Array _) ->
+                        let
+                            split =
+                                splitRows arrayHead rows
+                        in
+                        Dict.foldl
+                            (\len these acc ->
+                                Set.union acc
+                                    (usefulRows
+                                        (mergeByIndex these
+                                            (Array.map (\r -> { r | row = Array.prepend (Array.repeat (String.toInt len |> Maybe.withDefault 0) Anything) r.row }) split.untested)
+                                        )
+                                    )
+                            )
+                            (usefulRows split.untested)
+                            split.tested
+
+                    Just (Record _) ->
+                        let
+                            base =
+                                collectRecordFieldsWithAnyPattern (Array.map .row rows)
+                        in
+                        usefulRows (Array.mapAndKeepJust (\r -> specializeRowByRecord base r.row |> Maybe.map (\row -> { i = r.i, row = row })) rows)
+
+                    Just Anything ->
+                        Set.empty
+
+
+isAnything : Maybe Pattern -> Bool
+isAnything p =
+    when p is
+        Just Anything ->
+            True
+
+        _ ->
+            False
+
+
+ctorHead : Pattern -> Maybe { key : String, children : Array Pattern }
+ctorHead p =
+    when p is
+        Ctor x ->
+            Just { key = x.name, children = x.args }
+
+        _ ->
+            Nothing
+
+
+litHead : Pattern -> Maybe { key : String, children : Array Pattern }
+litHead p =
+    when p is
+        Literal key ->
+            Just { key = key, children = [] }
+
+        _ ->
+            Nothing
+
+
+arrayHead : Pattern -> Maybe { key : String, children : Array Pattern }
+arrayHead p =
+    when p is
+        Array items ->
+            Just { key = String.fromInt (Array.length items), children = items }
+
+        _ ->
+            Nothing
+
+
+{-| A column's rows, in order: those that test it, by the test, with the
+tested pattern's children in its place, and those that do not, without it.
+-}
+splitRows : (Pattern -> Maybe { key : String, children : Array Pattern }) -> Array Row -> { tested : Dict String (Array Row), untested : Array Row }
+splitRows testOf rows =
+    Array.foldl
+        (\r acc ->
+            when Array.first r.row is
+                Just Anything ->
+                    { acc | untested = Array.pushLast { i = r.i, row = Array.dropFirst 1 r.row } acc.untested }
+
+                Just p ->
+                    when testOf p is
+                        Just t ->
+                            { acc
+                                | tested =
+                                    Dict.update t.key
+                                        (\existing -> Just (Array.pushLast { i = r.i, row = Array.prepend t.children (Array.dropFirst 1 r.row) } (Maybe.withDefault [] existing)))
+                                        acc.tested
+                            }
+
+                        Nothing ->
+                            acc
+
+                Nothing ->
+                    acc
+        )
+        { tested = Dict.empty, untested = [] }
+        rows
+
+
+mergeByIndex : Array Row -> Array Row -> Array Row
+mergeByIndex xs ys =
+    mergeHelp xs 0 ys 0 []
+
+
+mergeHelp : Array Row -> Int -> Array Row -> Int -> Array Row -> Array Row
+mergeHelp xs i ys j acc =
+    when Array.get i xs is
+        Nothing ->
+            Array.prepend acc (Array.dropFirst j ys)
+
+        Just x ->
+            when Array.get j ys is
+                Nothing ->
+                    Array.prepend acc (Array.dropFirst i xs)
+
+                Just y ->
+                    if x.i < y.i then
+                        mergeHelp xs (i + 1) ys j (Array.pushLast x acc)
+
+                    else
+                        mergeHelp xs i ys (j + 1) (Array.pushLast y acc)
+
+
+specializeRowByRecord : Dict String Pattern -> Array Pattern -> Maybe (Array Pattern)
+specializeRowByRecord base row =
+    when Array.first row is
+        Just (Record named) ->
+            Just (Array.prepend (Dict.values (Dict.union named base)) (Array.dropFirst 1 row))
+
+        Just Anything ->
+            Just (Array.prepend (Dict.values base) (Array.dropFirst 1 row))
+
+        _ ->
+            Nothing
+
+
+specializeRowByAnything : Array Pattern -> Maybe (Array Pattern)
+specializeRowByAnything row =
+    when Array.first row is
+        Just Anything ->
+            Just (Array.dropFirst 1 row)
+
+        _ ->
+            Nothing
+
+
+collectCtors : Array (Array Pattern) -> Dict String Can.Union
+collectCtors matrix =
+    Array.foldl
+        (\row acc ->
+            when Array.first row is
+                Just (Ctor x) ->
+                    Dict.set x.name x.union acc
+
+                _ ->
+                    acc
+        )
+        Dict.empty
+        matrix
+
+
+extractRecordPatterns : Array (Array Pattern) -> Maybe (Dict String Pattern)
+extractRecordPatterns matrix =
+    let
+        containsRecord =
+            Array.any
+                (\row ->
+                    when Array.first row is
+                        Just (Record _) ->
+                            True
+
+                        _ ->
+                            False
+                )
+                matrix
+    in
+    if containsRecord then
+        Just (collectRecordFieldsWithAnyPattern matrix)
+
+    else
+        Nothing
+
+
+collectRecordFieldsWithAnyPattern : Array (Array Pattern) -> Dict String Pattern
+collectRecordFieldsWithAnyPattern matrix =
+    Array.foldl
+        (\row acc ->
+            when Array.first row is
+                Just (Record named) ->
+                    Dict.foldl (\name _ inner -> Dict.set name Anything inner) acc named
+
+                _ ->
+                    acc
+        )
+        Dict.empty
+        matrix

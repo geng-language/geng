@@ -22,6 +22,10 @@ module Type.SolveDump
     canonicalDirectory,
     writeCanonical,
     writeCanonicalErrors,
+    writeElaboration,
+    writePlatform,
+    writeCore,
+    writeRefusal,
   )
 where
 
@@ -118,6 +122,50 @@ writeCanonicalErrors dir home errors =
   do
     path <- fileOf dir home "can-errors.txt"
     writeUtf8 path (show errors ++ "\n")
+
+-- WHAT COMES AFTER THE SOLVE
+
+-- | P4 step 3 (geng-lang @m4-self-host.md@ §SH44): the instances' answer,
+-- the elaboration and the annotations with their contexts, as
+-- @<Module>.elab.txt@: their 'show', since the front's Geng writes the same.
+-- | The platform the module was compiled for, as @<Module>.platform.txt@:
+-- the lowering reads it to decide whether @main@ runs (geng-lang
+-- @m4-self-host.md@ §SH44).
+writePlatform :: (Show p) => FilePath -> ModuleName.Canonical -> p -> IO ()
+writePlatform dir home platform =
+  do
+    path <- fileOf dir home "platform.txt"
+    writeUtf8 path (show platform ++ "\n")
+
+writeElaboration :: (Show e, Show a) => FilePath -> ModuleName.Canonical -> e -> a -> IO ()
+writeElaboration dir home elaboration annotations =
+  do
+    path <- fileOf dir home "elab.txt"
+    writeUtf8 path (show elaboration ++ "\n" ++ show annotations ++ "\n")
+
+-- | What refused the module after the solve, as @<Module>.refused.txt@: the
+-- phase on the first line, @instances@, @capabilities@, @patterns@,
+-- @literals@ or @main@, and the 'show' of its errors on the second.
+writeRefusal :: Show e => FilePath -> ModuleName.Canonical -> String -> e -> IO ()
+writeRefusal dir home phase errors =
+  do
+    path <- fileOf dir home "refused.txt"
+    writeUtf8 path (phase ++ "\n" ++ show errors ++ "\n")
+
+-- | The module's Core as the lowering made it, encoded, as
+-- @<Module>.core.pb@ (geng-lang @m4-self-host.md@ §SH44); or, if it will not
+-- encode, why, as @<Module>.core.txt@.
+writeCore :: FilePath -> ModuleName.Canonical -> Either [String] BS.ByteString -> IO ()
+writeCore dir home encoded =
+  case encoded of
+    Right bytes ->
+      do
+        path <- fileOf dir home "core.pb"
+        BS.writeFile path bytes
+    Left problems ->
+      do
+        path <- fileOf dir home "core.txt"
+        writeUtf8 path (unlines problems)
 
 writeUtf8 :: FilePath -> [Char] -> IO ()
 writeUtf8 path text =

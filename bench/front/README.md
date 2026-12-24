@@ -10,7 +10,7 @@ canonicalize ported to Geng, and the driver here runs them on the dumps.
 
 | directory | what |
 |---|---|
-| `src/` | `FrontAll`: one module parsed, made the binary's source tree, canonicalized, numbered, constrained and solved, each phase timed, and written |
+| `src/` | `FrontAll`: one module parsed, made the binary's source tree, canonicalized, numbered, constrained, solved, resolved, checked and lowered, each phase timed, and written |
 | `node/` | the driver on node, through `FileSystem` |
 | `native/` | the driver natively, through `os`, under clang (`--native`, `--times`) |
 
@@ -18,6 +18,15 @@ For each module canonicalize accepts, the driver also makes its constraint
 (`Geng.Front.Constrain`) and writes it as the binary's `GENG_DUMP_SOLVE`
 does, `.solve.pb`, and what `Geng.Solve` makes of it, given it directly, as
 `.solved.txt` (§SH41); both are held to the binary's.
+
+After the solve it resolves the instances, runs the checks and lowers the
+module to Core (§SH45). The binary writes the same under `GENG_DUMP_SOLVE`,
+and each is held to it: the elaboration as `.elab.txt`; the first check
+to refuse, by phase, as `.refused.txt`; the Core, encoded, as `.core.pb`;
+and the platform the module was compiled for, as `.platform.txt`, which
+the driver reads. An elaboration longer than 256 MiB is not written
+(puritty's `Main`'s is 1 GB); its Core is compared instead. A line of
+`FRONT_LIST` ending in `TAB -elab` asks for that.
 
 `./run.py` dumps the corpus (every accept and reject case, and the standard
 packages they compile, in a `GENG_HOME` of its own) and every standard
@@ -42,7 +51,8 @@ strings.
 
 `FRONT_IN`, `FRONT_OUT` and `FRONT_LIST` name the directory of a case's
 dumps, the directory to write to, and a file of lines `<package> TAB
-<Module>`, for the driver run by hand.
+<Module>` (with `TAB -elab` to skip the elaboration's text), for the driver
+run by hand.
 
 `internal/front`'s `Geng.Front.Canonicalize.Prim` is generated, from the
 Haskell's `Core.Prim` and `Canonicalize.Prim`, by `gen-prim.ghci`: run

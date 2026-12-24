@@ -26,6 +26,7 @@ data Error
     BadTask A.Region Can.Type Bool Bool
   | -- | A @main@ in a library for @runtime = "host"@ (geng-lang D619).
     MainOnHost A.Region
+  deriving (Show)
 
 -- TO REPORT
 

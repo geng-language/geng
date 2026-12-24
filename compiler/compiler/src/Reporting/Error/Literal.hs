@@ -26,6 +26,7 @@ data Error
     PatternAtVariable A.Region Integer
   | -- | A literal pattern at @Float@ or @Float32@ (D172).
     PatternAtFloat A.Region Integer Name.Name
+  deriving (Show)
 
 regionOf :: Error -> A.Region
 regionOf err =

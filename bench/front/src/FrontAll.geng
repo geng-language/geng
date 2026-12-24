@@ -6,17 +6,20 @@ tree, canonicalized with its imports' interfaces, numbered, and written as
 the binary writes `GENG_DUMP_CANONICAL`'s `.can.txt`, or its errors as
 `.can-errors.txt`; and a canonical module's constraint as `GENG_DUMP_SOLVE`
 writes it, `.solve.pb`, and what `Geng.Solve` makes of it as the binary
-writes `.solved.txt` (§SH41).
+writes `.solved.txt` (§SH41); and then the instances resolved, as the
+binary's `.elab.txt`, the checks after them, the first to refuse as its
+`.refused.txt`, and the module's Core, as its `.core.pb` (§SH44, §SH45).
 
 Each phase is a function of its own, and `run` reads the clock between
 them and writes each one's milliseconds in `<Module>.times.txt` (§SH42):
 `parse` (the parser and `ToSrc`), `canonicalize` (numbering included),
-`constrain` and `solve`, the phases `GENG_DUMP_FRONT_TIMES` times in the
-binary. What only the bench needs, the texts and the dump, is not timed.
+`constrain`, `solve`, `resolve`, `checks` and `lower` (the encoding
+included), the phases `GENG_DUMP_FRONT_TIMES` times in the binary. What only the bench needs, the texts and the dump, is not timed.
 -}
 
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
+import Geng.Core.Wire as Wire
 import Geng.Front.Canonical as Can
 import Geng.Front.Canonical.NodeId as NodeId
 import Geng.Front.Canonical.Show as CanShow
@@ -25,9 +28,17 @@ import Geng.Front.Canonicalize.Module as Module
 import Geng.Front.Constrain.Dump as Dump
 import Geng.Front.Constrain.Module as Constrain
 import Geng.Front.Interface as I
+import Geng.Front.Lower.Module as Lower
+import Geng.Front.Lower.Type as LowerType
+import Geng.Front.Nitpick as Nitpick
+import Geng.Front.Nitpick.Main as NitpickMain
+import Geng.Front.Nitpick.PatternMatches as PatternMatches
 import Geng.Front.Parse.Context as Context
 import Geng.Front.Parse.Module as PM
+import Geng.Front.Resolve as Resolve
+import Geng.Front.Resolve.Show as ResolveShow
 import Geng.Front.Result as R
+import Geng.Front.Show as S
 import Geng.Front.Src as Src
 import Geng.Front.ToSrc as ToSrc
 import Geng.Interface.V1 as V1
@@ -69,74 +80,333 @@ run : Io -> Bool -> String -> String -> String -> Task String {}
 run io brief from to line =
     when String.split "\t" line is
         [ package, name ] ->
-            let
-                base =
-                    package ++ "/" ++ name
+            moduleRun io brief from to package name False
 
-                out suffix data =
-                    io.write (to ++ "/" ++ base ++ suffix) data
-            in
-            Task.await (io.read (from ++ "/" ++ base ++ ".source.geng") |> Task.andThen (text base)) <| \source ->
-            Task.await (io.read (from ++ "/" ++ base ++ ".imports.pb")) <| \importBytes ->
-            Task.await (fromResult base (importsOf importBytes)) <| \imports ->
-            Task.await (imports |> Array.map (iface io from) |> Task.sequence) <| \ifaces ->
-            Task.await (io.makeDirectory (to ++ "/" ++ package)) <| \_ ->
-                let
-                    m =
-                        { package = package
-                        , source = source
-                        , ifaces = Array.foldl (\i acc -> Dict.set i.name i.iface acc) Dict.empty ifaces
-                        }
-                in
-                Task.await io.now <| \t0 ->
-                    let
-                        parsed =
-                            parse m
-                    in
-                    Task.await io.now <| \t1 ->
-                        when parsed is
-                            Err errors ->
-                                Task.await (out ".parse-errors.txt" (Bytes.fromString errors)) <| \_ ->
-                                    out ".times.txt" (times [ { name = "parse", from = t0, to = t1 } ])
-
-                            Ok src ->
-                                Task.await io.now <| \t2 ->
-                                    let
-                                        canonicalized =
-                                            canonicalize m src
-                                    in
-                                    Task.await io.now <| \t3 ->
-                                        when canonicalized is
-                                            Err errors ->
-                                                Task.await (out ".can-errors.txt" (Bytes.fromString errors)) <| \_ ->
-                                                    out ".times.txt" (times [ { name = "parse", from = t0, to = t1 }, { name = "canonicalize", from = t2, to = t3 } ])
-
-                                            Ok canonical ->
-                                                Task.await (out ".can.txt" (canonicalText canonical)) <| \_ ->
-                                                Task.await io.now <| \t4 ->
-                                                    let
-                                                        input =
-                                                            Constrain.constrain canonical
-                                                    in
-                                                    Task.await io.now <| \t5 ->
-                                                        let
-                                                            result =
-                                                                Solve.run input.variables input.constraint
-                                                        in
-                                                        Task.await io.now <| \t6 ->
-                                                        Task.await (out ".solve.pb" (Dump.encode input)) <| \_ ->
-                                                        Task.await (out ".solved.txt" (Bytes.fromString (Render.result brief result))) <| \_ ->
-                                                            out ".times.txt"
-                                                                (times
-                                                                    [ { name = "parse", from = t0, to = t1 }
-                                                                    , { name = "canonicalize", from = t2, to = t3 }
-                                                                    , { name = "constrain", from = t4, to = t5 }
-                                                                    , { name = "solve", from = t5, to = t6 }
-                                                                    ]
-                                                                )
+        [ package, name, "-elab" ] ->
+            moduleRun io brief from to package name True
 
         _ ->
             Task.fail ("not a package and a module: " ++ line)
+
+
+{-| One module's phases, `noElab` to skip writing its elaboration, which for
+puritty's `Main` is a gigabyte of text.
+-}
+moduleRun : Io -> Bool -> String -> String -> String -> String -> Bool -> Task String {}
+moduleRun io brief from to package name noElab =
+    let
+        base =
+            package ++ "/" ++ name
+
+        out suffix data =
+            io.write (to ++ "/" ++ base ++ suffix) data
+    in
+    Task.await (io.read (from ++ "/" ++ base ++ ".source.geng") |> Task.andThen (text base)) <| \source ->
+    Task.await (io.read (from ++ "/" ++ base ++ ".imports.pb")) <| \importBytes ->
+    Task.await (fromResult base (importsOf importBytes)) <| \imports ->
+    Task.await (imports |> Array.map (iface io from) |> Task.sequence) <| \ifaces ->
+    Task.await (io.makeDirectory (to ++ "/" ++ package)) <| \_ ->
+        let
+            m =
+                { package = package
+                , source = source
+                , ifaces = Array.foldl (\i acc -> Dict.set i.name i.iface acc) Dict.empty ifaces
+                }
+        in
+        Task.await io.now <| \t0 ->
+            let
+                parsed =
+                    parse m
+            in
+            Task.await io.now <| \t1 ->
+                when parsed is
+                    Err errors ->
+                        Task.await (out ".parse-errors.txt" (Bytes.fromString errors)) <| \_ ->
+                            out ".times.txt" (times [ { name = "parse", from = t0, to = t1 } ])
+
+                    Ok src ->
+                        Task.await io.now <| \t2 ->
+                            let
+                                canonicalized =
+                                    canonicalize m src
+                            in
+                            Task.await io.now <| \t3 ->
+                                when canonicalized is
+                                    Err errors ->
+                                        Task.await (out ".can-errors.txt" (Bytes.fromString errors)) <| \_ ->
+                                            out ".times.txt" (times [ { name = "parse", from = t0, to = t1 }, { name = "canonicalize", from = t2, to = t3 } ])
+
+                                    Ok canonical ->
+                                        Task.await (out ".can.txt" (canonicalText canonical)) <| \_ ->
+                                        Task.await io.now <| \t4 ->
+                                            let
+                                                input =
+                                                    Constrain.constrain canonical
+                                            in
+                                            Task.await io.now <| \t5 ->
+                                                let
+                                                    result =
+                                                        Solve.run input.variables input.constraint
+                                                in
+                                                Task.await io.now <| \t6 ->
+                                                Task.await (out ".solve.pb" (Dump.encode input)) <| \_ ->
+                                                Task.await (out ".solved.txt" (Bytes.fromString (Render.result brief result))) <| \_ ->
+                                                Task.await (platformOf io from base) <| \platform ->
+                                                Task.await io.now <| \t7 ->
+                                                    let
+                                                        resolved =
+                                                            resolveOnly m canonical result
+                                                    in
+                                                    Task.await io.now <| \t8 ->
+                                                        let
+                                                            checked =
+                                                                checks platform canonical result resolved
+                                                        in
+                                                        Task.await io.now <| \t9 ->
+                                                            let
+                                                                lowered =
+                                                                    lowerIf platform canonical result resolved checked
+                                                            in
+                                                            Task.await io.now <| \t10 ->
+                                                            Task.await (writeResolved out (after noElab canonical resolved checked lowered)) <| \_ ->
+                                                                out ".times.txt"
+                                                                    (times
+                                                                        [ { name = "parse", from = t0, to = t1 }
+                                                                        , { name = "canonicalize", from = t2, to = t3 }
+                                                                        , { name = "constrain", from = t4, to = t5 }
+                                                                        , { name = "solve", from = t5, to = t6 }
+                                                                        , { name = "resolve", from = t7, to = t8 }
+                                                                        , { name = "checks", from = t8, to = t9 }
+                                                                        , { name = "lower", from = t9, to = t10 }
+                                                                        ]
+                                                                    )
+
+
+{-| What `Compile` does after the solve (geng-lang `m4-self-host.md`
+§SH44): the capabilities checked (before the solve, in `Compile`), then the
+instances resolved.
+-}
+type Resolution
+    = Unsolved
+    | Minted (Array Nitpick.CapabilityError)
+    | Unresolved (Array Resolve.Error)
+    | Resolved Resolve.Resolved
+
+
+resolveOnly : Module -> Can.Module -> Solve.Result -> Resolution
+resolveOnly m canonical result =
+    let
+        minted =
+            Nitpick.capabilities (m.package == "app") m.package m.ifaces canonical
+    in
+    if not (Array.isEmpty minted) then
+        Minted minted
+
+    else
+        when result is
+            Solve.Solved solved ->
+                when Resolve.resolveInstances canonical m.ifaces { types = solved.nodeTypes, defaults = solved.defaults, solved = solved.annotations } is
+                    Ok r ->
+                        Resolved r
+
+                    Err errors ->
+                        Unresolved errors
+
+            Solve.Errors _ ->
+                Unsolved
+
+
+{-| The checks after the instances, the patterns, the literals and `main`:
+the first to refuse, its phase and its errors. `main` is checked where the
+binary said what platform it compiled for.
+-}
+checks : Maybe Lower.Platform -> Can.Module -> Solve.Result -> Resolution -> Maybe { phase : String, shown : S.Shows }
+checks platform canonical result resolution =
+    when resolution is
+        Resolved r ->
+            let
+                patterns =
+                    PatternMatches.check canonical
+
+                literals =
+                    when result is
+                        Solve.Solved solved ->
+                            Nitpick.literals solved.literalWidths
+
+                        Solve.Errors _ ->
+                            []
+            in
+            if not (Array.isEmpty patterns) then
+                Just { phase = "patterns", shown = Nitpick.showPatterns patterns }
+
+            else if not (Array.isEmpty literals) then
+                Just { phase = "literals", shown = Nitpick.showLiterals literals }
+
+            else
+                when platform is
+                    Just p ->
+                        NitpickMain.check p (Resolve.withContexts canonical r.elaboration.inferred r.annotations) canonical
+                            |> Maybe.map (\err -> { phase = "main", shown = NitpickMain.show err })
+
+                    Nothing ->
+                        Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The module's Core, encoded, for a module every check passed, if the
+binary said what platform it was compiled for. The node types defaulting
+closed are lowered again; the rest keep the Core type the solver built
+(D743).
+-}
+lowerIf : Maybe Lower.Platform -> Can.Module -> Solve.Result -> Resolution -> Maybe { phase : String, shown : S.Shows } -> Maybe (Result String Bytes)
+lowerIf platform canonical result resolution refusal =
+    when platform is
+        Just p ->
+            when result is
+                Solve.Solved solved ->
+                    when resolution is
+                        Resolved r ->
+                            when refusal is
+                                Nothing ->
+                                    Just (lowerModule p canonical solved r)
+
+                                Just _ ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
+
+                Solve.Errors _ ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+lowerModule : Lower.Platform -> Can.Module -> Solve.Solved -> Resolve.Resolved -> Result String Bytes
+lowerModule p canonical solved r =
+    let
+        coreTypes =
+            Array.foldl
+                (\sub acc ->
+                    Array.foldl
+                        (\nid inner ->
+                            when Dict.get nid r.types is
+                                Just t ->
+                                    Dict.set nid (LowerType.lowerType t) inner
+
+                                Nothing ->
+                                    inner
+                        )
+                        acc
+                        sub.nodes
+                )
+                solved.coreNodeTypes
+                r.closed
+
+        annotations =
+            Resolve.withContexts canonical r.elaboration.inferred r.annotations
+    in
+    Wire.write (Lower.lower p annotations r.types coreTypes r.elaboration canonical)
+
+
+{-| What the binary's dumps write after the solve: `.elab.txt` (unless
+`noElab`), `.refused.txt` for the first phase to refuse, and `.core.pb`, or
+why the Core would not encode as `.core.txt`.
+-}
+after : Bool -> Can.Module -> Resolution -> Maybe { phase : String, shown : S.Shows } -> Maybe (Result String Bytes) -> Array { suffix : String, data : Bytes }
+after noElab canonical resolution refusal lowered =
+    let
+        textFile suffix pieces =
+            { suffix = suffix, data = Bytes.flatten (Array.map Bytes.fromString pieces) }
+
+        refused phase shown =
+            textFile ".refused.txt" (Array.flatten [ [ phase ++ "\n" ], S.pieces shown, [ "\n" ] ])
+
+        core =
+            when lowered is
+                Just (Ok bytes) ->
+                    [ { suffix = ".core.pb", data = bytes } ]
+
+                Just (Err problem) ->
+                    [ textFile ".core.txt" [ problem, "\n" ] ]
+
+                Nothing ->
+                    []
+    in
+    when resolution is
+        Unsolved ->
+            []
+
+        Minted minted ->
+            [ refused "capabilities" (Nitpick.showCapabilities minted) ]
+
+        Unresolved errors ->
+            [ refused "instances" (ResolveShow.errors errors) ]
+
+        Resolved r ->
+            let
+                elab =
+                    if noElab then
+                        []
+
+                    else
+                        [ textFile ".elab.txt"
+                            (Array.flatten
+                                [ S.pieces (ResolveShow.elaboration r.elaboration)
+                                , [ "\n" ]
+                                , S.pieces (ResolveShow.annotations (Resolve.withContexts canonical r.elaboration.inferred r.annotations))
+                                , [ "\n" ]
+                                ]
+                            )
+                        ]
+
+                refusals =
+                    when refusal is
+                        Just found ->
+                            [ refused found.phase found.shown ]
+
+                        Nothing ->
+                            []
+            in
+            Array.flatten [ elab, refusals, core ]
+
+
+{-| The platform the binary compiled the module for, from its
+`.platform.txt`; `Nothing` where it wrote none.
+-}
+platformOf : Io -> String -> String -> Task String (Maybe Lower.Platform)
+platformOf io from base =
+    io.read (from ++ "/" ++ base ++ ".platform.txt")
+        |> Task.map
+            (\data ->
+                when Bytes.toString data is
+                    Just "Common\n" ->
+                        Just Lower.Common
+
+                    Just "Browser\n" ->
+                        Just Lower.Browser
+
+                    Just "Node\n" ->
+                        Just Lower.Node
+
+                    Just "Host\n" ->
+                        Just Lower.Host
+
+                    _ ->
+                        Nothing
+            )
+        |> Task.onError (\_ -> Task.succeed Nothing)
+
+
+writeResolved : (String -> Bytes -> Task String {}) -> Array { suffix : String, data : Bytes } -> Task String {}
+writeResolved out files =
+    files
+        |> Array.map (\f -> out f.suffix f.data)
+        |> Task.sequence
+        |> Task.map (\_ -> {})
 
 
 {-| The source parsed and made the binary's source tree, or the parser's

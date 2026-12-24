@@ -1,0 +1,94 @@
+module Geng.Front.Literal exposing (decode)
+
+{-| `Core/Lower/Literal.hs`'s `decode`: a string or character literal as the
+binary keeps it, its escapes as written (`\n`, `\'`, `\u0041`), made the
+code points it spells (geng-lang `m4-self-host.md` §SH44).
+
+A surrogate pair, which is how an astral code point is kept, is joined
+back into the code point; an unpaired surrogate is itself.
+
+@docs decode
+
+-}
+
+
+{-| -}
+decode : String -> Array Int
+decode text =
+    resolve (Array.map Char.toCode (String.toArray text)) 0 []
+
+
+resolve : Array Int -> Int -> Array Int -> Array Int
+resolve units i acc =
+    when Array.get i units is
+        Nothing ->
+            acc
+
+        Just 92 ->
+            escape units (i + 1) acc
+
+        Just c ->
+            resolve units (i + 1) (Array.pushLast c acc)
+
+
+escape : Array Int -> Int -> Array Int -> Array Int
+escape units i acc =
+    when Array.get i units is
+        Just 110 ->
+            resolve units (i + 1) (Array.pushLast 10 acc)
+
+        Just 114 ->
+            resolve units (i + 1) (Array.pushLast 13 acc)
+
+        Just 116 ->
+            resolve units (i + 1) (Array.pushLast 9 acc)
+
+        Just 117 ->
+            let
+                code =
+                    hex units (i + 1)
+
+                low =
+                    if Array.get (i + 5) units == Just 92 && Array.get (i + 6) units == Just 117 then
+                        Just (hex units (i + 7))
+
+                    else
+                        Nothing
+            in
+            when low is
+                Just l ->
+                    if 0xD800 <= code && code <= 0xDBFF && 0xDC00 <= l && l <= 0xDFFF then
+                        resolve units (i + 11) (Array.pushLast (0x00010000 + (code - 0xD800) * 0x0400 + (l - 0xDC00)) acc)
+
+                    else
+                        resolve units (i + 5) (Array.pushLast code acc)
+
+                Nothing ->
+                    resolve units (i + 5) (Array.pushLast code acc)
+
+        Just c ->
+            -- `"`, `'` and `\` stand for themselves.
+            resolve units (i + 1) (Array.pushLast c acc)
+
+        Nothing ->
+            acc
+
+
+hex : Array Int -> Int -> Int
+hex units i =
+    Array.foldl (\k acc -> acc * 16 + digit (Array.get (i + k) units |> Maybe.withDefault 48)) 0 [ 0, 1, 2, 3 ]
+
+
+digit : Int -> Int
+digit c =
+    if 48 <= c && c <= 57 then
+        c - 48
+
+    else if 97 <= c && c <= 102 then
+        c - 87
+
+    else if 65 <= c && c <= 70 then
+        c - 55
+
+    else
+        0

@@ -1,0 +1,357 @@
+module Geng.Front.Nitpick exposing
+    ( CapabilityError
+    , LiteralError(..)
+    , capabilities
+    , literals
+    , showCapabilities
+    , showLiterals
+    , showPatterns
+    )
+
+{-| What `Compile` checks after canonicalize and after the solve, besides
+the instances: `Nitpick/Capability.hs` (D258), `Compile.checkLiterals` (D63's
+ranges, D172's literal patterns), and the `show` of each one's errors, and of
+`Nitpick/PatternMatches.hs`'s, as `GENG_DUMP_SOLVE`'s `<Module>.refused.txt`
+writes it (geng-lang `m4-self-host.md` §SH44).
+
+@docs capabilities, CapabilityError, literals, LiteralError, showCapabilities, showLiterals, showPatterns
+
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.Show as CanShow
+import Geng.Front.Interface as I
+import Geng.Front.Nitpick.PatternMatches as P
+import Geng.Front.Show as S exposing (Shows)
+import Geng.Solve.Type as T
+
+
+-- CAPABILITIES
+
+
+{-| A reference to a capability from a package that did not declare it. -}
+type alias CapabilityError =
+    { region : Can.Region, home : Can.ModuleName, name : String, package : String }
+
+
+{-| D258: a package may not refer to a capability another package declares.
+An application may.
+-}
+capabilities : Bool -> String -> Dict String I.Interface -> Can.Module -> Array CapabilityError
+capabilities application package ifaces modul =
+    if application then
+        []
+
+    else
+        let
+            refs =
+                Array.foldl (\i acc -> Array.foldl (\m inner -> defRefs m.value inner) acc i.value.methods) (declRefs modul.decls []) modul.instances
+        in
+        Array.mapAndKeepJust
+            (\r ->
+                if r.home.package == package then
+                    Nothing
+
+                else
+                    when Dict.get r.home.module_ ifaces is
+                        Just iface ->
+                            if Array.member r.name iface.capabilities then
+                                Just { region = r.region, home = r.home, name = r.name, package = package }
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            Nothing
+            )
+            refs
+
+
+type alias Ref =
+    { region : Can.Region, home : Can.ModuleName, name : String }
+
+
+declRefs : Can.Decls -> Array Ref -> Array Ref
+declRefs ds acc =
+    when ds is
+        Can.Declare x ->
+            declRefs x.rest (defRefs x.def acc)
+
+        Can.DeclareRec x ->
+            declRefs x.rest (Array.foldl defRefs (defRefs x.def acc) x.defs)
+
+        Can.SaveTheEnvironment ->
+            acc
+
+
+defRefs : Can.Def -> Array Ref -> Array Ref
+defRefs d acc =
+    when d is
+        Can.Def x ->
+            exprRefs x.body acc
+
+        Can.TypedDef x ->
+            exprRefs x.body acc
+
+
+exprRefs : Can.Expr -> Array Ref -> Array Ref
+exprRefs e acc =
+    when e.value is
+        Can.VarForeign x ->
+            Array.pushLast { region = e.region, home = x.home, name = x.name } acc
+
+        Can.VarOperator x ->
+            Array.pushLast { region = e.region, home = x.home, name = x.name } acc
+
+        Can.Array items ->
+            Array.foldl exprRefs acc items
+
+        Can.Negate inner ->
+            exprRefs inner acc
+
+        Can.Annotated x ->
+            exprRefs x.expr acc
+
+        Can.Binop x ->
+            let
+                here =
+                    when x.target is
+                        Can.OpValue v ->
+                            Array.pushLast { region = e.region, home = v.home, name = v.name } acc
+
+                        Can.OpMethod _ ->
+                            acc
+            in
+            exprRefs x.right (exprRefs x.left here)
+
+        Can.Lambda x ->
+            exprRefs x.body acc
+
+        Can.Call x ->
+            Array.foldl exprRefs (exprRefs x.function acc) x.args
+
+        Can.If x ->
+            exprRefs x.final (Array.foldl (\b inner -> exprRefs b.branch (exprRefs b.condition inner)) acc x.branches)
+
+        Can.Let x ->
+            exprRefs x.body (defRefs x.def acc)
+
+        Can.LetRec x ->
+            exprRefs x.body (Array.foldl defRefs acc x.defs)
+
+        Can.LetDestruct x ->
+            exprRefs x.body (exprRefs x.value acc)
+
+        Can.Case x ->
+            Array.foldl (\b inner -> exprRefs b.body inner) (exprRefs x.subject acc) x.branches
+
+        Can.Access x ->
+            exprRefs x.record acc
+
+        Can.Update x ->
+            Array.foldl (\f inner -> exprRefs f.value.value inner) (exprRefs x.record acc) x.fields
+
+        Can.Record fields ->
+            Array.foldl (\f inner -> exprRefs f.value inner) acc fields
+
+        _ ->
+            acc
+
+
+-- LITERALS
+
+
+{-| `Reporting.Error.Literal.Error`: the values are decimal text. -}
+type LiteralError
+    = OutOfRange { region : Can.Region, value : String, type_ : String, low : String, high : String }
+    | PatternAtVariable { region : Can.Region, value : String }
+    | PatternAtFloat { region : Can.Region, value : String, type_ : String }
+
+
+{-| Each literal checked against the type it came out at, in source order. -}
+literals : Array T.Width -> Array LiteralError
+literals widths =
+    Array.mapAndKeepJust literal widths
+        |> Array.sortWith (\a b -> compare (order a) (order b))
+
+
+order : LiteralError -> Int
+order err =
+    let
+        r =
+            regionOf err
+    in
+    r.start.row * 65536 + r.start.col
+
+
+regionOf : LiteralError -> Can.Region
+regionOf err =
+    when err is
+        OutOfRange x ->
+            x.region
+
+        PatternAtVariable x ->
+            x.region
+
+        PatternAtFloat x ->
+            x.region
+
+
+literal : T.Width -> Maybe LiteralError
+literal w =
+    let
+        region =
+            { start = { row = w.region.startRow, col = w.region.startCol }, end = { row = w.region.endRow, col = w.region.endCol } }
+    in
+    when w.site is
+        T.InPattern ->
+            when w.width is
+                Nothing ->
+                    Just (PatternAtVariable { region = region, value = w.value })
+
+                Just name ->
+                    if name == "Float" || name == "Float32" then
+                        Just (PatternAtFloat { region = region, value = w.value, type_ = name })
+
+                    else
+                        outOfRange region w.value w.width
+
+        T.InExpression ->
+            outOfRange region w.value w.width
+
+
+outOfRange : Can.Region -> String -> Maybe String -> Maybe LiteralError
+outOfRange region value width =
+    when range width is
+        Just r ->
+            when { v = BigInt.fromString value, lo = BigInt.fromString r.low, hi = BigInt.fromString r.high } is
+                { v = Just v, lo = Just lo, hi = Just hi } ->
+                    if BigInt.compare v lo == LT || BigInt.compare v hi == GT then
+                        Just (OutOfRange { region = region, value = value, type_ = Maybe.withDefault "Int" width, low = r.low, high = r.high })
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+range : Maybe String -> Maybe { low : String, high : String }
+range width =
+    when width is
+        Nothing ->
+            Just { low = "-2147483648", high = "2147483647" }
+
+        Just "Int" ->
+            Just { low = "-2147483648", high = "2147483647" }
+
+        Just "Int64" ->
+            Just { low = "-9223372036854775808", high = "9223372036854775807" }
+
+        Just "UInt32" ->
+            Just { low = "0", high = "4294967295" }
+
+        Just "UInt64" ->
+            Just { low = "0", high = "18446744073709551615" }
+
+        Just "Int8" ->
+            Just { low = "-128", high = "127" }
+
+        Just "UInt8" ->
+            Just { low = "0", high = "255" }
+
+        Just "Int16" ->
+            Just { low = "-32768", high = "32767" }
+
+        Just "UInt16" ->
+            Just { low = "0", high = "65535" }
+
+        _ ->
+            Nothing
+
+
+-- SHOWS
+
+
+nonEmpty : (a -> Shows) -> Array a -> Shows
+nonEmpty show items =
+    S.constructor "List"
+        [ Array.first items |> Maybe.map show |> Maybe.withDefault (S.list [])
+        , S.list (Array.map show (Array.dropFirst 1 items))
+        ]
+
+
+{-| -}
+showCapabilities : Array CapabilityError -> Shows
+showCapabilities =
+    nonEmpty (\e -> S.constructor "MintedByDependency" [ CanShow.region e.region, CanShow.moduleName e.home, S.utf8 e.name, S.utf8 e.package ])
+
+
+{-| -}
+showLiterals : Array LiteralError -> Shows
+showLiterals =
+    nonEmpty
+        (\e ->
+            when e is
+                OutOfRange x ->
+                    S.constructor "OutOfRange" [ CanShow.region x.region, CanShow.integer x.value, S.utf8 x.type_, CanShow.integer x.low, CanShow.integer x.high ]
+
+                PatternAtVariable x ->
+                    S.constructor "PatternAtVariable" [ CanShow.region x.region, CanShow.integer x.value ]
+
+                PatternAtFloat x ->
+                    S.constructor "PatternAtFloat" [ CanShow.region x.region, CanShow.integer x.value, S.utf8 x.type_ ]
+        )
+
+
+{-| -}
+showPatterns : Array P.Error -> Shows
+showPatterns =
+    nonEmpty
+        (\e ->
+            when e is
+                P.Incomplete x ->
+                    S.constructor "Incomplete" [ CanShow.region x.region, context x.context, S.list (Array.map pattern x.unhandled) ]
+
+                P.Redundant x ->
+                    S.constructor "Redundant" [ CanShow.region x.region, CanShow.region x.pattern, S.int x.index ]
+        )
+
+
+context : P.Context -> Shows
+context c =
+    when c is
+        P.BadArg ->
+            S.text "BadArg"
+
+        P.BadDestruct ->
+            S.text "BadDestruct"
+
+        P.BadCase ->
+            S.text "BadCase"
+
+
+pattern : P.Pattern -> Shows
+pattern p =
+    when p is
+        P.Anything ->
+            S.text "Anything"
+
+        P.Literal key ->
+            -- Never among a missing pattern's: what is missing is a
+            -- constructor, a record, or anything.
+            S.constructor "Literal" [ S.utf8 key ]
+
+        P.Array items ->
+            S.constructor "Array" [ S.list (Array.map pattern items) ]
+
+        P.Record fields ->
+            S.constructor "Record" [ S.map (Dict.foldl (\k v acc -> Array.pushLast { key = S.utf8 k, value = pattern v } acc) [] fields) ]
+
+        P.Ctor x ->
+            S.constructor "Ctor" [ CanShow.union x.union, S.utf8 x.name, S.list (Array.map pattern x.args) ]

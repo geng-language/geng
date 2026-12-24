@@ -36,6 +36,7 @@ import Reporting.Annotation qualified as A
 -- | A reference to a capability from a package that did not declare it.
 data Error
   = MintedByDependency A.Region ModuleName.Canonical Name Pkg.Name
+  deriving (Show)
 
 -- | Whether the module is the application's, its package, its imports'
 -- interfaces, and the module.

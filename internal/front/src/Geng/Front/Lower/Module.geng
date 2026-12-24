@@ -1,0 +1,602 @@
+module Geng.Front.Lower.Module exposing (MainOf(..), Platform(..), lower, mainOf)
+
+{-| `Core/Lower/Module.hs`: a module's Core (geng-lang `m4-self-host.md`
+§SH44, `core.md` C2, C14), which `Geng.Core.Wire.write` encodes as the
+binary does.
+
+Its definitions are the module's own and each instance's, the witness table
+and the methods, grouped and ordered by C14; its externs are those declared
+and those with a body, by name; a `main` is a `Task` on a platform that runs
+one.
+
+@docs Platform, lower, MainOf, mainOf
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Order as Order
+import Geng.Front.Canonical as Can
+import Geng.Front.Constrain.Type as G
+import Geng.Front.Lower.Expression as Expr
+import Geng.Front.Lower.Type as Type
+import Geng.Front.Resolve as Resolve
+import Geng.Solve.Type as T exposing (CanType(..))
+import Set exposing (Set)
+import UInt32
+
+
+{-| `Gren.Platform.Platform`. -}
+type Platform
+    = Common
+    | Browser
+    | Node
+    | Host
+
+
+{-| `lower`: the module, its published annotations, the solver's types by
+node as `CanType` and as Core, and the elaboration.
+-}
+lower : Platform -> Dict String T.Annotation -> Dict Int CanType -> Dict Int Core.Type -> Resolve.Elaboration -> Can.Module -> Core.Module
+lower platform annotations types coreTypes elaboration modul =
+    let
+        home =
+            modul.name
+
+        env =
+            { types = types
+            , coreTypes = coreTypes
+            , uses = elaboration.uses
+            , params = elaboration.params
+            , inferred = elaboration.inferred
+            , recordDepth = 0
+            }
+
+        witnessesOf i =
+            Array.findFirst (\p -> p.key == instanceKey i.head) elaboration.instanceParams
+                |> Maybe.map (\found -> found.value.value)
+                |> Maybe.withDefault []
+
+        instances =
+            Array.map .value modul.instances
+
+        all =
+            declGroups modul.decls
+
+        externDefs =
+            Array.keepIf isExternDef all
+
+        valueDefs =
+            Array.keepIf (\d -> not (isExternDef d)) all
+
+        defs =
+            definitions home
+                (Array.map (Expr.def env) valueDefs
+                    ++ Array.mapAndFlatten (\i -> instanceBinds env (witnessesOf i) i) instances
+                )
+
+        lookup key pairs_ =
+            Array.findFirst (\p -> p.key == key) pairs_ |> Maybe.map (\found -> found.value.value)
+    in
+    { name = home
+    , files = [ { id = UInt32.fromInt 0, name = home } ]
+    , dataDecls =
+        Array.map
+            (\u ->
+                Type.union
+                    (if isAbstract modul.exports u.key then
+                        Core.Abstract
+
+                     else
+                        Core.Transparent
+                    )
+                    (Array.member u.key modul.affines)
+                    home
+                    u.key
+                    u.value
+                    |> withContracts env modul.ctorRefinements u.value
+                    |> withElements env modul.ctorElements
+                    |> withDocs modul.ctorDocs
+            )
+            modul.unions
+    , classes = Array.map (\c -> Type.class home c.key c.value) modul.classes
+    , instances = Array.map (lowerInstance env) instances
+    , defs = Array.flatten defs
+    , defsRec =
+        Array.mapAndKeepJust
+            (\g ->
+                if Array.length g > 1 then
+                    Just (Array.map (\b -> { home = home, name = Expr.bindName b }) g)
+
+                else
+                    Nothing
+            )
+            defs
+    , exports = Array.map (\n -> { home = home, name = n }) (exports modul)
+    , main =
+        when mainOf platform annotations is
+            IsMain ->
+                Just Core.MainTask
+
+            _ ->
+                Nothing
+    , externs =
+        (Array.map externOf externDefs ++ Array.mapAndKeepJust (externWithBody annotations modul.externBodies) valueDefs)
+            |> Array.sortBy (\e -> e.binder.name)
+    , inline = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.inlines)
+    , aliases =
+        Array.mapAndKeepJust
+            (\a ->
+                Type.alias home a.key a.value
+                    |> Maybe.map
+                        (\lowered ->
+                            { lowered
+                                | invariant =
+                                    when aliasInvariant a.value is
+                                        Just r ->
+                                            Just (Expr.ctorNamed env a.value.type_ r)
+
+                                        Nothing ->
+                                            Nothing
+                                , elements = Array.map (Expr.fieldElement env) a.value.elements
+                            }
+                        )
+            )
+            modul.aliases
+    , signatures = Expr.signatures env valueDefs
+    , typed = Expr.typed env valueDefs
+    , measures = Array.map (\m -> { home = home, name = m.key }) modul.measures
+    , marks = Array.map (\m -> { reason = { home = m.home, name = m.reason }, span = Expr.span m.region }) modul.meants
+    , candidates = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.candidates)
+    }
+
+
+instanceKey : Can.InstanceHead -> Can.InstanceKey
+instanceKey h =
+    { class = h.class, home = h.con, name = h.conName }
+
+
+isAbstract : Can.Exports -> String -> Bool
+isAbstract exported name =
+    when exported is
+        Can.ExportEverything _ ->
+            False
+
+        Can.Export entries ->
+            when Array.findFirst (\e -> e.key == name) entries is
+                Just found ->
+                    when found.value.value.value is
+                        Can.ExportUnionClosed ->
+                            True
+
+                        _ ->
+                            False
+
+                Nothing ->
+                    False
+
+
+aliasInvariant : Can.Alias -> Maybe Can.AliasRefinement
+aliasInvariant a =
+    if Array.isEmpty a.vars then
+        when a.type_ is
+            Can.TRecord r ->
+                if r.extension == Nothing then
+                    a.refinement
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+withContracts : Expr.Env -> Array { key : String, value : Can.AliasRefinement } -> Can.Union -> Core.DataDecl -> Core.DataDecl
+withContracts env refinements u decl =
+    let
+        contract c =
+            let
+                name =
+                    c.name.name
+
+                argOf =
+                    Array.findFirst (\k -> k.name == name) u.alts
+                        |> Maybe.andThen
+                            (\found ->
+                                when found.value.args is
+                                    [ t ] ->
+                                        Just t
+
+                                    _ ->
+                                        Nothing
+                            )
+            in
+            when Array.findFirst (\r -> r.key == name) refinements is
+                Just found ->
+                    when argOf is
+                        Just argType ->
+                            { c | refinement = Just (Expr.ctorNamed env argType found.value.value) }
+
+                        Nothing ->
+                            c
+
+                Nothing ->
+                    c
+    in
+    { decl | ctors = Array.map contract decl.ctors }
+
+
+withElements : Expr.Env -> Array { key : String, value : Array Can.Refinement } -> Core.DataDecl -> Core.DataDecl
+withElements env elements decl =
+    { decl
+        | ctors =
+            Array.map
+                (\c ->
+                    when Array.findFirst (\e -> e.key == c.name.name) elements is
+                        Just found ->
+                            { c | elements = Array.map (Expr.named env) found.value.value }
+
+                        Nothing ->
+                            c
+                )
+                decl.ctors
+    }
+
+
+withDocs : Array { key : String, value : String } -> Core.DataDecl -> Core.DataDecl
+withDocs docs decl =
+    { decl
+        | ctors =
+            Array.map
+                (\c ->
+                    when Array.findFirst (\d -> d.key == c.name.name) docs is
+                        Just found ->
+                            { c | doc = found.value.value }
+
+                        Nothing ->
+                            c
+                )
+                decl.ctors
+    }
+
+
+-- EXTERNS
+
+
+isExternDef : Can.Def -> Bool
+isExternDef d =
+    when d is
+        Can.TypedDef t ->
+            when t.body.value is
+                Can.VarExtern _ ->
+                    True
+
+                _ ->
+                    False
+
+        Can.Def _ ->
+            False
+
+
+externOf : Can.Def -> Core.Extern
+externOf d =
+    when d is
+        Can.TypedDef t ->
+            when t.body.value is
+                Can.VarExtern v ->
+                    { binder = { name = t.name.value, type_ = Type.lowerType (G.canType t.result), span = Expr.span t.name.region }
+                    , impls = Array.map externImpl v.impls
+                    , pure = v.pure
+                    , hasBody = False
+                    }
+
+                _ ->
+                    { binder = { name = t.name.value, type_ = Core.tVar "$notextern", span = Expr.zeroSpan }, impls = [], pure = False, hasBody = False }
+
+        Can.Def dd ->
+            { binder = { name = dd.name.value, type_ = Core.tVar "$notextern", span = Expr.zeroSpan }, impls = [], pure = False, hasBody = False }
+
+
+externWithBody : Dict String T.Annotation -> Array { key : String, value : Can.ExternBody } -> Can.Def -> Maybe Core.Extern
+externWithBody annotations bodies d =
+    when d is
+        Can.TypedDef t ->
+            when Array.findFirst (\b -> b.key == t.name.value) bodies is
+                Just found ->
+                    when Dict.get t.name.value annotations is
+                        Just a ->
+                            Just
+                                { binder = { name = t.name.value, type_ = Type.lowerType a.tipe, span = Expr.span t.name.region }
+                                , impls = Array.map externImpl found.value.value.impls
+                                , pure = found.value.value.pure
+                                , hasBody = True
+                                }
+
+                        Nothing ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        Can.Def _ ->
+            Nothing
+
+
+externImpl : Can.ExternImpl -> Core.ExternImpl
+externImpl i =
+    { language =
+        when i.language is
+            Can.ExternJs ->
+                Core.ExternJs
+
+            Can.ExternErlang ->
+                Core.ExternErlang
+
+            Can.ExternC ->
+                Core.ExternC
+    , names = Array.map Expr.decodeText i.names
+    }
+
+
+-- INSTANCES
+
+
+lowerInstance : Expr.Env -> Can.Instance -> Core.InstanceDecl
+lowerInstance env i =
+    let
+        h =
+            i.head
+    in
+    { className = { home = h.class.home, name = h.class.name }
+    , head = Type.annotation { vars = Array.map (\v -> { name = v.key, classes = v.value }) h.context, tipe = G.canType (Can.TType { home = h.con, name = h.conName, args = h.args }) }
+    , origin =
+        when i.origin is
+            Can.Written ->
+                Core.Written
+
+            Can.Derived ->
+                Core.Derived
+    , methods =
+        Array.map
+            (\m ->
+                let
+                    value =
+                        m.bind.value
+                in
+                { name = m.name, body = { node = Core.EGlobal { home = h.home, name = methodName h m.name }, type_ = value.type_, span = value.span } }
+            )
+            (instanceBindsBy env i)
+    }
+
+
+methodName : Can.InstanceHead -> String -> String
+methodName h name =
+    h.witness ++ "$" ++ name
+
+
+instanceBinds : Expr.Env -> Array Resolve.Param -> Can.Instance -> Array Core.Bind
+instanceBinds env params i =
+    Array.pushFirst (Expr.witnessRecordBind params i.head) (Array.map .bind (instanceBindsBy env i))
+
+
+instanceBindsBy : Expr.Env -> Can.Instance -> Array { name : String, bind : Core.Bind }
+instanceBindsBy env i =
+    Array.map
+        (\m ->
+            let
+                bind =
+                    Expr.def env m.value
+
+                b =
+                    bind.binder
+            in
+            { name = m.key, bind = { bind | binder = { b | name = methodName i.head m.key } } }
+        )
+        i.methods
+
+
+-- MAIN
+
+
+{-| `Core.Lower.Module.MainOf`: what a module's `main` is on a platform. -}
+type MainOf
+    = NoMain
+    | IsMain
+    | NotRunnable { tipe : CanType, allowed : Array String }
+    | BadTask { tipe : CanType, badErr : Bool, badAnswer : Bool }
+    | MainOnHost
+
+
+{-| `mainOf`. -}
+mainOf : Platform -> Dict String T.Annotation -> MainOf
+mainOf platform annotations =
+    when Dict.get "main" annotations is
+        Nothing ->
+            NoMain
+
+        Just a ->
+            if platform == Host then
+                MainOnHost
+
+            else
+                let
+                    allowed =
+                        if platform == Browser || platform == Node then
+                            [ "Task Never {}" ]
+
+                        else
+                            []
+
+                    notRunnable =
+                        NotRunnable { tipe = a.tipe, allowed = allowed }
+                in
+                when deepDealias a.tipe is
+                    TType t ->
+                        if not (Array.isEmpty allowed) && t.home.package == "core" && t.home.module_ == "Task.Internal" && t.name == "Task" then
+                            when t.args is
+                                [ err, answer ] ->
+                                    let
+                                        badErr =
+                                            not (isNever err || unconstrained a err)
+
+                                        badAnswer =
+                                            not (isUnit answer || unconstrained a answer)
+                                    in
+                                    if badErr || badAnswer then
+                                        BadTask { tipe = a.tipe, badErr = badErr, badAnswer = badAnswer }
+
+                                    else
+                                        IsMain
+
+                                _ ->
+                                    notRunnable
+
+                        else
+                            notRunnable
+
+                    _ ->
+                        notRunnable
+
+
+isNever : CanType -> Bool
+isNever t =
+    when t is
+        TType n ->
+            n.home.package == "core" && n.home.module_ == "Basics" && n.name == "Never" && Array.isEmpty n.args
+
+        _ ->
+            False
+
+
+isUnit : CanType -> Bool
+isUnit t =
+    when t is
+        TRecord r ->
+            Dict.isEmpty r.fields && r.ext == Nothing
+
+        _ ->
+            False
+
+
+unconstrained : T.Annotation -> CanType -> Bool
+unconstrained a t =
+    when t is
+        TVar name ->
+            when Array.findFirst (\v -> v.name == name) a.vars is
+                Just found ->
+                    Array.isEmpty found.value.classes
+
+                Nothing ->
+                    True
+
+        _ ->
+            False
+
+
+deepDealias : CanType -> CanType
+deepDealias t =
+    when t is
+        TLambda l ->
+            TLambda { arg = deepDealias l.arg, result = deepDealias l.result }
+
+        TVar _ ->
+            t
+
+        TRecord r ->
+            TRecord { fields = Dict.map (\_ f -> { f | tipe = deepDealias f.tipe }) r.fields, ext = r.ext }
+
+        TAlias a ->
+            deepDealias (Resolve.dealias a.args a.aliasType)
+
+        TType n ->
+            TType { n | args = Array.map deepDealias n.args }
+
+
+-- ORDER
+
+
+{-| A module's definitions grouped and ordered by C14, by what each refers to
+in the module. -}
+definitions : Can.ModuleName -> Array Core.Bind -> Array (Array Core.Bind)
+definitions home binds =
+    let
+        byName =
+            Array.foldl (\b acc -> Dict.set (Expr.bindName b) b acc) Dict.empty binds
+
+        deps =
+            Array.foldl (\b acc -> Dict.set (Expr.bindName b) (Expr.globals home b.value) acc) Dict.empty binds
+    in
+    Order.groups (Dict.keys byName) deps
+        |> Array.map (Array.mapAndKeepJust (\n -> Dict.get n byName))
+
+
+declGroups : Can.Decls -> Array Can.Def
+declGroups decls =
+    declGroupsFrom decls []
+
+
+declGroupsFrom : Can.Decls -> Array Can.Def -> Array Can.Def
+declGroupsFrom decls acc =
+    when decls is
+        Can.Declare d ->
+            declGroupsFrom d.rest (Array.pushLast d.def acc)
+
+        Can.DeclareRec d ->
+            declGroupsFrom d.rest ((Array.pushLast d.def acc) ++ d.defs)
+
+        Can.SaveTheEnvironment ->
+            acc
+
+
+defName : Can.Def -> String
+defName d =
+    when d is
+        Can.Def dd ->
+            dd.name.value
+
+        Can.TypedDef t ->
+            t.name.value
+
+
+-- EXPORTS
+
+
+exports : Can.Module -> Array String
+exports modul =
+    Array.sortBy identity
+        (when modul.exports is
+            Can.ExportEverything _ ->
+                Array.map defName (declGroups modul.decls) ++ Array.mapAndFlatten (\b -> binopTarget modul b.value) modul.binops
+
+            Can.Export exposed ->
+                Array.mapAndFlatten
+                    (\e ->
+                        when e.value.value is
+                            Can.ExportValue ->
+                                [ e.key ]
+
+                            Can.ExportBinop ->
+                                when Array.findFirst (\b -> b.key == e.key) modul.binops is
+                                    Just found ->
+                                        binopTarget modul found.value.value
+
+                                    Nothing ->
+                                        []
+
+                            _ ->
+                                []
+                    )
+                    exposed
+        )
+
+
+binopTarget : Can.Module -> Can.Binop -> Array String
+binopTarget modul binop =
+    if Array.any (\c -> Array.any (\m -> m.key == binop.name) c.value.methods) modul.classes then
+        []
+
+    else
+        [ binop.name ]

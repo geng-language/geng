@@ -1,0 +1,28 @@
+module Main exposing (main)
+
+import Task exposing (Task)
+
+-- A `when` without a branch for every value is MISSING PATTERNS
+-- (`Nitpick/PatternMatches`, `BadCase`), and the report names what is missing.
+
+
+type Light
+    = Red
+    | Amber
+    | Green
+
+
+name : Light -> String
+name light =
+    when light is
+        Red ->
+            "red"
+
+        Green ->
+            "green"
+
+
+main : Task Never {}
+main =
+    Task.succeed (name Amber)
+        |> Task.map (\_ -> {})

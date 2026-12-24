@@ -1,0 +1,194 @@
+module Geng.Front.Lower.Type exposing (alias, annotation, class, lowerType, union)
+
+{-| `Core/Lower/Type.hs`: a type, an annotation and the declarations as Core
+has them (geng-lang `m4-self-host.md` §SH44, `core.md` C2, C3).
+
+Every type it reads is the solver's, `Geng.Solve.Type`'s `CanType`; a type the
+module wrote is made one by `Geng.Front.Constrain.Type.canType` first. A
+function's arguments are collapsed into one list (C3), an alias is expanded,
+except that a closed record written as an alias keeps the alias's name (TO31,
+Dnene67), and record fields are alphabetical, which a `Dict` already is.
+
+@docs lowerType, annotation, class, union, alias
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Front.Canonical as Can
+import Geng.Front.Constrain.Type as G
+import Geng.Front.Resolve as Resolve
+import Geng.Solve.Type as T exposing (CanType(..))
+import UInt32
+
+
+{-| `lowerType`. -}
+lowerType : CanType -> Core.Type
+lowerType tipe =
+    when tipe is
+        TVar name ->
+            Core.tVar name
+
+        TType t ->
+            Core.tCon { name = { home = t.home, name = t.name }, args = Array.map lowerType t.args }
+
+        TLambda l ->
+            let
+                rest =
+                    arrows l.result
+            in
+            Core.tFun { args = Array.pushFirst (lowerType l.arg) rest.args, result = rest.final }
+
+        TRecord r ->
+            Core.tRecord { fields = fields r.fields, row = r.ext, alias = Nothing }
+
+        TAlias a ->
+            let
+                real =
+                    Resolve.dealias a.args a.aliasType
+            in
+            when real is
+                TRecord r ->
+                    when r.ext is
+                        Nothing ->
+                            Core.tRecord { fields = fields r.fields, row = Nothing, alias = Just { home = a.home, name = a.name } }
+
+                        Just _ ->
+                            lowerType real
+
+                _ ->
+                    lowerType real
+
+
+fields : Dict String T.CanField -> Array Core.FieldType
+fields fs =
+    Dict.foldl (\name f acc -> Array.pushLast { field = name, type_ = lowerType f.tipe } acc) [] fs
+
+
+{-| The arguments and result of a function's result, collapsed: an alias for a
+function is taken apart, any other alias is lowered whole (TO32).
+-}
+arrows : CanType -> { args : Array Core.Type, final : Core.Type }
+arrows tipe =
+    when tipe is
+        TLambda l ->
+            let
+                rest =
+                    arrows l.result
+            in
+            { args = Array.pushFirst (lowerType l.arg) rest.args, final = rest.final }
+
+        TAlias a ->
+            let
+                real =
+                    Resolve.dealias a.args a.aliasType
+            in
+            if isFunction real then
+                arrows real
+
+            else
+                { args = [], final = lowerType tipe }
+
+        _ ->
+            { args = [], final = lowerType tipe }
+
+
+isFunction : CanType -> Bool
+isFunction tipe =
+    when tipe is
+        TLambda _ ->
+            True
+
+        TAlias a ->
+            isFunction (Resolve.dealias a.args a.aliasType)
+
+        _ ->
+            False
+
+
+{-| `lowerAnnotation`: a type under its variables, each variable's classes in
+C2's order, or the type alone when it has no variables.
+-}
+annotation : T.Annotation -> Core.Type
+annotation a =
+    if Array.isEmpty a.vars then
+        lowerType a.tipe
+
+    else
+        Core.tForall
+            { vars = Array.map .name a.vars
+            , constraints =
+                Array.map
+                    (\c -> { className = { home = c.class.home, name = c.class.name }, type_ = Core.tVar c.var })
+                    (Resolve.contextOrder a.vars)
+            , body = lowerType a.tipe
+            }
+
+
+{-| `lowerClass`: the methods alphabetically, and closed exactly when the
+unifier knows the class (D135).
+-}
+class : Can.ModuleName -> String -> Can.ClassDecl -> Core.ClassDecl
+class home name decl =
+    { name = { home = home, name = name }
+    , param = decl.param
+    , openness =
+        if isClosed home name then
+            Core.Closed
+
+        else
+            Core.Open
+    , methods = Array.map (\m -> { name = m.key, type_ = annotation (G.annotation m.value) }) decl.methods
+    }
+
+
+{-| `Type.Class.isClosed`: the classes the unifier knows (D135). -}
+isClosed : Can.ModuleName -> String -> Bool
+isClosed home name =
+    home.package == "core" && ((home.module_ == "Basics" && Array.member name [ "Num", "Integral", "Fractional" ]) || (home.module_ == "Bitwise" && name == "Bits"))
+
+
+{-| `lowerUnion`, with no contract, elements or doc on a constructor yet:
+`Geng.Front.Lower.Module` gives them.
+-}
+union : Core.Transparency -> Bool -> Can.ModuleName -> String -> Can.Union -> Core.DataDecl
+union transparency affine home name u =
+    { name = { home = home, name = name }
+    , params = u.vars
+    , transparency = transparency
+    , ctors = Array.map (ctor home) u.alts
+    , classes = []
+    , affine = affine
+    }
+
+
+ctor : Can.ModuleName -> Can.Ctor -> Core.Ctor
+ctor home c =
+    { name = { home = home, name = c.name }
+    , tag = UInt32.fromInt c.index
+    , fields = Array.map (\t -> lowerType (G.canType t)) c.args
+    , refinement = Nothing
+    , doc = ""
+    , elements = []
+    }
+
+
+{-| `lowerAlias`: an alias whose body is a closed record with a field, for a
+native header to name (D630); no invariant or elements yet.
+-}
+alias : Can.ModuleName -> String -> Can.Alias -> Maybe Core.Alias
+alias home name a =
+    let
+        body =
+            lowerType (G.canType a.type_)
+    in
+    when body is
+        Core.TRecord r ->
+            if r.row == Nothing && not (Array.isEmpty r.fields) then
+                Just { name = { home = home, name = name }, params = a.vars, type_ = body, invariant = Nothing, elements = [] }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing

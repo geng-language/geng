@@ -39,6 +39,7 @@ data Pattern
   | Array [Pattern]
   | Record (Map Name.Name Pattern)
   | Ctor Can.Union Name.Name [Pattern]
+  deriving (Show)
 
 -- | A character or a string keeps its spelling, which an error shows, but two
 -- are the same pattern when they spell the same text: `"\u{0041}"` after `"A"`
@@ -47,6 +48,7 @@ data Literal
   = Chr ES.String
   | Str ES.String
   | Int Integer
+  deriving (Show)
 
 instance Eq Literal where
   a == b = compare a b == EQ
@@ -102,11 +104,13 @@ insertRecordField fields (A.At _ (Can.PRFieldPattern name pattern)) =
 data Error
   = Incomplete A.Region Context [Pattern]
   | Redundant A.Region A.Region Int
+  deriving (Show)
 
 data Context
   = BadArg
   | BadDestruct
   | BadCase
+  deriving (Show)
 
 -- CHECK
 

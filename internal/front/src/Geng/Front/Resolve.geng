@@ -1,0 +1,1569 @@
+module Geng.Front.Resolve exposing
+    ( Answer(..)
+    , Because
+    , ClassDecl
+    , Context
+    , Elaboration
+    , Env
+    , Error(..)
+    , Head
+    , Param
+    , Resolved
+    , Substitution
+    , Use(..)
+    , Wanted(..)
+    , Witness(..)
+    , classKey
+    , contextOrder
+    , dealias
+    , env
+    , localNames
+    , resolveInstances
+    , run
+    , substitute
+    , withContexts
+    , witnessParams
+    , witnessRecord
+    , witnessType
+    )
+
+{-| `Type/Resolve.hs`: an instance for every use of a constrained name, the
+witnesses each use is given, and the open context an unannotated definition
+turns out to have (geng-lang `m4-self-host.md` §SH44, `m1b-classes.md` §G23,
+§G26, §G33).
+
+It reads the solver's types, `Geng.Solve.Type`'s `CanType`: the node types,
+the defaults and the solved annotations are the solver's already, and the
+module's own types (instance heads, class signatures, a use's annotation)
+are made the solver's once, by `Geng.Front.Constrain.Type`. What it answers
+is shown by `Geng.Front.Resolve.Show` as the binary's `.elab.txt` and
+`.refused.txt` show it.
+
+@docs resolveInstances, Resolved, withContexts, Answer, Elaboration, Use, Witness, Param, Substitution, Error, Wanted, Because, Env, Head, ClassDecl, Context, env, run, contextOrder, dealias, classKey, witnessRecord, witnessType, witnessParams, localNames, substitute
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Instance as Instance
+import Geng.Front.Constrain.Type as G
+import Geng.Front.Interface as I
+import Geng.Solve.Type as T exposing (CanType(..))
+import Set exposing (Set)
+
+
+-- WHAT COMES OUT
+
+
+{-| Everything the lowering needs to turn constraints into code: a use per
+node, the witness parameters each definition binds (keyed by its body's
+node), each of the module's own instances' (in key order), and the context
+inferred for each unannotated definition that turned out to have one.
+-}
+type alias Elaboration =
+    { uses : Dict Int Use
+    , params : Dict Int (Array Param)
+    , instanceParams : Array { key : Can.InstanceKey, value : Array Param }
+    , inferred : Dict Int Context
+    }
+
+
+{-| A witness parameter: its name, and the record type it has. -}
+type alias Param =
+    { name : String, tipe : CanType }
+
+
+{-| `Can.FreeVars`: each variable's classes, in the order they were added. -}
+type alias Context =
+    Dict String (Array Can.Class)
+
+
+{-| -}
+type Answer
+    = Answered Elaboration
+    | Defaulted (Array Substitution)
+    | Refused (Array Error)
+
+
+{-| A definition's variables §0 closes: the published annotation to close as
+well, the nodes whose types move, and what each variable becomes.
+-}
+type alias Substitution =
+    { topLevel : Maybe String
+    , nodes : Array Int
+    , types : Dict String CanType
+    }
+
+
+{-| -}
+type Use
+    = Instantiated { home : Can.ModuleName, name : String, witnesses : Array Witness }
+    | Projected { witness : Witness, name : String }
+    | Applied (Array Witness)
+
+
+{-| -}
+type Witness
+    = FromParam { name : String, tipe : CanType }
+    | FromInstance { home : Can.ModuleName, name : String, args : Array Witness, tipe : CanType }
+    | FromRecord { class : Can.Class, fields : Array { name : String, witness : Witness }, actual : CanType, tipe : CanType }
+    | FromInbound { holes : Array { hole : CanType, witness : Witness }, actual : CanType, tipe : CanType }
+    | FromOutbound { holes : Array { hole : CanType, witness : Witness }, actual : CanType, tipe : CanType }
+    | FromMigrate { holes : Array { hole : CanType, witness : Witness }, actual : CanType, tipe : CanType }
+
+
+-- ERRORS
+
+
+{-| `Reporting.Error.Instance.Wanted`. -}
+type Wanted
+    = ForMethod String
+    | ForValue String
+
+
+{-| A class and the type it had to hold at, in a chain of instances. -}
+type alias Because =
+    { class : Can.Class, tipe : CanType }
+
+
+{-| `Reporting.Error.Instance.Error`. -}
+type Error
+    = NoInstance { region : Can.Region, wanted : Wanted, class : Can.Class, tipe : CanType, because : Array Because }
+    | NotConstrained { region : Can.Region, wanted : Wanted, class : Can.Class, var : String, because : Array Because }
+    | Ambiguous { region : Can.Region, wanted : Wanted, class : Can.Class, var : String, because : Array Because }
+    | ValueContext { region : Can.Region, wanted : Wanted, class : Can.Class, var : String, value : String, because : Array Because }
+    | MethodContext { region : Can.Region, method : String, class : Can.Class, other : Can.Class }
+
+
+-- WHAT GOES IN
+
+
+{-| An instance head, its types the solver's. -}
+type alias Head =
+    { home : Can.ModuleName
+    , args : Array CanType
+    , witness : String
+    , context : Array T.FreeVar
+    , methods : Dict String CanType
+    }
+
+
+{-| A class declaration, its signatures the solver's. -}
+type alias ClassDecl =
+    { param : String
+    , methods : Dict String T.Annotation
+    }
+
+
+{-| Every instance the module can see, by `Instance.keyString`; every class it
+can name, by `classKey`; and the solver's answers.
+-}
+type alias Env =
+    { instances : Dict String Head
+    , classes : Dict String ClassDecl
+    , types : Dict Int CanType
+    , defaults : Dict String CanType
+    , solved : Dict String T.Annotation
+    }
+
+
+{-| The environment `Compile.resolveInstances` builds: the module's own
+instances over its imports' closure, and its own classes over its imports'
+(private ones too).
+-}
+env : Can.Module -> Dict String I.Interface -> { types : Dict Int CanType, defaults : Dict String CanType, solved : Dict String T.Annotation } -> Env
+env modul ifaces solved =
+    let
+        imported =
+            Dict.foldl
+                (\_ iface acc -> Array.foldl (\entry inner -> Dict.update (Instance.keyString entry.key) (orElse (head entry.value)) inner) acc iface.instances)
+                Dict.empty
+                ifaces
+
+        own =
+            Array.foldl (\entry acc -> Dict.set (Instance.keyString entry.key) (head entry.value.head) acc) Dict.empty modul.instances
+
+        importedClasses =
+            Dict.foldl
+                (\raw iface acc ->
+                    Dict.foldl
+                        (\name c inner ->
+                            Dict.set (classKey { home = { package = iface.home, module_ = raw }, name = name }) (classDecl (declOf c)) inner
+                        )
+                        acc
+                        iface.classes
+                )
+                Dict.empty
+                ifaces
+
+        ownClasses =
+            Array.foldl (\entry acc -> Dict.set (classKey { home = modul.name, name = entry.key }) (classDecl entry.value) acc) Dict.empty modul.classes
+    in
+    { instances = Dict.union own imported
+    , classes = Dict.union ownClasses importedClasses
+    , types = solved.types
+    , defaults = solved.defaults
+    , solved = solved.solved
+    }
+
+
+declOf : I.Class -> Can.ClassDecl
+declOf c =
+    when c is
+        I.PublicClass d ->
+            d
+
+        I.PrivateClass d ->
+            d
+
+
+orElse : v -> Maybe v -> Maybe v
+orElse value existing =
+    when existing is
+        Just _ ->
+            existing
+
+        Nothing ->
+            Just value
+
+
+head : Can.InstanceHead -> Head
+head h =
+    { home = h.home
+    , args = Array.map G.canType h.args
+    , witness = h.witness
+    , context = freeVars h.context
+    , methods = Array.foldl (\m acc -> Dict.set m.key (G.canType m.value) acc) Dict.empty h.methods
+    }
+
+
+classDecl : Can.ClassDecl -> ClassDecl
+classDecl c =
+    { param = c.param
+    , methods = Array.foldl (\m acc -> Dict.set m.key (G.annotation m.value) acc) Dict.empty c.methods
+    }
+
+
+freeVars : Can.FreeVars -> Array T.FreeVar
+freeVars vars =
+    Array.map (\v -> { name = v.key, classes = v.value }) vars
+
+
+{-| A class as a key, in `Can.Class`'s order: its module, its package, its
+name (`ModuleName.Canonical` compares the module first).
+-}
+classKey : Can.Class -> String
+classKey c =
+    c.home.module_ ++ "\u{0000}" ++ c.home.package ++ "\u{0000}" ++ c.name
+
+
+pairs : Dict k v -> Array { key : k, value : v }
+pairs dict =
+    Dict.foldl (\k v acc -> Array.pushLast { key = k, value = v } acc) [] dict
+
+
+sameClass : Can.Class -> Can.Class -> Bool
+sameClass a b =
+    a.name == b.name && a.home.module_ == b.home.module_ && a.home.package == b.home.package
+
+
+{-| `Can.contextOrder`: each variable in name order, and its classes sorted. -}
+contextOrder : Array T.FreeVar -> Array { var : String, class : Can.Class }
+contextOrder vars =
+    Array.mapAndFlatten
+        (\v -> Array.map (\c -> { var = v.name, class = c }) (Array.sortWith (\a b -> compare (classKey a) (classKey b)) v.classes))
+        vars
+
+
+contextVars : Context -> Array T.FreeVar
+contextVars context =
+    Array.map (\kv -> { name = kv.key, classes = kv.value }) (pairs context)
+
+
+-- THE WITNESS RECORD
+
+
+{-| The record a witness for `C t` is: one field per method of `C`, at `t`. -}
+witnessRecord : Dict String CanType -> CanType
+witnessRecord methods =
+    let
+        built =
+            Dict.foldl (\m t acc -> { i = acc.i + 1, fields = Dict.set m { order = acc.i, tipe = t } acc.fields }) { i = 0, fields = Dict.empty } methods
+    in
+    TRecord { fields = built.fields, ext = Nothing }
+
+
+{-| The witness type for `C t`, read off the class's published signatures. -}
+witnessType : Env -> Can.Class -> CanType -> CanType
+witnessType e cls tipe =
+    when Dict.get (classKey cls) e.classes is
+        Nothing ->
+            witnessRecord Dict.empty
+
+        Just decl ->
+            witnessRecord (Dict.map (\_ a -> substitute (Dict.singleton decl.param tipe) a.tipe) decl.methods)
+
+
+{-| The witness parameters a context binds, in `contextOrder`. -}
+witnessParams : Env -> Array String -> Array T.FreeVar -> Array Param
+witnessParams e names context =
+    Array.map2 (\name c -> { name = name, tipe = witnessType e c.class (TVar c.var) }) names (contextOrder context)
+
+
+{-| Witness parameter names for a binding whose body names nothing else
+local: `$w0` and on.
+-}
+localNames : Int -> Array String
+localNames count =
+    Array.initialize count 0 (\i -> "$w" ++ String.fromInt i)
+
+
+-- TYPES
+
+
+{-| `AST.Utils.Type.substitute`: variables replaced by types, an alias's
+arguments included and its body left as it is.
+-}
+substitute : Dict String CanType -> CanType -> CanType
+substitute table tipe =
+    when tipe is
+        TLambda { arg, result } ->
+            TLambda { arg = substitute table arg, result = substitute table result }
+
+        TVar x ->
+            Dict.get x table |> Maybe.withDefault tipe
+
+        TRecord { fields, ext } ->
+            TRecord { fields = Dict.map (\_ f -> { order = f.order, tipe = substitute table f.tipe }) fields, ext = ext }
+
+        TAlias { home, name, args, aliasType } ->
+            TAlias { home = home, name = name, args = Array.map (\a -> { name = a.name, tipe = substitute table a.tipe }) args, aliasType = aliasType }
+
+        TType { home, name, args } ->
+            TType { home = home, name = name, args = Array.map (substitute table) args }
+
+
+{-| `AST.Utils.Type.dealias`: an alias one step expanded. -}
+dealias : Array T.CanArg -> T.AliasType -> CanType
+dealias args aliasType =
+    when aliasType is
+        T.Holey { tipe } ->
+            substitute (Array.foldl (\a d -> Dict.set a.name a.tipe d) Dict.empty args) tipe
+
+        T.Filled { tipe } ->
+            tipe
+
+
+{-| The substitution that turns a declared type into the type at a use
+site: first-order, and what does not line up is left out.
+-}
+match : CanType -> CanType -> Dict String CanType -> Dict String CanType
+match declared actual acc =
+    when declared is
+        TAlias a ->
+            match (dealias a.args a.aliasType) actual acc
+
+        _ ->
+            when actual is
+                TAlias b ->
+                    match declared (dealias b.args b.aliasType) acc
+
+                _ ->
+                    matchHelp declared actual acc
+
+
+matchHelp : CanType -> CanType -> Dict String CanType -> Dict String CanType
+matchHelp declared actual acc =
+    when declared is
+        TVar name ->
+            if Dict.member name acc then
+                acc
+
+            else
+                Dict.set name actual acc
+
+        TLambda a ->
+            when actual is
+                TLambda b ->
+                    match a.result b.result (match a.arg b.arg acc)
+
+                _ ->
+                    acc
+
+        TType a ->
+            when actual is
+                TType b ->
+                    zipFold (\x y seen -> match x y seen) acc a.args b.args
+
+                _ ->
+                    acc
+
+        TRecord a ->
+            when actual is
+                TRecord b ->
+                    Dict.foldl
+                        (\field fa seen ->
+                            when Dict.get field b.fields is
+                                Just fb ->
+                                    match fa.tipe fb.tipe seen
+
+                                Nothing ->
+                                    seen
+                        )
+                        acc
+                        a.fields
+
+                _ ->
+                    acc
+
+        TAlias _ ->
+            acc
+
+
+zipFold : (a -> b -> c -> c) -> c -> Array a -> Array b -> c
+zipFold f acc xs ys =
+    Array.foldl (\pair seen -> f pair.x pair.y seen) acc (Array.map2 (\x y -> { x = x, y = y }) xs ys)
+
+
+under : Dict String CanType -> String -> CanType
+under sub var =
+    Dict.get var sub |> Maybe.withDefault (TVar var)
+
+
+isVariable : CanType -> Bool
+isVariable tipe =
+    when T.iteratedDealiasCan tipe is
+        TVar _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Every type variable a type mentions, repeats included. -}
+typeVars : CanType -> Array String
+typeVars tipe =
+    when tipe is
+        TVar name ->
+            [ name ]
+
+        TLambda { arg, result } ->
+            typeVars arg ++ typeVars result
+
+        TType { args } ->
+            Array.mapAndFlatten typeVars args
+
+        TRecord { fields, ext } ->
+            (when ext is
+                Just x ->
+                    [ x ]
+
+                Nothing ->
+                    []
+            )
+                ++ Array.mapAndFlatten (\f -> typeVars f.tipe) (Dict.values fields)
+
+        TAlias { args, aliasType } ->
+            typeVars (dealias args aliasType)
+
+
+-- BUILDING A WITNESS
+
+
+type alias Bound =
+    Dict String String
+
+
+boundKey : Can.Class -> String -> String
+boundKey cls var =
+    classKey cls ++ "\u{0000}" ++ var
+
+
+{-| Where the witness for one constraint comes from. -}
+witnessFor : Env -> Bound -> Can.Region -> Wanted -> Array Because -> Can.Class -> CanType -> Result Error Witness
+witnessFor e bound region wanted because cls tipe =
+    let
+        actual =
+            T.iteratedDealiasCan tipe
+
+        deeper =
+            Array.pushLast { class = cls, tipe = actual } because
+
+        noInstance =
+            Err (NoInstance { region = region, wanted = wanted, class = cls, tipe = actual, because = because })
+
+        generated otherwise =
+            if isInbound cls then
+                holesWitness e bound region wanted deeper cls actual |> Result.map (\r -> FromInbound r)
+
+            else if isOutbound cls then
+                holesWitness e bound region wanted deeper cls actual |> Result.map (\r -> FromOutbound r)
+
+            else if isMigrate cls then
+                holesWitness e bound region wanted deeper cls actual |> Result.map (\r -> FromMigrate r)
+
+            else
+                otherwise
+    in
+    when actual is
+        TVar var ->
+            when Dict.get (boundKey cls var) bound is
+                Just name ->
+                    Ok (FromParam { name = name, tipe = witnessType e cls (TVar var) })
+
+                Nothing ->
+                    Err (NotConstrained { region = region, wanted = wanted, class = cls, var = var, because = because })
+
+        TType t ->
+            when Dict.get (Instance.keyString { class = cls, home = t.home, name = t.name }) e.instances is
+                Nothing ->
+                    generated noInstance
+
+                Just h ->
+                    let
+                        sub =
+                            zipFold (\a b seen -> match a b seen) Dict.empty h.args t.args
+                    in
+                    traverse (\c -> witnessFor e bound region wanted deeper c.class (under sub c.var)) (contextOrder h.context)
+                        |> Result.map
+                            (\args ->
+                                FromInstance
+                                    { home = h.home
+                                    , name = h.witness
+                                    , args = args
+                                    , tipe = witnessRecord (Dict.map (\_ m -> substitute sub m) h.methods)
+                                    }
+                            )
+
+        TRecord r ->
+            when r.ext is
+                Nothing ->
+                    if isStructural cls then
+                        traverse
+                            (\f -> witnessFor e bound region wanted deeper cls f.value.tipe |> Result.map (\w -> { name = f.key, witness = w }))
+                            (pairs r.fields)
+                            |> Result.map (\ws -> FromRecord { class = cls, fields = ws, actual = actual, tipe = witnessType e cls actual })
+
+                    else
+                        generated noInstance
+
+                Just _ ->
+                    noInstance
+
+        TLambda _ ->
+            generated noInstance
+
+        _ ->
+            noInstance
+
+
+holesWitness : Env -> Bound -> Can.Region -> Wanted -> Array Because -> Can.Class -> CanType -> Result Error { holes : Array { hole : CanType, witness : Witness }, actual : CanType, tipe : CanType }
+holesWitness e bound region wanted deeper cls actual =
+    traverse (\hole -> witnessFor e bound region wanted deeper cls hole |> Result.map (\w -> { hole = hole, witness = w })) (inboundHoles e cls actual)
+        |> Result.map (\ws -> { holes = ws, actual = actual, tipe = witnessType e cls actual })
+
+
+{-| The subterms a generated check hands to someone else, in the order they
+are met, each once.
+-}
+inboundHoles : Env -> Can.Class -> CanType -> Array CanType
+inboundHoles e cls root =
+    nub (holesOf e cls root)
+
+
+holesOf : Env -> Can.Class -> CanType -> Array CanType
+holesOf e cls tipe =
+    let
+        real =
+            T.iteratedDealiasCan tipe
+    in
+    when real is
+        TVar _ ->
+            [ real ]
+
+        TType t ->
+            if Dict.member (Instance.keyString { class = cls, home = t.home, name = t.name }) e.instances then
+                [ real ]
+
+            else
+                Array.mapAndFlatten (holesOf e cls) t.args
+
+        TRecord r ->
+            Array.mapAndFlatten (\f -> holesOf e cls f.tipe) (Dict.values r.fields)
+
+        TLambda l ->
+            holesOf e cls l.result
+
+        TAlias _ ->
+            []
+
+
+nub : Eq a => Array a -> Array a
+nub items =
+    Array.foldl
+        (\x kept ->
+            if Array.member x kept then
+                kept
+
+            else
+                Array.pushLast x kept
+        )
+        []
+        items
+
+
+traverse : (a -> Result e b) -> Array a -> Result e (Array b)
+traverse f items =
+    Array.foldl
+        (\x acc ->
+            when acc is
+                Ok done ->
+                    f x |> Result.map (\y -> Array.pushLast y done)
+
+                Err _ ->
+                    acc
+        )
+        (Ok [])
+        items
+
+
+coreClass : String -> String -> Can.Class -> Bool
+coreClass module_ name c =
+    c.home.package == "core" && c.home.module_ == module_ && c.name == name
+
+
+isInbound : Can.Class -> Bool
+isInbound =
+    coreClass "Inbound" "Inbound"
+
+
+isOutbound : Can.Class -> Bool
+isOutbound =
+    coreClass "Outbound" "Outbound"
+
+
+isMigrate : Can.Class -> Bool
+isMigrate =
+    coreClass "Migrate" "Migrate"
+
+
+{-| `classes.md` §2.1's three: `Eq` and `Ord` in `Basics`, `Inspect`. -}
+isStructural : Can.Class -> Bool
+isStructural c =
+    coreClass "Basics" "Eq" c || coreClass "Basics" "Ord" c || coreClass "Inspect" "Inspect" c
+
+
+-- THE WALK
+
+
+type alias Scope =
+    { params : Bound
+    , locals : Dict String T.Annotation
+    , inferable : Array Quantifier
+    , enclosing : Maybe Can.Def
+    , rigid : Set String
+    }
+
+
+type alias Quantifier =
+    { def : Int
+    , function : Bool
+    , vars : Array String
+    , source : Can.Def
+    , topLevel : Maybe String
+    }
+
+
+type alias Progress =
+    { uses : Dict Int Use
+    , params : Dict Int (Array Param)
+    , errors : Array Error
+    , fresh : Int
+    , inferred : Dict Int Context
+    , learned : Bool
+    , defaults : Dict Int Substitution
+    }
+
+
+emit : Env -> Scope -> Int -> Result Error Use -> Progress -> Progress
+emit e scope nid answer p =
+    when answer is
+        Ok use ->
+            { p | uses = Dict.set nid use p.uses }
+
+        Err err ->
+            refuse e scope err p
+
+
+failure : Error -> Progress -> Progress
+failure err p =
+    { p | errors = Array.pushLast err p.errors }
+
+
+{-| An error, or a constraint that was nobody's until now. -}
+refuse : Env -> Scope -> Error -> Progress -> Progress
+refuse e scope err p =
+    when err is
+        NotConstrained nc ->
+            when quantifier scope nc.var is
+                Just q ->
+                    if q.function then
+                        attribute q.def q.vars nc.var nc.class p
+
+                    else
+                        when Dict.get nc.var e.defaults is
+                            Just tipe ->
+                                close q nc.var tipe p
+
+                            Nothing ->
+                                failure (valueContext q err) p
+
+                Nothing ->
+                    let
+                        rigid =
+                            Set.member nc.var scope.rigid
+                    in
+                    when { enclosing = scope.enclosing, default = Dict.get nc.var e.defaults } is
+                        { enclosing = Just d, default = Just tipe } ->
+                            if rigid then
+                                failure err p
+
+                            else
+                                closeIn d nc.var tipe p
+
+                        _ ->
+                            if rigid then
+                                failure err p
+
+                            else
+                                failure (ambiguous err) p
+
+        _ ->
+            failure err p
+
+
+valueContext : Quantifier -> Error -> Error
+valueContext q err =
+    when err is
+        NotConstrained nc ->
+            when defName q.source is
+                Just value ->
+                    ValueContext { region = nc.region, wanted = nc.wanted, class = nc.class, var = nc.var, value = value, because = nc.because }
+
+                Nothing ->
+                    ambiguous err
+
+        _ ->
+            ambiguous err
+
+
+defName : Can.Def -> Maybe String
+defName d =
+    when d is
+        Can.Def x ->
+            Just x.name.value
+
+        Can.TypedDef x ->
+            Just x.name.value
+
+
+ambiguous : Error -> Error
+ambiguous err =
+    when err is
+        NotConstrained nc ->
+            Ambiguous nc
+
+        _ ->
+            err
+
+
+mergeSubstitution : Substitution -> Maybe Substitution -> Maybe Substitution
+mergeSubstitution new existing =
+    when existing is
+        Nothing ->
+            Just new
+
+        Just old ->
+            Just { old | types = Dict.union new.types old.types }
+
+
+closeIn : Can.Def -> String -> CanType -> Progress -> Progress
+closeIn d var tipe p =
+    let
+        one =
+            { topLevel = Nothing, nodes = defNodes d, types = Dict.singleton var tipe }
+    in
+    { p | defaults = Dict.update (defNodeId d) (mergeSubstitution one) p.defaults }
+
+
+defNodeId : Can.Def -> Int
+defNodeId d =
+    when d is
+        Can.Def x ->
+            x.id
+
+        Can.TypedDef x ->
+            x.body.id
+
+
+close : Quantifier -> String -> CanType -> Progress -> Progress
+close q var tipe p =
+    let
+        one =
+            { topLevel = q.topLevel, nodes = defNodes q.source, types = Dict.singleton var tipe }
+    in
+    { p | defaults = Dict.update q.def (mergeSubstitution one) p.defaults }
+
+
+quantifier : Scope -> String -> Maybe Quantifier
+quantifier scope var =
+    Array.findFirst (\q -> Array.member var q.vars) scope.inferable |> Maybe.map .value
+
+
+attribute : Int -> Array String -> String -> Can.Class -> Progress -> Progress
+attribute nid vars var cls p =
+    let
+        context =
+            Dict.get nid p.inferred
+                |> Maybe.withDefault (Array.foldl (\v acc -> Dict.set v [] acc) Dict.empty vars)
+
+        already =
+            Dict.get var context |> Maybe.withDefault []
+    in
+    if Array.any (sameClass cls) already then
+        p
+
+    else
+        { p
+            | inferred = Dict.set nid (Dict.set var (Array.pushFirst cls already) context) p.inferred
+            , learned = True
+        }
+
+
+freshNames : Int -> Progress -> { names : Array String, p : Progress }
+freshNames count p =
+    { names = Array.initialize count p.fresh (\i -> "$w" ++ String.fromInt i)
+    , p = { p | fresh = p.fresh + count }
+    }
+
+
+{-| Elaborate a module, or report every use that cannot be: a fixpoint over
+the contexts inferred so far, then §0's defaults if any are wanted, then the
+errors.
+-}
+run : Env -> Can.Module -> Answer
+run e modul =
+    let
+        final =
+            converge e modul Dict.empty
+
+        ofInstance i =
+            let
+                context =
+                    freeVars i.head.context
+            in
+            witnessParams e (localNames (Array.length (contextOrder context))) context
+    in
+    if not (Dict.isEmpty final.defaults) then
+        Defaulted (Dict.values final.defaults)
+
+    else if Array.isEmpty final.errors then
+        Answered
+            { uses = final.uses
+            , params = final.params
+            , instanceParams = Array.map (\entry -> { key = entry.key, value = ofInstance entry.value }) modul.instances
+            , inferred = final.inferred
+            }
+
+    else
+        Refused final.errors
+
+
+converge : Env -> Can.Module -> Dict Int Context -> Progress
+converge e modul inferred =
+    let
+        pass =
+            onePass e modul inferred
+    in
+    if pass.learned then
+        converge e modul pass.inferred
+
+    else
+        pass
+
+
+onePass : Env -> Can.Module -> Dict Int Context -> Progress
+onePass e modul inferred =
+    let
+        scope =
+            { params = Dict.empty, locals = Dict.empty, inferable = [], enclosing = Nothing, rigid = Set.empty }
+
+        tops =
+            topLevel e inferred modul.decls
+
+        start =
+            { uses = Dict.empty, params = Dict.empty, errors = [], fresh = 0, inferred = inferred, learned = False, defaults = Dict.empty }
+
+        walkAll exprs p =
+            Array.foldl (\x acc -> expr e tops scope x acc) p exprs
+
+        invariants =
+            Array.mapAndKeepJust (\a -> invariantOf a.value |> Maybe.map .predicate) modul.aliases
+
+        elements =
+            Array.mapAndFlatten (\a -> Array.map .predicate a.value.elements) modul.aliases
+
+        ctorElements =
+            Array.mapAndFlatten (\c -> Array.mapAndKeepJust .predicate c.value) modul.ctorElements
+    in
+    start
+        |> decls e tops scope modul.decls
+        |> (\p -> Array.foldl (\i acc -> Array.foldl (\m inner -> walkDef e tops scope m.value inner) acc i.value.methods) p modul.instances)
+        |> walkAll (Array.map (\r -> r.value.predicate) modul.ctorRefinements)
+        |> walkAll invariants
+        |> walkAll elements
+        |> walkAll ctorElements
+
+
+invariantOf : Can.Alias -> Maybe Can.AliasRefinement
+invariantOf alias =
+    when alias.type_ is
+        Can.TRecord r ->
+            if Array.isEmpty alias.vars && r.extension == Nothing then
+                alias.refinement
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+topLevel : Env -> Dict Int Context -> Can.Decls -> Dict String T.Annotation
+topLevel e inferred ds =
+    when ds is
+        Can.Declare { def, rest } ->
+            Dict.union (annotationOf e inferred def) (topLevel e inferred rest)
+
+        Can.DeclareRec { def, defs, rest } ->
+            Array.foldl (\d acc -> Dict.union acc (annotationOf e inferred d)) (annotationOf e inferred def) defs
+                |> (\acc -> Dict.union acc (topLevel e inferred rest))
+
+        Can.SaveTheEnvironment ->
+            Dict.empty
+
+
+annotationOf : Env -> Dict Int Context -> Can.Def -> Dict String T.Annotation
+annotationOf e inferred d =
+    when d is
+        Can.Def x ->
+            when Dict.get x.id inferred is
+                Nothing ->
+                    Dict.empty
+
+                Just context ->
+                    Dict.singleton x.name.value { vars = contextVars context, tipe = typeOf e x.id }
+
+        Can.TypedDef x ->
+            Dict.singleton x.name.value
+                { vars = freeVars x.freeVars
+                , tipe = Array.foldr (\arg result -> TLambda { arg = G.canType arg.type_, result = result }) (G.canType x.result) x.args
+                }
+
+
+decls : Env -> Dict String T.Annotation -> Scope -> Can.Decls -> Progress -> Progress
+decls e tops scope ds p =
+    when ds is
+        Can.Declare { def, rest } ->
+            decls e tops scope rest (topDef e tops scope def p)
+
+        Can.DeclareRec { def, defs, rest } ->
+            decls e tops scope rest (Array.foldl (topDef e tops scope) (topDef e tops scope def p) defs)
+
+        Can.SaveTheEnvironment ->
+            p
+
+
+topDef : Env -> Dict String T.Annotation -> Scope -> Can.Def -> Progress -> Progress
+topDef e tops scope d p =
+    when d is
+        Can.Def x ->
+            defWith (Just x.name.value) e tops scope d p
+
+        Can.TypedDef _ ->
+            walkDef e tops scope d p
+
+
+walkDef : Env -> Dict String T.Annotation -> Scope -> Can.Def -> Progress -> Progress
+walkDef =
+    defWith Nothing
+
+
+defWith : Maybe String -> Env -> Dict String T.Annotation -> Scope -> Can.Def -> Progress -> Progress
+defWith published e tops scope d p0 =
+    when d is
+        Can.Def x ->
+            let
+                quantifies =
+                    { def = x.id, function = not (Array.isEmpty x.patterns), vars = typeVars (typeOf e x.id), source = d, topLevel = published }
+
+                p1 =
+                    Array.foldl (\c acc -> solverConstraint e quantifies c acc) p0 (solverContext e published)
+
+                context =
+                    Dict.get x.id p1.inferred |> Maybe.withDefault Dict.empty
+
+                bound =
+                    bindWitnesses e (contextVars context) x.body.id scope p1
+
+                scope2 =
+                    bound.scope
+            in
+            expr e tops (bindPatterns x.patterns { scope2 | inferable = Array.pushLast quantifies scope.inferable, enclosing = Just d }) x.body bound.p
+
+        Can.TypedDef x ->
+            let
+                bound =
+                    bindWitnesses e (freeVars x.freeVars) x.body.id scope p0
+
+                rigid =
+                    Array.foldl Set.set scope.rigid (Array.map .key x.freeVars)
+
+                scope2 =
+                    bound.scope
+
+                inner =
+                    { scope2 | enclosing = Just d, rigid = rigid }
+
+                predicateScope =
+                    { inner | locals = Dict.empty }
+
+                p1 =
+                    expr e tops (bindPatterns (Array.map .pattern x.args) inner) x.body bound.p
+            in
+            Array.foldl (\r acc -> expr e tops predicateScope r acc) p1 (Array.mapAndKeepJust .predicate x.refinements)
+
+
+solverContext : Env -> Maybe String -> Array { var : String, class : Can.Class }
+solverContext e published =
+    when published |> Maybe.andThen (\name -> Dict.get name e.solved) is
+        Just a ->
+            contextOrder a.vars
+
+        Nothing ->
+            []
+
+
+solverConstraint : Env -> Quantifier -> { var : String, class : Can.Class } -> Progress -> Progress
+solverConstraint e q c p =
+    if q.function then
+        attribute q.def q.vars c.var c.class p
+
+    else
+        when Dict.get c.var e.defaults is
+            Just tipe ->
+                close q c.var tipe p
+
+            Nothing ->
+                p
+
+
+bindWitnesses : Env -> Array T.FreeVar -> Int -> Scope -> Progress -> { p : Progress, scope : Scope }
+bindWitnesses e context bodyNid scope p =
+    let
+        order =
+            contextOrder context
+
+        fresh =
+            freshNames (Array.length order) p
+
+        p2 =
+            fresh.p
+    in
+    { p = { p2 | params = Dict.set bodyNid (witnessParams e fresh.names context) p2.params }
+    , scope =
+        { scope
+            | params =
+                Dict.union
+                    (Array.foldl (\pair acc -> Dict.set (boundKey pair.c.class pair.c.var) pair.name acc) Dict.empty (Array.map2 (\c name -> { c = c, name = name }) order fresh.names))
+                    scope.params
+        }
+    }
+
+
+typeOf : Env -> Int -> CanType
+typeOf e nid =
+    Dict.get nid e.types |> Maybe.withDefault (TVar "?")
+
+
+bindPatterns : Array Can.Pattern -> Scope -> Scope
+bindPatterns patterns scope =
+    { scope | locals = Array.foldr Dict.remove scope.locals (Array.mapAndFlatten patternNames patterns) }
+
+
+patternNames : Can.Pattern -> Array String
+patternNames p =
+    when p.value is
+        Can.PVar name ->
+            [ name ]
+
+        Can.PAlias x ->
+            Array.pushFirst x.name (patternNames x.pattern)
+
+        Can.PRecord fields ->
+            Array.mapAndFlatten (\f -> patternNames f.value.pattern) fields
+
+        Can.PArray items ->
+            Array.mapAndFlatten patternNames items
+
+        Can.PCtor x ->
+            Array.mapAndFlatten (\a -> patternNames a.arg) x.args
+
+        _ ->
+            []
+
+
+{-| One expression node, then its children. -}
+expr : Env -> Dict String T.Annotation -> Scope -> Can.Expr -> Progress -> Progress
+expr e tops scope node p =
+    let
+        go x acc =
+            expr e tops scope x acc
+
+        nid =
+            node.id
+
+        region =
+            node.region
+    in
+    when node.value is
+        Can.VarLocal name ->
+            constrainedUse e scope nid region (ForValue name) (Dict.get name scope.locals) p
+
+        Can.VarTopLevel x ->
+            constrainedUse e scope nid region (ForValue x.name) (Dict.get x.name tops) p
+
+        Can.VarForeign x ->
+            constrainedUse e scope nid region (ForValue x.name) (Just (G.annotation x.annotation)) p
+
+        Can.VarOperator x ->
+            constrainedUse e scope nid region (ForValue x.op) (Just (G.annotation x.annotation)) p
+
+        Can.VarDebug x ->
+            constrainedUse e scope nid region (ForValue x.name) (Just (G.annotation x.annotation)) p
+
+        Can.VarMethod x ->
+            methodUse e scope nid region x.class x.param x.name (G.annotation x.annotation) (typeOf e nid) p
+
+        Can.Binop x ->
+            let
+                actual =
+                    TLambda { arg = typeOf e x.left.id, result = TLambda { arg = typeOf e x.right.id, result = typeOf e nid } }
+
+                used =
+                    when x.target is
+                        Can.OpValue _ ->
+                            constrainedAt e scope nid region (ForValue x.op) (G.annotation x.annotation) actual p
+
+                        Can.OpMethod m ->
+                            methodUse e scope nid region m.class m.param m.name (G.annotation x.annotation) actual p
+            in
+            used |> go x.left |> go x.right
+
+        Can.Int _ ->
+            literal e scope nid region "Num" "fromInt" "Int" (typeOf e nid) p
+
+        Can.Float _ ->
+            literal e scope nid region "Fractional" "fromFloat" "Float" (typeOf e nid) p
+
+        Can.Array items ->
+            Array.foldl go p items
+
+        Can.Negate inner ->
+            when inner.value is
+                Can.Int _ ->
+                    if isVariable (typeOf e nid) then
+                        literal e scope nid region "Num" "fromInt" "Int" (typeOf e nid) p
+
+                    else
+                        negation e scope nid region (typeOf e inner.id) (typeOf e nid) p |> go inner
+
+                _ ->
+                    negation e scope nid region (typeOf e inner.id) (typeOf e nid) p |> go inner
+
+        Can.Annotated x ->
+            go x.expr p
+
+        Can.Lambda x ->
+            expr e tops (bindPatterns x.patterns scope) x.body p
+
+        Can.Call x ->
+            Array.foldl go (go x.function p) x.args
+
+        Can.If x ->
+            Array.foldl (\b acc -> acc |> go b.condition |> go b.branch) p x.branches |> go x.final
+
+        Can.Let x ->
+            let
+                p1 =
+                    walkDef e tops scope x.def p
+            in
+            expr e tops (letScope e x.def scope p1) x.body p1
+
+        Can.LetRec x ->
+            let
+                scope2 =
+                    Array.foldl (\d acc -> letScope e d acc p) scope x.defs
+            in
+            expr e tops scope2 x.body (Array.foldl (walkDef e tops scope2) p x.defs)
+
+        Can.LetDestruct x ->
+            expr e tops (bindPatterns [ x.pattern ] scope) x.body (go x.value p)
+
+        Can.Case x ->
+            Array.foldl (\b acc -> expr e tops (bindPatterns [ b.pattern ] scope) b.body acc) (go x.subject p) x.branches
+
+        Can.Access x ->
+            go x.record p
+
+        Can.Update x ->
+            Array.foldl (\f acc -> go f.value.value acc) (go x.record p) x.fields
+
+        Can.Record fields ->
+            Array.foldl (\f acc -> go f.value acc) p fields
+
+        _ ->
+            p
+
+
+letScope : Env -> Can.Def -> Scope -> Progress -> Scope
+letScope e d scope p =
+    let
+        added =
+            annotationOf e p.inferred d
+    in
+    if Dict.isEmpty added then
+        scope
+
+    else
+        { scope | locals = Dict.union added scope.locals }
+
+
+constrainedUse : Env -> Scope -> Int -> Can.Region -> Wanted -> Maybe T.Annotation -> Progress -> Progress
+constrainedUse e scope nid region wanted maybeAnnotation p =
+    when maybeAnnotation is
+        Nothing ->
+            p
+
+        Just a ->
+            constrainedAt e scope nid region wanted a (typeOf e nid) p
+
+
+constrainedAt : Env -> Scope -> Int -> Can.Region -> Wanted -> T.Annotation -> CanType -> Progress -> Progress
+constrainedAt e scope nid region wanted a actual p =
+    let
+        context =
+            contextOrder a.vars
+    in
+    if Array.isEmpty context then
+        p
+
+    else
+        let
+            sub =
+                match a.tipe actual Dict.empty
+        in
+        emit e scope nid (traverse (\c -> witnessFor e scope.params region wanted [] c.class (under sub c.var)) context |> Result.map Applied) p
+
+
+negation : Env -> Scope -> Int -> Can.Region -> CanType -> CanType -> Progress -> Progress
+negation e scope nid region operand result p =
+    let
+        cls =
+            { home = { package = "core", module_ = "Basics" }, name = "Num" }
+    in
+    when Dict.get (classKey cls) e.classes is
+        Just decl ->
+            when Dict.get "negate" decl.methods is
+                Just a ->
+                    methodUse e scope nid region cls decl.param "negate" a (TLambda { arg = operand, result = result }) p
+
+                Nothing ->
+                    p
+
+        Nothing ->
+            p
+
+
+literal : Env -> Scope -> Int -> Can.Region -> String -> String -> String -> CanType -> Progress -> Progress
+literal e scope nid region className methodName argName result p =
+    if isVariable result then
+        let
+            cls =
+                { home = { package = "core", module_ = "Basics" }, name = className }
+        in
+        when Dict.get (classKey cls) e.classes is
+            Just decl ->
+                when Dict.get methodName decl.methods is
+                    Just a ->
+                        methodUse e scope nid region cls decl.param methodName a (TLambda { arg = TType { home = cls.home, name = argName, args = [] }, result = result }) p
+
+                    Nothing ->
+                        p
+
+            Nothing ->
+                p
+
+    else
+        p
+
+
+methodUse : Env -> Scope -> Int -> Can.Region -> Can.Class -> String -> String -> T.Annotation -> CanType -> Progress -> Progress
+methodUse e scope nid region cls param name a actual p =
+    let
+        sub =
+            match a.tipe actual Dict.empty
+
+        others =
+            Array.keepIf (\c -> not (c.var == param && sameClass c.class cls)) (contextOrder a.vars)
+
+        wanted =
+            ForMethod name
+    in
+    when Array.first others is
+        Just extra ->
+            failure (MethodContext { region = region, method = name, class = cls, other = extra.class }) p
+
+        Nothing ->
+            emit e
+                scope
+                nid
+                (witnessFor e scope.params region wanted [] cls (under sub param)
+                    |> Result.map
+                        (\witness ->
+                            when witness is
+                                FromInstance i ->
+                                    Instantiated { home = i.home, name = i.name ++ "$" ++ name, witnesses = i.args }
+
+                                _ ->
+                                    Projected { witness = witness, name = name }
+                        )
+                )
+                p
+
+
+-- THE NODES A DEFINITION HOLDS
+
+
+{-| `Canonicalize.NodeId.defNodes`'s ids, in numbering order: what a
+substitution is scoped to.
+-}
+defNodes : Can.Def -> Array Int
+defNodes d =
+    when d is
+        Can.Def x ->
+            exprNodes x.body [ x.id ]
+
+        Can.TypedDef x ->
+            Array.foldl
+                (\r acc ->
+                    when r.predicate is
+                        Just pr ->
+                            exprNodes pr acc
+
+                        Nothing ->
+                            acc
+                )
+                (exprNodes x.body [])
+                x.refinements
+
+
+exprNodes : Can.Expr -> Array Int -> Array Int
+exprNodes node acc =
+    let
+        here =
+            Array.pushLast node.id acc
+    in
+    when node.value is
+        Can.Array items ->
+            Array.foldl exprNodes here items
+
+        Can.Negate inner ->
+            exprNodes inner here
+
+        Can.Annotated x ->
+            exprNodes x.expr here
+
+        Can.Binop x ->
+            exprNodes x.right (exprNodes x.left here)
+
+        Can.Lambda x ->
+            exprNodes x.body here
+
+        Can.Call x ->
+            Array.foldl exprNodes (exprNodes x.function here) x.args
+
+        Can.If x ->
+            exprNodes x.final (Array.foldl (\b inner -> exprNodes b.branch (exprNodes b.condition inner)) here x.branches)
+
+        Can.Let x ->
+            exprNodes x.body (Array.prepend here (defNodes x.def))
+
+        Can.LetRec x ->
+            exprNodes x.body (Array.foldl (\dd inner -> Array.prepend inner (defNodes dd)) here x.defs)
+
+        Can.LetDestruct x ->
+            exprNodes x.body (exprNodes x.value here)
+
+        Can.Case x ->
+            Array.foldl (\b inner -> exprNodes b.body inner) (exprNodes x.subject here) x.branches
+
+        Can.Access x ->
+            exprNodes x.record here
+
+        Can.Update x ->
+            Array.foldl (\f inner -> exprNodes f.value.value inner) (exprNodes x.record here) x.fields
+
+        Can.Record fields ->
+            Array.foldl (\f inner -> exprNodes f.value inner) here fields
+
+        _ ->
+            here
+
+
+-- WHAT COMPILE DOES WITH IT
+
+
+{-| The answer, and what defaulting changed on the way: the annotations, the
+node types, and the substitutions applied, first to last, whose nodes'
+Core types have to be lowered again.
+-}
+type alias Resolved =
+    { elaboration : Elaboration
+    , annotations : Dict String T.Annotation
+    , types : Dict Int CanType
+    , closed : Array Substitution
+    }
+
+
+{-| `Compile.resolveInstances`: asked again after each round of §0's
+defaults, with the substitution applied (§G33.2).
+-}
+resolveInstances : Can.Module -> Dict String I.Interface -> { types : Dict Int CanType, defaults : Dict String CanType, solved : Dict String T.Annotation } -> Result (Array Error) Resolved
+resolveInstances modul ifaces solved =
+    ask modul ifaces solved.defaults solved.solved solved.types []
+
+
+ask : Can.Module -> Dict String I.Interface -> Dict String CanType -> Dict String T.Annotation -> Dict Int CanType -> Array Substitution -> Result (Array Error) Resolved
+ask modul ifaces defaults anns types closed =
+    when run (env modul ifaces { types = types, defaults = defaults, solved = anns }) modul is
+        Answered elab ->
+            Ok { elaboration = elab, annotations = anns, types = types, closed = closed }
+
+        Refused errs ->
+            Err errs
+
+        Defaulted subs ->
+            ask modul ifaces defaults (Array.foldr closeAnnotation anns subs) (Array.foldr closeNodes types subs) (Array.prepend closed subs)
+
+
+closeAnnotation : Substitution -> Dict String T.Annotation -> Dict String T.Annotation
+closeAnnotation sub anns =
+    when sub.topLevel is
+        Nothing ->
+            anns
+
+        Just name ->
+            Dict.update name
+                (Maybe.map (\a -> { vars = Array.keepIf (\v -> not (Dict.member v.name sub.types)) a.vars, tipe = substitute sub.types a.tipe }))
+                anns
+
+
+closeNodes : Substitution -> Dict Int CanType -> Dict Int CanType
+closeNodes sub types =
+    Array.foldr (\nid acc -> Dict.update nid (Maybe.map (substitute sub.types)) acc) types sub.nodes
+
+
+{-| `Compile.withContexts`: each open context put back on the annotation
+the solver produced, unioned with what the solver had for each of its
+variables.
+-}
+withContexts : Can.Module -> Dict Int Context -> Dict String T.Annotation -> Dict String T.Annotation
+withContexts modul inferred anns =
+    let
+        declared =
+            contexts inferred modul.decls
+    in
+    Dict.map
+        (\name a ->
+            when Dict.get name declared is
+                Nothing ->
+                    a
+
+                Just extra ->
+                    { a | vars = Array.map (\v -> { v | classes = listUnion v.classes (Dict.get v.name extra |> Maybe.withDefault []) }) a.vars }
+        )
+        anns
+
+
+contexts : Dict Int Context -> Can.Decls -> Dict String Context
+contexts inferred ds =
+    when ds is
+        Can.Declare x ->
+            Dict.union (contextOf inferred x.def) (contexts inferred x.rest)
+
+        Can.DeclareRec x ->
+            Array.foldl (\d acc -> Dict.union acc (contextOf inferred d)) (contextOf inferred x.def) x.defs
+                |> (\acc -> Dict.union acc (contexts inferred x.rest))
+
+        Can.SaveTheEnvironment ->
+            Dict.empty
+
+
+contextOf : Dict Int Context -> Can.Def -> Dict String Context
+contextOf inferred d =
+    when d is
+        Can.Def x ->
+            when Dict.get x.id inferred is
+                Nothing ->
+                    Dict.empty
+
+                Just c ->
+                    Dict.singleton x.name.value c
+
+        Can.TypedDef x ->
+            if Array.all (\v -> Array.isEmpty v.value) x.freeVars then
+                Dict.empty
+
+            else
+                Dict.singleton x.name.value (Array.foldl (\v acc -> Dict.set v.key v.value acc) Dict.empty x.freeVars)
+
+
+{-| `Data.List.union`: the first, then what of the second (its repeats
+dropped) the first does not already hold, one removed for each of the
+first's.
+-}
+listUnion : Array Can.Class -> Array Can.Class -> Array Can.Class
+listUnion xs ys =
+    let
+        deduped =
+            Array.foldl
+                (\y kept ->
+                    if Array.any (sameClass y) kept then
+                        kept
+
+                    else
+                        Array.pushLast y kept
+                )
+                []
+                ys
+
+        removeFirst x items =
+            when Array.findFirst (sameClass x) items is
+                Just found ->
+                    Array.removeMany found.index 1 items
+
+                Nothing ->
+                    items
+    in
+    Array.prepend xs (Array.foldl removeFirst deduped xs)

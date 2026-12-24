@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them (§SH45).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -3415,3 +3415,97 @@ on `Main` (§SH43) and is faster than the binary there too, not 4 s slower.
    refusals.
 4. The lowering, held to `GENG_DUMP_WIRE`'s bytes, module by module.
 5. Measured on node and natively, as §SH42 measured step 2.
+
+## SH45 · P4 step 3: instances, checks and lowering in Geng (2026-12-23, on nene)
+
+§SH44's first four items are done, in its order. The front resolves the
+instances, runs the checks and lowers to Core, and each piece matches
+the binary byte for byte on every module the bench reaches: the corpus,
+the standard packages and puritty.
+
+### The cases and the binary's dumps
+
+Four reject cases reach the three titles nothing reached before:
+
+- `nitpick-missing-patterns`;
+- `nitpick-unsafe-pattern-argument` and `nitpick-unsafe-pattern-destructure`;
+- `instance-method-signature-second-class` (`UNSUPPORTED METHOD SIGNATURE`).
+
+The last needs a first-party package of its own, `packages/classes`: a user
+package cannot declare a class. All four pass on every target, 92 case-runs.
+
+Under `GENG_DUMP_SOLVE` (not with `GENG_DUMP_SOLVE_TIMES`) the binary now
+writes four more files per module, all from `Compile`:
+
+| file | what it holds |
+|---|---|
+| `<Module>.elab.txt` | the `show` of the `Elaboration`, then of the annotations after `withContexts` |
+| `<Module>.refused.txt` | the phase that refused (`instances`, `capabilities`, `patterns`, `literals` or `main`), then the `show` of its errors |
+| `<Module>.platform.txt` | the platform the module was compiled for, which decides whether `main` runs |
+| `<Module>.core.pb` | the module's Core as the lowering made it, encoded |
+
+`GENG_DUMP_WIRE`, which §SH44 proposed as the oracle, writes only the
+modules of a program being generated, and so covers no standard package
+built on its own. `.core.pb` is the same encoding, written for every
+module. `Show` is derived on the errors of `Nitpick.PatternMatches`,
+`Nitpick.Capability`, `Error.Literal` and `Error.Main` to write them.
+
+### The port
+
+In `internal/front`, 5,779 lines against the Haskell's 4,456:
+
+| Geng | Haskell | lines |
+|---|---|---:|
+| `Geng.Front.Resolve` | `Type/Resolve.hs`, with `Compile`'s `resolveInstances` and `withContexts` | 1,569 |
+| `Geng.Front.Resolve.Show` | | 182 |
+| `Geng.Front.Literal` | `Core/Lower/Literal.hs`'s `decode` | 94 |
+| `Geng.Front.Nitpick` | `Nitpick/Capability.hs`, `Compile`'s `checkLiterals`, and the `show`s | 357 |
+| `Geng.Front.Nitpick.PatternMatches` | `Nitpick/PatternMatches.hs` | 572 |
+| `Geng.Front.Nitpick.Main` | `Nitpick/Main.hs` | 114 |
+| `Geng.Front.Lower.Type` | `Core/Lower/Type.hs` | 194 |
+| `Geng.Front.Lower.Expression` | `Core/Lower/Expression.hs` and `Core/Lower/Literal.hs` | 2,095 |
+| `Geng.Front.Lower.Module` | `Core/Lower/Module.hs` | 602 |
+
+As §SH44 decided, they read the solver's `CanType`. The module's own
+types are converted by `Constrain.Type.canType` where they are read.
+The lowering takes the solver's Core node types and lowers again only
+the nodes that defaulting closed, as `lowerClosed` does. It writes
+through `Geng.Core.Wire.write`. `freeLocals` and `patternBinders` are
+copied into `Lower.Expression` rather than imported from
+`internal/passes`, so the front does not depend on the passes. The
+front now depends on `core-wire` directly.
+
+The bench (`bench/front`) runs the new phases after the solve and times
+them apart from writing their dumps: `resolve` (with the capabilities),
+`checks` (patterns, literals, `main`) and `lower` (the encoding
+included). `run.py` compares `.elab.txt`, `.refused.txt` when the
+binary's phase is one ported, and `.core.pb`.
+
+### Measured: the comparison
+
+| | the same |
+|---|---:|
+| modules canonicalized | 1,350 of 1,350 |
+| constraints | 1,221 of 1,221 |
+| solves | 1,221 of 1,221 |
+| resolves (elaboration and refusals) | 1,199 of 1,199 |
+| lowerings (`.core.pb`) | 1,175 of 1,175 |
+
+That is on node, over the corpus, every standard package and puritty.
+
+- **The resolve was the binary's at the first comparison**, on 935 of 935
+  modules without puritty.
+- **The lowering was 848 of 910 at its first comparison.** All 62
+  differences were the primitives' codes. The canonical `VarPrim`'s `op`
+  is the `show` of the Haskell constructor; the name the code table is
+  keyed by is `prim`.
+- **One elaboration is not compared as text.** puritty's `Main`'s
+  `.elab.txt` is 1,032,230,908 bytes, since `show` writes out every alias.
+  Writing it ran node out of its 20 GB heap. The driver skips the text
+  of an elaboration longer than 256 MiB (`run.py`'s `ELAB_LIMIT`). Only
+  `Main` is that long; the next, TmuxMode, is 92 MB. `Main`'s resolve is
+  held by its Core instead, which is interned and matched.
+
+Still to do: item 5, timing these phases on node and natively against
+the binary's `.later.ns` (§SH44). The error messages are rendered later, as
+§SH44 said.
