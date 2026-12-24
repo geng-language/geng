@@ -3,6 +3,18 @@
 Each release's notes, with what it adds and what it breaks, are in
 `release/notes/` and on the release's page.
 
+## 0.1.1 (not yet released)
+
+- JavaScript: a name with a letter newer than the engine's Unicode no longer
+  stops the program loading.
+- Native: a large nested array literal compiles quickly.
+- Native: a deep walk that holds pinned objects collects quickly.
+- BEAM: no warning for a record updated from a function's answer.
+- All targets: an accessor of a field that is a function compiles.
+- Native: a `let` whose value writes in place, such as a record with a field
+  of `Nothing` beside a `Builder.pushLast`, is built once and no longer
+  writes twice.
+
 ## 0.1.0
 
 The first release.

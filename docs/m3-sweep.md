@@ -5335,3 +5335,106 @@ answer =
 (out / "expected").write_text("%d\n" % answer)
 print(answer, len(src.splitlines()))
 ```
+
+## SW47 · A generalized let, evaluated once per copy, 2026-12-24
+
+**Found on the `terminal` branch** (`m4-terminal.md` §TU28 there). A
+property test draws random views into puritty's `vt` and passed on node and
+the BEAM. Natively, case 87 failed at its eighth step: the screen had the
+right text and none of its background runs. The renderer's bytes were the
+same on both, and so was `vt`'s dump read where the step made it. It was
+wrong only when read through the record the step built:
+
+    next =
+        { term = Vt.feed (Bytes.fromString bytes) run.term
+        , ...
+        , wrong = Nothing
+        }
+    ...
+    { next | wrong = check c next }
+
+`next`'s `wrong` is `Maybe a`, so the `let` generalizes. `Core.Pass.Mono`
+gives a generalized local a copy for each key its uses ask for (§NA19).
+`check c next` asks for `Maybe String`, its `P`. `next.term` and `next.step`
+leave `a` open, and a variable nothing determines is `{}` (D493), so they
+asked for the `U` copy. The C had two records, `next$kU` and `next$kP`, each
+built by its own `Vt.feed`. The term is written in place, so the frame was fed
+twice, and `check` read the term the second feed left.
+
+The same bug, cut down to a `Builder`, is the first row of
+`accept/generalized-let-written-in-place`:
+`next = { items = Builder.pushLast value run.items, count = run.count + 1, wrong = Nothing }`,
+folded over three values, answers `3 pushes, 6 items` natively. 0.1.0's
+compiler gives the same, and so did this branch's at `a30e79ca0`.
+JavaScript and the BEAM have no copies and answer
+`3 pushes, 3 items`.
+
+§NA19 registered this as a cost: "it is pure, so only the time is the
+program's". m3-closeout.md §CL3.1 kept it because "only `Debug` sees it". A
+write in place sees it too, and an ordinary program made one.
+
+**Dgmk123 · A field read of a generalized local takes a copy another use
+asked for, and asks for none of its own, when the field's type has none of the
+variables the read leaves open.** A variable is open when the use's type
+matches it to a type variable, or does not reach it. `walk` records such a
+read's key with each open variable marked. After the group's determined
+copies are built, `settle` sends each read to the first copy whose shapes
+agree with it where it has some. When no determined use fits, it joins the
+open reads that agree into as few keys as fit them all. `{}` is still what
+fills a variable no use determines. The local then has one copy. The reads
+are renamed in the body, in the group's bindings and in its copies, and each
+read gets the copy's type. A read of a field whose type has none of the open
+variables is the same code whatever their shapes, so the shapes it takes
+cannot matter.
+
+Every other use keeps the copy it asks for: a use of the whole value, or of a
+field whose type has the open variable. A first build also let a whole use
+take another copy when no arrow in the local's type had the variable. The
+gates found what that missed. `task-combinators`' `blocked`, a `Task` open
+in its error type, went to the `$P` copy. A `Task` hides its closures from
+the type, and natively `{}` is `geng_unit`, a byte, where `$P` is `void *`.
+So code built for `{}` would have called the `$P` copy's closures with an
+argument of the wrong C type. The case passed on x86-64, where the two share
+a register, which is no reason to keep it. A field read is the only use
+whose shape provably does not matter.
+
+**Measured.** The fix was built with a census written from `settle`: every
+value local left with two copies or more. It covered the 319 accept cases on
+`geng-hs-mono` (native's passes, then node), with every standard module they
+reach. Three are left:
+- `let-generalized-log`'s `none`, used at `Int` and at `String`, which is
+  D640's recorded divergence and is unchanged;
+- the new case's own `pair`, which is that shape kept on purpose and is pure;
+- `task-combinators`' `blocked`, the whole use above, a `Task`, which is pure,
+  since building one runs nothing.
+
+No standard module has one. The census was taken on `main`, where the
+fix was made first, and was not committed.
+
+**What is left** is §CL3.1's item, with its premise corrected. A value used
+at two determined shapes is still built once for each. So is one used whole,
+or by a field that has the variable, while a variable is open. If its right
+side writes in place, each copy writes. The census found neither in the
+corpus or in a standard module, beyond the two above.
+
+The case's rows:
+- the record read a field at a time and then updated whole;
+- the same with a closure over the second variable beside it, called at
+  `Int`, whose uses are all open in one variable and are joined into one
+  key;
+- a record only ever read by its fields, which has one copy, at `{}`;
+- a pure record at two types, which keeps its two copies.
+
+A build of the fix before the join answered `6 items` on the second row.
+
+**The gates on this branch:**
+- `suites`: 53 of 53;
+- `native`: 13 of 13;
+- `core-golden`: all 271 items. The new case's goldens are new, and
+  `record-nothing-fields`' monomorphized `Case` moved as it did on `main`,
+  to the same lines;
+- `run` on `geng-hs-mono`, `geng-c` and `geng-c-gc`: 487 case-runs each,
+  with only the recorded diverge;
+- `optimize` on `geng-c`: 271 pass and 46 skip.
+
+`main` ran the full set (§SW47 there).

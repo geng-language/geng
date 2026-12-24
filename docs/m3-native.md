@@ -1034,6 +1034,10 @@ and the C backend is the first reader it has. *Accepted by Gilbert as written,
   to a record of two `Nothing`s used at two shapes is two records built. It is
   pure, so only the time is the program's; `Debug.log` in one would print
   twice. Not measured, since no program the corpus has does much of it.
+  *It was not only time: a right side that writes in place, a `Builder` or
+  puritty's terminal, writes once for each copy, and a use that only reads a
+  field asked for a copy at `{}` of its own. Since Dgmk123 (`m3-sweep.md`
+  §SW47) that use takes a copy another use asked for.*
 - **A library's generic exports have no copies.** The pass is not told the
   roots and copies only what a closed binding reaches, which is a program's
   whole world and not an embedded library's. That is §NA11's survey's.

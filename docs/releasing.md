@@ -5774,5 +5774,21 @@ What is on the branch, in order:
 
    With 0.1.0's lowering the case crashes. It passes on every ready target,
    and with `--optimize` on `geng-hs`, `geng-beam` and `geng-c`.
+6. **Dgmk123, a generalized `let` written in place twice natively**
+   (`m3-sweep.md` §SW47). `main`'s `terminal` branch found it: a property
+   test of TermUi against puritty's `vt` failed only natively. A `let` like
+   `next = { term = Vt.feed bytes run.term, wrong = Nothing }` generalizes,
+   and `Core.Pass.Mono` made a `{}` copy of it for `next.term` beside the
+   `Maybe String` copy, each feeding the term in place. 0.1.0 has it: the
+   case's first row answers `3 pushes, 6 items` with this branch's backend
+   at `a30e79ca0`. The fix was made on `main` first, and `Mono.hs` is the
+   same file on both. A field read whose field has no open variable now
+   takes a copy another use asked for. `accept/generalized-let-written-in-place`
+   holds it.
+
+   Gates for this fix, on the branch: `suites` 53 of 53, `native` 13 of 13,
+   `core-golden`'s 271 items with `record-nothing-fields` moved as on
+   `main`, `run` on `geng-hs-mono`, `geng-c` and `geng-c-gc` (487 case-runs
+   each), and `optimize` on `geng-c` (271 pass, 46 skip).
 
 The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.

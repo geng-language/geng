@@ -6365,6 +6365,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Recorded 2026-10-17 (`m3-closeout.md` §CL10): `accept/let-generalized-log`,
       whose `divergence.txt` holds the second line for `geng-hs-mono`, `geng-c`
       and `geng-c-gc` by a new `# stderr:` header.*
+      *2026-12-24: not only a cost. A right side that writes in place writes
+      once for each copy. A record of a `Builder.pushLast` and a `Nothing` was
+      pushed twice, because a field read asked for a `{}` copy of its own
+      (`m3-sweep.md` §SW47). Dgmk123 fixes that shape: a field read whose
+      field has no open variable takes another use's copy. A value used at
+      two determined shapes, or whole or by such a field while a variable is
+      open, is still built for each. The census in
+      §SW47 found three such values in the corpus, all pure, and none in a
+      standard module. Open.*
 - [x] **`Mono.shapeOf` and `Low`'s layout are one rule in two places**
       (D498). `Mono.provided` makes `String`, `Task`, `Source`, `Process.Id`
       and the transients pointers; if the native runtime makes `Process.Id` an
