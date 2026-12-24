@@ -809,6 +809,7 @@ compile (Env key root projectType platform _ buildID _ _) docsNeed (Details.Loca
                 let name = Src.getName modul
                 let iface = I.fromModule pkg ifaces canonical annotations
                 let greni = Dirs.greni root name
+                InterfaceDump.writeOwnIfDumping iface name
                 coreFingerprint <- writeCore root name core
                 -- The interface is the same only if it is the one the last
                 -- finished build recorded, not whatever `.greni` is on disk:

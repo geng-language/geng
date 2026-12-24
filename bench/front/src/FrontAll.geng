@@ -46,6 +46,7 @@ import Geng.Solve as Solve
 import Geng.Solve.Render as Render
 import Int64
 import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
 import String.Parser.Advanced as Parser
 import Task exposing (Task)
 import Time
@@ -176,7 +177,7 @@ moduleRun io brief from to package name noElab =
                                                                         lowerIf platform canonical result resolved checked
                                                                 in
                                                                 Task.await io.now <| \t10 ->
-                                                                Task.await (writeResolved out (after noElab canonical resolved checked lowered)) <| \_ ->
+                                                                Task.await (writeResolved out (after m noElab canonical resolved checked lowered)) <| \_ ->
                                                                     out ".times.txt"
                                                                         (times
                                                                             [ { name = "parse", from = t0, to = t1 }
@@ -322,10 +323,12 @@ lowerModule p canonical solved r =
 
 {-| What the binary's dumps write after the solve: `.elab.txt` (unless
 `noElab`), `.refused.txt` for the first phase to refuse, and `.core.pb`, or
-why the Core would not encode as `.core.txt`.
+why the Core would not encode as `.core.txt`; and for a module that
+compiled, its own interface as `.iface.pb` (geng-lang `m4-self-host.md`
+§SH48).
 -}
-after : Bool -> Can.Module -> Resolution -> Maybe { phase : String, shown : S.Shows } -> Maybe (Result String Bytes) -> Array { suffix : String, data : Bytes }
-after noElab canonical resolution refusal lowered =
+after : Module -> Bool -> Can.Module -> Resolution -> Maybe { phase : String, shown : S.Shows } -> Maybe (Result String Bytes) -> Array { suffix : String, data : Bytes }
+after m noElab canonical resolution refusal lowered =
     let
         textFile suffix pieces =
             { suffix = suffix, data = Bytes.flatten (Array.map Bytes.fromString pieces) }
@@ -378,8 +381,23 @@ after noElab canonical resolution refusal lowered =
 
                         Nothing ->
                             []
+
+                own =
+                    when lowered is
+                        Just _ ->
+                            [ { suffix = ".iface.pb"
+                              , data =
+                                    Resolve.withContexts canonical r.elaboration.inferred r.annotations
+                                        |> I.fromModule m.package m.ifaces canonical
+                                        |> I.toV1
+                                        |> Encode.encode V1.encodeInterface
+                              }
+                            ]
+
+                        Nothing ->
+                            []
             in
-            Array.flatten [ elab, refusals, core ]
+            Array.flatten [ elab, refusals, core, own ]
 
 
 {-| The platform the binary compiled the module for, from its

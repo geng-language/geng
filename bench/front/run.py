@@ -301,11 +301,12 @@ def first_byte(want: bytes, got: bytes) -> str:
     return f"{len(want)} bytes, the port's {len(got)}, first apart at byte {n}"
 
 
-def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]]]:
+def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]], tuple[int, list[str]]]:
     """One driver's canonical modules, the constraints of those the binary
     solved, what `Geng.Solve` made of the port's constraint, the instances
-    resolved where the binary resolved them, and the Core where it lowered
-    (§SH44): each how many are the same, and what differs."""
+    resolved where the binary resolved them, the Core where it lowered
+    (§SH44), and the module's own interface where it compiled (§SH48): each
+    how many are the same, and what differs."""
     by_case = collections.defaultdict(list)
     for case, package, name in modules():
         by_case[case].append((package, name))
@@ -316,6 +317,7 @@ def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], t
     right, wrong = 0, []
     resolved, unresolved = 0, []
     lowered, unlowered = 0, []
+    faced, unfaced = 0, []
     for case, entries in by_case.items():
         if failed[case]:
             differ.append(f"{case.relative_to(DUMPS)}: the driver failed: {failed[case][:400]}")
@@ -368,7 +370,16 @@ def compare(kind: str, front: Path, jobs: int) -> tuple[tuple[int, list[str]], t
                         unlowered.append(f"{label}.core.pb: {first_byte(core.read_bytes(), mine.read_bytes())}")
                     else:
                         lowered += 1
-    return (same, differ), (solved, unsolved), (right, wrong), (resolved, unresolved), (lowered, unlowered)
+                    iface = case / package / (name + ".iface.pb")
+                    if iface.exists():
+                        mine = out / package / (name + ".iface.pb")
+                        if not mine.exists():
+                            unfaced.append(f"{label}.iface.pb: nothing written")
+                        elif mine.read_bytes() != iface.read_bytes():
+                            unfaced.append(f"{label}.iface.pb: {first_byte(iface.read_bytes(), mine.read_bytes())}")
+                        else:
+                            faced += 1
+    return (same, differ), (solved, unsolved), (right, wrong), (resolved, unresolved), (lowered, unlowered), (faced, unfaced)
 
 
 PORTED = (b"instances", b"capabilities", b"patterns", b"literals", b"main")
@@ -525,7 +536,7 @@ def main() -> int:
     drivers = build(args.native or args.times)
     failed = False
     for kind, front in drivers.items():
-        (same, differ), (solved, unsolved), (right, wrong), (resolved, unresolved), (lowered, unlowered) = compare(kind, front, jobs)
+        (same, differ), (solved, unsolved), (right, wrong), (resolved, unresolved), (lowered, unlowered), (faced, unfaced) = compare(kind, front, jobs)
         print(f"{kind}: {same} of {same + len(differ)} modules the same")
         for d in differ[: args.show]:
             print(f"  {d}")
@@ -541,7 +552,10 @@ def main() -> int:
         print(f"{kind}: {lowered} of {lowered + len(unlowered)} lowerings the same")
         for d in unlowered[: args.show]:
             print(f"  {d}")
-        failed = failed or bool(differ or unsolved or wrong or unresolved or unlowered)
+        print(f"{kind}: {faced} of {faced + len(unfaced)} interfaces the same")
+        for d in unfaced[: args.show]:
+            print(f"  {d}")
+        failed = failed or bool(differ or unsolved or wrong or unresolved or unlowered or unfaced)
     if args.times:
         report_times(list(drivers))
     return 1 if failed else 0

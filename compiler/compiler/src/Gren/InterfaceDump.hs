@@ -13,9 +13,13 @@
 -- bytes the module was parsed from, so that a directory of dumps is all a
 -- driver needs. This module goes when the front in Geng writes
 -- interfaces itself (P4 step 4), which this dump is then the oracle of.
+-- Since step 4 each module also writes its own interface, the same bytes
+-- an importer would, so that one nothing imports (an application's @Main@)
+-- is held too (§SH47, Dnene209).
 module Gren.InterfaceDump
   ( directory,
     writeImports,
+    writeOwnIfDumping,
     writeSource,
     writeSourceIfDumping,
   )
@@ -59,6 +63,13 @@ writeImports dir home ifaces =
       foldMap (\(raw, iface) -> msg 1 (str 1 (Name.toChars raw) <> str 2 (Pkg.toChars (I._home iface)))) (Map.toList ifaces)
     forM_ (Map.toList ifaces) $ \(raw, iface) ->
       writeAtomically (fileOf dir (ModuleName.Canonical (I._home iface) raw) "iface.pb") (interface iface)
+
+-- | The module's own interface, as it comes out of its compile, if
+-- @GENG_DUMP_INTERFACE@ names a directory.
+writeOwnIfDumping :: I.Interface -> ModuleName.Raw -> IO ()
+writeOwnIfDumping iface name =
+  forM_ directory $ \dir ->
+    writeAtomically (fileOf dir (ModuleName.Canonical (I._home iface) name) "iface.pb") (interface iface)
 
 -- | The bytes the module was parsed from.
 writeSource :: FilePath -> ModuleName.Canonical -> BS.ByteString -> IO ()

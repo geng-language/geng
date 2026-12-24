@@ -4,24 +4,28 @@ module Geng.Front.Interface exposing
     , Class(..)
     , Interface
     , Union(..)
+    , fromModule
     , fromV1
     , importsFromV1
     , toPublicAlias
     , toPublicClass
     , toPublicUnion
+    , toV1
     )
 
 {-| A module's interface, as canonicalize reads it: `Gren/Interface.hs`'s
 `Interface`, from `GENG_DUMP_INTERFACE`'s `.iface.pb` (geng-lang
-`m4-self-host.md` §SH40, Dnene199).
+`m4-self-host.md` §SH40, Dnene199), and made from a module the front has
+compiled (`fromModule`, P4 step 4), with `toV1` to write it in the schema.
 
-@docs Interface, Union, Alias, Class, Binop, fromV1, importsFromV1, toPublicUnion, toPublicAlias, toPublicClass
+@docs Interface, Union, Alias, Class, Binop, fromModule, fromV1, toV1, importsFromV1, toPublicUnion, toPublicAlias, toPublicClass
 
 -}
 
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
 import Geng.Interface.V1 as V1
+import Geng.Solve.Type as T
 import UInt32
 
 
@@ -464,3 +468,589 @@ instanceEntry (V1.InstanceEntry e) =
                 , methods = []
                 }
     }
+
+
+-- FROM A MODULE
+
+
+{-| `Gren.Interface.fromModule`: what the module exports, under its
+exports, with `annotations` the solver's, contexts put back
+(`Resolve.withContexts`), and the instances it can see, its own over its
+imports' (D122).
+-}
+fromModule : String -> Dict String Interface -> Can.Module -> Dict String T.Annotation -> Interface
+fromModule home imports modul annotations =
+    let
+        exported =
+            when modul.exports is
+                Can.ExportEverything _ ->
+                    Nothing
+
+                Can.Export list ->
+                    Just (Array.foldl (\e acc -> Dict.set e.key e.value.value acc) Dict.empty list)
+
+        kept name =
+            when exported is
+                Nothing ->
+                    True
+
+                Just names ->
+                    Dict.member name names
+
+        values =
+            Dict.foldl
+                (\name a acc ->
+                    if kept name then
+                        Dict.set name (annotationOf a) acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                annotations
+
+        instances =
+            Array.foldl (\i acc -> Dict.set (instanceKeyString i.key) { key = i.key, value = i.value.head } acc)
+                (Dict.foldl
+                    (\_ iface acc ->
+                        Array.foldl
+                            (\entry inner ->
+                                let
+                                    k =
+                                        instanceKeyString entry.key
+                                in
+                                if Dict.member k inner then
+                                    inner
+
+                                else
+                                    Dict.set k entry inner
+                            )
+                            acc
+                            iface.instances
+                    )
+                    Dict.empty
+                    imports
+                )
+                modul.instances
+    in
+    { home = home
+    , values = values
+    , unions =
+        Array.foldl
+            (\u acc ->
+                when exported is
+                    Nothing ->
+                        Dict.set u.key (OpenUnion u.value) acc
+
+                    Just names ->
+                        when Dict.get u.key names is
+                            Just Can.ExportUnionClosed ->
+                                Dict.set u.key (ClosedUnion u.value) acc
+
+                            Just _ ->
+                                Dict.set u.key (OpenUnion u.value) acc
+
+                            Nothing ->
+                                Dict.set u.key (PrivateUnion u.value) acc
+            )
+            Dict.empty
+            modul.unions
+    , aliases =
+        Array.foldl
+            (\a acc ->
+                if kept a.key then
+                    Dict.set a.key (PublicAlias a.value) acc
+
+                else
+                    Dict.set a.key (PrivateAlias a.value) acc
+            )
+            Dict.empty
+            modul.aliases
+    , binops =
+        Array.foldl
+            (\b acc ->
+                if kept b.key then
+                    Dict.set b.key (toOp annotations modul.classes b.value) acc
+
+                else
+                    acc
+            )
+            Dict.empty
+            modul.binops
+    , classes =
+        Array.foldl
+            (\c acc ->
+                if kept c.key then
+                    Dict.set c.key (PublicClass c.value) acc
+
+                else
+                    Dict.set c.key (PrivateClass c.value) acc
+            )
+            Dict.empty
+            modul.classes
+    , instances = Dict.values instances
+    , capabilities =
+        modul.capabilities
+            |> Array.foldl
+                (\name acc ->
+                    if kept name then
+                        Dict.set name {} acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+            |> Dict.keys
+    , measures =
+        modul.measures
+            |> Array.keepIf (\m -> kept m.key)
+            |> Array.map .key
+    }
+
+
+{-| `Canonicalize.Instance.keyString`: `Can.InstanceKey`'s order, the
+class's module, package and name, then the type's. -}
+instanceKeyString : Can.InstanceKey -> String
+instanceKeyString k =
+    String.join "\u{0000}" [ k.class.home.module_, k.class.home.package, k.class.name, k.home.module_, k.home.package, k.name ]
+
+
+{-| The infix as an importer needs it: a value of the name first, then a
+class method, as `Gren.Interface.toOp`. -}
+toOp : Dict String T.Annotation -> Array { key : String, value : Can.ClassDecl } -> Can.Binop -> Binop
+toOp annotations classes b =
+    let
+        plain a =
+            { name = b.name, method = Nothing, annotation = a, associativity = b.associativity, precedence = b.precedence }
+    in
+    when Dict.get b.name annotations is
+        Just a ->
+            plain (annotationOf a)
+
+        Nothing ->
+            when Array.findFirst (\c -> Array.any (\m -> m.key == b.name) c.value.methods) classes is
+                Just found ->
+                    when Array.findFirst (\m -> m.key == b.name) found.value.value.methods is
+                        Just method ->
+                            { name = b.name
+                            , method = Just { class = found.value.key, param = found.value.value.param }
+                            , annotation = method.value.value
+                            , associativity = b.associativity
+                            , precedence = b.precedence
+                            }
+
+                        Nothing ->
+                            plain { freeVars = [], type_ = emptyRecord }
+
+                Nothing ->
+                    plain { freeVars = [], type_ = emptyRecord }
+
+
+{-| The solver's annotation as the canonical one. -}
+annotationOf : T.Annotation -> Can.Annotation
+annotationOf a =
+    { freeVars = Array.map (\v -> { key = v.name, value = Array.map (\c -> { home = c.home, name = c.name }) v.classes }) a.vars
+    , type_ = typeOf a.tipe
+    }
+
+
+typeOf : T.CanType -> Can.Type
+typeOf t =
+    when t is
+        T.TLambda l ->
+            Can.TLambda { argument = typeOf l.arg, result = typeOf l.result }
+
+        T.TVar name ->
+            Can.TVar name
+
+        T.TType x ->
+            Can.TType { home = x.home, name = x.name, args = Array.map typeOf x.args }
+
+        T.TRecord r ->
+            Can.TRecord
+                { fields = Dict.foldl (\k f acc -> Array.pushLast { key = k, value = { order = f.order, type_ = typeOf f.tipe } } acc) [] r.fields
+                , extension = r.ext
+                }
+
+        T.TAlias a ->
+            Can.TAlias
+                { home = a.home
+                , name = a.name
+                , args = Array.map (\x -> { name = x.name, type_ = typeOf x.tipe }) a.args
+                , aliasType =
+                    when a.aliasType is
+                        T.Holey h ->
+                            Can.Holey { nominal = h.nominal, type_ = typeOf h.tipe }
+
+                        T.Filled f ->
+                            Can.Filled { nominal = f.nominal, type_ = typeOf f.tipe }
+                }
+
+
+-- TO THE SCHEMA
+
+
+{-| The interface as `Gren.InterfaceDump` writes it: every map in its key's
+order, and every message field present. -}
+toV1 : Interface -> V1.Interface
+toV1 i =
+    V1.Interface
+        { home = i.home
+        , values = Dict.foldl (\name a acc -> Array.pushLast (V1.Value { name = name, annotation = Just (annotationV1 a), unknown_fields = [] }) acc) [] i.values
+        , unions = Dict.foldl (\name u acc -> Array.pushLast (unionEntryV1 name u) acc) [] i.unions
+        , aliases = Dict.foldl (\name a acc -> Array.pushLast (aliasEntryV1 name a) acc) [] i.aliases
+        , binops = Dict.foldl (\name b acc -> Array.pushLast (binopEntryV1 name b) acc) [] i.binops
+        , classes = Dict.foldl (\name c acc -> Array.pushLast (classEntryV1 name c) acc) [] i.classes
+        , instances = Array.map instanceEntryV1 i.instances
+        , capabilities = i.capabilities
+        , measures = i.measures
+        , unknown_fields = []
+        }
+
+
+moduleRefV1 : Can.ModuleName -> V1.ModuleRef
+moduleRefV1 m =
+    V1.ModuleRef { package = m.package, name = m.module_, unknown_fields = [] }
+
+
+classRefV1 : Can.Class -> V1.ClassRef
+classRefV1 c =
+    V1.ClassRef { home = Just (moduleRefV1 c.home), name = c.name, unknown_fields = [] }
+
+
+annotationV1 : Can.Annotation -> V1.Annotation
+annotationV1 a =
+    V1.Annotation { freeVars = freeVarsV1 a.freeVars, type_ = Just (typeV1 a.type_), unknown_fields = [] }
+
+
+freeVarsV1 : Can.FreeVars -> Array V1.FreeVar
+freeVarsV1 vars =
+    Array.map (\v -> V1.FreeVar { name = v.key, classes = Array.map classRefV1 v.value, unknown_fields = [] }) vars
+
+
+typeV1 : Can.Type -> V1.Type
+typeV1 t =
+    let
+        node =
+            when t is
+                Can.TLambda l ->
+                    V1.Type_Lambda (V1.TLambda { argument = Just (typeV1 l.argument), result = Just (typeV1 l.result), unknown_fields = [] })
+
+                Can.TVar name ->
+                    V1.Type_Var name
+
+                Can.TType x ->
+                    V1.Type_App (V1.TType { home = Just (moduleRefV1 x.home), name = x.name, arguments = Array.map typeV1 x.args, unknown_fields = [] })
+
+                Can.TRecord r ->
+                    V1.Type_Record
+                        (V1.TRecord
+                            { fields =
+                                Array.map
+                                    (\f -> V1.FieldType { name = f.key, order = UInt32.fromInt f.value.order, type_ = Just (typeV1 f.value.type_), unknown_fields = [] })
+                                    r.fields
+                            , extension = Maybe.withDefault "" r.extension
+                            , unknown_fields = []
+                            }
+                        )
+
+                Can.TAlias a ->
+                    let
+                        shape =
+                            when a.aliasType is
+                                Can.Holey h ->
+                                    { filled = False, nominal = h.nominal, body = h.type_ }
+
+                                Can.Filled f ->
+                                    { filled = True, nominal = f.nominal, body = f.type_ }
+                    in
+                    V1.Type_Alias
+                        (V1.TAlias
+                            { home = Just (moduleRefV1 a.home)
+                            , name = a.name
+                            , arguments = Array.map (\x -> V1.AliasArgument { name = x.name, type_ = Just (typeV1 x.type_), unknown_fields = [] }) a.args
+                            , filled = shape.filled
+                            , nominal = shape.nominal
+                            , body = Just (typeV1 shape.body)
+                            , unknown_fields = []
+                            }
+                        )
+    in
+    V1.Type { type_ = Just node, unknown_fields = [] }
+
+
+ctorOptsV1 : Can.CtorOpts -> V1.CtorOpts
+ctorOptsV1 opts =
+    when opts is
+        Can.Normal ->
+            V1.CtorOptsNormal
+
+        Can.Enum ->
+            V1.CtorOptsEnum
+
+        Can.Unbox ->
+            V1.CtorOptsUnbox
+
+
+unionEntryV1 : String -> Union -> V1.UnionEntry
+unionEntryV1 name union =
+    let
+        shape =
+            when union is
+                OpenUnion x ->
+                    { privacy = V1.UnionPrivacyOpen, u = x }
+
+                ClosedUnion x ->
+                    { privacy = V1.UnionPrivacyClosed, u = x }
+
+                PrivateUnion x ->
+                    { privacy = V1.UnionPrivacyPrivate, u = x }
+
+        u =
+            shape.u
+    in
+    V1.UnionEntry
+        { name = name
+        , privacy = shape.privacy
+        , union =
+            Just
+                (V1.Union
+                    { variables = u.vars
+                    , alternatives =
+                        Array.map
+                            (\c ->
+                                V1.Ctor
+                                    { name = c.name
+                                    , index = UInt32.fromInt c.index
+                                    , arity = UInt32.fromInt c.arity
+                                    , arguments = Array.map typeV1 c.args
+                                    , unknown_fields = []
+                                    }
+                            )
+                            u.alts
+                    , alternativeCount = UInt32.fromInt u.numAlts
+                    , opts = ctorOptsV1 u.opts
+                    , unknown_fields = []
+                    }
+                )
+        , unknown_fields = []
+        }
+
+
+aliasEntryV1 : String -> Alias -> V1.AliasEntry
+aliasEntryV1 name alias =
+    let
+        shape =
+            when alias is
+                PublicAlias x ->
+                    { private = False, a = x }
+
+                PrivateAlias x ->
+                    { private = True, a = x }
+
+        a =
+            shape.a
+    in
+    V1.AliasEntry
+        { name = name
+        , private = shape.private
+        , alias =
+            Just
+                (V1.Alias
+                    { variables = a.vars
+                    , body = Just (typeV1 a.type_)
+                    , refinement =
+                        Maybe.map
+                            (\r -> V1.AliasRefinement { name = r.name, predicate = Just (predicateV1 r.predicate), source = r.source, unknown_fields = [] })
+                            a.refinement
+                    , elements =
+                        Array.map
+                            (\f ->
+                                V1.FieldElement
+                                    { field = f.field
+                                    , record = f.record
+                                    , name = f.name
+                                    , type_ = Just (typeV1 f.type_)
+                                    , predicate = Just (predicateV1 f.predicate)
+                                    , source = f.source
+                                    , unknown_fields = []
+                                    }
+                            )
+                            a.elements
+                    , unknown_fields = []
+                    }
+                )
+        , unknown_fields = []
+        }
+
+
+regionV1 : Can.Region -> V1.Region
+regionV1 r =
+    V1.Region
+        { startRow = UInt32.fromInt r.start.row
+        , startCol = UInt32.fromInt r.start.col
+        , endRow = UInt32.fromInt r.end.row
+        , endCol = UInt32.fromInt r.end.col
+        , unknown_fields = []
+        }
+
+
+{-| The nodes a refinement's predicate may hold (D808), and no others:
+anything else is written as no node. -}
+predicateV1 : Can.Expr -> V1.Predicate
+predicateV1 e =
+    let
+        node =
+            when e.value is
+                Can.Int n ->
+                    Just (V1.Predicate_Int n)
+
+                Can.Negate a ->
+                    Just (V1.Predicate_Negate (predicateV1 a))
+
+                Can.VarLocal name ->
+                    Just (V1.Predicate_VarLocal name)
+
+                Can.VarForeign v ->
+                    Just (V1.Predicate_VarForeign (V1.VarForeign { home = Just (moduleRefV1 v.home), name = v.name, annotation = Just (annotationV1 v.annotation), unknown_fields = [] }))
+
+                Can.VarCtor v ->
+                    Just
+                        (V1.Predicate_VarCtor
+                            (V1.VarCtor
+                                { opts = ctorOptsV1 v.opts
+                                , home = Just (moduleRefV1 v.home)
+                                , name = v.name
+                                , index = UInt32.fromInt v.index
+                                , annotation = Just (annotationV1 v.annotation)
+                                , unknown_fields = []
+                                }
+                            )
+                        )
+
+                Can.Call c ->
+                    Just (V1.Predicate_Call (V1.Call { function = Just (predicateV1 c.function), arguments = Array.map predicateV1 c.args, unknown_fields = [] }))
+
+                Can.Binop b ->
+                    Just
+                        (V1.Predicate_Binop
+                            (V1.Binop
+                                { operator = b.op
+                                , target = Just (opTargetV1 b.target)
+                                , annotation = Just (annotationV1 b.annotation)
+                                , left = Just (predicateV1 b.left)
+                                , right = Just (predicateV1 b.right)
+                                , unknown_fields = []
+                                }
+                            )
+                        )
+
+                Can.Access a ->
+                    Just (V1.Predicate_Access (V1.Access { record = Just (predicateV1 a.record), fieldRegion = Just (regionV1 a.field.region), field = a.field.value, unknown_fields = [] }))
+
+                Can.VarMethod m ->
+                    Just
+                        (V1.Predicate_VarMethod
+                            (V1.VarMethod
+                                { class = Just (classRefV1 m.class)
+                                , parameter = m.param
+                                , name = m.name
+                                , annotation = Just (annotationV1 m.annotation)
+                                , unknown_fields = []
+                                }
+                            )
+                        )
+
+                _ ->
+                    Nothing
+    in
+    V1.Predicate { region = Just (regionV1 e.region), node = node, unknown_fields = [] }
+
+
+opTargetV1 : Can.OpTarget -> V1.OpTarget
+opTargetV1 t =
+    when t is
+        Can.OpValue v ->
+            V1.OpTarget { target = Just (V1.OpTarget_Value (V1.OpValue { home = Just (moduleRefV1 v.home), name = v.name, unknown_fields = [] })), unknown_fields = [] }
+
+        Can.OpMethod m ->
+            V1.OpTarget { target = Just (V1.OpTarget_Method (V1.OpMethod { class = Just (classRefV1 m.class), parameter = m.param, name = m.name, unknown_fields = [] })), unknown_fields = [] }
+
+
+binopEntryV1 : String -> Binop -> V1.BinopEntry
+binopEntryV1 name b =
+    let
+        method =
+            Maybe.withDefault { class = "", param = "" } b.method
+    in
+    V1.BinopEntry
+        { name = name
+        , target = b.name
+        , methodClass = method.class
+        , methodParameter = method.param
+        , annotation = Just (annotationV1 b.annotation)
+        , associativity =
+            when b.associativity is
+                Can.Left ->
+                    V1.AssociativityLeft
+
+                Can.Non ->
+                    V1.AssociativityNon
+
+                Can.Right ->
+                    V1.AssociativityRight
+        , precedence = b.precedence
+        , unknown_fields = []
+        }
+
+
+classEntryV1 : String -> Class -> V1.ClassEntry
+classEntryV1 name class =
+    let
+        shape =
+            when class is
+                PublicClass d ->
+                    { private = False, d = d }
+
+                PrivateClass d ->
+                    { private = True, d = d }
+    in
+    V1.ClassEntry
+        { name = name
+        , private = shape.private
+        , decl =
+            Just
+                (V1.ClassDecl
+                    { parameter = shape.d.param
+                    , methods = Array.map (\m -> V1.Method { name = m.key, annotation = Just (annotationV1 m.value), unknown_fields = [] }) shape.d.methods
+                    , unknown_fields = []
+                    }
+                )
+        , unknown_fields = []
+        }
+
+
+instanceEntryV1 : { key : Can.InstanceKey, value : Can.InstanceHead } -> V1.InstanceEntry
+instanceEntryV1 e =
+    let
+        h =
+            e.value
+    in
+    V1.InstanceEntry
+        { key = Just (V1.InstanceKey { class = Just (classRefV1 e.key.class), con = Just (moduleRefV1 e.key.home), conName = e.key.name, unknown_fields = [] })
+        , head =
+            Just
+                (V1.InstanceHead
+                    { home = Just (moduleRefV1 h.home)
+                    , class = Just (classRefV1 h.class)
+                    , con = Just (moduleRefV1 h.con)
+                    , conName = h.conName
+                    , arguments = Array.map typeV1 h.args
+                    , witness = h.witness
+                    , context = freeVarsV1 h.context
+                    , methods = Array.map (\m -> V1.MethodType { name = m.key, type_ = Just (typeV1 m.value), unknown_fields = [] }) h.methods
+                    , unknown_fields = []
+                    }
+                )
+        , unknown_fields = []
+        }

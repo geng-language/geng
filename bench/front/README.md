@@ -28,6 +28,11 @@ the driver reads. An elaboration longer than 256 MiB is not written
 (puritty's `Main`'s is 1 GB); its Core is compared instead. A line of
 `FRONT_LIST` ending in `TAB -elab` asks for that.
 
+A module that compiles also gets its own interface (`Interface.fromModule`,
+written by `toV1`) as `.iface.pb`, held byte for byte to the one the binary
+writes under `GENG_DUMP_INTERFACE` after compiling it (§SH48), the
+instances it can see included.
+
 `./run.py` dumps the corpus (every accept and reject case, and the standard
 packages they compile, in a `GENG_HOME` of its own) and every standard
 package, each built as `harness/docs.py` builds it; builds the driver; runs

@@ -1101,9 +1101,11 @@ compile platform pkg mvar errors status =
                       modifyMVar_ errors (return . (E.Module (maybe (Name.fromChars "?") A.toValue (Src._name modul)) "" bytes err :))
                       return Nothing
                   Right (Compile.Artifacts canonical annotations _nodeTypes core) ->
-                    let ifaces = I.fromModule pkg importedIfaces canonical annotations
-                        docs = makeDocs docsStatus canonical
-                     in return (Just (RLocal ifaces core docs))
+                    do
+                      let ifaces = I.fromModule pkg importedIfaces canonical annotations
+                          docs = makeDocs docsStatus canonical
+                      InterfaceDump.writeOwnIfDumping ifaces (ModuleName._module (Can._name canonical))
+                      return (Just (RLocal ifaces core docs))
     SForeign iface ->
       return (Just (RForeign iface))
     SKernelLocal chunks ->
