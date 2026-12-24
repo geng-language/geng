@@ -1095,6 +1095,15 @@ moduleBodyP =
     if List.sort trusted /= trusted || length (List.nub trusted) /= length trusted
       then failAt trustedAt "trusted is not sorted by name, or names one binding twice"
       else pure ()
+    lemmasAt <- offset
+    lemmas <- repQual "lemmas" 24
+    case [q | q@(QualName home n) <- lemmas, home /= name || not (Set.member n bound)] of
+      [] -> pure ()
+      QualName home n : _ ->
+        failAt lemmasAt ("lemmas names " ++ Name.toChars (ModuleName._module home) ++ "." ++ Name.toChars n ++ ", which is not a binding of this module")
+    if List.sort lemmas /= lemmas || length (List.nub lemmas) /= length lemmas
+      then failAt lemmasAt "lemmas is not sorted by name, or names one binding twice"
+      else pure ()
     pure
       Module
         { _moduleName = name,
@@ -1114,7 +1123,8 @@ moduleBodyP =
           _moduleMeasures = measures,
           _moduleMeant = meant,
           _moduleCandidates = candidates,
-          _moduleTrusted = trusted
+          _moduleTrusted = trusted,
+          _moduleLemmas = lemmas
         }
 
 -- | A @meant@ mark (geng-lang @m4-refine-t1.md@ TO23): its reason and its

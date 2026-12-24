@@ -87,6 +87,7 @@ import Geng.Refine.Check.Elements exposing (Asked(..), askedAt, hasPredicate)
 import Geng.Refine.Check.Facts exposing (binderKey, newGoal, qualKey, spanText)
 import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
+import Geng.Refine.Check.Lemmas exposing (misused)
 import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Ops exposing (primOperation, primWrapper)
 import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
@@ -406,6 +407,11 @@ checkWith options own modules =
                 Dict.empty
                 modules
 
+        -- Every module's `@lemma`s, by `qualKey` (`m4-lemmas.md` §LM20): a
+        -- call of one is a fact, `_ = lemma args`, and nothing else.
+        lemmas =
+            Array.foldl (\m acc -> Array.foldl (\q inner -> Dict.set (qualKey q) {} inner) acc m.lemmas) Dict.empty modules
+
         -- Each `@measure`'s parameter and body (`m4-refine-t1.md` TO14),
         -- which a call of it unfolds.
         measureDefs =
@@ -557,7 +563,7 @@ checkWith options own modules =
             (\m acc ->
                 let
                     checked =
-                        checkModule options { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, rowResults = rowResults } m
+                        checkModule options { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = measureDefs, invariants = invariants, rowResults = rowResults, lemmas = lemmas } m
                 in
                 { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
             )
@@ -626,8 +632,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
-checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults } m =
+checkModule : { recording : Bool, everyModule : Bool, explain : Bool, fallbacks : Bool } -> { ctorDocs : Dict String String, globals : Dict String Core.Signature, constants : Dict String Constant, prims : Dict String PrimWrapper, ctorTags : Dict String { lo : Int, hi : Int }, ctorContracts : Dict String CtorContract, measureDefs : Dict String MeasureDef, invariants : Dict String TypeInvariant, rowResults : Dict String {}, lemmas : Dict String {} } -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, constants, prims, ctorTags, ctorContracts, measureDefs, invariants, rowResults, lemmas } m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -852,8 +858,32 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
                 |> Array.keepIf (\x -> Basics.not (Dict.member (spanKey x.span) state.meantUsed))
                 |> Array.map (\x -> newGoal "" x.span (NotAFallback (x.reason.home.module_ ++ "." ++ x.reason.name)) "" (Refuted []))
 
+        -- each use of a lemma that is not a fact refuses the program
+        -- (`m4-lemmas.md` §LM20, Dbee17)
+        lemmaMisused =
+            m.defs
+                |> Array.mapAndFlatten
+                    (\bind ->
+                        misused lemmas bind.value
+                            |> Array.map (\use -> newGoal bind.binder.name use.span (LemmaAnswerRead use.lemma) "" (Refuted []))
+                    )
+
+        -- a lemma's result refinement is what it proves, which the report
+        -- names so (§LM20)
+        asLemma g =
+            when g.about is
+                Result d ->
+                    if d == g.definition && Dict.member (qualKey { home = m.name, name = d }) lemmas then
+                        { g | about = Lemma d }
+
+                    else
+                        g
+
+                _ ->
+                    g
+
         named state =
-            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package, candidate = isCandidate m g.definition }) (mergeRepeats state.goals ++ misplaced state ++ wordless ++ report followed (state.recursiveCalls ++ valueCalls))
+            { goals = Array.map (\g -> asLemma { g | module_ = m.name.module_, package = m.name.package, candidate = isCandidate m g.definition }) (mergeRepeats state.goals ++ misplaced state ++ wordless ++ lemmaMisused ++ report followed (state.recursiveCalls ++ valueCalls))
             , queries = Array.map (\q -> { q | module_ = m.name.module_ }) state.queries
             }
 

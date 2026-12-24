@@ -64,6 +64,7 @@ type Error
     | MeasureNotOnValue
     | CandidateNotOnValue
     | TrustedNotOnValue
+    | LemmaNotOnValue
     | AttributeNeedsFreshLine
     | AttributeAfterExtern String
     | CapabilityWithoutAnnotation
@@ -119,6 +120,9 @@ errorToString error =
 
         TrustedNotOnValue ->
             "Expected a value declaration with a type annotation after '@trusted'"
+
+        LemmaNotOnValue ->
+            "Expected a value declaration with a type annotation, or '@trusted' and then one, after '@lemma'"
 
         AttributeNeedsFreshLine ->
             "Expected the declaration on the line after this attribute"
@@ -222,7 +226,7 @@ declarationValueParser { docs, start, attribute } =
         -- at the `@` a comment written after `@capability` sorted after it.
         Capability_ ->
             Parser.getPosition
-                |> Parser.andThen (\sigStart -> valueParser { capability = True, inline = False, measure = False, candidate = False, trusted = False } sigStart)
+                |> Parser.andThen (\sigStart -> valueParser { capability = True, inline = False, measure = False, candidate = False, trusted = False, lemma = Nothing } sigStart)
                 |> Parser.andThen
                     (\value ->
                         when value is
@@ -244,7 +248,7 @@ declarationValueParser { docs, start, attribute } =
         Inline_ ->
             Parser.oneOf
                 [ Parser.getPosition
-                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = True, measure = False, candidate = False, trusted = False } sigStart)
+                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = True, measure = False, candidate = False, trusted = False, lemma = Nothing } sigStart)
                     |> Parser.andThen
                         (\value ->
                             when value is
@@ -268,7 +272,7 @@ declarationValueParser { docs, start, attribute } =
         Measure_ ->
             Parser.oneOf
                 [ Parser.getPosition
-                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = True, candidate = False, trusted = False } sigStart)
+                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = True, candidate = False, trusted = False, lemma = Nothing } sigStart)
                     |> Parser.andThen
                         (\value ->
                             when value is
@@ -292,7 +296,7 @@ declarationValueParser { docs, start, attribute } =
         Candidate_ ->
             Parser.oneOf
                 [ Parser.getPosition
-                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = False, candidate = True, trusted = False } sigStart)
+                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = False, candidate = True, trusted = False, lemma = Nothing } sigStart)
                     |> Parser.andThen
                         (\value ->
                             when value is
@@ -316,7 +320,7 @@ declarationValueParser { docs, start, attribute } =
         Trusted_ ->
             Parser.oneOf
                 [ Parser.getPosition
-                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = False, candidate = False, trusted = True } sigStart)
+                    |> Parser.andThen (\sigStart -> valueParser { capability = False, inline = False, measure = False, candidate = False, trusted = True, lemma = Nothing } sigStart)
                     |> Parser.andThen
                         (\value ->
                             when value is
@@ -335,17 +339,76 @@ declarationValueParser { docs, start, attribute } =
                 ]
                 |> Parser.map finish
 
+        -- `@lemma` (geng-lang `m4-lemmas.md` §LM20) is on an annotated
+        -- value, perhaps after `@trusted`, which makes it an axiom (Dbee18).
+        Lemma_ ->
+            Parser.oneOf
+                [ Parser.succeed (\at next -> { at = at, next = next })
+                    |> Parser.keep Parser.getPosition
+                    |> Parser.keep attributeParser
+                    |> Parser.andThen
+                        (\after ->
+                            when after.next is
+                                NoAttribute ->
+                                    Parser.succeed Nothing
+
+                                Trusted_ ->
+                                    Parser.succeed (Just after.at)
+
+                                _ ->
+                                    Parser.problem LemmaNotOnValue
+                        )
+                    |> Parser.andThen
+                        (\trustedAt ->
+                            Parser.getPosition
+                                |> Parser.andThen
+                                    (\sigStart ->
+                                        valueParser
+                                            { capability = False
+                                            , inline = False
+                                            , measure = False
+                                            , candidate = False
+                                            , trusted =
+                                                when trustedAt is
+                                                    Just _ ->
+                                                        True
+
+                                                    Nothing ->
+                                                        False
+                                            , lemma = Just { trustedAt = trustedAt }
+                                            }
+                                            sigStart
+                                    )
+                        )
+                    |> Parser.andThen
+                        (\value ->
+                            when value is
+                                Value v ->
+                                    when v.signature is
+                                        Nothing ->
+                                            Parser.problem LemmaNotOnValue
+
+                                        Just _ ->
+                                            Parser.succeed value
+
+                                _ ->
+                                    Parser.succeed value
+                        )
+                , Parser.problem LemmaNotOnValue
+                ]
+                |> Parser.map finish
+
         NoAttribute ->
             Parser.oneOf
                 [ typeParser []
                 , classParser
                 , instanceParser
-                , valueParser { capability = False, inline = False, measure = False, candidate = False, trusted = False } start
+                , valueParser { capability = False, inline = False, measure = False, candidate = False, trusted = False, lemma = Nothing } start
                 ]
                 |> Parser.map finish
 
 
-valueParser : { capability : Bool, inline : Bool, measure : Bool, candidate : Bool, trusted : Bool } -> SourcePosition.Position -> Parser Context Error DeclarationValue
+valueParser : { capability : Bool, inline : Bool, measure : Bool, candidate : Bool, trusted : Bool, lemma : Maybe { trustedAt : Maybe SourcePosition.Position } } -> SourcePosition.Position -> Parser Context Error DeclarationValue
 valueParser attributes start =
     Expr.letDefNamedParser
         |> Parser.mapError ExprError
@@ -358,6 +421,7 @@ valueParser attributes start =
                     , measure = attributes.measure
                     , candidate = attributes.candidate
                     , trusted = attributes.trusted
+                    , lemma = attributes.lemma
                     , signature =
                         Maybe.map
                             (\t ->
@@ -394,6 +458,7 @@ type Attribute
     | Measure_
     | Candidate_
     | Trusted_
+    | Lemma_
     | Affine_
     | Derive (Array (SourcePosition.Located String))
     | Prim_ (SourcePosition.Located String)
@@ -432,6 +497,9 @@ attributeParser =
 
                         "trusted" ->
                             Parser.map (\_ -> Trusted_) bareAttributeEndParser
+
+                        "lemma" ->
+                            Parser.map (\_ -> Lemma_) bareAttributeEndParser
 
                         "extern" ->
                             Parser.map Extern_ (attributeArgsParser (externArgsParser (attributeAt name) False))

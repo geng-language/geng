@@ -463,7 +463,11 @@ data Module = Module
     -- §LM13), held to a trusted value's rules: lowering lists them in Core,
     -- and the refinement checker assumes their refinements without proving
     -- them.
-    _trusted :: Set.Set Name
+    _trusted :: Set.Set Name,
+    -- | The values declared under @\@lemma@ (geng-lang @m4-lemmas.md@
+    -- §LM20), held to a lemma's rules: lowering lists them in Core, and the
+    -- refinement checker reports them as lemmas.
+    _lemmas :: Set.Set Name
   }
 
 -- | A fallback marked as meant (geng-lang @m4-refine-t1.md@ TO23): the

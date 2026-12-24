@@ -460,7 +460,8 @@ moduleWith defs =
       _moduleTyped = [],
       _moduleMeant = [],
       _moduleCandidates = [],
-      _moduleTrusted = []
+      _moduleTrusted = [],
+      _moduleLemmas = []
     }
 
 -- | All 21 of them (C2). The list is the point: adding a node to 'Expr_' and

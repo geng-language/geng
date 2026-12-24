@@ -370,6 +370,61 @@ suites =
                             = Empty
                         """
                 ]
+            , group "@lemma (geng-lang m4-lemmas.md §LM20)"
+                [ pure "on an annotated value, its answer with no name" <| \_ ->
+                    """
+                    @lemma
+                    zeroBelow : (n : Int where 0 < n) -> ({} where 0 <= n)
+                    zeroBelow n =
+                        {}
+                    """
+                        |> Run.run PD.parser Context.empty
+                        |> Result.map
+                            (\decl ->
+                                when decl.value is
+                                    PD.Value v ->
+                                        Just { lemma = v.lemma /= Nothing, trusted = v.trusted }
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Expect.equal (Ok (Just { lemma = True, trusted = False }))
+                , pure "then `@trusted`, an axiom" <| \_ ->
+                    """
+                    @lemma
+                    @trusted
+                    zeroBelow : (n : Int where 0 < n) -> ({} where 0 <= n)
+                    zeroBelow n =
+                        {}
+                    """
+                        |> Run.run PD.parser Context.empty
+                        |> Result.map
+                            (\decl ->
+                                when decl.value is
+                                    PD.Value v ->
+                                        Just { lemma = v.lemma /= Nothing, trusted = v.trusted }
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Expect.equal (Ok (Just { lemma = True, trusted = True }))
+                , pure "then another attribute is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @lemma
+                        @measure
+                        size : Int -> Int
+                        size n =
+                            n
+                        """
+                , pure "on a custom type is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @lemma
+                        type Shape
+                            = Empty
+                        """
+                ]
             , group "@derive"
                 [ pure "on a custom type" <| \_ ->
                     expectDecl

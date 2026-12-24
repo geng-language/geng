@@ -247,6 +247,12 @@ about a =
         Trusted name ->
             kind "trusted" [ { key = "of", value = name } ]
 
+        Lemma name ->
+            kind "lemma" [ { key = "definition", value = name } ]
+
+        LemmaAnswerRead name ->
+            kind "lemma-answer-read" [ { key = "lemma", value = name } ]
+
 
 {-| The goals of a document `json` wrote, or why it is not one: of another
 version, or not of this schema. -}
@@ -418,6 +424,12 @@ aboutDecoder =
 
                     "trusted" ->
                         D.map Trusted (s "of")
+
+                    "lemma" ->
+                        D.map Lemma (s "definition")
+
+                    "lemma-answer-read" ->
+                        D.map LemmaAnswerRead (s "lemma")
 
                     _ ->
                         D.fail ("no about of kind " ++ kind)

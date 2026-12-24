@@ -11,7 +11,8 @@ to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
 what `@lemma` would add and proposes it with `@reflect`; §LM18 asks.
 §LM19 builds the first part of the answer: a measure of an `Int` that calls
-itself, and lemmas about it proved by induction.
+itself, and lemmas about it proved by induction. §LM20 builds `@lemma`
+itself, with its answer written `({} where P)`.
 
 ## LM1 · The answer
 
@@ -1109,6 +1110,104 @@ shown. A product's factors that are sums are now in parentheses, `(n - 1) *
 - a recursive measure answering a `Bool`, which is not measured;
 - `@lemma`, `-> ({} where P)` with no name (Dbee19) and the standard
   library's axioms (Dbee18), which are the next checkpoints.
+
+## LM20 · `@lemma` built (step 5, second part)
+
+`@lemma` is built as §LM17 proposed and Dbee17 to Dbee19 took it. A lemma is
+a function answering `{}` whose annotation is a fact it proves. It is used
+by calling it as a fact of its own:
+
+```geng
+@lemma
+twiceIsDouble : (n : Int where 0 <= n && n <= 1000) -> ({} where twice n == 2 * n)
+twiceIsDouble n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                twiceIsDouble (n - 1)
+        in
+        {}
+
+
+useIt : (k : Int where 0 <= k && k <= 10) -> (r : Int where r == 2 * k)
+useIt k =
+    let
+        _ =
+            twiceIsDouble k
+    in
+    twice k
+```
+
+**Where it is carried.** As `@trusted` was (§LM13):
+- both parsers, the Haskell one and `std/compiler`'s;
+- canonicalization;
+- Core's field 24, `lemmas`, in the schema, both codecs and `core-wire`;
+- the formatter.
+
+`@lemma` may be followed by `@trusted` on the next line, which makes it an
+axiom (Dbee18). It is the only attribute that may follow, and only in that
+order. `@trusted`'s rules still hold of it, so only a standard package may
+write one. The formatter keeps the two as two rows, as an extern's rows
+are kept.
+
+**A lemma's answer with no name** (Dbee19). `({} where P)` is read by both
+parsers as a refined type named `_`, a name no program can write, so
+nothing can refer to it. The formatter prints it back with no name, and
+`geng doc` lists it as `result: P`. It is allowed only as a lemma's answer.
+Anywhere else, a top-level or a local signature, an argument or a lemma's
+argument, it is refused, `REFINED TYPE WITH NO NAME`. Two of them in one
+signature are that error, not a name clash on `_`. A named `(r : {} where
+P)` is still accepted.
+
+**Its rules**, refused at canonicalization:
+- it answers `{}`, `A LEMMA ANSWERS {}`;
+- it refines something, `LEMMA PROVES NOTHING`, since its annotation is
+  what it proves;
+- it is on an annotated value, `MISPLACED ATTRIBUTE`, as `@trusted` is.
+
+**In the checker:**
+- **A lemma is called as a fact.** A call of one is refused, `A LEMMA'S
+  ANSWER IS READ`, unless it is `_ = lemma args`. Lowering makes that
+  `when lemma args is _ -> body`, so `Check.Lemmas.misused` allows a lemma's
+  call there and nowhere else. A lemma passed on as a value, `Array.map
+  twiceIsDouble`, is refused too. The lemmas are read from every module's
+  Core, so the same holds of a standard package's axiom.
+- **What it proves is reported as a lemma's.** Its result goals read `what
+  the lemma twiceIsDouble proves` in the report and `geng report proofs`,
+  kind `lemma`. A failed one says `The lemma twiceIsDouble states this:`.
+- **Its recursion must end.** It promises something of its result, so
+  §LM12's report follows it, as it does every such function (Dbee5).
+- **No lemma is applied unasked** (Dbee17). The checker uses one only where
+  it is called.
+
+**Held by:**
+- `corpus/refine/lemmas`: the lemma proved by induction, `useIt` proved
+  with it, and its answer read and the lemma passed as a value, both
+  refused;
+- `corpus/reject/lemma-not-unit`, `lemma-proves-nothing`,
+  `unnamed-outside-lemma` and `lemma-misplaced`;
+- the formatter's `LemmaAttribute` files and its fuzzer, which writes
+  `@lemma` and `@lemma @trusted`;
+- `std/compiler`'s parser tests.
+
+`corpus/refine/recursive-measures` keeps its lemmas as plain functions
+answering a named `{}`, which still works and is what §LM19 measured.
+
+**Not yet:** the standard library's axioms, `Set.memberCounts` and
+`Dict.memberCounts` (Dbee18), the next checkpoint.
+
+**Found while measuring it.** Called in code with nothing known of its
+argument, a recursive measure's unfolding owes its body's arithmetic where a
+goal relies on it. `useIt` without the lemma asks `2 + twice (k - 1)` stays
+within `Int` and refutes it. That is sound: `twice k == 2 + twice (k - 1)`
+holds only if the sum does not wrap, and one level down nothing bounds
+`twice (k - 1)`. Two things in how it is shown are not right yet, and are in
+the register:
+- the line is attributed to `useIt` at a span inside `twice`'s body;
+- the call reads `twice ((k - 1))`.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

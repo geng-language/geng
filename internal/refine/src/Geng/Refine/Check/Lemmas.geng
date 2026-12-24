@@ -1,0 +1,140 @@
+module Geng.Refine.Check.Lemmas exposing (misused)
+
+{-| Where a lemma is called other than as a fact, `_ = lemma args`
+(`m4-lemmas.md` §LM20, Dbee17): a lemma answers `{}`, which means nothing,
+so a call of it whose answer is read, or a lemma passed on as a value, is
+refused. `_ = lemma args` is Core's `when lemma args is _ -> body`, which
+lowering makes of it.
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Expr, Node(..), Pattern(..))
+import Geng.Refine.Check.Facts exposing (qualKey)
+
+
+{-| Each place in the expression a lemma of `lemmas`, by `qualKey`, is used
+other than as `_ = lemma args`, with the lemma's name.
+-}
+misused : Dict String {} -> Expr -> Array { span : Core.Span, lemma : String }
+misused lemmas e =
+    walk lemmas e []
+
+
+walk : Dict String {} -> Expr -> Array { span : Core.Span, lemma : String } -> Array { span : Core.Span, lemma : String }
+walk lemmas e acc =
+    let
+        all es inner =
+            Array.foldl (walk lemmas) inner es
+    in
+    when e.node is
+        EGlobal q ->
+            if Dict.member (qualKey q) lemmas then
+                Array.pushLast { span = e.span, lemma = q.name } acc
+
+            else
+                acc
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                -- `_ = lemma args`: the call, its arguments walked
+                asFact =
+                    when { called = calledLemma lemmas scrutinee, alts = alts, fallback = fallback } is
+                        { called = Just args, alts = [ { pattern = PWild } ], fallback = Nothing } ->
+                            Just args
+
+                        _ ->
+                            Nothing
+
+                rest =
+                    all (Array.map .body alts) acc
+                        |> (\inner ->
+                                when fallback is
+                                    Just f ->
+                                        walk lemmas f inner
+
+                                    Nothing ->
+                                        inner
+                           )
+            in
+            when asFact is
+                Just args ->
+                    all args rest
+
+                Nothing ->
+                    walk lemmas scrutinee rest
+
+        ELam { body } ->
+            walk lemmas body acc
+
+        EApp { fn, args } ->
+            all args (walk lemmas fn acc)
+
+        ELet { binds, body } ->
+            all (Array.map .value binds) (walk lemmas body acc)
+
+        ELetRec { binds, body } ->
+            all (Array.map .value binds) (walk lemmas body acc)
+
+        ECtor { args } ->
+            all args acc
+
+        ERecord { fields } ->
+            all (Array.map .value fields) acc
+
+        EUpdate { base, fields } ->
+            all (Array.map .value fields) (walk lemmas base acc)
+
+        EAccess { base } ->
+            walk lemmas base acc
+
+        EArray { items } ->
+            all items acc
+
+        EPrim { args } ->
+            all args acc
+
+        EJoin { binds, body } ->
+            all (Array.map .value binds) (walk lemmas body acc)
+
+        EJump { args } ->
+            all args acc
+
+        ETyLam { body } ->
+            walk lemmas body acc
+
+        ETyApp { fn } ->
+            walk lemmas fn acc
+
+        EWitLam { body } ->
+            walk lemmas body acc
+
+        EWitApp { fn, args } ->
+            all args (walk lemmas fn acc)
+
+        _ ->
+            acc
+
+
+{-| A lemma's call's arguments, its witnesses among them, when the
+expression is one. -}
+calledLemma : Dict String {} -> Expr -> Maybe (Array Expr)
+calledLemma lemmas e =
+    when e.node is
+        EApp { fn, args } ->
+            calledLemma lemmas fn |> Maybe.map (\inner -> inner ++ args)
+
+        EWitApp { fn, args } ->
+            calledLemma lemmas fn |> Maybe.map (\inner -> inner ++ args)
+
+        ETyApp { fn } ->
+            calledLemma lemmas fn
+
+        EGlobal q ->
+            if Dict.member (qualKey q) lemmas then
+                Just []
+
+            else
+                Nothing
+
+        _ ->
+            Nothing

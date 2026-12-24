@@ -1866,6 +1866,9 @@ class Gen:
         # `@trusted` over a signed value (geng-lang m4-lemmas.md §LM13),
         # likewise.
         self.trusted_rng = random.Random(hash(rng.getstate()[1]) + 12)
+        # `@lemma`, and `@lemma` then `@trusted`, over a signed value
+        # (geng-lang m4-lemmas.md §LM20), likewise.
+        self.lemma_rng = random.Random(hash(rng.getstate()[1]) + 13)
         self.mdoc_count = 0
         self.max_depth = max_depth
         self.crate = comment_rate
@@ -3050,6 +3053,8 @@ class Gen:
                 capability = "@measure"
             if self.trusted_rng.random() < 0.05 and not capability:
                 capability = "@trusted"
+            if self.lemma_rng.random() < 0.05 and not capability:
+                capability = "@lemma\n@trusted" if self.lemma_rng.random() < 0.5 else "@lemma"
         return Decl(name, params, body, sig=sig, sig_broken=sig_broken,
                     doc=doc, lead=lead, trailing=trailing,
                     arrow_comment=arrow_comment,

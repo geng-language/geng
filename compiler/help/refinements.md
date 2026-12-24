@@ -222,9 +222,9 @@ otherwise, with `twice (n - 1)` a value of its own. Its recursion must end,
 as a function's must when its promise is relied on, or the build is
 refused, `RECURSION MAY NOT END`.
 
-A function answering a refined `{}` is then a lemma, proved by induction.
-Its recursive call, `_ = twiceIsDouble (n - 1)`, is the hypothesis: what it
-promises of `n - 1` is known after it.
+A lemma, declared `@lemma`, is then proved by induction. Its recursive
+call, `_ = twiceIsDouble (n - 1)`, is the hypothesis: what it promises of
+`n - 1` is known after it.
 
 ```geng
 @measure
@@ -238,9 +238,10 @@ twice n =
 
 
 -- proved: at 0 from the definition, above it from the hypothesis
+@lemma
 twiceIsDouble :
     (n : Int where 0 <= n && n <= 1000)
-    -> (r : {} where twice n == 2 * n)
+    -> ({} where twice n == 2 * n)
 twiceIsDouble n =
     if n == 0 then
         {}
@@ -254,7 +255,25 @@ twiceIsDouble n =
 ```
 
 A caller uses the lemma by calling it, `_ = twiceIsDouble k`, and nothing
-of it runs: the call is pure and its answer is read by nothing.
+of it runs: the call is pure and its answer is read by nothing. The checker
+applies no lemma unasked.
+
+A lemma is held to rules, each refused with its own error:
+
+- it answers `{}`, `A LEMMA ANSWERS {}`, and refines something, `LEMMA
+  PROVES NOTHING`;
+- its answer may be written `({} where P)` with no name, and no other
+  refined type may, `REFINED TYPE WITH NO NAME`. A named `(r : {} where P)`
+  is accepted too;
+- a call of it is a fact of its own, `_ = lemma args`, and nothing else: a
+  call whose answer is read, or the lemma passed on as a value, is refused,
+  `A LEMMA'S ANSWER IS READ`;
+- a recursion through it must end, as a function's must when its promise
+  is relied on.
+
+`geng report proofs` lists what each lemma proves as `what the lemma
+twiceIsDouble proves`. In a standard package, `@lemma` and then `@trusted`
+on the next line is an axiom: what it states is assumed, not proved.
 
 ### Which constructor a value is
 

@@ -11859,6 +11859,15 @@ the way to build the first Geng-written compiler from source.
 
       Closed on `proofs` by §LM16, which also gave a measure called through
       a prefix no import gives an error of its own.
+- [ ] **A measure's unfolding owes its arithmetic at the caller, shown
+      oddly** (`m4-lemmas.md` §LM20): `useIt` calling `twice k` with no
+      lemma has the line `Main.useIt 13:9 the sum 2 + twice ((k - 1))
+      stays within Int: refuted`. Owing it is sound. The line names the
+      caller at a span in `twice`'s body, and the argument is in two pairs
+      of parentheses.
+- [ ] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
+      `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`, the
+      next checkpoint.
 - [ ] **A product of sums is not expanded** (`m4-lemmas.md` §LM19):
       `sumToFormula`, `2 * sumTo n == n * (n + 1)`, is undecided in
       `corpus/refine/recursive-measures`, since its hypothesis holds

@@ -97,6 +97,13 @@ data Error
     -- standard package (geng-lang @m4-lemmas.md@ §LM13, Dbee8).
     TrustedPromisesNothing A.Region Name.Name
   | TrustedOutsideStandard A.Region Name.Name
+  | -- | A @\@lemma@ that does not answer @{}@, one whose annotation refines
+    -- nothing, and a refined type with no name outside a lemma's answer
+    -- (geng-lang @m4-lemmas.md@ §LM20, Dbee19): the 'Bool' is whether it is
+    -- in a lemma.
+    LemmaNotUnit A.Region Name.Name
+  | LemmaPromisesNothing A.Region Name.Name
+  | UnnamedOutsideLemma A.Region Name.Name Bool
   | ConstraintNotAClass A.Region Name.Name
   | ConstraintVarUnbound A.Region Name.Name Name.Name
   | -- | A constraint on a variable the type uses only as a record's extension
@@ -768,6 +775,41 @@ toReport source err =
               "`" ++ Name.toChars name ++ "` is declared `@trusted`, and its annotation refines nothing:",
             D.reflow $
               "`@trusted` has the checker assume the refinements in a function's annotation without proving them. Refine something in it, as in `(r : Int where 0 <= r)`, or take the attribute away."
+          )
+    LemmaNotUnit region name ->
+      Report.Report "A LEMMA ANSWERS {}" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "` is declared `@lemma`, and it does not answer `{}`:",
+            D.reflow $
+              "A lemma is a fact its annotation states and its body proves, and it is used by calling it, `_ = " ++ Name.toChars name ++ " ...`, so its answer means nothing. Write its result as `({} where P)`, with what it proves as `P`, or take the attribute away."
+          )
+    LemmaPromisesNothing region name ->
+      Report.Report "LEMMA PROVES NOTHING" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "` is declared `@lemma`, and its annotation refines nothing:",
+            D.reflow $
+              "A lemma's annotation is what it proves. Refine its answer, as in `({} where twice n == 2 * n)`, or take the attribute away."
+          )
+    UnnamedOutsideLemma region name inLemma ->
+      Report.Report "REFINED TYPE WITH NO NAME" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "`'s annotation refines a type and gives it no name:",
+            D.reflow $
+              if inLemma
+                then "Only a lemma's answer may be written `({} where P)` with no name, since it is `{}` and nothing reads it. Name this one, as in `(n : Int where 0 <= n)`."
+                else "Only a lemma's answer may be written `({} where P)` with no name, and this is not a lemma's. Name it, as in `(r : Int where 0 <= r)`, or declare the function `@lemma` if it answers `{}`."
           )
     TrustedOutsideStandard region name ->
       Report.Report "TRUSTED OUTSIDE THE STANDARD LIBRARY" region [] $

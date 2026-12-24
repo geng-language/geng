@@ -65,9 +65,26 @@ term =
               Nothing -> do
                 ((tipe, commentsBeforeClosingParen), end) <- specialize E.TParenthesisType expression
                 Space.checkIndent end E.TParenthesisIndentEnd
+                -- `({} where P)`, a refined type with no name: a lemma's
+                -- answer (geng-lang @m4-lemmas.md@ §LM20, Dbee19), which
+                -- canonicalization allows nowhere else
+                maybePredicate <-
+                  oneOfWithFallback
+                    [ do
+                        Keyword.where_ E.TParenthesisEnd
+                        _ <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
+                        (predicate, predicateEnd, text) <- withText chain
+                        Space.checkIndent predicateEnd E.TParenthesisIndentEnd
+                        return (Just (predicate, text))
+                    ]
+                    Nothing
                 word1 0x29 {-)-} E.TParenthesisEnd
-                let comments = SC.TParensComments commentsAfterOpeningParen commentsBeforeClosingParen
-                addEnd start (Src.TParens tipe comments),
+                case maybePredicate of
+                  Nothing ->
+                    let comments = SC.TParensComments commentsAfterOpeningParen commentsBeforeClosingParen
+                     in addEnd start (Src.TParens tipe comments)
+                  Just predicate ->
+                    addEnd start (Src.TNamed Nothing (A.At (A.Region start start) Src.unnamed) tipe (Just predicate)),
         -- records
         inContext E.TRecord (word1 0x7B {- { -} E.TStart) $
           do

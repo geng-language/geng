@@ -250,12 +250,18 @@ makeSignatureBranch locType =
                                     Nothing ->
                                         []
 
+                            -- `({} where P)`, written with no name, is
+                            -- kept so (geng-lang `m4-lemmas.md` §LM20)
                             head =
-                                taken
-                                    ++ [ lpnLeaf (mkTextFromLocString name)
-                                       , lpnLeaf (mkZeroWidthText name.end ":")
-                                       ]
-                                    ++ typeNodes
+                                if name.value == "_" then
+                                    typeNodes
+
+                                else
+                                    taken
+                                        ++ [ lpnLeaf (mkTextFromLocString name)
+                                           , lpnLeaf (mkZeroWidthText name.end ":")
+                                           ]
+                                        ++ typeNodes
 
                             refinement =
                                 when maybeRefinement is

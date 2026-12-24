@@ -31,6 +31,7 @@ module AST.Source
     SourceOrder,
     Module (..),
     getName,
+    unnamed,
     getImportName,
     Import (..),
     Value (..),
@@ -281,12 +282,23 @@ data Module = Module
     _candidates :: [A.Located Name],
     -- | The values declared under @\@trusted@ (geng-lang @m4-lemmas.md@
     -- §LM13): refinements assumed, not proved.
-    _trusted :: [A.Located Name]
+    _trusted :: [A.Located Name],
+    -- | The values declared under @\@lemma@ (geng-lang @m4-lemmas.md@
+    -- §LM20): a fact proved, answering @{}@. One under @\@lemma \@trusted@
+    -- is in '_trusted' as well.
+    _lemmas :: [A.Located Name]
   }
   deriving (Show)
 
+-- | The name a refined type written with none is given, @({} where P)@
+-- (geng-lang @m4-lemmas.md@ §LM20, Dbee19): one no program can write, so
+-- that nothing can refer to it.
+unnamed :: Name
+unnamed =
+  Name.fromChars "_"
+
 getName :: Module -> Name
-getName (Module maybeName _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) =
+getName (Module maybeName _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) =
   case maybeName of
     Just (A.At _ name) ->
       name

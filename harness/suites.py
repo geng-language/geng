@@ -271,10 +271,13 @@ SUITES = [
     # 552 since releasing.md Dnene176: a name may hold ~, a host may not, and
     # escapePath gives ~ as _t. 555 since m4-lemmas.md §LM13: `@trusted` on an
     # annotated value, refused without an annotation and on a custom type.
+    # 559 since m4-lemmas.md §LM20: `@lemma` on an annotated value, with no
+    # name on its answer, then `@trusted`, and refused before another
+    # attribute and on a custom type.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 555, "failed": 0})],
+        [Run("Main", {"passed": 559, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -511,8 +514,9 @@ SUITES = [
         # 404 since geng-doc.md Dnene128: `Classes/MethodDoc`. 405 since
         # syntax.md Dnene139: `NegativePatterns/`. 406 since releasing.md
         # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`. 407
-        # since m4-lemmas.md §LM13: `Attributes/TrustedAttribute`.
-        [Run("Main", {"passed": 407, "failed": 0})],
+        # since m4-lemmas.md §LM13: `Attributes/TrustedAttribute`. 408 since
+        # §LM20: `Attributes/LemmaAttribute`.
+        [Run("Main", {"passed": 408, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`

@@ -187,6 +187,9 @@ type Table
   - `TrustedNotABinding`: an entry of `trusted` that is not the name of a
     binding in this module's `defs` (geng-lang `m4-lemmas.md` §LM13).
     Entries out of name order, or one named twice, are `NotAscending`.
+  - `LemmaNotABinding`: an entry of `lemmas` that is not the name of a
+    binding in this module's `defs` (geng-lang `m4-lemmas.md` §LM20).
+    Entries out of name order, or one named twice, are `NotAscending`.
   - `AliasNotThisModule`: an entry of `aliases` named in another module (D630).
     Entries out of name order, or one named twice, are `NotAscending`.
   - `SignatureNamesNothing`: a `Signature` with no `named` (D824). Signatures
@@ -233,6 +236,7 @@ type Rule
     | MeasureNotABinding
     | CandidateNotABinding
     | TrustedNotABinding
+    | LemmaNotABinding
     | AliasNotThisModule
     | SignatureNamesNothing
     | NamedWithoutPath
@@ -787,10 +791,16 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                                                                                                         (\trusted ->
                                                                                                                                                                                                                             ascending "trusted" ctx compare m.trusted
                                                                                                                                                                                                                                 |> Result.andThen (\_ -> each "trusted" (trustedBinding name (Array.map (\b -> b.binder.name) defs)) ctx trusted)
-                                                                                                                                                                                                                                |> Result.map (\_ -> { candidates = candidates, trusted = trusted })
+                                                                                                                                                                                                                                |> Result.andThen (\_ -> each "lemmas" nameAt ctx m.lemmas)
+                                                                                                                                                                                                                                |> Result.andThen
+                                                                                                                                                                                                                                    (\lemmas ->
+                                                                                                                                                                                                                                        ascending "lemmas" ctx compare m.lemmas
+                                                                                                                                                                                                                                            |> Result.andThen (\_ -> each "lemmas" (lemmaBinding name (Array.map (\b -> b.binder.name) defs)) ctx lemmas)
+                                                                                                                                                                                                                                            |> Result.map (\_ -> { candidates = candidates, trusted = trusted, lemmas = lemmas })
+                                                                                                                                                                                                                                    )
                                                                                                                                                                                                                         )
                                                                                                                                                                                                             )
-                                                                                                                                                                                                        |> Result.map (\found -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures, marks = marks, candidates = found.candidates, trusted = found.trusted })
+                                                                                                                                                                                                        |> Result.map (\found -> { inline = inline, aliases = aliases, signatures = signatures, typed = typed, measures = measures, marks = marks, candidates = found.candidates, trusted = found.trusted, lemmas = found.lemmas })
                                                                                                                                                                                                 )
                                                                                                                                                                                     )
                                                                                                                                                                         )
@@ -817,6 +827,7 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , marks = kept.marks
                                                                                                                                         , candidates = kept.candidates
                                                                                                                                         , trusted = kept.trusted
+                                                                                                                                        , lemmas = kept.lemmas
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -1277,6 +1288,12 @@ candidateBinding =
 trustedBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
 trustedBinding =
     bindingOrFail TrustedNotABinding
+
+
+{-| §LM20: a `@lemma` entry names a binding of this module. -}
+lemmaBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
+lemmaBinding =
+    bindingOrFail LemmaNotABinding
 
 
 bindingOrFail : Rule -> Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
@@ -2271,6 +2288,7 @@ seeModule m seen =
         |> (\s -> Array.foldl (\x acc -> seeName x.reason acc) s m.marks)
         |> (\s -> Array.foldl seeName s m.candidates)
         |> (\s -> Array.foldl seeName s m.trusted)
+        |> (\s -> Array.foldl seeName s m.lemmas)
         |> (\s -> Array.foldl seeExtern s m.externs)
 
 
@@ -2798,6 +2816,7 @@ toWire m =
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitMeant t) m.marks |> Result.map (\marks -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = partial.measures, marks = marks }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (nameIx t) m.candidates |> Result.map (\candidates -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = partial.measures, marks = partial.marks, candidates = candidates }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (nameIx t) m.trusted |> Result.map (\trusted -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = partial.measures, marks = partial.marks, candidates = partial.candidates, trusted = trusted }))
+                                                                                                                                |> Result.andThen (\partial -> allOk (nameIx t) m.lemmas |> Result.map (\lemmas -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = partial.signatures, typed = partial.typed, measures = partial.measures, marks = partial.marks, candidates = partial.candidates, trusted = partial.trusted, lemmas = lemmas }))
                                                                                                                                 |> Result.map
                                                                                                                                     (\emitted ->
                                                                                                                                         V7.Module
@@ -2822,6 +2841,7 @@ toWire m =
                                                                                                                                             , marks = emitted.marks
                                                                                                                                             , candidates = emitted.candidates
                                                                                                                                             , trusted = emitted.trusted
+                                                                                                                                            , lemmas = emitted.lemmas
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )

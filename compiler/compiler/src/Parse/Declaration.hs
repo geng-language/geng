@@ -59,6 +59,11 @@ data Decl
     -- canonicalization holds it to a trusted value's rules, and the checker
     -- assumes its refinements without proving them.
     Trusted (Maybe Src.DocComment) (A.Located Src.Value)
+  | -- | A value declaration under @\@lemma@ (geng-lang @m4-lemmas.md@
+    -- §LM20, Dbee17): an ordinary value, and a name "Parse.Module" collects;
+    -- canonicalization holds it to a lemma's rules. With whether
+    -- @\@trusted@ follows, which makes it an axiom (Dbee18).
+    Lemma (Maybe Src.DocComment) (A.Located Src.Value) Bool
   | -- | A custom type under @\@affine@ (geng-lang @m4-own.md@ D921): an
     -- ordinary custom type, and a name "Parse.Module" collects for Core.
     Affine (Maybe Src.DocComment) (A.Located Src.Union)
@@ -157,6 +162,27 @@ declaration =
                 _ -> trustedNotOnValue start,
             trustedNotOnValue start
           ]
+      Just LemmaAttribute ->
+        -- An annotated value, perhaps after `@trusted`, which makes it an
+        -- axiom (geng-lang @m4-lemmas.md@ Dbee18): a lemma's annotation is
+        -- what it proves.
+        do
+          next <- chompAttribute
+          axiom <-
+            case next of
+              Nothing -> return False
+              Just TrustedAttribute -> return True
+              Just _ -> lemmaNotOnValue start
+          valueStart <- getPosition
+          oneOf
+            E.DeclStart
+            [ do
+                ((decl, comments), end) <- valueDecl maybeDocs valueStart
+                case decl of
+                  Value docs value@(A.At _ (Src.Value _ _ _ (Just _) _)) -> return ((Lemma docs value axiom, comments), end)
+                  _ -> lemmaNotOnValue start,
+              lemmaNotOnValue start
+            ]
       Just AffineAttribute ->
         -- A custom type and nothing else (D944): a record is affine by its
         -- fields, so a type alias has nothing to declare, and a value is not a
@@ -209,6 +235,9 @@ data Attribute
   | -- | @\@trusted@, bare, on a value of a standard package whose refinements
     -- the checker assumes and does not prove (geng-lang @m4-lemmas.md@ §LM13).
     TrustedAttribute
+  | -- | @\@lemma@, bare, on a value answering @{}@ whose annotation is a fact
+    -- it proves (geng-lang @m4-lemmas.md@ §LM20).
+    LemmaAttribute
 
 chompAttribute :: Parser E.Decl (Maybe Attribute)
 chompAttribute =
@@ -231,6 +260,8 @@ chompAttribute =
             then Just CandidateAttribute <$ chompBareAttributeEnd
             else if name == Name.fromChars "trusted"
             then Just TrustedAttribute <$ chompBareAttributeEnd
+            else if name == Name.fromChars "lemma"
+            then Just LemmaAttribute <$ chompBareAttributeEnd
             else
               if name == Name.fromChars "prim"
                 then Just . Prim <$> chompPrimArg
@@ -424,6 +455,11 @@ candidateNotOnValue :: A.Position -> Space.Parser E.Decl (Decl, [Src.Comment])
 candidateNotOnValue (A.Position row col) =
   P.Parser $ \_ _ _ cerr _ ->
     cerr row col (E.DeclAttribute (E.AttributeCandidateNotOnValue row col))
+
+lemmaNotOnValue :: A.Position -> Parser E.Decl a
+lemmaNotOnValue (A.Position row col) =
+  P.Parser $ \_ _ _ cerr _ ->
+    cerr row col (E.DeclAttribute (E.AttributeLemmaNotOnValue row col))
 
 trustedNotOnValue :: A.Position -> Space.Parser E.Decl (Decl, [Src.Comment])
 trustedNotOnValue (A.Position row col) =

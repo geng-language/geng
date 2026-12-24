@@ -520,7 +520,11 @@ data Module = Module
     -- | The bindings declared @\@trusted@, sorted by name (geng-lang
     -- @m4-lemmas.md@ §LM13): the refinement checker assumes their
     -- refinements and does not prove them. No pass needs them.
-    _moduleTrusted :: ![QualName]
+    _moduleTrusted :: ![QualName],
+    -- | The bindings declared @\@lemma@, sorted by name (geng-lang
+    -- @m4-lemmas.md@ §LM20): the refinement checker reports them as lemmas
+    -- and refuses a call of one whose answer is read. No pass needs them.
+    _moduleLemmas :: ![QualName]
   }
   deriving (Eq, Show)
 

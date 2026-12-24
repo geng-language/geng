@@ -30,6 +30,11 @@ nothing calls, which is given no inferred invariant and is refused, and one
 whose inferred invariant rules out its recursive calls, whose lines say
 `never reached`.
 
+`lemmas/` is `@lemma`'s case (`docs/m4-lemmas.md` §LM20): a lemma whose
+answer is written `({} where P)`, proved by induction, a function proved
+with it called as a fact, and its answer read and the lemma passed as a
+value, both refused.
+
 `recursive-measures/` holds a measure of an `Int` that calls itself and
 lemmas about it proved by induction (`docs/m4-lemmas.md` §LM19): two
 proved, one refused at its base case, one undecided for want of expanding a

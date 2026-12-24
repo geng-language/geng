@@ -19,6 +19,7 @@ import Canonicalize.Implicit qualified as Implicit
 import Canonicalize.Instance qualified as Instance
 import Canonicalize.Candidate qualified as Candidate
 import Canonicalize.Trusted qualified as Trusted
+import Canonicalize.Lemma qualified as Lemma
 import Canonicalize.Measure qualified as Measure
 import Canonicalize.Pattern qualified as Pattern
 import Canonicalize.Type qualified as Type
@@ -195,7 +196,7 @@ renderNeeds needs =
 -- | The module's canonicalization. @hiddenMethods@ are left out of the methods
 -- in scope, which only 'openImportError' asks for.
 canonicalizeBody :: Set.Set Name.Name -> Pkg.Name -> Map.Map ModuleName.Raw I.Interface -> Src.Module -> Result i [W.Warning] Can.Module
-canonicalizeBody hiddenMethods pkg ifaces modul@(Src.Module _ exports docs imports valuesWithSourceOrder classes instances unions _ (_, binops) _ _ capabilities inlines affines measuresWithSource candidates trusted) =
+canonicalizeBody hiddenMethods pkg ifaces modul@(Src.Module _ exports docs imports valuesWithSourceOrder classes instances unions _ (_, binops) _ _ capabilities inlines affines measuresWithSource candidates trusted lemmas) =
   do
     checkClassesAreFirstParty pkg (fmap snd classes)
     checkInlinesAreCore pkg inlines
@@ -247,8 +248,9 @@ canonicalizeBody hiddenMethods pkg ifaces modul@(Src.Module _ exports docs impor
     checkClosedClassesCovered home (fmap snd classes) cclasses cinstances
     Candidate.check home cexports candidates cvalues (concatMap (Map.elems . Can._in_methods) (Map.elems cinstances))
     Trusted.check pkg trusted cvalues
+    Lemma.check lemmas cvalues
 
-    return $ Can.Module home cexports docs cvalues cunions caliases cclasses cinstances cbinops (externBodies values) (Set.fromList (map A.toValue capabilities)) (Set.fromList (map A.toValue inlines)) (Set.fromList (map A.toValue affines)) ctorRefinements (Map.fromList [(A.toValue name, source) | (name, source) <- measuresWithSource]) meant (ctorDocs (fmap snd unions)) (Set.fromList (map A.toValue candidates)) ctorElements (Set.fromList (map A.toValue trusted))
+    return $ Can.Module home cexports docs cvalues cunions caliases cclasses cinstances cbinops (externBodies values) (Set.fromList (map A.toValue capabilities)) (Set.fromList (map A.toValue inlines)) (Set.fromList (map A.toValue affines)) ctorRefinements (Map.fromList [(A.toValue name, source) | (name, source) <- measuresWithSource]) meant (ctorDocs (fmap snd unions)) (Set.fromList (map A.toValue candidates)) ctorElements (Set.fromList (map A.toValue trusted)) (Set.fromList (map A.toValue lemmas))
 
 -- | Each variant's doc comment, by its constructor's name, trimmed (geng-lang
 -- @m4-refine-t1.md@ TO24).

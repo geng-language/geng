@@ -187,6 +187,7 @@ data Attribute
   | AttributeMeasureNotOnValue Row Col
   | AttributeCandidateNotOnValue Row Col
   | AttributeTrustedNotOnValue Row Col
+  | AttributeLemmaNotOnValue Row Col
   | AttributeAffineNotOnCustomType Row Col
   | --
     AttributeIndentName Row Col
@@ -1769,6 +1770,12 @@ toAttributeReport source attribute startRow startCol =
               "I was expecting a value declaration with a type annotation after this attribute.\
               \ `@trusted` has the checker assume the refinements in a function's annotation\
               \ without proving them, so the annotation is what it trusts."
+        AttributeLemmaNotOnValue row col ->
+          stuck row col "MISPLACED ATTRIBUTE" $
+            D.reflow
+              "I was expecting a value declaration with a type annotation after this attribute,\
+              \ or `@trusted` and then one. `@lemma` declares a function answering `{}` whose\
+              \ annotation is a fact it proves, so the annotation is what it says."
         AttributeAffineNotOnCustomType row col ->
           stuck row col "MISPLACED ATTRIBUTE" $
             D.reflow

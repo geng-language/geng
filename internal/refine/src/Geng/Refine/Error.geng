@@ -69,6 +69,9 @@ title goal =
         { about = Termination _, outcome = _ } ->
             "RECURSION MAY NOT END"
 
+        { about = LemmaAnswerRead _, outcome = _ } ->
+            "A LEMMA'S ANSWER IS READ"
+
         _ ->
             titleOf goal
 
@@ -104,6 +107,17 @@ blocks source goal =
                 [ [ Prose ("This `meant " ++ reason ++ "` is not a fallback's value:") ]
                 , shown
                 , [ Prose "`meant` marks a fallback a program means to run: the whole value of a `Nothing` or `Err` branch, or of a `_` after `Just` or `Ok`, or the whole default of `Maybe.withDefault`, `Maybe.withDefaultLazy` or `Result.withDefault`. Anywhere else it says nothing, so it is refused. Move it to the fallback, or take it out." ]
+                ]
+
+        LemmaAnswerRead name ->
+            -- m4-lemmas.md §LM20, Dbee17: a lemma's `{}` means nothing
+            Array.flatten
+                [ [ Prose ("The lemma `" ++ name ++ "` is used here other than as a fact:") ]
+                , shown
+                , [ Prose ("A lemma answers `{}`, which means nothing, and what it proves is known after a call of it written as a fact of its own:")
+                  , Code [ "let", "    _ =", "        " ++ name ++ " ...", "in", "..." ]
+                  , Prose "Call it so, or, if its answer is meant to be read, take `@lemma` away."
+                  ]
                 ]
 
         ReasonWithoutWords reason ->
@@ -217,6 +231,9 @@ opening goal undecided =
 
         Result name ->
             stated ("`" ++ name ++ "` promises this of its result:")
+
+        Lemma name ->
+            stated ("The lemma `" ++ name ++ "` states this:")
 
         CallbackResult callee ->
             stated ("`" ++ callee ++ "` requires this of the result of the function it is given:")
@@ -498,6 +515,12 @@ uncheckedPhrase about =
 
         Result name ->
             "`" ++ name ++ "`'s result refinement"
+
+        Lemma name ->
+            "what the lemma `" ++ name ++ "` states"
+
+        LemmaAnswerRead name ->
+            "that the lemma `" ++ name ++ "` is called as a fact"
 
         CallbackResult callee ->
             "the result refinement of `" ++ callee ++ "`'s callback"

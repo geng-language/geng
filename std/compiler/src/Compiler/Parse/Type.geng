@@ -304,10 +304,32 @@ parenthesized : Parser Context Error AST.Type_
 parenthesized =
     Parser.oneOf
         [ named
-        , Parser.succeed AST.TParens
+        , Parser.succeed
+            (\at inner maybeRefinement ->
+                when maybeRefinement is
+                    Nothing ->
+                        AST.TParens inner
+
+                    -- `({} where P)`, a refined type with no name: a
+                    -- lemma's answer (geng-lang `m4-lemmas.md` §LM20,
+                    -- Dbee19), given the name `_`, which no program can
+                    -- write, as the Haskell parser gives it
+                    Just refinement ->
+                        AST.TNamed { takenAt = Nothing, name = SourcePosition.at at at unnamed, type_ = inner, refinement = Just refinement }
+            )
+            |> Parser.keep Parser.getPosition
             |> Parser.keep (Parser.lazy (\_ -> expression))
+            |> Parser.keep whereClause
             |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
         ]
+
+
+{-| The name a refined type written with none is given, `({} where P)`
+(geng-lang `m4-lemmas.md` §LM20): one no program can write.
+-}
+unnamed : String
+unnamed =
+    "_"
 
 
 named : Parser Context Error AST.Type_

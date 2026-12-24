@@ -1161,7 +1161,10 @@ traverse_ f xs = () <$ traverse f xs
 
 checkDuplicates :: [Named] -> Result i w ()
 checkDuplicates named =
-  let byName = Map.fromListWith (flip (++)) [(A.toValue (_name n), [A.toRegion (_name n)]) | n <- named]
+  -- a refined type written with no name, `({} where P)`, is not a name the
+  -- signature gives: where one may be written is the lemma rules' to say
+  -- (geng-lang @m4-lemmas.md@ §LM20)
+  let byName = Map.fromListWith (flip (++)) [(A.toValue (_name n), [A.toRegion (_name n)]) | n <- named, A.toValue (_name n) /= Src.unnamed]
    in traverse_
         ( \(name, regions) ->
             case regions of
