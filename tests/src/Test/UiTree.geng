@@ -1,0 +1,578 @@
+module Test.UiTree exposing (suites)
+
+{-| `TermUi` on random views against puritty's `vt` (geng-lang
+`m4-terminal.md` §TU25.6, §TU28).
+
+Each case is a seeded view of every kind of node, a size, and a script of
+keys, clicks and wheel notches, with the view sometimes swapped for another
+part way. The script is run as the loop runs it: each event handled against
+the frame drawn before it, the inputs' values kept as the program's, the
+view drawn again, and the frame rendered over the last into one `vt`. After
+each step:
+
+  - the screen `vt` shows is the one the reference writer gives for the
+    runtime's buffer, cell by cell and style by style;
+  - the cursor is where the runtime put it, and hidden when it put none;
+  - drawing the same view again with the runtime it left changes nothing.
+-}
+
+import Ansi.Event as Event exposing (Event(..), Key(..), MouseAction(..), MouseButton(..), noMods)
+import Ansi.Style as Style exposing (Style)
+import Bytes
+import Dict exposing (Dict)
+import Expect
+import Random
+import TermUi exposing (Screen, Ui)
+import TermUi.Runtime as Runtime exposing (Runtime)
+import TermUi.Screen.Buffer as Buffer
+import TermUi.Screen.Render as Render
+import Test exposing (Test, pure)
+import Test.Screen
+import UInt32
+import Vt
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "TermUi, random views against vt"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = tests
+        }
+    ]
+
+
+-- VIEWS
+
+
+{-| A view as data, so that a case can be printed when it fails and drawn
+again with the program's values. -}
+type Tree
+    = Empty
+    | Text { text : String, style : Int }
+    | Paragraph { text : String, style : Int }
+    | Box { vertical : Bool, spacing : Int, parts : Array Part }
+    | Block { title : Maybe String, border : Bool, padding : Int, style : Int, child : Tree }
+    | Layers { under : Tree, over : Tree, width : Int, height : Int }
+    | Background { style : Int, child : Tree }
+    | Handlers { id : Maybe String, click : Bool, wheel : Bool, child : Tree }
+    | ListOf { id : String, items : Array String, bar : Bool, kept : Bool }
+    | Scroll { id : String, bar : Bool, child : Tree }
+    | Input { id : String, value : String }
+
+
+type alias Part =
+    { kind : Int, size : Int, tree : Tree }
+
+
+type alias Msg =
+    { input : Maybe { id : String, value : String } }
+
+
+styles : Array Style
+styles =
+    let
+        p =
+            Style.plain
+    in
+    [ p
+    , { p | bold = True, foreground = Style.red }
+    , { p | background = Style.blue }
+    , { p | inverse = True }
+    , { p | underline = Style.Curly, italic = True }
+    ]
+
+
+styleOf : Int -> Style
+styleOf i =
+    Maybe.withDefault Style.plain (Array.get i styles)
+
+
+pieces : Array String
+pieces =
+    [ "a", "bc", " ", "xyz", "中", "界", "e\u{0301}", "👍", "ｱ", "word", "\n" ]
+
+
+ids : Array String
+ids =
+    [ "a", "b", "c", "d", "e" ]
+
+
+view : Dict String String -> Tree -> Ui Msg
+view values tree =
+    when tree is
+        Empty ->
+            TermUi.empty
+
+        Text t ->
+            TermUi.styled (styleOf t.style) t.text
+
+        Paragraph p ->
+            TermUi.paragraph [ TermUi.span (styleOf p.style) p.text ]
+
+        Box b ->
+            let
+                parts =
+                    Array.map
+                        (\part ->
+                            when part.kind is
+                                0 ->
+                                    TermUi.length part.size (view values part.tree)
+
+                                1 ->
+                                    TermUi.fill (max 1 part.size) (view values part.tree)
+
+                                _ ->
+                                    TermUi.percentage (part.size * 20) (view values part.tree)
+                        )
+                        b.parts
+            in
+            if b.vertical then
+                TermUi.column b.spacing parts
+
+            else
+                TermUi.row b.spacing parts
+
+        Block b ->
+            TermUi.block { title = b.title, border = b.border, padding = b.padding, style = styleOf b.style } (view values b.child)
+
+        Layers l ->
+            TermUi.layers [ view values l.under, TermUi.centered { width = l.width, height = l.height } (view values l.over) ]
+
+        Background b ->
+            TermUi.background (styleOf b.style) (view values b.child)
+
+        Handlers h ->
+            let
+                inner =
+                    view values h.child
+
+                focused =
+                    when h.id is
+                        Just id ->
+                            TermUi.focusable id inner
+
+                        Nothing ->
+                            inner
+
+                clicked =
+                    if h.click then
+                        TermUi.onClick { input = Nothing } focused
+
+                    else
+                        focused
+            in
+            if h.wheel then
+                TermUi.onScroll (\_ -> { input = Nothing }) clicked
+
+            else
+                clicked
+
+        ListOf l ->
+            let
+                drawn =
+                    TermUi.list l.id
+                        { items = Array.map TermUi.text l.items
+                        , selected = Nothing
+                        , onSelect = Nothing
+                        , onActivate = Nothing
+                        , highlight = styleOf 3
+                        }
+
+                barred =
+                    if l.bar then
+                        TermUi.scrollbar drawn
+
+                    else
+                        drawn
+            in
+            if l.kept then
+                TermUi.keep barred
+
+            else
+                barred
+
+        Scroll s ->
+            let
+                drawn =
+                    TermUi.scroll s.id (view values s.child)
+            in
+            if s.bar then
+                TermUi.scrollbar drawn
+
+            else
+                drawn
+
+        Input i ->
+            TermUi.input i.id
+                { value = Maybe.withDefault i.value (Dict.get i.id values)
+                , placeholder = "type"
+                , onInput = \value -> { input = Just { id = i.id, value = value } }
+                , onSubmit = Nothing
+                , style = styleOf 0
+                }
+
+
+-- GENERATORS
+
+
+pick : Array a -> a -> Random.Generator a
+pick choices fallback =
+    Random.map (\i -> Maybe.withDefault fallback (Array.get i choices)) (Random.int 0 (Array.length choices - 1))
+
+
+textGenerator : Random.Generator String
+textGenerator =
+    Random.int 1 5
+        |> Random.andThen (\n -> Random.array n (pick pieces "a"))
+        |> Random.map (String.join "")
+
+
+bool : Random.Generator Bool
+bool =
+    Random.map (\n -> n == 0) (Random.int 0 1)
+
+
+treeGenerator : Int -> Random.Generator Tree
+treeGenerator depth =
+    Random.int 0
+        (if depth <= 0 then
+            3
+
+         else
+            11
+        )
+        |> Random.andThen (\kind -> nodeGenerator depth kind)
+
+
+nodeGenerator : Int -> Int -> Random.Generator Tree
+nodeGenerator depth kind =
+    let
+        child =
+            Random.lazy (\_ -> treeGenerator (depth - 1))
+    in
+    when kind is
+        0 ->
+            Random.map2 (\text style -> Text { text = text, style = style }) textGenerator (Random.int 0 4)
+
+        1 ->
+            Random.map2 (\text style -> Paragraph { text = text, style = style }) (Random.map (\words -> String.join " " words) (Random.array 6 textGenerator)) (Random.int 0 4)
+
+        2 ->
+            Random.map3 (\id items bar -> ListOf { id = id, items = items, bar = bar.first, kept = bar.second })
+                (pick ids "a")
+                (Random.int 0 9 |> Random.andThen (\n -> Random.array n textGenerator))
+                (Random.pair bool bool)
+
+        3 ->
+            Random.map2 (\id value -> Input { id = id, value = value }) (pick ids "a") textGenerator
+
+        4 ->
+            Random.constant Empty
+
+        5 ->
+            Random.map3 (\vertical spacing parts -> Box { vertical = vertical, spacing = spacing, parts = parts })
+                bool
+                (Random.int 0 1)
+                (Random.int 1 3 |> Random.andThen (\n -> Random.array n (Random.map3 (\k size tree -> { kind = k, size = size, tree = tree }) (Random.int 0 2) (Random.int 1 4) child)))
+
+        6 ->
+            Random.map3 (\title framing tree -> Block { title = title, border = framing.first, padding = framing.second, style = 0, child = tree })
+                (Random.map2
+                    (\has text ->
+                        if has then
+                            Just text
+
+                        else
+                            Nothing
+                    )
+                    bool
+                    textGenerator
+                )
+                (Random.pair bool (Random.int 0 1))
+                child
+
+        7 ->
+            Random.map3 (\under over size -> Layers { under = under, over = over, width = size.first, height = size.second })
+                child
+                child
+                (Random.pair (Random.int 1 8) (Random.int 1 4))
+
+        8 ->
+            Random.map2 (\style tree -> Background { style = style, child = tree }) (Random.int 0 4) child
+
+        9 ->
+            Random.map3 (\id flags tree -> Handlers { id = id, click = flags.first, wheel = flags.second, child = tree })
+                (Random.map2
+                    (\has id ->
+                        if has then
+                            Just id
+
+                        else
+                            Nothing
+                    )
+                    bool
+                    (pick ids "a")
+                )
+                (Random.pair bool bool)
+                child
+
+        10 ->
+            Random.map3 (\id bar tree -> Scroll { id = id, bar = bar, child = tree }) (pick ids "a") bool child
+
+        _ ->
+            Random.map3 (\vertical first second -> Box { vertical = vertical, spacing = 0, parts = [ { kind = 1, size = 1, tree = first }, { kind = 1, size = 1, tree = second } ] }) bool child child
+
+
+type Step
+    = Send Event
+    | Swap
+
+
+keyEvent : Key -> Bool -> String -> Event
+keyEvent k shift text =
+    Key { key = k, mods = { noMods | shift = shift }, action = Event.Pressed, text = text, shifted = Nothing, baseLayout = Nothing }
+
+
+stepGenerator : { columns : Int, rows : Int } -> Random.Generator Step
+stepGenerator size =
+    Random.int 0 13
+        |> Random.andThen
+            (\kind ->
+                when kind is
+                    0 ->
+                        Random.constant (Send (keyEvent Tab False ""))
+
+                    1 ->
+                        Random.constant (Send (keyEvent Tab True ""))
+
+                    2 ->
+                        Random.map (\k -> Send (keyEvent k False "")) (pick [ Up, Down, PageUp, PageDown, Home, End ] Down)
+
+                    3 ->
+                        Random.map2 (\k shift -> Send (keyEvent k shift "")) (pick [ Left, Right, Home, End ] Left) bool
+
+                    4 ->
+                        Random.map (\k -> Send (keyEvent k False "")) (pick [ Backspace, Delete, Enter ] Backspace)
+
+                    5 ->
+                        Random.map (\c -> Send (keyEvent (Character c) False (String.fromChar c))) (pick [ 'x', '中', ' ' ] 'x')
+
+                    6 ->
+                        Random.map (\text -> Send (Paste (Bytes.fromString text))) textGenerator
+
+                    7 ->
+                        Random.map2 (\x y -> Send (Mouse { action = MousePressed, button = LeftButton, mods = noMods, x = x, y = y })) (Random.int 0 (size.columns - 1)) (Random.int 0 (size.rows - 1))
+
+                    8 ->
+                        Random.map3
+                            (\down x y ->
+                                Send
+                                    (Mouse
+                                        { action = MousePressed
+                                        , button =
+                                            if down then
+                                                WheelDown
+
+                                            else
+                                                WheelUp
+                                        , mods = noMods
+                                        , x = x
+                                        , y = y
+                                        }
+                                    )
+                            )
+                            bool
+                            (Random.int 0 (size.columns - 1))
+                            (Random.int 0 (size.rows - 1))
+
+                    9 ->
+                        Random.constant Swap
+
+                    _ ->
+                        Random.map (\k -> Send (keyEvent k False "")) (pick [ Down, Tab, Right ] Down)
+            )
+
+
+sizes : Array { columns : Int, rows : Int }
+sizes =
+    [ { columns = 20, rows = 6 }, { columns = 12, rows = 4 }, { columns = 1, rows = 1 }, { columns = 7, rows = 3 }, { columns = 30, rows = 8 }, { columns = 40, rows = 10 } ]
+
+
+type alias Case =
+    { size : { columns : Int, rows : Int }, first : Tree, second : Tree, steps : Array Step }
+
+
+cases : Int -> Array Case
+cases count =
+    let
+        one =
+            pick sizes { columns = 20, rows = 6 }
+                |> Random.andThen
+                    (\size ->
+                        Random.map3 (\first second steps -> { size = size, first = first, second = second, steps = steps })
+                            (treeGenerator 3)
+                            (treeGenerator 3)
+                            (Random.int 0 14 |> Random.andThen (\n -> Random.array n (stepGenerator size)))
+                    )
+    in
+    (Random.step (Random.array count one) (Random.initialSeed (UInt32.fromInt 20261224))).value
+
+
+-- RUNNING
+
+
+type alias Run =
+    { term : Vt.Term
+    , values : Dict String String
+    , tree : Tree
+    , runtime : Runtime Msg
+    , step : Int
+    , wrong : Maybe String
+    }
+
+
+screenOf : Tree -> Dict String String -> Screen Msg
+screenOf tree values =
+    TermUi.screen (view values tree)
+
+
+update : Msg -> Dict String String -> Dict String String
+update msg values =
+    when msg.input is
+        Just i ->
+            Dict.set i.id i.value values
+
+        Nothing ->
+            values
+
+
+dumpOf : Vt.Term -> Array String
+dumpOf t =
+    Array.map Test.Screen.trimRow (Array.keepIf (\line -> not (String.startsWith "cursor" line)) (String.split "\n" (Vt.dump t)))
+
+
+{-| What is wrong after one step, or Nothing: the screen against the
+reference, the cursor, and a second draw. -}
+check : Case -> Run -> Maybe String
+check c run =
+    let
+        drawn =
+            Runtime.draw c.size (screenOf run.tree run.values) run.runtime
+
+        again =
+            Runtime.draw c.size (screenOf run.tree run.values) drawn.runtime
+
+        expected =
+            dumpOf (Vt.feed (Bytes.fromString (Test.Screen.reference drawn.buffer)) (Test.Screen.term c.size))
+
+        got =
+            dumpOf run.term
+
+        shown =
+            Vt.cursorOf run.term
+
+        cursorRight =
+            when drawn.cursor is
+                Just cursor ->
+                    shown.visible && shown.x == cursor.column && shown.y == cursor.row
+
+                Nothing ->
+                    not shown.visible
+    in
+    if expected /= got then
+        Just ("screen: expected " ++ String.join "\n" expected ++ "\ngot " ++ String.join "\n" got)
+
+    else if not cursorRight then
+        Just "the cursor is not where the runtime put it"
+
+    else if Buffer.cells again.buffer /= Buffer.cells drawn.buffer || again.cursor /= drawn.cursor then
+        Just "a second draw of the same view changed the frame"
+
+    else
+        Nothing
+
+
+{-| One step as the loop takes it: handle the event against the last frame,
+update, draw, and render over the last frame. -}
+advance : Case -> Step -> (taken run : Run) -> Run
+advance c step run =
+    when run.wrong is
+        Just _ ->
+            run
+
+        Nothing ->
+            let
+                before =
+                    Runtime.draw c.size (screenOf run.tree run.values) run.runtime
+
+                handled =
+                    when step is
+                        Send event ->
+                            let
+                                h =
+                                    Runtime.handle event before.runtime
+                            in
+                            { runtime = h.runtime, values = Array.foldl update run.values h.messages, tree = run.tree }
+
+                        Swap ->
+                            { runtime = before.runtime
+                            , values = run.values
+                            , tree =
+                                if run.tree == c.first then
+                                    c.second
+
+                                else
+                                    c.first
+                            }
+
+                now =
+                    Runtime.draw c.size (screenOf handled.tree handled.values) handled.runtime
+
+                bytes =
+                    Render.render Test.Screen.terminal (Just { buffer = before.buffer, cursor = before.cursor }) { buffer = now.buffer, cursor = now.cursor }
+
+                next =
+                    { term = Vt.feed (Bytes.fromString bytes) run.term
+                    , values = handled.values
+                    , tree = handled.tree
+                    , runtime = handled.runtime
+                    , step = run.step + 1
+                    , wrong = Nothing
+                    }
+            in
+            { next | wrong = Maybe.map (\why -> "step " ++ String.fromInt next.step ++ ": " ++ why) (check c next) }
+
+
+runCase : Case -> Maybe String
+runCase c =
+    let
+        first =
+            Runtime.draw c.size (screenOf c.first Dict.empty) Runtime.init
+
+        start =
+            { term = Vt.feed (Bytes.fromString (Render.render Test.Screen.terminal Nothing { buffer = first.buffer, cursor = first.cursor })) (Test.Screen.term c.size)
+            , values = Dict.empty
+            , tree = c.first
+            , runtime = Runtime.init
+            , step = 0
+            , wrong = Nothing
+            }
+
+        checked =
+            { start | wrong = check c start }
+    in
+    (Array.foldl (advance c) checked c.steps).wrong
+
+
+tests : Array (Test {})
+tests =
+    [ pure "random views and events, rendered frame over frame into vt, show the runtime's buffer and cursor, and a second draw changes nothing" <| \_ ->
+        Expect.equal Nothing
+            (Array.findFirst (\r -> r.wrong /= Nothing) (Array.indexedMap (\i c -> { index = i, wrong = runCase c, case_ = c }) (cases 200))
+                |> Maybe.map (\found -> { index = found.value.index, wrong = found.value.wrong, size = found.value.case_.size, first = found.value.case_.first, second = found.value.case_.second, steps = found.value.case_.steps })
+            )
+    ]
