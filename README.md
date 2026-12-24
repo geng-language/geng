@@ -37,16 +37,19 @@ It holds three of the four layers geng-lang's `docs/m4-terminal.md`
 - `ui/`, the package `github.com/geng-language/terminal/ui`, layer 4,
   pure: `TermUi`, the program (`init`, `update`, `view`, and `done`, which
   ends it with an answer) and the view's tree, text, rows and columns,
-  blocks, layers, and the widgets that keep state by id, a list, a scroll
-  and a one-line input; `TermUi.Runtime`, which draws a view, hit-tests
-  clicks, keeps focus and sends each key to the focused node and outwards;
+  blocks, layers, and the widgets that keep state by id, a list and a
+  scroll, either with a scrollbar, and a one-line input with a selection;
+  `TermUi.Runtime`, which draws a view, hit-tests clicks and the wheel,
+  keeps focus and sends each key to the focused node and outwards;
   and `TermUi.Loop`, the loop over a terminal of any platform.
 - `ui-node/`, `ui-os/` and `ui-beam/`, its runners, `TermUi.Node`,
   `TermUi.Os` and `TermUi.Beam`, each an `element` that runs a program in
   the terminal of that platform. The permissions are `main`'s to make, and
   are given to `element`.
 - `examples/inbox`, a small mail reader: a search input, a list, the
-  message beside it and a popup that asks before a delete. It is one
+  message beside it and a popup that asks before a delete. `pty.py` runs
+  it on each platform in a tmux of its own, which it starts on a socket
+  beside the builds and stops. It is one
   program with a `main` for each platform, in `node/`, `os/` and `beam/`,
   drawn on the alternate screen, or inline with `--inline`.
 - `tests/`, its tests, which read back everything puritty's terminal core

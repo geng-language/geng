@@ -20,12 +20,14 @@ module TermUi exposing
     , map
     , onClick
     , onKey
+    , onScroll
     , paragraph
     , part
     , percentage
     , row
     , screen
     , scroll
+    , scrollbar
     , span
     , styled
     , text
@@ -70,12 +72,12 @@ A program runs with its platform's `element`: `TermUi.Node.element`,
 
 ## Handlers and focus
 
-@docs Id, focusable, onKey, onClick, map
+@docs Id, focusable, onKey, onClick, onScroll, map
 
 
 ## Widgets with state
 
-@docs list, scroll, input, keep
+@docs list, scroll, input, keep, scrollbar
 
 -}
 
@@ -284,7 +286,7 @@ through such nodes in the order the view gives them, and a click on one
 gives it focus. -}
 focusable : Id -> Ui msg -> Ui msg
 focusable id (Ui child) =
-    Ui (Handled { focusable = Just id, onKey = Nothing, onClick = Nothing, child = child })
+    Ui (Handled { focusable = Just id, onKey = Nothing, onClick = Nothing, onScroll = Nothing, child = child })
 
 
 {-| What a key does while this node, or a node inside it, has focus. A key
@@ -293,14 +295,24 @@ then to the screen's `onKey`, and stops at the first that answers `Just`.
 -}
 onKey : (KeyEvent -> Maybe msg) -> Ui msg -> Ui msg
 onKey handler (Ui child) =
-    Ui (Handled { focusable = Nothing, onKey = Just handler, onClick = Nothing, child = child })
+    Ui (Handled { focusable = Nothing, onKey = Just handler, onClick = Nothing, onScroll = Nothing, child = child })
 
 
 {-| What a click does on this node, when nothing drawn over it, or inside
 it, takes the click. -}
 onClick : msg -> Ui msg -> Ui msg
 onClick msg (Ui child) =
-    Ui (Handled { focusable = Nothing, onKey = Nothing, onClick = Just msg, child = child })
+    Ui (Handled { focusable = Nothing, onKey = Nothing, onClick = Just msg, onScroll = Nothing, child = child })
+
+
+{-| What a notch of the mouse wheel does over this node: the function is
+given 1 for a notch down and -1 for one up. As with a click, a list, a
+scroll or an `onScroll` inside the node takes the wheel first, and a layer
+drawn over it keeps the wheel from it.
+-}
+onScroll : (Int -> msg) -> Ui msg -> Ui msg
+onScroll toMsg (Ui child) =
+    Ui (Handled { focusable = Nothing, onKey = Nothing, onClick = Nothing, onScroll = Just toMsg, child = child })
 
 
 {-| Turn a view's messages into another type, so that a part of a program
@@ -344,6 +356,7 @@ mapNode f node =
                 { focusable = h.focusable
                 , onKey = Maybe.map (\handler -> \key -> Maybe.map f (handler key)) h.onKey
                 , onClick = Maybe.map f h.onClick
+                , onScroll = Maybe.map (\g -> \n -> f (g n)) h.onScroll
                 , child = mapNode f h.child
                 }
 
@@ -356,10 +369,11 @@ mapNode f node =
                 , onSelect = Maybe.map (\g -> \i -> f (g i)) l.onSelect
                 , onActivate = Maybe.map (\g -> \i -> f (g i)) l.onActivate
                 , highlight = l.highlight
+                , scrollbar = l.scrollbar
                 }
 
         Scrolled s ->
-            Scrolled { id = s.id, keep = s.keep, child = mapNode f s.child }
+            Scrolled { id = s.id, keep = s.keep, scrollbar = s.scrollbar, child = mapNode f s.child }
 
         Field i ->
             Field
@@ -403,6 +417,7 @@ list id config =
             , onSelect = config.onSelect
             , onActivate = config.onActivate
             , highlight = config.highlight
+            , scrollbar = False
             }
         )
 
@@ -412,15 +427,22 @@ an id. It can have focus. Up, Down, Page Up, Page Down, Home, End and the
 wheel scroll it. -}
 scroll : Id -> Ui msg -> Ui msg
 scroll id (Ui child) =
-    Ui (Scrolled { id = id, keep = False, child = child })
+    Ui (Scrolled { id = id, keep = False, scrollbar = False, child = child })
 
 
 {-| A one-row text input, under an id. Its value is the program's: the view
 gives it, and `onInput` is told each edit with the value after it. The
-cursor is the runtime's, and is put back inside the value when the
-program changes the value. It has focus by a click or Tab; with focus it
-takes the keys that type, and Left, Right, Home, End, Backspace and
-Delete. Enter sends `onSubmit`.
+cursor and the selection are the runtime's. The cursor is put back inside
+the value when the program changes the value, and the selection is
+dropped. It has focus by a click or Tab; with focus it takes the keys that
+type, and Left, Right, Home, End, Backspace and Delete. Enter sends
+`onSubmit`.
+
+Shift with Left, Right, Home or End selects, from where the cursor was,
+and the selection is drawn inverse. Typing or a paste replaces what is
+selected, Backspace and Delete remove it, and Left or Right without shift
+puts the cursor at its start or end. A terminal has no clipboard to give a
+program, so the selection is for replacing text, not copying it.
 -}
 input :
     Id
@@ -460,6 +482,24 @@ keep (Ui node) =
 
         Field i ->
             Ui (Field { i | keep = True })
+
+        _ ->
+            Ui node
+
+
+{-| Draw a scrollbar in the last column of a list or a scroll, while what
+it holds is taller than the room it has: a track of `│` with a thumb of
+`█` as tall, and as far down, as the part shown. The content is laid out
+one column narrower then. On any other node it does nothing.
+-}
+scrollbar : Ui msg -> Ui msg
+scrollbar (Ui node) =
+    when node is
+        ListOf l ->
+            Ui (ListOf { l | scrollbar = True })
+
+        Scrolled s ->
+            Ui (Scrolled { s | scrollbar = True })
 
         _ ->
             Ui node

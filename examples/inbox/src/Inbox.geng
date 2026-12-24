@@ -188,27 +188,31 @@ view model =
             shownMessages model
 
         list =
-            TermUi.list "messages"
-                { items =
-                    Array.map
-                        (\m -> TermUi.row 1 [ TermUi.length 5 (TermUi.styled faint m.from), TermUi.fill 1 (TermUi.text m.subject) ])
-                        shown
-                , selected = Just model.selected
-                , onSelect = Just Selected
-                , onActivate = Just Opened
-                , highlight = highlight
-                }
+            TermUi.scrollbar
+                (TermUi.list "messages"
+                    { items =
+                        Array.map
+                            (\m -> TermUi.row 1 [ TermUi.length 5 (TermUi.styled faint m.from), TermUi.fill 1 (TermUi.text m.subject) ])
+                            shown
+                    , selected = Just model.selected
+                    , onSelect = Just Selected
+                    , onActivate = Just Opened
+                    , highlight = highlight
+                    }
+                )
 
         message =
             when Array.get model.selected shown is
                 Just m ->
-                    TermUi.scroll "message"
-                        (TermUi.column 0
-                            [ TermUi.length 1 (TermUi.styled bold m.subject)
-                            , TermUi.length 1 (TermUi.styled faint ("from " ++ m.from))
-                            , TermUi.length 1 TermUi.empty
-                            , TermUi.fill 1 (TermUi.paragraph [ TermUi.span Style.plain m.body ])
-                            ]
+                    TermUi.scrollbar
+                        (TermUi.scroll "message"
+                            (TermUi.column 0
+                                [ TermUi.length 1 (TermUi.styled bold m.subject)
+                                , TermUi.length 1 (TermUi.styled faint ("from " ++ m.from))
+                                , TermUi.length 1 TermUi.empty
+                                , TermUi.fill 1 (TermUi.paragraph [ TermUi.span Style.plain m.body ])
+                                ]
+                            )
                         )
 
                 Nothing ->

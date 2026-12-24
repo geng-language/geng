@@ -60,6 +60,11 @@ typed c =
     Key { key = Character c, mods = noMods, action = Event.Pressed, text = String.fromChar c, shifted = Nothing, baseLayout = Nothing }
 
 
+withShift : Key -> Event
+withShift k =
+    Key { key = k, mods = { noMods | shift = True }, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
 shiftTab : Event
 shiftTab =
     Key { key = Tab, mods = { noMods | shift = True }, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
@@ -501,6 +506,21 @@ widgetTests =
             , cleared = Maybe.map (\c -> { column = c.column, row = c.row }) cleared.cursor
             , after = again.messages
             }
+    , pure "after the program shortens an input's value, Left moves from its end" <| \_ ->
+        let
+            typedAbcd =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', typed 'd' ]
+
+            shortened =
+                Runtime.draw size10x3 (inputView "ab") typedAbcd.runtime
+
+            left =
+                Runtime.handle (press Left) shortened.runtime
+
+            again =
+                Runtime.handle (typed 'X') (Runtime.draw size10x3 (inputView "ab") left.runtime).runtime
+        in
+        Expect.equal [ "input aXb" ] again.messages
     , pure "a paste's new lines are spaces, written as a terminal sends them, CR, LF or both" <| \_ ->
         Expect.equal "1 2 3 4" (simulate size10x3 inputUpdate inputView "" [ Paste (Bytes.fromString "1\r2\n3\r\n4") ]).model
     , pure "after the program shortens an input's value, typing goes on from its end" <| \_ ->
@@ -522,6 +542,98 @@ widgetTests =
         Expect.equal "zqw" after.value
     , pure "an empty input shows its placeholder" <| \_ ->
         Expect.equal "type      " (Maybe.withDefault "" (Array.first (rowsOf (Runtime.draw size10x3 (inputView "") Runtime.init).buffer)))
+    , pure "shift selects in an input from where the cursor was, drawn inverse, and typing replaces it" <| \_ ->
+        let
+            sim =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', typed 'd', withShift Left, withShift Left ]
+
+            buffer =
+                (Runtime.draw size10x3 (inputView sim.model) sim.runtime).buffer
+
+            replaced =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', typed 'd', withShift Left, withShift Left, typed 'X' ]
+        in
+        Expect.equal { styles = [ Style.plain, inverse, inverse ], value = "abX" }
+            { styles = [ styleAt 1 0 buffer, styleAt 2 0 buffer, styleAt 3 0 buffer ], value = replaced.model }
+    , pure "Backspace and Delete remove a selection, and a paste replaces it" <| \_ ->
+        let
+            run events =
+                (simulate size10x3 inputUpdate inputView "" ([ typed 'a', typed 'b', typed 'c', typed 'd' ] ++ events)).model
+        in
+        Expect.equal [ "", "cd", "z" ]
+            [ run [ withShift Home, press Backspace ]
+            , run [ press Home, withShift Right, withShift Right, press Delete ]
+            , run [ withShift Home, Paste (Bytes.fromString "z") ]
+            ]
+    , pure "Left or Right without shift puts the cursor at a selection's start or end" <| \_ ->
+        let
+            run events =
+                (simulate size10x3 inputUpdate inputView "" ([ typed 'a', typed 'b', typed 'c', typed 'd', withShift Left, withShift Left ] ++ events)).model
+        in
+        Expect.equal [ "abXcd", "abcdX" ] [ run [ press Left, typed 'X' ], run [ press Right, typed 'X' ] ]
+    , pure "a selection is dropped when the program changes the value" <| \_ ->
+        let
+            selected =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', typed 'd', withShift Left, withShift Left ]
+
+            changed =
+                Runtime.draw size10x3 (inputView "wxyz") selected.runtime
+
+            typedQ =
+                Runtime.handle (typed 'Q') changed.runtime
+        in
+        Expect.equal { messages = [ "input wxQyz" ], inverse = Style.plain } { messages = typedQ.messages, inverse = styleAt 3 0 changed.buffer }
+    , pure "a list's scrollbar shows the part in view, its thumb at an end only when the list is" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.scrollbar
+                        (TermUi.list "l" { items = items 10, selected = Nothing, onSelect = Nothing, onActivate = Nothing, highlight = inverse })
+                    )
+
+            rows events =
+                shown size10x3 view (simulate size10x3 ignore view {} events)
+        in
+        Expect.equal
+            [ [ "item0    █", "item1    │", "item2    │" ]
+            , [ "item1    │", "item2    █", "item3    │" ]
+            , [ "item2    │", "item3    █", "item4    │" ]
+            , [ "item7    │", "item8    │", "item9    █" ]
+            ]
+            [ rows [], rows [ press Down, press Down, press Down ], rows [ press Down, press Down, press Down, press Down ], rows [ press End ] ]
+    , pure "a list with a scrollbar lays its items out a column narrower" <| \_ ->
+        let
+            view =
+                TermUi.screen
+                    (TermUi.scrollbar
+                        (TermUi.list "l"
+                            { items = Array.map (\_ -> TermUi.row 0 [ TermUi.fill 1 (TermUi.text "a"), TermUi.length 1 (TermUi.text "Z") ]) (Array.range 0 9)
+                            , selected = Nothing
+                            , onSelect = Nothing
+                            , onActivate = Nothing
+                            , highlight = Style.plain
+                            }
+                        )
+                    )
+        in
+        Expect.equal "a       Z█" (Maybe.withDefault "" (Array.first (rowsOf (Runtime.draw size10x3 view Runtime.init).buffer)))
+    , pure "a list that fits has no scrollbar" <| \_ ->
+        let
+            view =
+                TermUi.screen
+                    (TermUi.scrollbar
+                        (TermUi.list "l" { items = items 3, selected = Nothing, onSelect = Nothing, onActivate = Nothing, highlight = Style.plain })
+                    )
+        in
+        Expect.equal [ "item0     ", "item1     ", "item2     " ] (rowsOf (Runtime.draw size10x3 view Runtime.init).buffer)
+    , pure "a scroll's scrollbar takes its last column, and its content is laid out in the rest" <| \_ ->
+        let
+            view _ =
+                TermUi.screen (TermUi.scrollbar (TermUi.scroll "s" (TermUi.paragraph [ TermUi.span Style.plain "aaaaa bbbb ccccc dddd eeeee ffff ggggg" ])))
+        in
+        Expect.equal
+            [ [ "aaaaa    █", "bbbb     │", "ccccc    │" ], [ "eeeee    │", "ffff     │", "ggggg    █" ] ]
+            [ shown size10x3 view (simulate size10x3 ignore view {} []), shown size10x3 view (simulate size10x3 ignore view {} [ press End ]) ]
     , pure "a scroll whose content grows shorter shows its end" <| \_ ->
         let
             atEnd =
@@ -607,6 +719,40 @@ mouseTests =
                 simulate size10x3 inputUpdate view "" [ typed 'a', clickAt 0 1, typed 'b' ]
         in
         Expect.equal { value = "b", focused = Just "i" } { value = sim.model, focused = Runtime.focused sim.runtime }
+    , pure "onScroll is told the wheel's notches, and a list inside it takes the wheel first" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.onScroll (\n -> "scroll " ++ String.fromInt n)
+                        (TermUi.column 0
+                            [ TermUi.length 1 (TermUi.text "header")
+                            , TermUi.fill 1 (TermUi.list "l" { items = items 5, selected = Nothing, onSelect = Just (\i -> "select " ++ String.fromInt i), onActivate = Nothing, highlight = inverse })
+                            ]
+                        )
+                    )
+        in
+        Expect.equal [ "scroll 1", "scroll -1", "select 1" ]
+            (simulate size10x3 ignore view {} [ wheelAt WheelDown 0 0, wheelAt WheelUp 0 0, wheelAt WheelDown 0 2 ]).messages
+    , pure "the wheel over a list inside a scroll moves the list" <| \_ ->
+        let
+            view _ =
+                TermUi.screen (TermUi.scroll "s" (TermUi.list "l" { items = items 5, selected = Nothing, onSelect = Just (\i -> "select " ++ String.fromInt i), onActivate = Nothing, highlight = inverse }))
+        in
+        Expect.equal [ "select 1" ] (simulate size10x3 ignore view {} [ wheelAt WheelDown 1 1 ]).messages
+    , pure "a layer over a scroll keeps the wheel from it" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.layers
+                        [ TermUi.scroll "s" (TermUi.text (String.join "\n" (Array.map (\i -> "line " ++ String.fromInt i) (Array.range 0 9))))
+                        , TermUi.centered { width = 4, height = 1 } (TermUi.text "pop!")
+                        ]
+                    )
+        in
+        Expect.equal { covered = "line 0    ", beside = "line 3    " }
+            { covered = Maybe.withDefault "" (Array.first (shown size10x3 view (simulate size10x3 ignore view {} [ wheelAt WheelDown 4 1 ])))
+            , beside = Maybe.withDefault "" (Array.first (shown size10x3 view (simulate size10x3 ignore view {} [ wheelAt WheelDown 0 0 ])))
+            }
     , pure "the wheel over a list moves its highlight" <| \_ ->
         Expect.equal [ "select 1", "select 2", "select 1" ]
             (simulate size10x3 ignore (listView Nothing False) {} [ wheelAt WheelDown 1 1, wheelAt WheelDown 1 1, wheelAt WheelUp 1 1 ]).messages

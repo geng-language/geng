@@ -64,7 +64,7 @@ type alias Kept =
 type Widget
     = Offset Int
     | Highlight { highlight : Int, top : Int }
-    | Caret Int
+    | Caret { caret : Int, anchor : Int, value : String }
 
 
 {-| What the last frame drew, for `handle`. -}
@@ -90,7 +90,11 @@ type Builtin msg
     = Plain
     | ListKeys { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int }
     | ScrollKeys { content : Int, view : Int, top : Int }
-    | InputKeys { config : Internal.InputConfig msg, caret : Int }
+    | InputKeys (InputState msg)
+
+
+type alias InputState msg =
+    { config : Internal.InputConfig msg, caret : Int, anchor : Int }
 
 
 type alias Click msg =
@@ -101,8 +105,16 @@ type alias Click msg =
     }
 
 
+{-| Where the wheel goes: the last drawn under the pointer takes it, and a
+layer over the first covers what is under it. -}
 type alias Wheel msg =
-    { rect : Rect, focusable : Focusable msg }
+    { rect : Rect, target : WheelTarget msg }
+
+
+type WheelTarget msg
+    = WheelCovered
+    | WheelWidget (Focusable msg)
+    | WheelHandler (Int -> msg)
 
 
 {-| A runtime with nothing kept yet. -}
@@ -391,7 +403,14 @@ place state context rect node acc =
                                     inner
 
                                 else
-                                    { inner | clicks = Array.pushLast { rect = Rect.intersect context.clip (occupied rect entry.value), msg = Nothing, focus = Nothing, item = Nothing } inner.clicks }
+                                    let
+                                        over =
+                                            Rect.intersect context.clip (occupied rect entry.value)
+                                    in
+                                    { inner
+                                        | clicks = Array.pushLast { rect = over, msg = Nothing, focus = Nothing, item = Nothing } inner.clicks
+                                        , wheels = Array.pushLast { rect = over, target = WheelCovered } inner.wheels
+                                    }
                         in
                         place state { context | path = context.path ++ " > layer " ++ String.fromInt entry.index } rect entry.value covered
                     )
@@ -405,7 +424,7 @@ place state context rect node acc =
                 place state context rect b.child (fillOp context rect b.style acc)
 
             Handled _ ->
-                placeHandled state context rect (gather node { focusable = Nothing, onKey = [], onClick = Nothing }) acc
+                placeHandled state context rect (gather node { focusable = Nothing, onKey = [], onClick = Nothing, onScroll = Nothing }) acc
 
             ListOf l ->
                 placeList state context rect l acc
@@ -560,12 +579,12 @@ borderOps context rect b acc =
 
 
 {-| Handlers wrapped one in another, with no other node between, are one
-node's: a `focusable` with an `onKey` and an `onClick` round it, in any
-order. -}
+node's: a `focusable` with an `onKey`, an `onClick` and an `onScroll` round
+it, in any order. -}
 gather :
     Node msg
-    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg }
-    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, child : Node msg }
+    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg) }
+    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg), child : Node msg }
 gather node acc =
     when node is
         Handled h ->
@@ -591,17 +610,24 @@ gather node acc =
 
                         Nothing ->
                             h.onClick
+                , onScroll =
+                    when acc.onScroll is
+                        Just _ ->
+                            acc.onScroll
+
+                        Nothing ->
+                            h.onScroll
                 }
 
         _ ->
-            { focusable = acc.focusable, onKey = acc.onKey, onClick = acc.onClick, child = node }
+            { focusable = acc.focusable, onKey = acc.onKey, onClick = acc.onClick, onScroll = acc.onScroll, child = node }
 
 
 placeHandled :
     State msg
     -> Context msg
     -> Rect
-    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, child : Node msg }
+    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg), child : Node msg }
     -> Acc msg
     -> Acc msg
 placeHandled state context rect h acc =
@@ -642,8 +668,16 @@ placeHandled state context rect h acc =
 
             else
                 withFocus.acc
+
+        scrolled =
+            when h.onScroll is
+                Just toMsg ->
+                    { clicked | wheels = Array.pushLast { rect = visible, target = WheelHandler toMsg } clicked.wheels }
+
+                Nothing ->
+                    clicked
     in
-    place state { context | chain = chain } rect h.child clicked
+    place state { context | chain = chain } rect h.child scrolled
 
 
 clamp : Int -> Int -> Int -> Int
@@ -678,6 +712,16 @@ placeList state context rect l acc =
         view =
             rect.height
 
+        barred =
+            l.scrollbar && count > view && rect.width >= 2
+
+        itemWidth =
+            if barred then
+                rect.width - 1
+
+            else
+                rect.width
+
         scrolledTo =
             if highlight < old.top then
                 highlight
@@ -705,7 +749,7 @@ placeList state context rect l acc =
                             top + r
 
                         rowRect =
-                            { x = rect.x, y = rect.y + r, width = rect.width, height = 1 }
+                            { x = rect.x, y = rect.y + r, width = itemWidth, height = 1 }
                     in
                     when Array.get index l.items is
                         Just item ->
@@ -744,28 +788,113 @@ placeList state context rect l acc =
                         Nothing ->
                             inner
                 )
-                claimed.acc
+                (if claimed.first then
+                    let
+                        first =
+                            claimed.acc
+                    in
+                    { first | wheels = Array.pushLast { rect = visible, target = WheelWidget focusable } first.wheels }
+
+                 else
+                    claimed.acc
+                )
                 (Array.range 0 (view - 1))
+
+        withBar =
+            if barred then
+                scrollbarOps context { column = Rect.right rect - 1, row = rect.y } { content = count, view = view, top = top } drawn
+
+            else
+                drawn
     in
     if claimed.first then
-        { drawn
-            | focusables = Array.pushLast focusable drawn.focusables
-            , wheels = Array.pushLast { rect = visible, focusable = focusable } drawn.wheels
-            , widgets = Dict.set l.id { widget = Highlight { highlight = highlight, top = top }, keep = l.keep } drawn.widgets
+        { withBar
+            | focusables = Array.pushLast focusable withBar.focusables
+            , widgets = Dict.set l.id { widget = Highlight { highlight = highlight, top = top }, keep = l.keep } withBar.widgets
         }
 
     else
-        drawn
+        withBar
 
 
-placeScroll : State msg -> Context msg -> Rect -> { id : String, keep : Bool, child : Node msg } -> Acc msg -> Acc msg
+{-| A scrollbar down one column: a track of `│`, and a thumb of `█` as tall
+as the part shown and as far down. The thumb touches an end only when the
+content is scrolled to it. -}
+scrollbarOps : Context msg -> { column : Int, row : Int } -> { content : Int, view : Int, top : Int } -> Acc msg -> Acc msg
+scrollbarOps context at s acc =
+    let
+        plain =
+            Style.plain
+
+        thumb =
+            clamp 1 s.view ((s.view * s.view) // max 1 s.content)
+
+        travel =
+            s.view - thumb
+
+        most =
+            max 1 (s.content - s.view)
+
+        rounded =
+            (s.top * travel + most // 2) // most
+
+        thumbTop =
+            if s.top <= 0 then
+                0
+
+            else if s.top >= most then
+                travel
+
+            else
+                clamp (min 1 travel) (max 0 (travel - 1)) rounded
+    in
+    Array.foldl
+        (\r inner ->
+            writeOp context
+                { column = at.column, row = at.row + r, right = at.column + 1 }
+                (if r >= thumbTop && r < thumbTop + thumb then
+                    plain
+
+                 else
+                    { plain | faint = True }
+                )
+                (if r >= thumbTop && r < thumbTop + thumb then
+                    "█"
+
+                 else
+                    "│"
+                )
+                inner
+        )
+        acc
+        (Array.range 0 (s.view - 1))
+
+
+placeScroll : State msg -> Context msg -> Rect -> { id : String, keep : Bool, scrollbar : Bool, child : Node msg } -> Acc msg -> Acc msg
 placeScroll state context rect s acc =
     let
         claimed =
             claim context s.id acc
 
-        content =
+        full =
             heightFor rect.width s.child
+
+        barred =
+            s.scrollbar && full > rect.height && rect.width >= 2
+
+        childWidth =
+            if barred then
+                rect.width - 1
+
+            else
+                rect.width
+
+        content =
+            if barred then
+                heightFor childWidth s.child
+
+            else
+                full
 
         old =
             if claimed.first then
@@ -788,23 +917,40 @@ placeScroll state context rect s acc =
         focusable =
             { id = s.id, chain = context.chain, builtin = ScrollKeys { content = content, view = rect.height, top = top } }
 
+        before =
+            if claimed.first then
+                let
+                    first =
+                        claimed.acc
+                in
+                { first | wheels = Array.pushLast { rect = visible, target = WheelWidget focusable } first.wheels }
+
+            else
+                claimed.acc
+
         drawn =
             place state
                 { context | clip = visible, path = context.path ++ " > scroll" }
-                { x = rect.x, y = rect.y - top, width = rect.width, height = content }
+                { x = rect.x, y = rect.y - top, width = childWidth, height = content }
                 s.child
-                claimed.acc
+                before
+
+        withBar =
+            if barred then
+                scrollbarOps context { column = Rect.right rect - 1, row = rect.y } { content = content, view = rect.height, top = top } drawn
+
+            else
+                drawn
     in
     if claimed.first then
-        { drawn
-            | focusables = Array.pushLast focusable drawn.focusables
-            , clicks = Array.pushFirst { rect = visible, msg = Nothing, focus = Just s.id, item = Nothing } drawn.clicks
-            , wheels = Array.pushLast { rect = visible, focusable = focusable } drawn.wheels
-            , widgets = Dict.set s.id { widget = Offset top, keep = s.keep } drawn.widgets
+        { withBar
+            | focusables = Array.pushLast focusable withBar.focusables
+            , clicks = Array.pushFirst { rect = visible, msg = Nothing, focus = Just s.id, item = Nothing } withBar.clicks
+            , widgets = Dict.set s.id { widget = Offset top, keep = s.keep } withBar.widgets
         }
 
     else
-        drawn
+        withBar
 
 
 placeInput : State msg -> Context msg -> Rect -> Internal.InputConfig msg -> Acc msg -> Acc msg
@@ -816,20 +962,36 @@ placeInput state context rect i acc =
         chars =
             String.toArray i.value
 
+        atEnd =
+            { caret = Array.length chars, anchor = Array.length chars }
+
         old =
             if claimed.first then
                 when oldWidget state i.id is
-                    Just (Caret n) ->
-                        n
+                    Just (Caret c) ->
+                        if c.value == i.value then
+                            { caret = c.caret, anchor = c.anchor }
+
+                        else
+                            { caret = c.caret, anchor = c.caret }
 
                     _ ->
-                        Array.length chars
+                        atEnd
 
             else
-                Array.length chars
+                atEnd
 
         caret =
-            clamp 0 (Array.length chars) old
+            clamp 0 (Array.length chars) old.caret
+
+        anchor =
+            clamp 0 (Array.length chars) old.anchor
+
+        low =
+            max start (min caret anchor)
+
+        high =
+            max caret anchor
 
         width =
             rect.width
@@ -852,21 +1014,32 @@ placeInput state context rect i acc =
         base =
             i.style
 
-        written =
+        typed =
             if i.value == "" then
                 writeOp context { column = rect.x, row = rect.y, right = Rect.right rect } { base | faint = True } i.placeholder filled
 
             else
                 writeOp context { column = rect.x, row = rect.y, right = Rect.right rect } i.style shown filled
 
+        written =
+            if high > low then
+                writeOp context
+                    { column = rect.x + Buffer.measure (String.fromArray (Array.slice start low chars)), row = rect.y, right = Rect.right rect }
+                    { base | inverse = not base.inverse }
+                    (String.fromArray (Array.slice low high chars))
+                    typed
+
+            else
+                typed
+
         focusable =
-            { id = i.id, chain = context.chain, builtin = InputKeys { config = i, caret = caret } }
+            { id = i.id, chain = context.chain, builtin = InputKeys { config = i, caret = caret, anchor = anchor } }
     in
     if claimed.first then
         { written
             | focusables = Array.pushLast focusable written.focusables
             , clicks = Array.pushLast { rect = { visible | height = min 1 visible.height }, msg = Nothing, focus = Just i.id, item = Nothing } written.clicks
-            , widgets = Dict.set i.id { widget = Caret caret, keep = i.keep } written.widgets
+            , widgets = Dict.set i.id { widget = Caret { caret = caret, anchor = anchor, value = i.value }, keep = i.keep } written.widgets
             , carets =
                 if Rect.contains { column = caretColumn, row = rect.y } context.clip || caretColumn == Rect.right rect then
                     Dict.set i.id { column = min caretColumn (Rect.right rect - 1), row = rect.y, shape = AnsiCursor.Bar { blinking = True } } written.carets
@@ -1023,7 +1196,7 @@ handle event (Runtime state) =
                                 text =
                                     String.keepIf (\c -> Char.toCode c >= 0x20 && Char.toCode c /= 0x7F) (String.replace "\r" " " (String.replace "\n" " " (String.replace "\r\n" " " (Bytes.toStringLossy bytes))))
                             in
-                            edit entry.id i (insertAt i.caret text i) state
+                            edit entry.id i (replaceSelection text i) state
 
                         _ ->
                             nothing
@@ -1281,8 +1454,40 @@ builtinKey key entry state =
                 length =
                     Array.length chars
 
+                low =
+                    min i.caret i.anchor
+
+                high =
+                    max i.caret i.anchor
+
+                selecting =
+                    key.mods.shift
+
                 moveCaret n =
-                    Just { runtime = Runtime (setWidget entry.id (Caret (clamp 0 length n)) state), messages = [], unhandled = Nothing }
+                    let
+                        to =
+                            clamp 0 length n
+                    in
+                    Just
+                        { runtime =
+                            Runtime
+                                (setWidget entry.id
+                                    (Caret
+                                        { caret = to
+                                        , anchor =
+                                            if selecting then
+                                                i.anchor
+
+                                            else
+                                                to
+                                        , value = i.config.value
+                                        }
+                                    )
+                                    state
+                                )
+                        , messages = []
+                        , unhandled = Nothing
+                        }
             in
             if key.mods.ctrl || key.mods.alt || key.mods.super then
                 Nothing
@@ -1290,10 +1495,18 @@ builtinKey key entry state =
             else
                 when key.key is
                     Left ->
-                        moveCaret (i.caret - 1)
+                        if low < high && not selecting then
+                            moveCaret low
+
+                        else
+                            moveCaret (i.caret - 1)
 
                     Right ->
-                        moveCaret (i.caret + 1)
+                        if low < high && not selecting then
+                            moveCaret high
+
+                        else
+                            moveCaret (i.caret + 1)
 
                     Home ->
                         moveCaret 0
@@ -1302,14 +1515,20 @@ builtinKey key entry state =
                         moveCaret length
 
                     Backspace ->
-                        if i.caret > 0 then
+                        if low < high then
+                            Just (edit entry.id i (replaceSelection "" i) state)
+
+                        else if i.caret > 0 then
                             Just (edit entry.id i { value = String.fromArray (Array.slice 0 (i.caret - 1) chars ++ Array.slice i.caret length chars), caret = i.caret - 1 } state)
 
                         else
                             Just { runtime = Runtime state, messages = [], unhandled = Nothing }
 
                     Delete ->
-                        if i.caret < length then
+                        if low < high then
+                            Just (edit entry.id i (replaceSelection "" i) state)
+
+                        else if i.caret < length then
                             Just (edit entry.id i { value = String.fromArray (Array.slice 0 i.caret chars ++ Array.slice (i.caret + 1) length chars), caret = i.caret } state)
 
                         else
@@ -1330,29 +1549,37 @@ builtinKey key entry state =
 
                     _ ->
                         if key.text /= "" then
-                            Just (edit entry.id i (insertAt i.caret key.text i) state)
+                            Just (edit entry.id i (replaceSelection key.text i) state)
 
                         else
                             Nothing
 
 
-insertAt : Int -> String -> { config : Internal.InputConfig msg, caret : Int } -> { value : String, caret : Int }
-insertAt caret typed i =
+{-| The value with the selection replaced by this text, or the text put in
+at the cursor when nothing is selected, and the cursor after it. -}
+replaceSelection : String -> InputState msg -> { value : String, caret : Int }
+replaceSelection typed i =
     let
         chars =
             String.toArray i.config.value
 
         added =
             String.toArray typed
+
+        low =
+            min i.caret i.anchor
+
+        high =
+            max i.caret i.anchor
     in
-    { value = String.fromArray (Array.slice 0 caret chars ++ added ++ Array.slice caret (Array.length chars) chars)
-    , caret = caret + Array.length added
+    { value = String.fromArray (Array.slice 0 low chars ++ added ++ Array.slice high (Array.length chars) chars)
+    , caret = low + Array.length added
     }
 
 
-edit : String -> { config : Internal.InputConfig msg, caret : Int } -> { value : String, caret : Int } -> State msg -> Handled msg
+edit : String -> InputState msg -> { value : String, caret : Int } -> State msg -> Handled msg
 edit id i next state =
-    { runtime = Runtime (setWidget id (Caret next.caret) state)
+    { runtime = Runtime (setWidget id (Caret { caret = next.caret, anchor = next.caret, value = next.value }) state)
     , messages =
         if next.value /= i.config.value then
             [ i.config.onInput next.value ]
@@ -1486,21 +1713,32 @@ click c state =
     }
 
 
-{-| A wheel's notch: three rows of a scroll, or one item of a list, under
-the pointer. -}
+{-| A wheel's notch: three rows of a scroll, one item of a list, or an
+`onScroll`'s message, for the last drawn under the pointer, unless a layer
+covers it. -}
 wheel : { column : Int, row : Int } -> Int -> State msg -> Handled msg
 wheel at direction state =
-    when Array.findLast (\w -> Rect.contains at w.rect) state.frame.wheels is
-        Just found ->
-            when found.value.focusable.builtin is
+    let
+        nothing =
+            { runtime = Runtime state, messages = [], unhandled = Nothing }
+    in
+    when Maybe.map (\found -> found.value.target) (Array.findLast (\w -> Rect.contains at w.rect) state.frame.wheels) is
+        Just (WheelWidget focusable) ->
+            when focusable.builtin is
                 ListKeys l ->
-                    select found.value.focusable.id l (clamp 0 (max 0 (l.count - 1)) (l.highlight + direction)) state
+                    select focusable.id l (clamp 0 (max 0 (l.count - 1)) (l.highlight + direction)) state
 
                 ScrollKeys s ->
-                    scrollTo found.value.focusable.id s (s.top + 3 * direction) state
+                    scrollTo focusable.id s (s.top + 3 * direction) state
 
                 _ ->
-                    { runtime = Runtime state, messages = [], unhandled = Nothing }
+                    nothing
+
+        Just (WheelHandler toMsg) ->
+            { runtime = Runtime state, messages = [ toMsg direction ], unhandled = Nothing }
+
+        Just WheelCovered ->
+            nothing
 
         Nothing ->
-            { runtime = Runtime state, messages = [], unhandled = Nothing }
+            nothing

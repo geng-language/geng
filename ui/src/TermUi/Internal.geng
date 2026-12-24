@@ -37,7 +37,7 @@ type Node msg
     | Background { style : Style, child : Node msg }
     | Handled (Handlers msg)
     | ListOf (ListConfig msg)
-    | Scrolled { id : String, keep : Bool, child : Node msg }
+    | Scrolled { id : String, keep : Bool, scrollbar : Bool, child : Node msg }
     | Field (InputConfig msg)
 
 
@@ -59,11 +59,13 @@ type alias Block msg =
 
 
 {-| A node's handlers: what a key does when it or something inside it has
-focus, what a click on it does, and the id that lets it have focus. -}
+focus, what a click on it does, what the wheel over it does, and the id
+that lets it have focus. -}
 type alias Handlers msg =
     { focusable : Maybe String
     , onKey : Maybe (KeyEvent -> Maybe msg)
     , onClick : Maybe msg
+    , onScroll : Maybe (Int -> msg)
     , child : Node msg
     }
 
@@ -76,6 +78,7 @@ type alias ListConfig msg =
     , onSelect : Maybe (Int -> msg)
     , onActivate : Maybe (Int -> msg)
     , highlight : Style
+    , scrollbar : Bool
     }
 
 

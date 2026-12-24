@@ -1,6 +1,6 @@
 """The inbox on a pseudo-terminal, in a tmux of its own (geng-lang
 docs/m4-terminal.md §TU26): both placements, Ctrl-C, Ctrl-Z and `fg`, a
-resize, a paste and a click, on each runner.
+resize, a paste, a click and a selection typed over, on each runner (§TU27).
 
     python3 pty.py BUILT [node] [os] [beam]
 
@@ -98,6 +98,17 @@ def paste(k):
         assert 'qui ck' in s, s           # pasted as text into the search, q not taken as quit
         keys('Escape'); wait_for('status 0')
     return f
+def select(k):
+    def f():
+        start(k); s=wait_for('of 40')
+        assert '\u2588' in s, s           # the list's scrollbar thumb: forty messages do not fit
+        keys('z','z','z'); wait_for(' 0 of 40')
+        keys('S-Left','S-Left','S-Left') # select what was typed
+        keys('l','u','n','c','h')        # and type over it
+        s=wait_for('6 of 40')
+        assert 'zzz' not in s and 'lunch' in s, s
+        keys('Escape'); wait_for('status 0')
+    return f
 def click(k):
     def f():
         start(k); wait_for('of 40')
@@ -117,6 +128,7 @@ for k in ks:
     case(k+' resize', resize(k))
     case(k+' paste', paste(k))
     case(k+' click', click(k))
+    case(k+' select', select(k))
 for r in results:
     print(r[0],'|',r[1])
     if r[2]: print(r[2])
