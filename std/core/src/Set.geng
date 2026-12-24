@@ -74,7 +74,7 @@ two sets builds both as arrays before it compares anything, O(n + m), where
 -}
 
 import Array exposing (Array)
-import Basics exposing ((==), Bool, Eq, Int, Ord)
+import Basics exposing ((&&), (+), (==), (||), Bool, Eq, Int, Ord, not)
 import Dict
 import Inspect exposing (Inspect)
 import Maybe exposing (Maybe(..))
@@ -113,7 +113,8 @@ It costs O(log n) comparisons of members and allocates a new path of O(log n)
 nodes.
 
 -}
-set : Ord a => a -> Set a -> Set a
+@trusted
+set : Ord a => (x : a) -> (s : Set a) -> (r : Set a where Set.member x r && ((Set.member x s && Set.count r == Set.count s) || (not (Set.member x s) && Set.count r == Set.count s + 1)))
 set key (Set_gren_builtin dict) =
     Set_gren_builtin (Dict.set key {} dict)
 
@@ -124,7 +125,8 @@ It costs O(log n), up to two comparisons of members at each level, and it
 rebuilds the path even when the member is absent.
 
 -}
-remove : Ord a => a -> Set a -> Set a
+@trusted
+remove : Ord a => (x : a) -> (s : Set a) -> (r : Set a where not (Set.member x r) && ((Set.member x s && Set.count r + 1 == Set.count s) || (not (Set.member x s) && Set.count r == Set.count s)))
 remove key (Set_gren_builtin dict) =
     Set_gren_builtin (Dict.remove key dict)
 

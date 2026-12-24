@@ -435,7 +435,8 @@ nodes, which a loop that keeps no older version writes in place instead on
 JavaScript and natively.
 
 -}
-set : Ord k => k -> v -> Dict k v -> Dict k v
+@trusted
+set : Ord k => (key : k) -> v -> (d : Dict k v) -> (r : Dict k v where Dict.member key r && ((Dict.member key d && Dict.count r == Dict.count d) || (not (Dict.member key d) && Dict.count r == Dict.count d + 1)))
 set setKey setValue dict =
     -- Root node is always Black
     when setHelp setKey setValue dict is
@@ -493,7 +494,8 @@ It costs O(log n), up to two comparisons of keys at each level, and it rebuilds
 the path even when the key is absent.
 
 -}
-remove : Ord k => k -> Dict k v -> Dict k v
+@trusted
+remove : Ord k => (key : k) -> (d : Dict k v) -> (r : Dict k v where not (Dict.member key r) && ((Dict.member key d && Dict.count r + 1 == Dict.count d) || (not (Dict.member key d) && Dict.count r == Dict.count d)))
 remove key dict =
     -- Root node is always Black
     when removeHelp key dict is

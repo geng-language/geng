@@ -1120,9 +1120,25 @@ Elsewhere in `core`:
 - `Char.fromCode` answers a `Just` exactly for a code in `0` to `0xD7FF`
   or `0xE000` to `0x10FFFF`, so `Char.fromCode (0x61 + n)` for `n` from 0
   to 25 is a character.
+- `Set.set x s` answers a set `x` is a member of, one larger unless `x`
+  was a member already, and `Set.remove x s` one without `x`, one smaller
+  unless `x` was not a member. `Dict.set` and `Dict.remove` say the same of
+  a key. These four are `@trusted` (below): they hold of every `Ord` that
+  is a total order, as `Set` and `Dict` need anyway, and a hand-written
+  `compare` that is not one makes them false.
 - Two strings, arrays or dictionaries that are equal have one size, and
   two empty ones are equal: `sep == ""` is `String.count sep == 0` to the
   checker.
+
+```geng
+-- proved: `Set.set` makes `user` a reader
+share :
+    (user : String)
+    -> Set String
+    -> (r : Set String where Set.member user r)
+share user readers =
+    Set.set user readers
+```
 
 ```geng
 -- proved: `reverse` keeps the length, and `indexedMap` gives `i` inside `a`

@@ -11836,6 +11836,26 @@ the way to build the first Geng-written compiler from source.
       unattributed function is refused, `RECURSION MAY NOT END`. Called only
       with 200, it keeps `n > 100`, and its lines say `never reached` and are
       not refuted.
+- [ ] **`Set`'s and `Dict`'s contracts trust every `Ord`** (`m4-lemmas.md`
+      §LM15, Dbee15, on `proofs`): `Set.set`, `Set.remove`, `Dict.set` and
+      `Dict.remove` are `@trusted` to say what they do to `member` and
+      `count`. That holds only when `compare` is a total order, as it is
+      for every instance `core` writes. A hand-written `instance Ord` that
+      breaks the laws makes them false, and the checker proves what follows.
+      Asking each instance for its laws waits for `@lemma`.
+- [ ] **A container's member and its count are not tied**
+      (`m4-lemmas.md` §LM15): a counterexample can give `Dict.count d = 0`
+      with `k` a member of `d`. Nothing says a member makes a count of at
+      least 1, nor that no value is a member of an empty one. A lemma for
+      `@lemma`.
+- [ ] **Three faults in how a refused goal is shown** (`m4-lemmas.md`
+      §LM15):
+      - a counterexample names a `Dict`'s keys `v2#keys`, where it should
+        say `Dict.member k d`;
+      - a fact line wrapped at the width breaks inside a word (`Dict.co` /
+        `unt d`);
+      - the canonicalizer's last case, `NOT CORE'S IN A REFINEMENT`, names
+        any call it cannot read `?`.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300

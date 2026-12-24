@@ -5,9 +5,10 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee14. Section numbers are `LM`. Built since: the
-termination check (§LM10, §LM12), `@trusted` (§LM13), and loop inference
-made to agree with the final walk (§LM14).
+Decisions are Dbee1 to Dbee15. Section numbers are `LM`. Built since: the
+termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
+to agree with the final walk (§LM14), and `Set`'s and `Dict`'s contracts
+(§LM15).
 
 ## LM1 · The answer
 
@@ -333,6 +334,7 @@ nothing, and neither does a call out of its group.
    ```geng
    set : (x : a) -> (s : Set a) -> (r : Set a where Set.member x r && (Set.member x s && Set.count r == Set.count s || not (Set.member x s) && Set.count r == Set.count s + 1))
    ```
+   Built: §LM15, with the mixed `&&` and `||` in parentheses.
 5. Then `@lemma`, on top of 1 to 3.
 
 ## LM9 · Questions for Gilbert
@@ -739,6 +741,82 @@ question failed and at each recorded recursive call, not at every goal.
 refusals). No other case's line changed, so no loop in the corpus, `std` or
 `internal` was relying on a vacuous invariant. Suites: `refine` 318, `core`
 1060.
+
+## LM15 · `Set` and `Dict` contracts, built (step 4)
+
+§LM3's `docs-model` probe, the walkthrough's document-sharing rules, had
+three of its four promises refused: nothing said what `Set.set` and
+`Set.remove` do to `member` and `count` (Dbee3). Now `core` says it, as
+`@trusted` result refinements (§LM13):
+
+```geng
+@trusted
+set : Ord a => (x : a) -> (s : Set a) -> (r : Set a where Set.member x r && ((Set.member x s && Set.count r == Set.count s) || (not (Set.member x s) && Set.count r == Set.count s + 1)))
+
+@trusted
+remove : Ord a => (x : a) -> (s : Set a) -> (r : Set a where not (Set.member x r) && ((Set.member x s && Set.count r + 1 == Set.count s) || (not (Set.member x s) && Set.count r == Set.count s)))
+```
+
+`Dict.set key v d` and `Dict.remove key d` say the same of `Dict.member`
+and `Dict.count`. A refinement may mix `&&` and `||` only inside
+parentheses, and `Set.geng` now imports the operators and `not` from
+`Basics`, which it did not need before.
+
+**What the canonicalizer needed.** A refinement in a container's own module
+could name its own measure (`Set.count` inside `Set`, §RF27) but not its own
+`member`. `Set.member x r` fell through to the last case, `NOT CORE'S IN A
+REFINEMENT`, which named the function as `?`. `Canonicalize/Type.hs` now
+reads `Array.member`, `Set.member` and `Dict.member` in their own modules as
+it reads them imported (§WR47): two names or fields, typed from them, with
+their classes cleared.
+
+- **Dbee15 · The contracts assume every `Ord` is a total order.** Claude's,
+  for Gilbert to see. `Set` and `Dict` assume it already. Core's own
+  instances are total orders: `Ord Float` is `arithmetic.md` A2's, and a
+  NaN key is found again. Run on `geng-hs`, `Set.set nan (Set.set nan
+  Set.empty)` has `nan` as a member and a count of 1, and the same holds
+  for `Dict`. But a hand-written `instance Ord` whose `compare` is not a
+  total order makes the four contracts false, and the checker proves what
+  follows from them. That is in the register. The way out, a law the
+  checker asks of each instance, waits for `@lemma`.
+
+**Measured** on `corpus/refine/set-dict-contracts`, `docs-model` and a
+`Dict` probe together:
+- `share`, `revoke`, `revokeRemovesOne`, `put`, `drop`, `putTwice` (two sets
+  of one key count once) and `dropAbsent` are proved;
+- `wrong`, which promises a set always adds one, is refused.
+
+`core`'s own report gains the four `not checked` lines. It also gains six
+Dict helpers (`setHelp`, `removeHelp`, `getMin`, `removeMin` and the
+transient `removeHelpT` and `removeMinT`), whose invariant `True` is now
+inferred, since a refined `set` or `remove` has its body walked.
+
+**Found on the way.**
+- `wrong`'s counterexample gives `Dict.count d = 0` together with `member k
+  d`: nothing says a member makes a count of at least 1. That is a lemma
+  about `member` and `count` alone, for `@lemma`.
+- The counterexample names `d` as `v2#keys`, the checker's name for its
+  keys, where it should say `Dict.member k d`.
+- A wrapped fact line in the error breaks inside a word (`Dict.co` / `unt
+  d`).
+- The `NOT CORE'S IN A REFINEMENT` fallback still says `?` for any other
+  call it cannot read.
+
+All four are in the register.
+
+**The gates** (2026-12-23, Beelink1's WSL):
+
+| gate or suite | result |
+|---|---|
+| `refine` | 140/140, `set-dict-contracts` the new case. `core` gains its 10 lines and proves again, so `compiler/core-proved` names the new `core`. `element-measures`' refused `setShort` keeps its verdict, with `set`'s promise among its facts and counterexample |
+| suites | `compiler` 555, `format` 407, `refine` 318, `core` 1060 |
+| `core-golden` | 272 items, after recording `core.Dict`'s and `core.Set`'s hashes, which only they moved (240 and 234 lines over the three files) |
+| `fmt` | the same two modules' hashes and nothing else, before they were recorded |
+| `wire` | passes; `COVERAGE.txt` and `SIZES.txt` moved with `core`'s two modules |
+| `docs` | 64/64, with `refinements.md`'s new example |
+| `cabal test -f dev` | 571 examples, 0 failures |
+
+**Not run here:** the same gates as §LM13.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

@@ -30,6 +30,11 @@ nothing calls, which is given no inferred invariant and is refused, and one
 whose inferred invariant rules out its recursive calls, whose lines say
 `never reached`.
 
+`set-dict-contracts/` holds `Set.set`'s, `Set.remove`'s, `Dict.set`'s and
+`Dict.remove`'s `@trusted` contracts on `member` and `count`
+(`docs/m4-lemmas.md` §LM15): the document-sharing model of §LM3's probe, a
+`Dict`'s counts through two calls, and one promise refused.
+
 `trusted/` is `@trusted`'s case (`docs/m4-lemmas.md` §LM13). Only a standard
 package may write the attribute, so the case has a `std/` of its own:
 `refine.py` builds a case that has one with a standard library in its work

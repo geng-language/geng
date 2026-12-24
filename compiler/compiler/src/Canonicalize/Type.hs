@@ -1446,6 +1446,31 @@ canonicalizePredicate env scope (A.At region expression) =
           do
             cargs <- traverse (canonicalizePredicate env scope . snd) args
             Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign ModuleName.bigIntModule name annotation)) cargs))
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, value), (_, container)]
+      | isPath value,
+        isPath container,
+        ModuleName.Canonical _ own <- Env._home env,
+        prefix == own,
+        Env._home env `elem` [ModuleName.array, ModuleName.set, ModuleName.dict],
+        Name.toChars name == Predicate.containerMember,
+        Just (Env.TopLevel _) <- Map.lookup name (Env._vars env) ->
+          -- A container's own module names its own @member@ by its own name,
+          -- as it names its measure (above), so that @Set.set@ and
+          -- @Set.remove@ can say what they do to it (geng-lang
+          -- @m4-lemmas.md@ §LM15, Dbee3). Typed from its two arguments, its
+          -- classes cleared as an imported one's are (§WR47), since the
+          -- module's own annotations are not solved yet.
+          do
+            (cvalue, valueType) <- predicatePath scope value
+            (ccontainer, containerType) <- predicatePath scope container
+            case Type.iteratedDealias containerType of
+              Can.TType typeHome _ typeArgs
+                | ownsType (Env._home env) typeHome ->
+                    let vars = Map.fromList [(v, []) | Can.TVar v <- valueType : typeArgs]
+                        annotation = Can.Forall vars (Can.TLambda valueType (Can.TLambda containerType (Can.TType ModuleName.basics Name.bool [])))
+                     in Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) [cvalue, ccontainer]))
+              _ ->
+                Result.throw (Error.RefinementMemberArguments funcRegion prefix name)
     Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, arg)]
       | isPath arg,
         ModuleName.Canonical _ own <- Env._home env,
