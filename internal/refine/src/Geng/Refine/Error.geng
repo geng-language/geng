@@ -356,6 +356,44 @@ broken text =
         )
         []
         parts
+        |> Array.mapAndFlatten fitWords
+
+
+{-| A line of a broken fact still past the width, one part of it that is
+long on its own, wrapped between words and indented once more, where the
+report's layout would cut it inside a word (`m4-lemmas.md` §LM16).
+-}
+fitWords : String -> Array String
+fitWords line =
+    if String.count line <= width then
+        [ line ]
+
+    else
+        let
+            trimmed =
+                String.trimLeft line
+
+            lead =
+                String.repeat (String.count line - String.count trimmed) " "
+
+            next =
+                lead ++ "    "
+        in
+        Array.foldl
+            (\word acc ->
+                when Array.popLast acc is
+                    Just { last, initial } ->
+                        if String.count last + 1 + String.count word <= width then
+                            Array.pushLast (last ++ " " ++ word) initial
+
+                        else
+                            Array.pushLast (next ++ word) acc
+
+                    Nothing ->
+                        [ lead ++ word ]
+            )
+            []
+            (String.split " " trimmed)
 
 
 {-| `text` cut before each ` && ` and ` || ` outside parentheses, each cut

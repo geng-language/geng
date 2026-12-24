@@ -1609,6 +1609,14 @@ canonicalizePredicate env scope (A.At region expression) =
                     Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) cargs))
             _ ->
               Result.throw (Error.RefinementBigIntFunction funcRegion prefix name)
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) _
+      | Map.notMember prefix (Env._q_vars env),
+        ModuleName.Canonical _ own <- Env._home env,
+        prefix /= own ->
+          -- A prefix no import gives, @Set.count s@ under @import Set as S@
+          -- (geng-lang @m4-lemmas.md@ §LM16), where "not a measure" named
+          -- a function the list after it gave as one.
+          Result.throw (Error.RefinementNoSuchImport funcRegion prefix name)
     Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, arg)]
       | isPath arg ->
           do
@@ -1632,9 +1640,20 @@ canonicalizePredicate env scope (A.At region expression) =
         folded <- foldExponents env tree
         checkShape (scopeBool scope) folded
         Result.ok folded
+    Src.Call (A.At funcRegion function) args
+      | Just (prefix, name) <- calledName function ->
+          -- A call of a shape no case above reads (geng-lang
+          -- @m4-lemmas.md@ §LM16): an argument that is not a name, which a
+          -- measure's own call would refuse as not one, or a function that
+          -- is no measure, refused as one.
+          case [argRegion | (_, A.At argRegion arg) <- args, not (isPath (A.At argRegion arg))] of
+            argRegion : _ ->
+              Result.throw (Error.RefinementArgumentNotName argRegion prefix name)
+            [] ->
+              Result.throw (Error.RefinementNotMeasure funcRegion prefix name)
     _ ->
-      -- The parser builds nothing else (D815).
-      Result.throw (Error.RefinementNotCore region (Name.fromChars "?"))
+      -- The parser builds nothing else (D815) but the forms named here.
+      Result.throw (Error.RefinementNotReadable region (describeExpression expression))
   where
     intPath =
       do
@@ -1665,7 +1684,38 @@ predicatePath scope (A.At region expression) =
         tipe <- findName region scope name
         Result.ok (Can.at region (Can.VarLocal name), tipe)
     _ ->
-      Result.throw (Error.RefinementNotCore region (Name.fromChars "?"))
+      Result.throw (Error.RefinementNotReadable region (describeExpression expression))
+
+-- | The function a call in a predicate names, and its module's prefix, ""
+-- when it is unqualified.
+calledName :: Src.Expr_ -> Maybe (Name.Name, Name.Name)
+calledName function =
+  case function of
+    Src.Var Src.LowVar name -> Just (Name.fromChars "", name)
+    Src.VarQual Src.LowVar prefix name -> Just (prefix, name)
+    _ -> Nothing
+
+-- | What a predicate holds that the checker does not read, as an error
+-- names it (geng-lang @m4-lemmas.md@ §LM16).
+describeExpression :: Src.Expr_ -> String
+describeExpression expression =
+  case expression of
+    Src.Chr _ -> "a character"
+    Src.Str _ _ -> "a string"
+    Src.Float _ -> "a `Float` literal"
+    Src.Array _ -> "an array"
+    Src.Op op -> "the operator `(" ++ Name.toChars op ++ ")` as a function"
+    Src.Lambda {} -> "a function"
+    Src.Call {} -> "a call of something that is not a named function"
+    Src.If {} -> "an `if`"
+    Src.Let {} -> "a `let`"
+    Src.Case {} -> "a `when`"
+    Src.Accessor field -> "the accessor `." ++ Name.toChars field ++ "`"
+    Src.Update {} -> "a record update"
+    Src.Record _ -> "a record"
+    Src.Var Src.CapVar name -> "the constructor `" ++ Name.toChars name ++ "`"
+    Src.VarQual Src.CapVar prefix name -> "the constructor `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "`"
+    _ -> "this expression"
 
 isPath :: Src.Expr -> Bool
 isPath (A.At _ expression) =

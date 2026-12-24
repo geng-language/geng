@@ -11848,7 +11848,7 @@ the way to build the first Geng-written compiler from source.
       with `k` a member of `d`. Nothing says a member makes a count of at
       least 1, nor that no value is a member of an empty one. A lemma for
       `@lemma`.
-- [ ] **Three faults in how a refused goal is shown** (`m4-lemmas.md`
+- [x] **Three faults in how a refused goal is shown** (`m4-lemmas.md`
       §LM15):
       - a counterexample names a `Dict`'s keys `v2#keys`, where it should
         say `Dict.member k d`;
@@ -11856,6 +11856,13 @@ the way to build the first Geng-written compiler from source.
         `unt d`);
       - the canonicalizer's last case, `NOT CORE'S IN A REFINEMENT`, names
         any call it cannot read `?`.
+
+      Closed on `proofs` by §LM16, which also gave a measure called through
+      a prefix no import gives an error of its own.
+- [ ] **A `Result`'s recovered value is shown by the checker's own name**
+      (`m4-lemmas.md` §LM16): `member x v6#recovered` in
+      `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before
+      §LM16.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300

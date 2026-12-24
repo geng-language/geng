@@ -71,6 +71,15 @@ data Error
     RefinementMemberArguments A.Region Name.Name Name.Name
   | RefinementNoSuchField A.Region Name.Name Name.Name [Name.Name]
   | RefinementNotCore A.Region Name.Name
+  | -- | Something a predicate holds that the checker does not read, named
+    -- as it was written: a string, a lambda, an @if@ (geng-lang
+    -- @m4-lemmas.md@ §LM16, where it was a @NOT CORE'S@ naming @?@).
+    RefinementNotReadable A.Region String
+  | -- | A call in a predicate given an argument that is not a name or a
+    -- name's field (§LM16): the argument, and the function.
+    RefinementArgumentNotName A.Region Name.Name Name.Name
+  | -- | A call in a predicate through a prefix no import here gives (§LM16).
+    RefinementNoSuchImport A.Region Name.Name Name.Name
   | RefinementNonlinear A.Region
   | -- | A @^@ in a predicate the checker cannot read (geng-lang
     -- @m4-refine-wrap.md@ §WR37, §WR38): the operand at fault, and why.
@@ -682,6 +691,39 @@ toReport source err =
               "This refinement uses `" ++ Name.toChars name ++ "`, and it does not name core's:",
             D.reflow $
               "In a refinement, `not`, `modBy`, `divFloor`, `remainderBy`, `True`, `False` and the operators mean what core's Basics defines, since the checker reads them as that. Make sure nothing in this module hides them."
+          )
+    RefinementNotReadable region what ->
+      Report.Report "NOT READ IN A REFINEMENT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement holds " ++ what ++ ", which the checker does not read:",
+            D.reflow $
+              "A refinement is made of `Int` arithmetic, comparisons, `&&`, `||` and `not`, of names and their fields, and of measures applied to them. `geng help refinements` says which, under \"What a predicate may hold\"."
+          )
+    RefinementNoSuchImport region prefix name ->
+      Report.Report "NO SUCH IMPORT IN A REFINEMENT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement calls `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "`, and no import here is called `" ++ Name.toChars prefix ++ "`:",
+            D.reflow $
+              "A refinement names a module as the code beside it does: by the name its import gives it, `S.count s` under `import Set as S`. Write that name, or import the module."
+          )
+    RefinementArgumentNotName region prefix name ->
+      Report.Report "NOT A NAME IN A REFINEMENT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement applies `" ++ (if Name.toChars prefix == "" then "" else Name.toChars prefix ++ ".") ++ Name.toChars name ++ "` to something that is not a name or a name's field:",
+            D.reflow $
+              "The checker reads a measure of a value it can name. Name the value in the signature, `(s : Set a)`, or name a result, `(r : Set a where ...)`, and apply it to that name."
           )
     CandidateAsksNothing region name ->
       Report.Report "CANDIDATE ASKS NOTHING" region [] $

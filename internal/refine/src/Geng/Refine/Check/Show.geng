@@ -315,7 +315,15 @@ displayOfAtom : State -> String -> String
 displayOfAtom state atom =
     when memberParts atom is
         Just m ->
-            "member " ++ memberValueDisplay state m.id ++ " " ++ keyDisplay state m.container
+            -- a dictionary's keys are a container of their own, its key
+            -- and `#keys` (§WR46): a membership of them is `Dict.member`
+            -- of the dictionary, as the predicate wrote it (`m4-lemmas.md`
+            -- §LM16)
+            if String.endsWith "#keys" m.container then
+                "Dict.member " ++ memberValueDisplay state m.id ++ " " ++ keyDisplay state (String.dropLast 5 m.container)
+
+            else
+                "member " ++ memberValueDisplay state m.id ++ " " ++ keyDisplay state m.container
 
         Nothing ->
             displayOfAtomBy state atom

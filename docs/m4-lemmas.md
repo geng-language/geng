@@ -7,8 +7,8 @@ to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
 Decisions are Dbee1 to Dbee15. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
-to agree with the final walk (§LM14), and `Set`'s and `Dict`'s contracts
-(§LM15).
+to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
+(§LM15), and three faults in how a refusal is shown (§LM16).
 
 ## LM1 · The answer
 
@@ -817,6 +817,57 @@ All four are in the register.
 | `cabal test -f dev` | 571 examples, 0 failures |
 
 **Not run here:** the same gates as §LM13.
+
+## LM16 · Three faults in how a refusal is shown
+
+§LM15 found three faults in how a refused goal is shown. Gilbert asked for
+them fixed before `@lemma`'s design.
+
+**A `Dict`'s keys by their own name.** The checker keeps a dictionary's
+keys as a container of their own, its key with `#keys` after (§WR46). A
+counterexample or a fact that said one was a member showed it as `member k
+v2#keys`. `Show.displayOfAtom` now shows it as the predicate wrote it,
+`Dict.member k d`.
+
+**A long part of a fact cut inside a word.** `Error.broken` lays a long
+fact out over lines, breaking before its top-level `&&` and `||`. One part
+can still be past the 80 columns on its own, `|| (not (Dict.member k d) &&
+Dict.count r == Dict.count d + 1)`. The report's layout then cut it at the
+width, inside a word (`Dict.cou` / `nt d`). Now such a line is wrapped
+between words, one indent deeper (`Error.fitWords`).
+
+**A call no case reads, named `?`.** The canonicalizer's last case for a
+predicate threw `NOT CORE'S IN A REFINEMENT` with the name `?`. The parser
+builds few forms (D815), and most bad ones it refuses itself, `BAD
+REFINEMENT`. So the case was reached by a call of a shape the cases before
+it do not read, and once by `Set.member` inside `Set` (§LM15). Now:
+- a call with an argument that is not a name or a name's field is `NOT A
+  NAME IN A REFINEMENT`, at the argument;
+- a call of any other function is `NOT A MEASURE`;
+- anything else is `NOT READ IN A REFINEMENT`, which names what it holds:
+  a string, a lambda, an `if`.
+
+A fourth fault turned up on the way. A measure called through a prefix no
+import gives, `Set.count s` under `import Set as S`, was `NOT A MEASURE:
+This refinement calls Set.count, which is not a measure here`, and the list
+after it named `Set.count` as one. Now it is `NO SUCH IMPORT IN A
+REFINEMENT`, and the reason says to write the name the import gives.
+`corpus/reject/refinement-no-such-import` holds it.
+
+The other two new errors have no case: no input I tried reaches them past
+the parser, so they stand for a form it may build later, where `?` stood
+before.
+
+**Measured** (2026-12-23, Beelink1's WSL): 20 of the refine gate's cases
+moved, every line of them one of the two display fixes:
+- a fact that was cut inside a word, now wrapped between words;
+- `member k v#keys`, now `Dict.member k d`.
+
+No verdict moved. The new reject case passes on `geng-hs`, beside the
+same two `erlc` cases as §LM13.
+
+**Still shown by its own name:** a `Result`'s recovered value, `member x
+v6#recovered` (`element-rows`). It is in the register.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
