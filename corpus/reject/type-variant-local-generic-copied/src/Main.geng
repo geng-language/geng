@@ -1,0 +1,16 @@
+module Main exposing (twice)
+
+{-| `accept/local-generic-copied`, shortened, with one token changed so that it
+is refused with TYPE MISMATCH: “This is not a record, so it has no fields to
+access!”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Array.Builder as Builder
+twice : String -> Array String
+twice w =
+    let
+        single x =
+            { items = Builder.pushLast x (Builder.empty 0), count = 1 }
+    in
+    Builder.toArray (Builder.pushLast w ((\_ -> 0) w).items)

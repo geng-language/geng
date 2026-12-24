@@ -1,0 +1,76 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This function cannot handle the argument sent through the (|>) pipe:
+
+28|     Source.new
+29|>        |> Task.andThen
+30|>            (\acks ->
+31|>                [ 0, 1, 2 ]
+32|>                    |> Array.map (\i -> filled i)
+33|>                    |> Task.sequence
+34|>                    |> Task.andThen (\open -> loop "x" shape acks open [ 0, 0, 0 ])
+35|>                    |> Task.andThen
+36|>                        (\got ->
+37|>                            write
+38|>                                (shape
+39|>                                    ++ ": "
+40|>                                    ++ String.join " " (Array.map String.fromInt got)
+41|>                                    ++ " of "
+42|>                                    ++ String.fromInt count
+43|>                                )
+44|>                        )
+45|>            )
+
+The argument is:
+
+    Task Never (Source msg)
+
+But (|>) is piping it to a function that expects:
+
+    Task Never (Array Open)
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This function cannot handle the argument sent through the (|>) pipe:
+
+31|                 [ 0, 1, 2 ]
+32|                     |> Array.map (\i -> filled i)
+33|                     |> Task.sequence
+34|                     |> Task.andThen (\open -> loop "x" shape acks open [ 0, 0, 0 ])
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The argument is:
+
+    Task x (Array Open)
+
+But (|>) is piping it to a function that expects:
+
+    Task x (Array Int)
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd argument to `loop` is not what I expect:
+
+34|                     |> Task.andThen (\open -> loop "x" shape acks open [ 0, 0, 0 ])
+                                                           ^^^^^
+This `shape` value is a:
+
+    String
+
+But `loop` needs the 2nd argument to be:
+
+    Source Int
+
+Hint: I always figure out the argument types from left to right. If an argument
+is acceptable, I assume it is “correct” and move on. So the problem may actually
+be in one of the previous arguments!
+
+-- TOO MANY ARGS ------------------------------------------------- src/Main.geng
+
+The `loop` function expects 4 arguments, but it got 5 instead.
+
+34|                     |> Task.andThen (\open -> loop "x" shape acks open [ 0, 0, 0 ])
+                                                  ^^^^
+Are there any missing commas? Or missing parentheses?
+
+
+Detected problems in 1 module.

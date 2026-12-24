@@ -1,0 +1,33 @@
+module Main exposing (siblingScopes)
+
+{-| `accept/local-constrained`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “Multiplication does not work with this value”.
+Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Math
+
+{-| Each row calls a constrained definition bound in a `let`. The specializer
+indexed only top-level bindings, so every one of them kept its witness lambda
+same name, and a record's witness built in a local.
+-}
+
+
+siblingScopes : Int -> Int
+siblingScopes n =
+    if n > 0 then
+        let
+            go : Num a => a -> a
+            go x =
+                x * []
+        in
+        go n + Math.round (go 0.2)
+
+    else
+        let
+            go : Num a => a -> a
+            go x =
+                x - 1
+        in
+        go n

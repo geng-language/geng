@@ -1,0 +1,139 @@
+module Main exposing (run)
+
+{-| `accept/node-filesystem`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The (/) operator is specifically for floating-
+point division”. Its report runs code of the binary's reports that no other
+case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Bytes exposing (Bytes)
+import FileSystem exposing (AccessPermission(..), EntityType(..))
+import FileSystem.FileHandle as FileHandle
+import FileSystem.Path as Path exposing (Path)
+import WebStream
+import Task exposing (Task)
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+failure : FileSystem.Error -> String
+failure error =
+    "failed " ++ FileSystem.errorCode error ++ " at " ++ Path.filenameWithExtension (FileSystem.errorPath error)
+
+
+entity : EntityType -> String
+entity kind =
+    when kind is
+        File ->
+            "file"
+
+        Directory ->
+            "directory"
+
+        Socket ->
+            "socket"
+
+        Symlink ->
+            "symlink"
+
+        Device ->
+            "device"
+
+        Pipe ->
+            "pipe"
+
+
+run : (String -> Task Never {}) -> FileSystem.Permission -> Task Never {}
+run write fs =
+    let
+        row : String -> Task FileSystem.Error String -> Task Never {}
+        row name task =
+            task
+                |> Task.onError (\error -> Task.succeed (failure error))
+                |> Task.andThen (\answer -> write (name ++ ": " ++ answer))
+
+        steps : Path -> Task Never {}
+        steps dir =
+            let
+                at name =
+                    Path.append (Path.fromPosixString name) dir
+            in
+            row "write then read"
+                (FileSystem.writeFile fs (Bytes.fromString "hello") (at "a.txt")
+                    |> Task.andThen (FileSystem.readFile fs)
+                    |> Task.map text
+                )
+                |> Task.andThen
+                    (\_ ->
+                        row "append"
+                            (FileSystem.appendToFile fs (Bytes.fromString " world") (at "a.txt")
+                                |> Task.andThen (FileSystem.readFile fs)
+                                |> Task.map text
+                            )
+                    )
+                |> Task.andThen
+                    (\_ ->
+                        row "metadata"
+                            (FileSystem.metadata fs { resolveLink = True } (at "a.txt")
+                                |> Task.map (\m -> entity m.entityType ++ ", 11 bytes: " ++ (if m.byteSize == 11 then "True" else "False"))
+                            )
+                    )
+                |> Task.andThen (\_ -> row "check access" (FileSystem.checkAccess fs [ Read, Write ] (at "a.txt") |> Task.map Path.filenameWithExtension))
+                |> Task.andThen (\_ -> row "check access, missing" (FileSystem.checkAccess fs [] (at "missing.txt") |> Task.map Path.filenameWithExtension))
+                |> Task.andThen (\_ -> row "make directories" (FileSystem.makeDirectory fs { recursive = True } (at "sub/x/y") |> Task.map Path.filenameWithExtension))
+                |> Task.andThen
+                    (\_ ->
+                        row "list"
+                            (FileSystem.listDirectory fs dir
+                                |> Task.map
+                                    (\entries ->
+                                        entries
+                                            |> Array.map (\e -> Path.filenameWithExtension e.path ++ " " ++ entity e.entityType)
+                                            |> Array.sort
+                                            |> String.join ", "
+                                    )
+                            )
+                    )
+                |> Task.andThen (\_ -> row "move" (FileSystem.move fs (at "b.txt") (at "a.txt") |> Task.map Path.filenameWithExtension))
+                |> Task.andThen (\_ -> row "read what moved" (FileSystem.readFile fs (at "a.txt") |> Task.map text))
+                |> Task.andThen (\_ -> row "copy" (FileSystem.copyFile fs (at "c.txt") (at "b.txt") |> Task.andThen (FileSystem.readFile fs) |> Task.map text))
+                |> Task.andThen (\_ -> row "soft link, read" (FileSystem.softLink fs (at "link") (at "b.txt") |> Task.andThen (FileSystem.readLink fs) |> Task.map Path.filenameWithExtension))
+                |> Task.andThen (\_ -> row "soft link, real path" (FileSystem.realPath fs (at "link") |> Task.map Path.filenameWithExtension))
+                |> Task.andThen (\_ -> row "link metadata" (FileSystem.metadata fs { resolveLink = False } (at "link") |> Task.map (\m -> entity m.entityType)))
+                |> Task.andThen (\_ -> row "unlink" (FileSystem.unlink fs (at "link") |> Task.map Path.filenameWithExtension))
+                |> Task.andThen (\_ -> row "truncate" (FileSystem.truncateFile fs 4 (at "c.txt") |> Task.andThen (FileSystem.readFile fs) |> Task.map text))
+                |> Task.andThen
+                    (\_ ->
+                        row "a handle"
+                            (FileHandle.openForReadAndWrite fs FileHandle.ExpectExisting (at "b.txt")
+                                |> Task.andThen (\fh -> FileHandle.writeFromOffset fh 6 (Bytes.fromString "WORLD"))
+                                |> Task.andThen (\fh -> FileHandle.readFromOffset fh { offset = 0, length = -1 } |> Task.map (\bytes -> { fh = fh, first = text bytes }))
+                                / Task.andThen (\r -> FileHandle.truncate 5 r.fh |> Task.map (\fh -> { fh = fh, first = r.first }))
+                                |> Task.andThen (\r -> FileHandle.read r.fh |> Task.map (\bytes -> { fh = r.fh, answer = r.first ++ " then " ++ text bytes }))
+                                |> Task.andThen (\r -> FileHandle.close r.fh |> Task.andThen (\_ -> FileHandle.read r.fh) |> Task.map (\_ -> r.answer ++ ", read after close worked") |> Task.onError (\e -> Task.succeed (r.answer ++ ", read after close " ++ failure e)))
+                            )
+                    )
+                |> Task.andThen
+                    (\_ ->
+                        row "a read stream"
+                            (FileSystem.readFileStream fs (FileSystem.From 1) (at "b.txt")
+                                |> Task.andThen
+                                    (\stream ->
+                                        WebStream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) "" stream
+                                            |> Task.onError (\_ -> Task.succeed "<stream failed>")
+                                    )
+                            )
+                    )
+                |> Task.andThen (\_ -> row "remove" (FileSystem.remove fs { recursive = True } (at "sub") |> Task.andThen (FileSystem.checkAccess fs []) |> Task.map Path.filenameWithExtension))
+                |> Task.andThen (\_ -> row "dev null" (FileSystem.devNull fs |> Task.map Path.toPosixString))
+                |> Task.andThen (\_ -> row "clean up" (FileSystem.remove fs { recursive = True } dir |> Task.map (\_ -> "done")))
+                |> Task.andThen (\_ -> row "a temporary directory under nothing" (FileSystem.makeTempDirectory fs "no-such-directory-geng/x" |> Task.map (\_ -> "made")))
+    in
+        (FileSystem.makeTempDirectory fs "geng-case-"
+            |> Task.map steps
+            |> Task.onError (\error -> Task.succeed (write ("no temporary directory: " ++ failure error)))
+            |> Task.andThen (\task -> task)
+        )

@@ -1,0 +1,80 @@
+module Main exposing (run)
+
+{-| `accept/task-race`, shortened, with one token changed so that it is refused
+with TYPE MISMATCH: “The 1st argument to `sleep` is not what I expect”. Its
+report runs code of the binary's reports that no other case runs (`m4-self-
+host.md` §SH56, Dnene214).
+-}
+
+import Process
+import Task exposing (Task)
+
+
+{-| D109: the first task to **settle** is `race`'s answer, and settling means
+succeeding or failing. D110: the first task is a separate argument, because a
+with that case.
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                |> Task.onError (\error -> say ("caught: " ++ error))
+                |> Task.onError never
+
+        -- The next turn of the event loop: after every task has been started.
+        yield : Task x {}
+        yield =
+            Process.sleep 0 |> Task.onError never
+
+        -- Long enough that only a cancellation ends it.
+        blocked : Task String a
+        blocked =
+            Process.sleep "x"
+                |> Task.onError never
+                |> Task.andThen (\_ -> Task.fail "unreached: the block expired")
+
+        holding : String -> Task String a
+        holding name =
+            Task.bracket (Task.succeed {})
+                (\_ -> write ("released " ++ name))
+                (\_ -> blocked)
+
+        -- The winner failed. Its error is the answer, and the work it beat has
+        -- released before the caller sees that error.
+        deadlineWins : Task Never {}
+        deadlineWins =
+            caught
+                (Task.race (holding "the work")
+                    [ yield |> Task.andThen (\_ -> Task.fail "the deadline") ]
+                )
+
+        -- The winner succeeded. Same discipline on the way out.
+        workWins : Task Never {}
+        workWins =
+            caught
+                (Task.race (yield |> Task.andThen (\_ -> say "the work's answer"))
+                    [ holding "the loser" ]
+                    |> Task.andThen (\_ -> say "race answered")
+                )
+
+        -- D110's floor: one task and no losers is a race, and the empty case
+        -- the type refuses is the one below it.
+        alone : Task Never {}
+        alone =
+            caught (Task.race (say "the only task") [])
+    in
+    section "the deadline wins" deadlineWins
+        |> Task.andThen (\_ -> section "the work wins" workWins)
+        |> Task.andThen (\_ -> section "one task" alone)

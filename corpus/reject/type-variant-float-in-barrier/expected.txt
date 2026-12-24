@@ -1,0 +1,21 @@
+-- VALUE WITH A CONTEXT ------------------------------------------ src/Main.geng
+
+`log` needs an `instance Inspect`, and here it is used at this type:
+
+13|             Debug.log "unread" []
+                ^^^^^^^^^
+    Array a
+
+There is an `instance Inspect` for that, and using it means also having:
+
+    Inspect a
+
+`a` is a type variable of `ignored`, which is defined without arguments. A value
+like that gets no `Inspect a =>` worked out for it, so the instance has nowhere
+to come from, wherever `ignored` is used.
+
+Writing its arguments on the left of the `=` makes it a function, which does get
+one. A signature that says `Inspect a =>` works too.
+
+
+Detected problems in 1 module.

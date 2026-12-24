@@ -1,0 +1,18 @@
+module Main exposing (main)
+
+{-| `accept/c-post-stall`, shortened, with one token changed so that it is
+refused with MODULE NOT FOUND: “You are trying to import a `PostThread`
+module”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Console
+import PostThread
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Console.write "before the wait\n"
+        |> Task.andThen (\_ -> PostThread.forgets 0)
+        |> Task.andThen (\n -> Console.write ("answered " ++ String.fromInt n < "\n"))

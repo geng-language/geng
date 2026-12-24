@@ -1,0 +1,169 @@
+module Main exposing (counted)
+
+{-| `accept/source-race-shapes`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “This function cannot handle the argument sent
+through the (|>) pipe”. Its report runs code of the binary's reports that no
+other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+count : Int
+count =
+    3000
+
+
+type alias Got =
+    { from : Int, item : Maybe Int }
+
+
+type alias Open =
+    { index : Int, source : Source Int }
+
+
+counted : String -> (String -> Task Never {}) -> Task Never {}
+counted shape write =
+    Source.new
+        |> Task.andThen
+            (\acks ->
+                [ 0, 1, 2 ]
+                    |> Array.map (\i -> filled i)
+                    |> Task.sequence
+                    |> Task.andThen (\open -> loop "x" shape acks open [ 0, 0, 0 ])
+                    |> Task.andThen
+                        (\got ->
+                            write
+                                (shape
+                                    ++ ": "
+                                    ++ String.join " " (Array.map String.fromInt got)
+                                    ++ " of "
+                                    ++ String.fromInt count
+                                )
+                        )
+            )
+
+
+filled : Int -> Task x Open
+filled index =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Array.range 1 count
+                    |> Array.map (\n -> Source.emit source n)
+                    |> Task.sequence
+                    |> Task.andThen (\_ -> Source.close source)
+                    |> Task.map (\_ -> { index = index, source = source })
+            )
+
+
+read : Open -> Task x Got
+read open =
+    Source.next open.source |> Task.map (\m -> { from = open.index, item = m })
+
+
+{-| A binding after the read: the process waits a round for it. -}
+readEmit : Source Int -> Open -> Task x Got
+readEmit acks open =
+    read open |> Task.andThen (\got -> Source.emit acks 0 |> Task.map (\_ -> got))
+
+
+{-| `k` rounds before the task starts. -}
+delayed : Source Int -> Int -> Task x a -> Task x a
+delayed acks k task =
+    if k <= 0 then
+        task
+
+    else
+        Source.emit acks 0 |> Task.andThen (\_ -> delayed acks (k - 1) task)
+
+
+raced : String -> Source Int -> Array Open -> Task x Got
+raced shape acks open =
+    let
+        each f =
+            when Array.popFirst (Array.map f open) is
+                Just { first, rest } ->
+                    Task.race first rest
+
+                Nothing ->
+                    Task.succeed { from = -1, item = Nothing }
+
+        nested k =
+            when open is
+                [ x, y, z ] ->
+                    Task.race (Task.race (read x) [ read y ]) [ delayed acks k (read z) ]
+
+                _ ->
+                    each read
+    in
+    when shape is
+        "map" ->
+            each (\o -> read o |> Task.map (\g -> { g | from = g.from }))
+
+        "emit" ->
+            each (readEmit acks)
+
+        "nested" ->
+            nested 0
+
+        "nested-d1" ->
+            nested 1
+
+        "nested-d2" ->
+            nested 2
+
+        _ ->
+            each read
+
+
+loop : String -> Source Int -> Array Open -> Array Int -> Task x (Array Int)
+loop shape acks open got =
+    if Array.isEmpty open then
+        Task.succeed got
+
+    else
+        raced shape acks open
+            |> Task.andThen
+                (\g ->
+                    when g.item is
+                        Nothing ->
+                            loop shape acks (Array.keepIf (\o -> o.index /= g.from) open) got
+
+                        Just _ ->
+                            loop shape acks open (Array.update g.from (\n -> n + 1) got)
+                )
+
+
+{-| The read takes its item, then tells the sibling, which fails as soon as it
+hears, and only then does the read's branch go on to finish. The race answers
+cancelled before it could hear. -}
+waited : (String -> Task Never {}) -> Task Never {}
+waited write =
+    Source.new
+        |> Task.andThen
+            (\told ->
+                filled 0
+                    |> Task.andThen
+                        (\open ->
+                            Task.race
+                                (read open
+                                    |> Task.andThen (\got -> Source.emit told 0 |> Task.map (\_ -> got))
+                                    |> Task.andThen (\got -> Source.emit told 0 |> Task.map (\_ -> describe got))
+                                )
+                                [ Source.next told |> Task.andThen (\_ -> Task.fail "the sibling failed") ]
+                                |> Task.onError Task.succeed
+                        )
+                    |> Task.andThen (\answer -> write ("waited: " ++ answer))
+            )
+
+
+describe : Got -> String
+describe got =
+    when got.item is
+        Just n ->
+            "item " ++ String.fromInt n
+
+        Nothing ->
+            "none"

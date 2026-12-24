@@ -2077,6 +2077,11 @@ class Workspace:
         if src.exists():
             shutil.rmtree(src)
         shutil.copytree(case.path / "src", src)
+        if case.kind == "reject":
+            # The build directory remembers the last case's local modules, and
+            # a report that suggests module names offers them too: a reject
+            # case starts from none, as it would in a project of its own.
+            shutil.rmtree(self.dir / ".geng", ignore_errors=True)
         if self.target.extension != "geng":
             for path in list(src.rglob("*.geng")):
                 path.rename(path.with_suffix("." + self.target.extension))

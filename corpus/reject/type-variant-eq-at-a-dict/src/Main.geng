@@ -1,0 +1,154 @@
+module Main exposing (results, Env(..))
+
+{-| `accept/eq-at-a-dict`, shortened, with one token changed so that it is
+refused with NO INSTANCE: “`>=` needs an `instance Ord`, and here it is used
+at this type”. Its report runs code of the binary's reports that no other
+case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Dict exposing (Dict)
+import Set exposing (Set)
+
+
+{-| `==` at a `Dict` and at a `Set`, which is `classes.md` §2.5's own example
+and §7's own test: **two dictionaries with identical contents built by
+so what is left to test is that the wrapper resolves, not the tree again.
+
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "Dict, insertion orders reversed", value = yes (ascending == descending) }
+    , { name = "Record with a Set field", value = yes ({ members = setUp } >= { members = setDown }) }
+    ]
+
+
+{-| Transparent — its constructors are exposed — so D139 derives its `Eq`
+without being asked, and the derivation needs `Eq (Dict String String)` to
+exist. It did not until this commit. -}
+type Env
+    = Inherit
+    | Merge (Dict Int String)
+
+
+{-| The same eight pairs, inserted lowest key first and highest key first. -}
+ascending : Dict Int String
+ascending =
+    Dict.empty
+        |> Dict.set 1 "a"
+        |> Dict.set 2 "b"
+        |> Dict.set 3 "c"
+        |> Dict.set 4 "d"
+        |> Dict.set 5 "e"
+        |> Dict.set 6 "f"
+        |> Dict.set 7 "g"
+        |> Dict.set 8 "h"
+
+
+descending : Dict Int String
+descending =
+    Dict.empty
+        |> Dict.set 8 "h"
+        |> Dict.set 7 "g"
+        |> Dict.set 6 "f"
+        |> Dict.set 5 "e"
+        |> Dict.set 4 "d"
+        |> Dict.set 3 "c"
+        |> Dict.set 2 "b"
+        |> Dict.set 1 "a"
+
+
+{-| `ascending` with the key 4 never inserted, so that removing 4 from
+`ascending` has to match a tree that was never that shape. -}
+small : Dict Int String
+small =
+    Dict.empty
+        |> Dict.set 1 "a"
+        |> Dict.set 2 "b"
+        |> Dict.set 3 "c"
+        |> Dict.set 5 "e"
+        |> Dict.set 6 "f"
+        |> Dict.set 7 "g"
+        |> Dict.set 8 "h"
+
+
+valueChanged : Dict Int String
+valueChanged =
+    Dict.set 5 "E" descending
+
+
+keyChanged : Dict Int String
+keyChanged =
+    descending
+        |> Dict.remove 5
+        |> Dict.set 9 "e"
+
+
+{-| An emptied dictionary is `RBEmpty_gren_builtin` again, so this row is the
+one place the structural answer and the written one agree. -}
+emptied : Dict Int String
+emptied =
+    Array.foldl Dict.remove ascending [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+
+
+nestedUp : Dict String (Dict Int String)
+nestedUp =
+    Dict.empty
+        |> Dict.set "x" ascending
+        |> Dict.set "y" small
+
+
+nestedDown : Dict String (Dict Int String)
+nestedDown =
+    Dict.empty
+        |> Dict.set "y" small
+        |> Dict.set "x" descending
+
+
+nestedOff : Dict String (Dict Int String)
+nestedOff =
+    Dict.set "y" ascending nestedDown
+
+
+recordsUp : Dict String { size : Int, tag : String }
+recordsUp =
+    Dict.empty
+        |> Dict.set "one" { size = 1, tag = "a" }
+        |> Dict.set "two" { size = 2, tag = "b" }
+
+
+recordsDown : Dict String { size : Int, tag : String }
+recordsDown =
+    Dict.empty
+        |> Dict.set "two" { size = 2, tag = "b" }
+        |> Dict.set "one" { size = 1, tag = "a" }
+
+
+recordsOff : Dict String { size : Int, tag : String }
+recordsOff =
+    Dict.set "one" { size = 1, tag = "z" } recordsDown
+
+
+{-| Annotated rather than written inline, so that the row is about `Eq` and
+not about §0 closing a numeric variable nothing else reaches. -}
+emptiedSet : Set Int
+emptiedSet =
+    Set.remove 1 (Set.singleton 1)
+
+
+setUp : Set Int
+setUp =
+    Array.foldl Set.set Set.empty [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+
+
+setDown : Set Int
+setDown =
+    Array.foldl Set.set Set.empty [ 8, 7, 6, 5, 4, 3, 2, 1 ]
+
+
+yes : Bool -> String
+yes answer =
+    if answer then
+        "True"
+
+    else
+        "False"

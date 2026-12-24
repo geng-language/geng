@@ -1,0 +1,181 @@
+module Main exposing (results)
+
+{-| `accept/flat-ctor-update-in-place`, shortened, with one token changed so
+that it is refused with TYPE MISMATCH: “The 2nd element of this array does
+not match all the previous elements”. Its report runs code of the binary's
+reports that no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+@affine
+type Log
+    = Log { count : Int, items : Builder Int, label : String, total : Float }
+
+
+{-| Every third step adds one to `count`; the others push a value and add it
+to `total`: one field of four, or two, neither the first in the layout. A
+from the `Log l` it matched, as `Bytes.Builder.pushLast` does. -}
+fill : Int -> Int -> (taken l : Log) -> Log
+fill i n (Log l) =
+    if i >= n then
+        Log l
+
+    else if modBy 3 i == 0 then
+        fill (i + 1) n (Log { l | count = l.count + 1 })
+
+    else
+        let
+            x =
+                modBy 1000 (i * 7919)
+        in
+        fill (i + 1) n (Log { l | items = Builder.pushLast x l.items, total = l.total + toFloat x })
+
+
+{-| `fill` in rounds of 200, so that no target recurses deeper than 300
+where its tail calls are not loops. -}
+rounds : Int -> Int -> (taken l : Log) -> Log
+rounds r n l =
+    if r >= n then
+        l
+
+    else
+        rounds (r + 1) n (fill (r * 200) (r * 200 + 200) l)
+
+
+summary : (taken l : Log) -> String
+summary (Log l) =
+    let
+        items =
+            Builder.toArray l.items
+
+        n =
+            Array.length items
+
+        -- three windows of 1,500, so that no fold recurses deeper on the
+        -- targets where `core`'s folds are not loops; `total` is the whole
+        windows =
+            Array.slice 0 1500 items ++ Array.slice (n // 2 - 750) (n // 2 + 750) items ++ Array.slice (n - 1500) n items
+    in
+    String.join " "
+        [ String.fromInt l.count
+        ]
+
+
+{-| One step of `steps`: small, so that both are inlined into it. -}
+push : Int -> (taken l : Log) -> Log
+push x (Log l) =
+    Log { l | items = Builder.pushLast x l.items, total = l.total + toFloat x }
+
+
+bump : (taken l : Log) -> Log
+bump (Log l) =
+    Log { l | count = l.count + 1 }
+
+
+steps : Int -> Int -> (taken l : Log) -> Log
+steps i n l =
+    if i >= n then
+        l
+
+    else
+        steps (i + 1) n (bump (push (modBy 1000 (i * 7919)) l))
+
+
+{-| `steps` in rounds of 200, as `rounds` is `fill`'s. -}
+stepRounds : Int -> Int -> (taken l : Log) -> Log
+stepRounds r n l =
+    if r >= n then
+        l
+
+    else
+        stepRounds (r + 1) n (steps (r * 200) (r * 200 + 200) l)
+
+
+{-| The record updated under a `let` and read as a record. -}
+relabelled : String -> (taken l : Log) -> String
+relabelled s (Log l) =
+    let
+        r =
+            { l | label = s, count = l.count + 100 }
+    in
+    described r
+
+
+described : (taken r : { count : Int, items : Builder Int, label : String, total : Float }) -> String
+described r =
+    r.label ++ " " ++ String.fromInt r.count ++ " " ++ String.fromInt (Array.length (Builder.toArray r.items)) ++ " " ++ String.fromFloat r.total
+
+
+@affine
+type Two
+    = Left { n : Int, items : Builder Int }
+    | Right { n : Int, items : Builder Int }
+
+
+swap : (taken t : Two) -> Two
+swap t =
+    when t is
+        Left r ->
+            Right { r | n = r.n + 1, items = Builder.pushLast r.n r.items }
+
+        Right r ->
+            Left { r | n = r.n + 10, items = Builder.pushLast r.n r.items }
+
+
+{-| `swap` with the record updated under a `let` first, then moved. -}
+swapLet : (taken t : Two) -> Two
+swapLet t =
+    when t is
+        Left r ->
+            let
+                r2 =
+                    { r | n = r.n + 1 }
+            in
+            Right { r2 | items = Builder.pushLast r2.n r2.items }
+
+        Right r ->
+            let
+                r2 =
+                    { r | n = r.n + 10 }
+            in
+            Left { r2 | items = Builder.pushLast r2.n r2.items }
+
+
+swapLets : Int -> (taken t : Two) -> Two
+swapLets k t =
+    if k <= 0 then
+        t
+
+    else
+        swapLets (k - 1) (swapLet t)
+
+
+swaps : Int -> (taken t : Two) -> Two
+swaps k t =
+    if k <= 0 then
+        t
+
+    else
+        swaps (k - 1) (swap t)
+
+
+showTwo : (taken t : Two) -> String
+showTwo t =
+    when t is
+        Left r ->
+            "Left " ++ String.fromInt r.n ++ " " ++ String.join "," (Array.map String.fromInt (Builder.toArray r.items))
+
+        Right r ->
+            "Right " ++ String.fromInt r.n ++ " " ++ String.join "," (Array.map String.fromInt (Builder.toArray r.items))
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "two fields of four, or one, 20,000 times over a growing builder"
+      }
+    , { name = "two updates in a row, both inlined, 20,000 times"
+      , value = summary (stepRounds 0 100 (Log { count = 0, items = Builder.empty 0, label = "steps", totalx = 0 }))
+      }
+    ]

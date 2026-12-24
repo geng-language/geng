@@ -1,0 +1,221 @@
+module Main exposing (signRows)
+
+{-| `accept/float-to-integer`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “I thought I was appending Array values here,
+not number values like this”. Its report runs code of the binary's reports
+that no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Float32
+import Int64
+import Math
+import UInt32
+import UInt64
+
+{-| A10's float-to-integer family: `round`, `floor`, `ceiling` and `truncate`
+at each of the four integer widths.
+
+R5's forms for the sized types when these rows were written.
+-}
+results : Array { name : String, value : String }
+results =
+    signRows
+        ++ halfwayRows
+        ++ intBoundRows
+        ++ int64Rows
+        ++ uint32Rows
+        ++ uint64Rows
+        ++ nonFiniteRows
+        ++ 0
+
+
+{-| The four names, on both sides of zero. `round` goes to the nearest and a tie
+goes towards positive infinity, which is the one of the four that is a choice
+same.
+-}
+signRows : Array { name : String, value : String }
+signRows =
+    [ { name = "Math.round 1.5", value = showInt (Math.round 1.5) }
+    ]
+
+
+{-| The input that catches `floor (x + 0.5)`, at all four widths.
+
+instead, which cannot round: `x - floor x` is exact for every finite `x`.
+-}
+halfwayRows : Array { name : String, value : String }
+halfwayRows =
+    [ { name = "Math.round 0.49999999999999994", value = showInt (Math.round justUnderAHalf) }
+    ]
+
+
+{-| A10's saturation at `Int`, which is the width that has one at both ends and
+whose bounds are both exact `Float`s. `2147483647.5` is the row where `round`
+directly.
+-}
+intBoundRows : Array { name : String, value : String }
+intBoundRows =
+    [ { name = "Math.truncate 2147483647.0", value = showInt (Math.truncate 2147483647.0) }
+    ]
+
+
+{-| `Int64`, where the upper bound is **not** a `Float`: the nearest double to
+`2^63 - 1` is `2^63`, so the last value that fits is `9223372036854774784`,
+shows.
+-}
+int64Rows : Array { name : String, value : String }
+int64Rows =
+    [ { name = "Int64.truncate 1.0e18", value = showInt64 (Int64.truncate 1.0e18) }
+    ]
+
+
+{-| `UInt32`, whose whole range is inside an `Int64`'s -- which is how these four
+are written. `2147483648.5` is the row that says so: it is past `Int`'s ceiling
+and nowhere near this type's.
+-}
+uint32Rows : Array { name : String, value : String }
+uint32Rows =
+    [ { name = "UInt32.truncate 4294967295.0", value = showUInt32 (UInt32.truncate 4294967295.0) }
+    ]
+
+
+{-| `UInt64`, and the band between `2^63` and `2^64` that no other width covers.
+Every double up there is already an integer -- they are 2048 apart -- so the
+`2^64` itself saturates.
+-}
+uint64Rows : Array { name : String, value : String }
+uint64Rows =
+    [ { name = "UInt64.round 1.5", value = showUInt64 (UInt64.round 1.5) }
+    ]
+
+
+{-| The three `Float`s that are not numbers, at every width. A10 names all three:
+a `NaN` is `0`, `Infinity` is the type's maximum and `-Infinity` is its
+runs before the `NaN` test answers `maxValue` for one.
+-}
+nonFiniteRows : Array { name : String, value : String }
+nonFiniteRows =
+    [ { name = "Math.round NaN", value = showInt (Math.round notANumber) }
+    ]
+
+
+{-| A10 defines this family from `Float` only and makes a `Float32` widen first,
+which keeps the surface at four operations per width instead of eight. The
+so the value has already become `16777216` before any rounding happens.
+-}
+widenedRows : Array { name : String, value : String }
+widenedRows =
+    [ { name = "Math.round (Float32.toFloat (Float32.fromFloat 2.5))", value = showInt (Math.round (Float32.toFloat (Float32.fromFloat 2.5))) }
+    ]
+
+justUnderAHalf : Float
+justUnderAHalf =
+    0.49999999999999994
+
+
+notANumber : Float
+notANumber =
+    0 / 0
+
+
+positiveInfinity : Float
+positiveInfinity =
+    1 / 0
+
+
+negativeInfinity : Float
+negativeInfinity =
+    -1 / 0
+
+
+
+showInt : Int -> String
+showInt n =
+    String.fromInt n
+
+
+showInt64 : Int64 -> String
+showInt64 n =
+    if n < zero64 then
+        "-" ++ digitsInt64 n
+
+    else
+        digitsInt64 (negate n)
+
+
+digitsInt64 : Int64 -> String
+digitsInt64 n =
+    let
+        quotient =
+            n // ten64
+
+        digit =
+            String.fromInt (Int64.toInt (negate (remainderBy ten64 n)))
+    in
+    if quotient == zero64 then
+        digit
+
+    else
+        digitsInt64 quotient ++ digit
+
+
+showUInt32 : UInt32 -> String
+showUInt32 n =
+    let
+        quotient =
+            n // ten32
+
+        digit =
+            String.fromInt (UInt32.toInt (remainderBy ten32 n))
+    in
+    if quotient == zero32 then
+        digit
+
+    else
+        showUInt32 quotient ++ digit
+
+
+showUInt64 : UInt64 -> String
+showUInt64 n =
+    let
+        quotient =
+            n // ten64u
+
+        digit =
+            String.fromInt (UInt64.toInt (remainderBy ten64u n))
+    in
+    if quotient == zero64u then
+        digit
+
+    else
+        showUInt64 quotient ++ digit
+
+
+zero64 : Int64
+zero64 =
+    0
+
+
+ten64 : Int64
+ten64 =
+    10
+
+
+zero32 : UInt32
+zero32 =
+    0
+
+
+ten32 : UInt32
+ten32 =
+    10
+
+
+zero64u : UInt64
+zero64u =
+    0
+
+
+ten64u : UInt64
+ten64u =
+    10

@@ -1,0 +1,19 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The (++) operator cannot append these two values:
+
+34|>                    |> Task.andThen (\_ -> Source.close source)
+35|>                    ++ Task.map (\_ -> { index = index, source = source })
+
+I already figured out that the left side of (++) is:
+
+    Task x a -> Task x {}
+
+This `map` call produces:
+
+    Task x a -> Task x { index : Int, source : Source Int }
+
+Hint: Looks like fields index and source are missing.
+
+
+Detected problems in 1 module.

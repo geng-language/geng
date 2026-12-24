@@ -1622,4 +1622,7 @@ the day the work lands.
 extraction happens once rather than once per case. It is git-ignored and safe to
 delete. Each workspace is warmed with a trivial compile at startup so that no
 case run ever sees the download chatter in the middle of the output it is
-comparing.
+comparing. Before a reject case, the workspace's `.geng/` is removed. It
+records the last case's local modules, and a report that suggests module
+names, such as MODULE NOT FOUND, would offer them
+(`docs/m4-self-host.md` §SH56).

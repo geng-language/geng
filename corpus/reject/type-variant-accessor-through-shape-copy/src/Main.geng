@@ -1,0 +1,42 @@
+module Main exposing (results)
+
+{-| `accept/accessor-through-shape-copy`, shortened, with one token changed so
+that it is refused with TYPE MISMATCH: “The (++) operator cannot append
+these two values”. Its report runs code of the binary's reports that no
+other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+type alias Output =
+    { text : String
+    }
+
+
+pick : Result String Output -> Result String String
+pick r =
+    Result.map .text r
+
+
+sizes : Maybe Output -> Maybe Int
+sizes m =
+    Maybe.map .size m
+
+
+named : Array { name : String, data : Int } -> Maybe Int
+named files =
+    Array.findFirst (\f -> f.name == "b") files
+        |> Maybe.map (\found -> found.value.data)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Result.map .text"
+      , value =
+            when pick (Ok { text = "hi", size = 2 }) is
+                Ok t ->
+                    t
+
+                Err e ->
+                    "Err " ++ e
+      }
+    , { name = "findFirst's .value", value = Maybe.withDefault -1 (named [ { name = "a", data = 1 }, { name = "b", data = 2 } ]) ++ String.fromInt }
+    ]

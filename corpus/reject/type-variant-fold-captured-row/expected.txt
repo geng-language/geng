@@ -1,0 +1,222 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+Something is off with the body of the `gatherWith` definition:
+
+227|>    { hypotheses =
+228|>        (Dict.values grown.chosen |> Array.sortBy .order |> Array.map .formula)
+229|>            ++ Array.mapAndKeepJust definitionOf reachedSums
+230|>            ++ Array.mapAndKeepJust definitionOf reachedDefined
+231|>        -- each fact any of whose conjuncts was chosen, as its chosen
+232|>        -- conjuncts: a record's invariant over N fields shows the one a
+233|>        -- goal reached, not all N (§WR19); a fact all of whose conjuncts
+234|>        -- were chosen is shown as written
+235|>        (Dict.values grown.chosen
+236|>            |> Array.sortBy .order
+237|>            |> Array.foldl (\h acc -> Dict.update h.index (\had -> Just (Array.pushLast h.formula (Maybe.withDefault [] had))) acc) Dict.empty
+238|>            |> Dict.foldl
+239|>                (\i parts acc ->
+240|>                    when Array.get i facts is
+241|>                        Just fact ->
+242|>                            if Array.length parts == Array.length fact.parts then
+243|>                                Array.pushLast fact acc
+244|>
+245|>                            else
+246|>                                Array.pushLast (factOf (All parts) fact.origin) acc
+247|>
+248|>                        Nothing ->
+249|>                            acc
+250|>                )
+251|>                []
+252|>        )
+253|>            ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
+254|>    }
+
+The body is a record of type:
+
+    { hypotheses : ? }
+
+But the type annotation on `gatherWith` says it should be:
+
+    { atoms : Array String
+    , facts : Array Fact
+    , hypotheses : Array Formula
+    , sums : Array String
+    }
+
+Hint: Looks like fields atoms, facts, and sums are missing.
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The (++) operator cannot append these two values:
+
+229|>            ++ Array.mapAndKeepJust definitionOf reachedSums
+230|>            ++ Array.mapAndKeepJust definitionOf reachedDefined
+231|>        -- each fact any of whose conjuncts was chosen, as its chosen
+232|>        -- conjuncts: a record's invariant over N fields shows the one a
+233|>        -- goal reached, not all N (§WR19); a fact all of whose conjuncts
+234|>        -- were chosen is shown as written
+235|>        (Dict.values grown.chosen
+236|>            |> Array.sortBy .order
+237|>            |> Array.foldl (\h acc -> Dict.update h.index (\had -> Just (Array.pushLast h.formula (Maybe.withDefault [] had))) acc) Dict.empty
+238|>            |> Dict.foldl
+239|>                (\i parts acc ->
+240|>                    when Array.get i facts is
+241|>                        Just fact ->
+242|>                            if Array.length parts == Array.length fact.parts then
+243|>                                Array.pushLast fact acc
+244|>
+245|>                            else
+246|>                                Array.pushLast (factOf (All parts) fact.origin) acc
+247|>
+248|>                        Nothing ->
+249|>                            acc
+250|>                )
+251|>                []
+252|>        )
+253|>            ++ Array.mapAndKeepJust (\a -> Dict.get a defined) reachedDefined
+
+I already figured out that the left side of (++) is:
+
+    Array Formula
+
+But this clashes with the right side, which is:
+
+    Array Fact
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This `fact` record does not have a `origin` field:
+
+246|                                 Array.pushLast (factOf (All parts) fact.origin) acc
+                                                                             ^^^^^^
+This is usually a typo. Here are the `fact` fields that are most similar:
+
+    { formula : Formula
+    }
+
+So maybe origin should be formula?
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This `fact` record does not have a `parts` field:
+
+242|                             if Array.length parts == Array.length fact.parts then
+                                                                            ^^^^^
+This is usually a typo. Here are the `fact` fields that are most similar:
+
+    { formula : Formula
+    }
+
+So maybe parts should be formula?
+
+-- TOO MANY ARGS ------------------------------------------------- src/Main.geng
+
+The `mapAndKeepJust` function expects 2 arguments, but it got 3 instead.
+
+230|>            ++ Array.mapAndKeepJust definitionOf reachedDefined
+231|         -- each fact any of whose conjuncts was chosen, as its chosen
+232|         -- conjuncts: a record's invariant over N fields shows the one a
+233|         -- goal reached, not all N (§WR19); a fact all of whose conjuncts
+234|         -- were chosen is shown as written
+235|         (Dict.values grown.chosen
+236|             |> Array.sortBy .order
+237|             |> Array.foldl (\h acc -> Dict.update h.index (\had -> Just (Array.pushLast h.formula (Maybe.withDefault [] had))) acc) Dict.empty
+238|             |> Dict.foldl
+239|                 (\i parts acc ->
+240|                     when Array.get i facts is
+241|                         Just fact ->
+242|                             if Array.length parts == Array.length fact.parts then
+243|                                 Array.pushLast fact acc
+244|
+245|                             else
+246|                                 Array.pushLast (factOf (All parts) fact.origin) acc
+247|
+248|                         Nothing ->
+249|                             acc
+250|                 )
+251|                 []
+252|         )
+
+Are there any missing commas? Or missing parentheses?
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The right side of (|>) needs to be a function so I can pipe arguments to it!
+
+195|                                 reachAll (Dict.keys (definitionOf a |> Maybe.map atomSet >= Maybe.withDefault (factorSet a))) withBack
+                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+But instead of a function, I am seeing:
+
+    Bool
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I need both sides of (>=) to be the same type:
+
+195|                                 reachAll (Dict.keys (definitionOf a |> Maybe.map atomSet >= Maybe.withDefault (factorSet a))) withBack
+                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The left side of (>=) is:
+
+    Maybe Formula -> Maybe (Dict String {})
+
+But the right side is:
+
+    Maybe (Dict String {}) -> Dict String {}
+
+I cannot compare different types though! Which side of (>=) is the problem?
+
+Hint: Use Maybe.withDefault to handle possible errors. Longer term, it is
+usually better to write out the full `when` though!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This function cannot handle the argument sent through the (|>) pipe:
+
+ 97|             facts
+ 98|>                |> Array.indexedMap
+ 99|>                    (\i fact ->
+100|>                        fact.parts
+101|>                            |> Array.indexedMap
+102|>                                (\j c ->
+103|>                                    { index = i
+104|>                                    }
+105|>                                )
+106|>                    )
+
+The argument is:
+
+    Array Fact
+
+But (|>) is piping it to a function that expects:
+
+    Array { c | formula : Formula, parts : Array a }
+
+Hint: Seems like a record field typo. Maybe parts should be formula?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+Something is off with the body of the `factOf` definition:
+
+56|     { formula = f, origin = origin, parts = Array.map (\c -> { formula = c, atoms = atomSet c }) conjuncts }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+The body is a record of type:
+
+    { formula : Formula
+    , origin : String
+    , parts : Array { atoms : Dict String {}, formula : Formula }
+    }
+
+But the type annotation on `factOf` says it should be:
+
+    Fact
+
+Hint: Seems like a record field typo. Maybe origin should be formula?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+
+Detected problems in 1 module.

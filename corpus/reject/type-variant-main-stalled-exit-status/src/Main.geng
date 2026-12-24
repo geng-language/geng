@@ -1,0 +1,20 @@
+module Main exposing (main)
+
+{-| `accept/main-stalled-exit-status`, shortened, with one token changed so that
+it is refused with TYPE MISMATCH: “The right side of (|>) needs to be a
+function so I can pipe arguments to it!”. Its report runs code of the
+binary's reports that no other case runs (`m4-self-host.md` §SH56,
+Dnene214).
+-}
+
+import Console
+import Source
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Console.write "before the wait\n"
+        |> Task.andThen (\_ -> Source.new)
+        |> Task.andThen Source.next
+        < Task.map (\_ -> {})

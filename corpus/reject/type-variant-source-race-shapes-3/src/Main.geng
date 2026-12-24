@@ -1,0 +1,74 @@
+module Main exposing (filled)
+
+{-| `accept/source-race-shapes`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The (++) operator cannot append these two
+values”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+count : Int
+count =
+    3000
+
+
+type alias Got =
+    { from : Int, item : Maybe Int }
+
+
+type alias Open =
+    { index : Int, source : Source Int }
+
+
+filled : Int -> Task x Open
+filled index =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Array.range 1 count
+                    |> Array.map (\n -> Source.emit source n)
+                    |> Task.sequence
+                    |> Task.andThen (\_ -> Source.close source)
+                    ++ Task.map (\_ -> { index = index, source = source })
+            )
+
+
+read : Open -> Task x Got
+read open =
+    Source.next open.source |> Task.map (\m -> { from = open.index, item = m })
+
+
+{-| The read takes its item, then tells the sibling, which fails as soon as it
+hears, and only then does the read's branch go on to finish. The race answers
+cancelled before it could hear. -}
+waited : (String -> Task Never {}) -> Task Never {}
+waited write =
+    Source.new
+        |> Task.andThen
+            (\told ->
+                filled 0
+                    |> Task.andThen
+                        (\open ->
+                            Task.race
+                                (read open
+                                    |> Task.andThen (\got -> Source.emit told 0 |> Task.map (\_ -> got))
+                                    |> Task.andThen (\got -> Source.emit told 0 |> Task.map (\_ -> describe got))
+                                )
+                                [ Source.next told |> Task.andThen (\_ -> Task.fail "the sibling failed") ]
+                                |> Task.onError Task.succeed
+                        )
+                    |> Task.andThen (\answer -> write ("waited: " ++ answer))
+            )
+
+
+describe : Got -> String
+describe got =
+    when got.item is
+        Just n ->
+            "item " ++ String.fromInt n
+
+        Nothing ->
+            "none"

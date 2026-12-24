@@ -1,0 +1,58 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This function cannot handle the argument sent through the (|>) pipe:
+
+103|                 (Task.parallel (Array.map work [ 1, 2, 3, 40 ])
+104|>                    |> Task.andThen
+105|>                        (\answers ->
+106|>                            say
+107|>                                (String.join "; "
+108|>                                    (Array.map
+109|>                                        (\a -> String.fromInt a.total ++ " " ++ String.fromInt a.foundx ++ " " ++ String.fromInt (a.echo 100))
+110|>                                        answers
+111|>                                    )
+112|>                                )
+113|>                        )
+114|                 )
+
+The argument is:
+
+    Task String (Array.Array { echo : Int -> Int, found : Int, total : Int })
+
+But (|>) is piping it to a function that expects:
+
+    Task
+        String
+        (
+        Array.Array
+            { a | echo : number -> Int, found : Int, foundx : Int, total : Int }
+        )
+
+Hint: Seems like a record field typo. Maybe foundx should be found?
+
+Hint: Can more type annotations be added? Type annotations always help me give
+more specific messages, and I think they could help a lot in this case!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+Something is off with the body of the `work` definition:
+
+ 95|>                    Task.succeed {}
+ 96|>                        |> Task.map
+ 97|>                            (\_ ->
+ 98|>                                { total = Array.foldl (+) 0 (Array.map (\k -> k * n) (Array.range 1 1000))
+ 99|>                                }
+100|>                            )
+
+The body is:
+
+    Task String { total : Int }
+
+But the type annotation on `work` says it should be:
+
+    Task String { echo : Int -> Int, found : Int, total : Int }
+
+Hint: Looks like fields echo and found are missing.
+
+
+Detected problems in 1 module.

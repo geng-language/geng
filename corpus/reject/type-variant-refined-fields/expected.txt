@@ -1,0 +1,35 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+This `if` condition does not evaluate to a boolean value, True or False.
+
+31|>    if move.index + 1 / Array.length move.items then
+32|         Array.pushLast (apply move) seen
+33|
+34|     else
+35|         walk (next move) (Array.pushLast (apply move) seen)
+
+It is:
+
+    Int
+
+But I need this `if` condition to be a Bool value.
+
+Hint: Geng does not have “truthiness” such that ints and strings and arrays are
+automatically converted to booleans. Do that conversion explicitly!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The (/) operator is specifically for floating-point division:
+
+31|     if move.index + 1 / Array.length move.items then
+                            ^^^^^^^^^^^^^^^^^^^^^^^
+The right side of (/) must be a Float, but I am seeing an Int. I recommend:
+
+toFloat for explicit conversions     (toFloat 5 / 2) == 2.5
+(//)    for integer division         (5 // 2)        == 2
+
+Note: Read `geng help hint implicit-casts` to learn why Geng does not implicitly
+convert Ints to Floats.
+
+
+Detected problems in 1 module.

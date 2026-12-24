@@ -1,0 +1,42 @@
+module Main exposing (counts)
+
+{-| `accept/node-signals`, shortened, with one token changed so that it is
+refused with INFINITE TYPE: “I am inferring a weird self-referential type
+for before”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Node
+import Source exposing (Source)
+import Task exposing (Task)
+@extern(js, "Signal", "listeners")
+listeners : String -> Task x Int
+
+
+counts : Task Never String
+counts =
+    withSource
+        (\events ->
+            listeners "SIGINT"
+                |> Task.andThen
+                    (\before ->
+                        Node.onSignalInterrupt events "a"
+                            |> Task.andThen
+                                (\a ->
+                                    Node.onSignalInterrupt events "b"
+                                        |> Task.andThen
+                                            (\b ->
+                                                [ listeners "SIGINT"
+                                                ]
+                                                    |> Task.sequence
+                                            )
+                                )
+                            |> Task.map (\after -> Array.map (\n -> String.fromInt (n |> before)) (Array.pushFirst before after) |> String.join " ")
+                    )
+        )
+
+
+withSource : (Source String -> Task Never String) -> Task Never String
+withSource use =
+    Source.new
+        |> Task.andThen (\source -> Task.finally (Source.close source) (use source))

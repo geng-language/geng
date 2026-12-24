@@ -1,0 +1,172 @@
+module Main exposing (run)
+
+{-| `accept/task-parallel`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “This function cannot handle the argument sent
+through the (|>) pipe”. Its report runs code of the binary's reports that no
+other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Array
+import Dict exposing (Dict)
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| D373: `Task.parallel` means exactly what `Task.concurrent` means, and
+differs only in where its children run. On the BEAM each child is a scheduler
+depends on how two running children interleave (P7, §N7.3).
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                |> Task.onError (\error -> say ("caught: " ++ error))
+                |> Task.onError never
+
+        -- A fence: a source nobody emits into, which one child closes and
+        -- another waits on.
+        fenced : (Source {} -> Task String a) -> Task String a
+        fenced body =
+            Task.bracket Source.new Source.close body
+
+        opened : Source {} -> Task x {}
+        opened gate =
+            Source.next gate |> Task.map (\_ -> {})
+
+        -- Long enough that only a cancellation ends it.
+        blocked : Task x {}
+        blocked =
+            Process.sleep 5000 |> Task.onError never
+
+        held : String -> Task String a -> Task String a
+        held name body =
+            Task.bracket (Task.succeed {})
+                (\_ -> write ("released " ++ name))
+                (\_ -> body)
+
+        empty : Task Never {}
+        empty =
+            Task.parallel []
+                |> Task.andThen (\results -> say ("[] answers " ++ String.fromInt (Array.length results) ++ " results"))
+
+        -- The first child cannot finish before the last has closed the gate,
+        -- so the children finish last-first and the answer is still in the
+        -- order they were given.
+        ordered : Task Never {}
+        ordered =
+            caught
+                (fenced
+                    (\gate ->
+                        Task.parallel
+                            [ opened gate |> Task.map (\_ -> "first")
+                            ]
+                    )
+                    |> Task.andThen (\names -> say (String.join ", " names))
+                )
+
+        -- What a child captures and what it answers cross a process on the
+        -- BEAM: a dictionary, a function and a record of both kinds of value.
+        copied : Task Never {}
+        copied =
+            let
+                table : Dict String Int
+                table =
+                    Array.foldl (\n d -> Dict.set ("k" ++ String.fromInt n) (n * n) d) Dict.empty (Array.range 1 1000)
+
+                look : String -> Int
+                look key =
+                    Dict.get key table |> Maybe.withDefault -1
+
+                work : Int -> Task String { total : Int, found : Int, echo : Int -> Int }
+                work n =
+                    Task.succeed {}
+                        |> Task.map
+                            (\_ ->
+                                { total = Array.foldl (+) 0 (Array.map (\k -> k * n) (Array.range 1 1000))
+                                }
+                            )
+            in
+            caught
+                (Task.parallel (Array.map work [ 1, 2, 3, 40 ])
+                    |> Task.andThen
+                        (\answers ->
+                            say
+                                (String.join "; "
+                                    (Array.map
+                                        (\a -> String.fromInt a.total ++ " " ++ String.fromInt a.foundx ++ " " ++ String.fromInt (a.echo 100))
+                                        answers
+                                    )
+                                )
+                        )
+                )
+
+        -- The failing child waits until the bracketed one has acquired, and
+        -- the release writes two lines, so a `parallel` that answered once the
+        -- handler had *started* would put the second one late.
+        cancelled : Task Never {}
+        cancelled =
+            caught
+                (fenced
+                    (\gate ->
+                        Task.parallel
+                            [ Task.bracket (Task.succeed {})
+                                (\_ ->
+                                    write "released, first line"
+                                        |> Task.andThen (\_ -> write "released, second line")
+                                )
+                                (\_ -> Source.close gate |> Task.andThen (\_ -> blocked))
+                            ]
+                    )
+                )
+
+        -- A scope inside a bracket inside a parallel child: cancelling the
+        -- child finishes with its inner scope before the child's own handler,
+        -- both over there, and then the failure is the answer here.
+        nested : Task Never {}
+        nested =
+            caught
+                (fenced
+                    (\gate ->
+                        Task.parallel
+                            [ held "outer"
+                                (Task.concurrent [ held "inner" (Source.close gate |> Task.andThen (\_ -> blocked)) ]
+                                    |> Task.map (\_ -> {})
+                                )
+                            ]
+                    )
+                )
+
+        -- A race cancels a whole parallel from outside, and the race's
+        -- answer waits for the release in the child.
+        raced : Task Never {}
+        raced =
+            caught
+                (fenced
+                    (\gate ->
+                        Task.race
+                            (Task.parallel [ held "the raced child" (Source.close gate |> Task.andThen (\_ -> blocked)) ]
+                                |> Task.map (\_ -> {})
+                            )
+                            [ opened gate |> Task.andThen (\_ -> Task.fail "the race's deadline") ]
+                    )
+                )
+    in
+    section "empty" empty
+        |> Task.andThen (\_ -> section "argument order" ordered)
+        |> Task.andThen (\_ -> section "captures and answers" copied)
+        |> Task.andThen (\_ -> section "cancelled sibling" cancelled)
+        |> Task.andThen (\_ -> section "nested scope" nested)
+        |> Task.andThen (\_ -> section "raced" raced)

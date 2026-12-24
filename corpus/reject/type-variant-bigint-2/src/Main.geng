@@ -1,0 +1,98 @@
+module Main exposing (results)
+
+{-| `accept/bigint`, shortened, with one token changed so that it is refused
+with TYPE MISMATCH: “The (/) operator is specifically for floating-point
+division”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import BigDecimal
+import BigInt
+import Dict
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        two128 =
+            BigInt.shiftLeftBy 128 1
+
+        big =
+            BigInt.shiftLeftBy 100 1 + 12345
+
+        divisor =
+            negate (BigInt.shiftLeftBy 40 1 + 7)
+
+        str =
+            BigInt.toString
+
+        strs xs =
+            String.join " " (Array.map str xs)
+
+        maybeStr m =
+            when m is
+                Just x ->
+                    str x
+
+                Nothing ->
+                    "Nothing"
+
+        named : BigInt -> String
+        named x =
+            when x is
+                0 ->
+                    "zero"
+
+                340282366920938463463374607431768211456 ->
+                    "2^128"
+
+                _ ->
+                    "other"
+
+        factorial n =
+            Array.foldl (\i acc -> acc * BigInt.fromInt i) 1 (Array.range 1 n)
+
+        decimal a b =
+            when { x = BigDecimal.fromString a, y = BigDecimal.fromString b } is
+                { x = Just x, y = Just y } ->
+                    { sum = BigDecimal.toString (BigDecimal.add x y)
+                    }
+
+                _ ->
+                    { sum = "?", quotient = "?" }
+    in
+    [ { name = "2 ^ 200", value = str (2 ^ 200) }
+    , { name = "quotRemBy across 2^64"
+      , value =
+            when BigInt.quotRemBy divisor big is
+                Just qr ->
+                    strs [ qr.quotient, qr.remainder ]
+
+                Nothing ->
+                    "Nothing"
+      }
+    , { name = "divModBy across 2^64"
+      , value =
+            when BigInt.divModBy divisor big is
+                Just qm ->
+                    strs [ qm.quotient, qm.modulus ]
+
+                Nothing ->
+                    "Nothing"
+      }
+    , { name = "fits"
+      , value =
+            String.join " "
+                (Array.map
+                    (\b ->
+                        if b then
+                            "True"
+
+                        else
+                            "False"
+                    )
+                    [ BigInt.fitsSigned 64 (BigInt.shiftLeftBy 63 1), BigInt.fitsSigned 64 (negate (BigInt.shiftLeftBy 63 1)), BigInt.fitsUnsigned 128 two128 ]
+                )
+      }
+    , { name = "BigDecimal 1.50 + 2.25, 1.50 / 2.25", value = (\d -> d.sum / " " ++ d.quotient) (decimal "1.50" "2.25") }
+    ]

@@ -1,0 +1,42 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+Something is off with the body of the `operands` definition:
+
+26|>    { call = max 0 (if flag then a else 1)
+27|>    , record = { a = 0, b = if flag then b else [] }
+28|>    }
+
+The body is a record of type:
+
+    { call : Int, record : { a : number, b : ? } }
+
+But the type annotation on `operands` says it should be:
+
+    { call : Int
+    , ctor : Maybe Int
+    , items : Array Int
+    , record : { a : Int, b : Int }
+    }
+
+Hint: Looks like fields ctor and items are missing.
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd branch of this `if` does not match all the previous branches:
+
+27|     , record = { a = 0, b = if flag then b else [] }
+                                                    ^^
+The 2nd branch is an array of type:
+
+    Array a
+
+But all the previous branches result in:
+
+    Int
+
+Hint: All branches in an `if` must produce the same type of values. This way, no
+matter which branch we take, the result is always a consistent shape. Read
+`geng help hint custom-types` to learn how to “mix” types.
+
+
+Detected problems in 1 module.

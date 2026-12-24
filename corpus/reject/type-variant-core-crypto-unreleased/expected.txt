@@ -1,0 +1,45 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd argument to `foldl` is not what I expect:
+
+24|                 Array.foldl
+25|                     (\task acc -> acc <= Task.andThen (\_ -> task |> Task.andThen write))
+26|>                    (Task.succeed {})
+27|                     tasks
+
+This `succeed` call produces:
+
+    Task x {}
+
+But `foldl` needs the 2nd argument to be:
+
+    Task Never a -> Task Never {}
+
+Hint: I always figure out the argument types from left to right. If an argument
+is acceptable, I assume it is “correct” and move on. So the problem may actually
+be in one of the previous arguments!
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 1st argument to `foldl` is not what I expect:
+
+24|                 Array.foldl
+25|>                    (\task acc -> acc <= Task.andThen (\_ -> task |> Task.andThen write))
+26|                     (Task.succeed {})
+27|                     tasks
+
+This argument is an anonymous function of type:
+
+    Task Never String -> (Task Never a -> Task Never {}) -> Bool
+
+But `foldl` needs the 1st argument to be:
+
+    Task Never String
+    -> (Task Never a -> Task Never {})
+    -> Task Never a
+    -> Task Never {}
+
+Hint: It looks like it takes too few arguments. I was expecting 1 more.
+
+
+Detected problems in 1 module.

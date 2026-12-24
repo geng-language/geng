@@ -1,0 +1,67 @@
+module Main exposing (run)
+
+{-| `accept/core-time`, shortened, with one token changed so that it is refused
+with TOO MANY ARGS: “The `Nothing` value is not a function, but it was given
+1 argument”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Process
+import Task exposing (Task)
+import Time
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    Time.now
+        |> Task.andThen
+            (\before ->
+                write ("the clock is past 2026-09-15: " ++ yesNo (Time.posixToMillis before > 1789430400000))
+                    |> Task.andThen (\_ -> Process.sleep 20)
+                    |> Task.andThen (\_ -> Time.now)
+                    |> Task.andThen
+                        (\after ->
+                            write
+                                ("a sleep of 20 ms lets 15 pass: "
+                                    ++ yesNo (Time.posixToMillis after - Time.posixToMillis before >= 15)
+                                )
+                        )
+            )
+        |> Task.andThen (\_ -> Time.here)
+        |> Task.andThen
+            (\zone ->
+                let
+                    -- The zone's offset at the start of 1970, read as the
+                    -- time of day there. A zone from `here` has its rules
+                    -- since Dnene88 (time-zones.md), so this is the 1970
+                    -- offset, not today's; it was whole quarter hours in
+                    -- every zone but Monrovia's (-0:44:30 until 1972).
+                    offset =
+                        Time.toHour zone (Time.millisToPosix 0) * 60
+                            + Time.toMinute zone (Time.millisToPosix 0)
+                in
+                Nothing ("here's offset is whole quarter hours: " ++ yesNo ((offset // 15) * 15 == offset))
+            )
+        |> Task.andThen (\_ -> Time.getZoneName)
+        |> Task.andThen
+            (\name ->
+                write
+                    ("the zone is named: "
+                        ++ (when name is
+                                Time.Name n ->
+                                    yesNo (not (String.isEmpty n))
+
+                                Time.Offset _ ->
+                                    "no, an offset"
+                           )
+                    )
+            )
+
+
+yesNo : Bool -> String
+yesNo b =
+    if b then
+        "yes"
+
+    else
+        "no"

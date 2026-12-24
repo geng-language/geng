@@ -1,0 +1,35 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The right side of (|>) needs to be a function so I can pipe arguments to it!
+
+17|     Console.write "before the wait\n"
+18|         |> Task.andThen (\_ -> Source.new)
+19|>        |> Task.andThen Source.next
+20|>        < Task.map (\_ -> {})
+
+But instead of a function, I am seeing:
+
+    Bool
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+I need both sides of (<) to be the same type:
+
+19|>        |> Task.andThen Source.next
+20|>        < Task.map (\_ -> {})
+
+The left side of (<) is:
+
+    Task x (Source.Source msg) -> Task x (Maybe msg)
+
+But the right side is:
+
+    Task x (Source.Source msg) -> Task x {}
+
+I cannot compare different types though! Which side of (<) is the problem?
+
+Hint: Use Maybe.withDefault to handle possible errors. Longer term, it is
+usually better to write out the full `when` though!
+
+
+Detected problems in 1 module.

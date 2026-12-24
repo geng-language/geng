@@ -1,0 +1,47 @@
+module Main exposing (push)
+
+{-| `accept/gc-leftover-words`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “This `back` record does not have a `head`
+field”. Its report runs code of the binary's reports that no other case runs
+(`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Console
+import Task exposing (Task)
+
+
+{-| A terminal's scrollback in small: each row a short `String`, gathered
+into pages of 256 with `pushLast`, and the pages kept in a ring of 400 with
+memory catches that.
+-}
+pageRows : Int
+pageRows =
+    256
+
+
+ringPages : Int
+ringPages =
+    400
+
+
+type alias Back =
+    { ring : Array (Array String)
+    }
+
+
+push : String -> Back -> Back
+push line back =
+    let
+        page =
+            Array.pushLast line back.page
+    in
+    if Array.length page < pageRows then
+        { back | page = page }
+
+    else if Array.length back.ring < ringPages then
+        { back | ring = Array.pushLast page back.ring, page = [] }
+
+    else
+        { back
+            | ring = Array.set back.head page back.ring
+        }

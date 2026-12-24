@@ -1,0 +1,36 @@
+module Main exposing (results)
+
+{-| `accept/bool-short-circuit`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The (//) operator is specifically for integer
+division”. Its report runs code of the binary's reports that no other case
+runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "False && todo", value = showBool (False && Debug.todo "&& evaluated its right operand") }
+    , { name = "toFloat, halved", value = String.fromFloat (toFloat 7 / 2) ++ " " ++ String.fromFloat (toFloat -2147483647 // 2) }
+    ]
+
+
+isEmpty : Array Int -> Bool
+isEmpty array =
+    Array.length array == 0
+
+
+showBool : Bool -> String
+showBool b =
+    if b then
+        "T"
+
+    else
+        "F"
+
+
+{-| The four answers, in the order TT TF FT FF.
+-}
+table : (Bool -> Bool -> Bool) -> String
+table f =
+    [ f True True, f True False, f False True, f False False ]
+        |> Array.map showBool
+        |> String.join ""

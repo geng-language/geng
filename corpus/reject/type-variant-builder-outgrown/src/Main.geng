@@ -1,0 +1,113 @@
+module Main exposing (results)
+
+{-| `accept/builder-outgrown`, shortened, with one token changed so that it is
+refused with TYPE MISMATCH: “The 2nd branch of this `when` does not match
+all the previous branches”. Its report runs code of the binary's reports
+that no other case runs (`m4-self-host.md` §SH56, Dnene214).
+-}
+
+import Array.Builder as Builder exposing (Builder)
+import Math exposing (round)
+
+
+pushes : Int -> Int -> (taken b : Builder Float) -> Builder Float
+pushes from n b =
+    Array.foldl (\i acc -> Builder.pushLast (toFloat (modBy 997 (i * 7 + 3))) acc) b (Array.range from (n - 1))
+
+
+inTurns : Int -> Int -> (taken a : Builder Float) -> (taken b : Builder Float) -> { a : Builder Float, b : Builder Float }
+inTurns from n a b =
+    Array.foldl (\i acc -> { a = Builder.pushLast (toFloat (modBy 991 i)) acc.a, b = Builder.pushLast (toFloat (modBy 983 (n - i))) acc.b }) { a = a, b = b } (Array.range from (n - 1))
+
+
+sum : Builder Float -> Int
+sum b =
+    round (Array.foldl (+) 0 (Builder.slice 0 (Builder.length b) b))
+
+
+at : Int -> Builder Float -> Int
+at i b =
+    round (Maybe.withDefault -1 (Builder.get i b))
+
+
+{-| Allocation over whatever was given back: a builder of its own, grown
+the same way, and its sum. -}
+churn : Int -> Int
+churn seed =
+    sum (pushes 0 4500 (Builder.empty 1)) + seed
+
+
+points : Int -> Int -> (taken b : Builder { x : Int, y : Int }) -> Builder { x : Int, y : Int }
+points from n b =
+    Array.foldl (\i acc -> Builder.pushLast { x = i, y = 2 * i } acc) b (Array.range from (n - 1))
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "one builder grown a push at a time"
+      , value =
+            let
+                b =
+                    pushes 0 4800 (Builder.empty 1)
+
+                c =
+                    churn 0
+            in
+            String.fromInt (sum b) ++ " " ++ String.fromInt (at 0 b) ++ " " ++ String.fromInt (at 4799 b) ++ " " ++ String.fromInt c
+      }
+    , { name = "a builder made from an array and grown, the array read after"
+      , value =
+            let
+                a =
+                    Array.initialize 4200 1 toFloat
+
+                b =
+                    pushes 0 4300 (Builder.fromArray a)
+
+                c =
+                    churn 1
+            in
+            String.fromInt (round (Array.foldl (+) 0 a)) ++ " " ++ String.fromInt (Array.length a) ++ " " ++ String.fromInt (sum b) ++ " " ++ String.fromInt c
+      }
+    , { name = "a builder copied and the copy grown, the first read after"
+      , value =
+            let
+                b =
+                    pushes 0 4300 (Builder.empty 1)
+
+                d =
+                    pushes 0 4300 (Builder.copy b)
+
+                c =
+                    churn 2
+            in
+            String.fromInt (sum b) ++ " " ++ String.fromInt (Builder.length b) ++ " " ++ String.fromInt (sum d) ++ " " ++ String.fromInt c
+      }
+    , { name = "a builder of records grown, its buffers left to the collector"
+      , value =
+            let
+                b =
+                    points 0 4400 (Builder.empty 1)
+
+                c =
+                    churn 3
+            in
+            when Builder.get 4399 b is
+                Just p ->
+                    String.fromInt p.x && " " ++ String.fromInt p.y ++ " " ++ String.fromInt (Builder.length b) ++ " " ++ String.fromInt c
+
+                Nothing ->
+                    "missing"
+      }
+    , { name = "a builder grown as a fold's accumulator"
+      , value =
+            let
+                b =
+                    Array.foldl (\i acc -> Builder.pushLast (toFloat (modBy 977 (i * 3))) acc) (Builder.empty 1) (Array.range 1 4700)
+
+                c =
+                    churn 4
+            in
+            String.fromInt (sum b) ++ " " ++ String.fromInt (at 4699 b) ++ " " ++ String.fromInt c
+      }
+    ]
