@@ -16,8 +16,8 @@ answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
 answered (Dgmk120), §TU21 its writer, and §TU22 its probe. §TU23 surveys
 layer 2, the screen, and asks Q16 to Q19, which §TU23.7 answers (Dgmk121).
 §TU24 builds layer 2. §TU25 surveys layer 4, `TermUi`, and asks Q20 to Q24,
-which §TU25.8 answers (Dgmk122). §TU26 builds layer 4, and §TU27 its
-first three leftovers.
+which §TU25.8 answers (Dgmk122). §TU26 builds layer 4, §TU27 its
+first three leftovers, and §TU28 its property test against `vt`.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -3138,10 +3138,84 @@ cover for them.
 
 ### TU27.4 · What is left
 
-§TU26.5's other items: the random tree against `vt`, the inbox replayed
-by the simulator, `pty.py` in a gate, and puritty's settings. And two that
-this work raised:
+§TU26.5's other items: the random tree against `vt` (built in §TU28), the
+inbox replayed by the simulator, `pty.py` in a gate, and puritty's settings.
+And three that this work raised:
 - placing the cursor, or selecting, with the mouse in an input;
 - a click or a drag on a scrollbar;
 - copying a selection out by OSC 52.
+
+
+## TU28 · Random views against `vt`, built, 2026-12-24
+
+§TU25.6's property test, the first of §TU27.4's items, in
+`tests/src/Test/UiTree.geng` (geng-language/terminal 017027e).
+
+### TU28.1 · What it does
+
+- **A case is seeded** (20261224). It is made of:
+  - a size, from 1 by 1 to 40 by 10;
+  - two views, three levels deep, of every node: text and paragraphs with
+    wide and combining characters and new lines, rows and columns of each
+    kind of part, blocks with and without a border and a title, a layer
+    centered over another, backgrounds, `focusable`, `onClick` and
+    `onScroll`, lists with and without a scrollbar and `keep`, scrolls
+    with and without one, and inputs;
+  - a script of up to 14 steps: Tab and Shift-Tab, the moving keys, Shift
+    with them, Backspace, Delete and Enter, characters, pastes, clicks and
+    wheel notches anywhere on the screen, and a swap to the other view.
+- **The ids come from five**, so that a view may draw one twice, and the
+  other view may draw an id again or not at all.
+- **The script is run as the loop runs it.** Each event is handled
+  against the frame drawn before it, an input's value is kept as the
+  program's, the view is drawn again, and `Render.render` writes the new
+  frame over the last into one `vt`.
+- **After every step:**
+  - the screen `vt` shows is the one layer 2's reference writer gives for
+    the runtime's buffer, fed to a new `vt`, cell by cell and style by
+    style;
+  - the cursor is where the runtime put it, and hidden when it put none;
+  - a second draw of the same view, with the runtime the first left,
+    gives the same cells and cursor.
+- **200 cases** take 2 s on node.
+
+### TU28.2 · What the cases reach
+
+Measured on 150 cases of the generator before its last widening:
+- 1001 steps in all;
+- a node focused after 557 of them, and the cursor shown after 196;
+- 53 messages, and inputs edited in 26 cases;
+- an id drawn twice in 10 cases.
+
+The first view was blank in 49 of the 150. They are edge cases kept on
+purpose: a 1 by 1 screen, a wide character with no room, a list with no
+items. A size of 40 by 10 was added after this count, to make them fewer.
+
+### TU28.3 · Tested
+
+Five mutations aimed at it, all caught by it:
+- the renderer not moving the cursor;
+- the renderer not hiding the cursor;
+- the renderer starting its moves from the top left rather than where the
+  last frame left the cursor;
+- a list's top creeping down a row on each draw;
+- a scroll's top doing the same.
+
+The first three are also caught by layer 2's own tests, and the last two
+by §TU26's widget tests. The property is the first test that runs every
+widget and every event together through the loop's own path. The suite
+holds 178 on node, the BEAM and native.
+
+### TU28.4 · What it found natively
+
+Case 87 failed only natively, at its eighth step. The screen had the right
+text and none of its blue background. A step built its record as
+`next = { term = Vt.feed bytes run.term, ..., wrong = Nothing }`. That `let`
+generalizes, and `Core.Pass.Mono` made two copies of it, each feeding the
+frame into the term in place: a `{}` one for `next.term` and a
+`Maybe String` one for `check c next`. The renderer and `vt` were right. It
+was a compiler bug, and 0.1.0 has it too. `main` fixed it as Dgmk123
+(`m3-sweep.md` §SW47) with `accept/generalized-let-written-in-place`, and
+`0.1_fixes` carries the same fix for 0.1.1. This branch has it by the merge
+of `main`, and the property passes natively with it.
 
