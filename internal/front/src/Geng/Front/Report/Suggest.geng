@@ -1,0 +1,125 @@
+module Geng.Front.Report.Suggest exposing (distance, rank, sort, toLower)
+
+{-| `Reporting/Suggest.hs`: names that look like the one the program used
+(geng-lang `m4-self-host.md` §SH58).
+
+`distance` is `edit-distance` 0.2.2.1's `restrictedDamerauLevenshteinDistance`
+at its default costs, the optimal string alignment distance: insertions,
+deletions, substitutions, and a swap of two neighbors, each 1, no
+substring edited twice. `sort` and `rank` are stable, as `sortOn` is.
+
+GHC's `toLower` is Unicode's simple lowercase mapping; here it is
+`String.toLower` on each character where that gives one character, and
+`i` for U+0130, the one character whose full lowercase is longer. The two
+then differ only on the 55 codepoints that gained a lowercase after GHC's
+Unicode, which the front's, `core`'s 17.0, has (§SH58).
+
+@docs distance, sort, rank, toLower
+
+-}
+
+
+{-| -}
+distance : String -> String -> Int
+distance left right =
+    let
+        a =
+            String.toArray left
+
+        b =
+            String.toArray right
+
+        lb =
+            Array.length b
+
+        first =
+            Array.initialize (lb + 1) 0 identity
+
+        step i ac state =
+            let
+                row =
+                    Array.indexedFoldl
+                        (\j bc acc ->
+                            let
+                                cost =
+                                    if ac == bc then
+                                        0
+
+                                    else
+                                        1
+
+                                above =
+                                    at (j + 1) state.previous
+
+                                diagonal =
+                                    at j state.previous
+
+                                leftOf =
+                                    at j acc
+
+                                best =
+                                    min (min (above + 1) (leftOf + 1)) (diagonal + cost)
+
+                                swapped =
+                                    if i > 0 && j > 0 && Array.get (i - 1) a == Just bc && Array.get (j - 1) b == Just ac then
+                                        min best (at (j - 1) state.beforePrevious + 1)
+
+                                    else
+                                        best
+                            in
+                            Array.pushLast swapped acc
+                        )
+                        [ i + 1 ]
+                        b
+            in
+            { beforePrevious = state.previous, previous = row }
+    in
+    Array.indexedFoldl step { beforePrevious = first, previous = first } a
+        |> .previous
+        |> at lb
+
+
+at : Int -> Array Int -> Int
+at i row =
+    Array.get i row |> Maybe.withDefault 0
+
+
+{-| GHC's `toLower`, character by character. -}
+toLower : String -> String
+toLower string =
+    String.map
+        (\c ->
+            if c == '\u{0130}' then
+                'i'
+
+            else
+                when String.popFirst (String.toLower (String.fromChar c)) is
+                    Just { first, rest } ->
+                        if String.isEmpty rest then
+                            first
+
+                        else
+                            c
+
+                    Nothing ->
+                        c
+        )
+        string
+
+
+{-| The values, closest to the target first. -}
+sort : String -> (a -> String) -> Array a -> Array a
+sort target toString values =
+    rank target toString values |> Array.map .value
+
+
+{-| The values with their distances, closest first. -}
+rank : String -> (a -> String) -> Array a -> Array { rank : Int, value : a }
+rank target toString values =
+    let
+        lowered =
+            toLower target
+    in
+    values
+        |> Array.map (\v -> { rank = distance lowered (toLower (toString v)), value = v })
+        |> Array.sortBy .rank

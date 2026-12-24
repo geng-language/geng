@@ -32,3 +32,19 @@ Each program prints every document four ways:
 The two outputs are compared document by document. The run lists how
 many differ in each rendering, and the first five documents that differ.
 The outputs are kept as `haskell.out` and `geng.out`.
+
+**The strings** (§SH58). The same run holds what the reports' suggestions
+and paragraphs are made with. There are as many of each as there are
+documents:
+
+- `Geng.Front.Report.Suggest.distance` on pairs of names, most of them
+  near misses with a few edits, swaps among them. It is held against
+  `edit-distance` 0.2.2.1's `restrictedDamerauLevenshteinDistance` at its
+  default costs.
+- `Geng.Front.Report.Doc.words` on strings with every kind of space, some
+  of which GHC's `isSpace` and Unicode's White_Space disagree on. It is
+  held against Haskell's `words`.
+- `Suggest.toLower` on every codepoint, against GHC's `toLower`. A
+  codepoint the front lowers and GHC's Unicode has not assigned is
+  counted apart: it is the difference between the two Unicode versions,
+  not between the two mappings.

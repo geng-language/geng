@@ -28,6 +28,7 @@ Step 4.2: the fingerprints that name the caches.
 """
 
 import argparse
+import collections
 import concurrent.futures
 import json
 import os
@@ -194,6 +195,103 @@ def capture_cases(jobs: int, only: list[str]) -> list[str]:
         return [p for p in ex.map(one, cases) if p]
 
 
+# The three ways the binary writes a refused build's reports (Dnene215):
+# plain, as to a pipe; colored, as to a terminal or with FORCE_COLOR set and
+# not 0; and as --report=json writes them. An empty NO_COLOR is no NO_COLOR.
+REPORT_MODES = {
+    "plain": ({"FORCE_COLOR": "0", "NO_COLOR": ""}, []),
+    "ansi": ({"FORCE_COLOR": "1", "NO_COLOR": ""}, []),
+    "json": ({"FORCE_COLOR": "0", "NO_COLOR": ""}, ["--report=json"]),
+}
+
+
+def capture_rejects(jobs: int, only: list[str]) -> list[str]:
+    """Each reject case the node target builds, built three times by the
+    binary from an empty cache, once in each of `REPORT_MODES`, its command
+    captured and what it wrote to standard error kept as
+    `binary.<mode>.txt` (§SH58). A case the command line refuses before the
+    binary runs has no command, and is not compared."""
+    home = WORK / "home"
+    os.environ["GENG_HOME"] = str(run.geng_home(home))
+    run.WORK = WORK / "corpus"
+    target = run.TARGETS["geng-hs"]
+    cases = [c for c in run.load_cases(["reject"]) if (not only or c.id in only) and run.runs_on(c, target) and all(f in target.features for f in c.requires)]
+    workers = max(1, min(jobs, len(cases)))
+    pool = [run.Workspace(target, i, root=WORK / "corpus") for i in range(workers)]
+    free = list(pool)
+
+    def one(case: run.Case) -> str:
+        ws = free.pop()
+        try:
+            here = run.PackagesWorkspace(target, case) if case.packages or case.dependencies or case.application else ws
+            here.stage(case)
+            where = CAPTURES / case.kind / case.name
+            # A case's own packages have its own contents under a name and
+            # version another case's share, so each such case has a home of
+            # its own: one cache would keep only the last built.
+            own = home if here is ws else WORK / "homes" / case.name
+            if here is not ws:
+                shutil.rmtree(own, ignore_errors=True)
+            for mode, (variables, flags) in REPORT_MODES.items():
+                shutil.rmtree(here.dir / ".geng", ignore_errors=True)
+                env = {**(case.meta.get("build-env") or {}), **capture_env(where, own), **variables}
+                if here is not ws:
+                    env["GENG_HOME"] = str(run.geng_home(own))
+                try:
+                    proc = here.sh(target.compile_cmd(case.root_module, "/dev/null") + flags, 600, env)
+                except subprocess.TimeoutExpired:
+                    return f"{case.id}: timed out"
+                (where / f"binary.{mode}.txt").write_text(proc.stderr)
+                if mode == "plain":
+                    keep_details(here.dir, where)
+            return ""
+        finally:
+            free.append(ws)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        return [p for p in ex.map(one, cases) if p]
+
+
+def compare_reports(dirs: list[Path]) -> tuple[collections.Counter, list[str]]:
+    """Each reject capture's reports as the driver rendered them, against
+    the binary's in each mode: a count by outcome, and what differs. The
+    JSON names each module by its absolute path, which the driver reads
+    from the same command, so it is compared as it is."""
+    counts: collections.Counter = collections.Counter()
+    differ = []
+    for where in dirs:
+        if not (where / "binary.plain.txt").exists():
+            continue
+        label = where.relative_to(CAPTURES)
+        unported = where / "geng" / "report.unported.txt"
+        if unported.exists():
+            counts["not ported: " + " and ".join(unported.read_text().split())] += 1
+            continue
+        if not (where / "geng" / "report.plain.txt").exists():
+            # The binary refused the build after its modules compiled (an
+            # extern, a host export, a refinement, a `meant`): checks the
+            # front's build does not make yet.
+            counts["refused after the modules compiled"] += 1
+            continue
+        same = True
+        for mode in REPORT_MODES:
+            want = (where / f"binary.{mode}.txt").read_text()
+            got = (where / "geng" / f"report.{mode}.txt").read_text()
+            if want != got:
+                same = False
+                differ.append(f"{label} {mode}: {first_line_difference(want, got)}")
+        counts["the binary's in all three" if same else "differ"] += 1
+    return counts, differ
+
+
+def first_line_difference(want: str, got: str) -> str:
+    w, g = want.split("\n"), got.split("\n")
+    for i, (a, b) in enumerate(zip(w, g)):
+        if a != b:
+            return f"line {i + 1}: binary {a!r}, driver {b!r}"
+    return f"the binary's has {len(w)} lines, the driver's {len(g)}"
+
+
 def capture_scenarios() -> list[str]:
     """harness/cache.py's checks 7 and the interrupted build: two
     entrypoints sharing `Lib`, whose interface moves in a build of one of
@@ -312,6 +410,7 @@ def capture_tree(name: str, tree: bytes, project: str, memory: str) -> str:
 def capture(jobs: int, only: list[str], puritty: Path | None, compiler: bool) -> None:
     shutil.rmtree(CAPTURES, ignore_errors=True)
     problems = capture_cases(jobs, only)
+    problems += capture_rejects(jobs, only)
     if not only:
         problems += capture_scenarios()
     standard = [] if only else sorted(
@@ -586,7 +685,10 @@ def check(command: Path, text: str) -> tuple[list[str], list[str], tuple[int, in
                 same.append(label)
             else:
                 there = sorted(p.name for p in file.parent.glob("*.dat")) if file else []
-                differ.append(f"{label}: the cache has {there}")
+                # A dependency the binary refused to build (a reject case's
+                # own package, its error inside) left no file to compare.
+                if there or not (where / "binary.plain.txt").exists():
+                    differ.append(f"{label}: the cache has {there}")
     return same, differ, timing
 
 
@@ -649,6 +751,9 @@ def main() -> int:
             stepped += d
         print(f"{kind}: {agreed} of {agreed + len(stepped)} later builds recompiled what the binary did")
         differ += stepped
+        counts, reported = compare_reports(dirs)
+        print(f"{kind}: reports of {sum(counts.values())} refused builds: " + ", ".join(f"{n} {what}" for what, n in sorted(counts.items(), key=lambda kv: -kv[1])))
+        differ += reported
         for line in differ[: args.show]:
             print(f"   {line}")
         failed = failed or bool(differ)

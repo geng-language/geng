@@ -1,0 +1,361 @@
+module Geng.Front.Report.Code exposing
+    ( Next(..)
+    , Source
+    , nextLineStartsWithCloseCurly
+    , nextLineStartsWithKeyword
+    , toPair
+    , toSnippet
+    , toSource
+    , whatIsNext
+    )
+
+{-| `Reporting/Render/Code.hs`: the lines of source a report shows, their
+numbers, and the carets under the region (geng-lang `m4-self-host.md`
+§SH58).
+
+A source is its lines as Haskell's `lines` splits them, then an empty
+one. The binary numbers them with a 16-bit counter. Above ASCII, which
+letters are upper case, lower case or part of a name comes from the
+parser's table (`Geng.Front.Parser.Letters`), where the binary asks GHC's
+`Data.Char`.
+
+@docs Source, toSource, toSnippet, toPair, Next, whatIsNext, nextLineStartsWithKeyword, nextLineStartsWithCloseCurly
+
+-}
+
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Parser.Letters as Letters
+import Geng.Front.Parser.Symbol as Symbol
+import Geng.Front.Parser.Variable as Var
+
+
+type alias Region =
+    { start : { row : Int, col : Int }, end : { row : Int, col : Int } }
+
+
+{-| The source's lines, the first numbered 1. -}
+type Source
+    = Source (Array String)
+
+
+{-| -}
+toSource : String -> Source
+toSource source =
+    let
+        split =
+            String.split "\n" source
+
+        lines =
+            if Array.last split == Just "" then
+                Array.dropLast 1 split
+
+            else
+                split
+    in
+    Source (Array.pushLast "" lines)
+
+
+lineAt : Int -> Array String -> Maybe String
+lineAt row lines =
+    if row < 1 then
+        Nothing
+
+    else
+        Array.get (row - 1) lines
+
+
+-- SNIPPETS
+
+
+{-| The region's lines, with the part `highlight` names (or the whole
+region) marked, between the two documents. A region before the first
+line (row 0) shows no code. -}
+toSnippet : Source -> Region -> Maybe Region -> { before : Doc, after : Doc } -> Doc
+toSnippet source region highlight hint =
+    if region.start.row > 0 then
+        D.vcat [ hint.before, D.text "", render source region highlight, hint.after ]
+
+    else
+        D.vcat [ hint.before, D.text "", hint.after ]
+
+
+{-| Two regions: on one line, both marked under it; otherwise each
+shown, with a document between them. -}
+toPair : Source -> Region -> Region -> { oneStart : Doc, oneEnd : Doc } -> { twoStart : Doc, twoMiddle : Doc, twoEnd : Doc } -> Doc
+toPair (Source lines) r1 r2 one two =
+    if r1.start.row == r1.end.row && r1.end.row == r2.start.row && r2.start.row == r2.end.row then
+        let
+            lineNumber =
+                String.fromInt r1.start.row
+
+            spaces1 =
+                String.repeat (r1.start.col + String.count lineNumber + 1) " "
+
+            zigzag1 =
+                String.repeat (r1.end.col - r1.start.col) "^"
+
+            spaces2 =
+                String.repeat (r2.start.col - r1.end.col) " "
+
+            zigzag2 =
+                String.repeat (r2.end.col - r2.start.col) "^"
+
+            line =
+                lineAt r1.start.row lines |> Maybe.withDefault ""
+
+            code =
+                D.vcat
+                    [ D.append (D.text lineNumber) (D.append (D.text "| ") (D.text line))
+                    , D.hcat [ D.text spaces1, D.red (D.text zigzag1), D.text spaces2, D.red (D.text zigzag2) ]
+                    ]
+        in
+        D.vcat [ one.oneStart, D.text "", code, one.oneEnd ]
+
+    else
+        D.vcat
+            [ two.twoStart
+            , D.text ""
+            , render (Source lines) r1 Nothing
+            , two.twoMiddle
+            , D.text ""
+            , render (Source lines) r2 Nothing
+            , two.twoEnd
+            ]
+
+
+render : Source -> Region -> Maybe Region -> Doc
+render (Source lines) region maybeSubRegion =
+    let
+        relevant =
+            lines
+                |> Array.indexedMap (\i line -> { n = i + 1, line = line })
+                |> Array.dropFirst (region.start.row - 1)
+                |> Array.takeFirst (1 + region.end.row - region.start.row)
+
+        width =
+            Array.last relevant
+                |> Maybe.map (\l -> String.count (String.fromInt l.n))
+                |> Maybe.withDefault 0
+
+        smaller =
+            Maybe.withDefault region maybeSubRegion
+    in
+    when makeUnderline width region.end.row smaller is
+        Nothing ->
+            drawLines True width smaller relevant D.empty
+
+        Just underline ->
+            drawLines False width smaller relevant underline
+
+
+makeUnderline : Int -> Int -> Region -> Maybe Doc
+makeUnderline width realEndLine r =
+    if r.start.row /= r.end.row || r.end.row < realEndLine then
+        Nothing
+
+    else
+        let
+            spaces =
+                String.repeat (r.start.col + width + 1) " "
+
+            zigzag =
+                String.repeat (max 1 (r.end.col - r.start.col)) "^"
+        in
+        Just (D.append (D.text spaces) (D.red (D.text zigzag)))
+
+
+drawLines : Bool -> Int -> Region -> Array { n : Int, line : String } -> Doc -> Doc
+drawLines addZigZag width r lines finalLine =
+    D.vcat
+        (Array.map (\l -> addLineNumber addZigZag width r.start.row r.end.row l.n (D.text l.line)) lines
+            |> Array.pushLast finalLine
+        )
+
+
+addLineNumber : Bool -> Int -> Int -> Int -> Int -> Doc -> Doc
+addLineNumber addZigZag width start end n line =
+    let
+        number =
+            String.fromInt n
+
+        lineNumber =
+            String.repeat (width - String.count number) " " ++ number ++ "|"
+
+        spacer =
+            if addZigZag && start <= n && n <= end then
+                D.red (D.text ">")
+
+            else
+                D.text " "
+    in
+    D.append (D.text lineNumber) (D.append spacer line)
+
+
+-- WHAT IS NEXT
+
+
+{-| What the source has at a position. -}
+type Next
+    = Keyword String
+    | Operator String
+    | Close { name : String, char : Char }
+    | Upper { first : Char, rest : String }
+    | Lower { first : Char, name : String }
+    | Other (Maybe Char)
+
+
+{-| -}
+whatIsNext : Source -> Int -> Int -> Next
+whatIsNext (Source lines) row col =
+    when lineAt row lines is
+        Nothing ->
+            Other Nothing
+
+        Just line ->
+            when String.popFirst (String.dropFirst (col - 1) line) is
+                Nothing ->
+                    Other Nothing
+
+                Just { first = c, rest = cs } ->
+                    if isUpper c then
+                        Upper { first = c, rest = takeWhile isInner cs }
+
+                    else if isLower c then
+                        let
+                            name =
+                                String.pushFirst c (takeWhile isInner cs)
+                        in
+                        if Var.isReservedWord name then
+                            Keyword name
+
+                        else
+                            Lower { first = c, name = name }
+
+                    else if isSymbol c then
+                        Operator (String.pushFirst c (takeWhile isSymbol cs))
+
+                    else if c == ')' then
+                        Close { name = "parenthesis", char = ')' }
+
+                    else if c == ']' then
+                        Close { name = "square bracket", char = ']' }
+
+                    else if c == '}' then
+                        Close { name = "curly brace", char = '}' }
+
+                    else
+                        Other (Just c)
+
+
+takeWhile : (Char -> Bool) -> String -> String
+takeWhile keep string =
+    String.foldl
+        (\c acc ->
+            if acc.going && keep c then
+                { acc | taken = String.pushLast c acc.taken }
+
+            else
+                { acc | going = False }
+        )
+        { going = True, taken = "" }
+        string
+        |> .taken
+
+
+isUpper : Char -> Bool
+isUpper c =
+    let
+        code =
+            Char.toCode c
+    in
+    if code < 0x80 then
+        0x41 <= code && code <= 0x5A
+
+    else
+        Var.letterClass code == Letters.upper
+
+
+isLower : Char -> Bool
+isLower c =
+    let
+        code =
+            Char.toCode c
+    in
+    if code < 0x80 then
+        0x61 <= code && code <= 0x7A
+
+    else
+        Var.letterClass code == Letters.lower
+
+
+isInner : Char -> Bool
+isInner c =
+    let
+        code =
+            Char.toCode c
+    in
+    if code < 0x80 then
+        Char.isAlphaNum c || c == '_'
+
+    else
+        Var.letterClass code /= 0
+
+
+isSymbol : Char -> Bool
+isSymbol c =
+    Symbol.isBinopChar (Char.toCode c)
+
+
+leadingSpaces : String -> Int
+leadingSpaces line =
+    String.count (takeWhile (\c -> c == ' ') line)
+
+
+startsWithKeyword : String -> String -> Bool
+startsWithKeyword restOfLine keyword =
+    String.startsWith keyword restOfLine
+        && (when String.popFirst (String.dropFirst (String.count keyword) restOfLine) is
+                Nothing ->
+                    True
+
+                Just { first } ->
+                    not (isInner first)
+           )
+
+
+{-| -}
+nextLineStartsWithKeyword : String -> Source -> Int -> Maybe { row : Int, col : Int }
+nextLineStartsWithKeyword keyword (Source lines) row =
+    when lineAt (row + 1) lines is
+        Nothing ->
+            Nothing
+
+        Just line ->
+            let
+                spaces =
+                    leadingSpaces line
+            in
+            if startsWithKeyword (String.dropFirst spaces line) keyword then
+                Just { row = row + 1, col = 1 + spaces }
+
+            else
+                Nothing
+
+
+{-| -}
+nextLineStartsWithCloseCurly : Source -> Int -> Maybe { row : Int, col : Int }
+nextLineStartsWithCloseCurly (Source lines) row =
+    when lineAt (row + 1) lines is
+        Nothing ->
+            Nothing
+
+        Just line ->
+            let
+                spaces =
+                    leadingSpaces line
+            in
+            if String.startsWith "}" (String.dropFirst spaces line) then
+                Just { row = row + 1, col = 1 + spaces }
+
+            else
+                Nothing

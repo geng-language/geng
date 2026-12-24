@@ -1,0 +1,296 @@
+module Geng.Front.Report.Doc exposing
+    ( args
+    , commaSep
+    , cycle
+    , encode
+    , fancyLink
+    , fromChars
+    , fromInt
+    , intToOrdinal
+    , link
+    , makeLink
+    , moreArgs
+    , reflow
+    , reflowLink
+    , stack
+    , toFancyHint
+    , toFancyNote
+    , toLine
+    , toSimpleHint
+    , toSimpleNote
+    , toString
+    , words
+    )
+
+{-| `Reporting/Doc.hs`'s own helpers over the document, `Geng.Front.Doc`
+(geng-lang `m4-self-host.md` §SH58): the paragraphs, notes, hints and
+links the reports are written with, and the three ways a report's document
+is made text.
+
+`reflow` splits as Haskell's `words` does, on `isSpace`: a tab to a
+carriage return, the space, and the characters of category `Zs`. A
+cycle is drawn with box-drawing characters, as the binary draws it
+everywhere but Windows.
+
+@docs fromChars, fromInt, stack, reflow, words, commaSep
+
+@docs toSimpleNote, toFancyNote, toSimpleHint, toFancyHint
+
+@docs link, fancyLink, reflowLink, makeLink
+
+@docs args, moreArgs, intToOrdinal, cycle
+
+@docs toString, toLine, encode
+
+-}
+
+import Geng.Front.Doc as D exposing (Doc)
+
+
+{-| `fromChars`, `fromName`, `fromVersion` and `fromPackage`: `text`. -}
+fromChars : String -> Doc
+fromChars =
+    D.text
+
+
+{-| -}
+fromInt : Int -> Doc
+fromInt n =
+    D.text (String.fromInt n)
+
+
+{-| The documents with an empty line between each two. -}
+stack : Array Doc -> Doc
+stack docs =
+    D.vcat (Array.intersperse (D.text "") docs)
+
+
+{-| A paragraph: its words, filled to the width. -}
+reflow : String -> Doc
+reflow paragraph =
+    D.fillSep (Array.map D.text (words paragraph))
+
+
+{-| Haskell's `words`. -}
+words : String -> Array String
+words string =
+    let
+        close acc =
+            if acc.current == "" then
+                acc.done
+
+            else
+                Array.pushLast acc.current acc.done
+    in
+    String.foldl
+        (\c acc ->
+            if isSpace c then
+                { done = close acc, current = "" }
+
+            else
+                { acc | current = String.pushLast c acc.current }
+        )
+        { done = [], current = "" }
+        string
+        |> close
+
+
+{-| GHC's `isSpace`. -}
+isSpace : Char -> Bool
+isSpace c =
+    let
+        code =
+            Char.toCode c
+    in
+    if code <= 0x0377 then
+        code == 0x20 || (0x09 <= code && code <= 0x0D) || code == 0xA0
+
+    else
+        code == 0x1680 || (0x2000 <= code && code <= 0x200A) || code == 0x202F || code == 0x205F || code == 0x3000
+
+
+{-| Names joined by a conjunction: `a`, `a or b`, `a, b, or c`. -}
+commaSep : Doc -> (Doc -> Doc) -> Array Doc -> Array Doc
+commaSep conjunction addStyle names =
+    when names is
+        [ name ] ->
+            [ addStyle name ]
+
+        [ name1, name2 ] ->
+            [ addStyle name1, conjunction, addStyle name2 ]
+
+        _ ->
+            when Array.popLast names is
+                Just { last, initial } ->
+                    Array.map (\name -> D.append (addStyle name) (D.text ",")) initial
+                        ++ [ conjunction, addStyle last ]
+
+                Nothing ->
+                    []
+
+
+-- NOTES AND HINTS
+
+
+{-| -}
+toSimpleNote : String -> Doc
+toSimpleNote message =
+    toFancyNote (Array.map D.text (words message))
+
+
+{-| -}
+toFancyNote : Array Doc -> Doc
+toFancyNote chunks =
+    D.fillSep (Array.pushFirst (D.append (D.underline (D.text "Note")) (D.text ":")) chunks)
+
+
+{-| -}
+toSimpleHint : String -> Doc
+toSimpleHint message =
+    toFancyHint (Array.map D.text (words message))
+
+
+{-| -}
+toFancyHint : Array Doc -> Doc
+toFancyHint chunks =
+    D.fillSep (Array.pushFirst (D.append (D.underline (D.text "Hint")) (D.text ":")) chunks)
+
+
+-- LINKS
+
+
+{-| -}
+link : String -> String -> String -> String -> Doc
+link word before fileName after =
+    D.fillSep
+        ([ D.append (D.underline (D.text word)) (D.text ":") ]
+            ++ Array.map D.text (words before)
+            ++ [ D.text (makeLink fileName) ]
+            ++ Array.map D.text (words after)
+        )
+
+
+{-| -}
+fancyLink : String -> Array Doc -> String -> Array Doc -> Doc
+fancyLink word before fileName after =
+    D.fillSep
+        ([ D.append (D.underline (D.text word)) (D.text ":") ]
+            ++ before
+            ++ [ D.text (makeLink fileName) ]
+            ++ after
+        )
+
+
+{-| A hint is a page of the binary's own help, so a link is the command
+that prints it (geng-lang `geng-doc.md` §DC17, Dgmk55).
+-}
+makeLink : String -> String
+makeLink fileName =
+    "`geng help hint " ++ fileName ++ "`"
+
+
+{-| -}
+reflowLink : String -> String -> String -> Doc
+reflowLink before fileName after =
+    D.fillSep
+        (Array.map D.text (words before)
+            ++ [ D.text (makeLink fileName) ]
+            ++ Array.map D.text (words after)
+        )
+
+
+-- HELPERS
+
+
+{-| -}
+args : Int -> String
+args n =
+    String.fromInt n
+        ++ (if n == 1 then
+                " argument"
+
+            else
+                " arguments"
+           )
+
+
+{-| -}
+moreArgs : Int -> String
+moreArgs n =
+    String.fromInt n
+        ++ " more"
+        ++ (if n == 1 then
+                " argument"
+
+            else
+                " arguments"
+           )
+
+
+{-| `intToOrdinal`; `ordinal` is it on a zero-based index plus one. -}
+intToOrdinal : Int -> String
+intToOrdinal number =
+    let
+        remainder10 =
+            modBy 10 number
+
+        remainder100 =
+            modBy 100 number
+
+        ending =
+            if 11 <= remainder100 && remainder100 <= 13 then
+                "th"
+
+            else if remainder10 == 1 then
+                "st"
+
+            else if remainder10 == 2 then
+                "nd"
+
+            else if remainder10 == 3 then
+                "rd"
+
+            else
+                "th"
+    in
+    String.fromInt number ++ ending
+
+
+{-| A cycle of names, drawn as a loop. -}
+cycle : Int -> String -> Array String -> Doc
+cycle by name names =
+    let
+        toLn n =
+            D.append (D.text "│    ") (D.dullyellow (D.text n))
+    in
+    D.indent by
+        (D.vcat
+            ([ D.text "┌─────┐" ]
+                ++ Array.intersperse (D.text "│     ↓") (Array.map toLn (Array.pushFirst name names))
+                ++ [ D.text "└─────┘" ]
+            )
+        )
+
+
+-- TO TEXT
+
+
+{-| The document at 80 columns, without its styles. -}
+toString : Doc -> String
+toString doc =
+    D.renderText (D.layout 80 (D.plain doc))
+
+
+{-| The document on one line, without its styles. -}
+toLine : Doc -> String
+toLine doc =
+    D.renderText (D.layout D.unboundedWidth (D.plain doc))
+
+
+{-| What the JSON writer makes a report's message: the document's text at
+80 columns, laid out with its styles and written without them, the one
+string of the array `encode` gives.
+-}
+encode : Doc -> String
+encode doc =
+    D.renderText (D.layout 80 doc)

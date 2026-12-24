@@ -76,3 +76,19 @@ in the project's directory, and by the drivers, which it builds again; the
 median of `--runs` (default 3) wall times, and the drivers' own counts of
 their dependencies and project. A driver line with the action `time`
 writes only `build.txt`.
+
+**The reports** (§SH58, Dnene215). Each reject case is also built by the
+binary three times, from an empty cache:
+
+- plain, as to a pipe;
+- colored, with `FORCE_COLOR=1`, as to a terminal;
+- with `--report=json`.
+
+Each one's standard error is kept as `binary.<mode>.txt`. The driver
+builds the case's captured command as it builds the others. When modules
+are refused, it renders their errors with `Geng.Front.Report` and writes
+`report.plain.txt`, `report.ansi.txt` and `report.json.txt` below
+`geng/`. If one of the errors is of a kind not ported yet, it writes
+`report.unported.txt`, the kinds, instead. The run holds each of the three
+renderings to the binary's, byte for byte. It counts the refused builds
+by what came of them, and lists those not ported by kind.

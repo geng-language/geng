@@ -35,6 +35,7 @@ import Json.Decode as D
 import Json.Encode
 import Prints
 import Protobuf.Encode as Encode
+import Reports
 import Task exposing (Task)
 import Time
 
@@ -57,6 +58,7 @@ type alias Command =
     , outline : Outline
     , sources : Dict String { path : String, source : String }
     , dependencies : Dict String Prints.Dependency
+    , projectPath : String
     }
 
 
@@ -97,6 +99,7 @@ run io dir file out action =
                 Task.await io.now <| \t2 ->
                 Task.await (writeFor action (\_ -> writeDependencies io (dir ++ "/" ++ out) built listing)) <| \_ ->
                 Task.await (writeFor action (\_ -> writeOutcome io (dir ++ "/" ++ out) outcome)) <| \_ ->
+                Task.await (writeFor action (\_ -> writeReports io (dir ++ "/" ++ out) c outcome)) <| \_ ->
                 Task.await (after io (dir ++ "/geng-cache") action) <| \_ ->
                     io.write (dir ++ "/" ++ out ++ "/build.txt")
                         (Bytes.fromString
@@ -108,6 +111,29 @@ run io dir file out action =
                                 ++ "\n"
                             )
                         )
+
+
+{-| The reports of a build that refused modules, as the front renders
+them (`Reports`): `report.plain.txt`, `report.ansi.txt` and
+`report.json.txt`, or `report.unported.txt`, the kinds of errors not yet
+ported, a line each. Nothing for a build that refused none. -}
+writeReports : Io -> String -> Command -> Build.Outcome -> Task String {}
+writeReports io to c outcome =
+    if Array.isEmpty outcome.errors then
+        Task.succeed {}
+
+    else
+        when Reports.render c.projectPath c.sources outcome.errors is
+            Reports.Rendered r ->
+                Task.sequence
+                    [ io.write (to ++ "/report.plain.txt") (Bytes.fromString r.plain)
+                    , io.write (to ++ "/report.ansi.txt") (Bytes.fromString r.ansi)
+                    , io.write (to ++ "/report.json.txt") (Bytes.fromString r.json)
+                    ]
+                    |> Task.map (\_ -> {})
+
+            Reports.Unported kinds ->
+                io.write (to ++ "/report.unported.txt") (Bytes.fromString (String.join "" (Array.map (\k -> k ++ "\n") kinds)))
 
 
 {-| What is written for the run to compare, after the build and not
@@ -411,6 +437,14 @@ command =
         (D.field "project-outline" outline)
         (D.field "sources" (D.dict (D.map2 (\path data -> { path = path, source = data }) (D.field "path" D.string) (D.field "data" D.string))))
         Prints.command
+        |> D.andThen
+            (\c ->
+                D.map
+                    (\path ->
+                        { kind = c.kind, entryPoints = c.entryPoints, outline = c.outline, sources = c.sources, dependencies = c.dependencies, projectPath = path }
+                    )
+                    (D.oneOf [ D.field "project-path" D.string, D.succeed "" ])
+            )
 
 
 {-| What of the project's outline the build needs, and as `key` what of it

@@ -1,0 +1,98 @@
+module Reports exposing (Rendered(..), render)
+
+{-| What a build that refused modules prints, as the front makes it
+(geng-lang `m4-self-host.md` §SH58, Dnene215): the reports in the binary's
+frame, plain, colored as on a terminal, and as `--report=json` writes them.
+A build with a module whose errors are of a kind not ported yet is listed
+with those kinds instead.
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Build as Build
+import Geng.Front.Report as Report
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Import as Import
+
+
+{-| -}
+type Rendered
+    = Rendered { plain : String, ansi : String, json : String }
+    | Unported (Array String)
+
+
+{-| The project's root, its sources by module name, and the build's
+modules that failed. -}
+render : String -> Dict String { path : String, source : String } -> Array Build.ModuleError -> Rendered
+render root sources errors =
+    let
+        each =
+            Array.map
+                (\e ->
+                    let
+                        source =
+                            Dict.get e.name sources |> Maybe.map .source |> Maybe.withDefault "" |> Code.toSource
+                    in
+                    when reports source e.error is
+                        Ok rs ->
+                            Ok { name = e.name, absolutePath = e.path, reports = rs }
+
+                        Err kind ->
+                            Err kind
+                )
+                (Array.sortBy .name errors)
+
+        unported =
+            Array.foldl
+                (\r acc ->
+                    when r is
+                        Err kind ->
+                            if Array.member kind acc then
+                                acc
+
+                            else
+                                Array.pushLast kind acc
+
+                        Ok _ ->
+                            acc
+                )
+                []
+                each
+
+        modules =
+            Array.mapAndKeepJust Result.toMaybe each
+    in
+    if Array.isEmpty unported then
+        let
+            doc =
+                Report.compileErrorsToDoc root modules
+        in
+        Rendered { plain = Report.toPlain doc, ansi = Report.toAnsi doc, json = Report.compileErrorsJson modules }
+
+    else
+        Unported unported
+
+
+reports : Code.Source -> Build.ErrorKind -> Result String (Array Report.Report)
+reports source kind =
+    when kind is
+        Build.BadImports errors ->
+            Ok (Array.map (\e -> Import.toReport source { region = e.region, name = e.name, unimported = e.unimported, problem = problem e.problem }) errors)
+
+        Build.BadSyntax _ ->
+            Err "syntax"
+
+        Build.BadCompile _ ->
+            Err "compile"
+
+
+problem : Build.Problem -> Import.Problem
+problem p =
+    when p is
+        Build.NotFound ->
+            Import.NotFound
+
+        Build.Ambiguous a ->
+            Import.Ambiguous a
+
+        Build.AmbiguousForeign packages ->
+            Import.AmbiguousForeign packages

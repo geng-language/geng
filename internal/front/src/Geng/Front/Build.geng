@@ -1,6 +1,7 @@
 module Geng.Front.Build exposing
     ( Compiled(..)
     , ErrorKind(..)
+    , ImportError
     , Io
     , ModuleError
     , Outcome
@@ -29,7 +30,7 @@ A module's interface file keeps only its own instances (Dnene206); the
 instances it can see are made again in memory, from its imports', when it
 is read back.
 
-@docs Io, Project, Problem, ModuleError, ErrorKind, Outcome, Compiled
+@docs Io, Project, Problem, ModuleError, ErrorKind, ImportError, Outcome, Compiled
 @docs build, givesWay
 
 -}
@@ -115,8 +116,21 @@ type alias ModuleError =
 {-| -}
 type ErrorKind
     = BadSyntax E.Error
-    | BadImports (Array { name : String, problem : Problem })
+    | BadImports (Array ImportError)
     | BadCompile Compile.Error
+
+
+{-| `Import.Error`, as `toImportErrors` makes it: the import, its region,
+why it names no module, and the modules the build knows of that the
+importing module does not import, in order: the record's, the crawl's and
+the dependencies'.
+-}
+type alias ImportError =
+    { region : { start : { row : Int, col : Int }, end : { row : Int, col : Int } }
+    , name : String
+    , unimported : Array String
+    , problem : Problem
+    }
 
 
 {-| What became of each module the crawl reached. A `Fresh` module was
@@ -718,7 +732,19 @@ checkStatus env statuses name status state =
                         finish RBlocked deps.state
 
                     DepsNotFound problems ->
-                        finish (RProblem { name = name, path = local.path, error = BadImports problems }) deps.state
+                        let
+                            error =
+                                when Dict.get name env.project.sources |> Maybe.map (\src -> Compile.parse env.project.package src.source) is
+                                    Just (Err problem) ->
+                                        BadSyntax problem
+
+                                    Just (Ok modul) ->
+                                        BadImports (toImportErrors env statuses modul.imports problems)
+
+                                    Nothing ->
+                                        BadImports (toImportErrors env statuses [] problems)
+                        in
+                        finish (RProblem { name = name, path = local.path, error = error }) deps.state
 
         SChanged changed ->
             Task.await (checkDeps env statuses changed.local.deps changed.local.lastCompile state) <| \deps ->
@@ -739,7 +765,7 @@ checkStatus env statuses name status state =
                         finish RBlocked deps.state
 
                     DepsNotFound problems ->
-                        finish (RProblem { name = name, path = changed.local.path, error = BadImports problems }) deps.state
+                        finish (RProblem { name = name, path = changed.local.path, error = BadImports (toImportErrors env statuses changed.modul.imports problems) }) deps.state
 
         SBadImport problem ->
             finish (RNotFound problem) state
@@ -772,6 +798,35 @@ reparse env name local ifaces state =
 
         Nothing ->
             Task.fail ("no source for " ++ name)
+
+
+{-| `Build.toImportErrors`: the known modules are the record's, every
+module the crawl reached, and the dependencies' exposed ones. -}
+toImportErrors : Env -> Dict String Status -> Array Src.Import -> Array { name : String, problem : Problem } -> Array ImportError
+toImportErrors env statuses imports problems =
+    let
+        imported =
+            Array.foldl (\i acc -> Dict.set i.name.value {} acc) Dict.empty imports
+
+        known =
+            Dict.union (Dict.map (\_ _ -> {}) env.locals)
+                (Dict.union (Dict.map (\_ _ -> {}) statuses) (Dict.map (\_ _ -> {}) env.project.foreigns))
+
+        unimported =
+            Dict.keys known |> Array.keepIf (\k -> not (Dict.member k imported))
+
+        regions =
+            Array.foldl (\i acc -> Dict.set i.name.value i.name.region acc) Dict.empty imports
+    in
+    Array.map
+        (\p ->
+            { region = Dict.get p.name regions |> Maybe.withDefault { start = { row = 0, col = 0 }, end = { row = 0, col = 0 } }
+            , name = p.name
+            , unimported = unimported
+            , problem = p.problem
+            }
+        )
+        problems
 
 
 type DepsStatus

@@ -7,6 +7,7 @@ module Geng.Front.Parser.Variable exposing
     , getInnerWidth
     , getUpperWidth
     , isReservedWord
+    , letterClass
     , lower
     , moduleName
     , upper
@@ -16,7 +17,7 @@ module Geng.Front.Parser.Variable exposing
 ASCII, what a letter is comes from `Geng.Front.Parser.Letters`, the table
 the Haskell's `Parse.Letters` is generated beside (§T23).
 
-@docs Upper, upper, lower, isReservedWord, moduleName, foreignUpper, foreignAlpha, chompLower, chompInnerChars, getUpperWidth, getInnerWidth
+@docs Upper, upper, lower, isReservedWord, letterClass, moduleName, foreignUpper, foreignAlpha, chompLower, chompInnerChars, getUpperWidth, getInnerWidth
 
 -}
 
@@ -447,6 +448,9 @@ accepted code width accepts =
         0
 
 
+{-| What `Geng.Front.Parser.Letters` says a codepoint above ASCII is:
+`Letters.upper`, `Letters.lower`, `Letters.other`, or 0 for no letter.
+-}
 letterClass : Int -> Int
 letterClass code =
     searchLetters code 0 (Array.length Letters.ranges // 3 - 1)

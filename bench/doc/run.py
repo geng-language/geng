@@ -47,7 +47,7 @@ PACKAGES = {
 }
 PLAN = REPO / "compiler" / "dist-newstyle" / "cache" / "plan.json"
 STORE = Path.home() / ".local" / "state" / "cabal" / "store"
-HASKELL_PACKAGES = ("base", "text", "prettyprinter", "prettyprinter-compat-ansi-wl-pprint")
+HASKELL_PACKAGES = ("base", "text", "prettyprinter", "prettyprinter-compat-ansi-wl-pprint", "edit-distance")
 
 
 def capped(cmd: list[str], memory: str = "8G") -> list[str]:
@@ -165,15 +165,84 @@ def documents(seed: int, count: int) -> list[tuple[int, object]]:
     return [(rng.choice(WIDTHS), gen.doc(rng.randint(1, 7))) for _ in range(count)]
 
 
+# THE STRINGS
+#
+# What the reports' suggestions and paragraphs are made with
+# (`Geng.Front.Report.Suggest` and `Geng.Front.Report.Doc`): the distance
+# between two names, against `edit-distance` 0.2.2.1's
+# `restrictedDamerauLevenshteinDistance`; Haskell's `words`, on strings with
+# every kind of space, among them those GHC's `isSpace` and Unicode's
+# White_Space disagree on; and GHC's `toLower` on every codepoint.
+
+NAME_CHARS = list("abcdeABCDE_019") + ["é", "Σ", "σ", "İ", "ß", "ǅ", "日"]
+SPACES = [" ", "\t", "\n", "\r", "\x0b", "\x0c", "\xa0", "\x85", "\u1680", "\u2000", "\u200a", "\u200b", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff"]
+
+
+def strings(seed: int, count: int) -> tuple[list[tuple[str, str]], list[str]]:
+    rng = random.Random(seed * 7919 + 1)
+
+    def name() -> str:
+        return "".join(rng.choice(NAME_CHARS) for _ in range(rng.randint(0, 9)))
+
+    pairs = []
+    for _ in range(count):
+        a = name()
+        r = rng.random()
+        if r < 0.3:
+            b = name()
+        else:
+            # a near miss: a few edits, swaps among them
+            b = list(a)
+            for _ in range(rng.randint(1, 3)):
+                op = rng.randrange(4)
+                i = rng.randint(0, max(0, len(b) - 1))
+                if op == 0 and b:
+                    del b[i]
+                elif op == 1:
+                    b.insert(i, rng.choice(NAME_CHARS))
+                elif op == 2 and b:
+                    b[i] = rng.choice(NAME_CHARS)
+                elif len(b) > 1:
+                    j = min(i + 1, len(b) - 1)
+                    b[i], b[j] = b[j], b[i]
+            b = "".join(b)
+        pairs.append((a, b))
+    texts = ["".join(rng.choice(SPACES) if rng.random() < 0.3 else rng.choice(NAME_CHARS) for _ in range(rng.randint(0, 20))) for _ in range(count)]
+    return pairs, texts
+
+
+def haskell_string(text: str) -> str:
+    out = []
+    for c in text:
+        if c in "\\\"" or not (0x20 <= ord(c) < 0x7F):
+            out.append(f"\\x{ord(c):x}\\&")
+        else:
+            out.append(c)
+    return '"' + "".join(out) + '"'
+
+
+def geng_string(text: str) -> str:
+    out = []
+    for c in text:
+        if c in "\\\"" or not (0x20 <= ord(c) < 0x7F):
+            out.append(f"\\u{{{ord(c):04X}}}")
+        else:
+            out.append(c)
+    return '"' + "".join(out) + '"'
+
+
 # THE TWO PROGRAMS
 
 HASKELL_MAIN = """\
 import Control.Exception (SomeException, evaluate, try)
+import Data.Char (GeneralCategory (NotAssigned), chr, generalCategory, ord, toLower)
 import Data.List qualified as List
 import Data.Text qualified as Text
 import Docs (docs)
 import Prettyprinter qualified as PP
+import Strings (pairs, texts)
 import System.IO
+import Text.EditDistance (defaultEditCosts, restrictedDamerauLevenshteinDistance)
 import Text.PrettyPrint.ANSI.Leijen qualified as P
 
 render :: Int -> P.Doc -> String
@@ -199,6 +268,10 @@ main :: IO ()
 main = do
   hSetEncoding stdout utf8
   mapM_ one (zip [0 :: Int ..] docs)
+  mapM_ (\\(i, (a, b)) -> putStr ("=== d" ++ show i ++ "\\n" ++ show (restrictedDamerauLevenshteinDistance defaultEditCosts a b) ++ "\\n")) (zip [0 :: Int ..] pairs)
+  mapM_ (\\(i, t) -> putStr ("=== w" ++ show i ++ "\\n" ++ List.intercalate "|" (words t) ++ "\\n")) (zip [0 :: Int ..] texts)
+  putStr ("=== lower\\n" ++ concat [show (ord c) ++ " " ++ show (ord (toLower c)) ++ "\\n" | c <- map chr ([0 .. 0xD7FF] ++ [0xE000 .. 0x10FFFF]), toLower c /= c])
+  putStr ("\\n=== unassigned\\n" ++ concat [show (ord c) ++ "\\n" | c <- map chr [0 .. 0x10FFFF], generalCategory c == NotAssigned])
   where
     one (i, (w, d)) = do
       plain <- guarded (render w (P.plain d))
@@ -216,15 +289,48 @@ module Main exposing (main)
 import Console
 import Docs
 import Geng.Front.Doc as D
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Suggest as Suggest
+import Strings
 import Task exposing (Task)
 
 
 main : Task Never {}
 main =
-    Docs.docs
-        |> Array.indexedMap one
+    [ Docs.docs |> Array.indexedMap one |> String.join ""
+    , Strings.pairs
+        |> Array.indexedMap (\\i p -> "=== d" ++ String.fromInt i ++ "\\n" ++ String.fromInt (Suggest.distance p.a p.b) ++ "\\n")
+        |> String.join ""
+    , Strings.texts
+        |> Array.indexedMap (\\i t -> "=== w" ++ String.fromInt i ++ "\\n" ++ String.join "|" (RD.words t) ++ "\\n")
+        |> String.join ""
+    , "=== lower\\n" ++ lowered
+    ]
         |> String.join ""
         |> Console.write
+
+
+lowered : String
+lowered =
+    Array.range 0 0x0010FFFF
+        |> Array.mapAndKeepJust
+            (\\code ->
+                Char.fromCode code
+                    |> Maybe.andThen
+                        (\\c ->
+                            when String.popFirst (Suggest.toLower (String.fromChar c)) is
+                                Just { first } ->
+                                    if first /= c then
+                                        Just (String.fromInt code ++ " " ++ String.fromInt (Char.toCode first) ++ "\\n")
+
+                                    else
+                                        Nothing
+
+                                Nothing ->
+                                    Nothing
+                        )
+            )
+        |> String.join ""
 
 
 one : Int -> { width : Int, doc : D.Doc } -> String
@@ -248,7 +354,7 @@ guarded render tokens =
 """
 
 
-def write_programs(docs: list[tuple[int, object]]) -> None:
+def write_programs(docs: list[tuple[int, object]], pairs: list[tuple[str, str]], texts: list[str]) -> None:
     hs = WORK / "hs"
     shutil.rmtree(hs, ignore_errors=True)
     hs.mkdir(parents=True)
@@ -259,6 +365,11 @@ def write_programs(docs: list[tuple[int, object]]) -> None:
         f"docs :: [(Int, P.Doc)]\ndocs =\n  [ {body}\n  ]\n"
     )
     (hs / "Main.hs").write_text(HASKELL_MAIN)
+    hp = ",\n  ".join(f"({haskell_string(a)}, {haskell_string(b)})" for a, b in pairs) or ""
+    ht = ",\n  ".join(haskell_string(t) for t in texts)
+    (hs / "Strings.hs").write_text(
+        f"module Strings (pairs, texts) where\n\npairs :: [(String, String)]\npairs =\n  [ {hp}\n  ]\n\ntexts :: [String]\ntexts =\n  [ {ht}\n  ]\n"
+    )
 
     gg = WORK / "geng"
     shutil.rmtree(gg, ignore_errors=True)
@@ -270,6 +381,12 @@ def write_programs(docs: list[tuple[int, object]]) -> None:
         f"docs : Array {{ width : Int, doc : D.Doc }}\ndocs =\n    [ {entries}\n    ]\n\n\n{values}\n"
     )
     (gg / "src" / "Main.geng").write_text(GENG_MAIN)
+    gp = "\n    , ".join(f"{{ a = {geng_string(a)}, b = {geng_string(b)} }}" for a, b in pairs)
+    gt = "\n    , ".join(geng_string(t) for t in texts)
+    (gg / "src" / "Strings.geng").write_text(
+        "module Strings exposing (pairs, texts)\n\n\n"
+        f"pairs : Array {{ a : String, b : String }}\npairs =\n    [ {gp}\n    ]\n\n\ntexts : Array String\ntexts =\n    [ {gt}\n    ]\n"
+    )
 
 
 def plan_ids() -> list[str]:
@@ -335,7 +452,8 @@ def main() -> int:
     args = parser.parse_args()
 
     docs = documents(args.seed, args.count)
-    write_programs(docs)
+    pairs, texts = strings(args.seed, args.count)
+    write_programs(docs, pairs, texts)
     haskell_bin = build_haskell()
     geng_bin = build_geng(args.native)
     want = sh([str(haskell_bin)], WORK).stdout.decode()
@@ -347,6 +465,8 @@ def main() -> int:
     (WORK / "geng.out").write_text(got)
 
     w, g = blocks(want), blocks(got)
+    strings_failed = report_strings(w, g, pairs, texts)
+    w = {k: v for k, v in w.items() if k[0].isdigit()}
     differ = sorted({int(k.split()[0]) for k in w if w.get(k) != g.get(k)})
     kinds: dict[str, int] = {}
     for k in w:
@@ -363,7 +483,32 @@ def main() -> int:
             k = f"{i} {kind}"
             if w.get(k) != g.get(k):
                 print(f"  {kind}: haskell {w.get(k)!r}\n  {' ' * len(kind)}  geng    {g.get(k)!r}")
-    return 1 if differ else 0
+    return 1 if differ or strings_failed else 0
+
+
+def report_strings(w: dict[str, str], g: dict[str, str], pairs: list[tuple[str, str]], texts: list[str]) -> bool:
+    """The distances, the words and the lowercase mapping: how many of each
+    are the Haskell's, and the first few that are not."""
+    failed = False
+    for prefix, what, inputs in (("d", "distances", pairs), ("w", "splits into words", texts)):
+        bad = [i for i in range(len(inputs)) if w.get(f"{prefix}{i}") != g.get(f"{prefix}{i}")]
+        print(f"{len(inputs) - len(bad)} of {len(inputs)} {what} the same")
+        for i in bad[:5]:
+            print(f"  {inputs[i]!r}: haskell {w.get(f'{prefix}{i}')!r}, geng {g.get(f'{prefix}{i}')!r}")
+        failed = failed or bool(bad)
+    want = set(w.get("lower", "").split("\n")) - {""}
+    got = set(g.get("lower", "").split("\n")) - {""}
+    # A codepoint GHC's Unicode has not assigned, which `core`'s does, is
+    # the two versions' difference, not the mapping's.
+    unassigned = {int(x) for x in w.get("unassigned", "").split()}
+    newer = {line for line in got - want if int(line.split()[0]) in unassigned}
+    print(f"lowercase: {len(want)} codepoints GHC lowers, {len(got)} the front does; {len(want - got)} only GHC, "
+          f"{len(got - want)} only the front, {len(newer)} of them unassigned in GHC's Unicode")
+    wrong = sorted((want ^ got) - newer, key=lambda l: int(l.split()[0]))
+    for line in wrong[:10]:
+        code, lower = (int(x) for x in line.split())
+        print(f"  U+{code:04X} -> U+{lower:04X}: {'GHC' if line in want else 'the front'} only")
+    return failed or bool(wrong)
 
 
 if __name__ == "__main__":

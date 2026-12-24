@@ -1,0 +1,229 @@
+module Geng.Front.Report exposing
+    ( Module
+    , Region
+    , Report
+    , compileErrorsJson
+    , compileErrorsToDoc
+    , toAnsi
+    , toPlain
+    )
+
+{-| A report, and the frame the binary prints a build's reports in
+(geng-lang `m4-self-host.md` §SH58): `Reporting/Report.hs`,
+`Reporting/Error.hs`'s `toDoc` and `toJson`, and how
+`Reporting/Exit/Help.hs` writes them.
+
+The text has the modules sorted by name, each report under a bar with its
+title and the module's path from the project's root, and a separator
+between modules. The JSON (`--report=json`) has them in the build's order,
+each with its absolute path. The text is colored when the binary writes to
+a terminal or `FORCE_COLOR` is set and not `0` (`toAnsi`), and plain
+otherwise (`toPlain`).
+
+@docs Report, Region, Module
+
+@docs compileErrorsToDoc, compileErrorsJson, toPlain, toAnsi
+
+-}
+
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Report.Doc as RD
+
+
+{-| `Report.Report`, without the suggestions no report fills in. -}
+type alias Report =
+    { title : String
+    , region : Region
+    , message : Doc
+    }
+
+
+{-| -}
+type alias Region =
+    { start : { row : Int, col : Int }, end : { row : Int, col : Int } }
+
+
+{-| `Error.Module`, its errors made reports. -}
+type alias Module =
+    { name : String
+    , absolutePath : String
+    , reports : Array Report
+    }
+
+
+{-| `Error.toDoc`: the modules sorted by name. -}
+compileErrorsToDoc : String -> Array Module -> Doc
+compileErrorsToDoc root modules =
+    let
+        sorted =
+            Array.sortBy .name modules
+
+        count =
+            Array.length sorted
+
+        docs =
+            Array.indexedFoldl
+                (\i m acc ->
+                    let
+                        withModule =
+                            Array.pushLast (moduleToDoc root m) acc
+                    in
+                    when Array.get (i + 1) sorted is
+                        Just next ->
+                            Array.pushLast (toSeparator m next) withModule
+
+                        Nothing ->
+                            if i == count - 1 then
+                                Array.pushLast (D.text "") withModule
+
+                            else
+                                withModule
+                )
+                []
+                sorted
+    in
+    D.vcat docs
+
+
+toSeparator : Module -> Module -> Doc
+toSeparator before after =
+    let
+        beforeText =
+            before.name ++ "  ↑    "
+
+        afterText =
+            "    ↓  " ++ after.name
+    in
+    D.dullred
+        (D.vcat
+            [ D.indent (80 - String.count beforeText) (D.text beforeText)
+            , D.text "====o======================================================================o===="
+            , D.text afterText
+            , D.text ""
+            , D.text ""
+            ]
+        )
+
+
+moduleToDoc : String -> Module -> Doc
+moduleToDoc root m =
+    let
+        relativePath =
+            makeRelative root m.absolutePath
+    in
+    D.vcat (Array.map (reportToDoc relativePath) m.reports)
+
+
+reportToDoc : String -> Report -> Doc
+reportToDoc relativePath report =
+    D.vcat [ toMessageBar report.title relativePath, D.text "", report.message, D.text "" ]
+
+
+toMessageBar : String -> String -> Doc
+toMessageBar title filePath =
+    let
+        usedSpace =
+            4 + String.count title + 1 + String.count filePath
+    in
+    D.dullcyan (D.text ("-- " ++ title ++ " " ++ String.repeat (max 1 (80 - usedSpace)) "-" ++ " " ++ filePath))
+
+
+{-| `FP.makeRelative` for a root and a path below it: the path from the
+root, or the path itself when it is not below the root. -}
+makeRelative : String -> String -> String
+makeRelative root path =
+    let
+        prefix =
+            if String.endsWith "/" root then
+                root
+
+            else
+                root ++ "/"
+    in
+    if String.startsWith prefix path then
+        String.dropFirst (String.count prefix) path
+
+    else
+        path
+
+
+-- JSON
+
+
+{-| `Help.reportToJson` of a `CompilerReport`, as `encodeUgly` writes it. -}
+compileErrorsJson : Array Module -> String
+compileErrorsJson modules =
+    "{\"type\":\"compile-errors\",\"errors\":["
+        ++ String.join "," (Array.map moduleJson modules)
+        ++ "]}"
+
+
+moduleJson : Module -> String
+moduleJson m =
+    "{\"path\":"
+        ++ jsonString m.absolutePath
+        ++ ",\"name\":"
+        ++ jsonString m.name
+        ++ ",\"problems\":["
+        ++ String.join "," (Array.map reportJson m.reports)
+        ++ "]}"
+
+
+reportJson : Report -> String
+reportJson report =
+    "{\"title\":"
+        ++ jsonString report.title
+        ++ ",\"region\":{\"start\":{\"line\":"
+        ++ String.fromInt report.region.start.row
+        ++ ",\"column\":"
+        ++ String.fromInt report.region.start.col
+        ++ "},\"end\":{\"line\":"
+        ++ String.fromInt report.region.end.row
+        ++ ",\"column\":"
+        ++ String.fromInt report.region.end.col
+        ++ "}},\"message\":["
+        ++ jsonString (RD.encode report.message)
+        ++ "]}"
+
+
+{-| `Json.Encode.chars`: only a carriage return, a newline, a quote and a
+backslash are escaped. -}
+jsonString : String -> String
+jsonString string =
+    "\""
+        ++ String.foldl
+            (\c acc ->
+                when c is
+                    '\r' ->
+                        acc ++ "\\r"
+
+                    '\n' ->
+                        acc ++ "\\n"
+
+                    '"' ->
+                        acc ++ "\\\""
+
+                    '\\' ->
+                        acc ++ "\\\\"
+
+                    _ ->
+                        String.pushLast c acc
+            )
+            ""
+            string
+        ++ "\""
+
+
+-- OUTPUT
+
+
+{-| What `Help.toHandle` writes when it does not color. -}
+toPlain : Doc -> String
+toPlain =
+    RD.toString
+
+
+{-| What `D.toAnsi` writes. -}
+toAnsi : Doc -> String
+toAnsi doc =
+    D.renderAnsi (D.layout 80 doc)

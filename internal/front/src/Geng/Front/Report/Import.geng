@@ -1,0 +1,152 @@
+module Geng.Front.Report.Import exposing (Error, Problem(..), toReport)
+
+{-| `Reporting/Error/Import.hs`: an import that names no module, or more
+than one (geng-lang `m4-self-host.md` §SH58).
+
+@docs Error, Problem, toReport
+
+-}
+
+import Geng.Front.Doc as D
+import Geng.Front.Report as Report exposing (Region, Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Suggest as Suggest
+
+
+{-| The import, its region, and the modules the build knows of that the
+importing module does not import, in order: the suggestions are drawn
+from them. -}
+type alias Error =
+    { region : Region
+    , name : String
+    , unimported : Array String
+    , problem : Problem
+    }
+
+
+{-| `Import.Problem`; `Ambiguous`'s first package is the one the report
+names. -}
+type Problem
+    = NotFound
+    | Ambiguous { path : String, packages : Array String }
+    | AmbiguousLocal (Array String)
+    | AmbiguousForeign (Array String)
+
+
+removedPlatformModules : Array String
+removedPlatformModules =
+    [ "Platform", "Platform.Cmd", "Platform.Sub" ]
+
+
+{-| -}
+toReport : Code.Source -> Error -> Report
+toReport source { region, name, unimported, problem } =
+    let
+        snippet before after =
+            Code.toSnippet source region Nothing { before = before, after = after }
+
+        tryingToImport =
+            RD.reflow ("You are trying to import a `" ++ name ++ "` module:")
+    in
+    when problem is
+        NotFound ->
+            if Array.member name removedPlatformModules then
+                { title = "MODULE REMOVED"
+                , region = region
+                , message =
+                    snippet
+                        (RD.reflow ("You are trying to import `" ++ name ++ "`, and Geng has no such module:"))
+                        (RD.stack
+                            [ RD.reflow "`Platform`, `Platform.Cmd` and `Platform.Sub` were how a program became a model, an update and subscriptions. Geng has none of the three, nor effect managers or ports. A program is a `main : Task Never {}`, and it ends when the task completes:"
+                            , D.indent 4
+                                (D.vcat
+                                    [ D.text "main : Task Never {}"
+                                    , D.text "main ="
+                                    , D.text "    Console.write \"Hello!\\n\""
+                                    ]
+                                )
+                            , RD.reflow "What a subscription delivered arrives through a `Source`, which a task reads."
+                            ]
+                        )
+                }
+
+            else
+                { title = "MODULE NOT FOUND"
+                , region = region
+                , message =
+                    snippet tryingToImport
+                        (RD.stack
+                            [ RD.reflow "I checked the \"dependencies\" and \"source-directories\" listed in your geng.toml, but I cannot find it! Maybe it is a typo for one of these names?"
+                            , D.dullyellow (D.indent 4 (D.vcat (Array.map D.text (toSuggestions name unimported))))
+                            , RD.link
+                                "Hint"
+                                "If it is not a typo, check the \"dependencies\" and \"source-directories\" of your geng.toml to make sure all the packages and directories you need are listed there. A standard package is never listed: a build includes it when a module imports it."
+                                "init"
+                                "describes both keys."
+                            ]
+                        )
+                }
+
+        Ambiguous { path, packages } ->
+            let
+                pkg =
+                    Array.first packages |> Maybe.withDefault ""
+
+                words strings =
+                    Array.map D.text strings
+            in
+            { title = "AMBIGUOUS IMPORT"
+            , region = region
+            , message =
+                snippet tryingToImport
+                    (RD.stack
+                        [ D.fillSep
+                            (words [ "But", "I", "found", "multiple", "modules", "with", "that", "name.", "One", "in", "the" ]
+                                ++ [ D.dullyellow (D.text pkg) ]
+                                ++ words [ "package,", "and", "another", "defined", "locally", "in", "the" ]
+                                ++ [ D.dullyellow (D.text path) ]
+                                ++ words [ "file.", "I", "do", "not", "have", "a", "way", "to", "choose", "between", "them." ]
+                            )
+                        , RD.reflow
+                            (if pkg == "core" then
+                                "Rename your module. Every module imports core's without writing it, and so the eight default imports keep their names: Basics, Array, Maybe, Result, String, Char, Debug and Inspect. A module of yours takes any other name from the standard library."
+
+                             else
+                                "Rename your module, or drop the package from [dependencies] if you do not need it. A module of yours takes its name only from the standard library, whose packages are never listed."
+                            )
+                        ]
+                    )
+            }
+
+        AmbiguousLocal paths ->
+            { title = "AMBIGUOUS IMPORT"
+            , region = region
+            , message =
+                snippet tryingToImport
+                    (RD.stack
+                        [ RD.reflow "But I found multiple files in your \"source-directories\" with that name:"
+                        , D.dullyellow (D.indent 4 (D.vcat (Array.map D.text paths)))
+                        , RD.reflow "Change the module names to be distinct!"
+                        ]
+                    )
+            }
+
+        AmbiguousForeign packages ->
+            { title = "AMBIGUOUS IMPORT"
+            , region = region
+            , message =
+                snippet tryingToImport
+                    (RD.stack
+                        [ RD.reflow "But more than one of the packages in your [dependencies] exposes a module of that name:"
+                        , D.dullyellow (D.indent 4 (D.vcat (Array.map D.text (Array.sort packages))))
+                        , RD.reflow "An import cannot say which package it means, so keep only one of them in [dependencies], or ask the author of one to rename the module."
+                        , RD.toSimpleNote "The standard library is never ambiguous in this way: its module gives way to one of your own or of a package in [dependencies], so a module added to it later never changes a program that already has one of that name. Only the eight that every module imports without writing them keep their names."
+                        ]
+                    )
+            }
+
+
+toSuggestions : String -> Array String -> Array String
+toSuggestions name unimported =
+    Suggest.sort name identity unimported |> Array.takeFirst 4
