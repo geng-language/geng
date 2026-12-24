@@ -1,0 +1,105 @@
+module Main exposing (forever, foreverWrong, main, sumTo, sumToAtLeast, sumToFormula, twice, twiceIsDouble, twiceWrong)
+
+{-| A measure of an `Int` that calls itself, read one level down at each
+call, and lemmas about it proved by induction (`docs/m4-lemmas.md` §LM19,
+Dbee16): a recursive call of the lemma is the hypothesis.
+-}
+
+import Task exposing (Task)
+
+
+@measure
+twice : Int -> Int
+twice n =
+    if n <= 0 then
+        0
+
+    else
+        2 + twice (n - 1)
+
+
+{-| Proved: at 0 by the definition, above it by the hypothesis. -}
+twiceIsDouble : (n : Int where 0 <= n && n <= 1000) -> (r : {} where twice n == 2 * n)
+twiceIsDouble n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                twiceIsDouble (n - 1)
+        in
+        {}
+
+
+{-| Refused: `twice n` is `2 * n`, not `2 * n + 1`. -}
+twiceWrong : (n : Int where 0 <= n && n <= 1000) -> (r : {} where twice n == 2 * n + 1)
+twiceWrong n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                twiceWrong (n - 1)
+        in
+        {}
+
+
+@measure
+sumTo : Int -> Int
+sumTo n =
+    if n <= 0 then
+        0
+
+    else
+        n + sumTo (n - 1)
+
+
+{-| Undecided: the hypothesis holds `(n - 1) * (n - 1)`, and the checker
+does not expand a product of sums, so it cannot relate it to `n * n`. -}
+sumToFormula : (n : Int where 0 <= n && n <= 1000) -> (r : {} where 2 * sumTo n == n * (n + 1))
+sumToFormula n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                sumToFormula (n - 1)
+        in
+        {}
+
+
+{-| Proved by induction, and linear. -}
+sumToAtLeast : (n : Int where 0 <= n && n <= 1000) -> (r : {} where n <= sumTo n)
+sumToAtLeast n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                sumToAtLeast (n - 1)
+        in
+        {}
+
+
+{-| A measure that never answers: refused, since what it is would be a
+contradiction. -}
+@measure
+forever : Int -> Int
+forever n =
+    1 + forever n
+
+
+{-| Proved, from `forever`'s definition, which cannot hold: the build is
+refused at `forever`'s own call, whose recursion is not shown to end. -}
+foreverWrong : (n : Int) -> (r : {} where forever n == 0)
+foreverWrong n =
+    {}
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

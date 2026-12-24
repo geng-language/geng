@@ -5,11 +5,13 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee19. Section numbers are `LM`. Built since: the
+Decisions are Dbee1 to Dbee20. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
 what `@lemma` would add and proposes it with `@reflect`; §LM18 asks.
+§LM19 builds the first part of the answer: a measure of an `Int` that calls
+itself, and lemmas about it proved by induction.
 
 ## LM1 · The answer
 
@@ -1005,6 +1007,108 @@ each instance. That is a step after `@reflect`, in the register meanwhile.
   Dbee8, the first `Set.memberCounts` and `Dict.memberCounts`.
 - **Dbee19 · A lemma's answer may be written `-> ({} where P)`**, with no
   name; a named `{}` stays accepted.
+
+## LM19 · A measure that calls itself, and lemmas by induction (step 5, first part)
+
+Step 5's first part, Dbee16's widened measure, is built. A measure of an
+`Int` may call itself, and the checker reads each call of it one level
+down. Then a function answering a refined `{}` proves a fact about it by
+induction, its own recursive call being the hypothesis:
+
+```geng
+@measure
+twice : Int -> Int
+twice n =
+    if n <= 0 then
+        0
+
+    else
+        2 + twice (n - 1)
+
+
+twiceIsDouble : (n : Int where 0 <= n && n <= 1000) -> (r : {} where twice n == 2 * n)
+twiceIsDouble n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                twiceIsDouble (n - 1)
+        in
+        {}
+```
+
+- **Dbee20 · The reflected function is a `@measure`; there is no
+  `@reflect`.** Claude's, for Gilbert to see. Dbee16 asks for a measure
+  widened. Keeping the attribute's name keeps one notion, a function a
+  predicate may call, and needs no new attribute carried through both
+  parsers, Core, the wire format and the formatter, as §LM13's
+  `@trusted` was. `@lemma` (step 5's second part) is still an attribute
+  of its own.
+
+**What the canonicalizer allows** (`Canonicalize/Measure.hs`):
+- a measure may take an `Int`, which no module declares, so the rule that
+  a measure is declared beside the type it measures is waived for it;
+- its body may be one `if`, its condition and both answers terms, which
+  Core makes a `when` over the condition. An `if` inside a custom type's
+  measure is still refused, as `corpus/reject/measure-term` holds;
+- a measure of an `Int` may call itself, with any term as the argument,
+  `n - 1`;
+- one of a custom type still may not. `NOT A MEASURE` now says so, and
+  `corpus/reject/measure-recursion` holds the new text.
+
+A predicate may apply a measure of an `Int` to an `Int` name
+(`Canonicalize/Type.hs`).
+
+**What the checker does with one.** A call of a recursive measure is the
+atom a pure call is (`pureCallAtom`), and two calls with arguments known to
+be equal share one (`callLemmas`). The body, one level down, is that atom's
+definition, and a recursive call inside the body is left a bare atom, which
+stops the unfolding. That holds in both places a measure is read:
+- **In a predicate** (`Invariants.recursiveMeasure`): the measure's
+  argument may now be a term. A `when` whose subject is a condition, which
+  is what Core makes of an `if`, is read arm by arm, as a `when` over a
+  constructor was.
+- **In code** (`Walk.Call.unfoldOnce`): the call's atom, with the body
+  walked as what it is, known everywhere, since it holds of a pure function
+  wherever it is called.
+
+A lemma's promise about `twice (n - 1)` is then about the atom that
+`twice n`'s unfolding holds.
+
+**Its recursion must end.** A recursive measure's definition is assumed at
+each call of it. So the termination check follows its group, as it follows
+a function that promises something of its result, and each of its own calls
+is a termination line (Dbee5, §LM12). `forever n = 1 + forever n` is
+refused, `RECURSION MAY NOT END`. Its definition is a contradiction, under
+which `foreverWrong` reads as proved. The build is refused at `forever`,
+as it is for a function whose recursion is not shown to end.
+
+**What it showed.** A call of a recursive measure is shown as the call it
+is, `twice (n - 1) = 0`, with its arguments as they are known where it is
+shown. A product's factors that are sums are now in parentheses, `(n - 1) *
+(n - 1)`, where they read `n - 1 * n - 1`.
+
+**Held by** `corpus/refine/recursive-measures`:
+- `twiceIsDouble` and `sumToAtLeast` (`n <= sumTo n`) are proved by
+  induction;
+- `twiceWrong` (`twice n == 2 * n + 1`) is refused at its base case,
+  `n = 0`. Its step holds under its hypothesis, as it should;
+- `sumToFormula` (`2 * sumTo n == n * (n + 1)`) is undecided. The
+  hypothesis holds `(n - 1) * (n - 1)`, and the checker does not expand a
+  product of sums, so it cannot relate that to `n * n`. That is in the
+  register. It is the checker's arithmetic, not the unfolding;
+- `forever` is refused.
+
+**Not yet:**
+- a recursive measure of a custom type, a tree's size, which needs an atom
+  for a call on a constructor's value;
+- a measure of several arguments, which the predicate grammar does not
+  apply;
+- a recursive measure answering a `Bool`, which is not measured;
+- `@lemma`, `-> ({} where P)` with no name (Dbee19) and the standard
+  library's axioms (Dbee18), which are the next checkpoints.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

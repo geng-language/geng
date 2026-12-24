@@ -11859,6 +11859,15 @@ the way to build the first Geng-written compiler from source.
 
       Closed on `proofs` by §LM16, which also gave a measure called through
       a prefix no import gives an error of its own.
+- [ ] **A product of sums is not expanded** (`m4-lemmas.md` §LM19):
+      `sumToFormula`, `2 * sumTo n == n * (n + 1)`, is undecided in
+      `corpus/refine/recursive-measures`, since its hypothesis holds
+      `(n - 1) * (n - 1)` and the checker cannot relate that to `n * n`.
+      Expanding a product whose factors are sums into products of atoms is
+      what it needs.
+- [ ] **A recursive measure of a custom type, of several arguments, or
+      answering a `Bool`** (`m4-lemmas.md` §LM19, Dbee16): only a measure
+      of one `Int` answering an `Int` may call itself.
 - [ ] **A `Result`'s recovered value is shown by the checker's own name**
       (`m4-lemmas.md` §LM16): `member x v6#recovered` in
       `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before

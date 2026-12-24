@@ -1507,7 +1507,7 @@ canonicalizePredicate env scope (A.At region expression) =
           -- measures by name, since nothing else checks that type here.
           do
             (carg, argType) <- predicatePath scope arg
-            if measures_ (Env._home env) measured argType
+            if measures_ (Env._home env) measured argType || isPlainInt argType
               then
                 let answer = if answersBool then Name.bool else Name.int
                     annotation = Can.Forall Map.empty (Can.TLambda argType (Can.TType ModuleName.basics answer []))
@@ -1743,6 +1743,14 @@ findName region scope name =
 -- | One of the nine integer types, which a predicate may read directly
 -- (geng-lang @m4-refine-wrap.md@ §WR15, Dgmk15; D822 allowed 'Int' alone;
 -- 'BigInt', §WR36, Dgmk30).
+-- | @Int@ itself, which a measure of an @Int@ takes (geng-lang
+-- @m4-lemmas.md@ §LM19, Dbee16).
+isPlainInt :: Can.Type -> Bool
+isPlainInt tipe =
+  case Type.iteratedDealias tipe of
+    Can.TType home name [] -> home == ModuleName.basics && name == Name.int
+    _ -> False
+
 isInteger :: Can.Type -> Bool
 isInteger tipe =
   case Type.iteratedDealias tipe of

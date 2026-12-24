@@ -202,16 +202,59 @@ MEASURE`:
 
 - it takes one argument, named in its definition, and is declared in the
   module of the type it measures, a custom type or a record alias, so what
-  it says is known wherever that type is matched;
+  it says is known wherever that type is matched, or it takes an `Int`;
 - it answers an `Int` or a `Bool`;
 - its body is one `when` over its argument, each branch a predicate's term
   over what the pattern binds, or such a term over the argument itself, an
-  accessor such as `b.used` or `Array.length b.items`;
-- it does not call itself. A recursive measure, such as a tree's size, is
-  not available yet.
+  accessor such as `b.used` or `Array.length b.items`; a measure of an
+  `Int` may use `if` as well;
+- only a measure of an `Int` calls itself (below). A recursive measure of a
+  custom type, such as a tree's size, is not available yet.
 
 Its own module names it bare, `isEmpty s`; another module names it as it
 names `Array.length`, `Shape.isEmpty s`, or bare when the import exposes it.
+
+### A measure that calls itself, and a proof by induction
+
+A measure of an `Int` may call itself. The checker reads each call of it
+one level down: `twice n` is `0` where `n <= 0` and `2 + twice (n - 1)`
+otherwise, with `twice (n - 1)` a value of its own. Its recursion must end,
+as a function's must when its promise is relied on, or the build is
+refused, `RECURSION MAY NOT END`.
+
+A function answering a refined `{}` is then a lemma, proved by induction.
+Its recursive call, `_ = twiceIsDouble (n - 1)`, is the hypothesis: what it
+promises of `n - 1` is known after it.
+
+```geng
+@measure
+twice : Int -> Int
+twice n =
+    if n <= 0 then
+        0
+
+    else
+        2 + twice (n - 1)
+
+
+-- proved: at 0 from the definition, above it from the hypothesis
+twiceIsDouble :
+    (n : Int where 0 <= n && n <= 1000)
+    -> (r : {} where twice n == 2 * n)
+twiceIsDouble n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                twiceIsDouble (n - 1)
+        in
+        {}
+```
+
+A caller uses the lemma by calling it, `_ = twiceIsDouble k`, and nothing
+of it runs: the call is pure and its answer is read by nothing.
 
 ### Which constructor a value is
 

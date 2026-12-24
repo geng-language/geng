@@ -422,7 +422,7 @@ checkWith options own modules =
                             in
                             when { marked = Array.member q m.measures, binders = lam.binders } is
                                 { marked = True, binders = [ param ] } ->
-                                    Dict.set (qualKey q) { param = param.name, body = lam.body } inner
+                                    Dict.set (qualKey q) { param = param.name, body = lam.body, recursive = Dict.member ("g:" ++ qualKey q) (refs lam.body Dict.empty) } inner
 
                                 _ ->
                                     inner
@@ -682,7 +682,13 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
         followedHere =
             follow
                 { home = m.name
-                , promises = \k -> Basics.not (Array.any (\q -> qualKey q == k) m.trusted) && (Dict.get k globals |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False)
+                , promises =
+                    \k ->
+                        (Basics.not (Array.any (\q -> qualKey q == k) m.trusted) && (Dict.get k globals |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False))
+                            -- a recursive measure's definition is assumed at
+                            -- each call of it, so its recursion must end
+                            -- (`m4-lemmas.md` §LM19, Dbee16)
+                            || (Dict.get k measureDefs |> Maybe.map .recursive |> Maybe.withDefault False)
                 , promisesLocal = \b -> Dict.get (binderKey b) local |> Maybe.map (\sig -> Array.any promisesResult sig.named) |> Maybe.withDefault False
                 }
                 m.defs

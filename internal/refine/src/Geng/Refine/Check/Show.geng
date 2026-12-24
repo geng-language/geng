@@ -305,10 +305,21 @@ displayOf : State -> String -> String
 displayOf state atom =
     when productFactors atom is
         Just f ->
-            displayOf state f.left ++ " * " ++ displayOf state f.right
+            -- a factor that is a sum in parentheses, `(n - 1) * (n - 1)`
+            -- (`m4-lemmas.md` §LM19)
+            factorShown (displayOf state f.left) ++ " * " ++ factorShown (displayOf state f.right)
 
         Nothing ->
             remainderDisplay state atom |> Maybe.withDefault (displayOfAtom state atom)
+
+
+factorShown : String -> String
+factorShown shown =
+    if String.contains " + " shown || String.contains " - " shown then
+        "(" ++ shown ++ ")"
+
+    else
+        shown
 
 
 displayOfAtom : State -> String -> String

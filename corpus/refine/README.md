@@ -30,6 +30,12 @@ nothing calls, which is given no inferred invariant and is refused, and one
 whose inferred invariant rules out its recursive calls, whose lines say
 `never reached`.
 
+`recursive-measures/` holds a measure of an `Int` that calls itself and
+lemmas about it proved by induction (`docs/m4-lemmas.md` §LM19): two
+proved, one refused at its base case, one undecided for want of expanding a
+product of sums, and a measure that never answers refused by the
+termination check.
+
 `set-dict-contracts/` holds `Set.set`'s, `Set.remove`'s, `Dict.set`'s and
 `Dict.remove`'s `@trusted` contracts on `member` and `count`
 (`docs/m4-lemmas.md` §LM15): the document-sharing model of §LM3's probe, a

@@ -545,7 +545,11 @@ callDirect : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Ar
 callDirect ctx env e head args state =
     when measureCalled ctx head args state is
         Just measure ->
-            unfold ctx env e measure state
+            if measure.def.recursive then
+                unfoldOnce ctx env e head args measure state
+
+            else
+                unfold ctx env e measure state
 
         Nothing ->
             callOperation ctx env e head args state
@@ -573,6 +577,44 @@ unfold ctx env e measure state =
             walked.state
     in
     { value = walked.value, state = { after | unfolding = state.unfolding } }
+
+
+{-| A recursive measure's call (`m4-lemmas.md` §LM19, Dbee16): the call's
+own atom, as any pure call's, which two calls with equal arguments share,
+and what its body says it is, unfolded one level, a call of the measure
+inside it an atom in turn. A lemma's promise about `sumTo (n - 1)` is then
+about the atom the unfolding of `sumTo n` holds. The definition holds of a
+pure function wherever it is called, so it is known everywhere.
+-}
+unfoldOnce : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> { key : String, def : MeasureDef, arg : Expr } -> State -> Walked
+unfoldOnce ctx env e head args measure state =
+    let
+        called =
+            callOperation ctx env e head args state
+
+        unfolded =
+            unfold ctx env e measure called.state
+
+        origin =
+            "from the definition of `" ++ measure.key ++ "`"
+
+        equal =
+            when { call = called.value, body = unfolded.value } is
+                { call = VInt c, body = VInt b } ->
+                    Just (F.eq c b)
+
+                { call = VBool c, body = VBool b } ->
+                    Just (F.any [ F.all [ c, b ], F.all [ F.not c, F.not b ] ])
+
+                _ ->
+                    Nothing
+    in
+    when equal is
+        Just f ->
+            { value = called.value, state = know f origin unfolded.state }
+
+        Nothing ->
+            { value = called.value, state = unfolded.state }
 
 
 callOperation : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Walked
@@ -1003,7 +1045,9 @@ noteRecursion ctx env e assumes values state =
                             , calleeKey = f.callee.key
                             , callee = f.callee.r
                             , span = e.span
-                            , assumes = assumes
+                            -- a recursive measure's call assumes its
+                            -- definition (`m4-lemmas.md` §LM19)
+                            , assumes = assumes || (Dict.get f.callee.key ctx.measureDefs |> Maybe.map .recursive |> Maybe.withDefault False)
                             , args = values
                             , inside = Dict.member (indirectKey e.span f.callee.r.group) ctx.indirect
                             }

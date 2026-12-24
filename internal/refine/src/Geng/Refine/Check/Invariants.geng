@@ -22,9 +22,11 @@ whose modules are layered in this order, each importing only those before it:
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
+import Geng.Refine.Atom as Atom
 import Geng.Refine.Check.Facts exposing (define, headOf, isCore, know, qualKey)
+import Geng.Refine.Check.Ops exposing (pureCallAtom)
 import Geng.Refine.Check.Predicate exposing (isPlainCtor, nameBitCalls, pathValue, patternMatch, predicate, simplify, term)
-import Geng.Refine.Check.Show exposing (pathShown, tagShown)
+import Geng.Refine.Check.Show exposing (callShown, pathShown, tagShown)
 import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), MeasureDef, MeasureDefined, Operation(..), State, SumUse(..), Unfolding, Value(..))
 import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, fieldValue, knowElements, userMeasureKey, valueKeys)
 import Geng.Refine.Formula as F
@@ -139,12 +141,24 @@ unfoldMeasures state0 names e =
         , state =
             Array.foldl
                 (\d acc ->
+                    let
+                        -- a recursive measure's call is shown as the call
+                        -- its atom is, its arguments as they are known here
+                        -- (`m4-lemmas.md` §LM19)
+                        shown =
+                            when Atom.callParts d.key is
+                                Just parts ->
+                                    callShown acc d.shown (Array.map (\a -> Atom.intArgument a |> Maybe.map VInt |> Maybe.withDefault VOther) parts.args)
+
+                                Nothing ->
+                                    d.shown
+                    in
                     if d.origin == "" then
-                        -- a tag's name only
-                        { acc | display = Dict.set d.key d.shown acc.display }
+                        -- a name only: a tag's, or a call's atom
+                        { acc | display = Dict.set d.key shown acc.display }
 
                     else
-                        define d.key d.formula d.origin { acc | display = Dict.set d.key d.shown acc.display }
+                        define d.key d.formula d.origin { acc | display = Dict.set d.key shown acc.display }
                 )
                 state
                 done.acc.defined
@@ -221,22 +235,15 @@ rewriteMeasures defs visiting acc e =
             in
             when { fn = head.fn.node, args = args } is
                 { fn = EGlobal q, args = [ arg ] } ->
-                    when { def = Dict.get (qualKey q) defs, value = pathValue acc.names arg, visiting = Array.member (qualKey q) visiting } is
-                        { def = Just def, value = Just v, visiting = False } ->
-                            when measureValue defs (Array.pushLast (qualKey q) visiting) q def v e.type_ (q.name ++ " " ++ pathShown arg) acc.defined is
-                                Just measured ->
-                                    let
-                                        name =
-                                            "$measure" ++ String.fromInt acc.count
-                                    in
-                                    { expr = { e | node = EVar name }
-                                    , acc = { names = Dict.set name measured.value acc.names, defined = measured.defined, count = acc.count + 1 }
-                                    }
+                    when Dict.get (qualKey q) defs is
+                        Just def ->
+                            if def.recursive then
+                                recursiveMeasure defs visiting acc head q def arg e inside
 
-                                Nothing ->
-                                    inside
+                            else
+                                plainMeasure defs visiting acc q def arg e inside
 
-                        _ ->
+                        Nothing ->
                             inside
 
                 _ ->
@@ -270,11 +277,79 @@ rewriteMeasures defs visiting acc e =
             { expr = e, acc = acc }
 
 
+{-| A call of a recursive measure in a predicate (`m4-lemmas.md` §LM19,
+Dbee16): the atom code's call of it is (`pureCallAtom`), so that two calls
+with arguments known equal are one (`callLemmas`), its argument any term the
+predicate reads, `n - 1`. Outside the measure's own body it is defined by its
+body one level down; inside it, met as the body's own recursive call, it is
+left an atom, which is what stops the unfolding.
+-}
+recursiveMeasure : Dict String MeasureDef -> Array String -> Unfolding -> { fn : Expr, witness : Maybe Expr } -> Core.QualName -> MeasureDef -> Expr -> Expr -> { expr : Expr, acc : Unfolding } -> { expr : Expr, acc : Unfolding }
+recursiveMeasure defs visiting acc head q def arg e inside =
+    let
+        argument =
+            rewriteMeasures defs visiting acc arg
+
+        value =
+            when pathValue argument.acc.names argument.expr is
+                Just v ->
+                    Just v
+
+                Nothing ->
+                    term argument.acc.names argument.expr |> Maybe.map VInt
+    in
+    when value |> Maybe.andThen (\v -> pureCallAtom head [ v ] e.type_ |> Maybe.map (\atom -> { v = v, atom = atom })) is
+        Just { v, atom } ->
+            let
+                name =
+                    "$measure" ++ String.fromInt argument.acc.count
+
+                bound =
+                    { names = Dict.set name atom.value argument.acc.names, defined = argument.acc.defined, count = argument.acc.count + 1 }
+            in
+            if Array.member (qualKey q) visiting then
+                { expr = { e | node = EVar name }, acc = { bound | defined = Array.pushLast { key = atom.key, formula = F.Truth True, origin = "", shown = q.name } bound.defined } }
+
+            else
+                when measureValue defs (Array.pushLast (qualKey q) visiting) q def v e.type_ q.name bound.defined (Just atom.key) is
+                    Just measured ->
+                        { expr = { e | node = EVar name }, acc = { bound | defined = measured.defined } }
+
+                    Nothing ->
+                        -- an atom with nothing known of it, which is what
+                        -- the call is
+                        { expr = { e | node = EVar name }, acc = bound }
+
+        Nothing ->
+            inside
+
+
+plainMeasure : Dict String MeasureDef -> Array String -> Unfolding -> Core.QualName -> MeasureDef -> Expr -> Expr -> { expr : Expr, acc : Unfolding } -> { expr : Expr, acc : Unfolding }
+plainMeasure defs visiting acc q def arg e inside =
+    when { value = pathValue acc.names arg, visiting = Array.member (qualKey q) visiting } is
+        { value = Just v, visiting = False } ->
+            when measureValue defs (Array.pushLast (qualKey q) visiting) q def v e.type_ (q.name ++ " " ++ pathShown arg) acc.defined Nothing is
+                Just measured ->
+                    let
+                        name =
+                            "$measure" ++ String.fromInt acc.count
+                    in
+                    { expr = { e | node = EVar name }
+                    , acc = { names = Dict.set name measured.value acc.names, defined = measured.defined, count = acc.count + 1 }
+                    }
+
+                Nothing ->
+                    inside
+
+        _ ->
+            inside
+
+
 {-| A measure's value for one argument's value: its body read with its
 parameter bound to it, each arm under its pattern's condition and the
 negation of every earlier arm's. -}
-measureValue : Dict String MeasureDef -> Array String -> Core.QualName -> MeasureDef -> Value -> Core.Type -> String -> Array MeasureDefined -> Maybe { value : Value, defined : Array MeasureDefined }
-measureValue defs visiting q def v type_ shown defined =
+measureValue : Dict String MeasureDef -> Array String -> Core.QualName -> MeasureDef -> Value -> Core.Type -> String -> Array MeasureDefined -> Maybe String -> Maybe { value : Value, defined : Array MeasureDefined }
+measureValue defs visiting q def v type_ shown defined atomKey =
     let
         names =
             Dict.singleton def.param v
@@ -298,22 +373,38 @@ measureValue defs visiting q def v type_ shown defined =
             else
                 term r.acc.names r.expr |> Maybe.map (\l -> { bool = Nothing, int = Just l, defined = r.acc.defined })
 
+        -- the `when`'s subject: the parameter, or a condition, which is
+        -- what an `if` is (`m4-lemmas.md` §LM19)
         arms =
             when def.body.node is
                 ECase { scrutinee, alts, fallback } ->
                     when scrutinee.node is
                         EVar n ->
                             if n == def.param then
-                                Just { alts = alts, fallback = fallback }
+                                Just { alts = alts, fallback = fallback, subject = v }
 
                             else
                                 Nothing
 
                         _ ->
-                            Nothing
+                            predicate names scrutinee |> Maybe.map (\f -> { alts = alts, fallback = fallback, subject = VBool f })
 
                 _ ->
                     Nothing
+
+        -- a recursive measure's value is its call's atom, defined as the
+        -- body's value (§LM19)
+        definedAtom key l armDefined =
+            { value = VInt (Lin.variable key)
+            , defined =
+                Array.pushLast
+                    { key = key
+                    , formula = F.eq (Lin.variable key) l
+                    , origin = "from the measure `" ++ q.name ++ "`"
+                    , shown = shown
+                    }
+                    armDefined
+            }
     in
     when arms is
         Nothing ->
@@ -326,16 +417,21 @@ measureValue defs visiting q def v type_ shown defined =
                                 Just { value = VBool f, defined = a.defined }
 
                             { int = Just l } ->
-                                Just { value = VInt l, defined = a.defined }
+                                when atomKey is
+                                    Just key ->
+                                        Just (definedAtom key l a.defined)
+
+                                    Nothing ->
+                                        Just { value = VInt l, defined = a.defined }
 
                             _ ->
                                 Nothing
                     )
 
-        Just { alts, fallback } ->
+        Just { alts, fallback, subject } ->
             let
                 step alt st =
-                    when { st = st, matched = patternMatch v alt.pattern } is
+                    when { st = st, matched = patternMatch subject alt.pattern } is
                         { st = Just s, matched = Just m } ->
                             armValue (Dict.union m.bindings names) alt.body s.defined
                                 |> Maybe.map
@@ -392,7 +488,7 @@ measureValue defs visiting q def v type_ shown defined =
                         else
                             let
                                 key =
-                                    userMeasureKey q type_ (valueKeys v)
+                                    Maybe.withDefault (userMeasureKey q type_ (valueKeys v)) atomKey
 
                                 atom =
                                     Lin.variable key

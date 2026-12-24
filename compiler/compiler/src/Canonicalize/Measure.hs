@@ -47,51 +47,67 @@ checkDef home known operators def =
       case args of
         [(A.At _ (Can.PVar param), argType)] ->
           do
-            if measuresOwn home argType
+            -- a measure of an `Int`, which no module declares, is a function
+            -- in the logic (geng-lang @m4-lemmas.md@ §LM19, Dbee16)
+            if measuresOwn home argType || isBasics Name.int argType
               then Result.ok ()
               else Result.throw (Error.MeasureBroken region name Error.MeasureNotOwnType)
             if isBasics Name.int result || isBasics Name.bool result
               then Result.ok ()
               else Result.throw (Error.MeasureBroken region name Error.MeasureAnswer)
-            checkBody home known operators name param body
+            checkBody home known operators name (isBasics Name.int argType) param body
         _ ->
           Result.throw (Error.MeasureBroken region name Error.MeasureArgument)
 
 -- | The body: one @when@ over the argument, each arm a term over what its
 -- pattern binds, or a term over the argument itself.
-checkBody :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Name.Name -> Can.Expr -> Result i w ()
-checkBody home known operators self param body =
+checkBody :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Bool -> Name.Name -> Can.Expr -> Result i w ()
+checkBody home known operators self recursive param body =
   case body of
     Can.Expr _ _ (Can.Case (Can.Expr _ _ (Can.VarLocal subject)) branches)
       | subject == param ->
-          mapM_ (\(Can.CaseBranch pattern arm) -> term home known operators self (Set.fromList (bound pattern)) arm) branches
+          mapM_ (\(Can.CaseBranch pattern arm) -> term home known operators self recursive (Set.fromList (bound pattern)) arm) branches
+    Can.Expr _ _ (Can.If [(condition, answer)] elseAnswer)
+      | recursive ->
+          -- A measure of an `Int` may be one `if`, its condition and both
+          -- answers terms (geng-lang @m4-lemmas.md@ §LM19, Dbee16), which
+          -- the checker reads as a `when` over the condition.
+          mapM_ (term home known operators self recursive (Set.singleton param)) [condition, answer, elseAnswer]
     _ ->
-      term home known operators self (Set.singleton param) body
+      term home known operators self recursive (Set.singleton param) body
 
 -- | A term of D808's predicate grammar: an `Int`, `True` or `False`, a bound
 -- name or its field, a measure applied to one, `not`, and the predicate
 -- operators between terms.
-term :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Set.Set Name.Name -> Can.Expr -> Result i w ()
-term home known operators self locals expr@(Can.Expr _ region expression) =
+term :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Bool -> Set.Set Name.Name -> Can.Expr -> Result i w ()
+term home known operators self recursive locals expr@(Can.Expr _ region expression) =
   case expression of
     Can.Int _ -> Result.ok ()
-    Can.Negate inner -> term home known operators self locals inner
+    Can.Negate inner -> term home known operators self recursive locals inner
     Can.VarCtor _ ctorHome ctorName _ _
       | ctorHome == ModuleName.basics && (ctorName == Name.true || ctorName == Name.false) -> Result.ok ()
     Can.Binop op _ _ left right
       | Name.toChars op `elem` operators ->
-          term home known operators self locals left >> term home known operators self locals right
+          term home known operators self recursive locals left >> term home known operators self recursive locals right
     Can.Call (Can.Expr _ _ func) [arg]
       | Just (fnHome, fnName) <- measureName func ->
+          -- A measure of an `Int` may call itself (§LM19, Dbee16): the
+          -- checker unfolds one level at each application, and the
+          -- termination check asks that the recursion end. Its argument may
+          -- be any term, `n - 1`. One of a custom type may not yet, since
+          -- the checker has no atom for its call.
           if fnHome == home && fnName == self
-            then Result.throw (Error.MeasureBroken region self Error.MeasureRecursion)
+            then
+              if recursive
+                then term home known operators self recursive locals arg
+                else Result.throw (Error.MeasureBroken region self Error.MeasureRecursion)
             else
               if known fnHome fnName && isPath locals arg
                 then Result.ok ()
                 else broken
       | Can.VarForeign fnHome fnName _ <- func,
         fnHome == ModuleName.basics && fnName == Name.fromChars "not" ->
-          term home known operators self locals arg
+          term home known operators self recursive locals arg
     _
       | isPath locals expr -> Result.ok ()
       | otherwise -> broken
