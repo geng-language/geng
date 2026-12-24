@@ -1,0 +1,704 @@
+module TermUi.Loop exposing
+    ( Device
+    , Event(..)
+    , run
+    )
+
+{-| The loop a platform's `element` runs, the same on every platform. A
+runner (`TermUi.Node`, `TermUi.Os`, `TermUi.Beam`) hands it a `Device`,
+the platform's terminal as a record of tasks, and the program.
+
+Each turn it takes one event and then every event already waiting, so a
+paste or a burst of keys is drawn once. It handles them in order: what
+the terminal sent goes to `TermUi.Runtime.handle`, the messages to
+`update`, and the view is laid out again after each, so the next key is
+read against the program as it is now. Then it renders once, by
+`TermUi.Screen.Render`, and runs the commands the updates gave.
+
+When `done` answers `Just`, it draws that model, puts the terminal back
+and answers. A key nothing took has the loop's meaning: Ctrl-C ends the
+program as `SIGINT` would, with status 130, and Ctrl-Z suspends it and
+draws again when it is continued.
+
+@docs Device, Event, run
+
+-}
+
+import Ansi.Cursor as AnsiCursor
+import Ansi.Decode as Decode exposing (Decoder)
+import Ansi.Edit as Edit
+import Ansi.Event exposing (Key(..), KeyEvent)
+import Ansi.Mode as Mode
+import Ansi.Osc as Osc
+import Basics exposing (never)
+import Bytes exposing (Bytes)
+import Command exposing (Command)
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import TermUi exposing (Placement(..), Program, Screen)
+import TermUi.Runtime as Runtime exposing (Runtime)
+import TermUi.Screen.Render as Render
+
+
+{-| A platform's terminal, as the loop needs it.
+
+- `makeRaw` and `restore`: the terminal raw, and put back.
+- `setRestoreBytes`: what layer 3 writes at an ending the loop does not
+  see, a crash or a signal.
+- `size`: the terminal's columns and rows.
+- `listen`: start delivering what is typed, and changes of size, into the
+  source.
+- `write`: write to the terminal.
+- `suspend`: stop the program as a shell's Ctrl-Z does, answering when it
+  is continued.
+- `exit`: end the program with a status, never answering.
+
+-}
+type alias Device event =
+    { makeRaw : Task Never {}
+    , restore : Task Never {}
+    , setRestoreBytes : String -> Task Never {}
+    , size : Task Never { columns : Int, rows : Int }
+    , listen : Source event -> (Bytes -> event) -> ({ columns : Int, rows : Int } -> event) -> Task Never {}
+    , write : String -> Task Never {}
+    , suspend : Task Never {}
+    , exit : Int -> Task Never Never
+    }
+
+
+{-| What the loop's source carries: bytes typed, a new size, a program's
+message. -}
+type Event msg
+    = Input Bytes
+    | Resized { columns : Int, rows : Int }
+    | App msg
+
+
+type alias Modes =
+    { alternate : Bool, mouse : Bool, title : Maybe String }
+
+
+noModes : Modes
+noModes =
+    { alternate = False, mouse = False, title = Nothing }
+
+
+{-| The last frame, kept as what drew it: drawing it again gives its cells,
+since drawing is pure. A `Buffer` is written in place, and a loop's state
+is carried through closures, which may not hold one. -}
+type alias Last msg =
+    { screen : Screen msg
+    , runtime : Runtime msg
+    , size : { columns : Int, rows : Int }
+    }
+
+
+type alias Loop model msg =
+    { model : model
+    , runtime : Runtime msg
+    , decoder : Decoder
+    , size : { columns : Int, rows : Int }
+    , last : Maybe (Last msg)
+    , top : Int
+    , modes : Modes
+    , printed : Int
+    , commands : Array (Command msg)
+    }
+
+
+{-| Run a program on a device until `done` answers. -}
+run : Device (Event msg) -> Program model msg answer -> Task Never answer
+run device program =
+    device.makeRaw
+        |> Task.andThen (\_ -> device.write (Mode.set [ Mode.BracketedPaste ]))
+        |> Task.andThen (\_ -> device.setRestoreBytes (restoreBytes noModes))
+        |> Task.andThen (\_ -> Source.new)
+        |> Task.andThen
+            (\source ->
+                device.listen source Input Resized
+                    |> Task.andThen (\_ -> device.size)
+                    |> Task.andThen (\size -> start device program source size)
+            )
+
+
+start : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> { columns : Int, rows : Int } -> Task Never answer
+start device program source size =
+    let
+        first =
+            program.view program.init.model
+
+        placement =
+            first.placement
+
+        loop =
+            { model = program.init.model
+            , runtime = Runtime.init
+            , decoder = Decode.new Decode.defaultOptions
+            , size = size
+            , last = Nothing
+            , top = 0
+            , modes = noModes
+            , printed = 0
+            , commands = [ program.init.command ]
+            }
+    in
+    (when placement is
+        Alternate ->
+            Task.succeed { loop = loop, early = [] }
+
+        Inline rows ->
+            findTop device source loop rows
+    )
+        |> Task.andThen
+            (\found ->
+                frame device program source found.loop
+                    |> Task.andThen (\next -> afterFrame device program source next found.early)
+            )
+
+
+{-| An inline program's top row: the cursor's, asked of the terminal,
+with room made below it. Events that come before the answer are kept for
+the loop. A terminal that does not answer in a second is taken to have
+its cursor on the last row. -}
+findTop : Device (Event msg) -> Source (Event msg) -> Loop model msg -> Int -> Task Never { loop : Loop model msg, early : Array Ansi.Event.Event }
+findTop device source loop rows =
+    let
+        asking =
+            Decode.new { defaultExpecting | expectPosition = True }
+
+        defaultExpecting =
+            Decode.defaultOptions
+    in
+    device.write "\u{001B}[6n"
+        |> Task.andThen (\_ -> awaitPosition source asking [] 20)
+        |> Task.andThen
+            (\answer ->
+                let
+                    room =
+                        Render.makeRoom { rows = rows, cursorRow = Maybe.withDefault (loop.size.rows - 1) answer.row, screenRows = loop.size.rows }
+                in
+                device.write room.send
+                    |> Task.map (\_ -> { loop = { loop | top = room.top }, early = answer.early })
+            )
+
+
+awaitPosition : Source (Event msg) -> Decoder -> Array Ansi.Event.Event -> Int -> Task Never { row : Maybe Int, early : Array Ansi.Event.Event }
+awaitPosition source decoder early tries =
+    if tries <= 0 then
+        Task.succeed { row = Nothing, early = early }
+
+    else
+        Task.race (Source.next source |> Task.map Just) [ Process.sleep 50 |> Task.map (\_ -> Nothing) ]
+            |> Task.andThen
+                (\next ->
+                    when next is
+                        Just (Just (Input bytes)) ->
+                            let
+                                fed =
+                                    Decode.feed bytes decoder
+
+                                position =
+                                    Array.findFirst isPosition fed.events
+                            in
+                            when position is
+                                Just found ->
+                                    Task.succeed { row = rowOf found.value, early = early ++ Array.keepIf (\e -> not (isPosition e)) fed.events }
+
+                                Nothing ->
+                                    awaitPosition source fed.decoder (early ++ fed.events) (tries - 1)
+
+                        _ ->
+                            awaitPosition source decoder early (tries - 1)
+                )
+
+
+isPosition : Ansi.Event.Event -> Bool
+isPosition event =
+    rowOf event /= Nothing
+
+
+rowOf : Ansi.Event.Event -> Maybe Int
+rowOf event =
+    when event is
+        Ansi.Event.Reply (Ansi.Event.Position p) ->
+            Just p.row
+
+        _ ->
+            Nothing
+
+
+{-| After a frame: run the commands, handle the events that came early,
+and go on. -}
+afterFrame : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> Loop model msg -> Array Ansi.Event.Event -> Task Never answer
+afterFrame device program source loop early =
+    runCommands source loop
+        |> Task.andThen
+            (\ran ->
+                if Array.isEmpty early then
+                    turn device program source ran
+
+                else
+                    handleEvents device program source ran early
+            )
+
+
+runCommands : Source (Event msg) -> Loop model msg -> Task Never (Loop model msg)
+runCommands source loop =
+    Array.foldl
+        (\command task -> task |> Task.andThen (\_ -> Command.run source (Command.map App command)))
+        (Task.succeed {})
+        loop.commands
+        |> Task.map (\_ -> { loop | commands = [] })
+
+
+{-| One turn: wait for an event, or for the decoder's wait to run out,
+then take every event already waiting, handle them, and draw. -}
+turn : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> Loop model msg -> Task Never answer
+turn device program source loop =
+    let
+        waiting =
+            when Decode.pending loop.decoder is
+                Just wait ->
+                    Task.race (Source.next source |> Task.map Just) [ Process.sleep (toFloat (Decode.waitMilliseconds wait)) |> Task.map (\_ -> Nothing) ]
+
+                Nothing ->
+                    Source.next source |> Task.map Just
+    in
+    waiting
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Nothing ->
+                        let
+                            flushed =
+                                Decode.flush loop.decoder
+                        in
+                        handleEvents device program source { loop | decoder = flushed.decoder } flushed.events
+
+                    Just Nothing ->
+                        finish device program source loop Nothing
+
+                    Just (Just event) ->
+                        drain source [ event ]
+                            |> Task.andThen (\events -> takeAll device program source loop events)
+            )
+
+
+{-| Every event already in the source, after the first. -}
+drain : Source (Event msg) -> Array (Event msg) -> Task Never (Array (Event msg))
+drain source taken =
+    Task.race (Source.next source |> Task.map Ok) [ Process.sleep 0 |> Task.map (\_ -> Err {}) ]
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Ok (Just event) ->
+                        drain source (Array.pushLast event taken)
+
+                    _ ->
+                        Task.succeed taken
+            )
+
+
+{-| The loop's events in order: bytes are decoded, a size is kept, and a
+message is given to `update`. -}
+takeAll : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> Loop model msg -> Array (Event msg) -> Task Never answer
+takeAll device program source loop events =
+    when Array.popFirst events is
+        Nothing ->
+            frame device program source loop
+                |> Task.andThen (\next -> afterFrame device program source next [])
+
+        Just popped ->
+            let
+                rest =
+                    popped.rest
+            in
+            when popped.first is
+                Input bytes ->
+                    let
+                        fed =
+                            Decode.feed bytes loop.decoder
+                    in
+                    terminalEvents device program source { loop | decoder = fed.decoder } fed.events
+                        |> Task.andThen
+                            (\after ->
+                                when after is
+                                    Running next ->
+                                        takeAll device program source next rest
+
+                                    Finished answer ->
+                                        Task.succeed answer
+                            )
+
+                Resized size ->
+                    -- a frame of another size is drawn from nothing (`frame`)
+                    takeAll device program source { loop | size = size, top = min loop.top (max 0 (size.rows - frameRows program loop size)) } rest
+
+                App msg ->
+                    when updateWith program msg loop is
+                        Running next ->
+                            takeAll device program source next rest
+
+                        Finished finished ->
+                            finish device program source finished.loop (program.done finished.loop.model)
+
+
+type After model msg answer
+    = Running (Loop model msg)
+    | Finished answer
+
+
+frameRows : Program model msg answer -> Loop model msg -> { columns : Int, rows : Int } -> Int
+frameRows program loop size =
+    when (program.view loop.model).placement is
+        Alternate ->
+            size.rows
+
+        Inline rows ->
+            min rows size.rows
+
+
+{-| Events the decoder gave, outside a turn: the early ones, and those a
+flush gave. -}
+handleEvents : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> Loop model msg -> Array Ansi.Event.Event -> Task Never answer
+handleEvents device program source loop events =
+    terminalEvents device program source loop events
+        |> Task.andThen
+            (\after ->
+                when after is
+                    Running next ->
+                        frame device program source next
+                            |> Task.andThen (\drawn -> afterFrame device program source drawn [])
+
+                    Finished answer ->
+                        Task.succeed answer
+            )
+
+
+{-| What the terminal sent, each read against the program as it is after
+the one before. -}
+terminalEvents : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> Loop model msg -> Array Ansi.Event.Event -> Task Never (After model msg answer)
+terminalEvents device program source loop events =
+    when Array.popFirst events is
+        Nothing ->
+            Task.succeed (Running loop)
+
+        Just popped ->
+            let
+                rest =
+                    popped.rest
+
+                handled =
+                    Runtime.handle popped.first loop.runtime
+
+                updated =
+                    Array.foldl
+                        (\msg acc ->
+                            when acc is
+                                Running l ->
+                                    updateWith program msg l
+
+                                Finished _ ->
+                                    acc
+                        )
+                        (Running { loop | runtime = handled.runtime })
+                        handled.messages
+            in
+            when updated is
+                Finished finished ->
+                    finish device program source finished.loop (program.done finished.loop.model)
+                        |> Task.map Finished
+
+                Running next ->
+                    let
+                        relaid =
+                            relayout program next
+                    in
+                    when handled.unhandled is
+                        Just key ->
+                            if isCtrl 'c' key then
+                                interrupt device program relaid
+
+                            else if isCtrl 'z' key then
+                                device.suspend
+                                    |> Task.andThen (\_ -> resume device program relaid)
+                                    |> Task.andThen (\resumed -> terminalEvents device program source resumed rest)
+
+                            else
+                                terminalEvents device program source relaid rest
+
+                        Nothing ->
+                            terminalEvents device program source relaid rest
+
+
+isCtrl : Char -> KeyEvent -> Bool
+isCtrl c key =
+    key.key == Character c && key.mods.ctrl && not key.mods.alt && not key.mods.super
+
+
+{-| An update, and whether `done` ends the program with it. -}
+updateWith : Program model msg answer -> msg -> Loop model msg -> After model msg { loop : Loop model msg }
+updateWith program msg loop =
+    let
+        answer =
+            program.update msg loop.model
+
+        next =
+            { loop | model = answer.model, commands = Array.pushLast answer.command loop.commands }
+    in
+    when program.done answer.model is
+        Just _ ->
+            Finished { loop = next }
+
+        Nothing ->
+            Running next
+
+
+{-| The view laid out again, so the next event is read against it. Its
+cells are thrown away; only the frame's places are kept. -}
+relayout : Program model msg answer -> Loop model msg -> Loop model msg
+relayout program loop =
+    let
+        screen =
+            program.view loop.model
+
+        drawn =
+            Runtime.draw (sizeFor loop screen) screen loop.runtime
+    in
+    { loop | runtime = drawn.runtime }
+
+
+sizeFor : Loop model msg -> Screen msg -> { columns : Int, rows : Int }
+sizeFor loop screen =
+    when screen.placement is
+        Alternate ->
+            loop.size
+
+        Inline rows ->
+            { columns = loop.size.columns, rows = min rows loop.size.rows }
+
+
+{-| Draw the model: the modes the screen asks for, lines printed above an
+inline frame, and the cells that changed. -}
+frame : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> Loop model msg -> Task Never (Loop model msg)
+frame device program source loop =
+    let
+        screen =
+            program.view loop.model
+
+        wanted =
+            { alternate = screen.placement == Alternate
+            , mouse = screen.mouse
+            , title = screen.title
+            }
+
+        modeBytes =
+            modesChange loop.modes wanted
+
+        restoring =
+            restoreBytes wanted
+
+        newLines =
+            Array.slice loop.printed (Array.length screen.printed) screen.printed
+
+        rows =
+            frameRows program loop loop.size
+
+        printing =
+            when screen.placement is
+                Inline _ ->
+                    if Array.isEmpty newLines then
+                        { send = "", top = loop.top, fresh = False }
+
+                    else
+                        let
+                            text =
+                                AnsiCursor.moveTo { row = loop.top, column = 0 }
+                                    ++ Edit.eraseScreen Edit.ToEnd
+                                    ++ String.join "" (Array.map (\line -> printable (String.slice 0 loop.size.columns line) ++ "\u{000D}\n") newLines)
+
+                            room =
+                                Render.makeRoom { rows = rows, cursorRow = min (loop.size.rows - 1) (loop.top + Array.length newLines), screenRows = loop.size.rows }
+                        in
+                        { send = text ++ room.send, top = room.top, fresh = True }
+
+                Alternate ->
+                    { send = "", top = 0, fresh = False }
+
+        size =
+            sizeFor loop screen
+
+        drawn =
+            Runtime.draw size screen loop.runtime
+
+        bytes =
+            modeBytes.send
+                ++ printing.send
+                -- a frame of another size than the last is drawn from nothing
+                -- by `Render.render` itself (TermUi.Screen.Render)
+                ++ (if printing.fresh || modeBytes.fresh then
+                        Render.render { synchronized = True, top = printing.top } Nothing { buffer = drawn.buffer, cursor = drawn.cursor }
+
+                    else
+                        renderOver printing.top loop.last { buffer = drawn.buffer, cursor = drawn.cursor }
+                   )
+
+        problems =
+            Array.mapAndKeepJust screen.onProblem drawn.problems
+
+        next =
+            { loop
+                | runtime = drawn.runtime
+                , last = Just { screen = screen, runtime = loop.runtime, size = size }
+                , top = printing.top
+                , modes = wanted
+                , printed = Array.length screen.printed
+            }
+    in
+    (if wanted /= loop.modes then
+        device.setRestoreBytes restoring
+
+     else
+        Task.succeed {}
+    )
+        |> Task.andThen
+            (\_ ->
+                if bytes == "" then
+                    Task.succeed {}
+
+                else
+                    device.write bytes
+            )
+        |> Task.andThen (\_ -> Array.foldl (\msg task -> task |> Task.andThen (\_ -> Source.emit source (App msg))) (Task.succeed {}) problems)
+        |> Task.map (\_ -> next)
+
+
+{-| A printed line with its controls left out, so that it cannot move the
+cursor or change a mode. -}
+printable : String -> String
+printable line =
+    String.keepIf (\c -> Char.toCode c >= 0x20 && (Char.toCode c < 0x7F || Char.toCode c > 0x9F)) line
+
+
+{-| A frame rendered over the last one, drawn again from what drew it. -}
+renderOver : Int -> Maybe (Last msg) -> Render.Frame -> String
+renderOver top last now =
+    when last is
+        Just l ->
+            let
+                old =
+                    Runtime.draw l.size l.screen l.runtime
+            in
+            Render.render { synchronized = True, top = top } (Just { buffer = old.buffer, cursor = old.cursor }) now
+
+        Nothing ->
+            Render.render { synchronized = True, top = top } Nothing now
+
+
+{-| What to write to go from one set of modes to another, and whether the
+screen has to be drawn from nothing after it, as it must after the
+alternate screen is entered or left. -}
+modesChange : Modes -> Modes -> { send : String, fresh : Bool }
+modesChange old new =
+    let
+        screenPart =
+            if new.alternate && not old.alternate then
+                Mode.set [ Mode.AlternateScreen ]
+
+            else if old.alternate && not new.alternate then
+                Mode.reset [ Mode.AlternateScreen ]
+
+            else
+                ""
+
+        mousePart =
+            if new.mouse && not old.mouse then
+                Mode.set [ Mode.MouseClicks, Mode.MouseSgr ]
+
+            else if old.mouse && not new.mouse then
+                Mode.reset [ Mode.MouseClicks, Mode.MouseSgr ]
+
+            else
+                ""
+
+        titlePart =
+            if new.title /= old.title then
+                Osc.title (Maybe.withDefault "" new.title)
+
+            else
+                ""
+    in
+    { send = screenPart ++ mousePart ++ titlePart, fresh = screenPart /= "" }
+
+
+{-| What undoes the modes, for every ending. -}
+restoreBytes : Modes -> String
+restoreBytes modes =
+    (if modes.mouse then
+        Mode.reset [ Mode.MouseClicks, Mode.MouseSgr ]
+
+     else
+        ""
+    )
+        ++ Mode.reset [ Mode.BracketedPaste ]
+        ++ "\u{001B}[0m"
+        ++ AnsiCursor.show
+        ++ (if modes.alternate then
+                Mode.reset [ Mode.AlternateScreen ]
+
+            else
+                ""
+           )
+
+
+{-| After a suspend: the modes set again and the screen drawn from
+nothing. -}
+resume : Device (Event msg) -> Program model msg answer -> Loop model msg -> Task Never (Loop model msg)
+resume device program loop =
+    device.write (Mode.set [ Mode.BracketedPaste ])
+        |> Task.map (\_ -> { loop | last = Nothing, modes = noModes })
+
+
+{-| Ctrl-C that nothing took: the terminal put back, and the program ended
+as `SIGINT` would have ended it. -}
+interrupt : Device (Event msg) -> Program model msg answer -> Loop model msg -> Task Never x
+interrupt device program loop =
+    putBack device program loop
+        |> Task.andThen (\_ -> device.exit 130)
+        |> Task.map never
+
+
+{-| The end: the last model drawn, the terminal put back, and `done`'s
+answer. A source closed before `done` answered, which nothing in the loop
+does, puts the terminal back and ends the program with status 0, since
+there is no answer to give. -}
+finish : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> Loop model msg -> Maybe answer -> Task Never answer
+finish device program source loop answer =
+    frame device program source loop
+        |> Task.andThen (\drawn -> putBack device program drawn)
+        |> Task.andThen
+            (\_ ->
+                when answer is
+                    Just a ->
+                        Task.succeed a
+
+                    Nothing ->
+                        device.exit 0 |> Task.map never
+            )
+
+
+putBack : Device (Event msg) -> Program model msg answer -> Loop model msg -> Task Never {}
+putBack device program loop =
+    let
+        below =
+            when (program.view loop.model).placement is
+                Inline rows ->
+                    AnsiCursor.moveTo { row = loop.top + min rows loop.size.rows - 1, column = 0 } ++ "\u{000D}\n"
+
+                Alternate ->
+                    ""
+    in
+    device.write (below ++ restoreBytes loop.modes)
+        |> Task.andThen (\_ -> device.setRestoreBytes "")
+        |> Task.andThen (\_ -> device.restore)

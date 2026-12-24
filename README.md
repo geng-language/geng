@@ -3,7 +3,7 @@
 Geng packages for programs that run in a terminal. It is being built, and
 nothing here is released yet.
 
-It is to hold three of the four layers geng-lang's `docs/m4-terminal.md`
+It holds three of the four layers geng-lang's `docs/m4-terminal.md`
 §TU8 describes, which share this repository while they change together
 (Dgmk115):
 
@@ -34,15 +34,30 @@ It is to hold three of the four layers geng-lang's `docs/m4-terminal.md`
   for wide characters; `TermUi.Screen.Render`, which writes one frame over
   the last in few bytes, on the alternate screen or inline; `Rect`; and
   `TermUi.Screen.Layout`, which splits a rectangle by constraints.
+- `ui/`, the package `github.com/geng-language/terminal/ui`, layer 4,
+  pure: `TermUi`, the program (`init`, `update`, `view`, and `done`, which
+  ends it with an answer) and the view's tree, text, rows and columns,
+  blocks, layers, and the widgets that keep state by id, a list, a scroll
+  and a one-line input; `TermUi.Runtime`, which draws a view, hit-tests
+  clicks, keeps focus and sends each key to the focused node and outwards;
+  and `TermUi.Loop`, the loop over a terminal of any platform.
+- `ui-node/`, `ui-os/` and `ui-beam/`, its runners, `TermUi.Node`,
+  `TermUi.Os` and `TermUi.Beam`, each an `element` that runs a program in
+  the terminal of that platform. The permissions are `main`'s to make, and
+  are given to `element`.
+- `examples/inbox`, a small mail reader: a search input, a list, the
+  message beside it and a popup that asks before a delete. It is one
+  program with a `main` for each platform, in `node/`, `os/` and `beam/`,
+  drawn on the alternate screen, or inline with `--inline`.
 - `tests/`, its tests, which read back everything puritty's terminal core
   (`vt`) sends for a key, a mouse report and a paste, and feed it what the
   writer writes and read the screen, the modes and the rest back, and
   probe it, and tmux 3.4's recorded replies; and that check what the screen
   renders in `vt` against a slow reference writer. They reach `vt` by a
   path, `../../../../../puritty/vt`, so puritty has to be checked out beside
-  geng-lang, as `scripts/pull.sh` there does.
-
-Layer 4 is to be `ui/` (`TermUi`).
+  geng-lang, as `scripts/pull.sh` there does. Layer 4's tests run the
+  runtime without a terminal, and the loop on a fake device whose output is
+  fed to `vt`.
 
 Layer 3, the terminal device itself (raw mode, its size, and putting it back however
 the program ends) is in the platform packages: `Os.Terminal`, node's

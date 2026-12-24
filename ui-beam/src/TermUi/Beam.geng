@@ -1,0 +1,62 @@
+module TermUi.Beam exposing (element)
+
+{-| Run a `TermUi` program on the BEAM's terminal.
+
+Making a permission is the application's (D258), so `main` makes it:
+
+    main : Task Never {}
+    main =
+        Beam.Terminal.initialize
+            |> Task.andThen
+                (\terminal ->
+                    when terminal is
+                        Just permission ->
+                            TermUi.Beam.element permission program
+                                |> Task.andThen (\answer -> Console.write (answer ++ "\n"))
+
+                        Nothing ->
+                            Console.writeErr "not a terminal\n"
+                )
+
+What is typed arrives as OTP decoded it, which is what was typed for UTF-8
+(`Beam.Terminal.onInput`, Dgmk118).
+
+@docs element
+
+-}
+
+import Beam
+import Beam.Terminal
+import Bytes
+import Console
+import Task exposing (Task)
+import TermUi exposing (Program)
+import TermUi.Loop as Loop
+import UInt8
+
+
+{-| Run the program until its `done` answers, with the terminal raw, and
+answer what `done` gave, with the terminal put back. A terminal that will
+not be made raw ends the program with status 1, saying why. -}
+element : Beam.Terminal.Permission -> Program model msg answer -> Task Never answer
+element permission program =
+    Loop.run (device permission) program
+
+
+device : Beam.Terminal.Permission -> Loop.Device e
+device permission =
+    { makeRaw =
+        Beam.Terminal.makeRaw permission
+            |> Task.onError (\why -> Console.writeErr ("TermUi: " ++ why ++ "\n") |> Task.andThen (\_ -> Beam.exitWithCode (UInt8.fromInt 1)))
+    , restore = Beam.Terminal.restore permission
+    , setRestoreBytes = \bytes -> Beam.Terminal.setRestoreBytes permission (Bytes.fromString bytes)
+    , size = Beam.Terminal.size permission
+    , listen =
+        \source toInput toResized ->
+            Beam.Terminal.onInput permission source toInput
+                |> Task.andThen (\_ -> Beam.Terminal.onResize permission source toResized)
+                |> Task.map (\_ -> {})
+    , write = Console.write
+    , suspend = Beam.Terminal.suspend permission
+    , exit = \code -> Beam.exitWithCode (UInt8.fromInt code)
+    }

@@ -1,0 +1,1506 @@
+module TermUi.Runtime exposing
+    ( Drawn
+    , Handled
+    , Runtime
+    , draw
+    , focused
+    , handle
+    , init
+    )
+
+{-| The runtime as a pure function: what a loop calls to draw a view and
+to turn what the terminal sent into the program's messages. `TermUi.Loop`
+is the loop that calls it; a test calls it with no terminal at all.
+
+`draw` lays a screen's tree out, draws it into a `Buffer`, and keeps where
+each node went. `handle` reads a key, a click or a paste against the frame
+drawn last, so a click reaches what was on the screen when it was made.
+
+**What it keeps between frames**, by id: how far a list or a scroll has
+scrolled, a list's highlight when the view does not decide it, an input's
+cursor, and which node has focus. The state of an id that a frame did not
+draw is dropped, unless the node was marked `TermUi.keep`. When the node
+with focus is not drawn, focus goes to the focusable node drawn before it
+last time, and to the first one when there is none.
+
+`docs/m4-terminal.md` §TU25 and §TU26 are the design.
+
+@docs Runtime, init, draw, Drawn, handle, Handled, focused
+
+-}
+
+import Ansi.Cursor as AnsiCursor
+import Ansi.Event exposing (Event(..), Key(..), KeyEvent, MouseAction(..), MouseButton(..))
+import Ansi.Style as Style exposing (Style)
+import Bytes
+import Dict exposing (Dict)
+import TermUi exposing (Screen)
+import TermUi.Internal as Internal exposing (Node(..), Span, Ui(..))
+import TermUi.Screen.Buffer as Buffer exposing (Buffer)
+import TermUi.Screen.Layout as Layout
+import TermUi.Screen.Rect as Rect exposing (Rect)
+import TermUi.Screen.Render as Render
+import TermUi.Text as Text
+
+
+{-| What the runtime keeps between frames, for a program whose messages are
+`msg`. -}
+type Runtime msg
+    = Runtime (State msg)
+
+
+type alias State msg =
+    { focus : Maybe String
+    , widgets : Dict String Kept
+    , order : Array String
+    , frame : Frame msg
+    }
+
+
+type alias Kept =
+    { widget : Widget, keep : Bool }
+
+
+type Widget
+    = Offset Int
+    | Highlight { highlight : Int, top : Int }
+    | Caret Int
+
+
+{-| What the last frame drew, for `handle`. -}
+type alias Frame msg =
+    { focusables : Array (Focusable msg)
+    , clicks : Array (Click msg)
+    , wheels : Array (Wheel msg)
+    , onKey : KeyEvent -> Maybe msg
+    , onFocus : Maybe (Maybe String -> msg)
+    , controlled : Bool
+    , focused : Maybe String
+    }
+
+
+type alias Focusable msg =
+    { id : String
+    , chain : Array (KeyEvent -> Maybe msg)
+    , builtin : Builtin msg
+    }
+
+
+type Builtin msg
+    = Plain
+    | ListKeys { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int }
+    | ScrollKeys { content : Int, view : Int, top : Int }
+    | InputKeys { config : Internal.InputConfig msg, caret : Int }
+
+
+type alias Click msg =
+    { rect : Rect
+    , msg : Maybe msg
+    , focus : Maybe String
+    , item : Maybe { index : Int, focusable : Focusable msg }
+    }
+
+
+type alias Wheel msg =
+    { rect : Rect, focusable : Focusable msg }
+
+
+{-| A runtime with nothing kept yet. -}
+init : Runtime msg
+init =
+    Runtime
+        { focus = Nothing
+        , widgets = Dict.empty
+        , order = []
+        , frame = emptyFrame
+        }
+
+
+emptyFrame : Frame msg
+emptyFrame =
+    { focusables = [], clicks = [], wheels = [], onKey = \_ -> Nothing, onFocus = Nothing, controlled = False, focused = Nothing }
+
+
+{-| The id with focus in the last frame drawn. -}
+focused : Runtime msg -> Maybe String
+focused (Runtime state) =
+    state.frame.focused
+
+
+-- DRAWING
+
+
+{-| What `draw` answers: the runtime to keep, the frame's cells, where its
+cursor is (an input's, when one has focus), and a sentence for each id the
+frame drew twice. -}
+type alias Drawn msg =
+    { runtime : Runtime msg
+    , buffer : Buffer
+    , cursor : Maybe Render.Cursor
+    , problems : Array String
+    }
+
+
+type Op
+    = Write { rect : Rect, style : Style, text : String }
+    | Fill { rect : Rect, style : Style }
+
+
+type alias Context msg =
+    { clip : Rect
+    , chain : Array (KeyEvent -> Maybe msg)
+    , path : String
+    , overlay : Maybe Style
+    }
+
+
+type alias Acc msg =
+    { ops : Array Op
+    , focusables : Array (Focusable msg)
+    , clicks : Array (Click msg)
+    , wheels : Array (Wheel msg)
+    , widgets : Dict String Kept
+    , seen : Dict String String
+    , problems : Array String
+    , carets : Dict String Render.Cursor
+    }
+
+
+{-| Lay the screen's tree out in this many columns and rows, and draw it.
+-}
+draw : { columns : Int, rows : Int } -> Screen msg -> Runtime msg -> Drawn msg
+draw size screen (Runtime state) =
+    let
+        whole =
+            { x = 0, y = 0, width = size.columns, height = size.rows }
+
+        (Ui body) =
+            screen.body
+
+        context =
+            { clip = whole, chain = [], path = "body", overlay = Nothing }
+
+        placed =
+            place state
+                context
+                whole
+                body
+                { ops = []
+                , focusables = []
+                , clicks = []
+                , wheels = []
+                , widgets = Dict.empty
+                , seen = Dict.empty
+                , problems = []
+                , carets = Dict.empty
+                }
+
+        order =
+            Array.map .id placed.focusables
+
+        kept =
+            Dict.foldl
+                (\id entry acc ->
+                    if entry.keep && not (Dict.member id acc) then
+                        Dict.set id entry acc
+
+                    else
+                        acc
+                )
+                placed.widgets
+                state.widgets
+
+        nowFocused =
+            when screen.focus is
+                Just id ->
+                    if Array.member id order then
+                        Just id
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    resolveFocus state.focus state.order order
+
+        buffer =
+            Array.foldl applyOp (Buffer.new size) placed.ops
+    in
+    { runtime =
+        Runtime
+            { focus =
+                when screen.focus is
+                    Just _ ->
+                        state.focus
+
+                    Nothing ->
+                        nowFocused
+            , widgets = kept
+            , order = order
+            , frame =
+                { focusables = placed.focusables
+                , clicks = placed.clicks
+                , wheels = placed.wheels
+                , onKey = screen.onKey
+                , onFocus = screen.onFocus
+                , controlled = screen.focus /= Nothing
+                , focused = nowFocused
+                }
+            }
+    , buffer = buffer
+    , cursor = Maybe.andThen (\id -> Dict.get id placed.carets) nowFocused
+    , problems = placed.problems
+    }
+
+
+{-| Focus kept where it was when that is drawn; else on the focusable drawn
+before it last time that is still drawn; else on the first one. -}
+resolveFocus : Maybe String -> Array String -> Array String -> Maybe String
+resolveFocus was oldOrder newOrder =
+    let
+        first =
+            Array.first newOrder
+    in
+    when was is
+        Nothing ->
+            first
+
+        Just id ->
+            if Array.member id newOrder then
+                Just id
+
+            else
+                let
+                    position =
+                        Array.findIndex (\other -> other == id) oldOrder
+
+                    before =
+                        Array.reverse (Array.takeFirst (max 0 position) oldOrder)
+                in
+                when Array.findFirst (\other -> Array.member other newOrder) before is
+                    Just found ->
+                        Just found.value
+
+                    Nothing ->
+                        first
+
+
+applyOp : Op -> (taken buffer : Buffer) -> Buffer
+applyOp op buffer =
+    when op is
+        Write w ->
+            Buffer.write w.rect (Buffer.pen w.style) w.text buffer
+
+        Fill f ->
+            Buffer.fill f.rect f.style buffer
+
+
+{-| A row of text at a place, cut to the clip: nothing when its row is
+outside it, and cut at its right. The clip's left is never right of the
+text's start in the trees `place` draws, since only scrolling clips, and it
+clips rows. -}
+writeOp : Context msg -> { column : Int, row : Int, right : Int } -> Style -> String -> Acc msg -> Acc msg
+writeOp context at style string acc =
+    let
+        right =
+            min at.right (Rect.right context.clip)
+    in
+    if at.row < context.clip.y || at.row >= Rect.bottom context.clip || right <= at.column then
+        acc
+
+    else
+        { acc | ops = Array.pushLast (Write { rect = { x = at.column, y = at.row, width = right - at.column, height = 1 }, style = style, text = string }) acc.ops }
+
+
+fillOp : Context msg -> Rect -> Style -> Acc msg -> Acc msg
+fillOp context rect style acc =
+    let
+        visible =
+            Rect.intersect context.clip rect
+    in
+    if Rect.isEmpty visible then
+        acc
+
+    else
+        { acc | ops = Array.pushLast (Fill { rect = visible, style = style }) acc.ops }
+
+
+{-| Record a stateful id, or say that it was drawn twice. Answers whether it
+was the first. -}
+claim : Context msg -> String -> Acc msg -> { first : Bool, acc : Acc msg }
+claim context id acc =
+    when Dict.get id acc.seen is
+        Just earlier ->
+            { first = False
+            , acc = { acc | problems = Array.pushLast ("The id \"" ++ id ++ "\" is drawn twice, at " ++ earlier ++ " and at " ++ context.path ++ "; the second is drawn with no state of its own.") acc.problems }
+            }
+
+        Nothing ->
+            { first = True, acc = { acc | seen = Dict.set id context.path acc.seen } }
+
+
+oldWidget : State msg -> String -> Maybe Widget
+oldWidget state id =
+    Maybe.map .widget (Dict.get id state.widgets)
+
+
+place : State msg -> Context msg -> Rect -> Node msg -> Acc msg -> Acc msg
+place state context rect node acc =
+    if Rect.isEmpty rect then
+        acc
+
+    else
+        when node is
+            Empty ->
+                acc
+
+            Text t ->
+                placeText context rect t acc
+
+            Internal.Container box ->
+                let
+                    rects =
+                        Layout.split
+                            { direction = box.direction
+                            , constraints = Array.map .constraint box.parts
+                            , spacing = box.spacing
+                            , flex = box.flex
+                            }
+                            rect
+                in
+                Array.foldl
+                    (\entry inner ->
+                        when Array.get entry.index rects is
+                            Just r ->
+                                place state { context | path = context.path ++ " > " ++ String.fromInt entry.index } r entry.value.node inner
+
+                            Nothing ->
+                                inner
+                    )
+                    acc
+                    (Array.indexedMap (\i p -> { index = i, value = p }) box.parts)
+
+            Framed b ->
+                placeBlock state context rect b acc
+
+            Layers nodes ->
+                Array.foldl
+                    (\entry inner ->
+                        let
+                            covered =
+                                if entry.index == 0 then
+                                    inner
+
+                                else
+                                    { inner | clicks = Array.pushLast { rect = Rect.intersect context.clip (occupied rect entry.value), msg = Nothing, focus = Nothing, item = Nothing } inner.clicks }
+                        in
+                        place state { context | path = context.path ++ " > layer " ++ String.fromInt entry.index } rect entry.value covered
+                    )
+                    acc
+                    (Array.indexedMap (\i n -> { index = i, value = n }) nodes)
+
+            Centered c ->
+                place state { context | clip = Rect.intersect context.clip rect } (centeredIn rect c) c.child acc
+
+            Background b ->
+                place state context rect b.child (fillOp context rect b.style acc)
+
+            Handled _ ->
+                placeHandled state context rect (gather node { focusable = Nothing, onKey = [], onClick = Nothing }) acc
+
+            ListOf l ->
+                placeList state context rect l acc
+
+            Scrolled s ->
+                placeScroll state context rect s acc
+
+            Field i ->
+                placeInput state context rect i acc
+
+
+{-| Where a layer above the first takes clicks: a centered node only where
+it is, anything else the whole room. -}
+occupied : Rect -> Node msg -> Rect
+occupied rect node =
+    when node is
+        Centered c ->
+            centeredIn rect c
+
+        _ ->
+            rect
+
+
+centeredIn : Rect -> { width : Int, height : Int, child : Node msg } -> Rect
+centeredIn rect c =
+    let
+        width =
+            min rect.width (max 0 c.width)
+
+        height =
+            min rect.height (max 0 c.height)
+    in
+    { x = rect.x + (rect.width - width) // 2, y = rect.y + (rect.height - height) // 2, width = width, height = height }
+
+
+placeText : Context msg -> Rect -> { spans : Array Span, wrap : Bool } -> Acc msg -> Acc msg
+placeText context rect t acc =
+    let
+        rows =
+            Text.rowsOf
+                (if t.wrap then
+                    Just rect.width
+
+                 else
+                    Nothing
+                )
+                t.spans
+    in
+    Array.foldl
+        (\entry inner ->
+            if entry.index >= rect.height then
+                inner
+
+            else
+                placeRow context { column = rect.x, row = rect.y + entry.index, right = Rect.right rect } entry.value inner
+        )
+        acc
+        (Array.indexedMap (\i r -> { index = i, value = r }) rows)
+
+
+placeRow : Context msg -> { column : Int, row : Int, right : Int } -> Array Span -> Acc msg -> Acc msg
+placeRow context at spans acc =
+    let
+        done =
+            Array.foldl
+                (\s inner ->
+                    let
+                        style =
+                            when context.overlay is
+                                Just over ->
+                                    if s.style == Style.plain then
+                                        over
+
+                                    else
+                                        s.style
+
+                                Nothing ->
+                                    s.style
+                    in
+                    { column = inner.column + Buffer.measure s.text
+                    , acc = writeOp context { column = inner.column, row = at.row, right = at.right } style s.text inner.acc
+                    }
+                )
+                { column = at.column, acc = acc }
+                spans
+    in
+    done.acc
+
+
+placeBlock : State msg -> Context msg -> Rect -> Internal.Block msg -> Acc msg -> Acc msg
+placeBlock state context rect b acc =
+    let
+        edge =
+            if b.border then
+                1
+
+            else
+                0
+
+        inside =
+            Rect.inner { top = edge + b.padding, right = edge + b.padding, bottom = edge + b.padding, left = edge + b.padding } rect
+
+        framed =
+            if b.border && rect.width >= 2 && rect.height >= 2 then
+                borderOps context rect b acc
+
+            else
+                acc
+    in
+    place state { context | path = context.path ++ " > block" } inside b.child framed
+
+
+borderOps : Context msg -> Rect -> Internal.Block msg -> Acc msg -> Acc msg
+borderOps context rect b acc =
+    let
+        inner =
+            rect.width - 2
+
+        titleText =
+            when b.title is
+                Just t ->
+                    " " ++ t ++ " "
+
+                Nothing ->
+                    ""
+
+        titled =
+            String.slice 0 inner titleText
+
+        top =
+            "┌" ++ titled ++ String.repeat (inner - Buffer.measure titled) "─" ++ "┐"
+
+        bottomLine =
+            "└" ++ String.repeat inner "─" ++ "┘"
+
+        right =
+            Rect.right rect
+
+        sides =
+            Array.foldl
+                (\r inner2 ->
+                    inner2
+                        |> writeOp context { column = rect.x, row = r, right = right } b.style "│"
+                        |> writeOp context { column = right - 1, row = r, right = right } b.style "│"
+                )
+                acc
+                (Array.range (rect.y + 1) (Rect.bottom rect - 2))
+    in
+    sides
+        |> writeOp context { column = rect.x, row = rect.y, right = right } b.style top
+        |> writeOp context { column = rect.x, row = Rect.bottom rect - 1, right = right } b.style bottomLine
+
+
+{-| Handlers wrapped one in another, with no other node between, are one
+node's: a `focusable` with an `onKey` and an `onClick` round it, in any
+order. -}
+gather :
+    Node msg
+    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg }
+    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, child : Node msg }
+gather node acc =
+    when node is
+        Handled h ->
+            gather h.child
+                { focusable =
+                    when acc.focusable is
+                        Just _ ->
+                            acc.focusable
+
+                        Nothing ->
+                            h.focusable
+                , onKey =
+                    when h.onKey is
+                        Just handler ->
+                            Array.pushFirst handler acc.onKey
+
+                        Nothing ->
+                            acc.onKey
+                , onClick =
+                    when acc.onClick is
+                        Just _ ->
+                            acc.onClick
+
+                        Nothing ->
+                            h.onClick
+                }
+
+        _ ->
+            { focusable = acc.focusable, onKey = acc.onKey, onClick = acc.onClick, child = node }
+
+
+placeHandled :
+    State msg
+    -> Context msg
+    -> Rect
+    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, child : Node msg }
+    -> Acc msg
+    -> Acc msg
+placeHandled state context rect h acc =
+    let
+        chain =
+            h.onKey ++ context.chain
+
+        visible =
+            Rect.intersect context.clip rect
+
+        withFocus =
+            when h.focusable is
+                Just id ->
+                    let
+                        claimed =
+                            claim context id acc
+                    in
+                    if claimed.first then
+                        let
+                            next =
+                                claimed.acc
+                        in
+                        { focus = Just id, acc = { next | focusables = Array.pushLast { id = id, chain = chain, builtin = Plain } next.focusables } }
+
+                    else
+                        { focus = Nothing, acc = claimed.acc }
+
+                Nothing ->
+                    { focus = Nothing, acc = acc }
+
+        clicked =
+            if Maybe.isJust h.onClick || Maybe.isJust withFocus.focus then
+                let
+                    next =
+                        withFocus.acc
+                in
+                { next | clicks = Array.pushLast { rect = visible, msg = h.onClick, focus = withFocus.focus, item = Nothing } next.clicks }
+
+            else
+                withFocus.acc
+    in
+    place state { context | chain = chain } rect h.child clicked
+
+
+clamp : Int -> Int -> Int -> Int
+clamp low high n =
+    max low (min high n)
+
+
+placeList : State msg -> Context msg -> Rect -> Internal.ListConfig msg -> Acc msg -> Acc msg
+placeList state context rect l acc =
+    let
+        claimed =
+            claim context l.id acc
+
+        count =
+            Array.length l.items
+
+        old =
+            if claimed.first then
+                when oldWidget state l.id is
+                    Just (Highlight h) ->
+                        h
+
+                    _ ->
+                        { highlight = 0, top = 0 }
+
+            else
+                { highlight = 0, top = 0 }
+
+        highlight =
+            clamp 0 (max 0 (count - 1)) (Maybe.withDefault old.highlight l.selected)
+
+        view =
+            rect.height
+
+        scrolledTo =
+            if highlight < old.top then
+                highlight
+
+            else if highlight >= old.top + view then
+                highlight - view + 1
+
+            else
+                old.top
+
+        top =
+            clamp 0 (max 0 (count - view)) scrolledTo
+
+        visible =
+            Rect.intersect context.clip rect
+
+        focusable =
+            { id = l.id, chain = context.chain, builtin = ListKeys { config = l, count = count, view = view, highlight = highlight } }
+
+        drawn =
+            Array.foldl
+                (\r inner ->
+                    let
+                        index =
+                            top + r
+
+                        rowRect =
+                            { x = rect.x, y = rect.y + r, width = rect.width, height = 1 }
+                    in
+                    when Array.get index l.items is
+                        Just item ->
+                            let
+                                lit =
+                                    index == highlight && count > 0
+
+                                filled =
+                                    if lit then
+                                        fillOp context rowRect l.highlight inner
+
+                                    else
+                                        inner
+
+                                withClick =
+                                    if claimed.first then
+                                        { filled | clicks = Array.pushLast { rect = Rect.intersect context.clip rowRect, msg = Nothing, focus = Just l.id, item = Just { index = index, focusable = focusable } } filled.clicks }
+
+                                    else
+                                        filled
+                            in
+                            place state
+                                { context
+                                    | path = context.path ++ " > item " ++ String.fromInt index
+                                    , overlay =
+                                        if lit then
+                                            Just l.highlight
+
+                                        else
+                                            context.overlay
+                                }
+                                rowRect
+                                item
+                                withClick
+
+                        Nothing ->
+                            inner
+                )
+                claimed.acc
+                (Array.range 0 (view - 1))
+    in
+    if claimed.first then
+        { drawn
+            | focusables = Array.pushLast focusable drawn.focusables
+            , wheels = Array.pushLast { rect = visible, focusable = focusable } drawn.wheels
+            , widgets = Dict.set l.id { widget = Highlight { highlight = highlight, top = top }, keep = l.keep } drawn.widgets
+        }
+
+    else
+        drawn
+
+
+placeScroll : State msg -> Context msg -> Rect -> { id : String, keep : Bool, child : Node msg } -> Acc msg -> Acc msg
+placeScroll state context rect s acc =
+    let
+        claimed =
+            claim context s.id acc
+
+        content =
+            heightFor rect.width s.child
+
+        old =
+            if claimed.first then
+                when oldWidget state s.id is
+                    Just (Offset n) ->
+                        n
+
+                    _ ->
+                        0
+
+            else
+                0
+
+        top =
+            clamp 0 (max 0 (content - rect.height)) old
+
+        visible =
+            Rect.intersect context.clip rect
+
+        focusable =
+            { id = s.id, chain = context.chain, builtin = ScrollKeys { content = content, view = rect.height, top = top } }
+
+        drawn =
+            place state
+                { context | clip = visible, path = context.path ++ " > scroll" }
+                { x = rect.x, y = rect.y - top, width = rect.width, height = content }
+                s.child
+                claimed.acc
+    in
+    if claimed.first then
+        { drawn
+            | focusables = Array.pushLast focusable drawn.focusables
+            , clicks = Array.pushFirst { rect = visible, msg = Nothing, focus = Just s.id, item = Nothing } drawn.clicks
+            , wheels = Array.pushLast { rect = visible, focusable = focusable } drawn.wheels
+            , widgets = Dict.set s.id { widget = Offset top, keep = s.keep } drawn.widgets
+        }
+
+    else
+        drawn
+
+
+placeInput : State msg -> Context msg -> Rect -> Internal.InputConfig msg -> Acc msg -> Acc msg
+placeInput state context rect i acc =
+    let
+        claimed =
+            claim context i.id acc
+
+        chars =
+            String.toArray i.value
+
+        old =
+            if claimed.first then
+                when oldWidget state i.id is
+                    Just (Caret n) ->
+                        n
+
+                    _ ->
+                        Array.length chars
+
+            else
+                Array.length chars
+
+        caret =
+            clamp 0 (Array.length chars) old
+
+        width =
+            rect.width
+
+        start =
+            firstShown width chars caret
+
+        shown =
+            String.fromArray (Array.slice start (Array.length chars) chars)
+
+        caretColumn =
+            rect.x + Buffer.measure (String.fromArray (Array.slice start caret chars))
+
+        visible =
+            Rect.intersect context.clip rect
+
+        filled =
+            fillOp context { rect | height = 1 } i.style claimed.acc
+
+        base =
+            i.style
+
+        written =
+            if i.value == "" then
+                writeOp context { column = rect.x, row = rect.y, right = Rect.right rect } { base | faint = True } i.placeholder filled
+
+            else
+                writeOp context { column = rect.x, row = rect.y, right = Rect.right rect } i.style shown filled
+
+        focusable =
+            { id = i.id, chain = context.chain, builtin = InputKeys { config = i, caret = caret } }
+    in
+    if claimed.first then
+        { written
+            | focusables = Array.pushLast focusable written.focusables
+            , clicks = Array.pushLast { rect = { visible | height = min 1 visible.height }, msg = Nothing, focus = Just i.id, item = Nothing } written.clicks
+            , widgets = Dict.set i.id { widget = Caret caret, keep = i.keep } written.widgets
+            , carets =
+                if Rect.contains { column = caretColumn, row = rect.y } context.clip || caretColumn == Rect.right rect then
+                    Dict.set i.id { column = min caretColumn (Rect.right rect - 1), row = rect.y, shape = AnsiCursor.Bar { blinking = True } } written.carets
+
+                else
+                    written.carets
+        }
+
+    else
+        written
+
+
+{-| The first character shown, so that the caret is inside the width with
+room for itself. -}
+firstShown : Int -> Array Char -> Int -> Int
+firstShown width chars caret =
+    if Buffer.measure (String.fromArray (Array.slice 0 caret chars)) < width then
+        0
+
+    else
+        firstShownFrom width chars caret 0
+
+
+firstShownFrom : Int -> Array Char -> Int -> Int -> Int
+firstShownFrom width chars caret start =
+    if start >= caret || Buffer.measure (String.fromArray (Array.slice start caret chars)) < width then
+        start
+
+    else
+        firstShownFrom width chars caret (start + 1)
+
+
+{-| How many rows a node takes at this width, when nothing limits it: what
+a scroll's content is measured by. -}
+heightFor : Int -> Node msg -> Int
+heightFor width node =
+    when node is
+        Empty ->
+            0
+
+        Text t ->
+            Array.length
+                (Text.rowsOf
+                    (if t.wrap then
+                        Just width
+
+                     else
+                        Nothing
+                    )
+                    t.spans
+                )
+
+        Internal.Container box ->
+            when box.direction is
+                Layout.Vertical ->
+                    Array.foldl
+                        (\p sum ->
+                            sum
+                                + (when p.constraint is
+                                    Layout.Length n ->
+                                        n
+
+                                    _ ->
+                                        heightFor width p.node
+                                  )
+                        )
+                        (box.spacing * max 0 (Array.length box.parts - 1))
+                        box.parts
+
+                Layout.Horizontal ->
+                    let
+                        rects =
+                            Layout.split
+                                { direction = Layout.Horizontal
+                                , constraints = Array.map .constraint box.parts
+                                , spacing = box.spacing
+                                , flex = box.flex
+                                }
+                                { x = 0, y = 0, width = width, height = 1 }
+                    in
+                    Array.foldl max 0 (Array.map2 (\r p -> heightFor r.width p.node) rects box.parts)
+
+        Framed b ->
+            let
+                edge =
+                    if b.border then
+                        1
+
+                    else
+                        0
+            in
+            heightFor (width - 2 * (edge + b.padding)) b.child + 2 * (edge + b.padding)
+
+        Layers nodes ->
+            Array.foldl max 0 (Array.map (heightFor width) nodes)
+
+        Centered c ->
+            c.height
+
+        Background b ->
+            heightFor width b.child
+
+        Handled h ->
+            heightFor width h.child
+
+        ListOf l ->
+            Array.length l.items
+
+        Scrolled s ->
+            heightFor width s.child
+
+        Field _ ->
+            1
+
+
+-- HANDLING
+
+
+{-| What `handle` answers: the runtime to keep, the program's messages, in
+order, and the key when nothing took it, which the loop gives its own
+meaning: Ctrl-C ends the program, and Ctrl-Z suspends it. -}
+type alias Handled msg =
+    { runtime : Runtime msg
+    , messages : Array msg
+    , unhandled : Maybe KeyEvent
+    }
+
+
+{-| What the terminal sent, read against the last frame drawn. -}
+handle : Event -> Runtime msg -> Handled msg
+handle event (Runtime state) =
+    let
+        nothing =
+            { runtime = Runtime state, messages = [], unhandled = Nothing }
+    in
+    when event is
+        Key key ->
+            when key.action is
+                Ansi.Event.Released ->
+                    nothing
+
+                _ ->
+                    handleKey key state
+
+        Mouse mouse ->
+            handleMouse mouse state
+
+        Paste bytes ->
+            when focusedEntry state is
+                Just entry ->
+                    when entry.builtin is
+                        InputKeys i ->
+                            let
+                                text =
+                                    String.keepIf (\c -> Char.toCode c >= 0x20 && Char.toCode c /= 0x7F) (String.replace "\r" " " (String.replace "\n" " " (String.replace "\r\n" " " (Bytes.toStringLossy bytes))))
+                            in
+                            edit entry.id i (insertAt i.caret text i) state
+
+                        _ ->
+                            nothing
+
+                Nothing ->
+                    nothing
+
+        _ ->
+            nothing
+
+
+focusedEntry : State msg -> Maybe (Focusable msg)
+focusedEntry state =
+    when state.frame.focused is
+        Just id ->
+            Maybe.map .value (Array.findFirst (\f -> f.id == id) state.frame.focusables)
+
+        Nothing ->
+            Nothing
+
+
+hasMods : KeyEvent -> Bool
+hasMods key =
+    key.mods.ctrl || key.mods.alt || key.mods.super || key.mods.hyper || key.mods.meta
+
+
+handleKey : KeyEvent -> State msg -> Handled msg
+handleKey key state =
+    let
+        entry =
+            focusedEntry state
+
+        builtin =
+            Maybe.andThen (\e -> builtinKey key e state) entry
+
+        chain =
+            Maybe.withDefault [] (Maybe.map .chain entry)
+    in
+    when builtin is
+        Just answer ->
+            answer
+
+        Nothing ->
+            when firstJust key chain is
+                Just msg ->
+                    { runtime = Runtime state, messages = [ msg ], unhandled = Nothing }
+
+                Nothing ->
+                    when state.frame.onKey key is
+                        Just msg ->
+                            { runtime = Runtime state, messages = [ msg ], unhandled = Nothing }
+
+                        Nothing ->
+                            if key.key == Tab && not key.mods.ctrl && not key.mods.alt then
+                                moveFocus
+                                    (if key.mods.shift then
+                                        -1
+
+                                     else
+                                        1
+                                    )
+                                    state
+
+                            else
+                                { runtime = Runtime state, messages = [], unhandled = Just key }
+
+
+firstJust : KeyEvent -> Array (KeyEvent -> Maybe msg) -> Maybe msg
+firstJust key handlers =
+    Array.foldl
+        (\handler found ->
+            when found is
+                Just _ ->
+                    found
+
+                Nothing ->
+                    handler key
+        )
+        Nothing
+        handlers
+
+
+moveFocus : Int -> State msg -> Handled msg
+moveFocus step state =
+    let
+        order =
+            Array.map .id state.frame.focusables
+
+        count =
+            Array.length order
+
+        index =
+            when state.frame.focused is
+                Just id ->
+                    Array.findIndex (\other -> other == id) order
+
+                Nothing ->
+                    -1
+
+        next =
+            if count == 0 then
+                Nothing
+
+            else if index < 0 then
+                if step > 0 then
+                    Array.first order
+
+                else
+                    Array.last order
+
+            else
+                Array.get (modBy count (index + step)) order
+    in
+    focusTo next state
+
+
+{-| Ask for focus on an id: the runtime's own move, or, when the view
+decides focus, only `onFocus`. -}
+focusTo : Maybe String -> State msg -> Handled msg
+focusTo next state =
+    let
+        told =
+            when state.frame.onFocus is
+                Just toMsg ->
+                    if next /= state.frame.focused then
+                        [ toMsg next ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        frame =
+            state.frame
+    in
+    if state.frame.controlled then
+        { runtime = Runtime state, messages = told, unhandled = Nothing }
+
+    else
+        { runtime = Runtime { state | focus = next, frame = { frame | focused = next } }, messages = told, unhandled = Nothing }
+
+
+setWidget : String -> Widget -> State msg -> State msg
+setWidget id widget state =
+    { state
+        | widgets =
+            Dict.update id
+                (\old ->
+                    Just { widget = widget, keep = Maybe.withDefault False (Maybe.map .keep old) }
+                )
+                state.widgets
+    }
+
+
+{-| A focused widget's own keys, before any handler's. -}
+builtinKey : KeyEvent -> Focusable msg -> State msg -> Maybe (Handled msg)
+builtinKey key entry state =
+    when entry.builtin is
+        Plain ->
+            Nothing
+
+        ListKeys l ->
+            let
+                page =
+                    max 1 (l.view - 1)
+
+                target =
+                    if hasMods key then
+                        Nothing
+
+                    else
+                        when key.key is
+                            Up ->
+                                Just (l.highlight - 1)
+
+                            Down ->
+                                Just (l.highlight + 1)
+
+                            PageUp ->
+                                Just (l.highlight - page)
+
+                            PageDown ->
+                                Just (l.highlight + page)
+
+                            Home ->
+                                Just 0
+
+                            End ->
+                                Just (l.count - 1)
+
+                            _ ->
+                                Nothing
+            in
+            when target is
+                Just n ->
+                    Just (select entry.id l (clamp 0 (max 0 (l.count - 1)) n) state)
+
+                Nothing ->
+                    if key.key == Enter && not (hasMods key) && l.count > 0 then
+                        Just
+                            { runtime = Runtime state
+                            , messages =
+                                when l.config.onActivate is
+                                    Just toMsg ->
+                                        [ toMsg l.highlight ]
+
+                                    Nothing ->
+                                        []
+                            , unhandled = Nothing
+                            }
+
+                    else
+                        Nothing
+
+        ScrollKeys s ->
+            let
+                page =
+                    max 1 (s.view - 1)
+
+                target =
+                    if hasMods key then
+                        Nothing
+
+                    else
+                        when key.key is
+                            Up ->
+                                Just (s.top - 1)
+
+                            Down ->
+                                Just (s.top + 1)
+
+                            PageUp ->
+                                Just (s.top - page)
+
+                            PageDown ->
+                                Just (s.top + page)
+
+                            Home ->
+                                Just 0
+
+                            End ->
+                                Just (s.content - s.view)
+
+                            _ ->
+                                Nothing
+            in
+            Maybe.map (\n -> scrollTo entry.id s n state) target
+
+        InputKeys i ->
+            let
+                chars =
+                    String.toArray i.config.value
+
+                length =
+                    Array.length chars
+
+                moveCaret n =
+                    Just { runtime = Runtime (setWidget entry.id (Caret (clamp 0 length n)) state), messages = [], unhandled = Nothing }
+            in
+            if key.mods.ctrl || key.mods.alt || key.mods.super then
+                Nothing
+
+            else
+                when key.key is
+                    Left ->
+                        moveCaret (i.caret - 1)
+
+                    Right ->
+                        moveCaret (i.caret + 1)
+
+                    Home ->
+                        moveCaret 0
+
+                    End ->
+                        moveCaret length
+
+                    Backspace ->
+                        if i.caret > 0 then
+                            Just (edit entry.id i { value = String.fromArray (Array.slice 0 (i.caret - 1) chars ++ Array.slice i.caret length chars), caret = i.caret - 1 } state)
+
+                        else
+                            Just { runtime = Runtime state, messages = [], unhandled = Nothing }
+
+                    Delete ->
+                        if i.caret < length then
+                            Just (edit entry.id i { value = String.fromArray (Array.slice 0 i.caret chars ++ Array.slice (i.caret + 1) length chars), caret = i.caret } state)
+
+                        else
+                            Just { runtime = Runtime state, messages = [], unhandled = Nothing }
+
+                    Enter ->
+                        Just
+                            { runtime = Runtime state
+                            , messages =
+                                when i.config.onSubmit is
+                                    Just msg ->
+                                        [ msg ]
+
+                                    Nothing ->
+                                        []
+                            , unhandled = Nothing
+                            }
+
+                    _ ->
+                        if key.text /= "" then
+                            Just (edit entry.id i (insertAt i.caret key.text i) state)
+
+                        else
+                            Nothing
+
+
+insertAt : Int -> String -> { config : Internal.InputConfig msg, caret : Int } -> { value : String, caret : Int }
+insertAt caret typed i =
+    let
+        chars =
+            String.toArray i.config.value
+
+        added =
+            String.toArray typed
+    in
+    { value = String.fromArray (Array.slice 0 caret chars ++ added ++ Array.slice caret (Array.length chars) chars)
+    , caret = caret + Array.length added
+    }
+
+
+edit : String -> { config : Internal.InputConfig msg, caret : Int } -> { value : String, caret : Int } -> State msg -> Handled msg
+edit id i next state =
+    { runtime = Runtime (setWidget id (Caret next.caret) state)
+    , messages =
+        if next.value /= i.config.value then
+            [ i.config.onInput next.value ]
+
+        else
+            []
+    , unhandled = Nothing
+    }
+
+
+select : String -> { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int } -> Int -> State msg -> Handled msg
+select id l n state =
+    let
+        told =
+            when l.config.onSelect is
+                Just toMsg ->
+                    if n /= l.highlight then
+                        [ toMsg n ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        top =
+            when Maybe.map .widget (Dict.get id state.widgets) is
+                Just (Highlight h) ->
+                    h.top
+
+                _ ->
+                    0
+    in
+    if l.config.selected /= Nothing then
+        { runtime = Runtime state, messages = told, unhandled = Nothing }
+
+    else
+        { runtime = Runtime (setWidget id (Highlight { highlight = n, top = top }) state), messages = told, unhandled = Nothing }
+
+
+scrollTo : String -> { content : Int, view : Int, top : Int } -> Int -> State msg -> Handled msg
+scrollTo id s n state =
+    { runtime = Runtime (setWidget id (Offset (clamp 0 (max 0 (s.content - s.view)) n)) state), messages = [], unhandled = Nothing }
+
+
+handleMouse : Ansi.Event.MouseEvent -> State msg -> Handled msg
+handleMouse mouse state =
+    let
+        at =
+            { column = mouse.x, row = mouse.y }
+
+        nothing =
+            { runtime = Runtime state, messages = [], unhandled = Nothing }
+    in
+    when mouse.action is
+        MousePressed ->
+            when mouse.button is
+                LeftButton ->
+                    when Array.findLast (\c -> Rect.contains at c.rect) state.frame.clicks is
+                        Just found ->
+                            click found.value state
+
+                        Nothing ->
+                            nothing
+
+                WheelUp ->
+                    wheel at -1 state
+
+                WheelDown ->
+                    wheel at 1 state
+
+                _ ->
+                    nothing
+
+        _ ->
+            nothing
+
+
+click : Click msg -> State msg -> Handled msg
+click c state =
+    let
+        focusing =
+            when c.focus is
+                Just id ->
+                    focusTo (Just id) state
+
+                Nothing ->
+                    { runtime = Runtime state, messages = [], unhandled = Nothing }
+
+        (Runtime afterFocus) =
+            focusing.runtime
+
+        picked =
+            when c.item is
+                Just item ->
+                    when item.focusable.builtin is
+                        ListKeys l ->
+                            if item.index == l.highlight then
+                                { runtime = Runtime afterFocus
+                                , messages =
+                                    when l.config.onActivate is
+                                        Just toMsg ->
+                                            [ toMsg item.index ]
+
+                                        Nothing ->
+                                            []
+                                , unhandled = Nothing
+                                }
+
+                            else
+                                select item.focusable.id l item.index afterFocus
+
+                        _ ->
+                            { runtime = Runtime afterFocus, messages = [], unhandled = Nothing }
+
+                Nothing ->
+                    { runtime = Runtime afterFocus, messages = [], unhandled = Nothing }
+    in
+    { runtime = picked.runtime
+    , messages =
+        focusing.messages
+            ++ picked.messages
+            ++ (when c.msg is
+                    Just msg ->
+                        [ msg ]
+
+                    Nothing ->
+                        []
+               )
+    , unhandled = Nothing
+    }
+
+
+{-| A wheel's notch: three rows of a scroll, or one item of a list, under
+the pointer. -}
+wheel : { column : Int, row : Int } -> Int -> State msg -> Handled msg
+wheel at direction state =
+    when Array.findLast (\w -> Rect.contains at w.rect) state.frame.wheels is
+        Just found ->
+            when found.value.focusable.builtin is
+                ListKeys l ->
+                    select found.value.focusable.id l (clamp 0 (max 0 (l.count - 1)) (l.highlight + direction)) state
+
+                ScrollKeys s ->
+                    scrollTo found.value.focusable.id s (s.top + 3 * direction) state
+
+                _ ->
+                    { runtime = Runtime state, messages = [], unhandled = Nothing }
+
+        Nothing ->
+            { runtime = Runtime state, messages = [], unhandled = Nothing }

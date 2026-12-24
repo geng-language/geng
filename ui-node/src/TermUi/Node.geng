@@ -1,0 +1,83 @@
+module TermUi.Node exposing (element)
+
+{-| Run a `TermUi` program on node's terminal.
+
+Making a permission is the application's (`Terminal.initialize`, D258), and
+so is standard input (`Node.getEnvironment`), so `main` hands both over. The
+terminal's configuration carries its size when the program starts; its
+changes come by `Terminal.onResize`.
+
+    main : Task Never {}
+    main =
+        Node.getEnvironment
+            |> Task.andThen
+                (\env ->
+                    Terminal.initialize
+                        |> Task.andThen
+                            (\terminal ->
+                                when terminal is
+                                    Just config ->
+                                        TermUi.Node.element { terminal = config, stdin = env.stdin } program
+                                            |> Task.andThen (\answer -> Console.write (answer ++ "\n"))
+
+                                    Nothing ->
+                                        Console.writeErr "not a terminal\n"
+                            )
+                )
+
+@docs element
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Node
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import TermUi exposing (Program)
+import TermUi.Loop as Loop
+import Terminal
+import UInt8
+import WebStream
+
+
+{-| Run the program until its `done` answers, with the terminal raw, and
+answer what `done` gave, with the terminal put back. -}
+element : { terminal : Terminal.Configuration, stdin : WebStream.Readable Bytes } -> Program model msg answer -> Task Never answer
+element given program =
+    Loop.run (device given) program
+
+
+device : { terminal : Terminal.Configuration, stdin : WebStream.Readable Bytes } -> Loop.Device e
+device given =
+    { makeRaw = Terminal.setStdInRawMode given.terminal.permission True
+    , restore = Terminal.setStdInRawMode given.terminal.permission False
+    , setRestoreBytes = \bytes -> Terminal.setRestoreBytes given.terminal.permission (Bytes.fromString bytes)
+    , size = Task.succeed { columns = given.terminal.columns, rows = given.terminal.rows }
+    , listen =
+        \source toInput toResized ->
+            Terminal.onResize given.terminal.permission source toResized
+                |> Task.andThen (\_ -> Process.spawn (readInput given.stdin source toInput))
+                |> Task.map (\_ -> {})
+    , write = Console.write
+    , suspend = Terminal.suspend given.terminal.permission
+    , exit = \code -> Node.exitWithCode (UInt8.fromInt code)
+    }
+
+
+readInput : WebStream.Readable Bytes -> Source e -> (Bytes -> e) -> Task Never {}
+readInput stdin source toInput =
+    WebStream.read stdin
+        |> Task.map Just
+        |> Task.onError (\_ -> Task.succeed Nothing)
+        |> Task.andThen
+            (\read ->
+                when read is
+                    Just bytes ->
+                        Source.emit source (toInput bytes)
+                            |> Task.andThen (\_ -> readInput stdin source toInput)
+
+                    Nothing ->
+                        Task.succeed {}
+            )
