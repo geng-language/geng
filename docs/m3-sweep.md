@@ -5186,3 +5186,140 @@ items had not moved. `beam` failed beside the others on two of
 shutdown answering `{ok,done}` where it should be unreported, and passes
 alone, 111 rows of 111; the rows time the runtime itself, which this change
 does not touch, and are registered.
+
+## SW47 · A generalized let, evaluated once per copy, 2026-12-24
+
+**Found on the `terminal` branch** (`m4-terminal.md` §TU28 there). A
+property test draws random views into puritty's `vt` and passed on node and
+the BEAM. Natively, case 87 failed at its eighth step: the screen had the
+right text and none of its background runs. The renderer's bytes were the
+same on both, and so was `vt`'s dump read where the step made it. It was
+wrong only when read through the record the step built:
+
+    next =
+        { term = Vt.feed (Bytes.fromString bytes) run.term
+        , ...
+        , wrong = Nothing
+        }
+    ...
+    { next | wrong = check c next }
+
+`next`'s `wrong` is `Maybe a`, so the `let` generalizes. `Core.Pass.Mono`
+gives a generalized local a copy for each key its uses ask for (§NA19).
+`check c next` asks for `Maybe String`, its `P`. `next.term` and `next.step`
+leave `a` open, and a variable nothing determines is `{}` (D493), so they
+asked for the `U` copy. The C had two records, `next$kU` and `next$kP`, each
+built by its own `Vt.feed`. The term is written in place, so the frame was fed
+twice, and `check` read the term the second feed left.
+
+The same bug, cut down to a `Builder`, is the first row of
+`accept/generalized-let-written-in-place`:
+`next = { items = Builder.pushLast value run.items, count = run.count + 1, wrong = Nothing }`,
+folded over three values, answers `3 pushes, 6 items` natively. 0.1.0's
+compiler gives the same (the `0.1_fixes` branch's backend, built at
+`a30e79ca0`). JavaScript and the BEAM have no copies and answer
+`3 pushes, 3 items`.
+
+§NA19 registered this as a cost: "it is pure, so only the time is the
+program's". m3-closeout.md §CL3.1 kept it because "only `Debug` sees it". A
+write in place sees it too, and an ordinary program made one.
+
+**Dgmk123 · A field read of a generalized local takes a copy another use
+asked for, and asks for none of its own, when the field's type has none of the
+variables the read leaves open.** A variable is open when the use's type
+matches it to a type variable, or does not reach it. `walk` records such a
+read's key with each open variable marked. After the group's determined
+copies are built, `settle` sends each read to the first copy whose shapes
+agree with it where it has some. When no determined use fits, it joins the
+open reads that agree into as few keys as fit them all. `{}` is still what
+fills a variable no use determines. The local then has one copy. The reads
+are renamed in the body, in the group's bindings and in its copies, and each
+read gets the copy's type. A read of a field whose type has none of the open
+variables is the same code whatever their shapes, so the shapes it takes
+cannot matter.
+
+Every other use keeps the copy it asks for: a use of the whole value, or of a
+field whose type has the open variable. A first build also let a whole use
+take another copy when no arrow in the local's type had the variable. The
+gates found what that missed. `task-combinators`' `blocked`, a `Task` open
+in its error type, went to the `$P` copy. A `Task` hides its closures from
+the type, and natively `{}` is `geng_unit`, a byte, where `$P` is `void *`.
+So code built for `{}` would have called the `$P` copy's closures with an
+argument of the wrong C type. The case passed on x86-64, where the two share
+a register, which is no reason to keep it. A field read is the only use
+whose shape provably does not matter.
+
+**Measured.** The fix was built with a census written from `settle`: every
+value local left with two copies or more. It covered the 319 accept cases on
+`geng-hs-mono` (native's passes, then node), with every standard module they
+reach. Three are left:
+- `let-generalized-log`'s `none`, used at `Int` and at `String`, which is
+  D640's recorded divergence and is unchanged;
+- the new case's own `pair`, which is that shape kept on purpose and is pure;
+- `task-combinators`' `blocked`, the whole use above, a `Task`, which is pure,
+  since building one runs nothing.
+
+No standard module has one. The census was not committed.
+
+**What is left** is §CL3.1's item, with its premise corrected. A value used
+at two determined shapes is still built once for each. So is one used whole,
+or by a field that has the variable, while a variable is open. If its right
+side writes in place, each copy writes. The census found neither in the
+corpus or in a standard module, beyond the two above.
+
+The case's rows:
+- the record read a field at a time and then updated whole;
+- the same with a closure over the second variable beside it, called at
+  `Int`, whose uses are all open in one variable and are joined into one
+  key;
+- a record only ever read by its fields, which has one copy, at `{}`;
+- a pure record at two types, which keeps its two copies.
+
+A build of the fix before the join answered `6 items` on the second row.
+
+**The gates.** First, nine gates ran beside each other on the first build:
+`suites`, `run`, `optimize`, `core-golden`, `native`, `cache`, `embed`,
+`scaling` and `simulation`. The results:
+- `run`: 11,247 case-runs, with 66 recorded diverges;
+- `optimize`: 957 case-runs;
+- `suites`: 54 of 54;
+- `native`: 12 of 12;
+- `cache`: 275;
+- `embed`: 200 pass and 8 skip;
+- `scaling`: failed on two timeouts at the largest size, under load. They
+  are `source/declarations` native-make at 64,000 and `source/module-mesh`'s
+  front end at 1,024, and both series pass alone (0 failures);
+- `core-golden`: showed `task-combinators`' whole use above, which the
+  narrowed rule no longer moves;
+- `simulation`: fails the same ten checks with this change and without it.
+  Five are the backend recordings, and five are the front-end builds that
+  replay them. This is registered below.
+
+The narrowed rule then ran again:
+- `suites`: 54 of 54;
+- `core-golden`: all 273 items. The new case's goldens are new, and so is
+  `record-nothing-fields`' monomorphized `Case`, where `defaults$kI4U` and
+  `defaults$kUP` are now one `defaults$kI4P`, since its two reads are each
+  open in the other field. The two digest files gain only the new case's
+  name;
+- `native`: 12 of 12;
+- `embed`: 200 and 8 skip;
+- `run` on `geng-hs-mono`, `geng-c`, `geng-c-gc`, `geng-c-gcc` and
+  `geng-c-windows`: 489 case-runs each, with only recorded diverges.
+  `c-post-stall` failed once on `geng-c-windows` beside the rest, exiting
+  0 for 1, and passes alone three times of three;
+- `optimize` on `geng-c`: 273 pass and 46 skip.
+
+**Registered: `simulation`'s recordings are stale on `main`.** At HEAD
+before this change, the gate fails the same ten checks:
+- the five recordings of `harness/simulation/backend/recordings/` differ
+  from what the backend makes now;
+- the five front-end builds that replay them fail too.
+
+The recordings were made at `9a6e683dd`. A recording made now adds
+`core.Command` and `core.Command.Internal`, which d47465af3 moved into
+`core`. It also adds every module's `.corepb` at the top of `stage/`, where
+the old recordings hold only `stage/ownership/`. No commit since
+`9a6e683dd` touches the backend's staging or the front end's `Terminal`
+modules, so where the second change comes from is not yet known. The
+recordings are not re-made here, since that would hide it.
