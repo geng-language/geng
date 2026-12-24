@@ -9053,6 +9053,22 @@ every milestone piece starts (a survey that is meant to find things):
       the node version moved from 22.22.3 to 22.24.0 between them.
       Both node items are notes, not work (Gilbert, 2026-12-23): node is the
       host only until P5's native one, so the slowdown is temporary.
+- [ ] **A dependency's package is decoded whole on every build**
+      (`m4-self-host.md` §SH52, 2026-12-24). Dnene207 would decode an
+      interface only when a module that imports it is compiled; the builder
+      decodes each `package.pb` and makes every module's instances again,
+      0.20 s of a warm build of `compiler/` natively (0.14 s of puritty's),
+      against 0.05 s for the project. Not built: a warm build is 0.29 s
+      against the binary's 0.77 s already.
+- [ ] **Refusals of a dependency not yet carried by the builder in Geng**
+      (§SH51): `refuseDebug` (Dnene102) and `targetDrift` (D318), both
+      asked of a package's Core cached or not, so `package.pb` has to keep
+      what they read; and a dependency's syntax, crawl and compile errors,
+      held by `show` only in step 5.
+- [ ] **A cold build in Geng compiles one module at a time** (§SH52):
+      natively 7.65 s for `compiler/` against the binary's 6.17 s on every
+      core, 38.5 s for puritty against 27.6 s, puritty's project 34.7 s of
+      which `Main`'s front was 25.0 s in §SH45.
 - [ ] **An accessor whose field is a function crashes Core's lowering**
       (found in `m4-self-host.md` §SH41, 2026-12-23). `apply : { f : Int ->
       Int } -> Int -> Int` with `apply = .f` typechecks, then the compiler

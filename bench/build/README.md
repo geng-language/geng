@@ -1,6 +1,6 @@
 # The builder in Geng against the Haskell's
 
-`docs/m4-self-host.md` §SH49 to §SH51, P4 step 4 of the compiler in Geng:
+`docs/m4-self-host.md` §SH49 to §SH52, P4 step 4 of the compiler in Geng:
 what the binary keeps between builds, made in Geng and held to the binary's
 (Dnene209). Step 4.2 is here, the fingerprints that name the dependencies'
 caches and say whether the project's own record still applies; and step
@@ -68,3 +68,11 @@ writes `deps.txt`, each dependency's directory and whether it was
 compiled, and below `deps/` the interfaces of the dependencies' modules
 the dump has. The run holds each dumped Core to the one in the driver's
 cache and each dumped interface of a dependency to the driver's.
+
+**The times** (§SH52). `./times.py [--native] [--runs N] [--only compiler
+puritty]`, after a run with `--puritty` and `--compiler`, times a cold and a
+warm build of each by the binary, given its captured command on its input
+in the project's directory, and by the drivers, which it builds again; the
+median of `--runs` (default 3) wall times, and the drivers' own counts of
+their dependencies and project. A driver line with the action `time`
+writes only `build.txt`.

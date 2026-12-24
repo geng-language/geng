@@ -19,7 +19,7 @@ of each module of a dependency that `foreign.txt` lists; `deps.txt`, a line
 `what` one of `new`, `same`, `cached`, `failed`, `missing`, `blocked`,
 `foreign` and `kernel`, a line `cycle <Module> …` if a cycle stopped it,
 then `deps <ms>` and `ms <ms>`, the milliseconds of the dependencies and
-of the project's build.
+of the project's build, what is written for the comparison not counted.
 -}
 
 import Bytes exposing (Bytes)
@@ -76,7 +76,8 @@ written below `dir/out` once `action` is done to the cache: `none`;
 removed or cut to half; `scribble`, every file the cache may hold
 overwritten; `save-record` and `restore-record`, the record copied aside
 after the build and put back before it, a build that died before writing
-its own (harness/cache.py's checks 6 and 7).
+its own (harness/cache.py's checks 6 and 7); or `time`, which writes
+nothing for the comparison, only `build.txt`.
 -}
 run : Io -> String -> String -> String -> String -> Task String {}
 run io dir file out action =
@@ -92,10 +93,10 @@ run io dir file out action =
                 Task.await io.now <| \t0 ->
                 Task.await (Dependencies.build (builderIo io) (text home ++ "-geng/artifacts") (packages c) (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))) <| \built ->
                 Task.await io.now <| \t1 ->
-                Task.await (writeDependencies io (dir ++ "/" ++ out) built listing) <| \_ ->
                 Task.await (Build.build (builderIo io) (project dir c (Dependencies.exposedInterfaces c.outline.direct built))) <| \outcome ->
                 Task.await io.now <| \t2 ->
-                Task.await (writeOutcome io (dir ++ "/" ++ out) outcome) <| \_ ->
+                Task.await (writeFor action (\_ -> writeDependencies io (dir ++ "/" ++ out) built listing)) <| \_ ->
+                Task.await (writeFor action (\_ -> writeOutcome io (dir ++ "/" ++ out) outcome)) <| \_ ->
                 Task.await (after io (dir ++ "/geng-cache") action) <| \_ ->
                     io.write (dir ++ "/" ++ out ++ "/build.txt")
                         (Bytes.fromString
@@ -107,6 +108,18 @@ run io dir file out action =
                                 ++ "\n"
                             )
                         )
+
+
+{-| What is written for the run to compare, after the build and not
+counted in it; nothing with the action `time` (`times.py`). A function,
+since what it writes is encoded as the task is made. -}
+writeFor : String -> ({} -> Task String {}) -> Task String {}
+writeFor action write =
+    if action == "time" then
+        Task.succeed {}
+
+    else
+        write {}
 
 
 {-| What a step does to the cache before its build. -}
