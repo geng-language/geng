@@ -74,6 +74,8 @@ removeUnusedImportsFlagSuite perms =
                 expectRemoveUnusedImports perms s "GengSyntaxUsage"
             , Test.test "an import used only by a record field's predicate is kept, and a comment after that signature stays outside the record when the cut shifts it (geng-lang Dnene15)" <| \s ->
                 expectRemoveUnusedImports perms s "FieldRefinementUsage"
+            , Test.test "a lemma's `@trusted` after the cut is shifted along with it, so a comment after its signature stays there (geng-lang m4-lemmas.md §LM24)" <| \s ->
+                expectRemoveUnusedImports perms s "LemmaTrustedShift"
             , Test.test "a per-declaration doc comment after the cut is shifted along with its declaration" <| \s ->
                 expectRemoveUnusedImports perms s "DeclarationDocComment"
             , Test.test "an exposed Type(..) is kept even when the type name itself is never referenced" <| \s ->

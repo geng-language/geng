@@ -273,11 +273,12 @@ SUITES = [
     # annotated value, refused without an annotation and on a custom type.
     # 559 since m4-lemmas.md §LM20: `@lemma` on an annotated value, with no
     # name on its answer, then `@trusted`, and refused before another
-    # attribute and on a custom type.
+    # attribute and on a custom type. 561 since §LM24: a measure's call of
+    # several arguments in a predicate, and one that ends before a `-`.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 559, "failed": 0})],
+        [Run("Main", {"passed": 561, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -525,11 +526,13 @@ SUITES = [
     # removed import are refused and gone, and TrailingCommentChain's kept
     # comment sits on its own row. 91 from 2026-11-07: FieldRefinementUsage,
     # an import a record field's predicate uses and a comment after that
-    # signature, both of which the cut lost before (Dnene15).
+    # signature, both of which the cut lost before (Dnene15). 92 since
+    # m4-lemmas.md §LM24: LemmaTrustedShift, a lemma's `@trusted` row moved
+    # with the rest, which the cut left behind since §LM20.
     Suite(
         "format-cli",
         "tools/format/tests",
-        [Run("Main", {"passed": 91, "failed": 0})],
+        [Run("Main", {"passed": 92, "failed": 0})],
         kind="unit-node",
         prebuild=[("tools/format", "Main", "app")],
     ),

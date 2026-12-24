@@ -1500,22 +1500,35 @@ canonicalizePredicate env scope (A.At region expression) =
                      in Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) [carg]))
               _ ->
                 Result.throw (Error.RefinementNotMeasure funcRegion prefix name)
-    Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) [(_, arg)]
-      | isPath arg,
-        Just (Env.TopLevel _) <- Map.lookup name (Env._vars env),
-        Just (answersBool, measured) <- Map.lookup (Env._home env, name) (Env._measures env) ->
+    Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) args
+      | Just (Env.TopLevel _) <- Map.lookup name (Env._vars env),
+        Just (answersBool, measured) <- Map.lookup (Env._home env, name) (Env._measures env),
+        length args == max 1 (length measured),
+        all (\(slot, (_, arg)) -> isPath arg || slot == Just Name.int) (zip (measured ++ repeat Nothing) args) ->
           -- This module's own measure, by its own name (geng-lang
           -- @m4-refine-t1.md@ TO14), made a foreign reference typed from its
-          -- argument as `core`'s own are above, and held to the type it
-          -- measures by name, since nothing else checks that type here.
+          -- arguments as `core`'s own are above, and each held to the type it
+          -- measures by name, since nothing else checks that type here. One
+          -- may take several arguments, and an `Int`'s may be any term,
+          -- @sumFrom (lo + 1) hi@ (geng-lang @m4-lemmas.md@ §LM24).
           do
-            (carg, argType) <- predicatePath scope arg
-            if measures_ (Env._home env) measured argType || isPlainInt argType
-              then
-                let answer = if answersBool then Name.bool else Name.int
-                    annotation = Can.Forall Map.empty (Can.TLambda argType (Can.TType ModuleName.basics answer []))
-                 in Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) [carg]))
-              else Result.throw (Error.RefinementNotMeasure funcRegion (Name.fromChars "") name)
+            cargs <-
+              traverse
+                ( \(slot, (_, arg)) ->
+                    if isPath arg
+                      then do
+                        (carg, argType) <- predicatePath scope arg
+                        if measures_ (Env._home env) slot argType || isPlainInt argType
+                          then Result.ok (carg, argType)
+                          else Result.throw (Error.RefinementNotMeasure funcRegion (Name.fromChars "") name)
+                      else do
+                        carg <- canonicalizePredicate env scope arg
+                        Result.ok (carg, Can.TType ModuleName.basics Name.int [])
+                )
+                (zip (measured ++ repeat Nothing) args)
+            let answer = if answersBool then Name.bool else Name.int
+                annotation = Can.Forall Map.empty (foldr (Can.TLambda . snd) (Can.TType ModuleName.basics answer []) cargs)
+            Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) (map fst cargs)))
     Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) [(_, divisor), (_, dividend)] ->
       -- A remainder of two sums (geng-lang @m4-refine-wrap.md@ §WR5,
       -- Dgmk6), read by the checker as it reads one in code: a method of

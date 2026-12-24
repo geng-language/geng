@@ -95,6 +95,14 @@ suites =
                 Run.run PT.expression Context.empty "(s : Shape where not (isEmpty s) && corners s.inner == 4)"
                     |> Result.map named
                     |> Expect.equal (Ok (Just { takenAt = Nothing, name = "s" }))
+            , pure "A measure of several arguments, an `Int`'s any term or a literal (geng-lang m4-lemmas.md §LM24)" <| \_ ->
+                Run.run PT.expression Context.empty "(r : Int where r == sumFrom (lo + 1) hi && span 2 7 == 5)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "r" }))
+            , pure "A measure's call ends before a `-`, which stays a difference (geng-lang m4-lemmas.md §LM24)" <| \_ ->
+                Run.run PT.expression Context.empty "(r : Int where twice n - 1 < r && r <= twice (n - 1) -1)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "r" }))
             , pure "A remainder of two operands in a predicate (geng-lang m4-refine-wrap.md §WR5)" <| \_ ->
                 Run.run PT.expression Context.empty "(x : Int where modBy 8 x == 0 && divFloor 2 (x + 1) < 4)"
                     |> Result.map named

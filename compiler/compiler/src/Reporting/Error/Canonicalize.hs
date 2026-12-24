@@ -2414,9 +2414,9 @@ measureRuleText :: MeasureRule -> String
 measureRuleText rule =
   case rule of
     MeasureArgument ->
-      "A measure takes one argument, named in its definition, `size tree = ...`, so that the checker can read its body with that argument's value."
+      "A measure names each argument in its definition, `size tree = ...` or `sumFrom lo hi = ...`, so that the checker can read its body with the arguments' values."
     MeasureNotOwnType ->
-      "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched."
+      "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched. Each of its arguments is such a type or an `Int`."
     MeasureAnswer ->
       "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition."
     MeasureTerm ->

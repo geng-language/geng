@@ -426,12 +426,15 @@ checkWith options own modules =
                                 lam =
                                     stripLambda bind.value
                             in
-                            when { marked = Array.member q m.measures, binders = lam.binders } is
-                                { marked = True, binders = [ param ] } ->
-                                    Dict.set (qualKey q) { param = param.name, body = lam.body, recursive = Dict.member ("g:" ++ qualKey q) (refs lam.body Dict.empty) } inner
+                            if Array.member q m.measures && Basics.not (Array.isEmpty lam.binders) then
+                                let
+                                    recursive =
+                                        Dict.member ("g:" ++ qualKey q) (refs lam.body Dict.empty)
+                                in
+                                Dict.set (qualKey q) { params = Array.map .name lam.binders, body = lam.body, recursive = recursive, atomic = recursive || Array.length lam.binders > 1 } inner
 
-                                _ ->
-                                    inner
+                            else
+                                inner
                         )
                         acc
                         m.defs

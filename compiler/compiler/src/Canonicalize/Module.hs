@@ -273,20 +273,20 @@ withOwnMeasures home measures values env =
   let named = Set.fromList (map A.toValue measures)
       own =
         Map.fromList
-          [ ((home, name), maybe (False, Nothing) (\(Src.Annotation _ tipe _) -> (writesBool tipe, measuredName tipe)) annotation)
+          [ ((home, name), maybe (False, []) (\(Src.Annotation _ tipe _) -> (writesBool tipe, measuredNames tipe)) annotation)
             | A.At _ (Src.Value (A.At _ name) _ _ annotation _) <- values,
               Set.member name named
           ]
    in env {Env._measures = Map.union own (Env._measures env)}
 
--- | The name of the type a measure's annotation measures, as written: its
--- first argument's.
-measuredName :: Src.Type -> Maybe Name.Name
-measuredName (A.At _ tipe) =
+-- | The names of the types a measure's annotation measures, as written: each
+-- argument's (geng-lang @m4-lemmas.md@ §LM24).
+measuredNames :: Src.Type -> [Maybe Name.Name]
+measuredNames (A.At _ tipe) =
   case tipe of
-    Src.TLambda arg _ _ -> typeName arg
-    Src.TParens inner _ -> measuredName inner
-    _ -> Nothing
+    Src.TLambda arg result _ -> typeName arg : measuredNames result
+    Src.TParens inner _ -> measuredNames inner
+    _ -> []
   where
     typeName (A.At _ t) =
       case t of

@@ -15,7 +15,7 @@ itself, and lemmas about it proved by induction. §LM20 builds `@lemma`
 itself, with its answer written `({} where P)`. §LM21 writes the standard
 library's first axioms. §LM22 shows a measure's arithmetic at the call
 that owes it. §LM23 lets a measure of a custom type call
-itself.
+itself. §LM24 lets a measure take several arguments.
 
 ## LM1 · The answer
 
@@ -1376,10 +1376,86 @@ call. A call of a recursive measure is an atom keyed by its arguments
   where the pattern's `rest` would read better.
 - A `Bool` measure's definition is shown `even 1 == (not (even 0))`, with
   its right side in parentheses it does not need.
-- A measure of several arguments, as before.
+- A measure of several arguments, which §LM24 builds.
 - Nothing states a fact about a code function in a predicate, such as
   `length (append xs ys)`: a predicate may call only measures. Such a fact is
   written as the function's result refinement, as `append`'s is.
+
+## LM24 · Measures of several arguments
+
+A measure may take several arguments, each an `Int` or a type its module
+declares:
+
+```geng
+@measure
+sumFrom : Int -> Int -> Int
+sumFrom lo hi =
+    if hi <= lo then
+        0
+
+    else
+        lo + sumFrom (lo + 1) hi
+```
+
+**What changed, in the compiler:**
+- The measure rules name every argument. The `when` may be over any one of
+  them, and the others are read in its arms. `if` is allowed when any
+  argument is an `Int`.
+- A self-call's arguments must each be a term. `size B` is still refused.
+- `corpus/reject/measure-argument` refused `size t n`, which is now a
+  measure. It refuses an argument with no name, `size _`, instead.
+- A predicate may call a measure of its own module with several arguments,
+  and give an `Int` argument any term, `sumFrom (lo + 1) hi`. Before this
+  every argument was a path. Both parsers read a call's arguments while a
+  name, a literal or `(` follows, each as a remainder's operand is read. In a
+  predicate a name followed by one of these was invalid before, so nothing
+  that parsed changes meaning.
+- Each argument's type is held to the one the measure's annotation names.
+  The environment keeps one name per argument (`measuredNames`), where it
+  kept the first argument's.
+- Another module's measure is still called with one argument.
+
+**What changed, in the checker:**
+- `MeasureDef` has `params` and `atomic`. A measure is atomic when it is
+  recursive or takes several arguments.
+- An atomic measure's call is an atom keyed by all its arguments
+  (`measureCallAtom`), defined by its body one level down, in a predicate and
+  in code, as §LM19's were. A one-argument measure that does not recurse
+  keeps its own path, so no recording moved.
+- A code call met inside its own unfolding is unfolded again when every
+  argument is a constant or a constructor the program wrote (`reentered`), as
+  a predicate's is (§LM23), within the same depth.
+- A refusal no longer says it does not check a call's result when the call is
+  a measure's that the checker defined, and every call its definition reads
+  is defined the same way (`grounded`). `span 2 7 == 5` is that measure's
+  value, not a caveat.
+
+**What it measured** (`corpus/refine/multi-measures`):
+- `width` (`r == span lo hi`, returning `hi - lo`) is proved, and so is
+  `spanNonNegative` (`0 <= span lo hi` given `lo <= hi`).
+- `count` (`span 2 7`, 5) is proved, and `countWrong` (6) is refused with
+  `span 2 7 == 5` from the measure.
+- `sumFromStep` (`sumFrom lo hi == lo + sumFrom (lo + 1) hi` for `lo < hi`)
+  is proved. `sumFrom`'s recursion is shown to end by `hi - lo`.
+- `sumPlusCons` and `sumPlusOf`, over `sumPlus k xs`, are proved.
+- `twoPlusOne` (`sumPlus 1` of a two-element list the program wrote is 6) is
+  proved, read through to `Nil`.
+
+**A formatter defect from §LM20**, found by `fmt-fuzz`'s random modules
+(seeds 900197 and 900218):
+- `--remove-unused-imports` shifts every declaration up by the rows it
+  frees, but it did not shift a lemma's `@trusted` (`trustedAt`, Dbee18).
+- So a comment between such a value's signature and its definition moved
+  the first time and moved back the second, `rui-non-idempotent`.
+- `ShiftPositions.shiftValue` now moves it. `format-cli`'s
+  `LemmaTrustedShift` holds the fix, and the sweep's 300 seeds pass.
+
+**Not yet:**
+- An `if` inside a `when` arm. A measure such as `drop n xs` needs one, and
+  is refused, `NOT A MEASURE`.
+- Several arguments to another module's measure.
+- Names such as `the constructor at 89:64.Cons.0.head` in the lines of a
+  call read through a value the program wrote.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

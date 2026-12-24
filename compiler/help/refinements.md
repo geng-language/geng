@@ -200,20 +200,24 @@ branch by branch.
 A measure is held to rules, each refused with the rule it breaks, `NOT A
 MEASURE`:
 
-- it takes one argument, named in its definition, and is declared in the
-  module of the type it measures, a custom type or a record alias, so what
-  it says is known wherever that type is matched, or it takes an `Int`;
+- it names each argument in its definition, and is declared in the module
+  of the type it measures, a custom type or a record alias, so what it says
+  is known wherever that type is matched; each argument is such a type or
+  an `Int`, and there may be several, `sumFrom lo hi`;
 - it answers an `Int` or a `Bool`;
-- its body is one `when` over its argument, each branch a predicate's term
-  over what the pattern binds, or such a term over the argument itself, an
-  accessor such as `b.used` or `Array.length b.items`; a measure of an
-  `Int` may use `if` as well;
+- its body is one `when` over one of its arguments, each branch a
+  predicate's term over what the pattern binds and the other arguments, or
+  such a term over the arguments themselves, an accessor such as `b.used` or
+  `Array.length b.items`; a measure with an `Int` argument may use `if` as
+  well;
 - it may call itself (below): a measure of an `Int` on any term,
   `twice (n - 1)`, and one of a custom type on a name its pattern binds,
   `size left`.
 
 Its own module names it bare, `isEmpty s`; another module names it as it
 names `Array.length`, `Shape.isEmpty s`, or bare when the import exposes it.
+In its own module a predicate may give it several arguments, an `Int`'s any
+term, `sumFrom (lo + 1) hi`; another module's takes one.
 
 ### A measure that calls itself, and a proof by induction
 

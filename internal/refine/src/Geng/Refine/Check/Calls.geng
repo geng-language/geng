@@ -341,10 +341,10 @@ piped fn args e =
 
 {-| A call of a `@measure` with its one argument, unless that measure is
 being unfolded already, which a measure calling another back would be. -}
-measureCalled : Context -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Maybe { key : String, def : MeasureDef, arg : Expr }
+measureCalled : Context -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Maybe { key : String, def : MeasureDef, args : Array Expr }
 measureCalled ctx head args state =
-    when { fn = head.fn.node, args = args } is
-        { fn = EGlobal q, args = [ arg ] } ->
+    when head.fn.node is
+        EGlobal q ->
             let
                 key =
                     qualKey q
@@ -354,7 +354,15 @@ measureCalled ctx head args state =
 
             else
                 Dict.get key ctx.measureDefs
-                    |> Maybe.map (\def -> { key = key, def = def, arg = arg })
+                    |> Maybe.andThen
+                        (\def ->
+                            -- with all its arguments (`m4-lemmas.md` §LM24)
+                            if Array.length args == Array.length def.params then
+                                Just { key = key, def = def, args = args }
+
+                            else
+                                Nothing
+                        )
 
         _ ->
             Nothing
@@ -605,7 +613,7 @@ callAtom head values type_ state =
         recursiveMeasure =
             when head.fn.node is
                 EGlobal q ->
-                    Dict.get (qualKey q) state.measureDefs |> Maybe.map .recursive |> Maybe.withDefault False
+                    Dict.get (qualKey q) state.measureDefs |> Maybe.map .atomic |> Maybe.withDefault False
 
                 _ ->
                     False

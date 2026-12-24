@@ -149,6 +149,9 @@ shiftValue : Int -> Src.Value -> Src.Value
 shiftValue delta value =
     { value
         | name = shiftLocated delta value.name
+        -- A lemma's `@trusted` has a row of its own (geng-lang
+        -- `m4-lemmas.md` §LM20, Dbee18), so it moves as the rest do.
+        , lemma = Maybe.map (\l -> { trustedAt = Maybe.map (shiftPosition delta) l.trustedAt }) value.lemma
         , signature = Maybe.map (shiftSignature delta) value.signature
         , args = Array.map (shiftPattern delta) value.args
         , body = shiftExpression delta value.body

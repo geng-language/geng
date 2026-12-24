@@ -24,7 +24,7 @@ import Geng.Refine.Check.Calls exposing (bigIntByValue, callableOf, constructorC
 import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, askedAt, callbacksAt, etaExpand, handedCallback, handedKeys, handedOf, hasPredicate, isResult, madeOf, madeOfRecords, maybeToArray, slotPath, slotThrough)
 import Geng.Refine.Check.Facts exposing (define, enter, headOf, isCore, isJust, know, notChecked, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Goals exposing (decide, decideQuietly, defaultValueSpan, markTaken, meantReason, require)
-import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed)
+import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed, unfoldsFurther)
 import Geng.Refine.Check.Ops exposing (operation)
 import Geng.Refine.Check.Recursion exposing (indirectKey, promisesResult, recordCall)
 import Geng.Refine.Check.Results exposing (requires)
@@ -545,14 +545,53 @@ callDirect : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Ar
 callDirect ctx env e head args state =
     when measureCalled ctx head args state is
         Just measure ->
-            if measure.def.recursive then
+            if measure.def.atomic then
                 unfoldOnce ctx env e head args measure state
 
             else
                 unfold ctx env e measure state
 
         Nothing ->
-            callOperation ctx env e head args state
+            when reentered ctx env head args state is
+                Just measure ->
+                    unfoldOnce ctx env e head args measure state
+
+                Nothing ->
+                    callOperation ctx env e head args state
+
+
+{-| A measure's call met inside its own unfolding that is unfolded again, as
+a predicate's is (`Invariants.unfoldsFurther`, `m4-lemmas.md` §LM24): every
+argument a constant or a constructor the program wrote, `sumPlus 1 rest`
+inside `sumPlus 1 (Cons { head = 1, rest = Nil })`, within the same depth.
+The arguments are walked once to see what they are, and that walk's state
+dropped, so the call walks them again as any call does.
+-}
+reentered : Context -> Env -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> State -> Maybe { key : String, def : MeasureDef, args : Array Expr }
+reentered ctx env head args state =
+    when head.fn.node is
+        EGlobal q ->
+            let
+                key =
+                    qualKey q
+            in
+            when Dict.get key ctx.measureDefs is
+                Just def ->
+                    if def.atomic && Array.member key state.unfolding && Array.length args == Array.length def.params then
+                        if Array.all (unfoldsFurther key state.unfolding) (evalAll ctx env args state).values then
+                            Just { key = key, def = def, args = args }
+
+                        else
+                            Nothing
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
 
 
 {-| A measure's call unfolded (`m4-refine-t1.md` TO14): its body walked with
@@ -566,32 +605,40 @@ since a measure's definition has no refinement of its own to reach it. It is
 owed at this call, and says it is the call's unfolding (`m4-lemmas.md`
 §LM22): `the sum 2 + twice (k - 1), in twice k unfolded`, not a place in the
 measure's body with the caller's name on it. -}
-unfold : Context -> Env -> Expr -> { key : String, def : MeasureDef, arg : Expr } -> State -> Walked
+unfold : Context -> Env -> Expr -> { key : String, def : MeasureDef, args : Array Expr } -> State -> Walked
 unfold ctx env e measure state =
     let
-        walkedArg =
-            evalWith ctx env Nothing measure.arg state
+        walkedArgs =
+            evalAll ctx env measure.args state
 
         before =
-            walkedArg.state
+            walkedArgs.state
+
+        -- each parameter bound to its argument's value (`m4-lemmas.md`
+        -- §LM24)
+        locals =
+            Array.foldl (\{ name, value } acc -> Dict.set name value acc) env.locals (Array.map2 (\name value -> { name = name, value = value }) measure.def.params walkedArgs.values)
 
         walked =
-            evalWith ctx { env | locals = Dict.set measure.def.param walkedArg.value env.locals } Nothing measure.def.body { before | unfolding = Array.pushLast measure.key before.unfolding }
+            evalWith ctx { env | locals = locals } Nothing measure.def.body { before | unfolding = Array.pushLast measure.key before.unfolding }
 
         after =
             walked.state
 
         -- an `Int` argument as it is known here, any other by its name
-        calledAs =
-            when { value = walkedArg.value, arg = (stripTypes measure.arg).node } is
+        shownArg arg value =
+            when { value = value, arg = (stripTypes arg).node } is
                 { value = VInt _ } ->
-                    measureName measure.key ++ " " ++ callArgShown before walkedArg.value
+                    callArgShown before value
 
                 { arg = EVar name } ->
-                    measureName measure.key ++ " " ++ name
+                    name
 
                 _ ->
-                    measureName measure.key ++ " " ++ callArgShown before walkedArg.value
+                    callArgShown before value
+
+        calledAs =
+            String.join " " ([ measureName measure.key ] ++ Array.map2 shownArg measure.args walkedArgs.values)
 
         -- the sums the body did, owed at this call: a sum of a measure
         -- unfolded inside this one keeps its own call's name
@@ -626,7 +673,7 @@ inside it an atom in turn. A lemma's promise about `sumTo (n - 1)` is then
 about the atom the unfolding of `sumTo n` holds. The definition holds of a
 pure function wherever it is called, so it is known everywhere.
 -}
-unfoldOnce : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> { key : String, def : MeasureDef, arg : Expr } -> State -> Walked
+unfoldOnce : Context -> Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> Array Expr -> { key : String, def : MeasureDef, args : Array Expr } -> State -> Walked
 unfoldOnce ctx env e head args measure state =
     let
         called =

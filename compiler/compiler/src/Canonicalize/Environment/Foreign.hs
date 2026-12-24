@@ -41,10 +41,10 @@ createInitialEnv home ifaces imports =
 -- | Every imported module's measures (geng-lang @m4-refine-t1.md@ TO14),
 -- whether or not the import exposes them, as a predicate names a measure by
 -- its module: each with whether it answers a 'Bool'.
-importedMeasures :: Map.Map ModuleName.Raw I.Interface -> Map.Map (ModuleName.Canonical, Name.Name) (Bool, Maybe Name.Name)
+importedMeasures :: Map.Map ModuleName.Raw I.Interface -> Map.Map (ModuleName.Canonical, Name.Name) (Bool, [Maybe Name.Name])
 importedMeasures ifaces =
   Map.fromList
-    [ ((ModuleName.Canonical (I._home iface) raw, name), (maybe False answersBool (Map.lookup name (I._values iface)), Nothing))
+    [ ((ModuleName.Canonical (I._home iface) raw, name), (maybe False answersBool (Map.lookup name (I._values iface)), []))
     | (raw, iface) <- Map.toList ifaces,
       name <- Set.toList (I._measures iface)
     ]

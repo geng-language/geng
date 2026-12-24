@@ -11882,8 +11882,12 @@ the way to build the first Geng-written compiler from source.
 - [x] **A recursive measure of a custom type, or answering a `Bool`**
       (`m4-lemmas.md` §LM19, Dbee16): only a measure of one `Int` answering
       an `Int` could call itself. Closed on `proofs` by §LM23.
-- [ ] **A recursive measure of several arguments** (`m4-lemmas.md` §LM19,
-      §LM23): a measure takes one argument.
+- [x] **A recursive measure of several arguments** (`m4-lemmas.md` §LM19,
+      §LM23): a measure takes one argument. Closed on `proofs` by §LM24.
+- [ ] **An `if` inside a measure's `when` arm** (`m4-lemmas.md` §LM24):
+      `drop n xs`, which tests `n` in its `Cons` arm, is not a measure.
+- [ ] **Another module's measure takes one argument in a predicate**
+      (`m4-lemmas.md` §LM24): its own module may give it several.
 - [ ] **A payload's field is shown by the checker's path**
       (`m4-lemmas.md` §LM23): `length xs.Cons.0.rest`, where the
       pattern's `rest` would read better.

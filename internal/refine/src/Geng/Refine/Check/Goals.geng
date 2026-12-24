@@ -1670,6 +1670,27 @@ blastBudget =
     100000
 
 
+{-| Whether a call's value is the one its function answers: a measure's call
+the checker has defined, every call its definition reads grounded in turn and
+nothing else read, `span 2 7 == 5`, or `even 3` read down to `even 0`
+(`m4-lemmas.md` §LM24). Such a value is no caveat.
+-}
+grounded : State -> Array String -> String -> Bool
+grounded state seen a =
+    if Array.member a seen then
+        False
+
+    else
+        when Dict.get a state.defined is
+            Just fact ->
+                F.atoms fact.formula
+                    |> Array.keepIf (\other -> other /= a)
+                    |> Array.all (\other -> isJust (callParts other) && grounded state (Array.pushLast a seen) other)
+
+            Nothing ->
+                False
+
+
 {-| A refutation's caveat (§WR59): the calls its values give a result the
 checker cannot check the function answers for those arguments, a pure
 function's (`u[` or `b[`) but a bit operation, which the bit-blaster reads
@@ -1682,6 +1703,7 @@ callNotes state model outcome atoms =
         unchecked a =
             (isJust (callParts a)
                 && isNothing (intMembership a)
+                && Basics.not (grounded state [] a)
                 && Basics.not (Blast.isBitCall a)
                 && Basics.not (Maybe.withDefault False (Maybe.map (\m -> powHolds m a) model))
             )

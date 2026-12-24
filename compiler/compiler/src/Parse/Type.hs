@@ -351,16 +351,16 @@ operand =
                   -- an import, @size t@ (geng-lang @m4-refine-t1.md@ TO14).
                   -- Looked at first, so that a name followed by an operator
                   -- or the predicate's end is a name, as before.
+                  -- A measure of several arguments takes each as a
+                  -- remainder's operand, a name, a literal or a chain in
+                  -- parentheses, @sumFrom (lo + 1) hi@ (geng-lang
+                  -- @m4-lemmas.md@ §LM24), while one follows.
                   do
-                    called <- oneOfWithFallback [lookAhead (Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate >> Var.lower E.TParenthesisPredicate) >> return True] False
+                    called <- callArgumentFollows
                     if called
                       then do
-                        comments <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
-                        argStart <- getPosition
-                        argName <- Var.lower E.TParenthesisPredicate
-                        nameEnd <- getPosition
-                        (arg, argEnd) <- predicateFields argStart (A.at argStart nameEnd (Src.Var Src.LowVar argName)) nameEnd
-                        return (A.at start argEnd (Src.Call func [(comments, arg)]), argEnd)
+                        (args, argsEnd) <- callArguments []
+                        return (A.at start argsEnd (Src.Call func args), argsEnd)
                       else predicateFields start func end
             Src.Var Src.CapVar name
               | name == Name.fromChars "True" || name == Name.fromChars "False" ->
@@ -392,6 +392,40 @@ operand =
             _ ->
               refuseAt start
       ]
+
+-- | Whether a measure's argument follows: a name, a literal or a chain in
+-- parentheses, after the space. Only looked at, so that a name followed by an
+-- operator or the predicate's end is a name, as before.
+callArgumentFollows :: Parser E.TParenthesis Bool
+callArgumentFollows =
+  oneOfWithFallback
+    [ lookAhead
+        ( do
+            _ <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
+            start <- getPosition
+            oneOf
+              E.TParenthesisPredicate
+              [ Var.lower E.TParenthesisPredicate >> return (),
+                word1 0x28 {-(-} E.TParenthesisPredicate,
+                literal start >> return ()
+              ]
+        )
+        >> return True
+    ]
+    False
+
+-- | A measure's arguments, one after another while one follows (geng-lang
+-- @m4-lemmas.md@ §LM24).
+callArguments :: [([Src.Comment], Src.Expr)] -> Parser E.TParenthesis ([([Src.Comment], Src.Expr)], A.Position)
+callArguments revArgs =
+  do
+    comments <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
+    (arg, argEnd) <- remainderOperand
+    let args = (comments, arg) : revArgs
+    more <- callArgumentFollows
+    if more
+      then callArguments args
+      else return (reverse args, argEnd)
 
 -- | A name's fields, each @.field@ glued to what it reads, as the expression
 -- parser's @accessible@ reads them (Dnene13).

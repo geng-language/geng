@@ -50,6 +50,11 @@ value, both refused.
 called without a lemma, each refused at the call that unfolds it and named
 by that call.
 
+`multi-measures/` holds measures of several arguments (`docs/m4-lemmas.md`
+§LM24): two `Int`s, one of them recursive, and an `Int` with a list, called
+in predicates and in code, lemmas and results proved with them, a wrong
+constant refused, and a call on a list the program wrote read to its end.
+
 `recursive-measures/` holds a measure of an `Int` that calls itself and
 lemmas about it proved by induction (`docs/m4-lemmas.md` §LM19): two
 proved, one refused at its base case, one undecided for want of expanding a
