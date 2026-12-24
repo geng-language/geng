@@ -1,0 +1,397 @@
+module Builds exposing (Io, run)
+
+{-| What both drivers run on one captured build (geng-lang `m4-self-host.md`
+§SH50): the project the command names built by `Geng.Front.Build`, its
+dependencies' interfaces read from what the binary dumped, and what it
+compiled written for the run to hold to the binary's.
+
+A capture's directory holds the command, `foreign.txt` (a line `<package>
+TAB <Module>` for each interface of another package the binary dumped below
+`dump/`), and the builder's cache, `geng-cache/`. The driver writes below
+`geng/` (or the directory a step names): each module it compiled, its interface as importers see it,
+`<Module>.iface.pb`, and its Core, `<Module>.core.pb`; and `build.txt`, a
+line `<Module> <what>` for each module the build reached, `what` one of
+`new`, `same`, `cached`, `failed`, `missing`, `blocked`, `foreign` and
+`kernel`, a line `cycle <Module> …` if a cycle stopped it, then `ms <ms>`,
+the build's milliseconds, reading the interfaces not counted.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Front.Build as Build
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Interface as I
+import Geng.Front.Lower.Module as Lower
+import Geng.Interface.V1 as V1
+import Int64
+import Json.Decode as D
+import Json.Encode
+import Prints
+import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
+import Task exposing (Task)
+import Time
+
+
+{-| What a driver gives `run`: its files and its clock. `read` fails on a
+file that is not there. -}
+type alias Io =
+    { read : String -> Task String Bytes
+    , write : String -> Bytes -> Task String {}
+    , remove : String -> Task String {}
+    , now : Task String Time.Duration
+    }
+
+
+type alias Command =
+    { kind : String
+    , entryPoints : Array String
+    , outline : Outline
+    , sources : Dict String { path : String, source : String }
+    , dependencies : Dict String Prints.Dependency
+    }
+
+
+type alias Outline =
+    { application : Bool
+    , name : String
+    , platform : String
+    , direct : Array String
+    , exposed : Array String
+    , key : String
+    }
+
+
+{-| The build whose capture is in `dir`, its command in the file `file`,
+written below `dir/out` once `action` is done to the cache: `none`;
+`delete-core:<Module>` or `truncate-core:<Module>`, the module's Core file
+removed or cut to half; `scribble`, every file the cache may hold
+overwritten; `save-record` and `restore-record`, the record copied aside
+after the build and put back before it, a build that died before writing
+its own (harness/cache.py's checks 6 and 7).
+-}
+run : Io -> String -> String -> String -> String -> Task String {}
+run io dir file out action =
+    Task.await (io.read file) <| \data ->
+        when D.decodeString command (Prints.firstLine data) is
+            Err problem ->
+                Task.fail (file ++ ": " ++ D.errorToString problem)
+
+            Ok c ->
+                Task.await (before io (dir ++ "/geng-cache") c action) <| \_ ->
+                Task.await (io.read (dir ++ "/foreign.txt")) <| \listing ->
+                Task.await (interfaces io dir c listing) <| \ifaces ->
+                Task.await io.now <| \t0 ->
+                Task.await (Build.build (builderIo io) (project dir c ifaces)) <| \outcome ->
+                Task.await io.now <| \t1 ->
+                Task.await (writeOutcome io (dir ++ "/" ++ out) outcome) <| \_ ->
+                Task.await (after io (dir ++ "/geng-cache") action) <| \_ ->
+                    io.write (dir ++ "/" ++ out ++ "/build.txt")
+                        (Bytes.fromString
+                            (summary outcome ++ "ms " ++ String.fromInt (Int64.toInt (Time.inMilliseconds t1 - Time.inMilliseconds t0)) ++ "\n")
+                        )
+
+
+{-| What a step does to the cache before its build. -}
+before : Io -> String -> Command -> String -> Task String {}
+before io cache c action =
+    when String.split ":" action is
+        [ "delete-core", name ] ->
+            io.remove (cache ++ "/" ++ name ++ ".core.pb") |> Task.onError (\_ -> Task.succeed {})
+
+        [ "truncate-core", name ] ->
+            Task.await (io.read (cache ++ "/" ++ name ++ ".core.pb")) <| \whole ->
+                io.write (cache ++ "/" ++ name ++ ".core.pb") (Bytes.slice 0 (Bytes.length whole // 2) whole)
+
+        [ "scribble" ] ->
+            Dict.keys c.sources
+                |> Array.map (\name -> [ cache ++ "/" ++ name ++ ".iface.pb", cache ++ "/" ++ name ++ ".core.pb" ])
+                |> Array.flatten
+                |> Array.pushLast (cache ++ "/details.pb")
+                |> Array.map (\path -> io.write path (Bytes.fromString "not an artifact\n"))
+                |> Task.sequence
+                |> Task.map (\_ -> {})
+
+        [ "restore-record" ] ->
+            Task.await (io.read (cache ++ "/details.saved")) <| \saved ->
+                io.write (cache ++ "/details.pb") saved
+
+        _ ->
+            Task.succeed {}
+
+
+{-| What a step does to the cache after its build. -}
+after : Io -> String -> String -> Task String {}
+after io cache action =
+    if action == "save-record" then
+        Task.await (io.read (cache ++ "/details.pb")) <| \record ->
+            io.write (cache ++ "/details.saved") record
+
+    else
+        Task.succeed {}
+
+
+builderIo : Io -> Build.Io
+builderIo io =
+    { read = \path -> io.read path |> Task.map Just |> Task.onError (\_ -> Task.succeed Nothing)
+    , write = io.write
+    , remove = \path -> io.remove path |> Task.onError (\_ -> Task.succeed {})
+    }
+
+
+{-| The project as `Build` takes it: the dependencies' fingerprint, and for
+each module a direct dependency exposes the packages that do, in
+descending order of name as `Gren.Details.gatherForeigns` folds them. -}
+project : String -> Command -> Dict String (Dict String I.Interface) -> Build.Project
+project dir c ifaces =
+    let
+        direct =
+            Array.keepIf (\name -> Dict.member name c.dependencies) c.outline.direct
+                |> Array.sort
+                |> Array.reverse
+
+        foreigns =
+            Array.foldl
+                (\dep acc ->
+                    let
+                        exposed =
+                            Dict.get dep c.dependencies
+                                |> Maybe.andThen (\d -> d.package.manifest)
+                                |> Maybe.map .exposed
+                                |> Maybe.withDefault []
+                    in
+                    Array.foldl
+                        (\m inner -> Dict.set m (Array.pushLast dep (Dict.get m inner |> Maybe.withDefault [])) inner)
+                        acc
+                        exposed
+                )
+                Dict.empty
+                direct
+    in
+    { cache = dir ++ "/geng-cache"
+    , package =
+        if c.outline.application then
+            "app"
+
+        else
+            c.outline.name
+    , application = c.outline.application
+    , platform = platformOf c.outline.platform
+    , outline = c.outline.key
+    , fingerprint = FP.dependencyFingerprint (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))
+    , sources = c.sources
+    , roots =
+        if c.kind == "docs" then
+            c.outline.exposed
+
+        else
+            c.entryPoints
+    , wholeProject = False
+    , exposed = c.kind == "docs"
+    , foreigns = foreigns
+    , interfaces = ifaces
+    }
+
+
+platformOf : String -> Lower.Platform
+platformOf name =
+    when name is
+        "browser" ->
+            Lower.Browser
+
+        "node" ->
+            Lower.Node
+
+        "host" ->
+            Lower.Host
+
+        _ ->
+            Lower.Common
+
+
+{-| The interfaces of other packages the binary dumped, the instances they
+can see included. -}
+interfaces : Io -> String -> Command -> Bytes -> Task String (Dict String (Dict String I.Interface))
+interfaces io dir c listing =
+    (Bytes.toString listing |> Maybe.withDefault "")
+        |> String.lines
+        |> Array.mapAndKeepJust
+            (\line ->
+                when String.split "\t" line is
+                    [ home, name ] ->
+                        Just { home = home, name = name }
+
+                    _ ->
+                        Nothing
+            )
+        |> Array.map
+            (\entry ->
+                io.read (dir ++ "/dump/" ++ entry.home ++ "/" ++ entry.name ++ ".iface.pb")
+                    |> Task.andThen
+                        (\data ->
+                            when Decode.decode V1.decodeInterface data is
+                                Ok v1 ->
+                                    Task.succeed { home = entry.home, name = entry.name, iface = I.fromV1 v1 }
+
+                                Err _ ->
+                                    Task.fail (entry.home ++ "/" ++ entry.name ++ ".iface.pb: does not decode")
+                        )
+            )
+        |> Task.sequence
+        |> Task.map
+            (Array.foldl
+                (\e acc -> Dict.set e.home (Dict.set e.name e.iface (Dict.get e.home acc |> Maybe.withDefault Dict.empty)) acc)
+                Dict.empty
+            )
+
+
+writeOutcome : Io -> String -> Build.Outcome -> Task String {}
+writeOutcome io to outcome =
+    Dict.foldl
+        (\name compiled acc ->
+            when compiled is
+                Build.Fresh fresh ->
+                    Array.pushLast (io.write (to ++ "/" ++ name ++ ".iface.pb") (Encode.encode V1.encodeInterface (I.toV1 fresh.interface))) acc
+                        |> (\tasks ->
+                                when fresh.core is
+                                    Just core ->
+                                        Array.pushLast (io.write (to ++ "/" ++ name ++ ".core.pb") core) tasks
+
+                                    Nothing ->
+                                        tasks
+                           )
+
+                _ ->
+                    acc
+        )
+        []
+        outcome.modules
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+summary : Build.Outcome -> String
+summary outcome =
+    let
+        lines =
+            Dict.foldl
+                (\name compiled acc ->
+                    let
+                        what =
+                            when compiled is
+                                Build.Fresh fresh ->
+                                    if fresh.changed then
+                                        "new"
+
+                                    else
+                                        "same"
+
+                                Build.Cached ->
+                                    "cached"
+
+                                Build.Failed _ ->
+                                    "failed"
+
+                                Build.Missing _ ->
+                                    "missing"
+
+                                Build.Blocked ->
+                                    "blocked"
+
+                                Build.Foreign ->
+                                    "foreign"
+
+                                Build.Kernel ->
+                                    "kernel"
+                    in
+                    acc ++ name ++ " " ++ what ++ "\n"
+                )
+                ""
+                outcome.modules
+    in
+    when outcome.cycle is
+        Just names ->
+            lines ++ "cycle " ++ String.join " " names ++ "\n"
+
+        Nothing ->
+            lines
+
+
+-- THE COMMAND
+
+
+command : D.Decoder Command
+command =
+    D.map5
+        (\kind entries o sources deps ->
+            { kind = kind, entryPoints = entries, outline = o, sources = sources, dependencies = deps }
+        )
+        (D.field "command" D.string)
+        (D.oneOf [ D.field "entry-points" (D.array D.string), D.succeed [] ])
+        (D.field "project-outline" outline)
+        (D.field "sources" (D.dict (D.map2 (\path data -> { path = path, source = data }) (D.field "path" D.string) (D.field "data" D.string))))
+        Prints.command
+
+
+{-| What of the project's outline the build needs, and as `key` what of it
+decides what compiling it produces (`Gren.Details.ValidOutline`), as text.
+-}
+outline : D.Decoder Outline
+outline =
+    D.field "type" D.string
+        |> D.andThen
+            (\kind ->
+                if kind == "application" then
+                    D.map3
+                        (\platform dirs direct ->
+                            { application = True
+                            , name = "app"
+                            , platform = platform
+                            , direct = withCore "app" direct
+                            , exposed = []
+                            , key = String.join "\n" ([ "application", platform ] ++ dirs)
+                            }
+                        )
+                        (D.field "platform" D.string)
+                        (D.field "source-directories" (D.array D.string))
+                        (D.at [ "dependencies", "direct" ] (D.dict D.value |> D.map Dict.keys))
+
+                else
+                    D.map5
+                        (\name platform exposed direct target ->
+                            { application = False
+                            , name = name
+                            , platform = platform
+                            , direct = withCore name direct
+                            , exposed = exposed
+                            , key = String.join "\n" ([ "package", platform, name ] ++ Array.sort exposed ++ [ target ])
+                            }
+                        )
+                        (D.field "name" D.string)
+                        (D.field "platform" D.string)
+                        (D.field "exposed-modules" exposedModules)
+                        (D.field "dependencies" (D.dict D.value |> D.map Dict.keys))
+                        (D.oneOf
+                            [ D.field "target" D.value |> D.map (\v -> "target " ++ Json.Encode.encode 0 v)
+                            , D.field "runtime-targets" (D.array D.string) |> D.map (\ts -> "runtime " ++ String.join " " ts)
+                            , D.succeed ""
+                            ]
+                        )
+            )
+
+
+withCore : String -> Array String -> Array String
+withCore name direct =
+    if name == "core" || Array.member "core" direct then
+        direct
+
+    else
+        Array.pushLast "core" direct
+
+
+exposedModules : D.Decoder (Array String)
+exposedModules =
+    D.oneOf
+        [ D.array D.string
+        , D.dict (D.array D.string) |> D.map (\groups -> Dict.foldl (\_ names acc -> acc ++ names) [] groups)
+        ]

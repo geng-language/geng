@@ -1,0 +1,56 @@
+// A project's record of what it compiled: what the Haskell compiler's
+// `.geng/<key>/d.dat` holds (`Gren.Details.Header`), as the builder in Geng
+// keeps it.
+// generates: internal/front/src/Geng/Build/V1.geng
+//
+// Dnene211 (geng-lang `docs/m4-self-host.md` §SH50): the builder in Geng keeps
+// its project cache as files in schemas of record, as Dnene199 does the
+// interfaces: this record, each module's interface in
+// `schema/geng/interface/v1.proto` with only its own instances (Dnene206),
+// and each module's Core in Core's wire format (Dnene207). The record is
+// written last, so a build that dies part way leaves files nothing trusts.
+//
+// ORDER. Each field is written in tag order and a scalar at its default is
+// not written; `locals` is in its modules' names' order.
+syntax = "proto3";
+
+package geng.build.v1;
+
+message Details {
+  // The dependency set's fingerprint (`Gren.Details.dependencyFingerprint`):
+  // the record applies only while it is the same.
+  Fingerprint fingerprint = 1;
+  // What of the outline decides what compiling the project produces, as
+  // text: the record applies only while it is the same.
+  string outline = 2;
+  // This record's build, which the next build's is one more than.
+  uint64 build_id = 3;
+  repeated Local locals = 4;
+}
+
+// `Gren.Fingerprint.Fingerprint`: the bytes fed, and the 32 bytes of the
+// SHA-256 chain.
+message Fingerprint {
+  uint64 count = 1;
+  bytes digest = 2;
+}
+
+// `Gren.Details.Local`: one of the project's modules as its last build left
+// it.
+message Local {
+  string name = 1;
+  string path = 2;
+  // The source's fingerprint: the module is compiled again when it moves.
+  Fingerprint source = 3;
+  // The modules it imports, in its imports' order.
+  repeated string deps = 4;
+  // The build its interface last changed in, and the build it was last
+  // compiled in: an import whose interface changed after this module was
+  // compiled sends it back to the compiler.
+  uint64 last_change = 5;
+  uint64 last_compile = 6;
+  // The fingerprints of its interface and its Core as written, which a file
+  // read back has to have; absent when none was written.
+  Fingerprint interface = 7;
+  Fingerprint core = 8;
+}

@@ -1,10 +1,10 @@
 module Main exposing (main)
 
-{-| `Prints` on node. `BUILD_LIST` names a file of lines, each a captured
-command's file; each one's fingerprints are written beside it, with
-`.prints.txt` added to its name.
+{-| `Prints` and `Builds` on node. `BUILD_LIST` names a file of lines, each
+as `one` reads it.
 -}
 
+import Builds
 import Bytes exposing (Bytes)
 import Console
 import Dict exposing (Dict)
@@ -33,6 +33,7 @@ run vars fs =
         io =
             { read = read fs
             , write = write fs
+            , remove = remove fs
             , now = Time.monotonic
             }
     in
@@ -40,7 +41,7 @@ run vars fs =
         (Bytes.toString list |> Maybe.withDefault "")
             |> String.lines
             |> Array.keepIf (\line -> not (String.isEmpty line))
-            |> Array.map (\file -> Prints.run io file (file ++ ".prints.txt"))
+            |> Array.map (one io (Dict.get "BUILD_MODE" vars |> Maybe.withDefault ""))
             |> Task.sequence
             |> Task.map (\_ -> {})
 
@@ -56,3 +57,30 @@ write fs path data =
     FileSystem.writeFile fs data (Path.fromPosixString path)
         |> Task.mapError FileSystem.errorToString
         |> Task.map (\_ -> {})
+
+
+remove : FileSystem.Permission -> String -> Task String {}
+remove fs path =
+    FileSystem.remove fs { recursive = False } (Path.fromPosixString path)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\_ -> {})
+
+
+{-| One line of `BUILD_LIST`: with `BUILD_MODE` `build`, a capture's
+directory, its command's file, the directory to write to below it and what
+to do to the cache first, separated by tabs, built (`Builds`);
+otherwise a command's file, whose fingerprints are written beside it with
+`.prints.txt` added (`Prints`).
+-}
+one : Builds.Io -> String -> String -> Task String {}
+one io mode line =
+    if mode == "build" then
+        when String.split "\t" line is
+            [ dir, file, out, action ] ->
+                Builds.run io dir file out action
+
+            _ ->
+                Task.fail ("not a directory, a command, an output and an action: " ++ line)
+
+    else
+        Prints.run { read = io.read, write = io.write, now = io.now } line (line ++ ".prints.txt")

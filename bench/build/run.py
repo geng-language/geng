@@ -39,6 +39,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(REPO / "harness"))
+import cache  # noqa: E402
 import docs  # noqa: E402
 import run  # noqa: E402
 
@@ -72,6 +73,10 @@ def capture_env(where: Path, home: Path) -> dict[str, str]:
         "GENG_BIN": str(HERE / "capture.sh"),
         "GENG_CAPTURE": str(where),
         "GENG_CAPTURED": str(docs.FORK / "geng"),
+        # Every interface each module was given and its own (§SH48): the
+        # builder reads the dependencies' from here, and is held to the
+        # project's.
+        "GENG_DUMP_INTERFACE": str(where / "dump"),
     }
 
 
@@ -83,7 +88,44 @@ def keep_details(project: Path, where: Path) -> str:
     if not found:
         return f"{where.relative_to(CAPTURES)}: no d.dat"
     shutil.copyfile(found[0], where / "d.dat")
+    # The project's Core as the binary wrote it, `<Module>.grenc` with the
+    # module's dots as dashes.
+    binary = where / "binary"
+    shutil.rmtree(binary, ignore_errors=True)
+    binary.mkdir()
+    for core in found[0].parent.glob("*.grenc"):
+        shutil.copyfile(core, binary / core.name)
     return ""
+
+
+def newest(where: Path) -> Path:
+    """The last command captured in `where`."""
+    return max(where.glob("command-*.json"), key=lambda p: p.stat().st_mtime)
+
+
+def binary_step(where: Path, name: str, compile, home: Path) -> dict | str:
+    """One build of a sequence, by the binary: its command captured below
+    `steps/<name>`, and the project's modules it lowered, read from
+    `GENG_DUMP_IR` as harness/cache.py reads it."""
+    step = where / "steps" / name
+    shutil.rmtree(step, ignore_errors=True)
+    extra = capture_env(step, home)
+    extra.pop("GENG_DUMP_INTERFACE")
+    extra["GENG_DUMP_IR"] = str(step / "ir")
+    try:
+        built = compile(extra)
+    except subprocess.TimeoutExpired:
+        return f"{name}: timed out"
+    if getattr(getattr(built, "proc", built), "returncode", 0) not in (0, None):
+        return f"{name}: did not build"
+    ir = step / "ir"
+    lowered = sorted(p.name[len("app."): -len(".core")] for p in ir.iterdir() if p.name.startswith("app.") and p.suffix == ".core") if ir.exists() else []
+    return {"name": name, "out": f"steps/{name}/geng", "command": str(newest(step)), "lowered": lowered}
+
+
+def with_action(step: dict | str, action: str) -> dict | str:
+    """A step of the binary's with what the driver does to its cache first."""
+    return step if isinstance(step, str) else {**step, "action": action}
 
 
 def capture_cases(jobs: int, only: list[str]) -> list[str]:
@@ -109,12 +151,117 @@ def capture_cases(jobs: int, only: list[str]) -> list[str]:
                 here.compile(case.entry_module, "/dev/null", 600, env)
             except subprocess.TimeoutExpired:
                 return f"{case.id}: timed out"
-            return keep_details(here.dir, where)
+            kept = keep_details(here.dir, where)
+            if kept or here is not ws:
+                return kept
+            # harness/cache.py's checks 1, 5, 6a and 6b, on the binary, each
+            # build's command and what it lowered kept; touching (4) changes no
+            # byte the builder is given.
+            root = case.root_module
+            cache = here.dir / ".geng"
+
+            def edit() -> None:
+                target = here.dir / "src" / f"{root}.geng"
+                target.write_text(target.read_text() + "\n\n-- harness/cache.py was here\n")
+
+            def regrow() -> None:
+                for core in cache.rglob(f"{root.replace('.', '-')}.grenc"):
+                    core.unlink()
+
+            def scribble() -> None:
+                for path in [p for p in cache.rglob("*") if p.is_file()]:
+                    path.write_bytes(b"not an artifact\n")
+
+            steps = [{"name": "cold", "out": "geng", "command": str(newest(where)), "action": "none"}]
+            for name, act, action in [
+                ("warm", None, "none"),
+                ("edit", edit, "none"),
+                ("regrow", regrow, f"delete-core:{root}"),
+                ("scribble", scribble, "scribble"),
+            ]:
+                if act:
+                    act()
+                step = with_action(binary_step(where, name, lambda extra: here.compile(case.entry_module, "/dev/null", 600, {**(case.meta.get("build-env") or {}), **extra}), home), action)
+                if isinstance(step, str):
+                    return f"{case.id}: {step}"
+                steps.append(step)
+            (where / "steps.json").write_text(json.dumps(steps, indent=1))
+            return ""
         finally:
             free.append(ws)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
         return [p for p in ex.map(one, cases) if p]
+
+
+def capture_scenarios() -> list[str]:
+    """harness/cache.py's checks 7 and the interrupted build: two
+    entrypoints sharing `Lib`, whose interface moves in a build of one of
+    them, captured step by step on the binary as the corpus cases are."""
+    target = run.TARGETS["geng-hs"]
+    home = WORK / "home"
+    problems = []
+
+    def project(name: str) -> tuple[Path, Path]:
+        work = WORK / "scenario" / name
+        shutil.rmtree(work, ignore_errors=True)
+        (work / "src").mkdir(parents=True)
+        target.write_manifest(work)
+        for module, text in [
+            ("Lib", cache.LIB.format(extra="", first="")),
+            ("AppA", cache.APP.format(tag="A")),
+            ("AppB", cache.APP.format(tag="B")),
+        ]:
+            (work / "src" / f"{module}.geng").write_text(text)
+        return work, CAPTURES / "scenario" / name
+
+    def compiler(work: Path, root: str):
+        return lambda extra: subprocess.run(
+            capped(target.compile_cmd(root, "/dev/null")), cwd=work, env={**target.env(), **extra}, capture_output=True, timeout=600,
+        )
+
+    def moved(work: Path) -> None:
+        (work / "src" / "Lib.geng").write_text(cache.LIB.format(extra="", first="Triangle\n    | "))
+
+    def cold(work: Path, where: Path, action: str) -> dict | str:
+        built = compiler(work, "AppA")(capture_env(where, home))
+        if built.returncode != 0:
+            return "the first build failed"
+        kept = keep_details(work, where)
+        return kept or {"name": "cold", "out": "geng", "command": str(newest(where)), "action": action}
+
+    def record(where: Path, steps: list) -> None:
+        bad = [s for s in steps if isinstance(s, str)]
+        if bad:
+            problems.append(f"{where.relative_to(CAPTURES)}: {bad[0]}")
+        else:
+            (where / "steps.json").write_text(json.dumps(steps, indent=1))
+
+    # Check 7: AppB's build moves Lib's interface; AppA's sources never move.
+    work, where = project("stale")
+    steps = [cold(work, where, "none")]
+    moved(work)
+    steps.append(with_action(binary_step(where, "b", compiler(work, "AppB"), home), "none"))
+    steps.append(with_action(binary_step(where, "a", compiler(work, "AppA"), home), "none"))
+    record(where, steps)
+
+    # The interrupted build: AppB's build writes Lib's new interface and its
+    # record is lost; then AppA's Core file is cut to half.
+    work, where = project("interrupted")
+    steps = [cold(work, where, "save-record")]
+    details = sorted((work / ".geng").glob("*/d.dat"))
+    before = details[0].read_bytes() if details else b""
+    moved(work)
+    steps.append(with_action(binary_step(where, "b", compiler(work, "AppB"), home), "none"))
+    if details:
+        details[0].write_bytes(before)
+    steps.append(with_action(binary_step(where, "a", compiler(work, "AppA"), home), "restore-record"))
+    for core in (work / ".geng").rglob("AppA.grenc"):
+        whole = core.read_bytes()
+        core.write_bytes(whole[: len(whole) // 2])
+    steps.append(with_action(binary_step(where, "truncated", compiler(work, "AppA"), home), "truncate-core:AppA"))
+    record(where, steps)
+    return problems
 
 
 def capture_standard(package: tuple[str, Path]) -> str:
@@ -165,6 +312,8 @@ def capture_tree(name: str, tree: bytes, project: str, memory: str) -> str:
 def capture(jobs: int, only: list[str], puritty: Path | None, compiler: bool) -> None:
     shutil.rmtree(CAPTURES, ignore_errors=True)
     problems = capture_cases(jobs, only)
+    if not only:
+        problems += capture_scenarios()
     standard = [] if only else sorted(
         (path.name, path) for path in docs.packages_by_name().values() if path.parent == REPO / "std"
     )
@@ -247,6 +396,115 @@ def fingerprints(kind: str, driver: Path, files: list[Path]) -> dict[Path, str]:
     return {path: Path(str(copy) + ".prints.txt").read_text() for path, copy in copies.items()}
 
 
+def driver_cmd(kind: str, driver: Path) -> list[str]:
+    """A stack of 1 GiB, as `bench/front` runs its drivers: the canonical
+    module and the constraint are walked recursively."""
+    if kind == "native":
+        return ["sh", "-c", f'ulimit -s 1048576 && exec "{driver}"']
+    return ["sh", "-c", f'ulimit -s 1048576 && exec "{run.devbox_bin() / "node"}" --stack-size=1000000 --max-old-space-size=24000 "{driver}"']
+
+
+def builds(kind: str, driver: Path, files: list[Path]) -> list[Path]:
+    """Each capture the binary built, built again by `kind`'s driver from an
+    empty cache of its own: the capture's directories, the driver's files
+    below `geng/`."""
+    dirs = []
+    lines = []
+    for path in files:
+        where = path.parent
+        if not (where / "d.dat").exists() or where in dirs:
+            continue
+        dirs.append(where)
+        dump = where / "dump"
+        foreign = sorted(str(f.relative_to(dump))[: -len(".iface.pb")] for f in dump.rglob("*.iface.pb")) if dump.exists() else []
+        (where / "foreign.txt").write_text("".join(f"{str(Path(f).parent)}\t{Path(f).name}\n" for f in foreign))
+        for step in steps_of(where):
+            shutil.rmtree(where / step["out"], ignore_errors=True)
+            (where / step["out"]).mkdir(parents=True)
+            lines.append(f"{where}\t{step['command']}\t{step['out']}\t{step['action']}\n")
+        shutil.rmtree(where / "geng-cache", ignore_errors=True)
+        (where / "geng-cache").mkdir()
+    listing = WORK / "out" / kind / "builds.txt"
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    listing.write_text("".join(lines))
+    done = subprocess.run(
+        capped(driver_cmd(kind, driver), "28G"),
+        env={**os.environ, "BUILD_LIST": str(listing), "BUILD_MODE": "build"}, capture_output=True, text=True,
+    )
+    if done.returncode != 0:
+        sys.exit(f"!! the {kind} driver's builds: {done.stdout[-2000:]}{done.stderr[-2000:]}")
+    return dirs
+
+
+def steps_of(where: Path) -> list[dict]:
+    """The capture's builds in order: its first, from an empty cache, and
+    the steps of a sequence after it, each with what the binary lowered."""
+    steps = where / "steps.json"
+    if steps.exists():
+        return json.loads(steps.read_text())
+    return [{"name": "cold", "out": "geng", "command": str(last_command(where)), "action": "none"}]
+
+
+def compare_steps(where: Path) -> tuple[int, list[str]]:
+    """Each step after the first: the modules the driver compiled have to be
+    the ones the binary lowered."""
+    same, differ = 0, []
+    for step in steps_of(where)[1:]:
+        built = (where / step["out"] / "build.txt").read_text().splitlines()
+        fresh = sorted(line.split(" ")[0] for line in built if line.split(" ")[-1] in ("new", "same"))
+        if fresh == step["lowered"]:
+            same += 1
+        else:
+            differ.append(f"{where.relative_to(CAPTURES)} {step['name']}: the binary lowered {step['lowered']}, the driver compiled {fresh}")
+    return same, differ
+
+
+def last_command(where: Path) -> Path:
+    """The capture's last command that names dependencies, the build whose
+    `d.dat` was kept."""
+    found = [p for p in commands() if p.parent == where]
+    return max(found, key=lambda p: p.stat().st_mtime)
+
+
+def compare_build(where: Path) -> tuple[int, int, list[str], int]:
+    """One capture: how many modules the driver compiled have the binary's
+    Core and interface, how many it compiled, what differs, and its
+    milliseconds."""
+    lines = (where / "geng" / "build.txt").read_text().splitlines()
+    fresh = {}
+    ms = 0
+    for line in lines:
+        name, what = line.split(" ", 1)
+        if name == "ms":
+            ms = int(what)
+        elif name != "cycle":
+            fresh[name] = what
+    compiled = sorted(n for n, w in fresh.items() if w in ("new", "same"))
+    binary = {p.name[: -len(".grenc")].replace("-", "."): p for p in (where / "binary").glob("*.grenc")}
+    differ = []
+    same = 0
+    label = where.relative_to(CAPTURES)
+    for name in sorted(set(binary) - set(compiled)):
+        differ.append(f"{label} {name}: the binary compiled it, the driver says {fresh.get(name, 'nothing')}")
+    with last_command(where).open() as f:
+        outline = json.loads(f.readline())["project-outline"]
+    package = where / "dump" / ("app" if outline["type"] == "application" else outline["name"])
+    for name in compiled:
+        if name not in binary:
+            differ.append(f"{label} {name}: the driver compiled it, the binary has no Core")
+            continue
+        core = where / "geng" / f"{name}.core.pb"
+        iface = where / "geng" / f"{name}.iface.pb"
+        want_iface = package / f"{name}.iface.pb"
+        if not core.exists() or core.read_bytes() != binary[name].read_bytes():
+            differ.append(f"{label} {name}: Core differs")
+        elif not want_iface.exists() or iface.read_bytes() != want_iface.read_bytes():
+            differ.append(f"{label} {name}: interface differs")
+        else:
+            same += 1
+    return same, len(compiled), differ, ms
+
+
 # COMPARE
 
 
@@ -318,6 +576,27 @@ def main() -> int:
             fed += b
         print(f"{kind}: {same} of {same + len(differ)} fingerprints the same, over {len(files)} commands; "
               f"{fed / 1e6:.2f} MB hashed in {ms} ms")
+        for line in differ[: args.show]:
+            print(f"   {line}")
+        failed = failed or bool(differ)
+    for kind, driver in drivers.items():
+        same, total, differ, ms = 0, 0, [], 0
+        dirs = builds(kind, driver, files)
+        for where in dirs:
+            s, n, d, t = compare_build(where)
+            same += s
+            total += n
+            differ += d
+            ms += t
+        print(f"{kind}: {same} of {total} modules built with the binary's Core and interface, over {len(dirs)} builds; "
+              f"{ms / 1000:.1f} s building")
+        agreed, stepped = 0, []
+        for where in dirs:
+            a, d = compare_steps(where)
+            agreed += a
+            stepped += d
+        print(f"{kind}: {agreed} of {agreed + len(stepped)} later builds recompiled what the binary did")
+        differ += stepped
         for line in differ[: args.show]:
             print(f"   {line}")
         failed = failed or bool(differ)

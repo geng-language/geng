@@ -1,0 +1,1019 @@
+module Geng.Front.Build exposing
+    ( Compiled(..)
+    , ErrorKind(..)
+    , Io
+    , ModuleError
+    , Outcome
+    , Problem(..)
+    , Project
+    , SyntaxError(..)
+    , build
+    )
+
+{-| A project's own modules built: the binary's `Build.fromMainModules`, one
+module at a time (Dnene200), keeping what it compiled in a cache of its own
+(geng-lang `m4-self-host.md` §SH50, Dnene211).
+
+The crawl starts at the roots, or at every module of the project, and
+reads each module the record does not vouch for: one whose source has the
+fingerprint the record has, and whose interface file is the one the record
+wrote, is taken from the cache without being parsed. A cycle among the
+modules ends the build there. Then each module is checked, its imports
+first: one taken from the cache is compiled again if an import's interface
+changed in this build or since it was last compiled (the record's build
+numbers), or if its Core file is not the one the record wrote; and a module
+whose interface came out as the record has it is the same to its importers.
+The record is written last.
+
+A module's interface file keeps only its own instances (Dnene206); the
+instances it can see are made again in memory, from its imports', when it
+is read back.
+
+@docs Io, Project, Problem, SyntaxError, ModuleError, ErrorKind, Outcome, Compiled
+@docs build
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Build.V1 as B
+import Geng.Core.Wire as Wire
+import Geng.Front.Compile as Compile
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Graph as Graph
+import Geng.Front.Interface as I
+import Geng.Front.Lower.Module as Lower
+import Geng.Front.Src as Src
+import Geng.Interface.V1 as V1
+import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
+import Task exposing (Task)
+import UInt64
+
+
+{-| What the builder does to files: `read` answers `Nothing` for a file that
+is not there, and `write` replaces a file whole, by rename.
+-}
+type alias Io =
+    { read : String -> Task String (Maybe Bytes)
+    , write : String -> Bytes -> Task String {}
+    , remove : String -> Task String {}
+    }
+
+
+{-| A project to build.
+
+  - `cache`: the directory of its record and its modules' files.
+  - `package`: its name, `app` for an application.
+  - `outline`: what of its outline decides what compiling it produces, as
+    text; with `fingerprint`, its dependencies', what the record has to
+    agree with to be read.
+  - `sources`: its modules' paths and sources, by name.
+  - `roots`: the modules the crawl starts at, or with `wholeProject` every
+    module of `sources` as well. With `exposed`, a package's build of its
+    exposed modules (`Build.fromExposed`): the roots are crawled as any
+    module is, and since their documentation is wanted the record never
+    vouches for them.
+  - `foreigns`: for each module name a direct dependency exposes, the
+    packages that do, in the binary's order (descending).
+  - `interfaces`: each direct dependency's exposed modules' interfaces,
+    the instances they can see included.
+
+-}
+type alias Project =
+    { cache : String
+    , package : String
+    , application : Bool
+    , platform : Lower.Platform
+    , outline : String
+    , fingerprint : FP.Fingerprint
+    , sources : Dict String { path : String, source : String }
+    , roots : Array String
+    , wholeProject : Bool
+    , exposed : Bool
+    , foreigns : Dict String (Array String)
+    , interfaces : Dict String (Dict String I.Interface)
+    }
+
+
+{-| Why an import names no module: `Import.Problem`. -}
+type Problem
+    = NotFound
+    | Ambiguous { path : String, packages : Array String }
+    | AmbiguousForeign (Array String)
+
+
+{-| What the parser, or the module's header, refused. -}
+type SyntaxError
+    = Parse String
+    | NameUnspecified String
+    | NameMismatch { expected : String, actual : String }
+    | NameReserved String
+
+
+{-| A module that did not compile, and why. -}
+type alias ModuleError =
+    { name : String
+    , path : String
+    , error : ErrorKind
+    }
+
+
+{-| -}
+type ErrorKind
+    = BadSyntax SyntaxError
+    | BadImports (Array { name : String, problem : Problem })
+    | BadCompile Compile.Error
+
+
+{-| What became of each module the crawl reached. A `Fresh` module was
+compiled in this build; `changed` when its interface is not the one the
+record had. Its interface is the one importers see, the instances
+included, and its Core is `Nothing` where it would not encode.
+-}
+type Compiled
+    = Fresh { interface : I.Interface, core : Maybe Bytes, changed : Bool }
+    | Cached
+    | Failed ModuleError
+    | Missing Problem
+    | Blocked
+    | Foreign
+    | Kernel
+
+
+{-| The build's modules, by name, and the cycle that stopped it before any
+was compiled, if one did: then the record is not written and `modules` is
+empty.
+-}
+type alias Outcome =
+    { cycle : Maybe (Array String)
+    , modules : Dict String Compiled
+    , errors : Array ModuleError
+    }
+
+
+-- THE RECORD
+
+
+type alias Local =
+    { path : String
+    , source : FP.Fingerprint
+    , deps : Array String
+    , lastChange : UInt64
+    , lastCompile : UInt64
+    , interface : Maybe FP.Fingerprint
+    , core : Maybe FP.Fingerprint
+    }
+
+
+type alias Env =
+    { io : Io
+    , project : Project
+    , buildId : UInt64
+    , locals : Dict String Local
+    }
+
+
+recordFile : Project -> String
+recordFile project =
+    project.cache ++ "/details.pb"
+
+
+ifaceFile : Project -> String -> String
+ifaceFile project name =
+    project.cache ++ "/" ++ name ++ ".iface.pb"
+
+
+coreFile : Project -> String -> String
+coreFile project name =
+    project.cache ++ "/" ++ name ++ ".core.pb"
+
+
+{-| The record, if it is this project's as it is now: the same outline and
+the same dependencies. -}
+readRecord : Io -> Project -> Task String { buildId : UInt64, locals : Dict String Local }
+readRecord io project =
+    io.read (recordFile project)
+        |> Task.map
+            (\found ->
+                let
+                    fresh =
+                        { buildId = 0, locals = Dict.empty }
+                in
+                when found |> Maybe.andThen (\data -> Decode.decode B.decodeDetails data |> Result.toMaybe) is
+                    Just (B.Details d) ->
+                        if d.outline == project.outline && Maybe.map fromV1Print d.fingerprint == Just project.fingerprint then
+                            { buildId = d.buildId + 1
+                            , locals = Array.foldl (\l acc -> localFromV1 l acc) Dict.empty d.locals
+                            }
+
+                        else
+                            fresh
+
+                    Nothing ->
+                        fresh
+            )
+
+
+fromV1Print : B.Fingerprint -> FP.Fingerprint
+fromV1Print (B.Fingerprint f) =
+    FP.fromParts f.count f.digest
+
+
+toV1Print : FP.Fingerprint -> B.Fingerprint
+toV1Print fp =
+    B.Fingerprint { count = FP.count fp, digest = FP.digest fp, unknown_fields = [] }
+
+
+localFromV1 : B.Local -> Dict String Local -> Dict String Local
+localFromV1 (B.Local l) acc =
+    when l.source is
+        Just source ->
+            Dict.set l.name
+                { path = l.path
+                , source = fromV1Print source
+                , deps = l.deps
+                , lastChange = l.lastChange
+                , lastCompile = l.lastCompile
+                , interface = Maybe.map fromV1Print l.interface
+                , core = Maybe.map fromV1Print l.core
+                }
+                acc
+
+        Nothing ->
+            acc
+
+
+writeRecord : Env -> Dict String Local -> Task String {}
+writeRecord env locals =
+    env.io.write (recordFile env.project)
+        (Encode.encode B.encodeDetails
+            (B.Details
+                { fingerprint = Just (toV1Print env.project.fingerprint)
+                , outline = env.project.outline
+                , buildId = env.buildId
+                , locals =
+                    Dict.foldl
+                        (\name l acc ->
+                            Array.pushLast
+                                (B.Local
+                                    { name = name
+                                    , path = l.path
+                                    , source = Just (toV1Print l.source)
+                                    , deps = l.deps
+                                    , lastChange = l.lastChange
+                                    , lastCompile = l.lastCompile
+                                    , interface = Maybe.map toV1Print l.interface
+                                    , core = Maybe.map toV1Print l.core
+                                    , unknown_fields = []
+                                    }
+                                )
+                                acc
+                        )
+                        []
+                        locals
+                , unknown_fields = []
+                }
+            )
+        )
+
+
+-- BUILD
+
+
+{-| The project built: crawled, checked for cycles, each module compiled or
+taken from the cache, and the record written.
+-}
+build : Io -> Project -> Task String Outcome
+build io project =
+    Task.await (readRecord io project) <| \record ->
+        let
+            env =
+                { io = io, project = project, buildId = record.buildId, locals = record.locals }
+
+            roots =
+                Array.map (\name -> { name = name, root = not project.exposed, docs = project.exposed }) project.roots
+
+            starts =
+                if project.wholeProject then
+                    roots ++ Array.map (\name -> { name = name, root = False, docs = False }) (wholeProjectRoots project)
+
+                else
+                    roots
+        in
+        Task.await (crawlAll env starts Dict.empty) <| \statuses ->
+            when cycleOf statuses is
+                Just names ->
+                    Task.succeed { cycle = Just names, modules = Dict.empty, errors = [] }
+
+                Nothing ->
+                    Task.await (checkAll env statuses) <| \state ->
+                        let
+                            locals =
+                                Dict.foldl
+                                    (\name result acc ->
+                                        when localOf result is
+                                            Just l ->
+                                                Dict.set name l acc
+
+                                            Nothing ->
+                                                acc
+                                    )
+                                    env.locals
+                                    state.results
+
+                            errors =
+                                Dict.foldl
+                                    (\_ result acc ->
+                                        when result is
+                                            RProblem e ->
+                                                Array.pushLast e acc
+
+                                            _ ->
+                                                acc
+                                    )
+                                    []
+                                    state.results
+                        in
+                        Task.await (writeRecord env locals) <| \_ ->
+                            Task.succeed
+                                { cycle = Nothing
+                                , modules = Dict.map (\_ r -> compiledOf r) state.results
+                                , errors = errors
+                                }
+
+
+wholeProjectRoots : Project -> Array String
+wholeProjectRoots project =
+    Dict.foldl
+        (\name src acc ->
+            if String.endsWith ".geng" src.path then
+                Array.pushLast name acc
+
+            else
+                acc
+        )
+        []
+        project.sources
+
+
+-- CRAWL
+
+
+type Status
+    = SCached Local
+    | SChanged { local : Local, modul : Src.Module }
+    | SBadImport Problem
+    | SBadSyntax { path : String, error : SyntaxError }
+    | SForeign String
+    | SKernel
+
+
+crawlAll : Env -> Array { name : String, root : Bool, docs : Bool } -> Dict String Status -> Task String (Dict String Status)
+crawlAll env starts statuses =
+    Array.foldl
+        (\start acc -> Task.andThen (\done -> crawl env start done) acc)
+        (Task.succeed statuses)
+        starts
+
+
+crawlNames : Env -> Array String -> Dict String Status -> Task String (Dict String Status)
+crawlNames env names statuses =
+    crawlAll env (Array.map (\name -> { name = name, root = False, docs = False }) names) statuses
+
+
+crawl : Env -> { name : String, root : Bool, docs : Bool } -> Dict String Status -> Task String (Dict String Status)
+crawl env start statuses =
+    let
+        name =
+            start.name
+    in
+    if Dict.member name statuses then
+        Task.succeed statuses
+
+    else
+        Task.await (statusOf env start) <| \status ->
+            let
+                with =
+                    Dict.set name status statuses
+            in
+            when status is
+                SCached local ->
+                    crawlNames env local.deps with
+
+                SChanged changed ->
+                    crawlNames env changed.local.deps with
+
+                _ ->
+                    Task.succeed with
+
+
+statusOf : Env -> { name : String, root : Bool, docs : Bool } -> Task String Status
+statusOf env start =
+    let
+        project =
+            env.project
+
+        name =
+            start.name
+
+        root =
+            start.root
+    in
+    when Dict.get name project.sources is
+        Just src ->
+            if root then
+                if isKernel name then
+                    Task.succeed (SBadImport NotFound)
+
+                else
+                    crawlKnown env start.docs name src
+
+            else
+                when givesWay name (Dict.get name project.foreigns |> Maybe.withDefault []) is
+                    [] ->
+                        if isKernel name then
+                            if project.package == "core" then
+                                Task.succeed SKernel
+
+                            else
+                                Task.succeed (SBadImport NotFound)
+
+                        else
+                            crawlKnown env start.docs name src
+
+                    packages ->
+                        Task.succeed (SBadImport (Ambiguous { path = src.path, packages = packages }))
+
+        Nothing ->
+            if root then
+                Task.succeed (SBadImport NotFound)
+
+            else
+                when Dict.get name project.foreigns is
+                    Just packages ->
+                        when givesWay name packages is
+                            [] ->
+                                Task.succeed (packages |> Array.first |> Maybe.map SForeign |> Maybe.withDefault (SBadImport NotFound))
+
+                            [ one ] ->
+                                Task.succeed (SForeign one)
+
+                            several ->
+                                Task.succeed (SBadImport (AmbiguousForeign several))
+
+                    Nothing ->
+                        Task.succeed (SBadImport NotFound)
+
+
+{-| `Details.givesWay`: core's module of a name gives way to another's unless
+it is one of the default imports (Dnene137). -}
+givesWay : String -> Array String -> Array String
+givesWay name packages =
+    if Array.member name defaultNames then
+        packages
+
+    else
+        Array.keepIf (\p -> p /= "core") packages
+
+
+defaultNames : Array String
+defaultNames =
+    [ "Basics", "Debug", "Inspect", "Array", "Maybe", "Result", "String", "Char" ]
+
+
+isKernel : String -> Bool
+isKernel name =
+    String.startsWith "Gren.Kernel." name
+
+
+isReserved : String -> Bool
+isReserved name =
+    isKernel name || String.startsWith "Ext." name
+
+
+{-| A module the record vouches for, if its source is the bytes the record
+fingerprinted and its interface file is the one the record wrote. -}
+crawlKnown : Env -> Bool -> String -> { path : String, source : String } -> Task String Status
+crawlKnown env docs name src =
+    let
+        print =
+            FP.ofBytes (Bytes.fromString src.source)
+    in
+    when Dict.get name env.locals is
+        Just local ->
+            if local.source == print && not docs then
+                Task.await (env.io.read (ifaceFile env.project name)) <| \onDisk ->
+                    when { written = onDisk, recorded = local.interface } is
+                        { written = Just written, recorded = Just recorded } ->
+                            if FP.ofBytes written == recorded then
+                                Task.succeed (SCached local)
+
+                            else
+                                Task.succeed (crawlFile env name src print)
+
+                        _ ->
+                            Task.succeed (crawlFile env name src print)
+
+            else
+                Task.succeed (crawlFile env name src print)
+
+        Nothing ->
+            Task.succeed (crawlFile env name src print)
+
+
+crawlFile : Env -> String -> { path : String, source : String } -> FP.Fingerprint -> Status
+crawlFile env expected src print =
+    when Compile.parse env.project.package src.source is
+        Err text ->
+            SBadSyntax { path = src.path, error = Parse text }
+
+        Ok modul ->
+            when modul.name is
+                Nothing ->
+                    SBadSyntax { path = src.path, error = NameUnspecified expected }
+
+                Just actual ->
+                    if actual.value /= expected then
+                        SBadSyntax { path = src.path, error = NameMismatch { expected = expected, actual = actual.value } }
+
+                    else if isReserved actual.value then
+                        SBadSyntax { path = src.path, error = NameReserved actual.value }
+
+                    else
+                        let
+                            previous =
+                                Dict.get expected env.locals
+                        in
+                        SChanged
+                            { local =
+                                { path = src.path
+                                , source = print
+                                , deps = Array.map (\i -> i.name.value) modul.imports
+                                , lastChange = previous |> Maybe.map .lastChange |> Maybe.withDefault env.buildId
+                                , lastCompile = env.buildId
+                                , interface = previous |> Maybe.andThen .interface
+                                , core = previous |> Maybe.andThen .core
+                                }
+                            , modul = modul
+                            }
+
+
+{-| The first cycle among the modules, as `Data.Graph` finds it. -}
+cycleOf : Dict String Status -> Maybe (Array String)
+cycleOf statuses =
+    let
+        nodes =
+            Dict.foldl
+                (\name status acc ->
+                    let
+                        deps =
+                            when status is
+                                SCached local ->
+                                    local.deps
+
+                                SChanged changed ->
+                                    changed.local.deps
+
+                                _ ->
+                                    []
+                    in
+                    Array.pushLast { node = name, key = name, edges = deps } acc
+                )
+                []
+                statuses
+    in
+    Graph.stronglyConnComp nodes
+        |> Array.mapAndKeepJust
+            (\scc ->
+                when scc is
+                    Graph.CyclicScc names ->
+                        if Array.isEmpty names then
+                            Nothing
+
+                        else
+                            Just names
+
+                    Graph.AcyclicScc _ ->
+                        Nothing
+            )
+        |> Array.first
+
+
+-- CHECK
+
+
+type Result_
+    = RNew Done
+    | RSame Done
+    | RCached Local
+    | RNotFound Problem
+    | RProblem ModuleError
+    | RBlocked
+    | RForeign I.Interface
+    | RKernel
+
+
+type alias Done =
+    { local : Local, iface : I.Interface, core : Maybe Bytes }
+
+
+type alias State =
+    { results : Dict String Result_
+    -- the interfaces of cached modules read back, whole; `Nothing` for one
+    -- whose file is missing or will not decode
+    , loaded : Dict String (Maybe I.Interface)
+    }
+
+
+localOf : Result_ -> Maybe Local
+localOf result =
+    when result is
+        RNew d ->
+            Just d.local
+
+        RSame d ->
+            Just d.local
+
+        RCached l ->
+            Just l
+
+        _ ->
+            Nothing
+
+
+compiledOf : Result_ -> Compiled
+compiledOf result =
+    when result is
+        RNew d ->
+            Fresh { interface = d.iface, core = d.core, changed = True }
+
+        RSame d ->
+            Fresh { interface = d.iface, core = d.core, changed = False }
+
+        RCached _ ->
+            Cached
+
+        RNotFound p ->
+            Missing p
+
+        RProblem e ->
+            Failed e
+
+        RBlocked ->
+            Blocked
+
+        RForeign _ ->
+            Foreign
+
+        RKernel ->
+            Kernel
+
+
+checkAll : Env -> Dict String Status -> Task String State
+checkAll env statuses =
+    Dict.foldl
+        (\name _ acc -> Task.andThen (\state -> check env statuses name state) acc)
+        (Task.succeed { results = Dict.empty, loaded = Dict.empty })
+        statuses
+
+
+{-| The module's result, its imports' first. -}
+check : Env -> Dict String Status -> String -> State -> Task String State
+check env statuses name state =
+    if Dict.member name state.results then
+        Task.succeed state
+
+    else
+        when Dict.get name statuses is
+            Nothing ->
+                Task.succeed state
+
+            Just status ->
+                Task.await (checkStatus env statuses name status state) <| \done ->
+                    Task.succeed { results = Dict.set name done.result done.state.results, loaded = done.state.loaded }
+
+
+checkStatus : Env -> Dict String Status -> String -> Status -> State -> Task String { result : Result_, state : State }
+checkStatus env statuses name status state =
+    let
+        finish result s =
+            Task.succeed { result = result, state = s }
+    in
+    when status is
+        SCached local ->
+            Task.await (checkDeps env statuses local.deps local.lastCompile state) <| \deps ->
+                when deps.status is
+                    DepsChange ifaces ->
+                        reparse env name local ifaces deps.state
+
+                    DepsSame unchanged ->
+                        Task.await (env.io.read (coreFile env.project name)) <| \onDisk ->
+                            if (onDisk |> Maybe.map FP.ofBytes) == local.core && local.core /= Nothing then
+                                finish (RCached local) deps.state
+
+                            else
+                                Task.await (loadInterfaces env statuses unchanged.same unchanged.cached deps.state) <| \loaded ->
+                                    when loaded.ifaces is
+                                        Nothing ->
+                                            finish RBlocked loaded.state
+
+                                        Just ifaces ->
+                                            reparse env name local ifaces loaded.state
+
+                    DepsBlock ->
+                        finish RBlocked deps.state
+
+                    DepsNotFound problems ->
+                        finish (RProblem { name = name, path = local.path, error = BadImports problems }) deps.state
+
+        SChanged changed ->
+            Task.await (checkDeps env statuses changed.local.deps changed.local.lastCompile state) <| \deps ->
+                when deps.status is
+                    DepsChange ifaces ->
+                        compile env name changed.local ifaces changed.modul deps.state
+
+                    DepsSame unchanged ->
+                        Task.await (loadInterfaces env statuses unchanged.same unchanged.cached deps.state) <| \loaded ->
+                            when loaded.ifaces is
+                                Nothing ->
+                                    finish RBlocked loaded.state
+
+                                Just ifaces ->
+                                    compile env name changed.local ifaces changed.modul loaded.state
+
+                    DepsBlock ->
+                        finish RBlocked deps.state
+
+                    DepsNotFound problems ->
+                        finish (RProblem { name = name, path = changed.local.path, error = BadImports problems }) deps.state
+
+        SBadImport problem ->
+            finish (RNotFound problem) state
+
+        SBadSyntax bad ->
+            finish (RProblem { name = name, path = bad.path, error = BadSyntax bad.error }) state
+
+        SForeign home ->
+            when Dict.get home env.project.interfaces |> Maybe.andThen (Dict.get name) is
+                Just iface ->
+                    finish (RForeign iface) state
+
+                Nothing ->
+                    Task.fail ("no interface for " ++ home ++ " " ++ name)
+
+        SKernel ->
+            finish RKernel state
+
+
+{-| A cached module compiled again: its source is the one the record
+fingerprinted, so it is parsed from the project's sources. -}
+reparse : Env -> String -> Local -> Dict String I.Interface -> State -> Task String { result : Result_, state : State }
+reparse env name local ifaces state =
+    when Dict.get name env.project.sources |> Maybe.map (\src -> Compile.parse env.project.package src.source) is
+        Just (Ok modul) ->
+            compile env name local ifaces modul state
+
+        Just (Err text) ->
+            Task.succeed { result = RProblem { name = name, path = local.path, error = BadSyntax (Parse text) }, state = state }
+
+        Nothing ->
+            Task.fail ("no source for " ++ name)
+
+
+type DepsStatus
+    = DepsChange (Dict String I.Interface)
+    | DepsSame { same : Dict String I.Interface, cached : Array String }
+    | DepsBlock
+    | DepsNotFound (Array { name : String, problem : Problem })
+
+
+{-| `Build.checkDepsHelp`: the imports' results, and whether any of their
+interfaces changed in this build or since `lastCompile`. -}
+checkDeps : Env -> Dict String Status -> Array String -> UInt64 -> State -> Task String { status : DepsStatus, state : State }
+checkDeps env statuses deps lastCompile state =
+    Array.foldl
+        (\dep acc ->
+            Task.andThen
+                (\a ->
+                    Task.map
+                        (\s ->
+                            let
+                                tally =
+                                    a.tally
+                            in
+                            { state = s
+                            , tally =
+                                when Dict.get dep s.results is
+                                    Just (RNew d) ->
+                                        { tally | new = Dict.set dep d.iface tally.new, lastDepChange = max d.local.lastChange tally.lastDepChange }
+
+                                    Just (RSame d) ->
+                                        { tally | same = Dict.set dep d.iface tally.same, lastDepChange = max d.local.lastChange tally.lastDepChange }
+
+                                    Just (RCached local) ->
+                                        { tally | cached = Array.pushLast dep tally.cached, lastDepChange = max local.lastChange tally.lastDepChange }
+
+                                    Just (RNotFound problem) ->
+                                        { tally | problems = Array.pushLast { name = dep, problem = problem } tally.problems, blocked = True }
+
+                                    Just (RForeign iface) ->
+                                        { tally | same = Dict.set dep iface tally.same }
+
+                                    Just RKernel ->
+                                        tally
+
+                                    _ ->
+                                        { tally | blocked = True }
+                            }
+                        )
+                        (check env statuses dep a.state)
+                )
+                acc
+        )
+        (Task.succeed { state = state, tally = { new = Dict.empty, same = Dict.empty, cached = [], problems = [], blocked = False, lastDepChange = 0 } })
+        deps
+        |> Task.andThen
+            (\a ->
+                let
+                    tally =
+                        a.tally
+                in
+                if not (Array.isEmpty tally.problems) then
+                    Task.succeed { status = DepsNotFound tally.problems, state = a.state }
+
+                else if tally.blocked then
+                    Task.succeed { status = DepsBlock, state = a.state }
+
+                else if Dict.isEmpty tally.new && tally.lastDepChange <= lastCompile then
+                    Task.succeed { status = DepsSame { same = tally.same, cached = tally.cached }, state = a.state }
+
+                else
+                    Task.map
+                        (\loaded ->
+                            when loaded.ifaces is
+                                Nothing ->
+                                    { status = DepsBlock, state = loaded.state }
+
+                                Just ifaces ->
+                                    { status = DepsChange (Dict.union tally.new ifaces), state = loaded.state }
+                        )
+                        (loadInterfaces env statuses tally.same tally.cached a.state)
+            )
+
+
+{-| The interfaces of the cached imports read back and made whole, beside
+`same`'s; `Nothing` if one will not read. -}
+loadInterfaces : Env -> Dict String Status -> Dict String I.Interface -> Array String -> State -> Task String { ifaces : Maybe (Dict String I.Interface), state : State }
+loadInterfaces env statuses same cached state =
+    Array.foldl
+        (\name acc ->
+            Task.andThen
+                (\a ->
+                    Task.map
+                        (\l ->
+                            { state = l.state
+                            , ifaces = Maybe.map2 (\found iface -> Dict.set name iface found) a.ifaces l.iface
+                            }
+                        )
+                        (loadInterface env name a.state)
+                )
+                acc
+        )
+        (Task.succeed { state = state, ifaces = Just same })
+        cached
+
+
+{-| A cached module's interface from its file, its own instances over those
+of the modules it imports (Dnene206). -}
+loadInterface : Env -> String -> State -> Task String { iface : Maybe I.Interface, state : State }
+loadInterface env name state =
+    when Dict.get name state.loaded is
+        Just known ->
+            Task.succeed { iface = known, state = state }
+
+        Nothing ->
+            Task.await (env.io.read (ifaceFile env.project name)) <| \onDisk ->
+                let
+                    own =
+                        onDisk
+                            |> Maybe.andThen (\data -> Decode.decode V1.decodeInterface data |> Result.toMaybe)
+                            |> Maybe.map I.fromV1
+
+                    deps =
+                        Dict.get name state.results |> Maybe.andThen localOf |> Maybe.map .deps |> Maybe.withDefault []
+                in
+                when own is
+                    Nothing ->
+                        Task.succeed { iface = Nothing, state = { state | loaded = Dict.set name Nothing state.loaded } }
+
+                    Just ownIface ->
+                        Task.await (importsOf env deps state) <| \imported ->
+                            let
+                                whole =
+                                    Maybe.map (\ifaces -> I.withImports ifaces ownIface) imported.ifaces
+                            in
+                            Task.succeed { iface = whole, state = { results = imported.state.results, loaded = Dict.set name whole imported.state.loaded } }
+
+
+{-| The whole interfaces of a cached module's imports, as it was compiled
+against them. -}
+importsOf : Env -> Array String -> State -> Task String { ifaces : Maybe (Dict String I.Interface), state : State }
+importsOf env deps state =
+    Array.foldl
+        (\dep acc ->
+            Task.andThen
+                (\a ->
+                    when Dict.get dep a.state.results is
+                        Just (RNew d) ->
+                            Task.succeed { a | ifaces = Maybe.map (Dict.set dep d.iface) a.ifaces }
+
+                        Just (RSame d) ->
+                            Task.succeed { a | ifaces = Maybe.map (Dict.set dep d.iface) a.ifaces }
+
+                        Just (RForeign iface) ->
+                            Task.succeed { a | ifaces = Maybe.map (Dict.set dep iface) a.ifaces }
+
+                        Just (RCached _) ->
+                            Task.map
+                                (\l -> { state = l.state, ifaces = Maybe.map2 (\found iface -> Dict.set dep iface found) a.ifaces l.iface })
+                                (loadInterface env dep a.state)
+
+                        Just RKernel ->
+                            Task.succeed a
+
+                        _ ->
+                            Task.succeed { a | ifaces = Nothing }
+                )
+                acc
+        )
+        (Task.succeed { state = state, ifaces = Just Dict.empty })
+        deps
+
+
+-- COMPILE
+
+
+{-| `Build.compile`: the module compiled, its Core written, and its
+interface written unless the file is already the one the record has. -}
+compile : Env -> String -> Local -> Dict String I.Interface -> Src.Module -> State -> Task String { result : Result_, state : State }
+compile env name local ifaces modul state =
+    let
+        project =
+            env.project
+    in
+    when Compile.compile project.platform project.application project.package ifaces modul is
+        Err err ->
+            Task.succeed { result = RProblem { name = name, path = local.path, error = BadCompile err }, state = state }
+
+        Ok artifacts ->
+            let
+                iface =
+                    I.fromModule project.package ifaces artifacts.canonical artifacts.annotations
+
+                encoded =
+                    iface
+                        |> I.ownOnly { package = project.package, module_ = name }
+                        |> I.toV1
+                        |> Encode.encode V1.encodeInterface
+
+                ifacePrint =
+                    FP.ofBytes encoded
+
+                core =
+                    Wire.write artifacts.core |> Result.toMaybe
+            in
+            Task.await (writeCore env name core) <| \corePrint ->
+            Task.await (env.io.read (ifaceFile project name)) <| \onDisk ->
+                if local.interface == Just ifacePrint then
+                    Task.await
+                        (if onDisk == Just encoded then
+                            Task.succeed {}
+
+                         else
+                            env.io.write (ifaceFile project name) encoded
+                        ) <|
+                        \_ ->
+                            Task.succeed
+                                { result = RSame { local = { local | lastCompile = env.buildId, interface = Just ifacePrint, core = corePrint }, iface = iface, core = core }
+                                , state = state
+                                }
+
+                else
+                    Task.await (env.io.write (ifaceFile project name) encoded) <| \_ ->
+                        Task.succeed
+                            { result = RNew { local = { local | lastChange = env.buildId, lastCompile = env.buildId, interface = Just ifacePrint, core = corePrint }, iface = iface, core = core }
+                            , state = state
+                            }
+
+
+writeCore : Env -> String -> Maybe Bytes -> Task String (Maybe FP.Fingerprint)
+writeCore env name core =
+    when core is
+        Just bytes ->
+            env.io.write (coreFile env.project name) bytes
+                |> Task.map (\_ -> Just (FP.ofBytes bytes))
+
+        Nothing ->
+            env.io.remove (coreFile env.project name)
+                |> Task.map (\_ -> Nothing)

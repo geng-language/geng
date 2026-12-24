@@ -1,14 +1,16 @@
 # The builder in Geng against the Haskell's
 
-`docs/m4-self-host.md` §SH49, P4 step 4 of the compiler in Geng: what the
-binary keeps between builds, made in Geng and held to the binary's (Dnene209).
-Step 4.2 is here: the fingerprints that name the dependencies' caches and
-say whether the project's own record still applies.
+`docs/m4-self-host.md` §SH49 and §SH50, P4 step 4 of the compiler in Geng:
+what the binary keeps between builds, made in Geng and held to the binary's
+(Dnene209). Step 4.2 is here, the fingerprints that name the dependencies'
+caches and say whether the project's own record still applies; and step
+4.3, the project built module by module by `Geng.Front.Build`, held to the
+Core and interfaces the binary wrote and to what it recompiled.
 
 | file | what |
 |---|---|
 | `capture.sh` | the binary with the command the command line writes it kept, as `GENG_BIN` |
-| `src/` | `Prints`: one captured command's dependencies, each one's fingerprint (`Geng.Front.Fingerprint`) and the set's, timed, and written |
+| `src/` | `Prints`: one captured command's dependencies, each one's fingerprint (`Geng.Front.Fingerprint`) and the set's, timed, and written; `Builds`: one captured build made by `Geng.Front.Build` |
 | `node/` | the driver on node, through `FileSystem` |
 | `native/` | the driver natively, through `os`, under clang (`--native`) |
 
@@ -34,3 +36,25 @@ eight bytes big-endian, the digest's length, and the 32 bytes of the
 digest. It prints how many agree, the first `--show` (default 20) that do
 not, and each driver's milliseconds and the bytes it hashed. `--keep` reuses
 the captures; `--only accept/NAME …` builds only those cases.
+
+**The builds.** The binary dumps every interface it reads or writes
+(`GENG_DUMP_INTERFACE`, §SH48), and the run keeps the project's `.grenc`
+files beside the capture, below `binary/`. Each accept case the node target
+builds in a workspace of its own is then built four times more by the
+binary, as `harness/cache.py`'s checks 1, 5 and 6 do: warm, with a comment
+added to its root module, with that module's `.grenc` deleted, and with
+every file of its cache overwritten. Each step's command and the modules the
+binary lowered (`GENG_DUMP_IR`) are kept in `steps.json`. The cache gate's
+two scenarios, the entrypoint a build sat out (check 7) and the build that
+died before its record was written, are captured the same way below
+`scenario/`.
+
+The driver, with `BUILD_MODE=build`, builds each capture's steps in order
+from an empty cache of its own, `geng-cache/`, reading the dependencies'
+interfaces from the dump, doing to its cache what the binary's step did to
+the binary's (`delete-core`, `truncate-core`, `scribble`, `save-record` and
+`restore-record`), and writing each module it compiled, its interface with
+the instances it sees and its Core, and `build.txt`, what became of each
+module. The run holds the first build's Core to the binary's `.grenc` and
+its interfaces to the binary's dump, byte for byte, and each later step's
+compiled modules to the ones the binary lowered.

@@ -1,4 +1,4 @@
-module Prints exposing (Io, run)
+module Prints exposing (Dependency, Io, command, firstLine, run)
 
 {-| What both drivers run on one captured command (geng-lang
 `m4-self-host.md` §SH49): the JSON the command line gives the binary, its
@@ -34,8 +34,7 @@ type alias Io =
 run : Io -> String -> String -> Task String {}
 run io from to =
     Task.await (io.read from) <| \data ->
-        -- The command is the first line; the command line writes `go` after it.
-        when D.decodeString command (Bytes.toString data |> Maybe.withDefault "" |> String.lines |> Array.first |> Maybe.withDefault "") is
+        when D.decodeString command (firstLine data) is
             Err problem ->
                 Task.fail (from ++ ": " ++ D.errorToString problem)
 
@@ -81,10 +80,19 @@ run io from to =
                             )
 
 
+{-| The command, the first line of what the command line wrote the binary;
+it writes `go` after it. -}
+firstLine : Bytes -> String
+firstLine data =
+    Bytes.toString data |> Maybe.withDefault "" |> String.lines |> Array.first |> Maybe.withDefault ""
+
+
+{-| A dependency as its fingerprint reads it. -}
 type alias Dependency =
     { package : FP.Package }
 
 
+{-| The command's dependencies. -}
 command : D.Decoder (Dict String Dependency)
 command =
     D.field "dependencies" (D.dict dependency)

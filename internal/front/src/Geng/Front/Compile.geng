@@ -1,0 +1,178 @@
+module Geng.Front.Compile exposing (Artifacts, Error(..), compile, parse)
+
+{-| One module through the front: the binary's `Compile.compile`, in its
+order (geng-lang `m4-self-host.md` §SH50). The source is parsed and made the
+binary's source tree, canonicalized with the interfaces of what it imports
+and numbered; its capabilities are checked, it is constrained and solved,
+its instances resolved; the patterns, the literals and `main` are checked;
+and it is lowered to Core.
+
+The first phase to refuse is the error, as the binary's `E.Error` is: the
+parser's and canonicalize's as the text the binary writes for them, the
+rest as the values their `show`s take.
+
+@docs Artifacts, Error, compile, parse
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonical.NodeId as NodeId
+import Geng.Front.Canonicalize.Error as CanError
+import Geng.Front.Canonicalize.Module as Module
+import Geng.Front.Constrain.Module as Constrain
+import Geng.Front.Interface as I
+import Geng.Front.Lower.Module as Lower
+import Geng.Front.Lower.Type as LowerType
+import Geng.Front.Nitpick as Nitpick
+import Geng.Front.Nitpick.Main as NitpickMain
+import Geng.Front.Nitpick.PatternMatches as PatternMatches
+import Geng.Front.Parse.Context as Context
+import Geng.Front.Parse.Module as PM
+import Geng.Front.Resolve as Resolve
+import Geng.Front.Result as R
+import Geng.Front.Src as Src
+import Geng.Front.ToSrc as ToSrc
+import Geng.Solve as Solve
+import Geng.Solve.Type as T
+import String.Parser.Advanced as Parser
+
+
+{-| What a module that compiled leaves: its canonical form, its annotations
+with their contexts put back (what its interface is made from), and its
+Core.
+-}
+type alias Artifacts =
+    { canonical : Can.Module
+    , annotations : Dict String T.Annotation
+    , core : Core.Module
+    }
+
+
+{-| The first phase that refused the module, and why.
+-}
+type Error
+    = Syntax String
+    | Names String
+    | Capabilities (Array Nitpick.CapabilityError)
+    | Types (Array T.Error)
+    | Instances (Array Resolve.Error)
+    | Patterns (Array PatternMatches.Error)
+    | Literals (Array Nitpick.LiteralError)
+    | Main NitpickMain.Error
+
+
+{-| A module of `package` parsed and made the binary's source tree, or the
+parser's errors as the binary writes them. A module of `core` is not given
+the default imports, as `Parse.Module` gives them every other package's.
+-}
+parse : String -> String -> Result String Src.Module
+parse package source =
+    when Parser.run PM.parser Context.empty source is
+        Err deadEnds ->
+            Err (PM.errorsToString source deadEnds)
+
+        Ok ast ->
+            let
+                src =
+                    ToSrc.module_ source ast
+            in
+            if package == "core" then
+                Ok { src | imports = Array.keepIf .written src.imports }
+
+            else
+                Ok src
+
+
+{-| One module of `package` compiled for `platform`, given the interfaces of
+the modules it may import by name; `application` when the project is one,
+which may mint any capability a package declares.
+-}
+compile : Lower.Platform -> Bool -> String -> Dict String I.Interface -> Src.Module -> Result Error Artifacts
+compile platform application package ifaces src =
+    when (Module.canonicalize package ifaces src).outcome is
+        R.Bad errors ->
+            Err (Names (CanError.showErrors errors ++ "\n"))
+
+        R.Good unnumbered ->
+            let
+                canonical =
+                    NodeId.number unnumbered
+
+                minted =
+                    Nitpick.capabilities application package ifaces canonical
+            in
+            if not (Array.isEmpty minted) then
+                Err (Capabilities minted)
+
+            else
+                let
+                    input =
+                        Constrain.constrain canonical
+                in
+                when Solve.run input.variables input.constraint is
+                    Solve.Errors errors ->
+                        Err (Types errors)
+
+                    Solve.Solved solved ->
+                        when Resolve.resolveInstances canonical ifaces { types = solved.nodeTypes, defaults = solved.defaults, solved = solved.annotations } is
+                            Err errors ->
+                                Err (Instances errors)
+
+                            Ok r ->
+                                after platform canonical solved r
+
+
+after : Lower.Platform -> Can.Module -> Solve.Solved -> Resolve.Resolved -> Result Error Artifacts
+after platform canonical solved r =
+    let
+        annotations =
+            Resolve.withContexts canonical r.elaboration.inferred r.annotations
+
+        patterns =
+            PatternMatches.check canonical
+
+        literals =
+            Nitpick.literals solved.literalWidths
+    in
+    if not (Array.isEmpty patterns) then
+        Err (Patterns patterns)
+
+    else if not (Array.isEmpty literals) then
+        Err (Literals literals)
+
+    else
+        when NitpickMain.check platform annotations canonical is
+            Just err ->
+                Err (Main err)
+
+            Nothing ->
+                Ok
+                    { canonical = canonical
+                    , annotations = annotations
+                    , core = Lower.lower platform annotations r.types (coreTypes solved r) r.elaboration canonical
+                    }
+
+
+{-| The node types defaulting closed are lowered again; the rest keep the
+Core type the solver built (D743).
+-}
+coreTypes : Solve.Solved -> Resolve.Resolved -> Dict Int Core.Type
+coreTypes solved r =
+    Array.foldl
+        (\sub acc ->
+            Array.foldl
+                (\nid inner ->
+                    when Dict.get nid r.types is
+                        Just t ->
+                            Dict.set nid (LowerType.lowerType t) inner
+
+                        Nothing ->
+                            inner
+                )
+                acc
+                sub.nodes
+        )
+        solved.coreNodeTypes
+        r.closed

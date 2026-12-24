@@ -7,10 +7,12 @@ module Geng.Front.Interface exposing
     , fromModule
     , fromV1
     , importsFromV1
+    , ownOnly
     , toPublicAlias
     , toPublicClass
     , toPublicUnion
     , toV1
+    , withImports
     )
 
 {-| A module's interface, as canonicalize reads it: `Gren/Interface.hs`'s
@@ -18,7 +20,7 @@ module Geng.Front.Interface exposing
 `m4-self-host.md` §SH40, Dnene199), and made from a module the front has
 compiled (`fromModule`, P4 step 4), with `toV1` to write it in the schema.
 
-@docs Interface, Union, Alias, Class, Binop, fromModule, fromV1, toV1, importsFromV1, toPublicUnion, toPublicAlias, toPublicClass
+@docs Interface, Union, Alias, Class, Binop, fromModule, ownOnly, withImports, fromV1, toV1, importsFromV1, toPublicUnion, toPublicAlias, toPublicClass
 
 -}
 
@@ -510,28 +512,7 @@ fromModule home imports modul annotations =
                 annotations
 
         instances =
-            Array.foldl (\i acc -> Dict.set (instanceKeyString i.key) { key = i.key, value = i.value.head } acc)
-                (Dict.foldl
-                    (\_ iface acc ->
-                        Array.foldl
-                            (\entry inner ->
-                                let
-                                    k =
-                                        instanceKeyString entry.key
-                                in
-                                if Dict.member k inner then
-                                    inner
-
-                                else
-                                    Dict.set k entry inner
-                            )
-                            acc
-                            iface.instances
-                    )
-                    Dict.empty
-                    imports
-                )
-                modul.instances
+            closure imports (Array.map (\i -> { key = i.key, value = i.value.head }) modul.instances)
     in
     { home = home
     , values = values
@@ -588,7 +569,7 @@ fromModule home imports modul annotations =
             )
             Dict.empty
             modul.classes
-    , instances = Dict.values instances
+    , instances = instances
     , capabilities =
         modul.capabilities
             |> Array.foldl
@@ -606,6 +587,54 @@ fromModule home imports modul annotations =
             |> Array.keepIf (\m -> kept m.key)
             |> Array.map .key
     }
+
+
+{-| The instances a module can see: its own over its imports', each
+import's taken in import-name order when two give one key, in
+`Can.InstanceKey`'s order.
+-}
+closure : Dict String Interface -> Array { key : Can.InstanceKey, value : Can.InstanceHead } -> Array { key : Can.InstanceKey, value : Can.InstanceHead }
+closure imports own =
+    Array.foldl (\i acc -> Dict.set (instanceKeyString i.key) i acc)
+        (Dict.foldl
+            (\_ iface acc ->
+                Array.foldl
+                    (\entry inner ->
+                        let
+                            k =
+                                instanceKeyString entry.key
+                        in
+                        if Dict.member k inner then
+                            inner
+
+                        else
+                            Dict.set k entry inner
+                    )
+                    acc
+                    iface.instances
+            )
+            Dict.empty
+            imports
+        )
+        own
+        |> Dict.values
+
+
+{-| The interface as a file keeps it (Dnene206): only the instances the
+module `name` declares, not its imports'.
+-}
+ownOnly : Can.ModuleName -> Interface -> Interface
+ownOnly name iface =
+    { iface | instances = Array.keepIf (\entry -> entry.value.home == name) iface.instances }
+
+
+{-| An interface `ownOnly` kept made whole again, given the interfaces of
+the modules it imports, made whole themselves: its own instances over
+theirs, as `fromModule` made them (Dnene206).
+-}
+withImports : Dict String Interface -> Interface -> Interface
+withImports imports iface =
+    { iface | instances = closure imports iface.instances }
 
 
 {-| `Canonicalize.Instance.keyString`: `Can.InstanceKey`'s order, the
