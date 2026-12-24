@@ -16,7 +16,8 @@ answers Q13 and Q14 (Dgmk119). §TU20 builds layer 1's decoder, with Q15
 answered (Dgmk120), §TU21 its writer, and §TU22 its probe. §TU23 surveys
 layer 2, the screen, and asks Q16 to Q19, which §TU23.7 answers (Dgmk121).
 §TU24 builds layer 2. §TU25 surveys layer 4, `TermUi`, and asks Q20 to Q24,
-which §TU25.8 answers (Dgmk122). §TU26 builds layer 4.
+which §TU25.8 answers (Dgmk122). §TU26 builds layer 4, and §TU27 its
+first three leftovers.
 Section numbers are §TU*n*.
 
 A new git repository is named by Gilbert before it is made (2026-12-20); this
@@ -3047,11 +3048,100 @@ package `ui`, the runners `ui-node`, `ui-os` and `ui-beam`, and
 
 ### TU26.5 · What is left
 
-- **The input's selection**, and a scrollbar for `scroll`, which §TU25.5
-  listed with the first widgets.
-- **`onScroll`** for any node: the wheel reaches only lists and scrolls.
+- ~~**The input's selection**, and a scrollbar for `scroll`, which §TU25.5
+  listed with the first widgets.~~ Built in §TU27.
+- ~~**`onScroll`** for any node: the wheel reaches only lists and scrolls.~~
+  Built in §TU27.
 - **A random tree against `vt`**, §TU25.6's property test, and **the
   inbox replayed by the simulator** (`m4-simulation.md`).
 - **`pty.py` in a gate.** It needs tmux and the three builds; for now it is
   run by hand.
 - **puritty's settings**, the second program (Q24).
+
+
+## TU27 · The selection, the scrollbar and `onScroll`, built, 2026-12-24
+
+The first three items in §TU26.5, in geng-language/terminal e0c083d. No
+decision was needed: §TU25.5 had already named all three, and each takes
+the shape its neighbours have.
+
+### TU27.1 · What is built
+
+- **An input's selection.**
+  - Shift with Left, Right, Home or End moves the cursor and leaves the
+    other end where the cursor was. What is between is drawn inverse.
+  - Typing or a paste replaces the selection, and Backspace and Delete
+    remove it. Left or Right without shift puts the cursor at the
+    selection's start or end.
+  - The runtime keeps the selection with the cursor, by id, together with
+    the value it was made on. When the program gives another value, the
+    selection is dropped, since it would select text the person never
+    chose.
+  - A selection is for replacing text. Pasting comes from the terminal,
+    as a bracketed paste, and a program cannot read the clipboard itself:
+    OSC 52's read is off, or asks, by default (§TU4.1). Copying the
+    selection out, by OSC 52's set, which layer 1's writer has (§TU21) and
+    most terminals take, is left for when a program asks for it.
+- **`TermUi.scrollbar`**, a modifier like `keep`, for a `list` or a
+  `scroll`.
+  - While the content is taller than the room, the last column is a track
+    of `│` with a `█` thumb as tall as the part shown, and as far down.
+  - The content is laid out one column narrower then. For a scroll, its
+    height is measured again at that width, since a paragraph can wrap to
+    more rows.
+  - The thumb touches an end only when the content is scrolled to it. A
+    rounded position would put it at the top one row in, and the person
+    could not tell there was more above.
+- **`TermUi.onScroll`**: any node can be told the wheel, 1 for a notch
+  down and -1 for one up. It is gathered with `onKey`, `onClick` and
+  `focusable` when they wrap one another.
+
+### TU27.2 · Found while building
+
+Two bugs in §TU26's wheel, from the same cause: the wheel's targets were
+recorded after a widget's children were drawn, and a layer recorded no
+cover for them.
+- **A list inside a scroll:** the wheel over the list scrolled the scroll
+  around it, since the last target under the pointer wins and the scroll's
+  was recorded after the list's. Now a widget's target is recorded before
+  its children, as a click's is.
+- **A popup over a scroll:** the wheel over the popup scrolled the scroll
+  under it. A click was already stopped there by a cover the layer
+  records; the wheel now gets a cover of its own.
+
+### TU27.3 · Tested
+
+- **12 tests more in `tests/src/Test/Ui.geng`**, 54 for `TermUi` and 177 in
+  the `terminal-ansi` suite, which pass on node, the BEAM and native:
+  - the selection: drawn, typed over, removed, pasted over, ended by Left
+    and by Right, and dropped when the value changes; and Left after the
+    program shortens the value;
+  - the scrollbar: a list's thumb at the top, one row in, in the middle
+    and at the bottom; a list that fits drawing none; a list's items laid
+    out a column narrower; a scroll's wrapped paragraph laid out narrower;
+  - the wheel: `onScroll` both ways with a list inside it taking the wheel
+    first, a list inside a scroll, and a layer over a scroll.
+- **54 mutations of `ui`**: §TU26.4's 36, two of them rewritten for the new
+  cursor code, and 18 of the selection, the scrollbar, `onScroll` and the
+  wheel's order and cover.
+  - The first run left two standing. The cursor not clamped to a shortened
+    value was hidden by the clamped other end, except when Left moves from
+    it. The list's items at full width were hidden by the bar drawn over
+    their last column, except for an item with something in that column.
+  - A test was added for each, which is why there are 12 tests and not 10.
+  - All 54 are caught, 52 by a failing test and two by a test that never
+    ends, the same two as before.
+- **`examples/inbox`** has scrollbars on its list and its message. `pty.py`
+  gains a case on each runner: the thumb shown, `zzz` typed into the
+  search, three Shift-Left and `lunch` typed over them. 24 of 24 pass. An
+  inbox built with shift ignored fails that case and passes the other seven.
+
+### TU27.4 · What is left
+
+§TU26.5's other items: the random tree against `vt`, the inbox replayed
+by the simulator, `pty.py` in a gate, and puritty's settings. And two that
+this work raised:
+- placing the cursor, or selecting, with the mouse in an input;
+- a click or a drag on a scrollbar;
+- copying a selection out by OSC 52.
+

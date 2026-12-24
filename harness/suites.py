@@ -359,10 +359,10 @@ SUITES = [
     # probe, against `vt` and tmux 3.4's replies; and layer 2's screen, its
     # renderer held to a reference writer in `vt`; and layer 4's `TermUi`,
     # its runtime without a terminal and its loop on a fake device, read back
-    # in `vt` (§TU26). 42 for the decoder, 35 for the writer, 11 for the
-    # probe, 35 for the screen, 42 for `TermUi`. Its tests reach `vt` by a
+    # in `vt` (§TU26, §TU27). 42 for the decoder, 35 for the writer, 11 for the
+    # probe, 35 for the screen, 54 for `TermUi`. Its tests reach `vt` by a
     # path, so puritty is checked out beside this tree.
-    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 165, "failed": 0})], beam=True, native=True),
+    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 177, "failed": 0})], beam=True, native=True),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
