@@ -208,8 +208,9 @@ MEASURE`:
   over what the pattern binds, or such a term over the argument itself, an
   accessor such as `b.used` or `Array.length b.items`; a measure of an
   `Int` may use `if` as well;
-- only a measure of an `Int` calls itself (below). A recursive measure of a
-  custom type, such as a tree's size, is not available yet.
+- it may call itself (below): a measure of an `Int` on any term,
+  `twice (n - 1)`, and one of a custom type on a name its pattern binds,
+  `size left`.
 
 Its own module names it bare, `isEmpty s`; another module names it as it
 names `Array.length`, `Shape.isEmpty s`, or bare when the import exposes it.
@@ -221,6 +222,11 @@ one level down: `twice n` is `0` where `n <= 0` and `2 + twice (n - 1)`
 otherwise, with `twice (n - 1)` a value of its own. Its recursion must end,
 as a function's must when its promise is relied on, or the build is
 refused, `RECURSION MAY NOT END`.
+
+A measure of a custom type may call itself on a part of the value it
+matched, which is how a list's length or a tree's size is written. A value
+the program builds, `Cons { head = x, rest = Nil }`, is read through to its
+end, so its length is known to be 1.
 
 A lemma, declared `@lemma`, is then proved by induction. Its recursive
 call, `_ = twiceIsDouble (n - 1)`, is the hypothesis: what it promises of
@@ -252,6 +258,46 @@ twiceIsDouble n =
                 twiceIsDouble (n - 1)
         in
         {}
+```
+
+Over a custom type the induction follows the value's shape, a hypothesis
+for each part:
+
+```geng
+type Tree
+    = Leaf
+    | Node { left : Tree, right : Tree }
+
+
+@measure
+size : Tree -> Int
+size t =
+    when t is
+        Leaf ->
+            1
+
+        Node { left, right } ->
+            1 + size left + size right
+
+
+-- proved: for a `Leaf` from the definition, for a `Node` from both
+-- hypotheses
+@lemma
+sizePositive : (t : Tree) -> ({} where 1 <= size t)
+sizePositive t =
+    when t is
+        Leaf ->
+            {}
+
+        Node { left, right } ->
+            let
+                _ =
+                    sizePositive left
+
+                _ =
+                    sizePositive right
+            in
+            {}
 ```
 
 A caller uses the lemma by calling it, `_ = twiceIsDouble k`, and nothing

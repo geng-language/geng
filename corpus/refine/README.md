@@ -34,6 +34,12 @@ whose inferred invariant rules out its recursive calls, whose lines say
 and `Dict.memberCounts` (`docs/m4-lemmas.md` §LM21): a count of at least 1
 proved with each, and refused without it.
 
+`custom-measures/` holds measures of custom types that call themselves
+(`docs/m4-lemmas.md` §LM23): a list's length and total, a tree's size and a
+`Bool` measure, lemmas about them proved by structural induction, results
+proved through the values code builds, and what is false refused, with a
+measure whose recursion does not end.
+
 `lemmas/` is `@lemma`'s case (`docs/m4-lemmas.md` §LM20): a lemma whose
 answer is written `({} where P)`, proved by induction, a function proved
 with it called as a fact, and its answer read and the lemma passed as a

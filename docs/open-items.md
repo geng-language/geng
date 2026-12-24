@@ -11879,9 +11879,14 @@ the way to build the first Geng-written compiler from source.
       `(n - 1) * (n - 1)` and the checker cannot relate that to `n * n`.
       Expanding a product whose factors are sums into products of atoms is
       what it needs.
-- [ ] **A recursive measure of a custom type, of several arguments, or
-      answering a `Bool`** (`m4-lemmas.md` §LM19, Dbee16): only a measure
-      of one `Int` answering an `Int` may call itself.
+- [x] **A recursive measure of a custom type, or answering a `Bool`**
+      (`m4-lemmas.md` §LM19, Dbee16): only a measure of one `Int` answering
+      an `Int` could call itself. Closed on `proofs` by §LM23.
+- [ ] **A recursive measure of several arguments** (`m4-lemmas.md` §LM19,
+      §LM23): a measure takes one argument.
+- [ ] **A payload's field is shown by the checker's path**
+      (`m4-lemmas.md` §LM23): `length xs.Cons.0.rest`, where the
+      pattern's `rest` would read better.
 - [ ] **A `Result`'s recovered value is shown by the checker's own name**
       (`m4-lemmas.md` §LM16): `member x v6#recovered` in
       `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before

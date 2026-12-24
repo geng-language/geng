@@ -14,7 +14,8 @@ what `@lemma` would add and proposes it with `@reflect`; §LM18 asks.
 itself, and lemmas about it proved by induction. §LM20 builds `@lemma`
 itself, with its answer written `({} where P)`. §LM21 writes the standard
 library's first axioms. §LM22 shows a measure's arithmetic at the call
-that owes it.
+that owes it. §LM23 lets a measure of a custom type call
+itself.
 
 ## LM1 · The answer
 
@@ -1300,6 +1301,85 @@ body is a goal" is true of goals, not of the sums they reach).
 case at 37:5`, and its test as `the test on line 37`, places in the
 measure's body. They are true, and the reader can find them, but a goal
 about `twiceOf` would read better without them.
+
+## LM23 · A measure of a custom type that calls itself
+
+A measure of a custom type may call itself on a name its pattern binds, which
+is how a list's length or a tree's size is written:
+
+```geng
+@measure
+length : Ints -> Int
+length xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { rest } ->
+            1 + length rest
+```
+
+§LM19's machinery did nearly all of it; what it lacked was an atom for the
+call. A call of a recursive measure is an atom keyed by its arguments
+(`pureCallAtom`), and a custom type's value had no key there.
+
+**What changed:**
+- The canonicalizer accepts a custom measure's call of itself whose argument
+  is a name the arm's pattern binds, or a field of one. Anything else is
+  still `MeasureRecursion`, `size B` among them, whose text says the rule
+  now.
+- `measureCallAtom` is `pureCallAtom` that also keys a custom value by its
+  key, `c` and the key. Only a recursive measure's call uses it, in a
+  predicate and in code, where `pureCall` looks the callee up in
+  `measureDefs`.
+
+  Keying a custom value in every pure call was tried first. It moved five
+  cases that call `Maybe.withDefault` on a `Maybe` (`bigint-division`,
+  `bigint-narrowing`, `element-rows`, `maybe-payloads`, `payload-gaps`), each
+  only by naming the call `withDefault 0 m` and adding a "results I do not
+  check" note, so it was confined to measures.
+- A call on a constructor the program wrote, `Cons { head = x, rest = Nil }`,
+  or on a constant, `even 3` inside `even 4`, is unfolded again inside the
+  unfolding, so that its length is known to be 1 (`unfoldsFurther`). Such a
+  value is finite. The depth is bounded all the same, at 8 levels of one
+  measure.
+- An arm whose condition is a comparison of constants that is false,
+  `0 < 0` at `even 0`, is read no further (`constantValue`). Before this,
+  `even 0` unfolded `even (-1)` and on down to the bound.
+- `not (...)` in a measure's body was refused, `NOT A MEASURE`, since §LM19:
+  the canonicalizer took `not` for a measure it did not know before the
+  rule that allows it was reached. The rule is now checked first.
+- A recursive measure answering a `Bool`, `allPositive`, defines its call's
+  atom as true exactly when the body is. Before this it had an atom and no
+  definition, shown raw as `b[app%3AMain%2EallPositive/cv5]`.
+- A call shows a value known by a key by that key's name, `length
+  xs.Cons.0.rest`, where it showed `length _`, both in a predicate's
+  unfolding and in code.
+
+**What it measured** (`corpus/refine/custom-measures`):
+- `lengthNonNegative` (`0 <= length xs`) is proved by structural induction.
+  `sizePositive` over a tree is proved with a hypothesis for each subtree.
+- `notNegativeWrong` (`1 <= length xs`) is refuted at `Nil`.
+- `cons`, `single` (`length r == 1 && total r == x`), `append` (`length r ==
+  length xs + length ys`, by recursion) and `positives` are proved.
+  `consWrong` is refused.
+- `counted` (`r == length xs`) is proved. `countedNonNegative` is proved with
+  the lemma called. `countedUnasked` is refused without it, and owes `1 +
+  length xs.Cons.0.rest` at the call, as §LM22 shows it.
+- `loops`, whose arm calls `loops whole` through an alias, is refused by the
+  termination check, `RECURSION MAY NOT END`.
+- `even : Int -> Bool`, `not (even (n - 1))` above 0: `four` (`even r` of
+  4) is proved, reading through to `even 0`, and `three` is refused.
+
+**Not yet:**
+- The name of a payload's field reads `xs.Cons.0.rest`, the checker's path,
+  where the pattern's `rest` would read better.
+- A `Bool` measure's definition is shown `even 1 == (not (even 0))`, with
+  its right side in parentheses it does not need.
+- A measure of several arguments, as before.
+- Nothing states a fact about a code function in a predicate, such as
+  `length (append xs ys)`: a predicate may call only measures. Such a fact is
+  written as the function's result refinement, as `append`'s is.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

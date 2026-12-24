@@ -90,24 +90,30 @@ term home known operators self recursive locals expr@(Can.Expr _ region expressi
       | Name.toChars op `elem` operators ->
           term home known operators self recursive locals left >> term home known operators self recursive locals right
     Can.Call (Can.Expr _ _ func) [arg]
+      -- `not` first, which `measureName` would take for a measure it does
+      -- not know (geng-lang @m4-lemmas.md@ §LM23)
+      | Can.VarForeign fnHome fnName _ <- func,
+        fnHome == ModuleName.basics && fnName == Name.fromChars "not" ->
+          term home known operators self recursive locals arg
       | Just (fnHome, fnName) <- measureName func ->
-          -- A measure of an `Int` may call itself (§LM19, Dbee16): the
-          -- checker unfolds one level at each application, and the
-          -- termination check asks that the recursion end. Its argument may
-          -- be any term, `n - 1`. One of a custom type may not yet, since
-          -- the checker has no atom for its call.
+          -- A measure may call itself (§LM19, Dbee16): the checker unfolds
+          -- one level at each application, and the termination check asks
+          -- that the recursion end. One of an `Int` may call itself on any
+          -- term, `n - 1`, and one of a custom type on a name its pattern
+          -- binds or its field, `size rest` (geng-lang @m4-lemmas.md@
+          -- §LM23), whose call's atom is keyed by that value.
           if fnHome == home && fnName == self
             then
               if recursive
                 then term home known operators self recursive locals arg
-                else Result.throw (Error.MeasureBroken region self Error.MeasureRecursion)
+                else
+                  if isPath locals arg
+                    then Result.ok ()
+                    else Result.throw (Error.MeasureBroken region self Error.MeasureRecursion)
             else
               if known fnHome fnName && isPath locals arg
                 then Result.ok ()
                 else broken
-      | Can.VarForeign fnHome fnName _ <- func,
-        fnHome == ModuleName.basics && fnName == Name.fromChars "not" ->
-          term home known operators self recursive locals arg
     _
       | isPath locals expr -> Result.ok ()
       | otherwise -> broken

@@ -1,0 +1,148 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`consWrong` promises this of its result:
+
+    length r == length xs
+
+and I cannot show it here:
+
+94|     Cons { head = x, rest = xs }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    length xs == length the constructor at 94:5
+
+What I know here:
+
+    (xs is Nil && length xs == 0)
+        || (xs is Cons && xs is not Nil && length xs == length xs.Cons.0.rest +
+            1)
+        from the measure `length`
+    length the constructor at 94:5 == length xs + 1    from the measure `length`
+
+With `length the constructor at 94:5 = 1`, `length xs = 0` and `length
+xs.Cons.0.rest = 0`, it is False.
+
+These values give `length xs.Cons.0.rest`, `length xs`, `length the constructor
+at 94:5` results I do not check the calls can answer, so they may be values the
+program cannot have.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `1 + length xs.Cons.0.rest`, which is what `length xs` is by
+its definition, stays inside `Int` here:
+
+174|     length xs
+         ^^^^^^^^^
+
+What I know here:
+
+    xs is not Nil    from the patterns on line 21
+    xs is Cons       from the patterns on line 21
+
+With `length xs.Cons.0.rest = 2147483647`, `1 + length xs.Cons.0.rest` is
+2147483648, past the largest `Int`, 2147483647.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`countedUnasked` promises this of its result:
+
+    0 <= r
+
+and I cannot show it here:
+
+174|     length xs
+         ^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= length xs
+
+What I know here:
+
+    the case at 21:5 == length xs    from the definition of `length`
+
+With `length xs = -1`, `length xs.Cons.0.rest = -2` and `the case at 21:5 = -1`,
+it is False.
+
+These values give `length xs.Cons.0.rest`, `length xs` results I do not check
+the calls can answer, so they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+The lemma `notNegativeWrong` states this:
+
+    1 <= length xs
+
+and I cannot show it here:
+
+62|             {}
+                ^^
+
+Here, with this call's values for its names, that is:
+
+    0 < length xs
+
+What I know here:
+
+    xs is Nil    from the patterns on line 60
+    (xs is Nil && length xs == 0)
+        || (xs is Cons && xs is not Nil && length xs == length xs.Cons.0.rest +
+            1)
+        from the measure `length`
+
+With `length xs = 0` and `length xs.Cons.0.rest = 0`, it is False.
+
+These values give `length xs.Cons.0.rest`, `length xs` results I do not check
+the calls can answer, so they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`three` promises this of its result:
+
+    even r
+
+and I cannot show it here:
+
+196|     3
+         ^
+
+Here, with this value for its result, that is:
+
+    even 3
+
+What I know here:
+
+    even 0 == (True)            from the measure `even`
+    even 1 == (not (even 0))    from the measure `even`
+    even 2 == (not (even 1))    from the measure `even`
+    even 3 == (not (even 2))    from the measure `even`
+
+With `even 0 = True`, `even 1 = False`, `even 2 = True` and `even 3 = False`, it
+is False.
+
+These values give `even 0`, `even 1`, `even 2`, `even 3` results I do not check
+the calls can answer, so they may be values the program cannot have.
+
+
+-- RECURSION MAY NOT END ----------------------------------------- src/Main.geng
+
+This call relies on what `loops` promises of its result, inside a recursion
+through it that I cannot show ends:
+
+155|             loops whole
+                 ^^^^^^^^^^^
+
+The reason: nothing is shown to go down on the way round through loops 155:13.
+
+A recursion that never answers could promise anything, and a promise about an
+argument would hold after the call whether or not it answered. Make something go
+down at each call on the way round: an `Int` the path to the call holds at least
+0, the difference of two `Int` parameters, an array's length, or a part of the
+value matched. Or take out the result refinement the call relies on.
+

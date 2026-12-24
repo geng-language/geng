@@ -2422,7 +2422,7 @@ measureRuleText rule =
     MeasureTerm ->
       "A measure's body is one `when` over its argument whose every branch is a refinement's term, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
     MeasureRecursion ->
-      "A measure of an `Int` may call itself, `twice n = if n <= 0 then 0 else 2 + twice (n - 1)`, and the checker asks that its recursion end. One of a custom type may not yet: a tree's size is a later step."
+      "A measure may call itself, and the checker asks that its recursion end. One of an `Int` may call itself on any term, `twice (n - 1)`, and one of a custom type on a name its pattern binds, `size rest`, not on anything else."
 
 -- | An exposing list as words to fill a line with: @(a,@ @b,@ @C(..))@.
 listed :: [String] -> [String]

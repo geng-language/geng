@@ -3,6 +3,7 @@ module Geng.Refine.Check.Ops exposing
     , choose
     , equivalent
     , intValue
+    , measureCallAtom
     , nameCall
     , numMethod
     , operation
@@ -44,7 +45,22 @@ values reads as (§WR27), so that the two are one atom. `Nothing` where
 `pureCall` keeps a fresh value.
 -}
 pureCallAtom : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> Maybe { key : String, value : Value, q : Core.QualName, values : Array Value }
-pureCallAtom head values type_ =
+pureCallAtom =
+    callAtomWith False
+
+
+{-| A recursive measure's call, `pureCallAtom`'s and also of a value of a
+custom type, by its key, so that `size rest` is one atom wherever `rest` is
+that field (`m4-lemmas.md` §LM23). Only a measure's: any other call of a
+custom value stays a fresh value, as it was.
+-}
+measureCallAtom : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> Maybe { key : String, value : Value, q : Core.QualName, values : Array Value }
+measureCallAtom =
+    callAtomWith True
+
+
+callAtomWith : Bool -> { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> Maybe { key : String, value : Value, q : Core.QualName, values : Array Value }
+callAtomWith customs head values type_ =
     let
         argument v =
             when v is
@@ -57,6 +73,15 @@ pureCallAtom head values type_ =
                 VRecord r ->
                     if Dict.isEmpty r.known then
                         Just ("r" ++ escapeAtom r.key)
+
+                    else
+                        Nothing
+
+                -- a custom type's value by its key, which is which value it
+                -- is, for a measure's call (`measureCallAtom`)
+                VCustom c ->
+                    if customs then
+                        Just ("c" ++ escapeAtom c.key)
 
                     else
                         Nothing

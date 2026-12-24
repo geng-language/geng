@@ -57,6 +57,10 @@ callArgShown state v =
         VRecord r ->
             displayOf state r.key
 
+        -- a custom type's value by its key's name (`m4-lemmas.md` §LM23)
+        VCustom c ->
+            keyDisplay state c.key
+
         _ ->
             "_"
 
@@ -81,6 +85,11 @@ callShown state name values =
 
                     else
                         shown
+
+                -- a value known by its key, by that key's name, `length
+                -- rest` (`m4-lemmas.md` §LM23)
+                VContainer key ->
+                    keyDisplay state key
 
                 _ ->
                     "_"

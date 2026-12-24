@@ -20,11 +20,12 @@ whose modules are layered in this order, each importing only those before it:
 `Facts`, `Show`, `Values`, `Arith`, `Ops`, `Predicate`, `Invariants`, `Apply`.
 -}
 
+import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom
-import Geng.Refine.Check.Facts exposing (define, headOf, isCore, know, qualKey)
-import Geng.Refine.Check.Ops exposing (pureCallAtom)
+import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, know, qualKey)
+import Geng.Refine.Check.Ops exposing (measureCallAtom)
 import Geng.Refine.Check.Predicate exposing (isPlainCtor, nameBitCalls, pathValue, patternMatch, predicate, simplify, term)
 import Geng.Refine.Check.Show exposing (callShown, pathShown, tagShown)
 import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), MeasureDef, MeasureDefined, Operation(..), State, SumUse(..), Unfolding, Value(..))
@@ -148,7 +149,7 @@ unfoldMeasures state0 names e =
                         shown =
                             when Atom.callParts d.key is
                                 Just parts ->
-                                    callShown acc d.shown (Array.map (\a -> Atom.intArgument a |> Maybe.map VInt |> Maybe.withDefault VOther) parts.args)
+                                    callShown acc d.shown (Array.map argumentValue parts.args)
 
                                 Nothing ->
                                     d.shown
@@ -278,7 +279,7 @@ rewriteMeasures defs visiting acc e =
 
 
 {-| A call of a recursive measure in a predicate (`m4-lemmas.md` §LM19,
-Dbee16): the atom code's call of it is (`pureCallAtom`), so that two calls
+Dbee16): the atom code's call of it is (`measureCallAtom`), so that two calls
 with arguments known equal are one (`callLemmas`), its argument any term the
 predicate reads, `n - 1`. Outside the measure's own body it is defined by its
 body one level down; inside it, met as the body's own recursive call, it is
@@ -298,7 +299,7 @@ recursiveMeasure defs visiting acc head q def arg e inside =
                 Nothing ->
                     term argument.acc.names argument.expr |> Maybe.map VInt
     in
-    when value |> Maybe.andThen (\v -> pureCallAtom head [ v ] e.type_ |> Maybe.map (\atom -> { v = v, atom = atom })) is
+    when value |> Maybe.andThen (\v -> measureCallAtom head [ v ] e.type_ |> Maybe.map (\atom -> { v = v, atom = atom })) is
         Just { v, atom } ->
             let
                 name =
@@ -307,7 +308,7 @@ recursiveMeasure defs visiting acc head q def arg e inside =
                 bound =
                     { names = Dict.set name atom.value argument.acc.names, defined = argument.acc.defined, count = argument.acc.count + 1 }
             in
-            if Array.member (qualKey q) visiting then
+            if Array.member (qualKey q) visiting && Basics.not (unfoldsFurther (qualKey q) visiting v) then
                 { expr = { e | node = EVar name }, acc = { bound | defined = Array.pushLast { key = atom.key, formula = F.Truth True, origin = "", shown = q.name } bound.defined } }
 
             else
@@ -322,6 +323,95 @@ recursiveMeasure defs visiting acc head q def arg e inside =
 
         Nothing ->
             inside
+
+
+{-| Whether a recursive measure met inside its own unfolding is unfolded
+again (`m4-lemmas.md` §LM23): when its argument is a value of a custom type
+whose constructor is known, which code built and so is finite, as `Cons {
+head = x, rest = Nil }`'s `Nil` is, or a constant, `even 3` inside `even 4`.
+`unfoldDepth` bounds the levels of one measure all the same.
+-}
+unfoldsFurther : String -> Array String -> Value -> Bool
+unfoldsFurther key visiting v =
+    let
+        within =
+            Array.length (Array.keepIf (\k -> k == key) visiting) < unfoldDepth
+    in
+    when v is
+        VCustom c ->
+            isJust c.ctor && within
+
+        VInt l ->
+            Lin.isConstant l && within
+
+        _ ->
+            False
+
+
+unfoldDepth : Int
+unfoldDepth =
+    8
+
+
+{-| A condition's value when its comparisons are of constants, `0 <= 0` at
+`even 0`, as an arm the argument cannot take is known (§LM23). -}
+constantValue : F.Formula -> Maybe Bool
+constantValue f =
+    let
+        compared l holds =
+            if Lin.isConstant l then
+                Just (holds (BigInt.compare l.const BigInt.zero))
+
+            else
+                Nothing
+
+        all fs =
+            let
+                values =
+                    Array.map constantValue fs
+            in
+            if Array.member (Just False) values then
+                Just False
+
+            else if Array.all (\v -> v == Just True) values then
+                Just True
+
+            else
+                Nothing
+    in
+    when f is
+        F.Truth b ->
+            Just b
+
+        F.AtLeastZero l ->
+            compared l (\o -> o /= LT)
+
+        F.Zero l ->
+            compared l (\o -> o == EQ)
+
+        F.NonZero l ->
+            compared l (\o -> o /= EQ)
+
+        F.Not g ->
+            constantValue g |> Maybe.map Basics.not
+
+        F.And fs ->
+            all fs
+
+        F.Or fs ->
+            all (Array.map F.Not fs) |> Maybe.map Basics.not
+
+
+{-| A call's argument as its atom has it: an `Int`'s form, or a value known
+by its key, which a call shows by that key's name (`m4-lemmas.md` §LM23). -}
+argumentValue : String -> Value
+argumentValue arg =
+    when Atom.intArgument arg is
+        Just l ->
+            VInt l
+
+        Nothing ->
+            Atom.keyArgument arg |> Maybe.map VContainer |> Maybe.withDefault VOther
 
 
 plainMeasure : Dict String MeasureDef -> Array String -> Unfolding -> Core.QualName -> MeasureDef -> Expr -> Expr -> { expr : Expr, acc : Unfolding } -> { expr : Expr, acc : Unfolding }
@@ -405,6 +495,29 @@ measureValue defs visiting q def v type_ shown defined atomKey =
                     }
                     armDefined
             }
+
+        -- and a recursive measure's `Bool`, its atom true exactly when the
+        -- body's value is (`m4-lemmas.md` §LM23)
+        definedBool f armDefined =
+            when atomKey is
+                Just key ->
+                    let
+                        holds =
+                            F.eq (Lin.variable key) (Lin.fromInt 1)
+                    in
+                    { value = VBool holds
+                    , defined =
+                        Array.pushLast
+                            { key = key
+                            , formula = F.any [ F.all [ holds, f ], F.all [ F.not holds, F.not f ] ]
+                            , origin = "from the measure `" ++ q.name ++ "`"
+                            , shown = shown
+                            }
+                            armDefined
+                    }
+
+                Nothing ->
+                    { value = VBool f, defined = armDefined }
     in
     when arms is
         Nothing ->
@@ -414,7 +527,7 @@ measureValue defs visiting q def v type_ shown defined atomKey =
                     (\a ->
                         when { bool = a.bool, int = a.int } is
                             { bool = Just f } ->
-                                Just { value = VBool f, defined = a.defined }
+                                Just (definedBool f a.defined)
 
                             { int = Just l } ->
                                 when atomKey is
@@ -433,36 +546,49 @@ measureValue defs visiting q def v type_ shown defined atomKey =
                 step alt st =
                     when { st = st, matched = patternMatch subject alt.pattern } is
                         { st = Just s, matched = Just m } ->
-                            armValue (Dict.union m.bindings names) alt.body s.defined
-                                |> Maybe.map
-                                    (\a ->
-                                        let
-                                            -- Arms that each test one constructor
-                                            -- and nothing inside it exclude each
-                                            -- other by their tags alone.
-                                            plain =
-                                                s.plain && isPlainCtor alt.pattern
-                                        in
-                                        { prior = Array.pushLast m.condition s.prior
-                                        , arms =
-                                            Array.pushLast
-                                                { condition =
-                                                    if plain then
-                                                        m.condition
+                            when constantValue m.condition is
+                                Just False ->
+                                    -- an arm the argument cannot take, a
+                                    -- constant's other branch, read no
+                                    -- further, so that `even 0` does not
+                                    -- unfold `even (-1)` (`m4-lemmas.md`
+                                    -- §LM23)
+                                    Just { s | prior = Array.pushLast m.condition s.prior }
 
-                                                    else
-                                                        F.all [ m.condition, F.not (F.any s.prior) ]
-                                                , bool = a.bool
-                                                , int = a.int
-                                                }
-                                                s.arms
-                                        , defined = a.defined ++ Array.map tagShown m.tags
-                                        , plain = plain
-                                        }
-                                    )
+                                _ ->
+                                    armStep s m alt
 
                         _ ->
                             Nothing
+
+                armStep s m alt =
+                    armValue (Dict.union m.bindings names) alt.body s.defined
+                        |> Maybe.map
+                            (\a ->
+                                let
+                                    -- Arms that each test one constructor
+                                    -- and nothing inside it exclude each
+                                    -- other by their tags alone.
+                                    plain =
+                                        s.plain && isPlainCtor alt.pattern
+                                in
+                                { prior = Array.pushLast m.condition s.prior
+                                , arms =
+                                    Array.pushLast
+                                        { condition =
+                                            if plain then
+                                                m.condition
+
+                                            else
+                                                F.all [ m.condition, F.not (F.any s.prior) ]
+                                        , bool = a.bool
+                                        , int = a.int
+                                        }
+                                        s.arms
+                                , defined = a.defined ++ Array.map tagShown m.tags
+                                , plain = plain
+                                }
+                            )
 
                 walked =
                     Array.foldl step (Just { prior = [], arms = [], defined = defined, plain = True }) alts
@@ -481,9 +607,7 @@ measureValue defs visiting q def v type_ shown defined atomKey =
                 |> Maybe.map
                     (\w ->
                         if isBool then
-                            { value = VBool (F.any (Array.map (\arm -> F.all [ arm.condition, Maybe.withDefault (F.Truth False) arm.bool ]) w.arms) |> simplify)
-                            , defined = w.defined
-                            }
+                            definedBool (F.any (Array.map (\arm -> F.all [ arm.condition, Maybe.withDefault (F.Truth False) arm.bool ]) w.arms) |> simplify) w.defined
 
                         else
                             let

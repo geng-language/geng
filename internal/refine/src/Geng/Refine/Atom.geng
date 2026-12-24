@@ -23,6 +23,7 @@ module Geng.Refine.Atom exposing
     , isRemainder
     , isSum
     , isTag
+    , keyArgument
     , largestWithin
     , measureKey
     , memberKey
@@ -52,7 +53,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 
 @docs remainderKey, isRemainder, remainderParts, remainderOperands, remainderLemmas
 @docs callKey, callParts, callOperands, callLemmas, powLemmas, bigIntBitLemmas, largestWithin
-@docs encodeLin, decodeLin, escapeAtom, unescapeAtom, intArgument
+@docs encodeLin, decodeLin, escapeAtom, unescapeAtom, intArgument, keyArgument
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
 @docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
@@ -426,6 +427,17 @@ callOperands atom =
 
         Nothing ->
             Dict.empty
+
+
+{-| A call's argument known by a key, a container's `k`, a record's `r` or a
+custom type's value's `c` (`m4-lemmas.md` §LM23), and the key. -}
+keyArgument : String -> Maybe String
+keyArgument arg =
+    if String.startsWith "k" arg || String.startsWith "r" arg || String.startsWith "c" arg then
+        Just (unescapeAtom (String.dropFirst 1 arg))
+
+    else
+        Nothing
 
 
 {-| A call's argument that is an `Int`, `i` and its form. -}

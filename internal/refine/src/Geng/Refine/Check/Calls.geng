@@ -30,7 +30,7 @@ import Geng.Refine.Check.Arith exposing (multiply, remainder)
 import Geng.Refine.Check.Elements exposing (slotThrough)
 import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, knowHere, mapLin, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Invariants exposing (elementsFromNamed, unfoldMeasures)
-import Geng.Refine.Check.Ops exposing (nameCall, numMethod, powAtom, pureCallAtom)
+import Geng.Refine.Check.Ops exposing (measureCallAtom, nameCall, numMethod, powAtom, pureCallAtom)
 import Geng.Refine.Check.Predicate exposing (predicate)
 import Geng.Refine.Check.Show exposing (callArgShown, callShown, operand)
 import Geng.Refine.Check.Table as Table
@@ -593,8 +593,28 @@ pureCall head values type_ state =
         Nothing
 
     else
-        pureCallAtom head values type_
+        callAtom head values type_ state
             |> Maybe.map (\made -> { value = made.value, state = nameCall made state })
+
+
+{-| A call's atom: a recursive measure's keys a custom type's value too,
+`length rest` (`m4-lemmas.md` §LM23), as a predicate's call of it does. -}
+callAtom : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe { key : String, value : Value, q : Core.QualName, values : Array Value }
+callAtom head values type_ state =
+    let
+        recursiveMeasure =
+            when head.fn.node is
+                EGlobal q ->
+                    Dict.get (qualKey q) state.measureDefs |> Maybe.map .recursive |> Maybe.withDefault False
+
+                _ ->
+                    False
+    in
+    if recursiveMeasure then
+        measureCallAtom head values type_
+
+    else
+        pureCallAtom head values type_
 
 
 {-| A comparison with a constructor with no fields given its type's tags
