@@ -5,7 +5,7 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee15. Section numbers are `LM`. Built since: the
+Decisions are Dbee1 to Dbee19. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
@@ -993,6 +993,18 @@ each instance. That is a step after `@reflect`, in the register meanwhile.
 4. **`-> ({} where P)`, a refined result with no name, for lemmas only?**
    Leaning: yes. Both parsers and the formatter carry it, and a named `{}`
    stays accepted.
+
+*Answered 2026-12-23 (Gilbert): yes to all four.*
+
+- **Dbee16 · `@reflect` is built with `@lemma`, as one step**: a measure
+  widened to several arguments and to recursion that ends, unfolded one
+  level at each application, measured on `sumToFormula` first.
+- **Dbee17 · A lemma is used by calling it, `_ = lemma args`**, and the
+  checker applies none unasked.
+- **Dbee18 · The standard library's axioms are `@lemma @trusted`**, under
+  Dbee8, the first `Set.memberCounts` and `Dict.memberCounts`.
+- **Dbee19 · A lemma's answer may be written `-> ({} where P)`**, with no
+  name; a named `{}` stays accepted.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
