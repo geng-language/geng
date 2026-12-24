@@ -476,6 +476,30 @@ def report_times(kinds: list[str]) -> None:
             cells = [sum(sums[g][side].values()) if phase == "all" else sums[g][side][phase] for side in sides]
             label = f"{g}, {counts[g]}" if phase == PHASES[0] else ""
             print(f"| {label} | {phase} | " + " | ".join(f"{c:.2f} s" for c in cells) + " |")
+    report_interfaces(kinds)
+
+
+def report_interfaces(kinds: list[str]) -> None:
+    """How long each driver took to decode the interfaces its modules import
+    (§SH46): the bytes, the same for every driver, and the time. The binary
+    reads its own `.greni` instead, which no dump times."""
+    sums: dict[str, dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(float))
+    for case, package, name in modules():
+        g = group(case, package, name)
+        for kind in kinds:
+            path = OUT / kind / case.relative_to(DUMPS) / package / f"{name}.interfaces.txt"
+            if not path.exists():
+                continue
+            read = dict((k, int(v)) for k, v in (line.split(" ") for line in path.read_text().split("\n") if line))
+            sums[g][kind] += read["decode"] / 1e3
+            sums[g][f"{kind} bytes"] += read["bytes"]
+    print("\n| modules | interfaces read | " + " | ".join(kinds) + " |")
+    print("|---|---:|" + "---:|" * len(kinds))
+    for g in ("the corpus", "the standard packages", "puritty's other modules", "puritty's `Main`"):
+        if not sums[g]:
+            continue
+        mb = sums[g][f"{kinds[0]} bytes"] / 1e6
+        print(f"| {g} | {mb:.1f} MB | " + " | ".join(f"{sums[g][k]:.2f} s" for k in kinds) + " |")
 
 
 def main() -> int:

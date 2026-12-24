@@ -104,82 +104,90 @@ moduleRun io brief from to package name noElab =
     Task.await (io.read (from ++ "/" ++ base ++ ".source.geng") |> Task.andThen (text base)) <| \source ->
     Task.await (io.read (from ++ "/" ++ base ++ ".imports.pb")) <| \importBytes ->
     Task.await (fromResult base (importsOf importBytes)) <| \imports ->
-    Task.await (imports |> Array.map (iface io from) |> Task.sequence) <| \ifaces ->
+    Task.await (imports |> Array.map (ifaceBytes io from) |> Task.sequence) <| \encoded ->
     Task.await (io.makeDirectory (to ++ "/" ++ package)) <| \_ ->
+    Task.await io.now <| \r0 ->
         let
-            m =
-                { package = package
-                , source = source
-                , ifaces = Array.foldl (\i acc -> Dict.set i.name i.iface acc) Dict.empty ifaces
-                }
+            decoded =
+                encoded |> Array.map (\e -> fromResult e.file (decodeInterface e.data) |> Task.map (\i -> { name = e.name, iface = i }))
         in
-        Task.await io.now <| \t0 ->
+        Task.await (Task.sequence decoded) <| \ifaces ->
+        Task.await io.now <| \r1 ->
+        Task.await (out ".interfaces.txt" (interfacesRead encoded r0 r1)) <| \_ ->
             let
-                parsed =
-                    parse m
+                m =
+                    { package = package
+                    , source = source
+                    , ifaces = Array.foldl (\i acc -> Dict.set i.name i.iface acc) Dict.empty ifaces
+                    }
             in
-            Task.await io.now <| \t1 ->
-                when parsed is
-                    Err errors ->
-                        Task.await (out ".parse-errors.txt" (Bytes.fromString errors)) <| \_ ->
-                            out ".times.txt" (times [ { name = "parse", from = t0, to = t1 } ])
+            Task.await io.now <| \t0 ->
+                let
+                    parsed =
+                        parse m
+                in
+                Task.await io.now <| \t1 ->
+                    when parsed is
+                        Err errors ->
+                            Task.await (out ".parse-errors.txt" (Bytes.fromString errors)) <| \_ ->
+                                out ".times.txt" (times [ { name = "parse", from = t0, to = t1 } ])
 
-                    Ok src ->
-                        Task.await io.now <| \t2 ->
-                            let
-                                canonicalized =
-                                    canonicalize m src
-                            in
-                            Task.await io.now <| \t3 ->
-                                when canonicalized is
-                                    Err errors ->
-                                        Task.await (out ".can-errors.txt" (Bytes.fromString errors)) <| \_ ->
-                                            out ".times.txt" (times [ { name = "parse", from = t0, to = t1 }, { name = "canonicalize", from = t2, to = t3 } ])
+                        Ok src ->
+                            Task.await io.now <| \t2 ->
+                                let
+                                    canonicalized =
+                                        canonicalize m src
+                                in
+                                Task.await io.now <| \t3 ->
+                                    when canonicalized is
+                                        Err errors ->
+                                            Task.await (out ".can-errors.txt" (Bytes.fromString errors)) <| \_ ->
+                                                out ".times.txt" (times [ { name = "parse", from = t0, to = t1 }, { name = "canonicalize", from = t2, to = t3 } ])
 
-                                    Ok canonical ->
-                                        Task.await (out ".can.txt" (canonicalText canonical)) <| \_ ->
-                                        Task.await io.now <| \t4 ->
-                                            let
-                                                input =
-                                                    Constrain.constrain canonical
-                                            in
-                                            Task.await io.now <| \t5 ->
+                                        Ok canonical ->
+                                            Task.await (out ".can.txt" (canonicalText canonical)) <| \_ ->
+                                            Task.await io.now <| \t4 ->
                                                 let
-                                                    result =
-                                                        Solve.run input.variables input.constraint
+                                                    input =
+                                                        Constrain.constrain canonical
                                                 in
-                                                Task.await io.now <| \t6 ->
-                                                Task.await (out ".solve.pb" (Dump.encode input)) <| \_ ->
-                                                Task.await (out ".solved.txt" (Bytes.fromString (Render.result brief result))) <| \_ ->
-                                                Task.await (platformOf io from base) <| \platform ->
-                                                Task.await io.now <| \t7 ->
+                                                Task.await io.now <| \t5 ->
                                                     let
-                                                        resolved =
-                                                            resolveOnly m canonical result
+                                                        result =
+                                                            Solve.run input.variables input.constraint
                                                     in
-                                                    Task.await io.now <| \t8 ->
+                                                    Task.await io.now <| \t6 ->
+                                                    Task.await (out ".solve.pb" (Dump.encode input)) <| \_ ->
+                                                    Task.await (out ".solved.txt" (Bytes.fromString (Render.result brief result))) <| \_ ->
+                                                    Task.await (platformOf io from base) <| \platform ->
+                                                    Task.await io.now <| \t7 ->
                                                         let
-                                                            checked =
-                                                                checks platform canonical result resolved
+                                                            resolved =
+                                                                resolveOnly m canonical result
                                                         in
-                                                        Task.await io.now <| \t9 ->
+                                                        Task.await io.now <| \t8 ->
                                                             let
-                                                                lowered =
-                                                                    lowerIf platform canonical result resolved checked
+                                                                checked =
+                                                                    checks platform canonical result resolved
                                                             in
-                                                            Task.await io.now <| \t10 ->
-                                                            Task.await (writeResolved out (after noElab canonical resolved checked lowered)) <| \_ ->
-                                                                out ".times.txt"
-                                                                    (times
-                                                                        [ { name = "parse", from = t0, to = t1 }
-                                                                        , { name = "canonicalize", from = t2, to = t3 }
-                                                                        , { name = "constrain", from = t4, to = t5 }
-                                                                        , { name = "solve", from = t5, to = t6 }
-                                                                        , { name = "resolve", from = t7, to = t8 }
-                                                                        , { name = "checks", from = t8, to = t9 }
-                                                                        , { name = "lower", from = t9, to = t10 }
-                                                                        ]
-                                                                    )
+                                                            Task.await io.now <| \t9 ->
+                                                                let
+                                                                    lowered =
+                                                                        lowerIf platform canonical result resolved checked
+                                                                in
+                                                                Task.await io.now <| \t10 ->
+                                                                Task.await (writeResolved out (after noElab canonical resolved checked lowered)) <| \_ ->
+                                                                    out ".times.txt"
+                                                                        (times
+                                                                            [ { name = "parse", from = t0, to = t1 }
+                                                                            , { name = "canonicalize", from = t2, to = t3 }
+                                                                            , { name = "constrain", from = t4, to = t5 }
+                                                                            , { name = "solve", from = t5, to = t6 }
+                                                                            , { name = "resolve", from = t7, to = t8 }
+                                                                            , { name = "checks", from = t8, to = t9 }
+                                                                            , { name = "lower", from = t9, to = t10 }
+                                                                            ]
+                                                                        )
 
 
 {-| What `Compile` does after the solve (geng-lang `m4-self-host.md`
@@ -451,15 +459,30 @@ times phases =
         |> Bytes.fromString
 
 
-iface : Io -> String -> { name : String, home : String } -> Task String { name : String, iface : Interface }
-iface io from imported =
+{-| The bytes of one imported interface, read before the decode is timed. -}
+ifaceBytes : Io -> String -> { name : String, home : String } -> Task String { name : String, file : String, data : Bytes }
+ifaceBytes io from imported =
     let
         file =
             imported.home ++ "/" ++ imported.name ++ ".iface.pb"
     in
-    Task.await (io.read (from ++ "/" ++ file)) <| \data ->
-        fromResult file (decodeInterface data)
-            |> Task.map (\decoded -> { name = imported.name, iface = decoded })
+    io.read (from ++ "/" ++ file)
+        |> Task.map (\data -> { name = imported.name, file = file, data = data })
+
+
+{-| How long the module's imported interfaces took to decode and convert
+(geng-lang `m4-self-host.md` §SH46), in milliseconds, and how many bytes
+they were.
+-}
+interfacesRead : Array { name : String, file : String, data : Bytes } -> Time.Duration -> Time.Duration -> Bytes
+interfacesRead encoded from to =
+    Bytes.fromString
+        ("decode "
+            ++ String.fromInt (Int64.toInt (Time.inMilliseconds to - Time.inMilliseconds from))
+            ++ "\nbytes "
+            ++ String.fromInt (Array.foldl (\e acc -> acc + Bytes.length e.data) 0 encoded)
+            ++ "\n"
+        )
 
 
 fromResult : String -> Result String a -> Task String a

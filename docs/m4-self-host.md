@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them, and natively the front is faster than the binary on the standard packages and puritty, `Main` 25.0 s against 27.9 s (§SH45).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them, and natively the front is faster than the binary on the standard packages and puritty, `Main` 25.0 s against 27.9 s (§SH45); step 4 is surveyed (§SH46): the instance closure is 19.2 of the 31.7 MB of interfaces a build of `compiler/` reads, Geng decodes them at 67 MB/s natively, and the cache gate and the interface dump are its oracles.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -3567,3 +3567,149 @@ is 0. The two drivers again match the binary on every comparison above.
   For `Main` that walk is large, and the subtraction overshoots.
 
 P4 step 3 is done. The error messages are rendered later, as §SH44 said.
+
+## SH46 · P4 step 4 surveyed: interfaces, the dependency cache and the module graph (2026-12-24, on nene)
+
+Step 4 (Dnene202, §SH36's order) moves what the binary keeps between
+builds, and the build of a project's modules around the front, to Geng.
+
+### What there is to move
+
+The Geng command line already resolves the packages, reads every source,
+its own and each dependency's, and hands them to the binary as the JSON
+command (`Compiler.Backend`). The binary does the rest:
+
+| piece | Haskell | lines | what it does |
+|---|---|---:|---|
+| the interface | `Gren/Interface` | 338 | `fromModule`: a module's exported values, unions, aliases, binops, classes, capabilities, measures, and the instances it can see, its imports' included; and the `Data.Binary` of each |
+| the module graph | `Build` | 1,240 | the crawl from the roots, import problems, cycles, roots inside and outside the source directories, what to recompile (`Details.Local`'s source fingerprint and build numbers), each module's `.greni` and `.grenc` |
+| the dependency cache | `Gren/Details` | 1,210 | each package's fingerprint (a Merkle hash over its sources and its dependencies'), its build when the cache has none, `Debug` and target checks, and one `Data.Binary` file per package: interfaces, Core, kernels, docs |
+| files | `File`, `Directories`, `Gren/Fingerprint` | 657 | atomic writes, the cache's paths and its pruning, SHA-256 |
+
+About 3,300 lines, less the concurrency (Dnene200: one module at a time).
+`Generate` (1,393) is what comes after the front: the whole program, the
+refinement cut, the checks on roots and `Debug`, and the hand-off to the
+worker. It goes in step 7's cut, with the hand-off it ends (Dnene203).
+`Reporting/Exit`'s messages are step 5's.
+
+The binary leaves three kinds of file in `Data.Binary`: a `.greni` per
+module and `d.dat` (the project's `Details.Header`) in `.geng/`, and a
+`<fingerprint>.dat` per dependency under `$GENG_HOME`.
+
+### What Geng has already
+
+- **The schema and a reader.** `schema/geng/interface/v1.proto` (Dnene199)
+  and `Geng.Front.Interface.fromV1`, which the front's bench reads every
+  interface with (§SH40).
+- **An oracle for the interface, byte for byte.** `GENG_DUMP_INTERFACE`
+  writes every interface a module is given in that schema. Dnene199
+  expected none; the dump is one. It is written by the importers, so a
+  module nothing imports (`Main`) has none.
+- **An oracle for the builder.** The `cache` gate builds every accept case
+  twice and holds the second build to the first's bytes, what was
+  recompiled (read from `GENG_DUMP_IR`), `touch` against a changed byte,
+  and a damaged cache; and three scenarios, two entrypoints sharing a
+  library, three projects sharing a `GENG_HOME`, and a `[sources]` package.
+- **Cache files from Geng.** The ownership checker keeps a record per
+  module under `$GENG_HOME`, written by rename (`Terminal.Own`).
+
+### Measured: what the cache holds and costs
+
+A cold build of `compiler/`, in a copy of the tree with a `GENG_HOME` of its
+own, node 22.22.3, under `MemoryMax=24G`: 60.0 s. A warm build that changes
+nothing: 38.2 s, twice; after a line added to `Terminal.Unknown`, 39.8 s.
+The warm build is the passes and the backends, not the front.
+
+**The files.** The 87 `.greni` are 9.29 MB, 3.3 times the 2.81 MB of Core
+beside them (`Main`'s 439 KB); `d.dat` 0.04 MB; the 14 dependencies' `.dat`
+22.6 MB. The same interfaces in the new format (`GENG_DUMP_INTERFACE`, 86
+modules in both) are 8.83 MB against 8.85 MB: the format changes nothing in
+size.
+
+**The instance closure is most of it.** Each interface carries every
+instance its module can see (D122), so each module repeats its imports'.
+In the 304 interfaces the build dumped, 1,089 distinct instances (0.43 MB)
+are written 48,551 times, 19.15 MB of 31.7 MB, and up to 772 in one
+interface. Kept once per package, the same interfaces would be 14.6 MB. The
+register's B9 named this from the code and asked for it to be measured.
+
+**The binary's warm build**, from `strace -tt` on its file operations
+(which slows it somewhat): it starts, reads the command and the 19 `.dat`
+in 0.17 s, then does no file I/O for 2.1 s, decoding the command and the
+dependencies' cache and fingerprinting every source, then reads the 87
+`.greni` and `.grenc` in 0.8 s, and hands the refinement checker and the
+JavaScript stage their Core (49 and 321 `.corepb`), which go at the cut. A
+warm crawl parses nothing: a module whose source has the fingerprint
+`d.dat` recorded is taken from the cache.
+
+**Hashing.** A build of `compiler/` feeds SHA-256 6.88 MB of its 18
+dependencies' sources (the byte counts the `.dat` names begin with) and
+2.77 MB of its own. Geng's only SHA-256 is `std/crypto`'s, which is
+WebCrypto and has no native form; the passes' `NameHash` is FNV-1a, too
+weak to name a cache shared by every build on the machine.
+
+**Geng's decode.** The front's bench now times the decode and conversion
+of every interface a module imports (`<Module>.interfaces.txt`), each
+importer decoding its own copy as the bench does:
+
+| modules | interfaces read | node | native |
+|---|---:|---:|---:|
+| the corpus | 237.1 MB | 26.06 s | 3.51 s |
+| the standard packages | 87.2 MB | 6.19 s | 1.12 s |
+| puritty's other modules | 165.6 MB | 12.22 s | 2.68 s |
+| puritty's `Main` | 18.6 MB | 1.23 s | 0.32 s |
+
+About 67 MB/s natively and 9 to 15 MB/s on node. On the corpus the
+interfaces cost more than the whole front (2.60 s natively in the same
+run, the phases otherwise as §SH45's, `Main`'s lowering 8.75 s natively
+in this run against 4.77 s in §SH45's). A builder decodes each interface
+once per build, not once per importer; for `compiler/` that is the 31.7
+MB above, about 0.5 s natively and 2 to 3 s on node, and 14.6 MB with the
+instances kept once.
+
+### What has to be decided
+
+1. **The instances on disk.** The closure is what lets an importer union
+   its direct imports' instances and nothing else (D122). One process
+   building one module at a time has every interface it read in memory,
+   so it can make the closure there, shared, from each module's own. The
+   leaning: an interface on disk keeps its own module's instances, the
+   builder makes each module's closure in memory, and the bench holds that
+   closure, encoded as `v1`, to the binary's `.iface.pb` byte for byte, so
+   the oracle stays. Against: nothing reads the files but the builder.
+2. **Read only what is needed.** A warm build that recompiles nothing
+   needs no interface, and the front needs no dependency's Core; the
+   passes need the Core of the modules a program reaches. The leaning: a
+   package's cache is its interfaces in one file and each module's Core in
+   its own `.corepb`, as `.geng/` already is, and an interface is decoded
+   only when a module that imports it is compiled. That is B9's other
+   half.
+3. **The fingerprint.** SHA-256 in Geng, the same count and 128 bits as
+   `Gren.Fingerprint`, on node and natively, one code path, measured on the
+   9.7 MB above. The leaning, since a weaker hash that collides gives a
+   wrong build silently.
+4. **Held before the cut.** A `bench/build` driver: the Geng builder given
+   what the command line gives the binary (the command, dumped), compiling
+   through the front of steps 2 and 3, writing each module's interface and
+   Core and the list of what it compiled; held to the binary's
+   `.iface.pb` and `.core.pb` on the corpus, the standard packages,
+   puritty and `compiler/`, and run through the `cache` gate's sequences
+   beside the binary, the recompiled sets compared. The binary dumps each
+   module's own interface too, so `Main`'s is held. Errors are compared by
+   their `show`, as in step 3; their messages are step 5's.
+5. **What stays in the cache for later steps.** Kernels are carried as
+   they are; a package's docs join its cache in step 6, and `geng doc`'s
+   side file (Dnene182) with them.
+
+### The order proposed
+
+1. The binary dumps each module's own interface; `Interface.fromModule`
+   and its `v1` writer in Geng, held to the dumps.
+2. SHA-256 and the fingerprints, held to the binary's `.dat` names and
+   `d.dat`'s.
+3. The module graph and the project cache, in `bench/build`, held to the
+   binary's Core and interfaces and to `cache`'s recompiled sets.
+4. The dependency cache in the new layout, with the closure made in memory
+   (if question 1 goes that way), held the same way.
+5. Measured on node and natively: a cold and a warm build of `compiler/`
+   and of puritty.

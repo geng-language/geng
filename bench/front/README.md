@@ -43,7 +43,9 @@ with only `GENG_DUMP_FRONT_TIMES` set (each module's parse, canonicalize,
 and constraint made and solved, run again from its input and forced), one
 build at a time; both drivers run, one directory at a time, each writing
 its phases' milliseconds as `<Module>.times.txt`; and the run prints each
-group's phases side by side.
+group's phases side by side. Each driver also writes how long it took to
+decode and convert the interfaces a module imports, and their bytes, as
+`<Module>.interfaces.txt`, which the run prints after the phases (§SH46).
 
 The canonical text is written in pieces (`Geng.Front.Show`'s `Text`), each
 at most 16M characters, since a module's can be longer than one of node's
