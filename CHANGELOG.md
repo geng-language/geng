@@ -3,6 +3,16 @@
 Each release's notes, with what it adds and what it breaks, are in
 `release/notes/` and on the release's page.
 
+## 0.2.0 (not yet released)
+
+- Unicode 18.0.0.
+- A new standard package, `unicode`.
+- Fixed: a name with a letter newer than the JavaScript engine's Unicode no
+  longer stops the program loading.
+- Fixed: natively, a `let` whose value writes in place, such as a record
+  with a field of `Nothing` beside a `Builder.pushLast`, is built once and
+  no longer writes twice.
+
 ## 0.1.0
 
 The first release.

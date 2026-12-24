@@ -123,6 +123,12 @@ nursery may follow.
   natively, once on JavaScript, against `log-lines`' "once per evaluation, on
   every target" (D640). Reproduced. Only `Debug` sees it, and `--optimize`
   refuses `Debug` (D346), so a release build cannot.
+  *2026-12-24: a write in place sees it too, so it was a wrong answer and not
+  only a cost: a record of a `Builder.pushLast` and a `Nothing`, read by a
+  field, was pushed twice (`m3-sweep.md` §SW47). Dgmk123 gives a field read
+  that leaves the variable open a copy another use asked for, which was that
+  program's shape. A value used at two determined shapes is still built
+  once for each, which is this item's case, and stays open.*
 
 ### CL3.2 · What nothing runs natively
 

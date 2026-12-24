@@ -1,0 +1,299 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Held = { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String }
+  Case.Run = { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String }
+
+-- files
+  0 Case
+
+-- typed
+  advance
+  start
+  withClosure
+  fieldsOnly
+  twoTypes
+  results
+
+signature advance at 28:1 : (Basics.Int, { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run -> { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run)
+  arg 1 taken run : { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run
+
+signature withClosure at 46:1 : (Basics.Int, { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String } as Case.Held -> { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String } as Case.Held)
+  arg 1 taken run : { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String } as Case.Held
+
+signature fieldsOnly at 55:1 : (Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
+  arg 1 taken b : Array.Transient.Transient Basics.Int
+
+
+advance : (Basics.Int, { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run -> { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run)
+advance =
+  \value, run ->
+    let
+      next =
+        let
+          $fitems =
+            app
+              Array.Builder.pushLast
+              value
+              access .items
+                run
+        in
+          let
+            $fcount =
+              app
+                Basics.$i$Num$Int$add
+                access .count
+                  run
+                1i32
+          in
+            let
+              $fwrong =
+                Maybe.Nothing#1
+            in
+              record
+                .count =
+                  $fcount
+                .items =
+                  $fitems
+                .wrong =
+                  $fwrong
+    in
+      update
+        next
+        .wrong =
+          Maybe.Just#0
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                access .count
+                  next
+              app
+                String.$i$Appendable$String$append
+                " pushes, "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      Array.Builder.length
+                      access .items
+                        next
+                  " items"
+
+fieldsOnly : (Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
+fieldsOnly =
+  \value, b ->
+    let
+      next =
+        record
+          .items =
+            app
+              Array.Builder.pushLast
+              value
+              b
+          .none =
+            Maybe.Nothing#1
+    in
+      access .items
+        next
+
+start : ({  } -> { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run)
+start =
+  \$0 ->
+    case
+      $0
+    of
+      {  } ->
+        record
+          .count =
+            0i32
+          .items =
+            app
+              Array.Builder.empty
+              4i32
+          .wrong =
+            Maybe.Nothing#1
+
+
+twoTypes : String.String
+twoTypes =
+  let
+    pair =
+      record
+        .n =
+          7i32
+        .none =
+          Maybe.Nothing#1
+  in
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Maybe.withDefault
+          access .n
+            pair
+          access .none
+            pair
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          Maybe.withDefault
+          "and a string"
+          access .none
+            pair
+
+withClosure : (Basics.Int, { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String } as Case.Held -> { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String } as Case.Held)
+withClosure =
+  \value, run ->
+    let
+      next =
+        let
+          $fitems =
+            app
+              Array.Builder.pushLast
+              value
+              access .items
+                run
+        in
+          let
+            $fwrong =
+              Maybe.Nothing#1
+          in
+            let
+              $fkeep =
+                \x ->
+                  x
+            in
+              record
+                .items =
+                  $fitems
+                .keep =
+                  $fkeep
+                .wrong =
+                  $fwrong
+    in
+      let
+        $fwrong =
+          Maybe.Just#0
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                app
+                  Array.Builder.length
+                  access .items
+                    next
+              " items"
+      in
+        let
+          $fsame =
+            app
+              access .keep
+                next
+              value
+        in
+          let
+            $fitems =
+              access .items
+                next
+          in
+            record
+              .items =
+                $fitems
+              .same =
+                $fsame
+              .wrong =
+                $fwrong
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "read a field at a time, then whole"
+      .value =
+        app
+          Maybe.withDefault
+          "none"
+          access .wrong
+            app
+              Array.foldl
+              Case.advance
+              app
+                Case.start
+                record
+              array
+                1i32
+                2i32
+                3i32
+    record
+      .name =
+        "beside a closure over the variable"
+      .value =
+        let
+          done =
+            app
+              Array.foldl
+              Case.withClosure
+              record
+                .items =
+                  app
+                    Array.Builder.empty
+                    4i32
+                .same =
+                  0i32
+                .wrong =
+                  Maybe.Nothing#1
+              array
+                4i32
+                5i32
+                6i32
+        in
+          app
+            String.$i$Appendable$String$append
+            app
+              Maybe.withDefault
+              "none"
+              access .wrong
+                done
+            app
+              String.$i$Appendable$String$append
+              ", kept "
+              app
+                String.fromInt
+                access .same
+                  done
+    record
+      .name =
+        "only by its fields"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            app
+              Array.Builder.length
+              app
+                Array.foldl
+                Case.fieldsOnly
+                app
+                  Array.Builder.empty
+                  4i32
+                array
+                  1i32
+                  2i32
+                  3i32
+                  4i32
+          " items"
+    record
+      .name =
+        "a pure record at two types"
+      .value =
+        Case.twoTypes
+

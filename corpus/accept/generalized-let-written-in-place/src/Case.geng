@@ -1,0 +1,91 @@
+module Case exposing (results)
+
+{-| A `let` whose value writes a builder in place, and whose type leaves a
+variable free, is evaluated once (`m3-sweep.md` §SW47, Dgmk123).
+
+`next = { items = Builder.pushLast value run.items, wrong = Nothing }`
+generalizes: its `wrong` is `Maybe a`. `Core.Pass.Mono` gives such a local a
+copy for each shape its uses ask for, and a use that reads only `next.items`
+leaves `a` open, which made it ask for the `{}` copy beside the `Maybe String`
+one the whole-record use asked for. Natively each copy evaluated the value, so
+every push was made twice on the one builder, and the fold of three answered
+six. JavaScript and the BEAM have no copies, and answer three.
+
+Each row: the record read a field at a time and then updated whole; the same
+with a closure over the variable beside it, called at `Int`; a record only
+ever read by its fields, which has one copy, at `{}`; and a pure record used
+at two types, which keeps its two copies and answers the same.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+type alias Run =
+    { items : Builder Int, count : Int, wrong : Maybe String }
+
+
+advance : Int -> (taken run : Run) -> Run
+advance value run =
+    let
+        next =
+            { items = Builder.pushLast value run.items, count = run.count + 1, wrong = Nothing }
+    in
+    { next | wrong = Just (String.fromInt next.count ++ " pushes, " ++ String.fromInt (Builder.length next.items) ++ " items") }
+
+
+start : {} -> Run
+start {} =
+    { items = Builder.empty 4, count = 0, wrong = Nothing }
+
+
+type alias Held =
+    { items : Builder Int, wrong : Maybe String, same : Int }
+
+
+withClosure : Int -> (taken run : Held) -> Held
+withClosure value run =
+    let
+        next =
+            { items = Builder.pushLast value run.items, wrong = Nothing, keep = \x -> x }
+    in
+    { wrong = Just (String.fromInt (Builder.length next.items) ++ " items"), same = next.keep value, items = next.items }
+
+
+fieldsOnly : Int -> (taken b : Builder Int) -> Builder Int
+fieldsOnly value b =
+    let
+        next =
+            { items = Builder.pushLast value b, none = Nothing }
+    in
+    next.items
+
+
+twoTypes : String
+twoTypes =
+    let
+        pair =
+            { n = 7, none = Nothing }
+    in
+    String.fromInt (Maybe.withDefault pair.n pair.none) ++ " " ++ Maybe.withDefault "and a string" pair.none
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "read a field at a time, then whole"
+      , value = Maybe.withDefault "none" (Array.foldl advance (start {}) [ 1, 2, 3 ]).wrong
+      }
+    , { name = "beside a closure over the variable"
+      , value =
+            let
+                done =
+                    Array.foldl withClosure { items = Builder.empty 4, wrong = Nothing, same = 0 } [ 4, 5, 6 ]
+            in
+            Maybe.withDefault "none" done.wrong ++ ", kept " ++ String.fromInt done.same
+      }
+    , { name = "only by its fields"
+      , value = String.fromInt (Builder.length (Array.foldl fieldsOnly (Builder.empty 4) [ 1, 2, 3, 4 ])) ++ " items"
+      }
+    , { name = "a pure record at two types"
+      , value = twoTypes
+      }
+    ]
