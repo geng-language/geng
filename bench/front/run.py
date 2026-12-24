@@ -402,7 +402,10 @@ def resolution(binary: Path, driver: Path, name: str) -> str | None:
 
 # TIMES
 
-PHASES = ("parse", "canonicalize", "constrain and solve")
+# `core types` is the binary's alone: its solve leaves the Core node types
+# lazy, and `.later.ns` forces them first (§SH44); the drivers' solve builds
+# them.
+PHASES = ("parse", "canonicalize", "constrain and solve", "core types", "resolve", "checks", "lower")
 
 
 def group(case: Path, package: str, name: str) -> str:
@@ -416,14 +419,22 @@ def binary_times(case: Path, package: str, name: str) -> dict[str, float] | None
     build; `None` where it timed nothing."""
     where = TIMES / case.relative_to(DUMPS) / package
     lines = []
-    for ext in ("parse", "front"):
+    for ext in ("parse", "front", "later"):
         path = where / f"{name}.{ext}.ns"
         if path.exists():
             lines += path.read_text().split("\n")
     phases = dict((k, int(v) / 1e9) for k, v in (line.split(" ") for line in lines if line))
     if "parse" not in phases:
         return None
-    return {"parse": phases["parse"], "canonicalize": phases.get("canonicalize", 0.0), "constrain and solve": phases.get("constrain-solve", 0.0)}
+    return {
+        "parse": phases["parse"],
+        "canonicalize": phases.get("canonicalize", 0.0),
+        "constrain and solve": phases.get("constrain-solve", 0.0),
+        "core types": phases.get("core-types", 0.0),
+        "resolve": phases.get("resolve", 0.0),
+        "checks": phases.get("checks", 0.0),
+        "lower": phases.get("lower", 0.0),
+    }
 
 
 def driver_times(kind: str, case: Path, package: str, name: str) -> dict[str, float] | None:
@@ -431,7 +442,15 @@ def driver_times(kind: str, case: Path, package: str, name: str) -> dict[str, fl
     if not path.exists():
         return None
     phases = dict((k, int(v) / 1e3) for k, v in (line.split(" ") for line in path.read_text().split("\n") if line))
-    return {"parse": phases["parse"], "canonicalize": phases.get("canonicalize", 0.0), "constrain and solve": phases.get("constrain", 0.0) + phases.get("solve", 0.0)}
+    return {
+        "parse": phases["parse"],
+        "canonicalize": phases.get("canonicalize", 0.0),
+        "constrain and solve": phases.get("constrain", 0.0) + phases.get("solve", 0.0),
+        "core types": 0.0,
+        "resolve": phases.get("resolve", 0.0),
+        "checks": phases.get("checks", 0.0),
+        "lower": phases.get("lower", 0.0),
+    }
 
 
 def report_times(kinds: list[str]) -> None:

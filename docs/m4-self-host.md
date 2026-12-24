@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them (§SH45).**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them, and natively the front is faster than the binary on the standard packages and puritty, `Main` 25.0 s against 27.9 s (§SH45).**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -3506,6 +3506,64 @@ That is on node, over the corpus, every standard package and puritty.
   `Main` is that long; the next, TmuxMode, is 92 MB. `Main`'s resolve is
   held by its Core instead, which is interned and matched.
 
-Still to do: item 5, timing these phases on node and natively against
-the binary's `.later.ns` (§SH44). The error messages are rendered later, as
-§SH44 said.
+### Measured: the times
+
+Item 5, as §SH42 measured step 2. `run.py --keep --times --puritty` runs
+the binary's times-only build, then each driver, one at a time, on
+nene. The driver's `resolve` includes the capabilities, which the
+binary counts under `checks`. Each `lower` includes the encoding. The
+binary's `core types` is its solve's work, left lazy until `.later.ns`
+forces it (§SH44); the drivers' solve builds those types, so their row
+is 0. The two drivers again match the binary on every comparison above.
+
+| modules | phase | binary | node | native |
+|---|---|---:|---:|---:|
+| the corpus, 828 | parse | 0.43 s | 8.10 s | 0.95 s |
+|  | canonicalize | 0.43 s | 4.43 s | 0.17 s |
+|  | constrain and solve | 0.51 s | 5.69 s | 0.51 s |
+|  | core types | 0.05 s | 0.00 s | 0.00 s |
+|  | resolve | 0.16 s | 2.24 s | 0.20 s |
+|  | checks | 0.02 s | 0.51 s | 0.03 s |
+|  | lower | 0.37 s | 5.51 s | 0.75 s |
+|  | all | 1.97 s | 26.48 s | 2.60 s |
+| the standard packages, 243 | parse | 0.36 s | 2.79 s | 0.64 s |
+|  | canonicalize | 0.48 s | 0.94 s | 0.12 s |
+|  | constrain and solve | 0.86 s | 2.46 s | 0.51 s |
+|  | core types | 0.10 s | 0.00 s | 0.00 s |
+|  | resolve | 0.11 s | 0.59 s | 0.11 s |
+|  | checks | 0.02 s | 0.14 s | 0.01 s |
+|  | lower | 0.53 s | 2.79 s | 0.57 s |
+|  | all | 2.46 s | 9.71 s | 1.96 s |
+| puritty's other modules, 266 | parse | 0.90 s | 5.65 s | 1.38 s |
+|  | canonicalize | 1.52 s | 1.01 s | 0.23 s |
+|  | constrain and solve | 20.37 s | 10.52 s | 3.72 s |
+|  | core types | 7.87 s | 0.00 s | 0.00 s |
+|  | resolve | 0.31 s | 1.65 s | 0.58 s |
+|  | checks | 0.06 s | 0.18 s | 0.03 s |
+|  | lower | 8.62 s | 10.33 s | 2.42 s |
+|  | all | 39.65 s | 29.34 s | 8.36 s |
+| puritty's `Main`, 1 | parse | 0.03 s | 0.40 s | 0.10 s |
+|  | canonicalize | -0.03 s | 0.17 s | 0.04 s |
+|  | constrain and solve | 16.78 s | 117.78 s | 19.67 s |
+|  | core types | 5.21 s | 0.00 s | 0.00 s |
+|  | resolve | 0.01 s | 5.83 s | 0.42 s |
+|  | checks | 0.00 s | 0.03 s | 0.00 s |
+|  | lower | 5.90 s | 97.88 s | 4.77 s |
+|  | all | 27.90 s | 222.10 s | 25.01 s |
+
+- **Natively, the whole front is faster than the binary on everything but
+  the corpus.** The corpus is 828 small modules: 2.60 s against 1.97 s,
+  of which parse is 0.52 s and lower 0.38 s. Native's lowering is the
+  binary's speed on the standard packages and faster on puritty: 4.77 s
+  against 5.90 s on `Main`, 2.42 s against 8.62 s on the rest. The
+  resolve of `Main` is 0.42 s against 0.01 s, small either way.
+- **On node, `Main`'s lowering is 97.9 s**, 20 times native's. It
+  builds Core types, and node's interning is the register's open item
+  (§SH43). The node slowdown is temporary (open-items, 12-23) and is not
+  chased here.
+- The binary's -0.03 s for canonicalizing `Main` is as measured.
+  `FrontTimes.forced` takes away the least of three re-runs of the walk
+  that forces the result, here `length . show` of the canonical module.
+  For `Main` that walk is large, and the subtraction overshoots.
+
+P4 step 3 is done. The error messages are rendered later, as §SH44 said.
