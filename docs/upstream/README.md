@@ -104,6 +104,7 @@ corpus entry changes colour on its own.
 | `compiler-sourcemap-sources-double-encoded.md` | `gren-lang/compiler` | — | [compiler#408](https://github.com/gren-lang/compiler/issues/408); found porting the source map to Geng (`m4-self-host.md` §SH16); fixed in the fork |
 | `compiler-exposed-dependency-module-accepted.md` | `gren-lang/compiler` | none; `bench/build/refusals.py`, `exposed-of-a-dependency` | not yet filed |
 | `compiler-no-main-executable-says-html.md` | `gren-lang/compiler` | none; `bench/build/refusals.py`, `exe-no-main` | not yet filed |
+| `compiler-package-diff-type-parameter-not-seen.md` | `gren-lang/compiler` | none; `docs/m4-self-host.md` §SH68 | not yet filed |
 | — (filed directly, no report file) | `gren-lang/compiler` | — | [compiler#383](https://github.com/gren-lang/compiler/issues/383): `//` inlined as `(a / b) \| 0` truncates its result to 32 bits, where `_Basics_idiv` does not; closed 2026-11-30, fixed by `c3e9d3ad` (PR #400), which drops the inlining. The fork is unaffected: its `Int` is 32 bits (D2), and `//` left `Generate/CoreJS`'s inline table with D145 |
 
 Seventy-two of the seventy-four were found against **stock `gren` 0.6.6**, with
