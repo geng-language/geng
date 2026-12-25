@@ -31,6 +31,8 @@ import Geng.Front.Nitpick.Main as NitpickMain
 import Geng.Front.Nitpick.PatternMatches as PatternMatches
 import Geng.Front.Parser.Error as E
 import Geng.Front.Parser.Module as PModule
+import Geng.Front.Report.Type as RT
+import Geng.Front.Report.TypeError as TypeError
 import Geng.Front.Resolve as Resolve
 import Geng.Front.Result as R
 import Geng.Front.Src as Src
@@ -54,7 +56,7 @@ type alias Artifacts =
 type Error
     = Names (Array CanError.Error)
     | Capabilities (Array Nitpick.CapabilityError)
-    | Types (Array T.Error)
+    | Types { errors : Array T.Error, localizer : RT.Localizer, nominals : TypeError.Nominals }
     | Instances (Array Resolve.Error)
     | Patterns (Array PatternMatches.Error)
     | Literals (Array Nitpick.LiteralError)
@@ -99,7 +101,7 @@ compile platform application package ifaces src =
                 in
                 when Solve.run input.variables input.constraint is
                     Solve.Errors errors ->
-                        Err (Types errors)
+                        Err (Types { errors = errors, localizer = RT.fromModule src, nominals = TypeError.nominals ifaces canonical })
 
                     Solve.Solved solved ->
                         when Resolve.resolveInstances canonical ifaces { types = solved.nodeTypes, defaults = solved.defaults, solved = solved.annotations } is

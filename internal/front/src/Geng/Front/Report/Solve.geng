@@ -1,0 +1,2840 @@
+module Geng.Front.Report.Solve exposing (toReport)
+
+{-| The reports of the solver's errors, `Reporting/Error/Type.hs`'s
+`toReport` and everything under it (geng-lang `m4-self-host.md` §SH61).
+Generated from the Haskell by `scripts/front-reports.py type`, and not
+edited by hand, but for what its end says is ported by hand.
+
+@docs toReport
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Report exposing (Region, Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Suggest as Suggest
+import Geng.Front.Report.Type as RT
+import Geng.Front.Report.TypeDiff as TD
+import Geng.Front.Report.TypeError as E
+import Geng.Solve.Type as S
+
+
+type RightDocs
+    = EmphBoth { first : Doc, second : Doc }
+    | EmphRight { first : Doc, second : Doc }
+
+
+type AppendType
+    = ANumber { doc1 : Doc, doc2 : Doc }
+    | AString
+    | AArray
+    | AOther
+
+
+type ThisThenThat
+    = FloatInt
+    | IntFloat
+
+
+{-| The report of a type error. -}
+toReport : Code.Source -> RT.Localizer -> E.Nominals -> E.Error -> Report
+toReport source localizer nominals err =
+    when err is
+        E.BadExpr { region = region, category = category, tipe = actualType, expected = expected } ->
+            when nominalMismatch nominals actualType (wantedType expected) is
+                Just mismatch ->
+                    toNominalReport source localizer nominals region category expected mismatch
+
+                Nothing ->
+                    toExprReport source localizer region category actualType expected
+
+        E.BadPattern { region = region, category = category, tipe = tipe, expected = expected } ->
+            toPatternReport source localizer region category tipe expected
+
+        E.InfiniteType { region = region, name = name, tipe = overallType } ->
+            toInfiniteReport source localizer region name overallType
+
+        E.AnnotationTooGeneral { region = region, name = name, var = variable } ->
+            toTooGeneralReport source region name variable
+
+
+toPatternReport : Code.Source -> RT.Localizer -> Region -> S.PCategory -> S.ErrorType -> E.PExpected S.ErrorType -> Report
+toPatternReport source localizer patternRegion category tipe expected =
+    { title = "TYPE MISMATCH"
+    , region = patternRegion
+    , message =
+        when expected is
+            E.PNoExpectation expectedType ->
+                Code.toSnippet
+                    source
+                    patternRegion
+                    Nothing
+                    { before = D.text "This pattern is being used in an unexpected way:"
+                    , after =
+                        patternTypeComparison
+                            localizer
+                            tipe
+                            expectedType
+                            (addPatternCategory "It is" category)
+                            "But it needs to match:"
+                            []
+                    }
+
+            E.PFromContext { region = region, context = context, tipe = expectedType } ->
+                Code.toSnippet
+                    source
+                    region
+                    (Just patternRegion)
+                    (when context is
+                        S.PTypedArg { name = name, index = index } ->
+                            { before = RD.reflow ("The " ++ RD.ordinal index ++ " argument to `" ++ name ++ "` is weird.")
+                            , after =
+                                patternTypeComparison
+                                    localizer
+                                    tipe
+                                    expectedType
+                                    (addPatternCategory "The argument is a pattern that matches" category)
+                                    ("But the type annotation on `" ++ name ++ "` says the " ++ RD.ordinal index ++ " argument should be:")
+                                    []
+                            }
+
+                        S.PCaseMatch index ->
+                            if index == 0 then
+                                { before = RD.reflow "The 1st pattern in this `when` causing a mismatch:"
+                                , after =
+                                    patternTypeComparison
+                                        localizer
+                                        tipe
+                                        expectedType
+                                        (addPatternCategory "The first pattern is trying to match" category)
+                                        "But the expression between `when` and `is` is:"
+                                        [ RD.reflow "These can never match! Is the pattern the problem? Or is it the expression?" ]
+                                }
+
+                            else
+                                { before =
+                                    RD.reflow
+                                        ("The " ++ RD.ordinal index ++ " pattern in this `when` does not match the previous ones.")
+                                , after =
+                                    patternTypeComparison
+                                        localizer
+                                        tipe
+                                        expectedType
+                                        (addPatternCategory ("The " ++ RD.ordinal index ++ " pattern is trying to match") category)
+                                        "But all the previous patterns match:"
+                                        [ RD.link
+                                            "Note"
+                                            "A `when` expression can only handle one type of value, so you may want to use"
+                                            "custom-types"
+                                            "to handle “mixing” types."
+                                        ]
+                                }
+
+                        S.PCtorArg { name = name, index = index } ->
+                            { before = RD.reflow ("The " ++ RD.ordinal index ++ " argument to `" ++ name ++ "` is weird.")
+                            , after =
+                                patternTypeComparison
+                                    localizer
+                                    tipe
+                                    expectedType
+                                    (addPatternCategory "It is trying to match" category)
+                                    ("But `" ++ name ++ "` needs its " ++ RD.ordinal index ++ " argument to be:")
+                                    []
+                            }
+
+                        S.PArrayEntry index ->
+                            { before =
+                                RD.reflow
+                                    ("The " ++ RD.ordinal index ++ " pattern in this array does not match all the previous ones:")
+                            , after =
+                                patternTypeComparison
+                                    localizer
+                                    tipe
+                                    expectedType
+                                    (addPatternCategory ("The " ++ RD.ordinal index ++ " pattern is trying to match") category)
+                                    "But all the previous patterns in the array are:"
+                                    [ RD.link
+                                        "Hint"
+                                        "Everything in an array must be the same type of value. This way, we never run into unexpected values partway through a Array.map, Array.foldl, etc. Read"
+                                        "custom-types"
+                                        "to learn how to “mix” types."
+                                    ]
+                            }
+                    )
+    }
+
+
+patternTypeComparison : RT.Localizer -> S.ErrorType -> S.ErrorType -> String -> String -> Array Doc -> Doc
+patternTypeComparison localizer actual expected iAmSeeing insteadOf contextHints =
+    let
+        { first = actualDoc, second = expectedDoc, third = problems } =
+            TD.toComparison localizer actual expected
+    in
+    RD.stack
+        ([ RD.reflow iAmSeeing, D.indent 4 actualDoc, RD.reflow insteadOf, D.indent 4 expectedDoc ]
+            ++ problemsToHint problems
+            ++ contextHints
+        )
+
+
+addPatternCategory : String -> S.PCategory -> String
+addPatternCategory iAmTryingToMatch category =
+    iAmTryingToMatch
+        ++ (when category is
+                S.PRecord ->
+                    " record values of type:"
+
+                S.PArray ->
+                    " arrays of type:"
+
+                S.PCtor name ->
+                    " `" ++ name ++ "` values of type:"
+
+                S.PInt ->
+                    " integers:"
+
+                S.PStr ->
+                    " strings:"
+
+                S.PChr ->
+                    " characters:"
+
+                S.PBool ->
+                    " booleans:"
+           )
+
+
+typeComparison : RT.Localizer -> S.ErrorType -> S.ErrorType -> String -> String -> Array Doc -> Doc
+typeComparison localizer actual expected iAmSeeing insteadOf contextHints =
+    let
+        { first = actualDoc, second = expectedDoc, third = problems } =
+            TD.toComparison localizer actual expected
+    in
+    RD.stack
+        ([ RD.reflow iAmSeeing, D.indent 4 actualDoc, RD.reflow insteadOf, D.indent 4 expectedDoc ]
+            ++ contextHints
+            ++ problemsToHint problems
+        )
+
+
+loneType : RT.Localizer -> S.ErrorType -> S.ErrorType -> Doc -> Array Doc -> Doc
+loneType localizer actual expected iAmSeeing furtherDetails =
+    let
+        { first = actualDoc, third = problems } =
+            TD.toComparison localizer actual expected
+    in
+    RD.stack ([ iAmSeeing, D.indent 4 actualDoc ] ++ furtherDetails ++ problemsToHint problems)
+
+
+shownLocal : String -> String
+shownLocal name =
+    let
+        chars =
+            name
+    in
+    when Array.popFirst (Array.mapAndKeepJust (\x1_ -> stripPrefix x1_ chars) [ "$sig$", "$refined$", "$element$" ]) is
+        Just { first = written } ->
+            written
+
+        Nothing ->
+            chars
+
+
+addCategory : String -> S.Category -> String
+addCategory thisIs category =
+    when category is
+        S.Local name ->
+            "This `" ++ shownLocal name ++ "` value is a:"
+
+        S.Foreign name ->
+            "This `" ++ name ++ "` value is a:"
+
+        S.Access field ->
+            "The value at ." ++ field ++ " is a:"
+
+        S.Accessor field ->
+            "This ." ++ field ++ " field access function has type:"
+
+        S.CatIf ->
+            "This `if` expression produces:"
+
+        S.CatCase ->
+            "This `when` expression produces:"
+
+        S.CatArray ->
+            thisIs ++ " an array of type:"
+
+        S.CatNumber ->
+            thisIs ++ " a number of type:"
+
+        S.CatFloat ->
+            thisIs ++ " a float of type:"
+
+        S.CatString ->
+            thisIs ++ " a string of type:"
+
+        S.CatChar ->
+            thisIs ++ " a character of type:"
+
+        S.CatLambda ->
+            thisIs ++ " an anonymous function of type:"
+
+        S.CatRecord ->
+            thisIs ++ " a record of type:"
+
+        S.Effects ->
+            thisIs ++ " a thing for CORE LIBRARIES ONLY."
+
+        S.Annotated ->
+            "This annotated expression has type:"
+
+        S.CallResult maybeName ->
+            when maybeName is
+                S.NoName ->
+                    thisIs ++ ":"
+
+                S.FuncName name ->
+                    "This `" ++ shownLocal name ++ "` call produces:"
+
+                S.CtorName name ->
+                    "This `" ++ name ++ "` call produces:"
+
+                S.OpName _ ->
+                    thisIs ++ ":"
+
+
+problemsToHint : Array TD.Problem -> Array Doc
+problemsToHint problems =
+    when Array.popFirst problems is
+        Nothing ->
+            []
+
+        Just { first = problem } ->
+            problemToHint problem
+
+
+problemToHint : TD.Problem -> Array Doc
+problemToHint problem =
+    when problem is
+        TD.IntFloat ->
+            [ RD.fancyLink
+                "Note"
+                [ D.text "Read" ]
+                "implicit-casts"
+                [ D.text "to"
+                , D.text "learn"
+                , D.text "why"
+                , D.text "Geng"
+                , D.text "does"
+                , D.text "not"
+                , D.text "implicitly"
+                , D.text "convert"
+                , D.text "Ints"
+                , D.text "to"
+                , D.text "Floats."
+                , D.text "Use"
+                , D.green (D.text "toFloat")
+                , D.text "and"
+                , D.green (D.text "Math.round")
+                , D.text "to"
+                , D.text "do"
+                , D.text "explicit"
+                , D.text "conversions."
+                ]
+            ]
+
+        TD.StringFromInt ->
+            [ RD.toFancyHint
+                [ D.text "Want"
+                , D.text "to"
+                , D.text "convert"
+                , D.text "an"
+                , D.text "Int"
+                , D.text "into"
+                , D.text "a"
+                , D.text "String?"
+                , D.text "Use"
+                , D.text "the"
+                , D.green (D.text "String.fromInt")
+                , D.text "function!"
+                ]
+            ]
+
+        TD.StringFromFloat ->
+            [ RD.toFancyHint
+                [ D.text "Want"
+                , D.text "to"
+                , D.text "convert"
+                , D.text "a"
+                , D.text "Float"
+                , D.text "into"
+                , D.text "a"
+                , D.text "String?"
+                , D.text "Use"
+                , D.text "the"
+                , D.green (D.text "String.fromFloat")
+                , D.text "function!"
+                ]
+            ]
+
+        TD.StringToInt ->
+            [ RD.toFancyHint
+                [ D.text "Want"
+                , D.text "to"
+                , D.text "convert"
+                , D.text "a"
+                , D.text "String"
+                , D.text "into"
+                , D.text "an"
+                , D.text "Int?"
+                , D.text "Use"
+                , D.text "the"
+                , D.green (D.text "String.toInt")
+                , D.text "function!"
+                ]
+            ]
+
+        TD.StringToFloat ->
+            [ RD.toFancyHint
+                [ D.text "Want"
+                , D.text "to"
+                , D.text "convert"
+                , D.text "a"
+                , D.text "String"
+                , D.text "into"
+                , D.text "a"
+                , D.text "Float?"
+                , D.text "Use"
+                , D.text "the"
+                , D.green (D.text "String.toFloat")
+                , D.text "function!"
+                ]
+            ]
+
+        TD.AnythingToBool ->
+            [ RD.toSimpleHint
+                "Geng does not have “truthiness” such that ints and strings and arrays are automatically converted to booleans. Do that conversion explicitly!"
+            ]
+
+        TD.AnythingFromMaybe ->
+            [ RD.toFancyHint
+                [ D.text "Use"
+                , D.green (D.text "Maybe.withDefault")
+                , D.text "to"
+                , D.text "handle"
+                , D.text "possible"
+                , D.text "errors."
+                , D.text "Longer"
+                , D.text "term,"
+                , D.text "it"
+                , D.text "is"
+                , D.text "usually"
+                , D.text "better"
+                , D.text "to"
+                , D.text "write"
+                , D.text "out"
+                , D.text "the"
+                , D.text "full"
+                , D.text "`when`"
+                , D.text "though!"
+                ]
+            ]
+
+        TD.ArityMismatch { int = x, int2 = y } ->
+            [ RD.toSimpleHint
+                (if x < y then
+                    "It looks like it takes too few arguments. I was expecting " ++ String.fromInt (y - x) ++ " more."
+
+                 else
+                    "It looks like it takes too many arguments. I see " ++ String.fromInt (x - y) ++ " extra."
+                )
+            ]
+
+        TD.BadFlexSuper { direction = direction, super = super, tipe = tipe } ->
+            when tipe is
+                S.ELambda _ ->
+                    badFlexSuper direction super tipe
+
+                S.EInfinite ->
+                    []
+
+                S.EError ->
+                    []
+
+                S.EFlexVar _ ->
+                    []
+
+                S.EFlexSuper { classes = s } ->
+                    badFlexFlexSuper super s
+
+                S.ERigidVar y ->
+                    badRigidVar y (toASuperThing super)
+
+                S.ERigidSuper { classes = s, name = x } ->
+                    badRigidSuper s (toASuperThing super) ++ alsoNeeds super s x
+
+                S.EType _ ->
+                    badFlexSuper direction super tipe
+
+                S.ERecord _ ->
+                    badFlexSuper direction super tipe
+
+                S.EAlias _ ->
+                    badFlexSuper direction super tipe
+
+        TD.BadRigidVar { name = x, tipe = tipe } ->
+            when tipe is
+                S.ELambda _ ->
+                    badRigidVar x "a function"
+
+                S.EInfinite ->
+                    []
+
+                S.EError ->
+                    []
+
+                S.EFlexVar _ ->
+                    []
+
+                S.EFlexSuper { classes = s } ->
+                    badRigidVar x (toASuperThing s)
+
+                S.ERigidVar y ->
+                    badDoubleRigid x y
+
+                S.ERigidSuper { name = y } ->
+                    badDoubleRigid x y
+
+                S.EType { name = n } ->
+                    badRigidVar x ("a `" ++ n ++ "` value")
+
+                S.ERecord _ ->
+                    badRigidVar x "a record"
+
+                S.EAlias { name = n } ->
+                    badRigidVar x ("a `" ++ n ++ "` value")
+
+        TD.BadRigidSuper { super = super, name = x, tipe = tipe } ->
+            when tipe is
+                S.ELambda _ ->
+                    badRigidSuper super "a function"
+
+                S.EInfinite ->
+                    []
+
+                S.EError ->
+                    []
+
+                S.EFlexVar _ ->
+                    []
+
+                S.EFlexSuper { classes = s } ->
+                    badRigidSuper super (toASuperThing s) ++ alsoNeeds s super x
+
+                S.ERigidVar y ->
+                    badDoubleRigid x y
+
+                S.ERigidSuper { name = y } ->
+                    badDoubleRigid x y
+
+                S.EType { name = n } ->
+                    badRigidSuper super ("a `" ++ n ++ "` value")
+
+                S.ERecord _ ->
+                    badRigidSuper super "a record"
+
+                S.EAlias { name = n } ->
+                    badRigidSuper super ("a `" ++ n ++ "` value")
+
+        TD.FieldsMissing fields ->
+            when Array.map (D.green << RD.fromChars) fields is
+                [] ->
+                    []
+
+                [ f1 ] ->
+                    [ RD.toFancyHint
+                        [ D.text "Looks"
+                        , D.text "like"
+                        , D.text "the"
+                        , f1
+                        , D.text "field"
+                        , D.text "is"
+                        , D.text "missing."
+                        ]
+                    ]
+
+                fieldDocs ->
+                    [ RD.toFancyHint
+                        ([ D.text "Looks", D.text "like", D.text "fields" ]
+                            ++ RD.commaSep (D.text "and") identity fieldDocs
+                            ++ [ D.text "are", D.text "missing." ]
+                        )
+                    ]
+
+        TD.FieldTypo { name = typo, names = possibilities } ->
+            when Array.popFirst (Suggest.sort typo identity possibilities) is
+                Nothing ->
+                    []
+
+                Just { first = nearest } ->
+                    [ RD.toFancyHint
+                        [ D.text "Seems"
+                        , D.text "like"
+                        , D.text "a"
+                        , D.text "record"
+                        , D.text "field"
+                        , D.text "typo."
+                        , D.text "Maybe"
+                        , D.dullyellow (RD.fromChars typo)
+                        , D.text "should"
+                        , D.text "be"
+                        , D.append (D.green (RD.fromChars nearest)) (D.text "?")
+                        ]
+                    , RD.toSimpleHint
+                        "Can more type annotations be added? Type annotations always help me give more specific messages, and I think they could help a lot in this case!"
+                    ]
+
+
+badRigidVar : String -> String -> Array Doc
+badRigidVar name aThing =
+    [ RD.toSimpleHint
+        ("Your type annotation uses type variable `"
+            ++ name
+            ++ "` which means ANY type of value can flow through, but your code is saying it specifically wants "
+            ++ aThing
+            ++ ". Maybe change your type annotation to be more specific? Maybe change the code to be more general?"
+        )
+    , RD.reflowLink "Read" "type-annotations" "for more advice!"
+    ]
+
+
+badDoubleRigid : String -> String -> Array Doc
+badDoubleRigid x y =
+    [ RD.toSimpleHint
+        ("Your type annotation uses `"
+            ++ x
+            ++ "` and `"
+            ++ y
+            ++ "` as separate type variables. Your code seems to be saying they are the same though. Maybe they should be the same in your type annotation? Maybe your code uses them in a weird way?"
+        )
+    , RD.reflowLink "Read" "type-annotations" "for more advice!"
+    ]
+
+
+toASuperThing : S.Classes -> String
+toASuperThing super =
+    "a value whose type is in " ++ classNames super
+
+
+badFlexSuper : TD.Direction -> S.Classes -> S.ErrorType -> Array Doc
+badFlexSuper direction super tipe =
+    when tipe is
+        S.EType { home = home, name = name } ->
+            if TD.isString home name then
+                when direction is
+                    TD.Have ->
+                        [ RD.toFancyHint
+                            [ D.text "Try"
+                            , D.text "using"
+                            , D.green (D.text "String.fromInt")
+                            , D.text "to"
+                            , D.text "convert"
+                            , D.text "it"
+                            , D.text "to"
+                            , D.text "a"
+                            , D.text "string?"
+                            ]
+                        ]
+
+                    TD.Need ->
+                        [ RD.toFancyHint
+                            [ D.text "Try"
+                            , D.text "using"
+                            , D.green (D.text "String.toInt")
+                            , D.text "to"
+                            , D.text "convert"
+                            , D.text "it"
+                            , D.text "to"
+                            , D.text "an"
+                            , D.text "integer?"
+                            ]
+                        ]
+
+            else
+                when tipe is
+                    S.EType { name = name2 } ->
+                        [ RD.toSimpleHint ("`" ++ name2 ++ "` is not a type in " ++ classNames super ++ ".") ]
+
+                    _ ->
+                        [ RD.toSimpleHint ("Only a type in " ++ classNames super ++ " works here.") ]
+
+        _ ->
+            [ RD.toSimpleHint ("Only a type in " ++ classNames super ++ " works here.") ]
+
+
+badRigidSuper : S.Classes -> String -> Array Doc
+badRigidSuper super aThing =
+    [ RD.toSimpleHint
+        ("The "
+            ++ classNames super
+            ++ " constraint in your type annotation is saying that any type in it can flow through, but your code is saying it specifically wants "
+            ++ aThing
+            ++ ". Maybe change your type annotation to be more specific? Maybe change the code to be more general?"
+        )
+    , RD.reflowLink "Read" "type-annotations" "for more advice!"
+    ]
+
+
+toExprReport : Code.Source -> RT.Localizer -> Region -> S.Category -> S.ErrorType -> E.Expected S.ErrorType -> Report
+toExprReport source localizer exprRegion category tipe expected =
+    when expected is
+        E.NoExpectation expectedType ->
+            { title = "TYPE MISMATCH"
+            , region = exprRegion
+            , message =
+                Code.toSnippet
+                    source
+                    exprRegion
+                    Nothing
+                    { before = D.text "This expression is being used in an unexpected way:"
+                    , after =
+                        typeComparison
+                            localizer
+                            tipe
+                            expectedType
+                            (addCategory "It is" category)
+                            "But you are trying to use it as:"
+                            []
+                    }
+            }
+
+        E.FromAnnotation { name = name, arity = _arity, sub = subContext, tipe = expectedType } ->
+            let
+                thing =
+                    when subContext is
+                        S.TypedIfBranch index ->
+                            RD.ordinal index ++ " branch of this `if` expression:"
+
+                        S.TypedCaseBranch index ->
+                            RD.ordinal index ++ " branch of this `when` expression:"
+
+                        S.TypedBody ->
+                            "body of the `" ++ name ++ "` definition:"
+
+                itIs =
+                    when subContext is
+                        S.TypedIfBranch index ->
+                            "The " ++ RD.ordinal index ++ " branch is"
+
+                        S.TypedCaseBranch index ->
+                            "The " ++ RD.ordinal index ++ " branch is"
+
+                        S.TypedBody ->
+                            "The body is"
+            in
+            { title = "TYPE MISMATCH"
+            , region = exprRegion
+            , message =
+                Code.toSnippet
+                    source
+                    exprRegion
+                    Nothing
+                    { before = RD.reflow ("Something is off with the " ++ thing)
+                    , after =
+                        typeComparison
+                            localizer
+                            tipe
+                            expectedType
+                            (addCategory itIs category)
+                            ("But the type annotation on `" ++ name ++ "` says it should be:")
+                            []
+                    }
+            }
+
+        E.FromContext { region = region, context = context, tipe = expectedType } ->
+            let
+                mismatch { first = maybeHighlight, second = problem, third = thisIs, fourth = insteadOf, fifth = furtherDetails } =
+                    { title = "TYPE MISMATCH"
+                    , region = exprRegion
+                    , message =
+                        Code.toSnippet
+                            source
+                            region
+                            maybeHighlight
+                            { before = RD.reflow problem
+                            , after = typeComparison localizer tipe expectedType (addCategory thisIs category) insteadOf furtherDetails
+                            }
+                    }
+
+                badType { first = maybeHighlight, second = problem, third = thisIs, fourth = furtherDetails } =
+                    { title = "TYPE MISMATCH"
+                    , region = exprRegion
+                    , message =
+                        Code.toSnippet
+                            source
+                            region
+                            maybeHighlight
+                            { before = RD.reflow problem
+                            , after = loneType localizer tipe expectedType (RD.reflow (addCategory thisIs category)) furtherDetails
+                            }
+                    }
+
+                custom maybeHighlight docPair =
+                    { title = "TYPE MISMATCH"
+                    , region = exprRegion
+                    , message =
+                        Code.toSnippet
+                            source
+                            region
+                            maybeHighlight
+                            { before = docPair.first
+                            , after = docPair.second
+                            }
+                    }
+            in
+            when context is
+                E.ArrayEntry index ->
+                    let
+                        ith =
+                            RD.ordinal index
+                    in
+                    mismatch
+                        { first = Just exprRegion
+                        , second = "The " ++ ith ++ " element of this array does not match all the previous elements:"
+                        , third = "The " ++ ith ++ " element is"
+                        , fourth = "But all the previous elements in the array are:"
+                        , fifth =
+                            [ RD.link
+                                "Hint"
+                                "Everything in a array must be the same type of value. This way, we never run into unexpected values partway through a Array.map, Array.foldl, etc. Read"
+                                "custom-types"
+                                "to learn how to “mix” types."
+                            ]
+                        }
+
+                E.Negate ->
+                    badType
+                        { first = Just exprRegion
+                        , second = "I do not know how to negate this type of value:"
+                        , third = "It is"
+                        , fourth =
+                            [ D.fillSep
+                                [ D.text "But"
+                                , D.text "I"
+                                , D.text "only"
+                                , D.text "now"
+                                , D.text "how"
+                                , D.text "to"
+                                , D.text "negate"
+                                , D.dullyellow (D.text "Int")
+                                , D.text "and"
+                                , D.dullyellow (D.text "Float")
+                                , D.text "values."
+                                ]
+                            ]
+                        }
+
+                E.OpLeft op ->
+                    custom (Just exprRegion) (opLeftToDocs localizer category op tipe expectedType)
+
+                E.OpRight op ->
+                    when opRightToDocs localizer category op tipe expectedType is
+                        EmphBoth details ->
+                            custom Nothing details
+
+                        EmphRight details ->
+                            custom (Just exprRegion) details
+
+                E.IfCondition ->
+                    badType
+                        { first = Just exprRegion
+                        , second = "This `if` condition does not evaluate to a boolean value, True or False."
+                        , third = "It is"
+                        , fourth =
+                            [ D.fillSep
+                                [ D.text "But"
+                                , D.text "I"
+                                , D.text "need"
+                                , D.text "this"
+                                , D.text "`if`"
+                                , D.text "condition"
+                                , D.text "to"
+                                , D.text "be"
+                                , D.text "a"
+                                , D.dullyellow (D.text "Bool")
+                                , D.text "value."
+                                ]
+                            ]
+                        }
+
+                E.Refinement name ->
+                    badType
+                        { first = Just exprRegion
+                        , second = "The refinement of `" ++ name ++ "` is not a condition:"
+                        , third = "It is"
+                        , fourth =
+                            [ D.fillSep
+                                [ D.text "But"
+                                , D.text "a"
+                                , D.text "refinement"
+                                , D.text "has"
+                                , D.text "to"
+                                , D.text "be"
+                                , D.text "a"
+                                , D.dullyellow (D.text "Bool")
+                                , D.text "value,"
+                                , D.text "True"
+                                , D.text "for"
+                                , D.text "every"
+                                , D.text "value"
+                                , D.text "it"
+                                , D.text "allows."
+                                ]
+                            ]
+                        }
+
+                E.IfBranch index ->
+                    let
+                        ith =
+                            RD.ordinal index
+                    in
+                    mismatch
+                        { first = Just exprRegion
+                        , second = "The " ++ ith ++ " branch of this `if` does not match all the previous branches:"
+                        , third = "The " ++ ith ++ " branch is"
+                        , fourth = "But all the previous branches result in:"
+                        , fifth =
+                            [ RD.link
+                                "Hint"
+                                "All branches in an `if` must produce the same type of values. This way, no matter which branch we take, the result is always a consistent shape. Read"
+                                "custom-types"
+                                "to learn how to “mix” types."
+                            ]
+                        }
+
+                E.CaseBranch index ->
+                    let
+                        ith =
+                            RD.ordinal index
+                    in
+                    mismatch
+                        { first = Just exprRegion
+                        , second = "The " ++ ith ++ " branch of this `when` does not match all the previous branches:"
+                        , third = "The " ++ ith ++ " branch is"
+                        , fourth = "But all the previous branches result in:"
+                        , fifth =
+                            [ RD.link
+                                "Hint"
+                                "All branches in a `when` must produce the same type of values. This way, no matter which branch we take, the result is always a consistent shape. Read"
+                                "custom-types"
+                                "to learn how to “mix” types."
+                            ]
+                        }
+
+                E.CallArity { callee = maybeFuncName, arity = numGivenArgs } ->
+                    { title = "TOO MANY ARGS"
+                    , region = exprRegion
+                    , message =
+                        Code.toSnippet
+                            source
+                            region
+                            (Just exprRegion)
+                            (when countArgs tipe is
+                                0 ->
+                                    let
+                                        thisValue =
+                                            when maybeFuncName is
+                                                S.NoName ->
+                                                    "This value"
+
+                                                S.FuncName name ->
+                                                    "The `" ++ shownLocal name ++ "` value"
+
+                                                S.CtorName name ->
+                                                    "The `" ++ name ++ "` value"
+
+                                                S.OpName op ->
+                                                    "The (" ++ op ++ ") operator"
+                                    in
+                                    { before = RD.reflow (thisValue ++ " is not a function, but it was given " ++ RD.args numGivenArgs ++ ".")
+                                    , after = RD.reflow "Are there any missing commas? Or missing parentheses?"
+                                    }
+
+                                n ->
+                                    let
+                                        thisFunction =
+                                            when maybeFuncName is
+                                                S.NoName ->
+                                                    "This function"
+
+                                                S.FuncName name ->
+                                                    "The `" ++ shownLocal name ++ "` function"
+
+                                                S.CtorName name ->
+                                                    "The `" ++ name ++ "` constructor"
+
+                                                S.OpName op ->
+                                                    "The (" ++ op ++ ") operator"
+                                    in
+                                    { before =
+                                        RD.reflow
+                                            (thisFunction
+                                                ++ " expects "
+                                                ++ RD.args n
+                                                ++ ", but it got "
+                                                ++ String.fromInt numGivenArgs
+                                                ++ " instead."
+                                            )
+                                    , after = RD.reflow "Are there any missing commas? Or missing parentheses?"
+                                    }
+                            )
+                    }
+
+                E.CallArg { callee = maybeFuncName, index = index } ->
+                    let
+                        ith =
+                            RD.ordinal index
+
+                        thisFunction =
+                            when maybeFuncName is
+                                S.NoName ->
+                                    "this function"
+
+                                S.FuncName name ->
+                                    "`" ++ shownLocal name ++ "`"
+
+                                S.CtorName name ->
+                                    "`" ++ name ++ "`"
+
+                                S.OpName op ->
+                                    "(" ++ op ++ ")"
+                    in
+                    mismatch
+                        { first = Just exprRegion
+                        , second = "The " ++ ith ++ " argument to " ++ thisFunction ++ " is not what I expect:"
+                        , third = "This argument is"
+                        , fourth = "But " ++ thisFunction ++ " needs the " ++ ith ++ " argument to be:"
+                        , fifth =
+                            if toHuman index == 1 then
+                                []
+
+                            else
+                                [ RD.toSimpleHint
+                                    "I always figure out the argument types from left to right. If an argument is acceptable, I assume it is “correct” and move on. So the problem may actually be in one of the previous arguments!"
+                                ]
+                        }
+
+                E.RecordAccess { recordRegion = recordRegion, record = maybeName, fieldRegion = fieldRegion, field = field } ->
+                    when S.iteratedDealiasError tipe is
+                        S.ERecord { fields = fields, ext = ext } ->
+                            custom
+                                (Just fieldRegion)
+                                { first =
+                                    RD.reflow
+                                        ("This "
+                                            ++ Maybe.withDefault "" (Maybe.map (\n -> "`" ++ n ++ "`") maybeName)
+                                            ++ " record does not have a `"
+                                            ++ field
+                                            ++ "` field:"
+                                        )
+                                , second =
+                                    when Array.popFirst (Suggest.sort field (identity << (\x1_ -> x1_.first)) (toList fields)) is
+                                        Nothing ->
+                                            RD.reflow "In fact, it is a record with NO fields!"
+
+                                        Just { first = f, rest = fs } ->
+                                            RD.stack
+                                                [ RD.reflow
+                                                    ("This is usually a typo. Here are the "
+                                                        ++ Maybe.withDefault "" (Maybe.map (\n -> "`" ++ n ++ "`") maybeName)
+                                                        ++ " fields that are most similar:"
+                                                    )
+                                                , toNearbyRecord localizer f fs ext
+                                                , D.fillSep
+                                                    [ D.text "So"
+                                                    , D.text "maybe"
+                                                    , D.dullyellow (RD.fromChars field)
+                                                    , D.text "should"
+                                                    , D.text "be"
+                                                    , D.append (D.green (RD.fromChars f.first)) (D.text "?")
+                                                    ]
+                                                ]
+                                }
+
+                        _ ->
+                            badType
+                                { first = Just recordRegion
+                                , second = "This is not a record, so it has no fields to access!"
+                                , third = "It is"
+                                , fourth =
+                                    [ D.fillSep
+                                        [ D.text "But"
+                                        , D.text "I"
+                                        , D.text "need"
+                                        , D.text "a"
+                                        , D.text "record"
+                                        , D.text "with"
+                                        , D.text "a"
+                                        , D.dullyellow (RD.fromChars field)
+                                        , D.text "field!"
+                                        ]
+                                    ]
+                                }
+
+                E.RecordUpdateKeys expectedFields ->
+                    when S.iteratedDealiasError tipe is
+                        S.ERecord { fields = actualFields, ext = ext } ->
+                            when lookupMin (Dict.diff expectedFields actualFields) is
+                                Nothing ->
+                                    mismatch
+                                        { first = Nothing
+                                        , second = "Something is off with this record update:"
+                                        , third = "The record is"
+                                        , fourth = "But this update needs it to be compatable with:"
+                                        , fifth =
+                                            [ RD.reflow
+                                                "Do you mind creating an <http://sscce.org/> that produces this error message and sharing it at <https://github.com/geng-language/geng/issues> so we can try to give better advice here?"
+                                            ]
+                                        }
+
+                                Just { first = field, second = { region = fieldRegion } } ->
+                                    let
+                                        fStr =
+                                            "`" ++ field ++ "`"
+                                    in
+                                    custom
+                                        (Just fieldRegion)
+                                        { first = RD.reflow ("The record does not have a " ++ fStr ++ " field:")
+                                        , second =
+                                            when Array.popFirst (Suggest.sort field (identity << (\x1_ -> x1_.first)) (toList actualFields)) is
+                                                Nothing ->
+                                                    RD.reflow "In fact, this is a record with NO fields!"
+
+                                                Just { first = f, rest = fs } ->
+                                                    RD.stack
+                                                        [ RD.reflow "This is usually a typo. Here are the fields that are most similar:"
+                                                        , toNearbyRecord localizer f fs ext
+                                                        , D.fillSep
+                                                            [ D.text "So"
+                                                            , D.text "maybe"
+                                                            , D.dullyellow (RD.fromChars field)
+                                                            , D.text "should"
+                                                            , D.text "be"
+                                                            , D.append (D.green (RD.fromChars f.first)) (D.text "?")
+                                                            ]
+                                                        ]
+                                        }
+
+                        _ ->
+                            badType
+                                { first = Just exprRegion
+                                , second = "This is not a record, so it has no fields to update!"
+                                , third = "It is"
+                                , fourth = [ RD.reflow "But I need a record!" ]
+                                }
+
+                E.RecordUpdateValue field ->
+                    mismatch
+                        { first = Just exprRegion
+                        , second = "I cannot update the `" ++ field ++ "` field like this:"
+                        , third = "You are trying to update `" ++ field ++ "` to be"
+                        , fourth = "But it should be:"
+                        , fifth =
+                            [ RD.toSimpleNote
+                                "The record update syntax does not allow you to change the type of fields. You can achieve that with record constructors or the record literal syntax."
+                            ]
+                        }
+
+                E.Destructure ->
+                    mismatch
+                        { first = Nothing
+                        , second = "This definition is causing issues:"
+                        , third = "You are defining"
+                        , fourth = "But then trying to destructure it as:"
+                        , fifth = []
+                        }
+
+                E.AnnotationContext ->
+                    mismatch
+                        { first = Just exprRegion
+                        , second = "This expression does not match the type annotation on it:"
+                        , third = "The expression is"
+                        , fourth = "But the annotation says it is:"
+                        , fifth = []
+                        }
+
+
+countArgs : S.ErrorType -> Int
+countArgs tipe =
+    when tipe is
+        S.ELambda { more = stuff } ->
+            1 + Array.length stuff
+
+        _ ->
+            0
+
+
+toNearbyRecord : RT.Localizer -> { first : String, second : S.ErrorType } -> Array { first : String, second : S.ErrorType } -> S.Extension -> Doc
+toNearbyRecord localizer f fs ext =
+    D.indent
+        4
+        (if Array.length fs <= 3 then
+            RT.vrecord (Array.map (fieldToDocs localizer) (Array.pushFirst f fs)) (extToDoc ext)
+
+         else
+            RT.vrecordSnippet
+                (fieldToDocs localizer f)
+                (Array.map (fieldToDocs localizer) (Array.takeFirst 3 fs))
+        )
+
+
+fieldToDocs : RT.Localizer -> { first : String, second : S.ErrorType } -> { name : Doc, type_ : Doc }
+fieldToDocs localizer { first = name, second = tipe } =
+    { name = RD.fromChars name
+    , type_ = TD.toDoc localizer RT.None tipe
+    }
+
+
+extToDoc : S.Extension -> Maybe Doc
+extToDoc ext =
+    when ext is
+        S.Closed ->
+            Nothing
+
+        S.FlexOpen x ->
+            Just (RD.fromChars x)
+
+        S.RigidOpen x ->
+            Just (RD.fromChars x)
+
+
+opLeftToDocs : RT.Localizer -> S.Category -> String -> S.ErrorType -> S.ErrorType -> { first : Doc, second : Doc }
+opLeftToDocs localizer category op tipe expected =
+    when op is
+        "+" ->
+            if isString tipe then
+                badStringAdd
+
+            else if isArray tipe then
+                badArrayAdd localizer category "left" tipe expected
+
+            else
+                badMath localizer category "Addition" "left" "+" tipe expected []
+
+        "*" ->
+            if isArray tipe then
+                badArrayMul localizer category "left" tipe expected
+
+            else
+                badMath localizer category "Multiplication" "left" "*" tipe expected []
+
+        "-" ->
+            badMath localizer category "Subtraction" "left" "-" tipe expected []
+
+        "^" ->
+            badMath localizer category "Exponentiation" "left" "^" tipe expected []
+
+        "/" ->
+            badFDiv localizer (D.text "left") tipe expected
+
+        "//" ->
+            badIDiv localizer (D.text "left") tipe expected
+
+        "&&" ->
+            badBool localizer (D.text "&&") (D.text "left") tipe expected
+
+        "||" ->
+            badBool localizer (D.text "||") (D.text "left") tipe expected
+
+        "<" ->
+            badCompLeft localizer category "<" "left" tipe expected
+
+        ">" ->
+            badCompLeft localizer category ">" "left" tipe expected
+
+        "<=" ->
+            badCompLeft localizer category "<=" "left" tipe expected
+
+        ">=" ->
+            badCompLeft localizer category ">=" "left" tipe expected
+
+        "++" ->
+            badAppendLeft localizer category tipe expected
+
+        "<|" ->
+            { first = D.text "The left side of (<|) needs to be a function so I can pipe arguments to it!"
+            , second =
+                loneType
+                    localizer
+                    tipe
+                    expected
+                    (RD.reflow (addCategory "I am seeing" category))
+                    [ RD.reflow "This needs to be some kind of function though!" ]
+            }
+
+        _ ->
+            { first = RD.reflow ("The left argument of (" ++ op ++ ") is causing problems:")
+            , second =
+                typeComparison
+                    localizer
+                    tipe
+                    expected
+                    (addCategory "The left argument is" category)
+                    ("But (" ++ op ++ ") needs the left argument to be:")
+                    []
+            }
+
+
+opRightToDocs : RT.Localizer -> S.Category -> String -> S.ErrorType -> S.ErrorType -> RightDocs
+opRightToDocs localizer category op tipe expected =
+    when op is
+        "+" ->
+            if isFloat expected && isInt tipe then
+                badCast op FloatInt
+
+            else if isInt expected && isFloat tipe then
+                badCast op IntFloat
+
+            else if isString tipe then
+                EmphRight badStringAdd
+
+            else if isArray tipe then
+                EmphRight (badArrayAdd localizer category "right" tipe expected)
+
+            else
+                EmphRight (badMath localizer category "Addition" "right" "+" tipe expected [])
+
+        "*" ->
+            if isFloat expected && isInt tipe then
+                badCast op FloatInt
+
+            else if isInt expected && isFloat tipe then
+                badCast op IntFloat
+
+            else if isArray tipe then
+                EmphRight (badArrayMul localizer category "right" tipe expected)
+
+            else
+                EmphRight (badMath localizer category "Multiplication" "right" "*" tipe expected [])
+
+        "-" ->
+            if isFloat expected && isInt tipe then
+                badCast op FloatInt
+
+            else if isInt expected && isFloat tipe then
+                badCast op IntFloat
+
+            else
+                EmphRight (badMath localizer category "Subtraction" "right" "-" tipe expected [])
+
+        "^" ->
+            if isFloat expected && isInt tipe then
+                badCast op FloatInt
+
+            else if isInt expected && isFloat tipe then
+                badCast op IntFloat
+
+            else
+                EmphRight (badMath localizer category "Exponentiation" "right" "^" tipe expected [])
+
+        "/" ->
+            EmphRight (badFDiv localizer (D.text "right") tipe expected)
+
+        "//" ->
+            EmphRight (badIDiv localizer (D.text "right") tipe expected)
+
+        "&&" ->
+            EmphRight (badBool localizer (D.text "&&") (D.text "right") tipe expected)
+
+        "||" ->
+            EmphRight (badBool localizer (D.text "||") (D.text "right") tipe expected)
+
+        "<" ->
+            badCompRight localizer "<" tipe expected
+
+        ">" ->
+            badCompRight localizer ">" tipe expected
+
+        "<=" ->
+            badCompRight localizer "<=" tipe expected
+
+        ">=" ->
+            badCompRight localizer ">=" tipe expected
+
+        "==" ->
+            badEquality localizer "==" tipe expected
+
+        "/=" ->
+            badEquality localizer "/=" tipe expected
+
+        "++" ->
+            badAppendRight localizer category tipe expected
+
+        "<|" ->
+            EmphRight
+                { first = RD.reflow "I cannot send this through the (<|) pipe:"
+                , second =
+                    typeComparison
+                        localizer
+                        tipe
+                        expected
+                        "The argument is:"
+                        "But (<|) is piping it to a function that expects:"
+                        []
+                }
+
+        "|>" ->
+            when { first = tipe, second = expected } is
+                { first = S.ELambda { arg = expectedArgType }, second = S.ELambda { arg = argType } } ->
+                    EmphRight
+                        { first = RD.reflow "This function cannot handle the argument sent through the (|>) pipe:"
+                        , second =
+                            typeComparison
+                                localizer
+                                argType
+                                expectedArgType
+                                "The argument is:"
+                                "But (|>) is piping it to a function that expects:"
+                                []
+                        }
+
+                _ ->
+                    EmphRight
+                        { first = RD.reflow "The right side of (|>) needs to be a function so I can pipe arguments to it!"
+                        , second =
+                            loneType
+                                localizer
+                                tipe
+                                expected
+                                (RD.reflow (addCategory "But instead of a function, I am seeing" category))
+                                []
+                        }
+
+        _ ->
+            badOpRightFallback localizer category op tipe expected
+
+
+badOpRightFallback : RT.Localizer -> S.Category -> String -> S.ErrorType -> S.ErrorType -> RightDocs
+badOpRightFallback localizer category op tipe expected =
+    EmphRight
+        { first = RD.reflow ("The right argument of (" ++ op ++ ") is causing problems.")
+        , second =
+            typeComparison
+                localizer
+                tipe
+                expected
+                (addCategory "The right argument is" category)
+                ("But (" ++ op ++ ") needs the right argument to be:")
+                [ RD.toSimpleHint
+                    ("With operators like ("
+                        ++ op
+                        ++ ") I always check the left side first. If it seems fine, I assume it is correct and check the right side. So the problem may be in how the left and right arguments interact!"
+                    )
+                ]
+        }
+
+
+isInt : S.ErrorType -> Bool
+isInt tipe =
+    when tipe is
+        S.EType { home = home, name = name, args = [] } ->
+            TD.isInt home name
+
+        _ ->
+            False
+
+
+isNumeric : S.ErrorType -> Bool
+isNumeric tipe =
+    when tipe is
+        S.EType { home = home, name = name, args = [] } ->
+            if home == S.basics then
+                Array.member
+                    name
+                    [ "Int"
+                    , "Float"
+                    , "Int64"
+                    , "UInt32"
+                    , "UInt64"
+                    , "BigInt"
+                    , "Float32"
+                    , "Int8"
+                    , "UInt8"
+                    , "Int16"
+                    , "UInt16"
+                    ]
+
+            else
+                when tipe is
+                    S.EAlias { real = real } ->
+                        isNumeric real
+
+                    _ ->
+                        False
+
+        S.EAlias { real = real } ->
+            isNumeric real
+
+        _ ->
+            False
+
+
+isFloat : S.ErrorType -> Bool
+isFloat tipe =
+    when tipe is
+        S.EType { home = home, name = name, args = [] } ->
+            TD.isFloat home name
+
+        _ ->
+            False
+
+
+isString : S.ErrorType -> Bool
+isString tipe =
+    when tipe is
+        S.EType { home = home, name = name, args = [] } ->
+            TD.isString home name
+
+        _ ->
+            False
+
+
+isArray : S.ErrorType -> Bool
+isArray tipe =
+    when tipe is
+        S.EType { home = home, name = name, args = [ _ ] } ->
+            TD.isArray home name
+
+        _ ->
+            False
+
+
+toAppendType : S.ErrorType -> AppendType
+toAppendType tipe =
+    when tipe is
+        S.EType { home = home, name = name } ->
+            if TD.isInt home name then
+                ANumber
+                    { doc1 = D.text "Int"
+                    , doc2 = D.text "String.fromInt"
+                    }
+
+            else if TD.isFloat home name then
+                ANumber
+                    { doc1 = D.text "Float"
+                    , doc2 = D.text "String.fromFloat"
+                    }
+
+            else if TD.isString home name then
+                AString
+
+            else if TD.isArray home name then
+                AArray
+
+            else
+                when tipe is
+                    S.EFlexSuper _ ->
+                        ANumber
+                            { doc1 = D.text "number"
+                            , doc2 = D.text "String.fromInt"
+                            }
+
+                    _ ->
+                        AOther
+
+        S.EFlexSuper _ ->
+            ANumber
+                { doc1 = D.text "number"
+                , doc2 = D.text "String.fromInt"
+                }
+
+        _ ->
+            AOther
+
+
+badAppendLeft : RT.Localizer -> S.Category -> S.ErrorType -> S.ErrorType -> { first : Doc, second : Doc }
+badAppendLeft localizer category tipe expected =
+    when toAppendType tipe is
+        ANumber { doc1 = thing, doc2 = stringFromThing } ->
+            { first =
+                D.fillSep
+                    [ D.text "The"
+                    , D.text "(++)"
+                    , D.text "operator"
+                    , D.text "can"
+                    , D.text "append"
+                    , D.text "Array"
+                    , D.text "and"
+                    , D.text "String"
+                    , D.text "values,"
+                    , D.text "but"
+                    , D.text "not"
+                    , D.dullyellow thing
+                    , D.text "values"
+                    , D.text "like"
+                    , D.text "this:"
+                    ]
+            , second =
+                D.fillSep
+                    [ D.text "Try"
+                    , D.text "using"
+                    , D.green stringFromThing
+                    , D.text "to"
+                    , D.text "turn"
+                    , D.text "it"
+                    , D.text "into"
+                    , D.text "a"
+                    , D.text "String?"
+                    , D.text "Or"
+                    , D.text "put"
+                    , D.text "it"
+                    , D.text "in"
+                    , D.text "[]"
+                    , D.text "to"
+                    , D.text "make"
+                    , D.text "it"
+                    , D.text "an"
+                    , D.text "array?"
+                    ]
+            }
+
+        _ ->
+            { first = RD.reflow "The (++) operator cannot append this type of value:"
+            , second =
+                loneType
+                    localizer
+                    tipe
+                    expected
+                    (RD.reflow (addCategory "I am seeing" category))
+                    [ D.fillSep
+                        [ D.text "But"
+                        , D.text "the"
+                        , D.text "(++)"
+                        , D.text "operator"
+                        , D.text "is"
+                        , D.text "only"
+                        , D.text "for"
+                        , D.text "appending"
+                        , D.dullyellow (D.text "Array")
+                        , D.text "and"
+                        , D.dullyellow (D.text "String")
+                        , D.text "values."
+                        , D.text "Maybe"
+                        , D.text "put"
+                        , D.text "this"
+                        , D.text "value"
+                        , D.text "in"
+                        , D.text "[]"
+                        , D.text "to"
+                        , D.text "make"
+                        , D.text "it"
+                        , D.text "an"
+                        , D.text "array?"
+                        ]
+                    ]
+            }
+
+
+badAppendRight : RT.Localizer -> S.Category -> S.ErrorType -> S.ErrorType -> RightDocs
+badAppendRight localizer category tipe expected =
+    when { first = toAppendType expected, second = toAppendType tipe } is
+        { first = AString, second = ANumber { doc1 = thing, doc2 = stringFromThing } } ->
+            EmphRight
+                { first =
+                    D.fillSep
+                        [ D.text "I"
+                        , D.text "thought"
+                        , D.text "I"
+                        , D.text "was"
+                        , D.text "appending"
+                        , D.dullyellow (D.text "String")
+                        , D.text "values"
+                        , D.text "here,"
+                        , D.text "not"
+                        , D.dullyellow thing
+                        , D.text "values"
+                        , D.text "like"
+                        , D.text "this:"
+                        ]
+                , second =
+                    D.fillSep
+                        [ D.text "Try"
+                        , D.text "using"
+                        , D.green stringFromThing
+                        , D.text "to"
+                        , D.text "turn"
+                        , D.text "it"
+                        , D.text "into"
+                        , D.text "a"
+                        , D.text "string?"
+                        ]
+                }
+
+        { first = AArray, second = ANumber { doc1 = thing } } ->
+            EmphRight
+                { first =
+                    D.fillSep
+                        [ D.text "I"
+                        , D.text "thought"
+                        , D.text "I"
+                        , D.text "was"
+                        , D.text "appending"
+                        , D.dullyellow (D.text "Array")
+                        , D.text "values"
+                        , D.text "here,"
+                        , D.text "not"
+                        , D.dullyellow thing
+                        , D.text "values"
+                        , D.text "like"
+                        , D.text "this:"
+                        ]
+                , second = RD.reflow "Try putting it in [] to make it an array?"
+                }
+
+        { first = AString, second = AArray } ->
+            EmphBoth
+                { first = RD.reflow "The (++) operator needs the same type of value on both sides:"
+                , second =
+                    D.fillSep
+                        [ D.text "I"
+                        , D.text "see"
+                        , D.text "a"
+                        , D.dullyellow (D.text "String")
+                        , D.text "on"
+                        , D.text "the"
+                        , D.text "left"
+                        , D.text "and"
+                        , D.text "a"
+                        , D.dullyellow (D.text "Array")
+                        , D.text "on"
+                        , D.text "the"
+                        , D.text "right."
+                        , D.text "Which"
+                        , D.text "should"
+                        , D.text "it"
+                        , D.text "be?"
+                        , D.text "Does"
+                        , D.text "the"
+                        , D.text "string"
+                        , D.text "need"
+                        , D.text "[]"
+                        , D.text "around"
+                        , D.text "it"
+                        , D.text "to"
+                        , D.text "become"
+                        , D.text "an"
+                        , D.text "array?"
+                        ]
+                }
+
+        { first = AArray, second = AString } ->
+            EmphBoth
+                { first = RD.reflow "The (++) operator needs the same type of value on both sides:"
+                , second =
+                    D.fillSep
+                        [ D.text "I"
+                        , D.text "see"
+                        , D.text "an"
+                        , D.dullyellow (D.text "Array")
+                        , D.text "on"
+                        , D.text "the"
+                        , D.text "left"
+                        , D.text "and"
+                        , D.text "a"
+                        , D.dullyellow (D.text "String")
+                        , D.text "on"
+                        , D.text "the"
+                        , D.text "right."
+                        , D.text "Which"
+                        , D.text "should"
+                        , D.text "it"
+                        , D.text "be?"
+                        , D.text "Does"
+                        , D.text "the"
+                        , D.text "string"
+                        , D.text "need"
+                        , D.text "[]"
+                        , D.text "around"
+                        , D.text "it"
+                        , D.text "to"
+                        , D.text "become"
+                        , D.text "an"
+                        , D.text "array?"
+                        ]
+                }
+
+        _ ->
+            EmphBoth
+                { first = RD.reflow "The (++) operator cannot append these two values:"
+                , second =
+                    typeComparison
+                        localizer
+                        expected
+                        tipe
+                        "I already figured out that the left side of (++) is:"
+                        (addCategory "But this clashes with the right side, which is" category)
+                        []
+                }
+
+
+badCast : String -> ThisThenThat -> RightDocs
+badCast op thisThenThat =
+    EmphBoth
+        { first =
+            RD.reflow
+                ("I need both sides of (" ++ op ++ ") to be the exact same type. Both Int or both Float.")
+        , second =
+            let
+                anInt =
+                    [ D.text "an", D.dullyellow (D.text "Int") ]
+
+                aFloat =
+                    [ D.text "a", D.dullyellow (D.text "Float") ]
+
+                toFloat =
+                    D.green (D.text "toFloat")
+
+                round =
+                    D.green (D.text "Math.round")
+            in
+            when thisThenThat is
+                FloatInt ->
+                    badCastHelp aFloat anInt round toFloat
+
+                IntFloat ->
+                    badCastHelp anInt aFloat toFloat round
+        }
+
+
+badCastHelp : Array Doc -> Array Doc -> Doc -> Doc -> Doc
+badCastHelp anInt aFloat toFloat round =
+    RD.stack
+        [ D.fillSep
+            ([ D.text "But", D.text "I", D.text "see" ]
+                ++ anInt
+                ++ [ D.text "on", D.text "the", D.text "left", D.text "and" ]
+                ++ aFloat
+                ++ [ D.text "on", D.text "the", D.text "right." ]
+            )
+        , D.fillSep
+            [ D.text "Use"
+            , toFloat
+            , D.text "on"
+            , D.text "the"
+            , D.text "left"
+            , D.text "(or"
+            , round
+            , D.text "on"
+            , D.text "the"
+            , D.text "right)"
+            , D.text "to"
+            , D.text "make"
+            , D.text "both"
+            , D.text "sides"
+            , D.text "match!"
+            ]
+        , RD.link
+            "Note"
+            "Read"
+            "implicit-casts"
+            "to learn why Geng does not implicitly convert Ints to Floats."
+        ]
+
+
+badStringAdd : { first : Doc, second : Doc }
+badStringAdd =
+    { first =
+        D.fillSep
+            [ D.text "I"
+            , D.text "cannot"
+            , D.text "do"
+            , D.text "addition"
+            , D.text "with"
+            , D.dullyellow (D.text "String")
+            , D.text "values"
+            , D.text "like"
+            , D.text "this"
+            , D.text "one:"
+            ]
+    , second =
+        RD.stack
+            [ D.fillSep
+                [ D.text "The"
+                , D.text "(+)"
+                , D.text "operator"
+                , D.text "only"
+                , D.text "works"
+                , D.text "with"
+                , D.dullyellow (D.text "Int")
+                , D.text "and"
+                , D.dullyellow (D.text "Float")
+                , D.text "values."
+                ]
+            , RD.toFancyHint
+                [ D.text "Switch"
+                , D.text "to"
+                , D.text "the"
+                , D.green (D.text "(++)")
+                , D.text "operator"
+                , D.text "to"
+                , D.text "append"
+                , D.text "strings!"
+                ]
+            ]
+    }
+
+
+badArrayAdd : RT.Localizer -> S.Category -> String -> S.ErrorType -> S.ErrorType -> { first : Doc, second : Doc }
+badArrayAdd localizer category direction tipe expected =
+    { first = D.text "I cannot do addition with array:"
+    , second =
+        loneType
+            localizer
+            tipe
+            expected
+            (RD.reflow (addCategory ("The " ++ direction ++ " side of (+) is") category))
+            [ D.fillSep
+                [ D.text "But"
+                , D.text "(+)"
+                , D.text "only"
+                , D.text "works"
+                , D.text "with"
+                , D.dullyellow (D.text "Int")
+                , D.text "and"
+                , D.dullyellow (D.text "Float")
+                , D.text "values."
+                ]
+            , RD.toFancyHint
+                [ D.text "Switch"
+                , D.text "to"
+                , D.text "the"
+                , D.green (D.text "(++)")
+                , D.text "operator"
+                , D.text "to"
+                , D.text "append"
+                , D.text "arrays!"
+                ]
+            ]
+    }
+
+
+badArrayMul : RT.Localizer -> S.Category -> String -> S.ErrorType -> S.ErrorType -> { first : Doc, second : Doc }
+badArrayMul localizer category direction tipe expected =
+    badMath
+        localizer
+        category
+        "Multiplication"
+        direction
+        "*"
+        tipe
+        expected
+        [ RD.toFancyHint
+            [ D.text "Maybe"
+            , D.text "you"
+            , D.text "want"
+            , D.green (D.text "Array.repeat")
+            , D.text "to"
+            , D.text "build"
+            , D.text "an"
+            , D.text "array"
+            , D.text "of"
+            , D.text "repeated"
+            , D.text "values?"
+            ]
+        ]
+
+
+badMath : RT.Localizer -> S.Category -> String -> String -> String -> S.ErrorType -> S.ErrorType -> Array Doc -> { first : Doc, second : Doc }
+badMath localizer category operation direction op tipe expected otherHints =
+    if isNumeric tipe && isNumeric expected then
+        { first = RD.reflow ("The two sides of (" ++ op ++ ") are different numeric types:")
+        , second =
+            typeComparison
+                localizer
+                tipe
+                expected
+                (addCategory ("The " ++ direction ++ " side of (" ++ op ++ ") is") category)
+                "But the other side is:"
+                [ RD.reflow
+                    "Arithmetic needs both sides to be the same type, and Geng never converts between numeric types for you. A value defined without an annotation and without arguments has one numeric type, the one its first use gives it."
+                , RD.toSimpleHint
+                    "Give the value a type annotation, write one value per type, or convert explicitly with a function from the module named after the type, like `UInt64.fromInt` or `Int64.toInt`."
+                ]
+        }
+
+    else
+        { first = RD.reflow (operation ++ " does not work with this value:")
+        , second =
+            loneType
+                localizer
+                tipe
+                expected
+                (RD.reflow (addCategory ("The " ++ direction ++ " side of (" ++ op ++ ") is") category))
+                ([ D.fillSep
+                    [ D.text "But"
+                    , D.append (D.text "(") (D.append (RD.fromChars op) (D.text ")"))
+                    , D.text "only"
+                    , D.text "works"
+                    , D.text "with"
+                    , D.text "a"
+                    , D.text "type"
+                    , D.text "in"
+                    , D.append (D.dullyellow (D.text "`Num`")) (D.text ",")
+                    , D.text "such"
+                    , D.text "as"
+                    , D.append (D.dullyellow (D.text "Int")) (D.text ",")
+                    , D.dullyellow (D.text "Float")
+                    , D.text "or"
+                    , D.append (D.dullyellow (D.text "UInt64")) (D.text ".")
+                    ]
+                 ]
+                    ++ otherHints
+                )
+        }
+
+
+badFDiv : RT.Localizer -> Doc -> S.ErrorType -> S.ErrorType -> { first : Doc, second : Doc }
+badFDiv localizer direction tipe expected =
+    { first = RD.reflow "The (/) operator is specifically for floating-point division:"
+    , second =
+        if isInt tipe then
+            RD.stack
+                [ D.fillSep
+                    [ D.text "The"
+                    , direction
+                    , D.text "side"
+                    , D.text "of"
+                    , D.text "(/)"
+                    , D.text "must"
+                    , D.text "be"
+                    , D.text "a"
+                    , D.append (D.dullyellow (D.text "Float")) (D.text ",")
+                    , D.text "but"
+                    , D.text "I"
+                    , D.text "am"
+                    , D.text "seeing"
+                    , D.text "an"
+                    , D.append (D.dullyellow (D.text "Int")) (D.text ".")
+                    , D.text "I"
+                    , D.text "recommend:"
+                    ]
+                , D.vcat
+                    [ D.append
+                        (D.green (D.text "toFloat"))
+                        (D.append (D.text " for explicit conversions     ") (D.black (D.text "(toFloat 5 / 2) == 2.5")))
+                    , D.append
+                        (D.green (D.text "(//)   "))
+                        (D.append (D.text " for integer division         ") (D.black (D.text "(5 // 2)        == 2")))
+                    ]
+                , RD.link
+                    "Note"
+                    "Read"
+                    "implicit-casts"
+                    "to learn why Geng does not implicitly convert Ints to Floats."
+                ]
+
+        else
+            loneType
+                localizer
+                tipe
+                expected
+                (D.fillSep
+                    [ D.text "The"
+                    , direction
+                    , D.text "side"
+                    , D.text "of"
+                    , D.text "(/)"
+                    , D.text "must"
+                    , D.text "be"
+                    , D.text "a"
+                    , D.append (D.dullyellow (D.text "Float")) (D.text ",")
+                    , D.text "but"
+                    , D.text "instead"
+                    , D.text "I"
+                    , D.text "am"
+                    , D.text "seeing:"
+                    ]
+                )
+                []
+    }
+
+
+badIDiv : RT.Localizer -> Doc -> S.ErrorType -> S.ErrorType -> { first : Doc, second : Doc }
+badIDiv localizer direction tipe expected =
+    { first = RD.reflow "The (//) operator is specifically for integer division:"
+    , second =
+        if isFloat tipe then
+            RD.stack
+                [ D.fillSep
+                    [ D.text "The"
+                    , direction
+                    , D.text "side"
+                    , D.text "of"
+                    , D.text "(//)"
+                    , D.text "must"
+                    , D.text "be"
+                    , D.text "an"
+                    , D.append (D.dullyellow (D.text "Int")) (D.text ",")
+                    , D.text "but"
+                    , D.text "I"
+                    , D.text "am"
+                    , D.text "seeing"
+                    , D.text "a"
+                    , D.append (D.dullyellow (D.text "Float")) (D.text ".")
+                    , D.text "I"
+                    , D.text "recommend"
+                    , D.text "doing"
+                    , D.text "the"
+                    , D.text "conversion"
+                    , D.text "explicitly"
+                    , D.text "with"
+                    , D.text "one"
+                    , D.text "of"
+                    , D.text "these"
+                    , D.text "functions:"
+                    ]
+                , D.vcat
+                    [ D.append (D.green (D.text "Math.round")) (D.text " 3.5     == 4")
+                    , D.append (D.green (D.text "Math.floor")) (D.text " 3.5     == 3")
+                    , D.append (D.green (D.text "Math.ceiling")) (D.text " 3.5   == 4")
+                    , D.append (D.green (D.text "Math.truncate")) (D.text " 3.5  == 3")
+                    ]
+                , RD.link
+                    "Note"
+                    "Read"
+                    "implicit-casts"
+                    "to learn why Geng does not implicitly convert Ints to Floats."
+                ]
+
+        else
+            loneType
+                localizer
+                tipe
+                expected
+                (D.fillSep
+                    [ D.text "The"
+                    , direction
+                    , D.text "side"
+                    , D.text "of"
+                    , D.text "(//)"
+                    , D.text "must"
+                    , D.text "be"
+                    , D.text "an"
+                    , D.append (D.dullyellow (D.text "Int")) (D.text ",")
+                    , D.text "but"
+                    , D.text "instead"
+                    , D.text "I"
+                    , D.text "am"
+                    , D.text "seeing:"
+                    ]
+                )
+                []
+    }
+
+
+badBool : RT.Localizer -> Doc -> Doc -> S.ErrorType -> S.ErrorType -> { first : Doc, second : Doc }
+badBool localizer op direction tipe expected =
+    { first = RD.reflow "I am struggling with this boolean operation:"
+    , second =
+        loneType
+            localizer
+            tipe
+            expected
+            (D.fillSep
+                [ D.text "Both"
+                , D.text "sides"
+                , D.text "of"
+                , D.append (D.text "(") (D.append op (D.text ")"))
+                , D.text "must"
+                , D.text "be"
+                , D.dullyellow (D.text "Bool")
+                , D.text "values,"
+                , D.text "but"
+                , D.text "the"
+                , direction
+                , D.text "side"
+                , D.text "is:"
+                ]
+            )
+            []
+    }
+
+
+badCompLeft : RT.Localizer -> S.Category -> String -> String -> S.ErrorType -> S.ErrorType -> { first : Doc, second : Doc }
+badCompLeft localizer category op direction tipe expected =
+    { first = RD.reflow "I cannot do a comparison with this value:"
+    , second =
+        loneType
+            localizer
+            tipe
+            expected
+            (RD.reflow (addCategory ("The " ++ direction ++ " side of (" ++ op ++ ") is") category))
+            [ D.fillSep
+                [ D.text "But"
+                , D.append (D.text "(") (D.append (RD.fromChars op) (D.text ")"))
+                , D.text "only"
+                , D.text "works"
+                , D.text "on"
+                , D.append (D.dullyellow (D.text "Int")) (D.text ",")
+                , D.append (D.dullyellow (D.text "Float")) (D.text ",")
+                , D.append (D.dullyellow (D.text "Char")) (D.text ",")
+                , D.text "and"
+                , D.dullyellow (D.text "String")
+                , D.text "values."
+                , D.text "It"
+                , D.text "can"
+                , D.text "work"
+                , D.text "on"
+                , D.text "arrays"
+                , D.text "of"
+                , D.text "comparable"
+                , D.text "values"
+                , D.text "as"
+                , D.text "well,"
+                , D.text "but"
+                , D.text "it"
+                , D.text "is"
+                , D.text "usually"
+                , D.text "better"
+                , D.text "to"
+                , D.text "find"
+                , D.text "a"
+                , D.text "different"
+                , D.text "path."
+                ]
+            ]
+    }
+
+
+badCompRight : RT.Localizer -> String -> S.ErrorType -> S.ErrorType -> RightDocs
+badCompRight localizer op tipe expected =
+    EmphBoth
+        { first = RD.reflow ("I need both sides of (" ++ op ++ ") to be the same type:")
+        , second =
+            typeComparison
+                localizer
+                expected
+                tipe
+                ("The left side of (" ++ op ++ ") is:")
+                "But the right side is:"
+                [ RD.reflow ("I cannot compare different types though! Which side of (" ++ op ++ ") is the problem?") ]
+        }
+
+
+badEquality : RT.Localizer -> String -> S.ErrorType -> S.ErrorType -> RightDocs
+badEquality localizer op tipe expected =
+    EmphBoth
+        { first = RD.reflow ("I need both sides of (" ++ op ++ ") to be the same type:")
+        , second =
+            typeComparison
+                localizer
+                expected
+                tipe
+                ("The left side of (" ++ op ++ ") is:")
+                "But the right side is:"
+                [ if isFloat tipe || isFloat expected then
+                    RD.toSimpleNote
+                        "Equality on floats is not 100% reliable due to the design of IEEE 754. I recommend a check like (abs (x - y) < 0.0001) instead."
+
+                  else
+                    RD.reflow "Different types can never be equal though! Which side is messed up?"
+                ]
+        }
+
+
+toTooGeneralReport : Code.Source -> Region -> String -> String -> Report
+toTooGeneralReport source region name variable =
+    { title = "ANNOTATION TOO GENERAL"
+    , region = region
+    , message =
+        Code.toSnippet
+            source
+            region
+            Nothing
+            { before =
+                RD.reflow
+                    ("The type annotation for `" ++ name ++ "` says it works for any type `" ++ variable ++ "`:")
+            , after =
+                RD.stack
+                    [ RD.reflow
+                        ("But its definition uses something from outside the `let` whose type is not general: it is one type for the whole of the enclosing definition, so `"
+                            ++ name
+                            ++ "` can only ever be that one type."
+                        )
+                    , RD.toSimpleNote
+                        "A type variable in an annotation inside a `let` is a new one: it is not the same as a variable of the same name in the enclosing annotation, so it cannot stand for a type that definition already fixed. Remove this annotation and I will work the type out, or write the type itself if it is a concrete one."
+                    ]
+            }
+    }
+
+
+toInfiniteReport : Code.Source -> RT.Localizer -> Region -> String -> S.ErrorType -> Report
+toInfiniteReport source localizer region name overallType =
+    { title = "INFINITE TYPE"
+    , region = region
+    , message =
+        Code.toSnippet
+            source
+            region
+            Nothing
+            { before = RD.reflow ("I am inferring a weird self-referential type for " ++ name ++ ":")
+            , after =
+                RD.stack
+                    [ RD.reflow
+                        "Here is my best effort at writing down the type. You will see ∞ for parts of the type that repeat something already printed out infinitely."
+                    , D.indent 4 (D.dullyellow (TD.toDoc localizer RT.None overallType))
+                    , RD.reflowLink
+                        "Staring at this type is usually not so helpful, so I recommend reading the hints at"
+                        "infinite-type"
+                        "to get unstuck!"
+                    ]
+            }
+    }
+
+
+wantedType : E.Expected S.ErrorType -> S.ErrorType
+wantedType expected =
+    when expected is
+        E.NoExpectation t ->
+            t
+
+        E.FromContext { tipe = t } ->
+            t
+
+        E.FromAnnotation { tipe = t } ->
+            t
+
+
+toNominalReport : Code.Source -> RT.Localizer -> E.Nominals -> Region -> S.Category -> E.Expected S.ErrorType -> E.NominalMismatch -> Report
+toNominalReport arg1_ arg2_ arg3_ arg4_ arg5_ arg6_ arg7_ =
+    when arg7_ is
+        { alias = { first = home, second = name }, other = other, wanted = wanted } ->
+            let
+                alias_ =
+                    name
+
+                quoted =
+                    "`" ++ alias_ ++ "`"
+
+                title =
+                    if wanted then
+                        "REFINED TYPE NEEDED"
+
+                    else
+                        "RECORD NEEDED"
+
+                { first = region, second = highlight } =
+                    when arg6_ is
+                        E.FromContext { region = r } ->
+                            { first = r
+                            , second = Just arg4_
+                            }
+
+                        _ ->
+                            { first = arg4_
+                            , second = Nothing
+                            }
+
+                otherDoc =
+                    D.indent 4 (D.dullyellow (TD.toDoc arg2_ RT.None other))
+
+                intro =
+                    when { first = arg6_, second = wanted } is
+                        { first = E.FromContext { context = E.CallArg { callee = S.FuncName f } }, second = True } ->
+                            "`" ++ f ++ "` needs " ++ article_p ++ quoted ++ ", but this argument is a record of the same shape:"
+
+                        { first = E.FromAnnotation { name = f }, second = True } ->
+                            "The type of `"
+                                ++ f
+                                ++ "` says this is "
+                                ++ article_p
+                                ++ quoted
+                                ++ ", but it is a record of the same shape:"
+
+                        { second = True } ->
+                            "This is used as " ++ article_p ++ quoted ++ ", but it is a record of the same shape:"
+
+                        { first = E.FromContext { context = E.CallArg { callee = S.FuncName f } }, second = False } ->
+                            "`" ++ f ++ "` needs a record, but this argument is " ++ article_p ++ quoted ++ ":"
+
+                        { second = False } ->
+                            "This is used as a record, but it is " ++ article_p ++ quoted ++ ":"
+
+                article_p =
+                    if Array.member (String.takeFirst 1 (String.map toLower alias_)) [ "a", "e", "i", "o", "u" ] then
+                        "an "
+
+                    else
+                        "a "
+
+                origin =
+                    when arg5_ is
+                        S.CallResult (S.FuncName f) ->
+                            Just ("`" ++ f ++ "` answers")
+
+                        S.Local x ->
+                            Just ("`" ++ shownLocal x ++ "` is")
+
+                        S.Foreign x ->
+                            Just ("`" ++ x ++ "` is")
+
+                        _ ->
+                            Nothing
+
+                fields =
+                    when S.iteratedDealiasError other is
+                        S.ERecord { fields = fs } ->
+                            Dict.keys fs
+
+                        _ ->
+                            []
+
+                built var =
+                    "{ " ++ String.join ", " (Array.map (\f -> f ++ " = " ++ var ++ "." ++ f) fields) ++ " }"
+
+                keeps =
+                    when findWithDefault Nothing { first = home, second = name } (.invariants arg3_) is
+                        Just invariant ->
+                            [ RD.reflow (capital article_p ++ quoted ++ " is more than its shape: every one must keep")
+                            , D.indent 4 (D.dullyellow (RD.fromChars invariant))
+                            , RD.reflow
+                                ("and a record becomes "
+                                    ++ article_p
+                                    ++ quoted
+                                    ++ " only where it is built as one, so that this can be checked there."
+                                )
+                            ]
+
+                        Nothing ->
+                            [ RD.reflow
+                                (capital article_p
+                                    ++ quoted
+                                    ++ " is more than its shape: what its fields' elements must be holds of every one, and a record becomes "
+                                    ++ article_p
+                                    ++ quoted
+                                    ++ " only where it is built as one, so that this can be checked there."
+                                )
+                            ]
+
+                hint =
+                    when arg5_ is
+                        S.CallResult (S.FuncName f) ->
+                            if Dict.member f (.own arg3_) then
+                                [ RD.reflow
+                                    ("Hint: If `"
+                                        ++ f
+                                        ++ "` makes "
+                                        ++ article_p
+                                        ++ quoted
+                                        ++ ", say so in its type, so that it answers "
+                                        ++ article_p
+                                        ++ quoted
+                                        ++ " and its record is checked where it is built, inside `"
+                                        ++ f
+                                        ++ "`."
+                                    )
+                                ]
+
+                            else
+                                when arg5_ is
+                                    S.Local x ->
+                                        if not (Array.isEmpty fields) then
+                                            [ RD.reflow
+                                                ("Hint: Build " ++ article_p ++ quoted ++ " from it, and the check happens where you build it:")
+                                            , D.indent 4 (D.dullyellow (RD.fromChars (built (shownLocal x))))
+                                            ]
+
+                                        else if not (Array.isEmpty fields) then
+                                            [ RD.reflow
+                                                ("Hint: Build " ++ article_p ++ quoted ++ " from it, and the check happens where you build it:")
+                                            , D.indent 4 (D.dullyellow (RD.fromChars (built "r")))
+                                            , RD.reflow
+                                                (when arg5_ is
+                                                    S.CallResult (S.FuncName f2) ->
+                                                        "where `r` is what `" ++ f2 ++ "` answers."
+
+                                                    _ ->
+                                                        "where `r` is the record."
+                                                )
+                                            ]
+
+                                        else
+                                            []
+
+                                    _ ->
+                                        if not (Array.isEmpty fields) then
+                                            [ RD.reflow
+                                                ("Hint: Build " ++ article_p ++ quoted ++ " from it, and the check happens where you build it:")
+                                            , D.indent 4 (D.dullyellow (RD.fromChars (built "r")))
+                                            , RD.reflow
+                                                (when arg5_ is
+                                                    S.CallResult (S.FuncName f2) ->
+                                                        "where `r` is what `" ++ f2 ++ "` answers."
+
+                                                    _ ->
+                                                        "where `r` is the record."
+                                                )
+                                            ]
+
+                                        else
+                                            []
+
+                        S.Local x ->
+                            if not (Array.isEmpty fields) then
+                                [ RD.reflow
+                                    ("Hint: Build " ++ article_p ++ quoted ++ " from it, and the check happens where you build it:")
+                                , D.indent 4 (D.dullyellow (RD.fromChars (built (shownLocal x))))
+                                ]
+
+                            else if not (Array.isEmpty fields) then
+                                [ RD.reflow
+                                    ("Hint: Build " ++ article_p ++ quoted ++ " from it, and the check happens where you build it:")
+                                , D.indent 4 (D.dullyellow (RD.fromChars (built "r")))
+                                , RD.reflow
+                                    (when arg5_ is
+                                        S.CallResult (S.FuncName f) ->
+                                            "where `r` is what `" ++ f ++ "` answers."
+
+                                        _ ->
+                                            "where `r` is the record."
+                                    )
+                                ]
+
+                            else
+                                []
+
+                        _ ->
+                            if not (Array.isEmpty fields) then
+                                [ RD.reflow
+                                    ("Hint: Build " ++ article_p ++ quoted ++ " from it, and the check happens where you build it:")
+                                , D.indent 4 (D.dullyellow (RD.fromChars (built "r")))
+                                , RD.reflow
+                                    (when arg5_ is
+                                        S.CallResult (S.FuncName f) ->
+                                            "where `r` is what `" ++ f ++ "` answers."
+
+                                        _ ->
+                                            "where `r` is the record."
+                                    )
+                                ]
+
+                            else
+                                []
+
+                details =
+                    if wanted then
+                        Maybe.withDefault [] (Maybe.map (\o -> [ RD.reflow (o ++ ":"), otherDoc ]) origin) ++ keeps ++ hint
+
+                    else
+                        [ RD.reflow
+                            (quoted
+                                ++ " is a type of its own, and is not a record of its shape: take what you need from its fields, "
+                                ++ built "s"
+                                ++ " with `s` the "
+                                ++ quoted
+                                ++ "."
+                            )
+                        ]
+
+                capital word =
+                    when String.popFirst word is
+                        Just { first = c, rest = rest } ->
+                            String.fromChar (toUpper c) ++ rest
+
+                        Nothing ->
+                            ""
+            in
+            { title = title
+            , region = arg4_
+            , message =
+                Code.toSnippet
+                    arg1_
+                    region
+                    highlight
+                    { before = RD.reflow intro
+                    , after = RD.stack details
+                    }
+            }
+
+
+-- WHAT IS PORTED BY HAND
+
+
+{-| The classes as a reader writes them. The Haskell's `Super` is a list
+of classes, in `Type.Class`'s order, and the solver's is their bits. -}
+classNames : S.Classes -> String
+classNames super =
+    when Array.map (\c -> "`" ++ (S.toDeclared c).name ++ "`") (S.classList super) is
+        [] ->
+            "no class"
+
+        [ one ] ->
+            one
+
+        names ->
+            String.join ", " (Array.dropLast 1 names) ++ " and " ++ (Array.last names |> Maybe.withDefault "")
+
+
+{-| D146's case, when the variable's own classes are not enough. -}
+alsoNeeds : S.Classes -> S.Classes -> String -> Array Doc
+alsoNeeds want have var =
+    if S.entailedBy have want then
+        []
+
+    else
+        let
+            constraint c =
+                (S.toDeclared c).name ++ " " ++ var
+        in
+        [ RD.toSimpleHint
+            ("At a type variable one class does not bring another with it, even where every"
+                ++ " type in one is in the other. A definition that needs both writes both: `("
+                ++ String.join ", " (Array.map constraint (S.classList (S.union have want)))
+                ++ ") =>`."
+            )
+        ]
+
+
+badFlexFlexSuper : S.Classes -> S.Classes -> Array Doc
+badFlexFlexSuper s1 s2 =
+    [ RD.toSimpleHint ("No type is in all of " ++ classNames (S.union s1 s2) ++ ".") ]
+
+
+{-| Where two types differ only in a nominal alias, the first such place,
+walking both at once. -}
+nominalMismatch : E.Nominals -> S.ErrorType -> S.ErrorType -> Maybe E.NominalMismatch
+nominalMismatch nominals actual expected =
+    let
+        a =
+            nominal nominals actual
+
+        e =
+            nominal nominals expected
+    in
+    if a /= e && sameShape nominals (body actual) (body expected) then
+        when e is
+            Just alias ->
+                Just { alias = alias, other = actual, wanted = True }
+
+            Nothing ->
+                when a is
+                    Just alias ->
+                        Just { alias = alias, other = expected, wanted = False }
+
+                    Nothing ->
+                        Nothing
+
+    else
+        when { x = plain nominals actual, y = plain nominals expected } is
+            { x = S.ELambda l1, y = S.ELambda l2 } ->
+                firstJust (Array.map2 (nominalMismatch nominals) ([ l1.arg, l1.result ] ++ l1.more) ([ l2.arg, l2.result ] ++ l2.more))
+
+            { x = S.EType t1, y = S.EType t2 } ->
+                if S.sameHome t1.home t2.home && t1.name == t2.name then
+                    firstJust (Array.map2 (nominalMismatch nominals) t1.args t2.args)
+
+                else
+                    Nothing
+
+            { x = S.ERecord r1, y = S.ERecord r2 } ->
+                firstJust (intersectionWith (nominalMismatch nominals) r1.fields r2.fields)
+
+            _ ->
+                Nothing
+
+
+isNominal : E.Nominals -> Can.ModuleName -> String -> Bool
+isNominal nominals home name =
+    Dict.member { first = home, second = name } nominals.invariants
+
+
+nominal : E.Nominals -> S.ErrorType -> Maybe { first : Can.ModuleName, second : String }
+nominal nominals t =
+    when t is
+        S.EAlias a ->
+            if isNominal nominals a.home a.name then
+                Just { first = a.home, second = a.name }
+
+            else
+                nominal nominals a.real
+
+        _ ->
+            Nothing
+
+
+plain : E.Nominals -> S.ErrorType -> S.ErrorType
+plain nominals t =
+    when t is
+        S.EAlias a ->
+            if not (isNominal nominals a.home a.name) then
+                plain nominals a.real
+
+            else
+                t
+
+        _ ->
+            t
+
+
+body : S.ErrorType -> S.ErrorType
+body t =
+    when t is
+        S.EAlias a ->
+            body a.real
+
+        _ ->
+            t
+
+
+{-| `Map.elems (Map.intersectionWith f m1 m2)`: in the order of the keys. -}
+intersectionWith : (a -> b -> c) -> Dict String a -> Dict String b -> Array c
+intersectionWith f m1 m2 =
+    Dict.foldl
+        (\k x acc ->
+            when Dict.get k m2 is
+                Just y ->
+                    Array.pushLast (f x y) acc
+
+                Nothing ->
+                    acc
+        )
+        []
+        m1
+
+
+firstJust : Array (Maybe a) -> Maybe a
+firstJust found =
+    Array.mapAndKeepJust identity found |> Array.first
+
+
+{-| Two types alike field for field, a nominal alias in either only alike
+the same alias. -}
+sameShape : E.Nominals -> S.ErrorType -> S.ErrorType -> Bool
+sameShape nominals a b =
+    when { x = a, y = b } is
+        { x = S.EAlias a1, y = S.EAlias a2 } ->
+            if S.sameHome a1.home a2.home && a1.name == a2.name then
+                True
+
+            else if isNominal nominals a1.home a1.name || isNominal nominals a2.home a2.name then
+                False
+
+            else
+                sameShape nominals a1.real a2.real
+
+        { x = S.EAlias a1 } ->
+            not (isNominal nominals a1.home a1.name) && sameShape nominals a1.real b
+
+        { y = S.EAlias a2 } ->
+            not (isNominal nominals a2.home a2.name) && sameShape nominals a a2.real
+
+        { x = S.ERecord r1, y = S.ERecord r2 } ->
+            Dict.keys r1.fields == Dict.keys r2.fields
+                && Array.all identity (intersectionWith (sameShape nominals) r1.fields r2.fields)
+                && sameExtension r1.ext r2.ext
+
+        { x = S.EType t1, y = S.EType t2 } ->
+            S.sameHome t1.home t2.home
+                && t1.name == t2.name
+                && Array.length t1.args == Array.length t2.args
+                && Array.all identity (Array.map2 (sameShape nominals) t1.args t2.args)
+
+        { x = S.ELambda l1, y = S.ELambda l2 } ->
+            Array.length l1.more == Array.length l2.more
+                && Array.all identity (Array.map2 (sameShape nominals) ([ l1.arg, l1.result ] ++ l1.more) ([ l2.arg, l2.result ] ++ l2.more))
+
+        { x = S.EFlexVar x, y = S.EFlexVar y } ->
+            x == y
+
+        { x = S.ERigidVar x, y = S.ERigidVar y } ->
+            x == y
+
+        { x = S.EFlexSuper x, y = S.EFlexSuper y } ->
+            x.name == y.name
+
+        { x = S.ERigidSuper x, y = S.ERigidSuper y } ->
+            x.name == y.name
+
+        _ ->
+            False
+
+
+sameExtension : S.Extension -> S.Extension -> Bool
+sameExtension e1 e2 =
+    when { x = e1, y = e2 } is
+        { x = S.Closed, y = S.Closed } ->
+            True
+
+        { x = S.FlexOpen x, y = S.FlexOpen y } ->
+            x == y
+
+        { x = S.RigidOpen x, y = S.RigidOpen y } ->
+            x == y
+
+        _ ->
+            False
+
+
+-- WHAT THE HASKELL'S LIBRARIES GAVE
+
+
+{-| `Map.toList`. -}
+toList : Dict k v -> Array { first : k, second : v }
+toList d =
+    Dict.foldr (\k v acc -> Array.pushFirst { first = k, second = v } acc) [] d
+
+
+{-| `Map.lookupMin`. -}
+lookupMin : Dict k v -> Maybe { first : k, second : v }
+lookupMin d =
+    Dict.first d |> Maybe.map (\e -> { first = e.key, second = e.value })
+
+
+{-| `Map.findWithDefault`. -}
+findWithDefault : Ord k => v -> k -> Dict k v -> v
+findWithDefault default k d =
+    Dict.get k d |> Maybe.withDefault default
+
+
+{-| `List.stripPrefix` of strings. -}
+stripPrefix : String -> String -> Maybe String
+stripPrefix prefix s =
+    if String.startsWith prefix s then
+        Just (String.dropFirst (String.count prefix) s)
+
+    else
+        Nothing
+
+
+toUpper : Char -> Char
+toUpper c =
+    when String.popFirst (String.toUpper (String.fromChar c)) is
+        Just { first, rest } ->
+            if String.isEmpty rest then
+                first
+
+            else
+                c
+
+        Nothing ->
+            c
+
+
+{-| GHC's `toLower`, as `Suggest.toLower` makes it. -}
+toLower : Char -> Char
+toLower c =
+    when String.popFirst (Suggest.toLower (String.fromChar c)) is
+        Just { first } ->
+            first
+
+        Nothing ->
+            c
+
+
+{-| `Index.toHuman`: the solver's indexes count from 0. -}
+toHuman : Int -> Int
+toHuman i =
+    i + 1

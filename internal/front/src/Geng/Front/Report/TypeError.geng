@@ -1,0 +1,249 @@
+module Geng.Front.Report.TypeError exposing
+    ( Context(..)
+    , Error(..)
+    , Expected(..)
+    , NominalMismatch
+    , Nominals
+    , PExpected(..)
+    , fromSolve
+    , nominals
+    )
+
+{-| The solver's errors as `Reporting/Error/Type.hs`'s reports read them
+(geng-lang `m4-self-host.md` §SH61). The solver has its own regions, four
+numbers, and a record update's fields as an array; here the regions are
+the reports' and the fields a `Dict`, as the Haskell's `Map` is. What
+holds no region, the categories, the other contexts and the types, is the
+solver's own.
+
+`Nominals` is `Reporting.Error.Type.Nominals`, and `nominals` is
+`Compile.nominals`, which makes it from the module and its imports.
+
+@docs Error, Expected, Context, PExpected, Nominals, NominalMismatch
+@docs fromSolve, nominals
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Interface as I
+import Geng.Solve.Type as S
+
+
+{-| `Reporting.Error.Type.Error`. -}
+type Error
+    = BadExpr { region : Can.Region, category : S.Category, tipe : S.ErrorType, expected : Expected S.ErrorType }
+    | BadPattern { region : Can.Region, category : S.PCategory, tipe : S.ErrorType, expected : PExpected S.ErrorType }
+    | InfiniteType { region : Can.Region, name : String, tipe : S.ErrorType }
+    | AnnotationTooGeneral { region : Can.Region, name : String, var : String }
+
+
+{-| -}
+type Expected t
+    = NoExpectation t
+    | FromContext { region : Can.Region, context : Context, tipe : t }
+    | FromAnnotation { name : String, arity : Int, sub : S.SubContext, tipe : t }
+
+
+{-| -}
+type Context
+    = ArrayEntry Int
+    | Negate
+    | OpLeft String
+    | OpRight String
+    | IfCondition
+    | IfBranch Int
+    | CaseBranch Int
+    | CallArity { callee : S.MaybeName, arity : Int }
+    | CallArg { callee : S.MaybeName, index : Int }
+    | RecordAccess { recordRegion : Can.Region, record : Maybe String, fieldRegion : Can.Region, field : String }
+    | RecordUpdateKeys (Dict String { region : Can.Region })
+    | RecordUpdateValue String
+    | Destructure
+    | AnnotationContext
+    | Refinement String
+
+
+{-| -}
+type PExpected t
+    = PNoExpectation t
+    | PFromContext { region : Can.Region, context : S.PContext, tipe : t }
+
+
+{-| The nominal aliases a module can see, by home and name, each with its
+invariant as written (nothing for one refined only on its fields'
+elements), and the module's own top-level definitions. -}
+type alias Nominals =
+    { invariants : Dict { first : Can.ModuleName, second : String } (Maybe String)
+    , own : Dict String {}
+    }
+
+
+{-| -}
+type alias NominalMismatch =
+    { alias : { first : Can.ModuleName, second : String }
+    , other : S.ErrorType
+    , wanted : Bool
+    }
+
+
+-- FROM THE SOLVER'S
+
+
+region : S.Region -> Can.Region
+region r =
+    { start = { row = r.startRow, col = r.startCol }, end = { row = r.endRow, col = r.endCol } }
+
+
+{-| -}
+fromSolve : S.Error -> Error
+fromSolve err =
+    when err is
+        S.BadExpr e ->
+            BadExpr { region = region e.region, category = e.category, tipe = e.tipe, expected = expected e.expected }
+
+        S.BadPattern e ->
+            BadPattern
+                { region = region e.region
+                , category = e.category
+                , tipe = e.tipe
+                , expected =
+                    when e.expected is
+                        S.PNoExpectation t ->
+                            PNoExpectation t
+
+                        S.PFromContext c ->
+                            PFromContext { region = region c.region, context = c.context, tipe = c.tipe }
+                }
+
+        S.InfiniteType e ->
+            InfiniteType { region = region e.region, name = e.name, tipe = e.tipe }
+
+        S.AnnotationTooGeneral e ->
+            AnnotationTooGeneral { region = region e.region, name = e.name, var = e.var }
+
+
+expected : S.Expected t -> Expected t
+expected e =
+    when e is
+        S.NoExpectation t ->
+            NoExpectation t
+
+        S.FromContext c ->
+            FromContext { region = region c.region, context = context c.context, tipe = c.tipe }
+
+        S.FromAnnotation a ->
+            FromAnnotation a
+
+
+context : S.Context -> Context
+context c =
+    when c is
+        S.ArrayEntry i ->
+            ArrayEntry i
+
+        S.Negate ->
+            Negate
+
+        S.OpLeft op ->
+            OpLeft op
+
+        S.OpRight op ->
+            OpRight op
+
+        S.IfCondition ->
+            IfCondition
+
+        S.IfBranch i ->
+            IfBranch i
+
+        S.CaseBranch i ->
+            CaseBranch i
+
+        S.CallArity a ->
+            CallArity a
+
+        S.CallArg a ->
+            CallArg a
+
+        S.RecordAccess a ->
+            RecordAccess { recordRegion = region a.recordRegion, record = a.record, fieldRegion = region a.fieldRegion, field = a.field }
+
+        S.RecordUpdateKeys fields ->
+            RecordUpdateKeys (Array.foldl (\f acc -> Dict.set f.name { region = region f.region } acc) Dict.empty fields)
+
+        S.RecordUpdateValue name ->
+            RecordUpdateValue name
+
+        S.Destructure ->
+            Destructure
+
+        S.AnnotationContext ->
+            AnnotationContext
+
+        S.Refinement name ->
+            Refinement name
+
+
+-- NOMINALS
+
+
+{-| `Compile.nominals`: the module's own nominal aliases and its imports',
+by the name each import has. -}
+nominals : Dict String I.Interface -> Can.Module -> Nominals
+nominals ifaces canonical =
+    let
+        add home name a acc =
+            if Maybe.isJust a.refinement || not (Array.isEmpty a.elements) then
+                Dict.set { first = home, second = name } (Maybe.map .source a.refinement) acc
+
+            else
+                acc
+
+        own =
+            Array.foldl (\e acc -> add canonical.name e.key e.value acc) Dict.empty canonical.aliases
+
+        imported =
+            Dict.foldl
+                (\raw iface acc ->
+                    Dict.foldl
+                        (\name ia acc2 ->
+                            when ia is
+                                I.PublicAlias a ->
+                                    add { package = iface.home, module_ = raw } name a acc2
+
+                                I.PrivateAlias a ->
+                                    add { package = iface.home, module_ = raw } name a acc2
+                        )
+                        acc
+                        iface.aliases
+                )
+                own
+                ifaces
+    in
+    { invariants = imported
+    , own = Array.foldl (\name acc -> Dict.set name {} acc) Dict.empty (declared canonical.decls)
+    }
+
+
+declared : Can.Decls -> Array String
+declared decls =
+    when decls is
+        Can.Declare d ->
+            Array.pushFirst (defName d.def) (declared d.rest)
+
+        Can.DeclareRec d ->
+            Array.pushFirst (defName d.def) (Array.map defName d.defs) ++ declared d.rest
+
+        Can.SaveTheEnvironment ->
+            []
+
+
+defName : Can.Def -> String
+defName def =
+    when def is
+        Can.Def d ->
+            d.name.value
+
+        Can.TypedDef d ->
+            d.name.value

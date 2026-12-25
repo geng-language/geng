@@ -1,0 +1,764 @@
+module Geng.Front.Report.TypeDiff exposing
+    ( Direction(..)
+    , Problem(..)
+    , isArray
+    , isBool
+    , isChar
+    , isFloat
+    , isInt
+    , isMaybe
+    , isString
+    , toComparison
+    , toDoc
+    )
+
+{-| `Type/Error.hs`: a type as an error shows it, and the diff of two such
+types that a type mismatch shows, with the problems it finds (geng-lang
+`m4-self-host.md` §SH61). Ported by hand, line for line. The generator
+writes the reports, and these use `Diff`'s applicative, which it does not
+read.
+
+The types are `Geng.Solve.Type.ErrorType`, the solver's. A `Super`, the
+classes a constrained variable has to satisfy, is its `Classes`, and
+`classList` gives them in `Type.Class`'s order. A record's fields are a
+`Dict`, in the order of their names, as the Haskell's `Map` is.
+
+A `Bag` of problems is an array: the Haskell's `toList` gives them left to
+right, which is the order `append` puts them in.
+
+@docs Problem, Direction, toDoc, toComparison
+@docs isBool, isInt, isFloat, isString, isChar, isMaybe, isArray
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Report.Type as RT
+import Geng.Solve.Type as T exposing (ErrorType(..), Extension(..))
+
+
+-- PROBLEMS
+
+
+{-| What a diff found wrong. -}
+type Problem
+    = IntFloat
+    | StringFromInt
+    | StringFromFloat
+    | StringToInt
+    | StringToFloat
+    | AnythingToBool
+    | AnythingFromMaybe
+    | ArityMismatch { int : Int, int2 : Int }
+    | BadFlexSuper { direction : Direction, super : T.Classes, name : String, tipe : ErrorType }
+    | BadRigidVar { name : String, tipe : ErrorType }
+    | BadRigidSuper { super : T.Classes, name : String, tipe : ErrorType }
+    | FieldTypo { name : String, names : Array String }
+    | FieldsMissing (Array String)
+
+
+{-| Which side a constrained variable was on. -}
+type Direction
+    = Have
+    | Need
+
+
+-- TO DOC
+
+
+{-| A type as a report writes it. -}
+toDoc : RT.Localizer -> RT.Context -> ErrorType -> Doc
+toDoc localizer ctx tipe =
+    when tipe is
+        ELambda l ->
+            RT.lambda ctx (toDoc localizer RT.Func l.arg) (toDoc localizer RT.Func l.result) (Array.map (toDoc localizer RT.Func) l.more)
+
+        EInfinite ->
+            D.text "∞"
+
+        EError ->
+            D.text "?"
+
+        EFlexVar name ->
+            D.text name
+
+        EFlexSuper s ->
+            D.text s.name
+
+        ERigidVar name ->
+            D.text name
+
+        ERigidSuper s ->
+            D.text s.name
+
+        EType t ->
+            RT.apply ctx (D.text (RT.localize localizer t.home t.name)) (Array.map (toDoc localizer RT.App) t.args)
+
+        ERecord r ->
+            RT.record (fieldsToDocs localizer r.fields) (extToDoc r.ext)
+
+        EAlias a ->
+            aliasToDoc localizer ctx a.home a.name a.args
+
+
+aliasToDoc : RT.Localizer -> RT.Context -> T.ModuleName -> String -> Array T.ErrorArg -> Doc
+aliasToDoc localizer ctx home name args =
+    RT.apply ctx (D.text (RT.localize localizer home name)) (Array.map (\a -> toDoc localizer RT.App a.tipe) args)
+
+
+fieldsToDocs : RT.Localizer -> Dict String ErrorType -> Array { name : Doc, type_ : Doc }
+fieldsToDocs localizer fields =
+    Dict.foldr (\field t docs -> Array.pushFirst { name = D.text field, type_ = toDoc localizer RT.None t } docs) [] fields
+
+
+extToDoc : Extension -> Maybe Doc
+extToDoc ext =
+    when ext is
+        Closed ->
+            Nothing
+
+        FlexOpen x ->
+            Just (D.text x)
+
+        RigidOpen x ->
+            Just (D.text x)
+
+
+-- DIFF
+
+
+type alias Diff a =
+    { left : a, right : a, status : Status }
+
+
+type Status
+    = Similar
+    | Different (Array Problem)
+
+
+merge : Status -> Status -> Status
+merge status1 status2 =
+    when status1 is
+        Similar ->
+            status2
+
+        Different problems1 ->
+            when status2 is
+                Similar ->
+                    status1
+
+                Different problems2 ->
+                    Different (problems1 ++ problems2)
+
+
+{-| `fmap`. -}
+mapDiff : (a -> b) -> Diff a -> Diff b
+mapDiff f d =
+    { left = f d.left, right = f d.right, status = d.status }
+
+
+{-| `f <$> a <*> b`. -}
+map2 : (a -> b -> c) -> Diff a -> Diff b -> Diff c
+map2 f a b =
+    { left = f a.left b.left, right = f a.right b.right, status = merge a.status b.status }
+
+
+{-| `sequenceA` of a list: the statuses merged left to right. -}
+sequence : Array (Diff a) -> Diff (Array a)
+sequence diffs =
+    Array.foldl (\d acc -> map2 (\xs x -> Array.pushLast x xs) acc d) { left = [], right = [], status = Similar } diffs
+
+
+-- COMPARISON
+
+
+{-| The two types' documents, each with what differs from the other in
+yellow, and the problems found. -}
+toComparison : RT.Localizer -> ErrorType -> ErrorType -> { first : Doc, second : Doc, third : Array Problem }
+toComparison localizer tipe1 tipe2 =
+    let
+        d =
+            toDiff localizer RT.None tipe1 tipe2
+    in
+    when d.status is
+        Similar ->
+            { first = d.left, second = d.right, third = [] }
+
+        Different problems ->
+            { first = d.left, second = d.right, third = problems }
+
+
+toDiff : RT.Localizer -> RT.Context -> ErrorType -> ErrorType -> Diff Doc
+toDiff localizer ctx tipe1 tipe2 =
+    when { a = tipe1, b = tipe2 } is
+        { a = EError, b = EError } ->
+            same localizer ctx tipe1
+
+        { a = EInfinite, b = EInfinite } ->
+            same localizer ctx tipe1
+
+        _ ->
+            if sameVariable tipe1 tipe2 then
+                same localizer ctx tipe1
+
+            else if isFlexVar tipe1 || isFlexVar tipe2 then
+                similar localizer ctx tipe1 tipe2
+
+            else if superAdmits tipe1 tipe2 || superAdmits tipe2 tipe1 then
+                similar localizer ctx tipe1 tipe2
+
+            else
+                structural localizer ctx tipe1 tipe2
+
+
+{-| The first six of the Haskell's alternatives after `Error` and
+`Infinite`: the same variable on both sides. -}
+sameVariable : ErrorType -> ErrorType -> Bool
+sameVariable tipe1 tipe2 =
+    when { a = tipe1, b = tipe2 } is
+        { a = EFlexVar x, b = EFlexVar y } ->
+            x == y
+
+        { a = EFlexSuper x, b = EFlexSuper y } ->
+            x.name == y.name
+
+        { a = ERigidVar x, b = ERigidVar y } ->
+            x == y
+
+        { a = ERigidSuper x, b = ERigidSuper y } ->
+            x.name == y.name
+
+        _ ->
+            False
+
+
+isFlexVar : ErrorType -> Bool
+isFlexVar t =
+    when t is
+        EFlexVar _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| `(FlexSuper s _, t) | isSuper s t`. -}
+superAdmits : ErrorType -> ErrorType -> Bool
+superAdmits flex t =
+    when flex is
+        EFlexSuper s ->
+            isSuper s.classes t
+
+        _ ->
+            False
+
+
+structural : RT.Localizer -> RT.Context -> ErrorType -> ErrorType -> Diff Doc
+structural localizer ctx tipe1 tipe2 =
+    when { a = tipe1, b = tipe2 } is
+        { a = ELambda l1, b = ELambda l2 } ->
+            if Array.length l1.more == Array.length l2.more then
+                map2 (\front rest -> front rest)
+                    (map2 (\a b -> RT.lambda ctx a b) (toDiff localizer RT.Func l1.arg l2.arg) (toDiff localizer RT.Func l1.result l2.result))
+                    (sequence (Array.map2 (toDiff localizer RT.Func) l1.more l2.more))
+
+            else
+                let
+                    f =
+                        toDoc localizer RT.Func
+                in
+                different
+                    (D.dullyellow (RT.lambda ctx (f l1.arg) (f l1.result) (Array.map f l1.more)))
+                    (D.dullyellow (RT.lambda ctx (f l2.arg) (f l2.result) (Array.map f l2.more)))
+                    [ ArityMismatch { int = 2 + Array.length l1.more, int2 = 2 + Array.length l2.more } ]
+
+        { a = ERecord r1, b = ERecord r2 } ->
+            diffRecord localizer r1.fields r1.ext r2.fields r2.ext
+
+        _ ->
+            named localizer ctx tipe1 tipe2
+
+
+{-| The same type or alias on both sides, then the problems the Haskell
+looks for. -}
+named : RT.Localizer -> RT.Context -> ErrorType -> ErrorType -> Diff Doc
+named localizer ctx tipe1 tipe2 =
+    when { a = tipe1, b = tipe2 } is
+        { a = EType t1, b = EType t2 } ->
+            if T.sameHome t1.home t2.home && t1.name == t2.name then
+                mapDiff (RT.apply ctx (D.text (RT.localize localizer t1.home t1.name))) (sequence (Array.map2 (toDiff localizer RT.App) t1.args t2.args))
+
+            else
+                clashes localizer ctx tipe1 tipe2
+
+        { a = EAlias a1, b = EAlias a2 } ->
+            if T.sameHome a1.home a2.home && a1.name == a2.name then
+                mapDiff (RT.apply ctx (D.text (RT.localize localizer a1.home a1.name))) (sequence (Array.map2 (\x y -> toDiff localizer RT.App x.tipe y.tipe) a1.args a2.args))
+
+            else
+                clashes localizer ctx tipe1 tipe2
+
+        _ ->
+            clashes localizer ctx tipe1 tipe2
+
+
+{-| From "start trying to find specific problems" on. -}
+clashes : RT.Localizer -> RT.Context -> ErrorType -> ErrorType -> Diff Doc
+clashes localizer ctx tipe1 tipe2 =
+    let
+        typeClash =
+            when { a = tipe1, b = tipe2 } is
+                { a = EType t1, b = EType t2 } ->
+                    if RT.localize localizer t1.home t1.name == RT.localize localizer t2.home t2.name then
+                        Just (different (nameClashToDoc ctx localizer t1.home t1.name t1.args) (nameClashToDoc ctx localizer t2.home t2.name t2.args) [])
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        fromMaybe =
+            when tipe1 is
+                EType t ->
+                    when t.args is
+                        [ t1 ] ->
+                            if isMaybe t.home t.name && isSimilar (toDiff localizer ctx t1 tipe2) then
+                                Just
+                                    (different
+                                        (RT.apply ctx (D.dullyellow (D.text (RT.localize localizer t.home t.name))) [ toDoc localizer RT.App t1 ])
+                                        (toDoc localizer ctx tipe2)
+                                        [ AnythingFromMaybe ]
+                                    )
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        toArray =
+            when tipe2 is
+                EType t ->
+                    when t.args is
+                        [ t2 ] ->
+                            if isArray t.home t.name && isSimilar (toDiff localizer ctx tipe1 t2) then
+                                Just
+                                    (different
+                                        (toDoc localizer ctx tipe1)
+                                        (RT.apply ctx (D.dullyellow (D.text (RT.localize localizer t.home t.name))) [ toDoc localizer RT.App t2 ])
+                                        []
+                                    )
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+    in
+    when typeClash is
+        Just d ->
+            d
+
+        Nothing ->
+            when fromMaybe is
+                Just d ->
+                    d
+
+                Nothing ->
+                    when toArray is
+                        Just d ->
+                            d
+
+                        Nothing ->
+                            aliases localizer ctx tipe1 tipe2
+
+
+aliases : RT.Localizer -> RT.Context -> ErrorType -> ErrorType -> Diff Doc
+aliases localizer ctx tipe1 tipe2 =
+    let
+        neither =
+            different (D.dullyellow (toDoc localizer ctx tipe1)) (D.dullyellow (toDoc localizer ctx tipe2)) []
+    in
+    when tipe1 is
+        EAlias a1 ->
+            when diffAliasedRecord localizer a1.real tipe2 is
+                Just d ->
+                    { left = D.dullyellow (aliasToDoc localizer ctx a1.home a1.name a1.args), right = d.right, status = d.status }
+
+                Nothing ->
+                    when tipe2 is
+                        EType t2 ->
+                            if RT.localize localizer a1.home a1.name == RT.localize localizer t2.home t2.name then
+                                different (nameClashToDoc ctx localizer a1.home a1.name (Array.map .tipe a1.args)) (nameClashToDoc ctx localizer t2.home t2.name t2.args) []
+
+                            else
+                                neither
+
+                        _ ->
+                            neither
+
+        _ ->
+            when tipe2 is
+                EAlias a2 ->
+                    when diffAliasedRecord localizer tipe1 a2.real is
+                        Just d ->
+                            { left = d.left, right = D.dullyellow (aliasToDoc localizer ctx a2.home a2.name a2.args), status = d.status }
+
+                        Nothing ->
+                            when tipe1 is
+                                EType t1 ->
+                                    if RT.localize localizer t1.home t1.name == RT.localize localizer a2.home a2.name then
+                                        different (nameClashToDoc ctx localizer t1.home t1.name t1.args) (nameClashToDoc ctx localizer a2.home a2.name (Array.map .tipe a2.args)) []
+
+                                    else
+                                        neither
+
+                                _ ->
+                                    neither
+
+                _ ->
+                    different (D.dullyellow (toDoc localizer ctx tipe1)) (D.dullyellow (toDoc localizer ctx tipe2)) (problemsOf tipe1 tipe2)
+
+
+{-| The last alternative's problems. -}
+problemsOf : ErrorType -> ErrorType -> Array Problem
+problemsOf tipe1 tipe2 =
+    when tipe1 is
+        ERigidVar x ->
+            [ BadRigidVar { name = x, tipe = tipe2 } ]
+
+        EFlexSuper s ->
+            [ BadFlexSuper { direction = Have, super = s.classes, name = s.name, tipe = tipe2 } ]
+
+        ERigidSuper s ->
+            [ BadRigidSuper { super = s.classes, name = s.name, tipe = tipe2 } ]
+
+        _ ->
+            when tipe2 is
+                ERigidVar x ->
+                    [ BadRigidVar { name = x, tipe = tipe1 } ]
+
+                EFlexSuper s ->
+                    [ BadFlexSuper { direction = Need, super = s.classes, name = s.name, tipe = tipe1 } ]
+
+                ERigidSuper s ->
+                    [ BadRigidSuper { super = s.classes, name = s.name, tipe = tipe1 } ]
+
+                _ ->
+                    when { a = tipe1, b = tipe2 } is
+                        { a = EType t1, b = EType t2 } ->
+                            if Array.isEmpty t1.args && Array.isEmpty t2.args then
+                                atoms t1.home t1.name t2.home t2.name
+
+                            else
+                                []
+
+                        _ ->
+                            []
+
+
+atoms : T.ModuleName -> String -> T.ModuleName -> String -> Array Problem
+atoms home1 name1 home2 name2 =
+    if isInt home1 name1 && isFloat home2 name2 then
+        [ IntFloat ]
+
+    else if isFloat home1 name1 && isInt home2 name2 then
+        [ IntFloat ]
+
+    else if isInt home1 name1 && isString home2 name2 then
+        [ StringFromInt ]
+
+    else if isFloat home1 name1 && isString home2 name2 then
+        [ StringFromFloat ]
+
+    else if isString home1 name1 && isInt home2 name2 then
+        [ StringToInt ]
+
+    else if isString home1 name1 && isFloat home2 name2 then
+        [ StringToFloat ]
+
+    else if isBool home2 name2 then
+        [ AnythingToBool ]
+
+    else
+        []
+
+
+-- DIFF HELPERS
+
+
+same : RT.Localizer -> RT.Context -> ErrorType -> Diff Doc
+same localizer ctx tipe =
+    let
+        doc =
+            toDoc localizer ctx tipe
+    in
+    { left = doc, right = doc, status = Similar }
+
+
+similar : RT.Localizer -> RT.Context -> ErrorType -> ErrorType -> Diff Doc
+similar localizer ctx t1 t2 =
+    { left = toDoc localizer ctx t1, right = toDoc localizer ctx t2, status = Similar }
+
+
+different : a -> a -> Array Problem -> Diff a
+different a b problems =
+    { left = a, right = b, status = Different problems }
+
+
+isSimilar : Diff a -> Bool
+isSimilar d =
+    when d.status is
+        Similar ->
+            True
+
+        Different _ ->
+            False
+
+
+-- IS TYPE?
+
+
+core : String -> T.ModuleName
+core name =
+    { package = "core", module_ = name }
+
+
+{-| -}
+isBool : T.ModuleName -> String -> Bool
+isBool home name =
+    T.sameHome home T.basics && name == "Bool"
+
+
+{-| -}
+isInt : T.ModuleName -> String -> Bool
+isInt home name =
+    T.sameHome home T.basics && name == "Int"
+
+
+{-| -}
+isFloat : T.ModuleName -> String -> Bool
+isFloat home name =
+    T.sameHome home T.basics && name == "Float"
+
+
+{-| -}
+isString : T.ModuleName -> String -> Bool
+isString home name =
+    T.sameHome home T.stringHome && name == "String"
+
+
+{-| -}
+isChar : T.ModuleName -> String -> Bool
+isChar home name =
+    T.sameHome home T.charHome && name == "Char"
+
+
+{-| -}
+isMaybe : T.ModuleName -> String -> Bool
+isMaybe home name =
+    T.sameHome home (core "Maybe") && name == "Maybe"
+
+
+{-| -}
+isArray : T.ModuleName -> String -> Bool
+isArray home name =
+    T.sameHome home T.arrayHome && name == "Array"
+
+
+-- IS SUPER?
+
+
+isSuper : T.Classes -> ErrorType -> Bool
+isSuper super tipe =
+    when T.iteratedDealiasError tipe is
+        EType t ->
+            Array.all (\c -> T.admitsAtom c t.home t.name) (T.classList super)
+
+        _ ->
+            False
+
+
+-- NAME CLASH
+
+
+nameClashToDoc : RT.Context -> RT.Localizer -> T.ModuleName -> String -> Array ErrorType -> Doc
+nameClashToDoc ctx localizer home name args =
+    RT.apply ctx
+        (D.append (D.yellow (D.text home.module_)) (D.dullyellow (D.append (D.text ".") (D.text name))))
+        (Array.map (toDoc localizer RT.App) args)
+
+
+-- DIFF ALIASED RECORD
+
+
+diffAliasedRecord : RT.Localizer -> ErrorType -> ErrorType -> Maybe (Diff Doc)
+diffAliasedRecord localizer t1 t2 =
+    when { a = T.iteratedDealiasError t1, b = T.iteratedDealiasError t2 } is
+        { a = ERecord r1, b = ERecord r2 } ->
+            Just (diffRecord localizer r1.fields r1.ext r2.fields r2.ext)
+
+        _ ->
+            Nothing
+
+
+-- RECORD DIFFS
+
+
+diffRecord : RT.Localizer -> Dict String ErrorType -> Extension -> Dict String ErrorType -> Extension -> Diff Doc
+diffRecord localizer fields1 ext1 fields2 ext2 =
+    let
+        toUnknownDocs field tipe =
+            { name = D.dullyellow (D.text field), type_ = toDoc localizer RT.None tipe }
+
+        left =
+            Dict.map toUnknownDocs (Dict.diff fields1 fields2)
+
+        right =
+            Dict.map toUnknownDocs (Dict.diff fields2 fields1)
+
+        -- `intersectionWithKey`, in the order of the names
+        both =
+            Dict.foldl
+                (\field t1 acc ->
+                    when Dict.get field fields2 is
+                        Just t2 ->
+                            Array.pushLast { key = field, value = mapDiff (\doc -> { name = D.text field, type_ = doc }) (toDiff localizer RT.None t1 t2) } acc
+
+                        Nothing ->
+                            acc
+                )
+                []
+                fields1
+
+        sequenced =
+            mapDiff (\entries -> Array.map2 (\e v -> { key = e.key, value = v }) both entries) (sequence (Array.map .value both))
+
+        fieldsDiff =
+            if Dict.isEmpty left && Dict.isEmpty right then
+                mapDiff (Array.map .value) sequenced
+
+            else
+                -- `Map.union` of the fields both have and those one has,
+                -- which no name is in both of: in the order of the names
+                map2 (\b only -> Array.map .value (Array.sortBy .key (b ++ only)))
+                    sequenced
+                    { left = Dict.foldr (\k v acc -> Array.pushFirst { key = k, value = v } acc) [] left
+                    , right = Dict.foldr (\k v acc -> Array.pushFirst { key = k, value = v } acc) [] right
+                    , status = Different []
+                    }
+
+        d =
+            map2 RT.record fieldsDiff (extToDiff ext1 ext2)
+
+        typo found keys =
+            when Dict.first found is
+                Just f ->
+                    Different [ FieldTypo { name = f.key, names = Dict.keys keys } ]
+
+                Nothing ->
+                    Similar
+    in
+    { left = d.left
+    , right = d.right
+    , status =
+        merge d.status
+            (when { a = hasFixedFields ext1, b = hasFixedFields ext2 } is
+                { a = True, b = True } ->
+                    when Dict.first left is
+                        Just f ->
+                            Different [ FieldTypo { name = f.key, names = Dict.keys fields2 } ]
+
+                        Nothing ->
+                            if Dict.isEmpty right then
+                                Similar
+
+                            else
+                                Different [ FieldsMissing (Dict.keys right) ]
+
+                { a = False, b = True } ->
+                    typo left fields2
+
+                { a = True, b = False } ->
+                    typo right fields1
+
+                { a = False, b = False } ->
+                    Similar
+            )
+    }
+
+
+hasFixedFields : Extension -> Bool
+hasFixedFields ext =
+    when ext is
+        Closed ->
+            True
+
+        FlexOpen _ ->
+            False
+
+        RigidOpen _ ->
+            True
+
+
+-- DIFF RECORD EXTENSION
+
+
+extToDiff : Extension -> Extension -> Diff (Maybe Doc)
+extToDiff ext1 ext2 =
+    let
+        status =
+            extToStatus ext1 ext2
+
+        extDoc1 =
+            extToDoc ext1
+
+        extDoc2 =
+            extToDoc ext2
+    in
+    when status is
+        Similar ->
+            { left = extDoc1, right = extDoc2, status = status }
+
+        Different _ ->
+            { left = Maybe.map D.dullyellow extDoc1, right = Maybe.map D.dullyellow extDoc2, status = status }
+
+
+extToStatus : Extension -> Extension -> Status
+extToStatus ext1 ext2 =
+    when ext1 is
+        Closed ->
+            when ext2 is
+                Closed ->
+                    Similar
+
+                FlexOpen _ ->
+                    Similar
+
+                RigidOpen _ ->
+                    Different []
+
+        FlexOpen _ ->
+            Similar
+
+        RigidOpen x ->
+            when ext2 is
+                Closed ->
+                    Different []
+
+                FlexOpen _ ->
+                    Similar
+
+                RigidOpen y ->
+                    if x == y then
+                        Similar
+
+                    else
+                        Different [ BadRigidVar { name = x, tipe = ERigidVar y } ]

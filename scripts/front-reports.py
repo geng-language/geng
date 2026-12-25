@@ -37,6 +37,7 @@ from pathlib import Path
 ROOT = Path.home() / "prj/geng-lang"
 HS = ROOT / "compiler/compiler/src"
 FRONT = ROOT / "internal/front/src/Geng/Front"
+SOLVE = ROOT / "internal/solve/src/Geng/Solve"
 
 
 class Fail(Exception):
@@ -825,6 +826,9 @@ def parse_type(toks, env, aliases, line):
             if x.text not in env:
                 env[x.text] = V()
             return env[x.text]
+        if x.kind == "con" and x.text.startswith("R'"):
+            # a record of named fields, as a library's type writes it
+            return T("rec:" + ",".join(x.text.split("'")[1:]))
         if x.kind == "con":
             # the module's own types first: Syntax.hs hides the Prelude's
             # String and Char for its own
@@ -853,7 +857,12 @@ def type_of(text, aliases=None, line=0):
 GENG_TYPE_NAMES = {"SrcType": "Src.Type", "CanType": "Can.Type", "CoreType": "Extern.Type",
                    "ExternProblem": "Extern.Problem", "RTContext": "RT.Context", "Localizer": "RT.Localizer",
                    "Located": "Located", "Word16": "Int", "Integer": "String", "Source": "Code.Source", "Next": "Code.Next",
-                   "ModuleName": "Can.ModuleName", "Position": "{ row : Int, col : Int }"}
+                   "ModuleName": "Can.ModuleName", "Position": "{ row : Int, col : Int }", "()": "{}"}
+# A family whose Geng has the Haskell's maps as `Dict`s rather than their
+# entries.
+MAP_AS_DICT = [False]
+# the family's own record types, by the name the generator has for them
+RECORD_TYPES = set()
 TUPLE_NAMES = ["first", "second", "third", "fourth", "fifth"]
 # Types the library has as Haskell tuples and Geng as records: each its
 # fields' names and types.
@@ -871,6 +880,8 @@ def geng_type(t, names):
         return (f"({a})" if is_con(t.args[0], "->") else a) + " -> " + geng_type(t.args[1], names)
     if t.name == "[]" or t.name == "Set":
         return "Array " + paren(geng_type(t.args[0], names))
+    if t.name == "Map" and MAP_AS_DICT[0]:
+        return f"Dict {paren(geng_type(t.args[0], names))} {paren(geng_type(t.args[1], names))}"
     if t.name == "Map":
         return f"Array {{ key : {geng_type(t.args[0], names)}, value : {geng_type(t.args[1], names)} }}"
     if re.fullmatch(r"\(\d+\)", t.name) or t.name.startswith("rec:"):
@@ -1146,6 +1157,7 @@ LIBRARY = {
     "D.fromName": ("String -> Doc", "RD.fromChars"),
     "D.reflowLink": ("String -> String -> String -> Doc", "RD.reflowLink"),
     "D.link": ("String -> String -> String -> String -> Doc", "RD.link"),
+    "D.fancyLink": ("String -> [Doc] -> String -> [Doc] -> Doc", "RD.fancyLink"),
     "D.commaSep": ("Doc -> (Doc -> Doc) -> [Doc] -> [Doc]", "RD.commaSep"),
     "D.args": ("Int -> String", "RD.args"),
     "D.moreArgs": ("Int -> String", "RD.moreArgs"),
@@ -1181,7 +1193,7 @@ LIBRARY = {
     "map": ("(a -> b) -> [a] -> [b]", lambda g, a: a[1].out if is_identity(a[0].node) else by_string("String.map", "Array.map")(g, a)),
     "length": ("[a] -> Int", by_string("String.count", "Array.length", at=0)),
     "null": ("[a] -> Bool", by_string("String.isEmpty", "Array.isEmpty", at=0)),
-    "take": ("Int -> [a] -> [a]", by_string("String.left", "Array.takeFirst")),
+    "take": ("Int -> [a] -> [a]", by_string("String.takeFirst", "Array.takeFirst")),
     "fromIntegral": ("Word16 -> Word16", identity),
     "not": ("Bool -> Bool", "not"),
     "show": ("a -> String", show_emit),
@@ -1211,7 +1223,7 @@ LIBRARY = {
     "any": ("(a -> Bool) -> [a] -> Bool", by_string("String.any", "Array.any")),
     "filter": ("(a -> Bool) -> [a] -> [a]", by_string("String.filter", "Array.keepIf")),
     "reverse": ("[a] -> [a]", by_string("String.reverse", "Array.reverse", at=0)),
-    "drop": ("Int -> [a] -> [a]", by_string("String.dropLeft", "Array.dropFirst")),
+    "drop": ("Int -> [a] -> [a]", by_string("String.dropFirst", "Array.dropFirst")),
     "init": ("[a] -> [a]", by_string("String.dropRight 1", "Array.dropLast 1", at=0)),
     "last": ("[a] -> a", "Help.last"),
     "min": ("Int -> Int -> Int", "min"),
@@ -1322,7 +1334,12 @@ def recify(t, records, where):
             if len(names) != len(t.args):
                 fail(where, f"a tuple of {len(t.args)} that the Geng has as a record of {names}")
             t.name = "rec:" + ",".join(names)
-        elif t.name == "Map":
+        elif t.name in RECORD_TYPES:
+            # a record the family declares, which the Geng writes out
+            if not queue:
+                fail(where, f"a {t.name} that the Geng has as other than a record")
+            queue.pop(0)
+        elif t.name == "Map" and not MAP_AS_DICT[0]:
             if not queue or queue[0] != ["key", "value"]:
                 fail(where, "a map that the Geng has as other than its entries")
             queue.pop(0)
@@ -1338,7 +1355,8 @@ def recify(t, records, where):
 class Family:
     def __init__(self, name, source, start, roots, module, doc, imports, error_sources, geng_errors, prefix,
                  help_text, root_doc, own_field_names=None, library=None, aliases=None, renames=None,
-                 records=None, foreign=None):
+                 records=None, foreign=None, ctor_renames=None, geng_aliases=None, map_as_dict=False,
+                 types=None):
         self.name, self.source, self.start, self.roots, self.module = name, source, start, roots, module
         self.doc, self.imports, self.error_sources, self.geng_errors = doc, imports, error_sources, geng_errors
         self.prefix, self.help_text, self.root_doc = prefix, help_text, root_doc
@@ -1352,6 +1370,13 @@ class Family:
         # other modules' constructors: (Haskell module, data name, Haskell
         # qualifier, Geng module of the type, Geng qualifier, type name)
         self.foreign = foreign or []
+        # the errors' constructors the Geng names otherwise
+        self.ctor_renames = ctor_renames or {}
+        # type aliases the Geng's constructors' fields name, as written
+        self.geng_aliases = geng_aliases or {}
+        self.map_as_dict = map_as_dict
+        # more Haskell type names, and their Geng
+        self.types = types or {}
 
 
 def haskell_data(path, start=None, end=None):
@@ -1555,6 +1580,289 @@ last items =
 '''
 
 
+TYPE_HELP = '''
+
+-- WHAT IS PORTED BY HAND
+
+
+{-| The classes as a reader writes them. The Haskell's `Super` is a list
+of classes, in `Type.Class`'s order, and the solver's is their bits. -}
+classNames : S.Classes -> String
+classNames super =
+    when Array.map (\\c -> "`" ++ (S.toDeclared c).name ++ "`") (S.classList super) is
+        [] ->
+            "no class"
+
+        [ one ] ->
+            one
+
+        names ->
+            String.join ", " (Array.dropLast 1 names) ++ " and " ++ (Array.last names |> Maybe.withDefault "")
+
+
+{-| D146's case, when the variable's own classes are not enough. -}
+alsoNeeds : S.Classes -> S.Classes -> String -> Array Doc
+alsoNeeds want have var =
+    if S.entailedBy have want then
+        []
+
+    else
+        let
+            constraint c =
+                (S.toDeclared c).name ++ " " ++ var
+        in
+        [ RD.toSimpleHint
+            ("At a type variable one class does not bring another with it, even where every"
+                ++ " type in one is in the other. A definition that needs both writes both: `("
+                ++ String.join ", " (Array.map constraint (S.classList (S.union have want)))
+                ++ ") =>`."
+            )
+        ]
+
+
+badFlexFlexSuper : S.Classes -> S.Classes -> Array Doc
+badFlexFlexSuper s1 s2 =
+    [ RD.toSimpleHint ("No type is in all of " ++ classNames (S.union s1 s2) ++ ".") ]
+
+
+{-| Where two types differ only in a nominal alias, the first such place,
+walking both at once. -}
+nominalMismatch : E.Nominals -> S.ErrorType -> S.ErrorType -> Maybe E.NominalMismatch
+nominalMismatch nominals actual expected =
+    let
+        a =
+            nominal nominals actual
+
+        e =
+            nominal nominals expected
+    in
+    if a /= e && sameShape nominals (body actual) (body expected) then
+        when e is
+            Just alias ->
+                Just { alias = alias, other = actual, wanted = True }
+
+            Nothing ->
+                when a is
+                    Just alias ->
+                        Just { alias = alias, other = expected, wanted = False }
+
+                    Nothing ->
+                        Nothing
+
+    else
+        when { x = plain nominals actual, y = plain nominals expected } is
+            { x = S.ELambda l1, y = S.ELambda l2 } ->
+                firstJust (Array.map2 (nominalMismatch nominals) ([ l1.arg, l1.result ] ++ l1.more) ([ l2.arg, l2.result ] ++ l2.more))
+
+            { x = S.EType t1, y = S.EType t2 } ->
+                if S.sameHome t1.home t2.home && t1.name == t2.name then
+                    firstJust (Array.map2 (nominalMismatch nominals) t1.args t2.args)
+
+                else
+                    Nothing
+
+            { x = S.ERecord r1, y = S.ERecord r2 } ->
+                firstJust (intersectionWith (nominalMismatch nominals) r1.fields r2.fields)
+
+            _ ->
+                Nothing
+
+
+isNominal : E.Nominals -> Can.ModuleName -> String -> Bool
+isNominal nominals home name =
+    Dict.member { first = home, second = name } nominals.invariants
+
+
+nominal : E.Nominals -> S.ErrorType -> Maybe { first : Can.ModuleName, second : String }
+nominal nominals t =
+    when t is
+        S.EAlias a ->
+            if isNominal nominals a.home a.name then
+                Just { first = a.home, second = a.name }
+
+            else
+                nominal nominals a.real
+
+        _ ->
+            Nothing
+
+
+plain : E.Nominals -> S.ErrorType -> S.ErrorType
+plain nominals t =
+    when t is
+        S.EAlias a ->
+            if not (isNominal nominals a.home a.name) then
+                plain nominals a.real
+
+            else
+                t
+
+        _ ->
+            t
+
+
+body : S.ErrorType -> S.ErrorType
+body t =
+    when t is
+        S.EAlias a ->
+            body a.real
+
+        _ ->
+            t
+
+
+{-| `Map.elems (Map.intersectionWith f m1 m2)`: in the order of the keys. -}
+intersectionWith : (a -> b -> c) -> Dict String a -> Dict String b -> Array c
+intersectionWith f m1 m2 =
+    Dict.foldl
+        (\\k x acc ->
+            when Dict.get k m2 is
+                Just y ->
+                    Array.pushLast (f x y) acc
+
+                Nothing ->
+                    acc
+        )
+        []
+        m1
+
+
+firstJust : Array (Maybe a) -> Maybe a
+firstJust found =
+    Array.mapAndKeepJust identity found |> Array.first
+
+
+{-| Two types alike field for field, a nominal alias in either only alike
+the same alias. -}
+sameShape : E.Nominals -> S.ErrorType -> S.ErrorType -> Bool
+sameShape nominals a b =
+    when { x = a, y = b } is
+        { x = S.EAlias a1, y = S.EAlias a2 } ->
+            if S.sameHome a1.home a2.home && a1.name == a2.name then
+                True
+
+            else if isNominal nominals a1.home a1.name || isNominal nominals a2.home a2.name then
+                False
+
+            else
+                sameShape nominals a1.real a2.real
+
+        { x = S.EAlias a1 } ->
+            not (isNominal nominals a1.home a1.name) && sameShape nominals a1.real b
+
+        { y = S.EAlias a2 } ->
+            not (isNominal nominals a2.home a2.name) && sameShape nominals a a2.real
+
+        { x = S.ERecord r1, y = S.ERecord r2 } ->
+            Dict.keys r1.fields == Dict.keys r2.fields
+                && Array.all identity (intersectionWith (sameShape nominals) r1.fields r2.fields)
+                && sameExtension r1.ext r2.ext
+
+        { x = S.EType t1, y = S.EType t2 } ->
+            S.sameHome t1.home t2.home
+                && t1.name == t2.name
+                && Array.length t1.args == Array.length t2.args
+                && Array.all identity (Array.map2 (sameShape nominals) t1.args t2.args)
+
+        { x = S.ELambda l1, y = S.ELambda l2 } ->
+            Array.length l1.more == Array.length l2.more
+                && Array.all identity (Array.map2 (sameShape nominals) ([ l1.arg, l1.result ] ++ l1.more) ([ l2.arg, l2.result ] ++ l2.more))
+
+        { x = S.EFlexVar x, y = S.EFlexVar y } ->
+            x == y
+
+        { x = S.ERigidVar x, y = S.ERigidVar y } ->
+            x == y
+
+        { x = S.EFlexSuper x, y = S.EFlexSuper y } ->
+            x.name == y.name
+
+        { x = S.ERigidSuper x, y = S.ERigidSuper y } ->
+            x.name == y.name
+
+        _ ->
+            False
+
+
+sameExtension : S.Extension -> S.Extension -> Bool
+sameExtension e1 e2 =
+    when { x = e1, y = e2 } is
+        { x = S.Closed, y = S.Closed } ->
+            True
+
+        { x = S.FlexOpen x, y = S.FlexOpen y } ->
+            x == y
+
+        { x = S.RigidOpen x, y = S.RigidOpen y } ->
+            x == y
+
+        _ ->
+            False
+
+
+-- WHAT THE HASKELL'S LIBRARIES GAVE
+
+
+{-| `Map.toList`. -}
+toList : Dict k v -> Array { first : k, second : v }
+toList d =
+    Dict.foldr (\\k v acc -> Array.pushFirst { first = k, second = v } acc) [] d
+
+
+{-| `Map.lookupMin`. -}
+lookupMin : Dict k v -> Maybe { first : k, second : v }
+lookupMin d =
+    Dict.first d |> Maybe.map (\\e -> { first = e.key, second = e.value })
+
+
+{-| `Map.findWithDefault`. -}
+findWithDefault : Ord k => v -> k -> Dict k v -> v
+findWithDefault default k d =
+    Dict.get k d |> Maybe.withDefault default
+
+
+{-| `List.stripPrefix` of strings. -}
+stripPrefix : String -> String -> Maybe String
+stripPrefix prefix s =
+    if String.startsWith prefix s then
+        Just (String.dropFirst (String.count prefix) s)
+
+    else
+        Nothing
+
+
+toUpper : Char -> Char
+toUpper c =
+    when String.popFirst (String.toUpper (String.fromChar c)) is
+        Just { first, rest } ->
+            if String.isEmpty rest then
+                first
+
+            else
+                c
+
+        Nothing ->
+            c
+
+
+{-| GHC's `toLower`, as `Suggest.toLower` makes it. -}
+toLower : Char -> Char
+toLower c =
+    when String.popFirst (Suggest.toLower (String.fromChar c)) is
+        Just { first } ->
+            first
+
+        Nothing ->
+            c
+
+
+{-| `Index.toHuman`: the solver's indexes count from 0. -}
+toHuman : Int -> Int
+toHuman i =
+    i + 1
+'''
+
+
 FAMILIES = {
     "syntax": Family(
         name="syntax",
@@ -1610,6 +1918,93 @@ not edited by hand.""",
             "RT.srcToDoc": ("RTContext -> SrcType -> Doc", "RT.srcToDoc"),
             "RT.canToDoc": ("Localizer -> RTContext -> CanType -> Doc", "RT.canToDoc"),
             "L.empty": ("Localizer", "RT.emptyLocalizer"),
+            "RT.None": ("RTContext", "RT.None"),
+            "RT.App": ("RTContext", "RT.App"),
+            "RT.Func": ("RTContext", "RT.Func"),
+        },
+    ),
+    "type": Family(
+        name="type",
+        source=HS / "Reporting/Error/Type.hs",
+        start="-- HELPERS",
+        roots=["toReport"],
+        module="Geng.Front.Report.Solve",
+        doc="""The reports of the solver's errors, `Reporting/Error/Type.hs`'s
+`toReport` and everything under it (geng-lang `m4-self-host.md` §SH61).
+Generated from the Haskell by `scripts/front-reports.py type`, and not
+edited by hand, but for what its end says is ported by hand.""",
+        imports=["Dict exposing (Dict)", "Geng.Front.Canonical as Can", "Geng.Front.Doc as D exposing (Doc)",
+                 "Geng.Front.Report exposing (Region, Report)", "Geng.Front.Report.Code as Code",
+                 "Geng.Front.Report.Doc as RD", "Geng.Front.Report.Suggest as Suggest",
+                 "Geng.Front.Report.Type as RT", "Geng.Front.Report.TypeDiff as TD",
+                 "Geng.Front.Report.TypeError as E", "Geng.Solve.Type as S"],
+        error_sources=[(HS / "Reporting/Error/Type.hs", "-- ERRORS", "-- HELPERS")],
+        geng_errors=[(FRONT / "Report/TypeError.geng", "E."), (SOLVE / "Type.geng", "S.")],
+        prefix="E.",
+        help_text=TYPE_HELP,
+        root_doc="The report of a type error.",
+        map_as_dict=True,
+        ctor_renames={"Array": "CatArray", "Number": "CatNumber", "Float": "CatFloat", "String": "CatString",
+                      "Char": "CatChar", "If": "CatIf", "Case": "CatCase", "Lambda": "CatLambda",
+                      "Record": "CatRecord", "Annotation": "AnnotationContext"},
+        geng_aliases={"Array ErrorArg": "Array { name : String, tipe : ErrorType }"},
+        types={"T.Type": ("ErrorType", "S.ErrorType"), "Type": ("ErrorType", "S.ErrorType"),
+               "T.Super": ("Super", "S.Classes"), "Super": ("Super", "S.Classes"),
+               "T.Extension": ("Extension", "S.Extension"), "Extension": ("Extension", "S.Extension"),
+               "T.Problem": ("Problem", "TD.Problem"), "Problem": ("Problem", "TD.Problem"),
+               "T.Direction": ("Direction", "TD.Direction"), "Direction": ("Direction", "TD.Direction"),
+               "Class.Class": ("Class", "S.Classes"),
+               "Can.FieldUpdate": ("FieldUpdate", "{ region : Region }"),
+               "Nominals": ("Nominals", "E.Nominals"), "NominalMismatch": ("NominalMismatch", "E.NominalMismatch")},
+        records=[("Can.FieldUpdate", ["A.Region", "()"], ["region", "expr"]),
+                 ("Nominals", ["Map.Map (ModuleName.Canonical, Name.Name) (Maybe String)", "Map.Map Name.Name ()"],
+                  ["invariants", "own"]),
+                 ("NominalMismatch", ["(ModuleName.Canonical, Name.Name)", "T.Type", "Bool"],
+                  ["alias", "other", "wanted"])],
+        foreign=[(HS / "Type/Error.hs", "Type", "T.", SOLVE / "Type.geng", "S.", "ErrorType", "E"),
+                 (HS / "Type/Error.hs", "Extension", "T.", SOLVE / "Type.geng", "S.", "Extension"),
+                 (HS / "Type/Error.hs", "Problem", "T.", FRONT / "Report/TypeDiff.geng", "TD.", "Problem"),
+                 (HS / "Type/Error.hs", "Direction", "T.", FRONT / "Report/TypeDiff.geng", "TD.", "Direction"),
+                 (None, "Super", "T.", None, None, "Super")],
+        library={
+            "T.toDoc": ("Localizer -> RTContext -> T.Type -> Doc", "TD.toDoc"),
+            "T.toComparison": ("Localizer -> T.Type -> T.Type -> (Doc, Doc, [T.Problem])", "TD.toComparison"),
+            "T.iteratedDealias": ("T.Type -> T.Type", "S.iteratedDealiasError"),
+            "T.isString": ("ModuleName.Canonical -> Name.Name -> Bool", "TD.isString"),
+            "T.isInt": ("ModuleName.Canonical -> Name.Name -> Bool", "TD.isInt"),
+            "T.isFloat": ("ModuleName.Canonical -> Name.Name -> Bool", "TD.isFloat"),
+            "T.isArray": ("ModuleName.Canonical -> Name.Name -> Bool", "TD.isArray"),
+            "classNames": ("T.Super -> String", "Help.classNames"),
+            "alsoNeeds": ("T.Super -> T.Super -> Name.Name -> [Doc]", "Help.alsoNeeds"),
+            "badFlexFlexSuper": ("T.Super -> T.Super -> [Doc]", "Help.badFlexFlexSuper"),
+            "nominalMismatch": ("Nominals -> T.Type -> T.Type -> Maybe NominalMismatch", "Help.nominalMismatch"),
+            "_nominalInvariants": ("Nominals -> Map.Map (ModuleName.Canonical, Name.Name) (Maybe String)", ".invariants"),
+            "_nominalOwn": ("Nominals -> Map.Map Name.Name ()", ".own"),
+            "Map.member": ("k -> Map.Map k v -> Bool", "Dict.member"),
+            "Map.keys": ("Map.Map k v -> [k]", "Dict.keys"),
+            "Map.elems": ("Map.Map k v -> [v]", "Dict.values"),
+            "Map.toList": ("Map.Map k v -> [(k, v)]", "Help.toList"),
+            "Map.difference": ("Map.Map k a -> Map.Map k b -> Map.Map k a", "Dict.diff"),
+            "Map.lookupMin": ("Map.Map k v -> Maybe (k, v)", "Help.lookupMin"),
+            "Map.findWithDefault": ("v -> k -> Map.Map k v -> v", "Help.findWithDefault"),
+            "Maybe.mapMaybe": ("(a -> Maybe b) -> [a] -> [b]", "Array.mapAndKeepJust"),
+            "List.stripPrefix": ("String -> String -> Maybe String", "Help.stripPrefix"),
+            "Index.toHuman": ("Int -> Int", "Help.toHuman"),
+            "Index.first": ("Int", "0"),
+            "ModuleName.basics": ("ModuleName.Canonical", "S.basics"),
+            "Name.int": ("Name.Name", '"Int"'),
+            "Name.float": ("Name.Name", '"Float"'),
+            "Name.int64": ("Name.Name", '"Int64"'),
+            "Name.uint32": ("Name.Name", '"UInt32"'),
+            "Name.uint64": ("Name.Name", '"UInt64"'),
+            "Name.bigInt": ("Name.Name", '"BigInt"'),
+            "Name.float32": ("Name.Name", '"Float32"'),
+            "Name.int8": ("Name.Name", '"Int8"'),
+            "Name.uint8": ("Name.Name", '"UInt8"'),
+            "Name.int16": ("Name.Name", '"Int16"'),
+            "Name.uint16": ("Name.Name", '"UInt16"'),
+            "RT.vrecord": ("[R'name'type_ Doc Doc] -> Maybe Doc -> Doc", "RT.vrecord"),
+            "RT.vrecordSnippet": ("R'name'type_ Doc Doc -> [R'name'type_ Doc Doc] -> Doc", "RT.vrecordSnippet"),
             "RT.None": ("RTContext", "RT.None"),
             "RT.App": ("RTContext", "RT.App"),
             "RT.Func": ("RTContext", "RT.Func"),
@@ -1953,6 +2348,8 @@ class Gen:
             n = len(c.fields)
 
             def build(outs):
+                if c.geng == "":
+                    return outs[0]
                 if c.geng is None:
                     return record_out(list(zip(c.names, outs)))
                 if not c.names:
@@ -2135,13 +2532,23 @@ class Gen:
                 new.append(("alt", a[1], p, a[3]))
             return self.alternatives(record_out(outs), T(ts.name, types), new, sc, line, body_emit)
         branches = []
+        covered = set()
         for idx, (_, aline, p, body) in enumerate(alts):
+            if p[0] == "pcon" and p[2] in covered:
+                # a guarded alternative before it matched all of this
+                # constructor, and its guards' `else` has this one
+                continue
+            if p[0] == "pcon" and body[0] == "guarded" and all(irrefutable(x) for x in p[3]):
+                covered.add(p[2])
             pat, sc2 = self.pattern(p, sc, ts)
             if body[0] == "guarded":
                 o = self.guards(body[2], alts[idx + 1:], s, ts, sc2, aline, body_emit)
             else:
                 o = body_emit(body, sc2)
             branches.append((pat, o))
+            if p[0] in ("pwild", "pvar") and body[0] == "guarded":
+                # what follows a guarded catch-all is in its guards' `else`
+                break
             if p[0] in ("pwild", "pvar") and idx + 1 < len(alts):
                 fail(aline, "an alternative after a catch-all")
         if len(branches) == 1 and branches[0][0] == "_":
@@ -2228,6 +2635,8 @@ class Gen:
                 q, sc2 = self.pattern(args[0], sc, inner)
                 return f"Just {pat_arg(q)}", sc2
             c = self.ctor(name, p[1])
+            if c.geng == "":
+                return self.pattern(args[0], sc)
             if c.geng is None:
                 return self.record_pattern(list(zip(c.names, args, [None] * len(args))), sc)
             if not args:
@@ -2424,38 +2833,67 @@ def type_aliases(data_names, fam):
 
 def build(fam):
     gen = Gen(fam)
-    # the errors' types
-    geng = geng_ctors(fam.geng_errors)
+    MAP_AS_DICT[0] = fam.map_as_dict
+    RECORD_TYPES.clear()
+    RECORD_TYPES.update(fam.types[r[0]][0] for r in fam.records if r[0] in fam.types)
+    TYPE_NAMES.update({v[0]: v[0] for v in fam.types.values()})
+    TYPE_NAMES.update({k: v[0] for k, v in fam.types.items()})
+    GENG_TYPE_NAMES.update({v[0]: v[1] for v in fam.types.values()})
+    # the errors' types, each from the first of the Geng modules that has
+    # its constructors
+    sources = fam.geng_errors if isinstance(fam.geng_errors, list) else [(fam.geng_errors, fam.prefix)]
+    gengs = [(geng_ctors(path), prefix, path) for path, prefix in sources]
     data = []
     for path, a, b in fam.error_sources:
         data += haskell_data(path, a, b)
-    data_names = {}
+    data_names, where = {}, {}
     for d in data:
-        data_names[d[2]] = fam.prefix + fam.renames.get(d[2], d[2])
+        first = fam.ctor_renames.get(d[4][0][0], d[4][0][0])
+        found = [(g, prefix) for g, prefix, _ in gengs if first in g]
+        if not found:
+            fail(d[1], f"{first}, which no Geng module of the errors has")
+        g, prefix = found[0]
+        where[d[2]] = (g, prefix)
+        data_names[d[2]] = prefix + g[first][0]
     for d in data:
         _, line, name, params, alts = d
+        geng, prefix = where[name]
         for ctor, fields in alts:
-            if ctor not in geng:
-                fail(line, f"{ctor}, which {fam.geng_errors.name} does not have")
-            _, names, gtypes = geng[ctor]
+            gname = fam.ctor_renames.get(ctor, ctor)
+            if gname not in geng:
+                fail(line, f"{gname}, which the Geng of {name} does not have")
+            _, names, gtypes = geng[gname]
+            gtypes = [fam.geng_aliases.get(g, g) for g in gtypes]
             fts = [field_type_fn(toks, data_names, fam, line) for toks in fields]
             if names == [""] or len(gtypes) == len(fts):
                 fts = [(lambda f=f, g=g, c=ctor: (lambda env: recify(f(env), geng_records(g), c)))() for f, g in zip(fts, gtypes)]
             if len(names) not in (len(fts), 1 if len(fts) == 1 else -1) and not (not names and not fts):
                 fail(line, f"{ctor}: {len(fts)} fields, {len(names)} in Geng")
-            gen.ctors[ctor] = Ctor(ctor, fam.prefix + ctor, (lambda n=data_names[name]: (lambda env: T(n)))(), fts, names)
+            gen.ctors[ctor] = Ctor(ctor, prefix + gname, (lambda n=data_names[name], ps=params: (
+                lambda env: T(n, [env.setdefault(p, V()) for p in ps])))(), fts, names)
     for rname, ftexts, names in fam.records:
-        data_names[rname] = fam.prefix + rname
+        data_names[rname] = fam.types[rname][0] if rname in fam.types else fam.prefix + rname
+    for rname, ftexts, names in fam.records:
         fts = [field_type_fn(lex(t, 0)[:-1], data_names, fam, 0) for t in ftexts]
-        gen.ctors[rname] = Ctor(rname, None, (lambda n=fam.prefix + rname: (lambda env: T(n)))(), fts, names)
-    for hs_path, dname, hq, geng_path, gq, tname in fam.foreign:
+        gen.ctors[rname] = Ctor(rname, None, (lambda n=data_names[rname]: (lambda env: T(n)))(), fts, names)
+    for hs_path, dname, hq, geng_path, gq, tname, *more in fam.foreign:
+        # a constructor the Geng names with a prefix, and a newtype, which
+        # the Geng has as its one field
+        cprefix = more[0] if more else ""
+        if geng_path is None:
+            gen.ctors[hq + dname] = Ctor(hq + dname, "", (lambda n=tname: (lambda env: T(n)))(), [lambda env: V()], [""])
+            continue
         fgeng = geng_ctors(geng_path)
         for d in haskell_data(hs_path):
             if d[2] != dname:
                 continue
             for ctor, fields in d[4]:
                 fts = [field_type_fn(toks, data_names, fam, d[1]) for toks in fields]
-                gen.ctors[hq + ctor] = Ctor(hq + ctor, gq + ctor, (lambda n=tname: (lambda env: T(n)))(), fts, fgeng[ctor][1])
+                _, names, gtypes = fgeng[cprefix + ctor]
+                gtypes = [fam.geng_aliases.get(g, g) for g in gtypes]
+                if len(gtypes) == len(fts):
+                    fts = [(lambda f=f, g=g, c=ctor: (lambda env: recify(f(env), geng_records(g), c)))() for f, g in zip(fts, gtypes)]
+                gen.ctors[hq + ctor] = Ctor(hq + ctor, gq + cprefix + ctor, (lambda n=tname: (lambda env: T(n)))(), fts, names)
     # the library's constructors: `Code.Next`'s
     code_geng = geng_ctors(FRONT / "Report/Code.geng")
     for d in haskell_data(HS / "Reporting/Render/Code.hs"):
@@ -2481,7 +2919,7 @@ def build(fam):
     FILE[0] = fam.source.name
     decls = Parser(lex(src[a:], line0)).decls()
     own_types = []
-    error_data = set(data_names)
+    error_data = set(data_names) | {r[0] for r in fam.records}
     decls = [d for d in decls if not (d[0] == "data" and d[2] in error_data)]
     for d in decls:
         if d[0] != "data":

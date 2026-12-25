@@ -4,6 +4,7 @@ module Geng.Front.Report.Type exposing
     , apply
     , canToDoc
     , emptyLocalizer
+    , fromModule
     , lambda
     , localize
     , record
@@ -24,7 +25,7 @@ does not.
 
 @docs Context, lambda, apply, record, vrecordSnippet, vrecord
 @docs srcToDoc, canToDoc
-@docs Localizer, emptyLocalizer, localize
+@docs Localizer, emptyLocalizer, fromModule, localize
 
 -}
 
@@ -287,6 +288,38 @@ type alias Localizer =
 emptyLocalizer : Localizer
 emptyLocalizer =
     Dict.empty
+
+
+{-| `Localizer.fromModule`: the module itself, all of it exposed, then its
+imports, a later one of a name in place of an earlier.
+-}
+fromModule : Src.Module -> Localizer
+fromModule modul =
+    Array.foldl
+        (\i acc -> Dict.set i.name.value { alias = i.alias, exposing_ = toExposing i.exposing_ } acc)
+        (Dict.singleton (Src.getName modul) { alias = Nothing, exposing_ = Nothing })
+        modul.imports
+
+
+toExposing : Src.Exposing -> Maybe (Array String)
+toExposing exposed_ =
+    when exposed_ is
+        Src.Open ->
+            Nothing
+
+        Src.Explicit exposed ->
+            Just
+                (Array.mapAndKeepJust
+                    (\e ->
+                        when e is
+                            Src.Upper u ->
+                                Just u.name.value
+
+                            _ ->
+                                Nothing
+                    )
+                    exposed
+                )
 
 
 {-| `Localizer.toChars`: a type's name as the module writes it.

@@ -14,7 +14,9 @@ import Geng.Front.Report as Report
 import Geng.Front.Report.Canonicalize as Canonicalize
 import Geng.Front.Report.Code as Code
 import Geng.Front.Report.Import as Import
+import Geng.Front.Report.Solve as Solve
 import Geng.Front.Report.Syntax as Syntax
+import Geng.Front.Report.TypeError as TypeError
 
 
 {-| -}
@@ -86,6 +88,9 @@ reports source kind =
 
         Build.BadCompile (Compile.Names errors) ->
             Ok (Array.map (Canonicalize.toReport source) errors)
+
+        Build.BadCompile (Compile.Types t) ->
+            Ok (Array.map (\e -> Solve.toReport source t.localizer t.nominals (TypeError.fromSolve e)) t.errors)
 
         Build.BadCompile _ ->
             Err "compile"
