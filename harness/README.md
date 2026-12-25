@@ -788,6 +788,13 @@ is a gate and not a script. Builds go to
 `std/toml/toml-test/conformance.sh` installs with `go install`,
 and the gate fails, saying so, when it is missing. It takes about 16 s on its
 own with warm caches, and took 55 s beside the other nine gates.
+The `pty` kind runs a script over programs built first, given the directory
+they went to, and counts the lines `NAME | ok` and `NAME | FAIL` it writes:
+`terminal-inbox-pty` builds TermUi's inbox for node, natively and for the
+BEAM and runs `examples/inbox/pty.py`, which drives each in a tmux on a socket
+of its own, never the one the gate may be running in, held to 30 passing
+(`docs/m4-terminal.md` §TU31). tmux is the system's, as `terminal-ansi`'s
+probe tests' is, and the gate fails, saying so, when it is not on the PATH.
 
 ```bash
 ./harness/suites.py

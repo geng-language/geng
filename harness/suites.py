@@ -363,6 +363,21 @@ SUITES = [
     # probe, 35 for the screen, 55 for `TermUi`. Its tests reach `vt` by a
     # path, so puritty is checked out beside this tree.
     Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 196, "failed": 0})], beam=True, native=True),
+    # TermUi's inbox on a pseudo-terminal, in a tmux on a socket of its own
+    # (m4-terminal.md §TU26.4, §TU31): built for node, natively and for the
+    # BEAM, and run by `pty.py` through both placements, Ctrl-C, Ctrl-Z and
+    # `fg`, a resize, a paste, a click, a selection and two drags, ten cases
+    # each.
+    Suite(
+        "terminal-inbox-pty",
+        "vendor/geng-language/terminal/examples/inbox",
+        [Run("pty.py", {"passed": 30, "failed": 0})],
+        kind="pty",
+        prebuild=[
+            (f"vendor/geng-language/terminal/examples/inbox/{runner}", "Main", str(WORK / "terminal-inbox-pty" / f"inbox-{runner}"))
+            for runner in ("node", "os", "beam")
+        ],
+    ),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
@@ -788,6 +803,9 @@ def counts(kind: str, output: str) -> dict[str, int]:
             m = re.findall(rf"^# {key} (\d+)$", output, re.M)
             if m:
                 found[f"{key}ed" if key == "pass" else "failed"] = int(m[-1])
+    elif kind == "pty":
+        found["passed"] = len(re.findall(r"^.* \| ok$", output, re.M))
+        found["failed"] = len(re.findall(r"^.* \| FAIL$", output, re.M))
     elif kind == "toml-test":
         for m in re.finditer(r"^\s*(\w+) tests: (\d+) passed,\s+(\d+) failed", output, re.M):
             found[f"{m.group(1)} passed"] = int(m.group(2))
@@ -833,6 +851,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         return suite, ok, lines, time.monotonic() - start
     if suite.kind == "geng-test":
         return run_geng_test(suite, project, verbose, start)
+    if suite.kind == "pty":
+        return run_pty(suite, project, work, verbose, start)
     for run in suite.runs:
         exe = project / run.output if run.output else work / run.module
         exe.parent.mkdir(parents=True, exist_ok=True)
@@ -907,6 +927,41 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             why = "; ".join(f"{k}: expected {e}, got {g}" for k, (e, g) in wrong.items())
             lines.append(f"{run.module}: {shown} (exit {result.returncode}{'; ' + why if why else ''})")
             lines += ["    " + l for l in output.splitlines()[-40:]]
+        else:
+            lines.append(f"{run.module}: {shown}")
+            if verbose:
+                lines += ["    " + l for l in output.splitlines()]
+    return suite, ok, lines, time.monotonic() - start
+
+
+def run_pty(suite: Suite, project: Path, work: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
+    """A `pty` suite: its script, given the directory its prebuilds went to,
+    drives them in a tmux of its own and writes a line `NAME | ok` or
+    `NAME | FAIL` for each case. The tmux is the system's, as `terminal-ansi`'s
+    probe tests use."""
+    lines: list[str] = []
+    ok = True
+    if shutil.which("tmux") is None:
+        return suite, False, ["tmux is not on the PATH; the suite drives the programs in a tmux of its own"], time.monotonic() - start
+    for run in suite.runs:
+        cmd = [
+            "systemd-run", "--user", "--scope", "-q",
+            "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",
+            sys.executable, str(project / run.module), str(work),
+        ]
+        e = env()
+        e.pop("TMUX", None)
+        e.pop("TMUX_PANE", None)
+        result = subprocess.run(cmd, cwd=project, env=e, capture_output=True, text=True, timeout=900)
+        output = result.stdout + result.stderr
+        found = counts(suite.kind, output)
+        wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
+        shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
+        if wrong or result.returncode != 0:
+            ok = False
+            why = "; ".join(f"{k}: expected {e_}, got {g}" for k, (e_, g) in wrong.items())
+            lines.append(f"{run.module}: {shown} (exit {result.returncode}{'; ' + why if why else ''})")
+            lines += ["    " + l for l in output.splitlines()[-60:]]
         else:
             lines.append(f"{run.module}: {shown}")
             if verbose:

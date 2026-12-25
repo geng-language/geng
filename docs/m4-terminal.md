@@ -3054,8 +3054,8 @@ package `ui`, the runners `ui-node`, `ui-os` and `ui-beam`, and
   Built in §TU27.
 - **A random tree against `vt`**, §TU25.6's property test, and **the
   inbox replayed by the simulator** (`m4-simulation.md`).
-- **`pty.py` in a gate.** It needs tmux and the three builds; for now it is
-  run by hand.
+- ~~**`pty.py` in a gate.** It needs tmux and the three builds; for now it is
+  run by hand.~~ In `suites` since §TU31.
 - **puritty's settings**, the second program (Q24).
 
 
@@ -3411,6 +3411,35 @@ drag moves its highlight, and double- and triple-clicks wait (Dgmk125).
 
 ### TU30.4 · What is left
 
-§TU27.4's others: the inbox replayed by the simulator, `pty.py` in a gate,
-puritty's settings, and copying a selection out by OSC 52. And Q28's
-double- and triple-clicks.
+§TU27.4's others: the inbox replayed by the simulator, ~~`pty.py` in a
+gate~~ (§TU31), puritty's settings, and copying a selection out by OSC 52.
+And Q28's double- and triple-clicks.
+
+## TU31 · The inbox's pseudo-terminal test in a gate, 2026-12-25
+
+§TU26.5 left `examples/inbox/pty.py` run by hand. It is now a suite.
+
+- **`suites.py` gains a `pty` kind.** `terminal-inbox-pty` prebuilds the
+  inbox into its work directory for node, natively and for the BEAM, as
+  any suite's prebuilds are built (the native one under UBSan with
+  `-Werror`, the node one held to an empty specializer report), then runs
+  `pty.py` on that directory, capped at 4 GB, with `$TMUX` taken out of its
+  environment. It counts the lines `NAME | ok` and `NAME | FAIL`, held to
+  30 and 0. tmux is the system's, as `terminal-ansi`'s probe tests' is, and
+  the suite fails, saying so, when there is none.
+- **`pty.py` waits for what it checks.** Three cases read the screen after
+  a fixed sleep. In the gate, beside two other suites, the BEAM's resize case
+  failed: tmux reflows the old frame into 70 columns at once, so "every line
+  at most 70 wide" held before the program had drawn, and "Search" was
+  checked on the reflowed screen, where it had scrolled away. The sleep had
+  hidden this when it was run alone, and the check would have passed on a
+  program that never redrew. The case now waits for the new frame, a top
+  border whole on one row with its corner inside 70; the paste case waits
+  for the pasted text and the thumb's for message 9 at the top of the list;
+  and the drag across the search waits for the selection, drawn inverse,
+  before Backspace.
+- **Tested.** Alone, the suite passes 30 of 30 in 118 s; the suites gate,
+  58 suites, passes twice, the inbox's in 123 s in the first. With a
+  runtime that drops moves, the suite fails, 24 passed and 6 failed: the
+  two drags on each runner.
+
