@@ -274,11 +274,12 @@ SUITES = [
     # 559 since m4-lemmas.md §LM20: `@lemma` on an annotated value, with no
     # name on its answer, then `@trusted`, and refused before another
     # attribute and on a custom type. 561 since §LM24: a measure's call of
-    # several arguments in a predicate, and one that ends before a `-`.
+    # several arguments in a predicate, and one that ends before a `-`. 562
+    # since §LM29: another module's, qualified.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 561, "failed": 0})],
+        [Run("Main", {"passed": 562, "failed": 0})],
         beam=True,
         native=True,
     ),

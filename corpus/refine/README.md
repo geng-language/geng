@@ -60,6 +60,10 @@ constant refused, and a call on a list the program wrote read to its end.
 not recursive, results proved and refuted with them, an induction, and a
 code call read to its end.
 
+`foreign-measures/` holds another module's measures of several arguments
+(`docs/m4-lemmas.md` §LM29): qualified and exposed, an `Int`'s term, in
+results, lemmas and code, two refuted.
+
 `empty-members/` holds that an empty container has no member
 (`docs/m4-lemmas.md` §LM26): the axioms `Set.emptyHasNoMember` and
 `Dict.emptyHasNoMember`, `isEmpty`'s contract, and a code call of `member`

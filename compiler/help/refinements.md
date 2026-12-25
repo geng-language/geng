@@ -217,8 +217,9 @@ MEASURE`:
 
 Its own module names it bare, `isEmpty s`; another module names it as it
 names `Array.length`, `Shape.isEmpty s`, or bare when the import exposes it.
-In its own module a predicate may give it several arguments, an `Int`'s any
-term, `sumFrom (lo + 1) hi`; another module's takes one.
+A predicate may give it several arguments, and an `Int`'s any term:
+`sumFrom (lo + 1) hi` in its own module, `Ints.sumFrom (lo + 1) hi` in
+another, each argument of the type its annotation names.
 
 ### A measure that calls itself, and a proof by induction
 

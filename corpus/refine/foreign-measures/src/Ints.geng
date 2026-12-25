@@ -1,0 +1,43 @@
+module Ints exposing (Ints(..), span, sumFrom, sumPlus, twice)
+
+
+type Ints
+    = Nil
+    | Cons { head : Int, rest : Ints }
+
+
+@measure
+span : Int -> Int -> Int
+span lo hi =
+    hi - lo
+
+
+@measure
+sumFrom : Int -> Int -> Int
+sumFrom lo hi =
+    if hi <= lo then
+        0
+
+    else
+        lo + sumFrom (lo + 1) hi
+
+
+@measure
+sumPlus : Int -> Ints -> Int
+sumPlus k xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { head, rest } ->
+            head + k + sumPlus k rest
+
+
+@measure
+twice : Int -> Int
+twice n =
+    if n <= 0 then
+        0
+
+    else
+        2 + twice (n - 1)

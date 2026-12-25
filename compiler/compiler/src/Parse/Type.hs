@@ -382,13 +382,13 @@ operand =
                         (b, bEnd) <- remainderOperand
                         return (A.at start bEnd (Src.Call func [(commentsA, a), (commentsB, b)]), bEnd)
             Src.VarQual Src.LowVar _ _ ->
+              -- Another module's measure, @Bytes.length b@, takes its
+              -- arguments as this module's does, several and each a
+              -- remainder's operand, @Ints.sumFrom (lo + 1) hi@ (geng-lang
+              -- @m4-lemmas.md@ §LM29).
               do
-                comments <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
-                argStart <- getPosition
-                argName <- Var.lower E.TParenthesisPredicate
-                nameEnd <- getPosition
-                (arg, argEnd) <- predicateFields argStart (A.at argStart nameEnd (Src.Var Src.LowVar argName)) nameEnd
-                return (A.at start argEnd (Src.Call func [(comments, arg)]), argEnd)
+                (args, argsEnd) <- callArguments []
+                return (A.at start argsEnd (Src.Call func args), argsEnd)
             _ ->
               refuseAt start
       ]

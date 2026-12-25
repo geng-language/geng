@@ -99,6 +99,10 @@ suites =
                 Run.run PT.expression Context.empty "(r : Int where r == sumFrom (lo + 1) hi && span 2 7 == 5)"
                     |> Result.map named
                     |> Expect.equal (Ok (Just { takenAt = Nothing, name = "r" }))
+            , pure "Another module's measure of several arguments, qualified, and one of one (geng-lang m4-lemmas.md §LM29)" <| \_ ->
+                Run.run PT.expression Context.empty "(r : Int where r == Ints.sumFrom (lo + 1) hi && Ints.span 2 7 == 5 && Bytes.length b.data - 1 < r)"
+                    |> Result.map named
+                    |> Expect.equal (Ok (Just { takenAt = Nothing, name = "r" }))
             , pure "A measure's call ends before a `-`, which stays a difference (geng-lang m4-lemmas.md §LM24)" <| \_ ->
                 Run.run PT.expression Context.empty "(r : Int where twice n - 1 < r && r <= twice (n - 1) -1)"
                     |> Result.map named

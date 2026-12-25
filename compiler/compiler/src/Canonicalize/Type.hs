@@ -1529,6 +1529,13 @@ canonicalizePredicate env scope (A.At region expression) =
             let answer = if answersBool then Name.bool else Name.int
                 annotation = Can.Forall Map.empty (foldr (Can.TLambda . snd) (Can.TType ModuleName.basics answer []) cargs)
             Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) (map fst cargs)))
+    Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) args
+      | Just (Env.Foreign home annotation) <- Map.lookup name (Env._vars env),
+        Map.member (home, name) (Env._measures env),
+        not (onePath args && takesOne annotation) ->
+          -- An imported measure the import exposes, of several arguments or
+          -- an `Int`'s term (geng-lang @m4-lemmas.md@ §LM29).
+          foreignMeasureCall env scope region funcRegion (ModuleName._module home) home name annotation args
     Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) [(_, divisor), (_, dividend)] ->
       -- A remainder of two sums (geng-lang @m4-refine-wrap.md@ §WR5,
       -- Dgmk6), read by the checker as it reads one in code: a method of
@@ -1633,6 +1640,14 @@ canonicalizePredicate env scope (A.At region expression) =
           -- (geng-lang @m4-lemmas.md@ §LM16), where "not a measure" named
           -- a function the list after it gave as one.
           Result.throw (Error.RefinementNoSuchImport funcRegion prefix name)
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) args
+      | Just (Env.Specific home annotation) <- Map.lookup name =<< Map.lookup prefix (Env._q_vars env),
+        Map.member (home, name) (Env._measures env),
+        not (onePath args && takesOne annotation) ->
+          -- Another module's measure of several arguments, or of an `Int`
+          -- given a term, @Ints.sumFrom (lo + 1) hi@ (geng-lang
+          -- @m4-lemmas.md@ §LM29).
+          foreignMeasureCall env scope region funcRegion prefix home name annotation args
     Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, arg)]
       | isPath arg ->
           do
@@ -1701,6 +1716,55 @@ predicatePath scope (A.At region expression) =
         Result.ok (Can.at region (Can.VarLocal name), tipe)
     _ ->
       Result.throw (Error.RefinementNotReadable region (describeExpression expression))
+
+-- | Whether a measure takes one argument (geng-lang @m4-lemmas.md@ §LM29).
+takesOne :: Can.Annotation -> Bool
+takesOne (Can.Forall _ tipe) =
+  case tipe of
+    Can.TLambda _ (Can.TLambda _ _) -> False
+    _ -> True
+
+-- | Whether a call's arguments are one path, which a measure that takes one
+-- reads as before (geng-lang @m4-lemmas.md@ §LM29).
+onePath :: [([Src.Comment], Src.Expr)] -> Bool
+onePath args =
+  case args of
+    [(_, arg)] -> isPath arg
+    _ -> False
+
+-- | Another module's measure applied to its arguments (geng-lang
+-- @m4-lemmas.md@ §LM29), typed by its own annotation, which its interface
+-- carries: as many arguments as it takes, each a path of the type it names,
+-- by that type's name, or for an `Int` any term, as this module's own are
+-- held (above).
+foreignMeasureCall :: Env.Env -> Scope -> A.Region -> A.Region -> Name.Name -> ModuleName.Canonical -> Name.Name -> Can.Annotation -> [([Src.Comment], Src.Expr)] -> Result i w Can.Expr
+foreignMeasureCall env scope region funcRegion prefix home name annotation@(Can.Forall _ tipe) args =
+  let slots = argumentTypes tipe
+      sameHead slot argType =
+        case (Type.iteratedDealias slot, Type.iteratedDealias argType) of
+          (Can.TVar _, _) -> True
+          (Can.TType slotHome slotName _, Can.TType argHome argName _) -> slotHome == argHome && slotName == argName
+          (Can.TRecord _ _, Can.TRecord _ _) -> True
+          _ -> False
+      argument (slot, (_, arg@(A.At argRegion _)))
+        | isPath arg =
+            do
+              (carg, argType) <- predicatePath scope arg
+              if sameHead slot argType
+                then Result.ok carg
+                else Result.throw (Error.RefinementMeasureArguments argRegion prefix name (length slots))
+        | isPlainInt slot = canonicalizePredicate env scope arg
+        | otherwise = Result.throw (Error.RefinementMeasureArguments argRegion prefix name (length slots))
+   in if length slots /= length args
+        then Result.throw (Error.RefinementMeasureArguments funcRegion prefix name (length slots))
+        else do
+          cargs <- traverse argument (zip slots args)
+          Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) cargs))
+  where
+    argumentTypes t =
+      case t of
+        Can.TLambda arg result -> arg : argumentTypes result
+        _ -> []
 
 -- | The function a call in a predicate names, and its module's prefix, ""
 -- when it is unqualified.

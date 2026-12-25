@@ -19,7 +19,7 @@ itself. §LM24 lets a measure take several arguments. §LM25 multiplies a produc
 of sums out, so that Gauss's formula is proved by induction. §LM26 writes
 the axiom that an empty container has no member. §LM27 finds the order
 laws hold of every instance a program can use. §LM28 lets a measure's
-arm be an `if`.
+arm be an `if`. §LM29 lets another module's measure take several arguments.
 
 ## LM1 · The answer
 
@@ -1699,6 +1699,64 @@ call of `Basics.max`, with the new text.
   is a constant or a constructor the program wrote. `countBelow k` with
   `k == 3` known stops after one level (`Walk.Call.reentered`).
 - A parameter the definition writes `_` is shown as `$0`.
+
+## LM29 · Another module's measure of several arguments
+
+§LM24 let a predicate call its own module's measure with several arguments,
+and an `Int`'s with any term. Another module's measure still took one name,
+`Ints.size xs`.
+
+**What changed, in the compiler:**
+- **Both parsers** read a qualified measure's arguments as a bare one's:
+  several, each a name and its fields, a literal or a chain in parentheses,
+  while one follows (`Parse/Type.hs`, `Compiler/Parse/Type.geng`).
+  - Before, a qualified name followed by anything but a name did not
+    parse, so nothing that parsed changes meaning.
+  - `std/compiler`'s parser test of it brings the suite to 562.
+- **The canonicalizer** (`Canonicalize/Type.hs`, `foreignMeasureCall`)
+  types another module's measure from its own annotation, which the
+  interface carries:
+  - it applies to a call written qualified, `Ints.sumFrom lo hi`, or bare
+    when the import exposes it, `sumPlus k xs`;
+  - it applies when the measure takes more than one argument, or is given
+    something other than one path;
+  - each argument is a path of the type the annotation names, by that
+    type's name, or for an `Int` any term, as §LM24 holds its own module's.
+  - A measure of one argument given one path is read as before.
+- **A new refusal**, `NOT A MEASURE'S ARGUMENTS`, is given when the count
+  or an argument is wrong. It says how many arguments the measure takes:
+  - `Ints.span lo` was a type mismatch at the predicate;
+  - a term where a list goes, and a list where an `Int` goes, each are
+    refused at that argument.
+  - `corpus/reject/measure-foreign-arguments` holds `Ints.span lo`.
+
+**The checker** needed nothing: a measure's definition is read from every
+module, by its qualified key.
+
+**Measured**, in `corpus/refine/foreign-measures`, a module `Ints` and the
+`Main` that imports it:
+- Proved:
+  - `width` (`r == Ints.span lo hi`);
+  - `spanOf` (`Ints.span 2 7`, the constant);
+  - the lemmas `Ints.sumFrom lo hi == lo + Ints.sumFrom (lo + 1) hi` and
+    `Ints.twice n == 2 + Ints.twice (n - 1)`;
+  - `cons`, by `Ints.sumPlus k`, qualified;
+  - `exposedSum`, a code call `Ints.sumPlus k xs` against the exposed
+    `sumPlus k xs`.
+- Refuted: `spanWrong` at `span 2 7 = 5`, and `consWrong` (`k` left out)
+  at `k = -1`.
+- No other case moved:
+  - refine 150/150;
+  - the oracle 134/134, with 16,192 questions;
+  - the reject cases on geng-hs, 170 pass and 7 skip. The 2 that fail
+    are `extern-erlang-not-found` and `extern-erlang-shadows-otp`, which
+    failed before this on Beelink1's `erlc`;
+  - the compiler's own tests 571/0;
+  - the suites `compiler` 562, `refine` 318, `format` 408 and
+    `format-cli` 92;
+  - docs 64/64;
+  - fmt changed no case, and fmt-fuzz's 8 fuzzers pass, since a
+    predicate's syntax changed.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

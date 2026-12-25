@@ -69,6 +69,7 @@ data Error
   | -- | A container's @member@ in a predicate not given a name and the
     -- container's name (geng-lang @m4-refine-wrap.md@ §WR47).
     RefinementMemberArguments A.Region Name.Name Name.Name
+  | RefinementMeasureArguments A.Region Name.Name Name.Name Int
   | RefinementNoSuchField A.Region Name.Name Name.Name [Name.Name]
   | RefinementNotCore A.Region Name.Name
   | -- | Something a predicate holds that the checker does not read, named
@@ -670,6 +671,24 @@ toReport source err =
                 D.reflow "A callback whose argument says so, `(x : a where Array.member x items) -> b`, is handed only values read out of `items`, and a caller's lambda knows what `items`' elements are known to be."
               ]
           )
+    RefinementMeasureArguments region prefix name count ->
+      -- another module's measure given what it does not take (geng-lang
+      -- @m4-lemmas.md@ §LM29)
+      let counted = case count of
+            2 -> "two"
+            3 -> "three"
+            4 -> "four"
+            _ -> show count
+       in Report.Report "NOT A MEASURE'S ARGUMENTS" region [] $
+            Code.toSnippet
+              source
+              region
+              Nothing
+              ( D.reflow $
+                  "This refinement calls the measure `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "` with arguments it does not take:",
+                D.reflow $
+                  "It takes " ++ (if count == 1 then "one argument" else counted ++ " arguments") ++ ", in the order its annotation gives them: for an `Int`, any term, `lo + 1`, and for any other type a name or a name's field of that type."
+              )
     RefinementNoSuchField region record field fields ->
       Report.Report "NO SUCH FIELD IN A REFINEMENT" region [] $
         Code.toSnippet

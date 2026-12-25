@@ -1,0 +1,57 @@
+module Main exposing (cons, consWrong, exposedSum, main, spanOf, spanWrong, sumFromStep, twiceStep, width)
+
+{-| Another module's measures (`docs/m4-lemmas.md` §LM29), of several
+arguments: `Ints.span` and the recursive `Ints.sumFrom` of two `Int`s,
+`Ints.twice (n - 1)` of an `Int`'s term, and `sumPlus` of an `Int` and a
+list, qualified and exposed, in results, lemmas and code, two refuted.
+-}
+
+import Ints exposing (Ints(..), sumPlus)
+import Task exposing (Task)
+
+
+width : (lo : Int where 0 <= lo && lo <= 100) -> (hi : Int where lo <= hi && hi <= 100) -> (r : Int where r == Ints.span lo hi)
+width lo hi =
+    hi - lo
+
+
+spanOf : Int -> (r : Int where r == Ints.span 2 7)
+spanOf _ =
+    5
+
+
+spanWrong : Int -> (r : Int where r == Ints.span 2 7)
+spanWrong _ =
+    4
+
+
+@lemma
+sumFromStep : (lo : Int where 0 <= lo) -> (hi : Int where lo < hi) -> ({} where Ints.sumFrom lo hi == lo + Ints.sumFrom (lo + 1) hi)
+sumFromStep _ _ =
+    {}
+
+
+@lemma
+twiceStep : (n : Int where n > 0) -> ({} where Ints.twice n == 2 + Ints.twice (n - 1))
+twiceStep _ =
+    {}
+
+
+cons : (k : Int) -> (x : Int) -> (xs : Ints) -> (r : Ints where Ints.sumPlus k r == x + k + Ints.sumPlus k xs)
+cons _ x xs =
+    Cons { head = x, rest = xs }
+
+
+consWrong : (k : Int) -> (x : Int) -> (xs : Ints) -> (r : Ints where sumPlus k r == x + sumPlus k xs)
+consWrong _ x xs =
+    Cons { head = x, rest = xs }
+
+
+exposedSum : (k : Int) -> (xs : Ints) -> (r : Int where r == sumPlus k xs)
+exposedSum k xs =
+    Ints.sumPlus k xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

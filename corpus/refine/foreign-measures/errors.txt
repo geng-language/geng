@@ -1,0 +1,53 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`consWrong` promises this of its result:
+
+    sumPlus k r == x + sumPlus k xs
+
+and I cannot show it here:
+
+47|     Cons { head = x, rest = xs }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    sumPlus $0 xs + x == sumPlus $0 the constructor at 47:5
+
+What I know here:
+
+    (xs is Nil && sumPlus $0 xs == 0)
+        || (xs is Cons && xs is not Nil && sumPlus $0 xs.Cons.0.rest + $0 +
+            xs.Cons.0.head == sumPlus $0 xs)
+        from the measure `sumPlus`
+    sumPlus $0 xs + $0 + x == sumPlus $0 the constructor at 47:5
+        from the measure `sumPlus`
+
+With `$0 = -1`, `sumPlus $0 the constructor at 47:5 = -1`, `sumPlus $0 xs = 0`,
+`sumPlus $0 xs.Cons.0.rest = 0`, `x = 0` and `xs.Cons.0.head = 0`, it is False.
+
+These values give `sumPlus $0 xs.Cons.0.rest`, `sumPlus $0 xs`, `sumPlus $0 the
+constructor at 47:5` results I do not check the calls can answer, so they may be
+values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`spanWrong` promises this of its result:
+
+    r == Ints.span 2 7
+
+and I cannot show it here:
+
+25|     4
+        ^
+
+Here, with this value for its result, that is:
+
+    span 2 7 == 4
+
+What I know here:
+
+    span 2 7 == 5    from the measure `span`
+
+With `span 2 7 = 5`, it is False.
+

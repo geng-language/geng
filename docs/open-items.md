@@ -11909,8 +11909,10 @@ the way to build the first Geng-written compiler from source.
       (`m4-lemmas.md` §LM28): `countBelow k` of a written list, with
       `k == 3` known, is unfolded one level, where `countBelow 3` is read
       to its end. `reentered` asks a constant, not a known value.
-- [ ] **Another module's measure takes one argument in a predicate**
-      (`m4-lemmas.md` §LM24): its own module may give it several.
+- [x] **Another module's measure takes one argument in a predicate**
+      (`m4-lemmas.md` §LM24): its own module may give it several. Closed
+      on `proofs` by §LM29: qualified or exposed, typed from its
+      annotation, `refine/foreign-measures`.
 - [ ] **A payload's field is shown by the checker's path**
       (`m4-lemmas.md` §LM23): `length xs.Cons.0.rest`, where the
       pattern's `rest` would read better.
