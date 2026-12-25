@@ -90,8 +90,9 @@ after the build and put back before it, a build that died before writing
 its own (harness/cache.py's checks 6 and 7); `time`, which writes
 nothing for the comparison, only `build.txt`; or `report`, what the
 command prints (`Refusals`), which is `stdout.txt` and, of a build that is
-refused, `report.plain.txt`, `report.ansi.txt` and `report.json.txt`. A
-build its dependencies stop builds no module of its own.
+refused, `report.plain.txt`, `report.ansi.txt` and `report.json.txt`; or
+`time-report`, which writes what `report` does and nothing for the comparison
+of modules. A build its dependencies stop builds no module of its own.
 -}
 run : Io -> String -> String -> String -> String -> Task String {}
 run io dir file out action =
@@ -108,7 +109,7 @@ run io dir file out action =
                 Task.await (Dependencies.build (builderIo io) (text home ++ "-geng/artifacts") (packages c) (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))) <| \built ->
                 Task.await io.now <| \t1 ->
                 Task.await
-                    (if action == "report" then
+                    (if action == "report" || action == "time-report" then
                         Task.map Just (asks io dir home c)
 
                      else
@@ -224,11 +225,12 @@ writeOut io to printed =
 
 
 {-| What is written for the run to compare, after the build and not
-counted in it; nothing with the action `time` (`times.py`). A function,
+counted in it; nothing with the actions `time` and `time-report`
+(`times.py`). A function,
 since what it writes is encoded as the task is made. -}
 writeFor : String -> ({} -> Task String {}) -> Task String {}
 writeFor action write =
-    if action == "time" then
+    if action == "time" || action == "time-report" then
         Task.succeed {}
 
     else

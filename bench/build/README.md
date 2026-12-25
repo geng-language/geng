@@ -70,12 +70,14 @@ the dump has. The run holds each dumped Core to the one in the driver's
 cache and each dumped interface of a dependency to the driver's.
 
 **The times** (§SH52). `./times.py [--native] [--runs N] [--only compiler
-puritty]`, after a run with `--puritty` and `--compiler`, times a cold and a
-warm build of each by the binary, given its captured command on its input
+puritty]`, after a run with `--puritty` and `--compiler`, times a cold, a
+warm and a refused build (a type error added to `Main`, §SH67) of each by
+the binary, given its captured command on its input
 in the project's directory, and by the drivers, which it builds again; the
 median of `--runs` (default 3) wall times, and the drivers' own counts of
 their dependencies and project. A driver line with the action `time`
-writes only `build.txt`.
+writes only `build.txt`, and with `time-report` what the command prints too,
+which must be the binary's.
 
 **What is printed** (§SH58, §SH63, Dnene215). Each reject case, and each
 project of `refusals.py`, is run once by the command line, which captures
