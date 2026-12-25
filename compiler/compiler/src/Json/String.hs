@@ -18,6 +18,7 @@ module Json.String
   )
 where
 
+import Data.Bits (shiftR, (.&.))
 import Data.ByteString.Builder qualified as B
 import Data.Coerce qualified as Coerce
 import Data.Name qualified as Name
@@ -206,10 +207,21 @@ chompChunks pos end start revChunks =
             0x0D {-\r-} ->
               let !newPos = plusPtr pos 1
                in chompChunks newPos end newPos (addSlice start pos revChunks)
+            _
+              -- JSON has no other control character as it is: @\\u0001@
+              -- (geng-lang @m4-self-host.md@ §SH69, Dnene221).
+              | word < 0x20 ->
+                  let !newPos = plusPtr pos 1
+                      !escaped = [Literal (hex (word .&. 0xF)), Literal (hex (shiftR word 4)), Literal 0x30 {-0-}, Literal 0x30 {-0-}, Escape 0x75 {-u-}]
+                   in chompChunks newPos end newPos (escaped ++ addSlice start pos revChunks)
             _ ->
               let !width = P.getCharWidth word
                   !newPos = plusPtr pos width
                in chompChunks newPos end start revChunks
+
+hex :: Word8 -> Word8
+hex n =
+  if n < 10 then 0x30 {-0-} + n else 0x57 {-a - 10-} + n
 
 chompEscape :: Word8 -> Ptr Word8 -> Ptr Word8 -> Ptr Word8 -> [Chunk] -> [Chunk]
 chompEscape escape pos end start revChunks =

@@ -1,0 +1,366 @@
+{
+ "Shapes": {
+  "name": "Shapes",
+  "comment": " Everything `docs.json` has a field for (geng-lang `m4-self-host.md` §SH69).\n\n# Types\n\n@docs Shape, Hidden, Token, Box, Holder, Slot\n\n# Aliases and the rest, on lines of their own\n\n@docs Even, Row,\n    Pairs\n@docs Sizes, area, make, take, sizes, pick, width\n\nA name, @docsify, that is no list. \"Quotes\", a \\ and é 𝄞\nare kept.\n",
+  "unions": [
+   {
+    "name": "Box",
+    "comment": " A parameter. ",
+    "args": [
+     "a"
+    ],
+    "cases": [
+     [
+      "Box",
+      [
+       "a"
+      ]
+     ],
+     [
+      "Empty",
+      []
+     ]
+    ]
+   },
+   {
+    "name": "Hidden",
+    "comment": " Not shown. ",
+    "args": [],
+    "cases": []
+   },
+   {
+    "name": "Holder",
+    "comment": " A constructor whose argument's field is refined. ",
+    "args": [],
+    "cases": [
+     [
+      "Holder",
+      [
+       "{ held : Basics.Int }"
+      ]
+     ]
+    ],
+    "contracts": [
+     {
+      "ctor": "Holder",
+      "named": [
+       {
+        "path": [
+         "arg 0"
+        ],
+        "name": "record",
+        "predicate": "record.held > 0"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Shape",
+    "comment": " Two constructors, one with a record. ",
+    "args": [],
+    "cases": [
+     [
+      "Circle",
+      [
+       "Basics.Float"
+      ]
+     ],
+     [
+      "Box2",
+      [
+       "{ width : Basics.Float, height : Basics.Float }"
+      ]
+     ]
+    ]
+   },
+   {
+    "name": "Slot",
+    "comment": " A constructor whose argument is a refined alias. ",
+    "args": [],
+    "cases": [
+     [
+      "Slot",
+      [
+       "Shapes.Even"
+      ]
+     ]
+    ],
+    "contracts": [
+     {
+      "ctor": "Slot",
+      "named": [
+       {
+        "path": [
+         "arg 0"
+        ],
+        "name": "n",
+        "predicate": "modBy 2 n == 0"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Token",
+    "comment": " Used once. ",
+    "args": [],
+    "cases": [],
+    "affine": true
+   }
+  ],
+  "aliases": [
+   {
+    "name": "Even",
+    "comment": " Refined. ",
+    "args": [],
+    "type": "Basics.Int",
+    "named": [
+     {
+      "path": [],
+      "name": "n",
+      "predicate": "modBy 2 n == 0"
+     }
+    ]
+   },
+   {
+    "name": "Pairs",
+    "comment": " Parameters. ",
+    "args": [
+     "k",
+     "v"
+    ],
+    "type": "{ r : Dict.Dict k v, f : { x : Basics.Int } -> k }"
+   },
+   {
+    "name": "Row",
+    "comment": " A field that names its element. ",
+    "args": [],
+    "type": "{ cells : Array.Array Basics.Int }",
+    "elements": [
+     {
+      "field": "cells",
+      "named": {
+       "path": [
+        "element"
+       ],
+       "name": "c",
+       "predicate": "c >= 0"
+      }
+     }
+    ]
+   }
+  ],
+  "values": [
+   {
+    "name": "area",
+    "comment": " A function that keeps to one line. ",
+    "type": "Shapes.Shape -> Basics.Float"
+   },
+   {
+    "name": "make",
+    "comment": " Makes. ",
+    "type": "Basics.Int -> Shapes.Hidden",
+    "named": [
+     {
+      "path": [
+       "arg 0"
+      ],
+      "name": "n",
+      "predicate": "n > 0"
+     }
+    ]
+   },
+   {
+    "name": "pick",
+    "comment": " Two constraints. ",
+    "type": "a -> a -> b -> { r | best : a } -> { best : a, said : String.String }",
+    "context": [
+     {
+      "class": "Basics.Ord",
+      "var": "a"
+     },
+     {
+      "class": "Inspect.Inspect",
+      "var": "b"
+     }
+    ],
+    "ownership": [
+     {
+      "fact": "takes",
+      "arg": 0,
+      "name": "a"
+     },
+     {
+      "fact": "takes",
+      "arg": 2,
+      "name": "b"
+     }
+    ]
+   },
+   {
+    "name": "sizes",
+    "comment": " A name in the result, and in an element. ",
+    "type": "Array.Array Basics.Int -> Basics.Int",
+    "named": [
+     {
+      "path": [
+       "arg 0",
+       "element"
+      ],
+      "name": "n",
+      "predicate": "n >= 0"
+     },
+     {
+      "path": [
+       "result"
+      ],
+      "name": "r",
+      "predicate": "r >= 0"
+     }
+    ]
+   },
+   {
+    "name": "take",
+    "comment": " Takes. ",
+    "type": "Shapes.Token -> Basics.Int",
+    "named": [
+     {
+      "path": [
+       "arg 0"
+      ],
+      "name": "t",
+      "predicate": "",
+      "taken": true
+     }
+    ]
+   },
+   {
+    "name": "width",
+    "comment": " A measure. ",
+    "type": "Shapes.Shape -> Basics.Int"
+   }
+  ],
+  "binops": [],
+  "measures": [
+   {
+    "name": "width",
+    "source": "width : Shape -> Int\nwidth shape =\n    when shape is\n        Circle _ ->\n            1\n\n        Box2 _ ->\n            2"
+   }
+  ],
+  "classes": [
+   {
+    "name": "Sizes",
+    "comment": " A class. ",
+    "param": "a",
+    "methods": [
+     {
+      "name": "sameSize",
+      "type": "a -> b -> c -> Basics.Bool",
+      "context": [
+       {
+        "class": "Basics.Eq",
+        "var": "b"
+       },
+       {
+        "class": "Basics.Ord",
+        "var": "c"
+       }
+      ]
+     },
+     {
+      "name": "size",
+      "type": "a -> Basics.Int",
+      "comment": " How big.\n\n    indented "
+     }
+    ]
+   }
+  ],
+  "instances": [
+   {
+    "class": "Basics.Eq",
+    "type": "Shapes.Box a",
+    "origin": "implicit",
+    "context": [
+     {
+      "class": "Basics.Eq",
+      "var": "a"
+     }
+    ]
+   },
+   {
+    "class": "Basics.Eq",
+    "type": "Shapes.Holder",
+    "origin": "implicit"
+   },
+   {
+    "class": "Basics.Eq",
+    "type": "Shapes.Shape",
+    "origin": "implicit"
+   },
+   {
+    "class": "Basics.Eq",
+    "type": "Shapes.Slot",
+    "origin": "implicit"
+   },
+   {
+    "class": "Basics.Ord",
+    "type": "Shapes.Box a",
+    "origin": "implicit",
+    "context": [
+     {
+      "class": "Basics.Ord",
+      "var": "a"
+     }
+    ]
+   },
+   {
+    "class": "Basics.Ord",
+    "type": "Shapes.Holder",
+    "origin": "implicit"
+   },
+   {
+    "class": "Basics.Ord",
+    "type": "Shapes.Shape",
+    "origin": "implicit"
+   },
+   {
+    "class": "Basics.Ord",
+    "type": "Shapes.Slot",
+    "origin": "implicit"
+   },
+   {
+    "class": "Inspect.Inspect",
+    "type": "Shapes.Box a",
+    "origin": "implicit",
+    "context": [
+     {
+      "class": "Inspect.Inspect",
+      "var": "a"
+     }
+    ]
+   },
+   {
+    "class": "Inspect.Inspect",
+    "type": "Shapes.Holder",
+    "origin": "implicit"
+   },
+   {
+    "class": "Inspect.Inspect",
+    "type": "Shapes.Shape",
+    "origin": "implicit"
+   },
+   {
+    "class": "Inspect.Inspect",
+    "type": "Shapes.Slot",
+    "origin": "implicit"
+   }
+  ],
+  "targets": [
+   "beam",
+   "js",
+   "native",
+   "wasm"
+  ]
+ }
+}

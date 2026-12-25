@@ -1,0 +1,67 @@
+module Refined exposing (Shape(..), Box(..), Same, Area, Kind, Best, Gone)
+
+{-| The old version of a module of classes, which only a first-party package may
+declare.
+
+@docs Shape, Box, Same, Area, Kind, Best, Gone
+
+-}
+
+
+{-| A shape. -}
+type Shape
+    = Shape Int
+
+
+{-| A box. -}
+type Box a
+    = Box a
+
+
+{-| Its parameter is only renamed. -}
+class Same a where
+    same : Ord b => a -> b -> Float
+
+
+{-| It gains a method. -}
+class Area a where
+    area : a -> Float
+
+
+{-| A method's type changes. -}
+class Kind a where
+    kind : a -> Int
+
+
+{-| A method asks more. -}
+class Best a where
+    best : (a -> b) -> a -> b
+
+
+{-| Gone. -}
+class Gone a where
+    gone : a -> Int
+
+
+{-| Gone with its class. -}
+instance Gone Shape where
+    gone (Shape n) =
+        n
+
+
+{-| It asks more. -}
+instance Area (Box a) where
+    area _ =
+        1
+
+
+{-| It asks less. -}
+instance Kind a => Kind (Box a) where
+    kind (Box a) =
+        kind a
+
+
+{-| It moves to the type's own words. -}
+instance Kind Shape where
+    kind (Shape n) =
+        n

@@ -15,6 +15,7 @@ module Gren.Docs
     Value (..),
     Named (..),
     Class (..),
+    Method (..),
     Instance (..),
     Origin (..),
     Context,
@@ -163,10 +164,13 @@ type Comment = Json.String
 -- @Ord a =>@ (geng-lang @geng-doc.md@ §DC4).
 type Context = [(Name.Name, Name.Name)]
 
--- | An exposed class: its comment, its parameter, and each method with its
--- signature (Dgmk43). A method has no comment of its own; the class's
--- describes them.
-data Class = Class Comment Name.Name [(Name.Name, Type.Type, Comment)]
+-- | An exposed class: its comment, its parameter, and its methods (Dgmk43).
+data Class = Class Comment Name.Name [Method]
+
+-- | A class's method: its signature, the constraints it has beyond the
+-- class's own (geng-lang @m4-self-host.md@ §SH69, Dnene221), and its doc
+-- comment, empty when it has none (Dnene128).
+data Method = Method Name.Name Type.Type Context Comment
 
 -- | An instance a reader can meet: its class by public name, the type it is
 -- for, its context, how it came to be, and its words (Dgmk46). A written
@@ -445,10 +449,11 @@ encodeClass (name, Class comment param methods) =
 
 -- | A method's doc comment is written only when it has one (Dnene128), so a
 -- class whose methods have none is encoded as before.
-encodeMethod :: (Name.Name, Type.Type, Comment) -> E.Value
-encodeMethod (m, t, comment) =
+encodeMethod :: Method -> E.Value
+encodeMethod (Method m t context comment) =
   E.object $
     ["name" ==> E.name m, "type" ==> Type.encode t]
+      ++ ["context" ==> encodeContext context | not (null context)]
       ++ ["comment" ==> E.string comment | not (Json.isEmpty comment)]
 
 classDecoder :: D.Decoder Error Class
@@ -456,7 +461,14 @@ classDecoder =
   Class
     <$> D.field "comment" D.string
     <*> D.field "param" nameDecoder
-    <*> D.field "methods" (D.list ((,,) <$> D.field "name" nameDecoder <*> D.field "type" typeDecoder <*> D.oneOf [D.field "comment" D.string, pure (Json.fromChars "")]))
+    <*> D.field "methods" (D.list method)
+  where
+    method =
+      Method
+        <$> D.field "name" nameDecoder
+        <*> D.field "type" typeDecoder
+        <*> D.oneOf [D.field "context" contextDecoder, pure []]
+        <*> D.oneOf [D.field "comment" D.string, pure (Json.fromChars "")]
 
 encodeInstance :: Instance -> E.Value
 encodeInstance (Instance cls tipe context origin comment) =
@@ -989,8 +1001,11 @@ checkExport info name (A.At region export) =
                   case Map.lookup n (_iComments info) of
                     Just (Src.DocComment snippet) -> methodCommentText snippet
                     Nothing -> Json.fromChars ""
+                own = (Extract.toPublicName (_iHome info) name, param)
+                method (n, a@(Can.Forall freeVars _)) =
+                  Method n (Extract.fromAnnotation a) (filter (/= own) (contextOf freeVars)) (methodComment n)
             Result.ok $ \m ->
-              m {_classes = Map.insert name (Class comment param [(n, Extract.fromAnnotation a, methodComment n) | (n, a) <- Map.toList methods]) (_classes m)}
+              m {_classes = Map.insert name (Class comment param (map method (Map.toList methods))) (_classes m)}
     Can.ExportAlias ->
       do
         let (Can.Alias tvars tipe refinement fieldElements) = _iAliases info ! name

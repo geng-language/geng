@@ -1111,24 +1111,28 @@ entryHtml tree from m e =
         args =
             field "args" (Decode.array Decode.string) |> Maybe.withDefault []
 
+        contextDecoder =
+            Decode.field "context" (Decode.array (Decode.map2 (\c v -> { class = c, var = v }) (Decode.field "class" Decode.string) (Decode.field "var" Decode.string)))
+
         contextHtml =
-            field "context" (Decode.array (Decode.map2 (\c v -> { class = c, var = v }) (Decode.field "class" Decode.string) (Decode.field "var" Decode.string)))
-                |> Maybe.withDefault []
-                |> (\cs ->
-                        let
-                            one c =
-                                classRef c.class ++ " " ++ tv c.var
-                        in
-                        when Array.length cs is
-                            0 ->
-                                ""
+            Decode.decodeValue contextDecoder e.raw
+                |> Result.withDefault []
+                |> constraintsHtml
 
-                            1 ->
-                                String.join "" (Array.map one cs) ++ " " ++ H.tag "span" [ H.attr "class" "op" ] "=&gt;" ++ " "
+        constraintsHtml cs =
+            let
+                one c =
+                    classRef c.class ++ " " ++ tv c.var
+            in
+            when Array.length cs is
+                0 ->
+                    ""
 
-                            _ ->
-                                "(" ++ String.join ", " (Array.map one cs) ++ ") " ++ H.tag "span" [ H.attr "class" "op" ] "=&gt;" ++ " "
-                   )
+                1 ->
+                    String.join "" (Array.map one cs) ++ " " ++ H.tag "span" [ H.attr "class" "op" ] "=&gt;" ++ " "
+
+                _ ->
+                    "(" ++ String.join ", " (Array.map one cs) ++ ") " ++ H.tag "span" [ H.attr "class" "op" ] "=&gt;" ++ " "
 
         classRef qualified =
             when link qualified is
@@ -1176,7 +1180,7 @@ entryHtml tree from m e =
                 Doc.Class ->
                     let
                         methods =
-                            field "methods" (Decode.array (Decode.map2 (\n t -> { name = n, tipe = t }) (Decode.field "name" Decode.string) (Decode.field "type" Decode.string)))
+                            field "methods" (Decode.array (Decode.map3 (\n t cs -> { name = n, tipe = t, context = Maybe.withDefault [] cs }) (Decode.field "name" Decode.string) (Decode.field "type" Decode.string) (Decode.maybe contextDecoder)))
                                 |> Maybe.withDefault []
                     in
                     kw "class"
@@ -1186,7 +1190,7 @@ entryHtml tree from m e =
                         ++ tv (str "param")
                         ++ " "
                         ++ kw "where"
-                        ++ String.join "" (Array.map (\meth -> "\n    " ++ H.escape meth.name ++ " : " ++ Type.inline link False meth.tipe) methods)
+                        ++ String.join "" (Array.map (\meth -> "\n    " ++ H.escape meth.name ++ " : " ++ constraintsHtml meth.context ++ Type.inline link False meth.tipe) methods)
 
         comment =
             String.trim e.comment

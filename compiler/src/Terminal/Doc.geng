@@ -356,9 +356,10 @@ classEntry home =
         (Decode.field "param" Decode.string)
         (Decode.field "methods"
             (Decode.array
-                (Decode.map3 (\n t c -> { line = "    " ++ n ++ " : " ++ unqualify t, note = methodNote n c })
+                (Decode.map4 (\n t context c -> { line = "    " ++ n ++ " : " ++ context ++ unqualify t, note = methodNote n c })
                     (Decode.field "name" Decode.string)
                     (Decode.field "type" Decode.string)
+                    contextDecoder
                     (Decode.maybe (Decode.field "comment" Decode.string))
                 )
             )

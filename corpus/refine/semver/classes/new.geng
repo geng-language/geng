@@ -1,0 +1,72 @@
+module Refined exposing (Shape(..), Box(..), Same, Area, Kind, Best, Fresh)
+
+{-| The new version: a class gained, lost and changed in each way it can be, one
+only renamed inside, and instances lost, gained, and asking more and less
+(geng-lang `m4-self-host.md` §SH69, Dnene221). None of it was seen.
+
+@docs Shape, Box, Same, Area, Kind, Best, Fresh
+
+-}
+
+
+{-| A shape. -}
+type Shape
+    = Shape Int
+
+
+{-| A box. -}
+type Box a
+    = Box a
+
+
+{-| Its parameter is only renamed. -}
+class Same z where
+    same : Ord c => z -> c -> Float
+
+
+{-| It gains a method. -}
+class Area a where
+    area : a -> Float
+    edge : a -> Float
+
+
+{-| A method's type changes. -}
+class Kind a where
+    kind : a -> String
+
+
+{-| A method asks more. -}
+class Best a where
+    best : Ord b => (a -> b) -> a -> b
+
+
+{-| New. -}
+class Fresh a where
+    fresh : a -> Int
+
+
+{-| New with its class. -}
+instance Fresh Shape where
+    fresh (Shape n) =
+        n
+
+
+{-| It asks more. -}
+instance Area a => Area (Box a) where
+    area (Box a) =
+        area a
+
+    edge (Box a) =
+        edge a
+
+
+{-| It asks less. -}
+instance Kind (Box b) where
+    kind _ =
+        "box"
+
+
+{-| New, on a type that is not. -}
+instance Best Shape where
+    best f s =
+        f s

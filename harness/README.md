@@ -389,6 +389,9 @@ both versions keep and expose beside `Refined`, and a `platform.txt` whose lines
 `runtime = "any"`: `semver/target-lost` and `target-gained` declare `target =
 ["js", "wasm"]` and keep a `js`-only `Clock`, which `Refined` starts or stops
 naming, so the module's targets change while the package's do not (Dgmk49).
+`old/` and `new/` hold modules only that version has, and `name.txt` the
+package's name when it must be a first-party one, to declare a class
+(`semver/every-change`, `semver/classes`; `m4-self-host.md` §SH69).
 
 The cases in `corpus/refine/package/` are a package and an application that
 lists it by path (§RF31, D858–D861). The package is committed, tagged and

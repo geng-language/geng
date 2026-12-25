@@ -51,7 +51,9 @@ the working copy is committed as 1.0.1, a PATCH, and tagged, and
 case is one. The repository git fetches from is a bare clone holding only
 1.0.0, so that 1.0.1 is not taken for a version already published. Each case
 has a cache of its own, since the package cache keeps a version's clone by its
-number.
+number. `old/` and `new/` hold modules only that version has, and `name.txt`
+the package's name when it is not `example.com/refined`: only a first-party
+package may declare a class (`m4-self-host.md` §SH69).
 
 **The package cases** (§RF30, D858–D861). Each `corpus/refine/package/<case>/`
 is a package's one module, `Refined.geng`, and an application's `Main.geng`
@@ -278,6 +280,9 @@ def semver(
     if (case / "platform.txt").exists():
         # a case whose package declares its targets (geng-doc.md Dgmk48)
         package = package.replace('runtime = "any"\n', (case / "platform.txt").read_text())
+    # a case that declares classes, which only a first-party package may
+    name = (case / "name.txt").read_text().strip() if (case / "name.txt").exists() else "example.com/refined"
+    package = package.replace('"example.com/refined"', json.dumps(name))
     (repo / "geng.toml").write_text(package)
     (repo / ".gitignore").write_text(".geng/\ngeng.lock\n")
     if (case / "src").is_dir():
@@ -287,17 +292,30 @@ def semver(
         shared = sorted(p.stem for p in (case / "src").glob("*.geng"))
         package = package.replace('exposed = ["Refined"]', "exposed = " + json.dumps(["Refined", *shared]))
         (repo / "geng.toml").write_text(package)
-    shutil.copy(case / "old.geng", repo / "src" / "Refined.geng")
+
+    def version(which: str) -> None:
+        # modules only this version has, exposed as well (`old/`, `new/`)
+        if (case / "old").is_dir() or (case / "new").is_dir():
+            for stale in repo.glob("src/*.geng"):
+                if not (case / "src" / stale.name).exists():
+                    stale.unlink()
+            if (case / which).is_dir():
+                shutil.copytree(case / which, repo / "src", dirs_exist_ok=True)
+            exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))})
+            (repo / "geng.toml").write_text(re.sub(r"(?m)^exposed = .*$", lambda _: "exposed = " + json.dumps(exposed), package))
+        shutil.copy(case / f"{which}.geng", repo / "src" / "Refined.geng")
+
+    version("old")
     e = semver_env(work)
     e.update(inherited or {})
     (work / "gitconfig").write_text(
-        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined\n'
+        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://{name}\n'
         "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
     )
     for git in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "1.0.0"], ["tag", "v1.0.0"]):
         subprocess.run(["git", *git], cwd=repo, env=e, check=True, capture_output=True)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(work / "published.git")], env=e, check=True, capture_output=True)
-    shutil.copy(case / "new.geng", repo / "src" / "Refined.geng")
+    version("new")
     if queries is not None:
         e["GENG_REFINE_QUERIES"] = str(queries)
     def geng(*command: str, refusing: bool = False) -> str:

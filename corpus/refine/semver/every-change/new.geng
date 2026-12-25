@@ -1,0 +1,76 @@
+module Refined exposing (Box(..), Argument(..), More(..), Fresh(..), Point, Name, New, both, x, twice, count, fresh)
+
+{-| The new version: every kind of change to a type, an alias and a value, and
+`Box` and `twice`, whose variables and fields are only written otherwise and
+are not listed (geng-lang `m4-self-host.md` §SH69).
+
+@docs Box, Argument, More, Fresh, Point, Name, New, both, x, twice, count, fresh
+
+-}
+
+
+{-| Same but for a variable's name. -}
+type Box b
+    = Box b
+    | Pair { second : Array b, first : b }
+
+
+{-| Its constructor's argument changes. -}
+type Argument
+    = Argument String
+
+
+{-| It gains a constructor. -}
+type More
+    = More
+    | Less { deep : Maybe Int }
+
+
+{-| New. -}
+type Fresh a
+    = Fresh a
+
+
+{-| Its field changes. -}
+type alias Point =
+    { x : Int, y : Float }
+
+
+{-| Its field is renamed. -}
+type alias Name =
+    { last : String }
+
+
+{-| New. -}
+type alias New a =
+    { value : a }
+
+
+{-| Its variables are one now. -}
+both : a -> a -> a
+both a _ =
+    a
+
+
+{-| Its extended record is closed. -}
+x : { x : Int } -> Int
+x r =
+    r.x
+
+
+{-| It takes a function. -}
+twice : (b -> b) -> b -> b
+twice f a =
+    f (f a)
+
+
+{-| It gains an argument. -}
+count : Array a -> Int -> Int
+count array n =
+    Array.length array + n
+
+
+{-| New. -}
+fresh : { r | x : Int } -> (Int -> Fresh Int) -> Int
+fresh r _ =
+    r.x

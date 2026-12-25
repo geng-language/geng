@@ -112,8 +112,8 @@ signature from its class declaration.
   with the type", and D139 says that set is its instances. `core` declares
   92 instances, `os` 3, and `beam` and `crypto` one each. None is in
   `docs.json`, so a reader cannot learn whether a type can be a `Dict` key.
-  `geng package diff` compares instances from the interface, not from the
-  docs.
+  This said that `geng package diff` compares instances from the interface.
+  It compared none until Dnene221 (`m4-self-host.md` §SH69).
 - **Targets.** A value implemented by an `@extern` exists only on the
   targets it names. `node`'s 84 externs are all JavaScript, `os`'s 71 are
   all C, and `beam`'s 32 all Erlang. `core` has 21 JavaScript, 17 C and 21

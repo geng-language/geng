@@ -29,6 +29,7 @@ a class or an instance, D144):
     corpus/docs/accept/<case>/src/…      `geng generate docs` must succeed
     corpus/docs/accept/<case>/expected.txt   and its classes, instances and
                                           contexts must read exactly this
+    corpus/docs/accept/<case>/docs.json  and, where there is one, be this
     corpus/docs/reject/<case>/src/…      `geng generate docs` must fail
     corpus/docs/reject/<case>/expected.txt   with exactly this report
 
@@ -274,7 +275,7 @@ def project(found: dict) -> str:
         for c in module.get("classes", []):
             lines.append(f"class {name}.{c['name']} {c['param']}{words(c['comment'])}")
             for m in c["methods"]:
-                lines.append(f"  {m['name']} : {m['type']}")
+                lines.append(f"  {m['name']} : {ctx(m.get('context', []))}{m['type']}")
         for i in module.get("instances", []):
             lines.append(f"instance {i['origin']} {ctx(i.get('context', []))}{i['class']} ({i['type']}){words(i.get('comment'))}")
         for v in module["values"]:
@@ -310,6 +311,9 @@ def fixture(case: Path) -> tuple[bool, str]:
     if case.parent.name == "accept":
         if status != 0:
             return False, output
+        recorded = case / "docs.json"
+        if recorded.exists() and json.loads(recorded.read_text()) != found:
+            return False, "docs.json is not the recorded one:\n" + json.dumps(found, indent=1, ensure_ascii=False)
         return True, project(found)
     return status != 0, output.replace(str(work), "<case>")
 

@@ -6,6 +6,7 @@ module Deps.Diff
     PackageChanges (..),
     ModuleChanges (..),
     Changes (..),
+    InstanceKey,
     moduleChangeMagnitude,
     toMagnitude,
     bump,
@@ -38,6 +39,10 @@ data ModuleChanges = ModuleChanges
     _aliases :: Changes Name.Name Docs.Alias,
     _values :: Changes Name.Name Docs.Value,
     _binops :: Changes Name.Name Docs.Binop,
+    _classes :: Changes Name.Name Docs.Class,
+    -- | A type's instances are part of its interface: without its @Eq@ it is
+    -- no @Dict@ key (geng-lang @m4-self-host.md@ §SH69, Dnene221).
+    _instances :: Changes InstanceKey Docs.Instance,
     -- | The verdict on each changed value whose erased type is the same and
     -- whose refinements are not (D855). A changed value not here is MAJOR.
     _valueVerdicts :: Map.Map Name.Name Verdict,
@@ -48,6 +53,10 @@ data ModuleChanges = ModuleChanges
     _targetsLost :: [Target.Target],
     _targetsGained :: [Target.Target]
   }
+
+-- | An instance by its class and its type's constructor, public names both.
+type InstanceKey =
+  (Name.Name, Name.Name)
 
 -- | What the refinement checker says of a value whose erased type did not
 -- change and whose signature's names did (geng-lang @m4-refine.md@ §RF29,
@@ -172,11 +181,11 @@ diff verdicts oldDocs newDocs =
         getChanges (\_ _ -> False) oldDocs newDocs
    in PackageChanges
         (Map.keys added)
-        (filterOutPatches (Map.mapWithKey (diffModule verdicts) changed))
+        (filterOutPatches (Map.mapWithKey (diffModule verdicts (packageInstances oldDocs) (packageInstances newDocs)) changed))
         (Map.keys removed)
 
-diffModule :: Verdicts -> ModuleName.Raw -> (Docs.Module, Docs.Module) -> ModuleChanges
-diffModule verdicts home (Docs.Module _ _ u1 a1 v1 b1 m1 _ _ t1, Docs.Module _ _ u2 a2 v2 b2 m2 _ _ t2) =
+diffModule :: Verdicts -> Instances -> Instances -> ModuleName.Raw -> (Docs.Module, Docs.Module) -> ModuleChanges
+diffModule verdicts allOld allNew home (Docs.Module _ _ u1 a1 v1 b1 m1 c1 i1 t1, Docs.Module _ _ u2 a2 v2 b2 m2 c2 i2 t2) =
   let verdictOf name old new
         | not (isEquivalentValue old new) = Nothing
         | otherwise =
@@ -200,6 +209,24 @@ diffModule verdicts home (Docs.Module _ _ u1 a1 v1 b1 m1 _ _ t1, Docs.Module _ _
       valueVerdicts =
         Map.mapMaybeWithKey (\name (old, new) -> verdictOf name old new) (_changed values)
 
+      unions =
+        getChanges isEquivalentUnion u1 u2
+
+      classes =
+        getChanges isEquivalentClass c1 c2
+
+      -- Those of a type or a class that is itself new or gone go with it.
+      ofOthers changedUnions changedClasses =
+        Map.filterWithKey (\(cls, tipe) _ -> not (inModule changedClasses cls || inModule changedUnions tipe))
+      inModule names public =
+        any (\name -> Name.sepBy 0x2E {-.-} home name == public) (Map.keys names)
+
+      instances =
+        Changes
+          (ofOthers (_added unions) (_added classes) (Map.difference (byKey i2) allOld))
+          (Map.filter (not . uncurry isEquivalentInstance) (Map.intersectionWith (,) (byKey i1) allNew))
+          (ofOthers (_removed unions) (_removed classes) (Map.difference (byKey i1) allNew))
+
       (lost, gained) =
         case (t1, t2) of
           (Just (Docs.Targets old _), Just (Docs.Targets new _)) ->
@@ -207,13 +234,33 @@ diffModule verdicts home (Docs.Module _ _ u1 a1 v1 b1 m1 _ _ t1, Docs.Module _ _
           _ ->
             ([], [])
    in ModuleChanges
-        (getChanges isEquivalentUnion u1 u2)
+        unions
         (getChanges isEquivalentAlias a1 a2)
         values
         (getChanges isEquivalentBinop b1 b2)
+        classes
+        instances
         valueVerdicts
         lost
         gained
+
+-- | A version's instances, whichever module each is in: one that moved from
+-- its class's module to its type's is still there.
+type Instances =
+  Map.Map InstanceKey Docs.Instance
+
+packageInstances :: Docs.Documentation -> Instances
+packageInstances docs =
+  Map.unions (map (byKey . Docs._instances) (Map.elems docs))
+
+byKey :: [Docs.Instance] -> Instances
+byKey instances =
+  Map.fromList [((Docs._instClass i, constructor (Docs._instType i)), i) | i <- instances]
+  where
+    constructor tipe =
+      case tipe of
+        Type.Type name _ -> name
+        _ -> Name.fromChars ""
 
 getChangesWithKey :: (Ord k) => (k -> v -> v -> Bool) -> Map.Map k v -> Map.Map k v -> Changes k v
 getChangesWithKey isEquivalent old new =
@@ -237,10 +284,13 @@ sameContracts (Docs.Union _ _ _ _ old) (Docs.Union _ _ _ _ new) =
   where
     key (Docs.Named path name source _) = (path, name, source)
 
--- | Two unions the same but for @\@affine@.
+-- | Two unions the same but for @\@affine@. The number of parameters is
+-- compared by itself, since a constructor's arguments need not show them
+-- (geng-lang @m4-self-host.md@ §SH69, Dnene221).
 isEquivalentShape :: Docs.Union -> Docs.Union -> Bool
 isEquivalentShape (Docs.Union oldComment oldVars oldCtors _ _) (Docs.Union newComment newVars newCtors _ _) =
-  length oldCtors == length newCtors
+  length oldVars == length newVars
+    && length oldCtors == length newCtors
     && and (zipWith (==) (map fst oldCtors) (map fst newCtors))
     && and (Map.elems (Map.intersectionWith equiv (Map.fromList oldCtors) (Map.fromList newCtors)))
   where
@@ -286,6 +336,35 @@ isEquivalentBinop (Docs.Binop c1 t1 a1 p1 x1 _) (Docs.Binop c2 t2 a2 p2 x2 _) =
     && a1 == a2
     && p1 == p2
 
+-- | Two classes with the same methods, each method's signature the same but
+-- for its variables' names, the class's own parameter among them.
+isEquivalentClass :: Docs.Class -> Docs.Class -> Bool
+isEquivalentClass (Docs.Class _ oldParam oldMethods) (Docs.Class _ newParam newMethods) =
+  length oldMethods == length newMethods
+    && and (zipWith equiv oldMethods newMethods)
+  where
+    equiv (Docs.Method n1 t1 x1 _) (Docs.Method n2 t2 x2 _) =
+      n1 == n2
+        && case diffType t1 t2 of
+          Nothing -> False
+          Just pairs ->
+            isEquivalentRenaming ((oldParam, newParam) : pairs)
+              && renamedContext ((oldParam, newParam) : pairs) x1 == Set.fromList x2
+
+-- | Two instances that ask the same of their type's variables. How each came
+-- to be, and its words, are not compared.
+isEquivalentInstance :: Docs.Instance -> Docs.Instance -> Bool
+isEquivalentInstance old new =
+  case diffType (Docs._instType old) (Docs._instType new) of
+    Nothing -> False
+    Just pairs -> renamedContext pairs (Docs._instContext old) == Set.fromList (Docs._instContext new)
+
+-- | A context with each variable renamed as the types say it was.
+renamedContext :: [(Name.Name, Name.Name)] -> Docs.Context -> Set.Set (Name.Name, Name.Name)
+renamedContext pairs context =
+  let renamed = Map.fromList pairs
+   in Set.fromList [(cls, Map.findWithDefault var var renamed) | (cls, var) <- context]
+
 -- | Whether two signatures ask the same of their type variables (geng-lang
 -- @geng-doc.md@ §DC4): the old context, with each variable renamed as the
 -- types say it was, is the new one. A constraint added asks more of a
@@ -297,8 +376,7 @@ sameContext t1 t2 old new =
     Nothing ->
       False
     Just pairs ->
-      let renamed = Map.fromList pairs
-       in Set.fromList [(cls, Map.findWithDefault var var renamed) | (cls, var) <- old] == Set.fromList new
+      renamedContext pairs old == Set.fromList new
 
 -- DIFF TYPES
 
@@ -416,12 +494,14 @@ toMagnitude (PackageChanges added changed removed) =
    in maximum (addMag : removeMag : changeMags)
 
 moduleChangeMagnitude :: ModuleChanges -> M.Magnitude
-moduleChangeMagnitude (ModuleChanges unions aliases values binops verdicts lost gained) =
+moduleChangeMagnitude (ModuleChanges unions aliases values binops classes instances verdicts lost gained) =
   maximum
     [ unionChangeMagnitude unions,
       changeMagnitude aliases,
       valueChangeMagnitude values verdicts,
       changeMagnitude binops,
+      changeMagnitude classes,
+      instanceChangeMagnitude instances,
       targetsMagnitude
     ]
   where
@@ -443,6 +523,20 @@ valueChangeMagnitude (Changes added changed removed) verdicts
               ]
         )
 
+-- | An instance lost is MAJOR, as is one that now asks something of its
+-- type's variables that it did not; one gained, or one that asks less, is
+-- MINOR (Dnene221).
+instanceChangeMagnitude :: Changes InstanceKey Docs.Instance -> M.Magnitude
+instanceChangeMagnitude (Changes added changed removed)
+  | Map.size removed > 0 || any asksMore changed = M.MAJOR
+  | Map.size added > 0 || Map.size changed > 0 = M.MINOR
+  | otherwise = M.PATCH
+  where
+    asksMore (old, new) =
+      case diffType (Docs._instType old) (Docs._instType new) of
+        Nothing -> True
+        Just pairs -> not (Set.fromList (Docs._instContext new) `Set.isSubsetOf` renamedContext pairs (Docs._instContext old))
+
 changeMagnitude :: Changes k v -> M.Magnitude
 changeMagnitude (Changes added changed removed)
   | Map.size removed > 0 || Map.size changed > 0 = M.MAJOR
@@ -459,12 +553,14 @@ unionChangeMagnitude (Changes added changed removed)
 -- | A type that was opaque and shows its constructors is MINOR, as one that
 -- loses @\@affine@ is; one that gains it is MAJOR, since a value of it may no
 -- longer be used twice (geng-lang @m4-own.md@ §OW33, D974), and so is one
--- whose constructors' contracts changed ('sameContracts').
+-- whose constructors' contracts changed ('sameContracts') or that has another
+-- number of parameters.
 unionChangesMagnitude :: Map.Map Name.Name (Docs.Union, Docs.Union) -> M.Magnitude
 unionChangesMagnitude unionChanges =
   maximum (M.PATCH : map one (Map.elems unionChanges))
   where
-    one (old@(Docs.Union _ _ oldConstructors oldAffine _), new@(Docs.Union _ _ newConstructors newAffine _))
+    one (old@(Docs.Union _ oldVars oldConstructors oldAffine _), new@(Docs.Union _ newVars newConstructors newAffine _))
+      | length oldVars /= length newVars = M.MAJOR
       | newAffine && not oldAffine = M.MAJOR
       | not (sameContracts old new) = M.MAJOR
       | isEquivalentShape old new = M.MINOR

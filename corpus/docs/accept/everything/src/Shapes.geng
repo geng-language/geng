@@ -1,0 +1,129 @@
+module Shapes exposing
+    ( Shape(..), Hidden, Token, Box(..), Holder(..), Slot(..)
+    , Even, Row, Pairs
+    , Sizes
+    , area, make, take, sizes, pick, width
+    )
+
+{-| Everything `docs.json` has a field for (geng-lang `m4-self-host.md` §SH69).
+
+# Types
+
+@docs Shape, Hidden, Token, Box, Holder, Slot
+
+# Aliases and the rest, on lines of their own
+
+@docs Even, Row,
+    Pairs
+@docs Sizes, area, make, take, sizes, pick, width
+
+A name, @docsify, that is no list. "Quotes", a \ and é 𝄞
+are kept.
+-}
+
+import Dict exposing (Dict)
+
+
+{-| Two constructors, one with a record. -}
+type Shape
+    = Circle Float
+    | Box2 { width : Float, height : Float }
+
+
+{-| Not shown. -}
+type Hidden
+    = Hidden Int
+
+
+{-| Used once. -}
+@affine
+type Token
+    = Token Int
+
+
+{-| A parameter. -}
+type Box a
+    = Box a
+    | Empty
+
+
+{-| A constructor whose argument's field is refined. -}
+type Holder
+    = Holder { held : Int where held > 0 }
+
+
+{-| A constructor whose argument is a refined alias. -}
+type Slot
+    = Slot Even
+
+
+{-| Refined. -}
+type alias Even =
+    (n : Int where modBy 2 n == 0)
+
+
+{-| A field that names its element. -}
+type alias Row =
+    { cells : Array (c : Int where c >= 0) }
+
+
+{-| Parameters. -}
+type alias Pairs k v =
+    { r : Dict k v, f : { x : Int } -> k }
+
+
+{-| A class. -}
+class Sizes a where
+    {-| How big.
+
+        indented -}
+    size : a -> Int
+
+    sameSize : (Eq b, Ord c) => a -> b -> c -> Bool
+
+
+{-| A function that keeps to one line. -}
+area : Shape -> Float
+area shape =
+    when shape is
+        Circle r ->
+            r
+
+        Box2 b ->
+            b.width * b.height
+
+
+{-| Makes. -}
+make : (n : Int where n > 0) -> Hidden
+make n =
+    Hidden n
+
+
+{-| Takes. -}
+take : (taken t : Token) -> Int
+take (Token n) =
+    n
+
+
+{-| A name in the result, and in an element. -}
+sizes : Array (n : Int where n >= 0) -> (r : Int where r >= 0)
+sizes array =
+    Array.length array
+
+
+{-| Two constraints. -}
+pick : (Ord a, Inspect b) => a -> a -> b -> { r | best : a } -> { best : a, said : String }
+pick a _ b _ =
+    { best = a, said = inspect b }
+
+
+{-| A measure. -}
+@measure
+width : Shape -> Int
+width shape =
+    when shape is
+        Circle _ ->
+            1
+
+        Box2 _ ->
+            2

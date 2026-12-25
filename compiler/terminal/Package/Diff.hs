@@ -146,7 +146,7 @@ chunkToDoc (Chunk title magnitude details) =
         ]
 
 changesToChunk :: L.Localizer -> (Name.Name, ModuleChanges) -> Chunk
-changesToChunk localizer (name, changes@(ModuleChanges unions aliases values binops verdicts lost gained)) =
+changesToChunk localizer (name, changes@(ModuleChanges unions aliases values binops classes instances verdicts lost gained)) =
   let magnitude =
         DD.moduleChangeMagnitude changes
 
@@ -161,13 +161,19 @@ changesToChunk localizer (name, changes@(ModuleChanges unions aliases values bin
 
       (binopAdd, binopChange, binopRemove) =
         changesToDocTriple (binopToDoc localizer) binops
+
+      (classAdd, classChange, classRemove) =
+        changesToDocTriple (classToDoc localizer) classes
+
+      (instanceAdd, instanceChange, instanceRemove) =
+        changesToDocTriple (instanceToDoc localizer) instances
    in Chunk (Name.toChars name) magnitude $
         D.vcat $
           List.intersperse "" $
             Maybe.catMaybes $
-              [ changesToDoc "Added" unionAdd aliasAdd valueAdd binopAdd,
-                changesToDoc "Removed" unionRemove aliasRemove valueRemove binopRemove,
-                changesToDoc "Changed" unionChange aliasChange valueChange binopChange,
+              [ changesToDoc "Added" [unionAdd, aliasAdd, classAdd, instanceAdd, binopAdd, valueAdd],
+                changesToDoc "Removed" [unionRemove, aliasRemove, classRemove, instanceRemove, binopRemove, valueRemove],
+                changesToDoc "Changed" [unionChange, aliasChange, classChange, instanceChange, binopChange, valueChange],
                 targetsDoc "No longer builds for" "A program that uses this module and is built for one of these is now refused." lost,
                 targetsDoc "Now builds for" "A program that uses this module can now be built for these too." gained
               ]
@@ -219,19 +225,16 @@ withReasons localizer verdicts (added, _, removed) (Changes _ changedValues _) =
             ++ [""]
    in (added, map diffed (Map.toList changedValues), removed)
 
-changesToDoc :: String -> [D.Doc] -> [D.Doc] -> [D.Doc] -> [D.Doc] -> Maybe D.Doc
-changesToDoc categoryName unions aliases values binops =
-  if null unions && null aliases && null values && null binops
-    then Nothing
-    else
-      Just $
-        D.vcat $
-          D.fromChars categoryName <> ":" : unions ++ aliases ++ binops ++ values
+changesToDoc :: String -> [[D.Doc]] -> Maybe D.Doc
+changesToDoc categoryName entries =
+  case concat entries of
+    [] -> Nothing
+    docs -> Just $ D.vcat $ D.fromChars categoryName <> ":" : docs
 
 unionToDoc :: L.Localizer -> Name.Name -> Docs.Union -> D.Doc
 unionToDoc localizer name (Docs.Union _ tvars ctors affine contracts) =
   let setup =
-        (if affine then "@affine type" else "type") <+> D.fromName name <+> D.hsep (map D.fromName tvars)
+        (if affine then "@affine type" else "type") <+> D.hsep (map D.fromName (name : tvars))
 
       ctorDoc (ctor, tipes) =
         typeDoc localizer (Type.Type ctor tipes)
@@ -240,6 +243,19 @@ unionToDoc localizer name (Docs.Union _ tvars ctors affine contracts) =
       contractDoc (ctor, named) =
         D.vcat [D.indent 4 ("--" <+> D.fromName ctor <+> D.fromName n <+> "where" <+> D.fromChars source) | Docs.Named _ n source _ <- named]
    in D.vcat (D.hang 4 (D.sep (setup : zipWith (<+>) ("=" : repeat "|") (map ctorDoc ctors))) : map contractDoc contracts)
+
+-- | A class, a line for each method under it.
+classToDoc :: L.Localizer -> Name.Name -> Docs.Class -> D.Doc
+classToDoc localizer name (Docs.Class _ param methods) =
+  D.hang 4 $
+    D.vcat ("class" <+> D.fromName name <+> D.fromName param <+> "where" : map methodDoc methods)
+  where
+    methodDoc (Docs.Method method tipe context _) =
+      D.hang 4 (D.sep [D.fromName method <+> ":", contextDoc context <> typeDoc localizer tipe])
+
+instanceToDoc :: L.Localizer -> DD.InstanceKey -> Docs.Instance -> D.Doc
+instanceToDoc localizer (cls, _) i =
+  "instance" <+> contextDoc (Docs._instContext i) <> D.fromName cls <+> Type.toDoc localizer Type.App (Docs._instType i)
 
 aliasToDoc :: L.Localizer -> Name.Name -> Docs.Alias -> D.Doc
 aliasToDoc localizer name (Docs.Alias _ tvars tipe named elements) =
