@@ -1,0 +1,88 @@
+module Geng.Front.Progress exposing (Ending(..), compiled, finish, released, start)
+
+{-| What a build writes on standard output as it goes: the binary's
+`Reporting.trackBuild` (geng-lang `m4-self-host.md` §SH63). One line,
+`Compiling ...`, is written over as each module compiles and, at the end, by
+how the build came out.
+
+A build that something may yet refuse after its modules compiled, the
+checkers of refinements and ownership or an optimized build's look for
+`Debug`, holds its last line (`held`): the line is cleared, and `released`
+writes it once nothing has. A failure is never held.
+
+@docs start, compiled, Ending, finish, released
+
+-}
+
+
+{-| Before the first module. -}
+start : String
+start =
+    "Compiling ..."
+
+
+{-| When the build's `n`th module has compiled. -}
+compiled : Int -> String
+compiled n =
+    "\rCompiling (" ++ String.fromInt n ++ ")"
+
+
+{-| How a build came out: its modules compiled, some of them did not, or
+the project itself is wrong. -}
+type Ending
+    = Succeeded
+    | BadModules Int
+    | BadProject
+
+
+{-| When the build is over, `n` modules compiled. -}
+finish : { held : Bool } -> Int -> Ending -> String
+finish { held } n ending =
+    let
+        width =
+            12 + String.count (String.fromInt n)
+
+        cleared =
+            "\r" ++ String.repeat width " " ++ "\r"
+
+        line =
+            message n ending
+    in
+    if held && ending == Succeeded then
+        cleared
+
+    else if String.count line < width then
+        cleared ++ line ++ "\n"
+
+    else
+        "\r" ++ line ++ "\n"
+
+
+{-| The line a held build that succeeded did not write. -}
+released : Int -> String
+released n =
+    message n Succeeded ++ "\n"
+
+
+message : Int -> Ending -> String
+message n ending =
+    when ending is
+        Succeeded ->
+            when n is
+                0 ->
+                    "Success!"
+
+                1 ->
+                    "Success! Compiled 1 module."
+
+                _ ->
+                    "Success! Compiled " ++ String.fromInt n ++ " modules."
+
+        BadModules 1 ->
+            "Detected problems in 1 module."
+
+        BadModules bad ->
+            "Detected problems in " ++ String.fromInt bad ++ " modules."
+
+        BadProject ->
+            "Detected a problem."

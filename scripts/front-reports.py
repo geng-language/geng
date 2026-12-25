@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Generate internal/front's reports from the Haskell's
-(docs/m4-self-host.md §SH59 to §SH62).
+(docs/m4-self-host.md §SH59 to §SH63).
 
     scripts/front-reports.py FAMILY OUTPUT
 
 FAMILY is one of the families below: `syntax` writes
 `Geng.Front.Report.Syntax` from `Reporting/Error/Syntax.hs`,
 `canonicalize`, `instance`, `pattern`, `literal`, `main` and `capability`
-the module of their name from the Haskell's, and `type` writes
-`Geng.Front.Report.Solve` from `Reporting/Error/Type.hs`. Format OUTPUT afterwards, as every
-module of the tree is formatted.
+the module of their name from the Haskell's, `type` writes `Geng.Front.Report.Solve` from `Reporting/Error/Type.hs`, and
+`exit` writes `Geng.Front.Report.Exit` from the part of
+`Reporting/Exit.hs` that `make` and `docs` reach. Format OUTPUT afterwards,
+as every module of the tree is formatted.
 
 The reports are written in a part of Haskell, and the script reads that
 part in three passes:
@@ -771,7 +772,7 @@ TYPE_NAMES = {
     "CoreType": "CoreType", "ExternProblem": "ExternProblem", "RTContext": "RTContext", "Localizer": "Localizer",
     "Index.ZeroBased": "Int", "Set": "Set", "Map": "Map", "OneOrMore": "OneOrMore",
 }
-STRINGS = {"Name.Name", "ES.String", "ModuleName.Raw", "String", "[Char]", "Name", "Pkg.Name"}
+STRINGS = {"Name.Name", "N.Name", "ES.String", "ModuleName.Raw", "String", "[Char]", "Name", "Pkg.Name", "V.Version", "FilePath"}
 
 
 def parse_type(toks, env, aliases, line):
@@ -1362,7 +1363,7 @@ class Family:
     def __init__(self, name, source, start, roots, module, doc, imports, error_sources, geng_errors, prefix,
                  help_text, root_doc, own_field_names=None, library=None, aliases=None, renames=None,
                  records=None, foreign=None, ctor_renames=None, geng_aliases=None, map_as_dict=False,
-                 types=None):
+                 types=None, segments=None, leave_out=(), own_fields=None, ctors=None, expose_types=False):
         self.name, self.source, self.start, self.roots, self.module = name, source, start, roots, module
         self.doc, self.imports, self.error_sources, self.geng_errors = doc, imports, error_sources, geng_errors
         self.prefix, self.help_text, self.root_doc = prefix, help_text, root_doc
@@ -1383,6 +1384,19 @@ class Family:
         self.map_as_dict = map_as_dict
         # more Haskell type names, and their Geng
         self.types = types or {}
+        # the parts of the module read, each from a marker to another, where
+        # not all of it after `start`
+        self.segments = segments
+        # constructors nothing makes, whose alternatives are left out
+        self.leave_out = set(leave_out)
+        # the reports' module's own constructors: their fields' names, and
+        # their types as Haskell where a tuple's fields are to be named
+        self.own_fields = own_fields or {}
+        # other modules' constructors whose Geng has another shape: the
+        # Geng, the type, the fields' types and their names
+        self.extra_ctors = ctors or {}
+        # whether the module's own types are its callers' to make
+        self.expose_types = expose_types
 
 
 def haskell_data(path, start=None, end=None, only=None):
@@ -2152,6 +2166,179 @@ FAMILIES["capability"] = check_family(
 )
 
 
+def modules_of(name, i):
+    """A call given a list's first and the rest at `i`, whose Geng takes
+    the list."""
+    def emit(gen, args):
+        outs = [a.out for a in args]
+        return apply(flat(name), outs[:i] + [apply(flat("Array.pushFirst"), outs[i:i + 2])] + outs[i + 2:])
+    return emit
+
+
+EXIT_HELP = '''
+
+-- WHAT THE REPORTS CALL
+
+
+{-| The modules that refuse a target, under their packages. Ported by
+hand. -}
+refusalDocs : Array Target.Refusal -> Array Doc
+refusalDocs refusals =
+    Array.sortWith
+        (\\a b ->
+            when compare a.home.package b.home.package is
+                EQ ->
+                    compare a.home.module_ b.home.module_
+
+                order ->
+                    order
+        )
+        refusals
+        |> Array.foldl
+            (\\r acc ->
+                { package = r.home.package
+                , docs =
+                    (if acc.package == r.home.package then
+                        acc.docs
+
+                     else
+                        Array.pushLast (D.text (packageName r.home.package)) acc.docs
+                    )
+                        |> Array.pushLast (D.indent 4 (refusalDoc r))
+                }
+            )
+            { package = "", docs = [] }
+        |> .docs
+
+
+packageName : String -> String
+packageName package =
+    if package == "app" then
+        "the application"
+
+    else
+        package
+
+
+{-| `List.sort` of what a program's values are named with: no two have
+one module and name. -}
+byName : Array { r | home : String, name : String } -> Array { r | home : String, name : String }
+byName values =
+    Array.sortWith
+        (\\a b ->
+            when compare a.home b.home is
+                EQ ->
+                    compare a.name b.name
+
+                order ->
+                    order
+        )
+        values
+
+
+last : Array String -> String
+last items =
+    Array.last items |> Maybe.withDefault ""
+
+
+{-| `show` of a name. -}
+quoted : String -> String
+quoted name =
+    "\\"" ++ name ++ "\\""
+'''.replace("\\\\", "\\")
+
+
+FAMILIES["exit"] = Family(
+    name="exit",
+    source=ROOT / "compiler/builder/src/Reporting/Exit.hs",
+    start="",
+    segments=[("-- DOCS\n", "-- OVERVIEW OF VERSIONING"), ("-- DETAILS\n", "refusalDocs ::"), ("refusalDoc ::", "toGitErrorReport ::"),
+              ("-- MAKE\n", "toModuleNameConventionTable ::"), ("-- GENERATE\n", "-- CORRUPT CACHE")],
+    roots=["makeToReport", "docsToReport"],
+    module="Geng.Front.Report.Exit",
+    doc="""Why a build was refused, other than its modules' own errors, and the
+report of it: `Reporting/Exit.hs`'s `Make` and `Docs`, and everything under
+them (geng-lang `m4-self-host.md` §SH63). Generated from the Haskell by
+`scripts/front-reports.py exit`, and not edited by hand, but for what its
+end says is ported by hand. The constructors nothing makes are left out.""",
+    imports=["Geng.Core as Core", "Geng.Front.Doc as D exposing (Doc)", "Geng.Front.Report as Report",
+             "Geng.Front.Report.Doc as RD", "Geng.Front.Report.Import as Import", "Geng.Front.Target as Target"],
+    error_sources=[],
+    geng_errors=[],
+    prefix="",
+    help_text=EXIT_HELP,
+    root_doc="The report of a build that was refused.",
+    expose_types=True,
+    leave_out=["MakeNoOutline", "MakeCannotOutputForPackage", "MakeCannotOutputMainForPackage", "DocsNoOutline",
+               "BD_UnsignedBuild", "BP_PathUnknown", "BP_WithBadExtension", "BP_WithAmbiguousSrcDir",
+               "BP_MainPathDuplicate", "BP_RootNameDuplicate", "BP_RootNameInvalid", "BP_CannotLoadDependencies",
+               "Import.AmbiguousLocal", "GenerateCannotLoadArtifacts", "GenerateExternUnimplemented",
+               "GenerateExternUnsimulated", "GenerateRefinementsUnchecked", "GenerateOwnershipUnchecked"],
+    own_fields={
+        "MakeNonMainFilesIntoJavaScript": (["first", "rest"], None),
+        "MakeBeamManyMains": (["first", "second", "rest"], None),
+        "MakeHostManyModules": (["first", "second", "rest"], None),
+        "MakeBeamNothingToCall": (["first", "rest"], None),
+        "DetailsBadDeps": (["cache", "problems"], None),
+        "BD_BadBuild": (["package", "version", "why", "errors"], None),
+        "BD_DebugUses": (["package", "version", "modules"], None),
+        "TargetDrift": (["package", "declared", "derived", "refused"],
+                        [None, None, None, "[R'target'refusals Target.Target [Target.Refusal]]"]),
+        "TargetUndeclared": (["package", "runtime", "implied", "derived", "refused"],
+                             [None, None, None, None, "[R'target'refusals Target.Target [Target.Refusal]]"]),
+        "BuildBadModules": (["root", "first", "rest"], None),
+        "BP_Cycle": (["first", "rest"], None),
+        "BP_MissingExposed": (["missing"], ["Unexposed"]),
+        "GenerateCannotOptimizeDebugValues": (["first", "rest"], None),
+        "GenerateTargetRefused": (["target", "refusals"], None),
+        "GenerateConstrainedRoots": (["values"], ["[R'home'name'classes ModuleName.Raw N.Name [N.Name]]"]),
+        "GenerateExportsDoNotCross": (["values"], ["[R'home'name'why ModuleName.Raw N.Name [ExportProblem]]"]),
+        "ExportConstrained": (["name", "classes"], None),
+        "ExportRefined": (["answer", "name", "predicate"], None),
+    },
+    types={"Error.Module": ("ErrorModule", "Report.Module"), "Help.Report": ("ExitReport", "Report.Exit"),
+           "ExitReport": ("ExitReport", "Report.Exit"), "Target.Target": ("Target", "Target.Target"),
+           "Target.Refusal": ("Refusal", "Target.Refusal"),
+           "Core.ExternLanguage": ("ExternLanguage", "Core.ExternLanguage"),
+           "Import.Problem": ("ImportProblem", "Import.Problem"),
+           "Unexposed": ("Unexposed", "{ missing : { name : String, problem : Import.Problem }, rest : Array { name : String, problem : Import.Problem } }")},
+    records=[("Target.Refusal", ["ModuleName.Canonical", "[R'name'languages N.Name [Core.ExternLanguage]]"], ["home", "externs"])],
+    foreign=[(HS / "Core/AST.hs", "ExternLanguage", "Core.", ROOT / "internal/core-wire/src/Geng/Core.geng", "Core.", "ExternLanguage")],
+    ctors={
+        "Import.NotFound": ("Import.NotFound", "ImportProblem", [], []),
+        "Import.Ambiguous": ("Import.Ambiguous", "ImportProblem", ["String", "[String]", "Pkg.Name", "[Pkg.Name]"],
+                             ["path", "paths", "package", "others"]),
+        "Import.AmbiguousForeign": ("Import.AmbiguousForeign", "ImportProblem", ["Pkg.Name", "Pkg.Name", "[Pkg.Name]"],
+                                    ["first", "second", "rest"]),
+        "NE.List": (None, "Unexposed", ["R'name'problem ModuleName.Raw Import.Problem", "[R'name'problem ModuleName.Raw Import.Problem]"],
+                    ["missing", "rest"]),
+    },
+    library={
+        "Help.report": ("String -> Maybe String -> String -> [Doc] -> ExitReport", "Report.titled"),
+        "Help.docReport": ("String -> Maybe String -> Doc -> [Doc] -> ExitReport", "Report.titledDoc"),
+        "Help.compilerReport": ("String -> ErrorModule -> [ErrorModule] -> ExitReport", modules_of("Report.compileErrors", 1)),
+        "Help.dependencyReport": ("String -> ErrorModule -> [ErrorModule] -> ExitReport -> ExitReport", modules_of("Report.dependencyErrors", 1)),
+        "refusalDocs": ("[Refusal] -> [Doc]", "Help.refusalDocs"),
+        "D.makeLink": ("String -> String", "RD.makeLink"),
+        "Pkg.toChars": ("String -> String", identity),
+        "V.toChars": ("String -> String", identity),
+        "N.toChars": ("String -> String", identity),
+        "ModuleName._module": ("ModuleName -> String", lambda g, a: flat(a[0].out.arg().lines[0] + ".module_")),
+        "Target.toChars": ("Target -> String", "Target.toString"),
+        "Target.everything": ("Set Target", "Target.everything"),
+        "Target.Js": ("Target", "Core.TargetJs"),
+        "Target.Wasm": ("Target", "Core.TargetWasm"),
+        "Set.member": ("a -> Set a -> Bool", "Array.member"),
+        "Set.null": ("Set a -> Bool", "Array.isEmpty"),
+        "Set.toAscList": ("Set a -> [a]", identity),
+        "List.sort": ("[a] -> [a]", "Help.byName"),
+        "concat": ("[[a]] -> [a]", "Array.flatten"),
+        "show": ("String -> String", "Help.quoted"),
+        "last": ("[String] -> String", "Help.last"),
+    },
+)
+
+
 # GENERATING
 
 class Gen:
@@ -2757,6 +2944,8 @@ class Gen:
                 return char_literal(p[3]), sc
             return str(p[3]), sc
         if k == "ptuple":
+            if matched is None and id(p) in self.types:
+                matched = self.ty(p)
             if rec_names(matched) is not None:
                 names = rec_names(matched)
                 inner = matched.args if matched.args else [None] * len(p[2])
@@ -3053,6 +3242,9 @@ def build(fam):
                 if len(gtypes) == len(fts):
                     fts = [(lambda f=f, g=g, c=ctor: (lambda env: recify(f(env), geng_records(g), c)))() for f, g in zip(fts, gtypes)]
                 gen.ctors[hq + ctor] = Ctor(hq + ctor, gq + cprefix + ctor, (lambda n=tname: (lambda env: T(n)))(), fts, names)
+    for hs, (geng, tname, ftexts, names) in fam.extra_ctors.items():
+        gen.ctors[hs] = Ctor(hs, geng, (lambda n=tname: (lambda env: T(n)))(),
+                             [field_type_fn(lex(t, 0)[:-1], data_names, fam, 0) for t in ftexts], names)
     # the library's constructors: `Code.Next`'s
     code_geng = geng_ctors(FRONT / "Report/Code.geng")
     for d in haskell_data(HS / "Reporting/Render/Code.hs"):
@@ -3073,10 +3265,14 @@ def build(fam):
                              ["region", "value"])
     # the reports' module
     src = fam.source.read_text()
-    a = src.index(fam.start)
-    line0 = src[:a].count("\n") + 1
     FILE[0] = fam.source.name
-    decls = Parser(lex(src[a:], line0)).decls()
+    decls = []
+    for start, end in fam.segments or [(fam.start, None)]:
+        a = src.index(start)
+        b = src.index(end, a) if end else len(src)
+        decls += Parser(lex(src[a:b], src[:a].count("\n") + 1)).decls()
+    if fam.leave_out:
+        decls = [leave_out(d, fam.leave_out) for d in decls]
     own_types = []
     error_data = set(data_names) | {r[0] for r in fam.records}
     decls = [d for d in decls if not (d[0] == "data" and d[2] in error_data)]
@@ -3091,6 +3287,9 @@ def build(fam):
         _, line, name, params, alts = d
         out = []
         for ctor, fields in alts:
+            own_names, own_types_ = fam.own_fields.get(ctor, (None, None))
+            if own_types_:
+                fields = [lex(t, 0)[:-1] if t else toks for t, toks in zip(own_types_, fields)]
             fts = [field_type_fn(toks, data_names, fam, line) for toks in fields]
             texts = [" ".join(t.text for t in toks).replace("( ", "(").replace(" )", ")") for toks in fields]
             base = [fam.own_field_names.get(t, t.split(".")[-1].lower()) for t in texts]
@@ -3102,6 +3301,10 @@ def build(fam):
                     names.append(f"{n}{count[n]}")
                 else:
                     names.append(n)
+            if own_names:
+                if len(own_names) != len(fields):
+                    fail(line, f"{ctor}: {len(fields)} fields, {len(own_names)} names")
+                names = own_names
             if len(names) == 1:
                 names = [""]
             gen.ctors[ctor] = Ctor(ctor, ctor, (lambda n=name: (lambda env: T(n)))(), fts, names)
@@ -3166,10 +3369,26 @@ def build(fam):
         sig = f"{gen.sig_names[n]} : {geng_type(resolve(principal[n]), {})}"
         doc = "{-| " + fam.root_doc + " -}\n" if n in fam.roots else ""
         values.append(doc + sig + "\n" + head + " =\n" + "\n".join("    " + ln if ln else "" for ln in body.lines))
-    exposing = ", ".join(fam.roots)
-    out = f"module {fam.module} exposing ({exposing})\n\n{{-| {fam.doc}\n\n@docs {exposing}\n\n-}}\n\n" + "".join(
+    typed = [t.split()[1] for t in own_types] if fam.expose_types else []
+    if fam.expose_types:
+        own_types = ["{-| -}\n" + t for t in own_types]
+    exposing = ", ".join([t + "(..)" for t in typed] + fam.roots)
+    documented = (f"@docs {', '.join(typed)}\n\n" if typed else "") + f"@docs {', '.join(fam.roots)}"
+    out = f"module {fam.module} exposing ({exposing})\n\n{{-| {fam.doc}\n\n{documented}\n\n-}}\n\n" + "".join(
         f"import {i}\n" for i in fam.imports) + "\n\n" + "\n\n\n".join(own_types + values) + "\n\n" + fam.help_text
     return out.replace("Help.", ""), len(values), len(own_types)
+
+
+def leave_out(node, ctors):
+    """A declaration without these constructors, and without the
+    alternatives that match them."""
+    if isinstance(node, list):
+        return [leave_out(x, ctors) for x in node if not (
+            isinstance(x, tuple) and x and (
+                (x[0] == "alt" and x[2][0] == "pcon" and x[2][2] in ctors) or (len(x) == 2 and isinstance(x[0], str) and x[0] in ctors)))]
+    if isinstance(node, tuple):
+        return tuple(leave_out(x, ctors) for x in node)
+    return node
 
 
 def names_in(node):

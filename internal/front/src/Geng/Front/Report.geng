@@ -1,9 +1,16 @@
 module Geng.Front.Report exposing
-    ( Module
+    ( Exit(..)
+    , Module
     , Region
     , Report
+    , compileErrors
     , compileErrorsJson
     , compileErrorsToDoc
+    , dependencyErrors
+    , exitJson
+    , exitToDoc
+    , titled
+    , titledDoc
     , toAnsi
     , toPlain
     )
@@ -23,6 +30,8 @@ otherwise (`toPlain`).
 @docs Report, Region, Module
 
 @docs compileErrorsToDoc, compileErrorsJson, toPlain, toAnsi
+
+@docs Exit, titled, titledDoc, compileErrors, dependencyErrors, exitToDoc, exitJson
 
 -}
 
@@ -212,6 +221,93 @@ jsonString string =
             ""
             string
         ++ "\""
+
+
+-- A BUILD THAT IS REFUSED
+
+
+{-| `Exit/Help.hs`'s `Report`, what a build that stops prints: its modules'
+errors; a dependency's modules' errors, then the report that names the
+dependency (Dnene178); or a report of its own, with the file it is about.
+-}
+type Exit
+    = CompileErrors { root : String, modules : Array Module }
+    | DependencyErrors { root : String, modules : Array Module, summary : Exit }
+    | Titled { title : String, path : Maybe String, message : Doc }
+
+
+{-| A report that starts with a paragraph. -}
+titled : String -> Maybe String -> String -> Array Doc -> Exit
+titled title path first others =
+    titledDoc title path (RD.reflow first) others
+
+
+{-| -}
+titledDoc : String -> Maybe String -> Doc -> Array Doc -> Exit
+titledDoc title path first others =
+    Titled { title = title, path = path, message = RD.stack (Array.pushFirst first others) }
+
+
+{-| -}
+compileErrors : String -> Array Module -> Exit
+compileErrors root modules =
+    CompileErrors { root = root, modules = modules }
+
+
+{-| -}
+dependencyErrors : String -> Array Module -> Exit -> Exit
+dependencyErrors root modules summary =
+    DependencyErrors { root = root, modules = modules, summary = summary }
+
+
+{-| `Help.reportToDoc`. -}
+exitToDoc : Exit -> Doc
+exitToDoc exit =
+    when exit is
+        CompileErrors { root, modules } ->
+            compileErrorsToDoc root modules
+
+        DependencyErrors { root, modules, summary } ->
+            -- the errors end in an empty line, which the summary starts on
+            D.append (compileErrorsToDoc root modules) (exitToDoc summary)
+
+        Titled { title, path, message } ->
+            let
+                dashes used =
+                    String.repeat (max 1 (80 - used)) "-"
+
+                end =
+                    when path is
+                        Nothing ->
+                            dashes (4 + String.count title)
+
+                        Just file ->
+                            dashes (5 + String.count title + String.count file) ++ " " ++ file
+            in
+            RD.stack [ D.dullcyan (D.text ("-- " ++ title ++ " " ++ end)), message, D.text "" ]
+
+
+{-| `Help.reportToJson`, as `encodeUgly` writes it. -}
+exitJson : Exit -> String
+exitJson exit =
+    when exit is
+        CompileErrors { modules } ->
+            compileErrorsJson modules
+
+        DependencyErrors { modules, summary } ->
+            String.dropLast 1 (compileErrorsJson modules)
+                ++ ",\"dependency\":"
+                ++ exitJson summary
+                ++ "}"
+
+        Titled { title, path, message } ->
+            "{\"type\":\"error\",\"path\":"
+                ++ (path |> Maybe.map jsonString |> Maybe.withDefault "null")
+                ++ ",\"title\":"
+                ++ jsonString title
+                ++ ",\"message\":["
+                ++ jsonString (RD.encode message)
+                ++ "]}"
 
 
 -- OUTPUT

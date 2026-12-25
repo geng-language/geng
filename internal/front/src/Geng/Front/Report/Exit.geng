@@ -1,0 +1,879 @@
+module Geng.Front.Report.Exit exposing (BuildProblem(..), BuildProjectProblem(..), Details(..), DetailsBadDep(..), Docs(..), ExportProblem(..), Generate(..), Make(..), TargetDrift(..), docsToReport, makeToReport)
+
+{-| Why a build was refused, other than its modules' own errors, and the
+report of it: `Reporting/Exit.hs`'s `Make` and `Docs`, and everything under
+them (geng-lang `m4-self-host.md` §SH63). Generated from the Haskell by
+`scripts/front-reports.py exit`, and not edited by hand, but for what its
+end says is ported by hand. The constructors nothing makes are left out.
+
+@docs Docs, Details, DetailsBadDep, TargetDrift, Make, BuildProblem, BuildProjectProblem, Generate, ExportProblem
+
+@docs makeToReport, docsToReport
+
+-}
+
+import Geng.Core as Core
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Report as Report
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Import as Import
+import Geng.Front.Target as Target
+
+
+{-| -}
+type Docs
+    = DocsApplication
+    | DocsBadDetails Details
+    | DocsNoExposed
+    | DocsBadBuild BuildProblem
+
+
+{-| -}
+type Details
+    = DetailsBadDeps { cache : String, problems : Array DetailsBadDep }
+
+
+{-| -}
+type DetailsBadDep
+    = BD_BadBuild { package : String, version : Maybe String, why : Maybe String, errors : Array Report.Module }
+    | BD_TargetDrift TargetDrift
+    | BD_DebugUses { package : String, version : String, modules : Array String }
+
+
+{-| -}
+type TargetDrift
+    = TargetDrift { package : String, declared : Array Target.Target, derived : Array Target.Target, refused : Array { target : Target.Target, refusals : Array Target.Refusal } }
+    | TargetUndeclared { package : String, runtime : String, implied : Array Target.Target, derived : Array Target.Target, refused : Array { target : Target.Target, refusals : Array Target.Refusal } }
+
+
+{-| -}
+type Make
+    = MakeBadDetails Details
+    | MakeAppNeedsFileNames
+    | MakePkgNeedsExposing
+    | MakeMultipleFiles
+    | MakeNoMain
+    | MakeNonMainFilesIntoJavaScript { first : String, rest : Array String }
+    | MakeCannotBuild BuildProblem
+    | MakeBadGenerate Generate
+    | MakeHtmlOnlyForBrowserPlatform
+    | MakeExeOnlyForNodePlatform
+    | MakeBeamManyMains { first : String, second : String, rest : Array String }
+    | MakeBeamNothingToCall { first : String, rest : Array String }
+    | MakeHostManyModules { first : String, second : String, rest : Array String }
+    | MakeHostNothingToExport String
+
+
+{-| -}
+type BuildProblem
+    = BuildBadModules { root : String, first : Report.Module, rest : Array Report.Module }
+    | BuildProjectProblem BuildProjectProblem
+
+
+{-| -}
+type BuildProjectProblem
+    = BP_Cycle { first : String, rest : Array String }
+    | BP_MissingExposed { missing : { name : String, problem : Import.Problem }, rest : Array { name : String, problem : Import.Problem } }
+    | BP_TargetDrift TargetDrift
+
+
+{-| -}
+type Generate
+    = GenerateCannotOptimizeDebugValues { first : String, rest : Array String }
+    | GenerateSimulateNotJs Target.Target
+    | GenerateTargetRefused { target : Target.Target, refusals : Array Target.Refusal }
+    | GenerateNoBackend Target.Target
+    | GenerateConstrainedRoots (Array { home : String, name : String, classes : Array String })
+    | GenerateExportsDoNotCross (Array { home : String, name : String, why : Array ExportProblem })
+
+
+{-| -}
+type ExportProblem
+    = ExportVariable String
+    | ExportConstrained { name : String, classes : Array String }
+    | ExportRuntimeType String
+    | ExportRefined { answer : Bool, name : String, predicate : String }
+    | ExportRefinedRecord String
+
+
+{-| The report of a build that was refused. -}
+docsToReport : Docs -> Report.Exit
+docsToReport docs =
+    when docs is
+        DocsApplication ->
+            Report.titled
+                "CANNOT BUILD DOCS FOR APPLICATIONS"
+                (Just "geng.toml")
+                "Your geng.toml file says this is an application. Documentation is only generated for packages."
+                []
+
+        DocsBadDetails details ->
+            toDetailsReport details
+
+        DocsNoExposed ->
+            Report.titledDoc
+                "NO EXPOSED MODULES"
+                (Just "geng.toml")
+                (D.fillSep
+                    [ D.text "To"
+                    , D.text "build"
+                    , D.text "documentation"
+                    , D.text "for"
+                    , D.text "a"
+                    , D.text "package,"
+                    , D.text "the"
+                    , D.dullyellow (D.text "[modules]")
+                    , D.text "table"
+                    , D.text "of"
+                    , D.text "your"
+                    , D.text "geng.toml"
+                    , D.text "must"
+                    , D.text "list"
+                    , D.text "at"
+                    , D.text "least"
+                    , D.text "one"
+                    , D.text "module."
+                    ]
+                )
+                [ RD.reflow "Try adding some modules back to `exposed` in the [modules] table." ]
+
+        DocsBadBuild problem ->
+            toBuildProblemReport problem
+
+
+toDetailsReport : Details -> Report.Exit
+toDetailsReport details =
+    when details is
+        DetailsBadDeps { cache = cacheDir, problems = deps } ->
+            when Array.popFirst deps is
+                Nothing ->
+                    Report.titled
+                        "PROBLEM BUILDING DEPENDENCIES"
+                        Nothing
+                        "I am not sure what is going wrong though."
+                        [ RD.reflow
+                            ("I would try deleting the "
+                                ++ cacheDir
+                                ++ " and .geng/ directories, then trying to build again. That will work if some cached files got corrupted somehow."
+                            )
+                        , RD.reflow
+                            "If that does not work, open an issue at https://github.com/geng-language/geng. This is a weird case!"
+                        ]
+
+                Just { first = d } ->
+                    when d is
+                        BD_BadBuild { package = pkg, version = vsn, why = why, errors = errors } ->
+                            let
+                                summary =
+                                    Report.titled
+                                        "PROBLEM BUILDING DEPENDENCIES"
+                                        Nothing
+                                        "I could not build this package, which the project depends on:"
+                                        [ D.indent 4 (D.red (RD.fromChars (pkg ++ Maybe.withDefault "" (Maybe.map (\v -> " " ++ v) vsn))))
+                                        , RD.reflow ("The reason: " ++ reason ++ ".")
+                                        ]
+
+                                reason =
+                                    when { first = why, second = Array.popFirst errors } is
+                                        { first = Just given } ->
+                                            given
+
+                                        { first = Nothing, second = Just { rest = [] } } ->
+                                            "one of its modules does not compile, and its errors are above"
+
+                                        { first = Nothing, second = Just _ } ->
+                                            "some of its modules do not compile, and their errors are above"
+
+                                        { first = Nothing, second = Nothing } ->
+                                            "one of its modules does not compile"
+                            in
+                            when Array.popFirst errors is
+                                Just { first = e, rest = es } ->
+                                    Report.dependencyErrors "." (Array.pushFirst e es) summary
+
+                                Nothing ->
+                                    summary
+
+                        BD_TargetDrift drift ->
+                            targetDriftReport drift
+
+                        BD_DebugUses { package = pkg, version = vsn, modules = modules } ->
+                            Report.titled
+                                "DEBUG IN A DEPENDENCY"
+                                Nothing
+                                "This package, which the project depends on, calls `Debug` in the modules under it:"
+                                [ D.indent 4 (D.red (RD.fromChars (pkg ++ " " ++ vsn)))
+                                , D.indent 8 (D.vcat (Array.map (RD.fromChars << identity) modules))
+                                , RD.reflow
+                                    "A package reached by a version may not call `Debug`. `Debug.log` and `Debug.todo` are impure calls typed as pure ones, and this project could not remove them. A version of the package without them is the fix, and its author is the one to ask."
+                                , RD.toSimpleNote
+                                    "While you work on a library yourself, take it from a directory with a [sources] path. A development build allows `Debug` there, and an optimized build does not."
+                                ]
+
+
+targetDriftReport : TargetDrift -> Report.Exit
+targetDriftReport arg1_ =
+    when arg1_ is
+        TargetUndeclared { package = pkg, runtime = runtime, implied = implied, derived = derived, refused = refused } ->
+            Report.titled
+                "TARGET NOT DECLARED"
+                Nothing
+                ("The geng.toml of "
+                    ++ pkg
+                    ++ " says its runtime is "
+                    ++ runtime
+                    ++ ", which builds for "
+                    ++ (if implied == Target.everything then
+                            "every target"
+
+                        else
+                            targetsToChars implied
+                       )
+                    ++ ", and its externs serve "
+                    ++ targetsToChars derived
+                    ++ "."
+                )
+                ((if not (Array.isEmpty refused) then
+                    [ D.indent
+                        4
+                        (D.vcat
+                            (Array.flatten
+                                (Array.map
+                                    (\{ target = target, refusals = refusals } ->
+                                        Array.pushFirst
+                                            (RD.fromChars (Target.toString target ++ " is not served by:"))
+                                            (Array.map ((\x1_ -> D.indent 4 x1_) << refusalDoc) refusals)
+                                    )
+                                    refused
+                                )
+                            )
+                        )
+                    ]
+
+                  else
+                    []
+                 )
+                    ++ wasmThroughJs derived
+                    ++ [ RD.reflow
+                            ("A reader of the manifest would take the package to build wherever its runtime does. Write target = "
+                                ++ targetsToToml derived
+                                ++ " under [platform], so that it says what the externs serve and has it checked."
+                            )
+                       ]
+                )
+
+        TargetDrift { package = pkg, declared = declared, derived = derived, refused = refused } ->
+            Report.titled
+                "TARGET DOES NOT MATCH THE EXTERNS"
+                Nothing
+                ("The geng.toml of "
+                    ++ pkg
+                    ++ " says its target is "
+                    ++ targetsToChars declared
+                    ++ ", and its externs serve "
+                    ++ targetsToChars derived
+                    ++ "."
+                )
+                ((if not (Array.isEmpty refused) then
+                    [ D.indent
+                        4
+                        (D.vcat
+                            (Array.flatten
+                                (Array.map
+                                    (\{ target = target, refusals = refusals } ->
+                                        Array.pushFirst
+                                            (RD.fromChars (Target.toString target ++ " is not served by:"))
+                                            (Array.map ((\x1_ -> D.indent 4 x1_) << refusalDoc) refusals)
+                                    )
+                                    refused
+                                )
+                            )
+                        )
+                    ]
+
+                  else
+                    []
+                 )
+                    ++ wasmThroughJs derived
+                    ++ [ RD.reflow
+                            ("The target is derived from the externs, so writing it down only has it checked. Write target = "
+                                ++ targetsToToml derived
+                                ++ ", or leave it out."
+                            )
+                       ]
+                )
+
+
+wasmThroughJs : Array Target.Target -> Array Doc
+wasmThroughJs derived =
+    if (Array.member Core.TargetJs derived && Array.member Core.TargetWasm derived) then
+        [ RD.reflow
+            "Its JavaScript externs serve wasm as well as js: a WebAssembly build reaches its host through a JavaScript import object, and the src/Ext/*.js files are that object. So they cover both."
+        ]
+
+    else
+        []
+
+
+targetsToChars : Array Target.Target -> String
+targetsToChars targets =
+    if targets == Target.everything then
+        "any"
+
+    else if Array.isEmpty targets then
+        "no target"
+
+    else
+        when Array.map Target.toString targets is
+            [ one ] ->
+                one
+
+            names ->
+                String.join ", " (Array.dropLast 1 names) ++ " and " ++ last names
+
+
+targetsToToml : Array Target.Target -> String
+targetsToToml targets =
+    if targets == Target.everything then
+        "\"any\""
+
+    else
+        "[" ++ String.join ", " (Array.map (quoted << Target.toString) targets) ++ "]"
+
+
+refusalDoc : Target.Refusal -> Doc
+refusalDoc arg1_ =
+    when arg1_ is
+        { home = home, externs = externs } ->
+            let
+                languageToChars language =
+                    when language is
+                        Core.ExternJs ->
+                            "js"
+
+                        Core.ExternErlang ->
+                            "erlang"
+
+                        Core.ExternC ->
+                            "c"
+            in
+            RD.fromChars
+                (home.module_
+                    ++ ": "
+                    ++ String.join
+                        ", "
+                        (Array.map
+                            (\{ name = name, languages = languages } -> name ++ " (" ++ String.join ", " (Array.map languageToChars languages) ++ ")")
+                            externs
+                        )
+                )
+
+
+{-| The report of a build that was refused. -}
+makeToReport : Make -> Report.Exit
+makeToReport make =
+    when make is
+        MakeBadDetails detailsProblem ->
+            toDetailsReport detailsProblem
+
+        MakeAppNeedsFileNames ->
+            Report.titled
+                "NO INPUT"
+                Nothing
+                "What should I make though? I need specific files like:"
+                [ D.vcat
+                    [ D.indent 4 (D.green (D.text "geng make Main"))
+                    , D.indent 4 (D.green (D.text "geng make This That"))
+                    ]
+                , RD.reflow "geng help language shows what to actually put in those files."
+                ]
+
+        MakePkgNeedsExposing ->
+            Report.titled
+                "NO INPUT"
+                Nothing
+                "What should I make though? I need specific files like:"
+                [ D.vcat
+                    [ D.indent 4 (D.green (D.text "geng make Main"))
+                    , D.indent 4 (D.green (D.text "geng make This That"))
+                    ]
+                , RD.reflow
+                    "You can also add modules to `exposed` in the [modules] table of your geng.toml, and I will try to compile the relevant files."
+                ]
+
+        MakeBeamManyMains { first = m1, second = m2, rest = ms } ->
+            Report.titled
+                "TOO MANY MAINS"
+                Nothing
+                "A BEAM program has one entry point, and these modules each have a `main`:"
+                [ D.indent 4 (D.red (D.vcat (Array.map RD.fromChars (Array.pushFirst m1 (Array.pushFirst m2 ms)))))
+                , RD.reflow
+                    "Name one of them, and the others' exposed values can be built beside it: a module with no `main` is a library, whose exposed values are exported for Erlang to call."
+                ]
+
+        MakeBeamNothingToCall { first = m, rest = ms } ->
+            Report.titled
+                "NOTHING TO BUILD"
+                Nothing
+                "A build for the beam target starts from the modules it is given: a `main`, and every value they expose, which is what Erlang may call. These have neither:"
+                [ D.indent 4 (D.red (D.vcat (Array.map RD.fromChars (Array.pushFirst m ms))))
+                , RD.reflow
+                    "Add the values Erlang is to call to the module's `exposing`, or a `main`, or switch to --output=/dev/null to check that it compiles without building anything."
+                ]
+
+        MakeHostManyModules { first = m1, second = m2, rest = ms } ->
+            Report.titled
+                "A LIBRARY IS ONE MODULE"
+                Nothing
+                "This application's runtime is host, so it is a library, and its exports are the values one module exposes. I was given these:"
+                [ D.indent 4 (D.red (D.vcat (Array.map RD.fromChars (Array.pushFirst m1 (Array.pushFirst m2 ms)))))
+                , RD.reflow
+                    "Name one of them. A module the library needs is built with it whatever it exposes; what the one named module exposes is what C, Go or Python may call."
+                ]
+
+        MakeHostNothingToExport m ->
+            Report.titled
+                "NOTHING TO EXPORT"
+                Nothing
+                "This application's runtime is host, so it is a library, and its exports are the values the module it is built from exposes. This one exposes none:"
+                [ D.indent 4 (D.red (RD.fromChars m))
+                , RD.reflow
+                    "Add the functions C, Go or Python is to call to the module's `exposing`, or switch to --output=/dev/null to check that it compiles without building anything."
+                ]
+
+        MakeMultipleFiles ->
+            Report.titled
+                "TOO MANY FILES"
+                Nothing
+                "When producing an HTML file or executable, I can only handle one file."
+                [ D.fillSep
+                    [ D.text "Switch"
+                    , D.text "to"
+                    , D.dullyellow (D.text "--output=/dev/null")
+                    , D.text "if"
+                    , D.text "you"
+                    , D.text "just"
+                    , D.text "want"
+                    , D.text "to"
+                    , D.text "get"
+                    , D.text "compile"
+                    , D.text "errors."
+                    , D.text "This"
+                    , D.text "skips"
+                    , D.text "the"
+                    , D.text "code"
+                    , D.text "gen"
+                    , D.text "phase,"
+                    , D.text "so"
+                    , D.text "it"
+                    , D.text "can"
+                    , D.text "be"
+                    , D.text "a"
+                    , D.text "bit"
+                    , D.text "faster"
+                    , D.text "than"
+                    , D.text "other"
+                    , D.text "options"
+                    , D.text "sometimes."
+                    ]
+                , D.fillSep
+                    [ D.text "Switch"
+                    , D.text "to"
+                    , D.dullyellow (D.text "--output=gren.js")
+                    , D.text "if"
+                    , D.text "you"
+                    , D.text "want"
+                    , D.text "multiple"
+                    , D.text "`main`"
+                    , D.text "values"
+                    , D.text "available"
+                    , D.text "in"
+                    , D.text "a"
+                    , D.text "single"
+                    , D.text "JavaScript"
+                    , D.text "file."
+                    , D.text "Then"
+                    , D.text "you"
+                    , D.text "can"
+                    , D.text "make"
+                    , D.text "your"
+                    , D.text "own"
+                    , D.text "customized"
+                    , D.text "HTML"
+                    , D.text "file"
+                    , D.text "that"
+                    , D.text "embeds"
+                    , D.text "multiple"
+                    , D.text "Geng"
+                    , D.text "nodes."
+                    , D.text "The"
+                    , D.text "generated"
+                    , D.text "JavaScript"
+                    , D.text "also"
+                    , D.text "shares"
+                    , D.text "dependencies"
+                    , D.text "between"
+                    , D.text "modules,"
+                    , D.text "so"
+                    , D.text "it"
+                    , D.text "should"
+                    , D.text "be"
+                    , D.text "smaller"
+                    , D.text "than"
+                    , D.text "compiling"
+                    , D.text "each"
+                    , D.text "module"
+                    , D.text "separately."
+                    ]
+                ]
+
+        MakeNoMain ->
+            Report.titled
+                "NO MAIN"
+                Nothing
+                "When producing an HTML file, I require that the given file has a `main` value. That way I have something to show on screen!"
+                [ RD.reflow
+                    "Try adding a `main` value to your file? Or if you just want to verify that this module compiles, switch to --output=/dev/null to skip the code gen phase altogether."
+                , RD.toSimpleNote "Adding a `main` value can be as brief as adding something like this:"
+                , D.vcat
+                    [ D.fillSep [ D.cyan (D.text "import"), D.text "Console" ]
+                    , D.text ""
+                    , D.fillSep [ D.green (D.text "main"), D.text "=" ]
+                    , D.indent
+                        4
+                        (D.fillSep
+                            [ D.append (D.cyan (D.text "Console")) (D.text ".write")
+                            , D.dullyellow (D.text "\"Hello!\\n\"")
+                            ]
+                        )
+                    ]
+                , RD.reflow "A `main` is a `Task Never {}`, and the program ends when it completes."
+                ]
+
+        MakeNonMainFilesIntoJavaScript { first = m, rest = ms } ->
+            when Array.popFirst ms is
+                Nothing ->
+                    Report.titled
+                        "NO MAIN"
+                        Nothing
+                        ("When producing a JS file, I require that the given file has a `main` value. That way Geng."
+                            ++ m
+                            ++ ".init() is definitely defined in the resulting file!"
+                        )
+                        [ RD.reflow
+                            "Try adding a `main` value to your file? Or if you just want to verify that this module compiles, switch to --output=/dev/null to skip the code gen phase altogether."
+                        , RD.toSimpleNote "Adding a `main` value can be as brief as adding something like this:"
+                        , D.vcat
+                            [ D.fillSep [ D.cyan (D.text "import"), D.text "Console" ]
+                            , D.text ""
+                            , D.fillSep [ D.green (D.text "main"), D.text "=" ]
+                            , D.indent
+                                4
+                                (D.fillSep
+                                    [ D.append (D.cyan (D.text "Console")) (D.text ".write")
+                                    , D.dullyellow (D.text "\"Hello!\\n\"")
+                                    ]
+                                )
+                            ]
+                        , RD.reflow "A `main` is a `Task Never {}`, and the program ends when it completes."
+                        ]
+
+                Just _ ->
+                    Report.titled
+                        "NO MAIN"
+                        Nothing
+                        ("When producing a JS file, I require that given files all have `main` values. That way functions like Geng."
+                            ++ m
+                            ++ ".init() are definitely defined in the resulting file. I am missing `main` values in:"
+                        )
+                        [ D.indent 4 (D.red (D.vcat (Array.map RD.fromChars (Array.pushFirst m ms))))
+                        , RD.reflow
+                            "Try adding a `main` value to them? Or if you just want to verify that these modules compile, switch to --output=/dev/null to skip the code gen phase altogether."
+                        , RD.toSimpleNote "Adding a `main` value can be as brief as adding something like this:"
+                        , D.vcat
+                            [ D.fillSep [ D.cyan (D.text "import"), D.text "Console" ]
+                            , D.text ""
+                            , D.fillSep [ D.green (D.text "main"), D.text "=" ]
+                            , D.indent
+                                4
+                                (D.fillSep
+                                    [ D.append (D.cyan (D.text "Console")) (D.text ".write")
+                                    , D.dullyellow (D.text "\"Hello!\\n\"")
+                                    ]
+                                )
+                            ]
+                        , RD.reflow "A `main` is a `Task Never {}`, and the program ends when it completes."
+                        ]
+
+        MakeCannotBuild buildProblem ->
+            toBuildProblemReport buildProblem
+
+        MakeBadGenerate generateProblem ->
+            toGenerateReport generateProblem
+
+        MakeHtmlOnlyForBrowserPlatform ->
+            Report.titled
+                "HTML FILES CAN ONLY BE CREATED FOR BROWSER PLATFORM"
+                Nothing
+                "When producing a HTML file, I require that the project platform is `browser`."
+                [ RD.reflow
+                    "Try changing `runtime` in `geng.toml` to `browser`. alternatively, pass a filename ending with `.js` to the compiler."
+                ]
+
+        MakeExeOnlyForNodePlatform ->
+            Report.titled
+                "EXECUTABLES CAN ONLY BE CREATED FOR NODE PLATFORM"
+                Nothing
+                "When producing an executable, I require that the project platform is `node`."
+                [ RD.reflow
+                    "Try changing `runtime` in `geng.toml` to `node`. alternatively, pass a filename ending with `.js` to the compiler."
+                ]
+
+
+toBuildProblemReport : BuildProblem -> Report.Exit
+toBuildProblemReport problem =
+    when problem is
+        BuildBadModules { root = root, first = e, rest = es } ->
+            Report.compileErrors root (Array.pushFirst e es)
+
+        BuildProjectProblem projectProblem ->
+            toProjectProblemReport projectProblem
+
+
+toProjectProblemReport : BuildProjectProblem -> Report.Exit
+toProjectProblemReport projectProblem =
+    when projectProblem is
+        BP_TargetDrift drift ->
+            targetDriftReport drift
+
+        BP_Cycle { first = name, rest = names } ->
+            Report.titled
+                "IMPORT CYCLE"
+                Nothing
+                "Your module imports form a cycle:"
+                [ RD.cycle 4 name names
+                , RD.reflow
+                    ("Learn more about why this is disallowed and how to break cycles here:" ++ RD.makeLink "import-cycles")
+                ]
+
+        BP_MissingExposed { missing = { name = name, problem = problem } } ->
+            when problem is
+                Import.NotFound ->
+                    Report.titled
+                        "MISSING MODULE"
+                        (Just "geng.toml")
+                        "The [modules] table of your geng.toml exposes the following module:"
+                        [ D.indent 4 (D.red (RD.fromChars name))
+                        , RD.reflow "But I cannot find it in your src/ directory. Is there a typo? Was it renamed?"
+                        ]
+
+                Import.Ambiguous { package = pkg } ->
+                    Report.titled
+                        "AMBIGUOUS MODULE NAME"
+                        (Just "geng.toml")
+                        "The [modules] table of your geng.toml exposes the following module:"
+                        [ D.indent 4 (D.red (RD.fromChars name))
+                        , RD.reflow
+                            ("But a module from "
+                                ++ pkg
+                                ++ " already uses that name. Try choosing a different name for your local file."
+                            )
+                        ]
+
+                Import.AmbiguousForeign _ ->
+                    Report.titled
+                        "MISSING MODULE"
+                        (Just "geng.toml")
+                        "The [modules] table of your geng.toml exposes the following module:"
+                        [ D.indent 4 (D.red (RD.fromChars name))
+                        , RD.reflow "But I cannot find it in your src/ directory. Is there a typo? Was it renamed?"
+                        , RD.toSimpleNote
+                            "It is not possible to \"re-export\" modules from other packages. You can only expose modules that you define in your own code."
+                        ]
+
+
+exportProblemChars : ExportProblem -> String
+exportProblemChars problem =
+    when problem is
+        ExportVariable name ->
+            "the type variable " ++ name
+
+        ExportConstrained { name = name, classes = classes } ->
+            "the type variable " ++ name ++ ", constrained by " ++ String.join ", " (Array.map identity classes)
+
+        ExportRuntimeType name ->
+            "a " ++ name
+
+        ExportRefined { answer = answer, name = name, predicate = predicate } ->
+            (if answer then
+                "a callback's refined answer "
+
+             else
+                "the refined argument "
+            )
+                ++ name
+                ++ ", "
+                ++ predicate
+
+        ExportRefinedRecord alias_ ->
+            "the refined record " ++ alias_
+
+
+toGenerateReport : Generate -> Report.Exit
+toGenerateReport problem =
+    when problem is
+        GenerateSimulateNotJs target ->
+            Report.titled
+                "ONLY JAVASCRIPT IS SIMULATED"
+                Nothing
+                ("This program is built for the "
+                    ++ Target.toString target
+                    ++ " target, and --simulate builds JavaScript only."
+                )
+                [ RD.reflow
+                    "A program for the beam target can be checked with Concuerror instead: build it with --debug-info (geng-lang m4-simulation.md SM8)."
+                ]
+
+        GenerateTargetRefused { target = target, refusals = refusals } ->
+            Report.titled
+                "EXTERNS DO NOT SERVE THE TARGET"
+                Nothing
+                ("This program is built for the "
+                    ++ Target.toString target
+                    ++ " target, and these modules it is made of have externs with no implementation for it:"
+                )
+                [ D.indent 4 (D.vcat (refusalDocs refusals))
+                , RD.reflow
+                    "An extern serves the targets of the languages it has rows for: js serves js and wasm, erlang serves beam, and c serves native. One with a Geng body as well serves every target."
+                ]
+
+        GenerateNoBackend target ->
+            Report.titled
+                "NO BACKEND FOR THE TARGET"
+                Nothing
+                ("This application's geng.toml builds it for the "
+                    ++ Target.toString target
+                    ++ " target, and this compiler has no backend for it yet."
+                )
+                [ RD.reflow
+                    "It writes JavaScript for the js target and Erlang for the beam target. A build for another target can still stop after the Core passes and write its Core, which is what GENG_STAGE_WRITE=passed:<directory> does."
+                ]
+
+        GenerateConstrainedRoots problems ->
+            Report.titled
+                "CONSTRAINED VALUE FOR ERLANG"
+                Nothing
+                "A build for the beam target exports every value the modules it builds expose, so that Erlang can call it by its name, and these have a constraint:"
+                [ D.indent
+                    4
+                    (D.vcat
+                        (Array.map
+                            (\{ home = m, name = name, classes = classes } ->
+                                RD.fromChars
+                                    (m ++ "." ++ name ++ ", constrained by " ++ String.join ", " (Array.map identity classes))
+                            )
+                            (byName problems)
+                        )
+                    )
+                , RD.reflow
+                    "A constrained value is not one Erlang function. Each type the program uses it at is a copy of its own, and the value itself wants the class's methods handed to it, which nothing outside Geng can build. Expose a wrapper at one type instead, such as `sumInts : Array Int -> Int` for `sumAll : Num a => Array a -> a`, and leave the constrained value out of the module's `exposing`."
+                ]
+
+        GenerateExportsDoNotCross problems ->
+            Report.titled
+                "EXPORT DOES NOT CROSS"
+                Nothing
+                "This application's runtime is host, so it is a library, and every value the module it is built from exposes is exported for C, Go or Python to call by its name. These have types that cannot cross:"
+                [ D.indent
+                    4
+                    (D.vcat
+                        (Array.map
+                            (\{ home = m, name = name, why = why } -> RD.fromChars (m ++ "." ++ name ++ ": " ++ String.join "; " (Array.map exportProblemChars why)))
+                            (byName problems)
+                        )
+                    )
+                , RD.reflow
+                    "An export is one C function, so its type is one type, with no type variable and no constraint: expose a wrapper at one type instead, such as `sumInts : Array Int -> Int` for `sumAll : Num a => Array a -> a`. And a library runs no scheduler, so no Task, Source or Process.Id crosses: the host acts, and Geng computes. Nor is anything the host gives refined, since nothing checks its value against the predicate: take the plain type, test it, and answer a Maybe or a Result."
+                ]
+
+        GenerateCannotOptimizeDebugValues { first = m, rest = ms } ->
+            Report.titled
+                "DEBUG REMNANTS"
+                Nothing
+                "There are uses of the `Debug` module in the following modules:"
+                [ D.indent 4 (D.red (D.vcat (Array.map RD.fromChars (Array.pushFirst m ms))))
+                , RD.reflow "But the --optimize flag only works if all `Debug` functions are removed!"
+                , RD.toSimpleNote
+                    "`Debug.log` and `Debug.todo` are impure functions typed as pure ones. An optimized build is free to move a pure call out of a loop, run it once instead of many times, or delete it, so in an optimized build they would stop working in exactly the places you reach for them. Remove them, or use `inspect`, which is pure and works everywhere."
+                , RD.link "Hint" "Read" "optimize" "for more."
+                ]
+
+
+-- WHAT THE REPORTS CALL
+
+
+{-| The modules that refuse a target, under their packages. Ported by
+hand. -}
+refusalDocs : Array Target.Refusal -> Array Doc
+refusalDocs refusals =
+    Array.sortWith
+        (\a b ->
+            when compare a.home.package b.home.package is
+                EQ ->
+                    compare a.home.module_ b.home.module_
+
+                order ->
+                    order
+        )
+        refusals
+        |> Array.foldl
+            (\r acc ->
+                { package = r.home.package
+                , docs =
+                    (if acc.package == r.home.package then
+                        acc.docs
+
+                     else
+                        Array.pushLast (D.text (packageName r.home.package)) acc.docs
+                    )
+                        |> Array.pushLast (D.indent 4 (refusalDoc r))
+                }
+            )
+            { package = "", docs = [] }
+        |> .docs
+
+
+packageName : String -> String
+packageName package =
+    if package == "app" then
+        "the application"
+
+    else
+        package
+
+
+{-| `List.sort` of what a program's values are named with: no two have
+one module and name. -}
+byName : Array { r | home : String, name : String } -> Array { r | home : String, name : String }
+byName values =
+    Array.sortWith
+        (\a b ->
+            when compare a.home b.home is
+                EQ ->
+                    compare a.name b.name
+
+                order ->
+                    order
+        )
+        values
+
+
+last : Array String -> String
+last items =
+    Array.last items |> Maybe.withDefault ""
+
+
+{-| `show` of a name. -}
+quoted : String -> String
+quoted name =
+    "\"" ++ name ++ "\""

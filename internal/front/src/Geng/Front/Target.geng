@@ -1,0 +1,237 @@
+module Geng.Front.Target exposing
+    ( Extern
+    , Refusal
+    , Rule(..)
+    , Target
+    , drift
+    , everything
+    , externsOf
+    , fromString
+    , language
+    , reached
+    , refusals
+    , toString
+    )
+
+{-| The targets a module serves, derived from its externs, and what refuses
+one: the binary's `Core/Target.hs`, and `Gren.Details`'s `targetDrift`
+(geng-lang `m4-self-host.md` §SH63).
+
+A set of targets is an array in the order `everything` has, which is the
+order their names sort in. A module is asked by its externs alone
+(`Extern`), which a dependency's record in the cache keeps, so that a
+package read from the cache is held to its rule without reading its Core.
+
+@docs Target, everything, toString, fromString, language
+
+@docs Extern, externsOf, Refusal, refusals, reached
+
+@docs Rule, drift
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+
+
+{-| -}
+type alias Target =
+    Core.Target
+
+
+{-| What `target = "any"` means. -}
+everything : Array Target
+everything =
+    [ Core.TargetBeam, Core.TargetJs, Core.TargetNative, Core.TargetWasm ]
+
+
+{-| -}
+toString : Target -> String
+toString target =
+    when target is
+        Core.TargetBeam ->
+            "beam"
+
+        Core.TargetJs ->
+            "js"
+
+        Core.TargetNative ->
+            "native"
+
+        Core.TargetWasm ->
+            "wasm"
+
+
+{-| -}
+fromString : String -> Maybe Target
+fromString name =
+    Array.findFirst (\target -> toString target == name) everything
+        |> Maybe.map .value
+
+
+{-| The language a target's backend reads externs in. -}
+language : Target -> Core.ExternLanguage
+language target =
+    when target is
+        Core.TargetBeam ->
+            Core.ExternErlang
+
+        Core.TargetJs ->
+            Core.ExternJs
+
+        Core.TargetNative ->
+            Core.ExternC
+
+        Core.TargetWasm ->
+            Core.ExternJs
+
+
+{-| What an `@extern` declaration's targets are read from: its name, the
+language of each of its rows, and whether it has a Geng body, which every
+target can compile (D222). -}
+type alias Extern =
+    { name : String
+    , languages : Array Core.ExternLanguage
+    , hasBody : Bool
+    }
+
+
+{-| A module's. -}
+externsOf : Core.Module -> Array Extern
+externsOf modul =
+    Array.map
+        (\e -> { name = e.binder.name, languages = Array.map .language e.impls, hasBody = e.hasBody })
+        modul.externs
+
+
+{-| Whether a declaration serves a target: one of its rows is in the
+target's language, `js` serving `wasm` as well (D77). -}
+serves : Target -> Extern -> Bool
+serves target extern_ =
+    extern_.hasBody || Array.member (language target) extern_.languages
+
+
+{-| The declarations of one module that do not serve a target, each with
+the languages it has rows for. -}
+type alias Refusal =
+    { home : Core.ModuleName
+    , externs : Array { name : String, languages : Array Core.ExternLanguage }
+    }
+
+
+{-| Every module of those given that does not serve the target, in their
+order. -}
+refusals : Target -> Array { home : Core.ModuleName, externs : Array Extern } -> Array Refusal
+refusals target modules =
+    Array.mapAndKeepJust
+        (\m ->
+            when Array.keepIf (\e -> not (serves target e)) m.externs is
+                [] ->
+                    Nothing
+
+                refused ->
+                    Just { home = m.home, externs = Array.map (\e -> { name = e.name, languages = e.languages }) refused }
+        )
+        modules
+
+
+{-| The modules a build is made of: those it starts from, and every one
+something in them names a value or a constructor of, whether or not `main`
+reaches it (D320). In the order of `modules`. -}
+reached : Array Core.Module -> Array Core.ModuleName -> Array Core.Module
+reached modules starts =
+    let
+        byHome =
+            Array.foldl (\m acc -> Dict.set (Link.homeKey m.name) m acc) Dict.empty modules
+
+        seen =
+            visit byHome (Array.map Link.homeKey starts) Dict.empty
+    in
+    Array.keepIf (\m -> Dict.member (Link.homeKey m.name) seen) modules
+
+
+visit : Dict String Core.Module -> Array String -> Dict String {} -> Dict String {}
+visit byHome pending seen =
+    when Array.popLast pending is
+        Nothing ->
+            seen
+
+        Just { last, initial } ->
+            if Dict.member last seen then
+                visit byHome initial seen
+
+            else
+                when Dict.get last byHome is
+                    Nothing ->
+                        visit byHome initial seen
+
+                    Just modul ->
+                        visit byHome (initial ++ Dict.keys (homes modul)) (Dict.set last {} seen)
+
+
+{-| The modules a module names a value or a constructor of. -}
+homes : Core.Module -> Dict String {}
+homes modul =
+    Array.foldl
+        (\i acc -> Array.foldl (\m inner -> homesIn m.body inner) acc i.methods)
+        (Array.foldl (\b acc -> homesIn b.value acc) Dict.empty modul.defs)
+        modul.instances
+
+
+homesIn : Core.Expr -> Dict String {} -> Dict String {}
+homesIn e acc =
+    let
+        here =
+            when e.node is
+                Core.EGlobal q ->
+                    Dict.set (Link.homeKey q.home) {} acc
+
+                Core.ECtor c ->
+                    Dict.set (Link.homeKey c.name.home) {} acc
+
+                _ ->
+                    acc
+    in
+    Array.foldl homesIn here (Link.kids e)
+
+
+{-| What a package's externs are held to (D318, Dgmk48): a declared
+`target` is what they serve exactly, and with none declared they serve at
+least what the package's runtime implies. -}
+type Rule
+    = Declared (Array Target)
+    | Implied { runtime : String, targets : Array Target }
+
+
+{-| What is wrong with a package's targets, if anything: what its externs
+serve, and for each target its rule asks for that they do not, the modules
+that are why. `modules` are the package's, in the order of their names. -}
+drift : Rule -> Array { home : Core.ModuleName, externs : Array Extern } -> Maybe { derived : Array Target, refused : Array { target : Target, refusals : Array Refusal } }
+drift rule modules =
+    let
+        derived =
+            Array.keepIf (\target -> Array.all (\m -> Array.all (serves target) m.externs) modules) everything
+
+        missing targets =
+            Array.keepIf (\target -> Array.member target targets && not (Array.member target derived)) everything
+
+        because targets =
+            { derived = derived
+            , refused = Array.map (\target -> { target = target, refusals = refusals target modules }) (missing targets)
+            }
+    in
+    when rule is
+        Declared targets ->
+            if Array.keepIf (\t -> Array.member t targets) everything == derived then
+                Nothing
+
+            else
+                Just (because targets)
+
+        Implied { targets } ->
+            if Array.isEmpty (missing targets) then
+                Nothing
+
+            else
+                Just (because targets)

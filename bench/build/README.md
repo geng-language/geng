@@ -77,16 +77,32 @@ median of `--runs` (default 3) wall times, and the drivers' own counts of
 their dependencies and project. A driver line with the action `time`
 writes only `build.txt`.
 
-**The reports** (§SH58, Dnene215). Each reject case is also built by the
-binary three times, from an empty cache:
+**What is printed** (§SH58, §SH63, Dnene215). Each reject case, and each
+project of `refusals.py`, is run once by the command line, which captures
+the command and the variables the binary reads. The command is then given
+to the binary alone four times:
 
-- plain, as to a pipe;
-- colored, with `FORCE_COLOR=1`, as to a terminal;
-- with `--report=json`.
+- plain, as to a pipe, from an empty project cache;
+- colored, with `FORCE_COLOR=1`, as to a terminal, from an empty one;
+- with `report-json`, as `--report=json` asks, from an empty one;
+- plain again, over what that left (`warm`).
 
-Each one's standard error is kept as `binary.<mode>.txt`. The driver
-builds the case's captured command as it builds the others. When modules
-are refused, it renders their errors with `Geng.Front.Report` and writes
-`report.plain.txt`, `report.ansi.txt` and `report.json.txt` below
-`geng/`. The run holds each of the three renderings to the binary's, byte
-for byte, and counts the refused builds by what came of them.
+What it wrote is kept, standard error as `binary.<mode>.txt` and standard
+output as `binary.<mode>.out.txt`; what the command line printed is
+`cli.txt`. The output is a file, since a build of `/dev/null` stops before
+what is made is checked.
+
+The driver builds the captured command with the action `report`
+(`src/Refusals.geng`), cold into `geng/` and warm into `geng-warm/`. It
+writes `stdout.txt`, the lines of the build's progress, and for a build
+that is refused `report.plain.txt`, `report.ansi.txt` and
+`report.json.txt`. The run holds each to the binary's, byte for byte. A
+build the binary does not refuse has to have no report.
+
+`refusals.py` has what no case of the corpus can be: packages, several
+roots, other outputs, `docs`, and dependencies reached by a version, for
+which the captured command is edited.
+
+The driver runs as `--jobs` processes, the captures that share a
+`GENG_HOME` in one of them, so its milliseconds are of a busy machine;
+`times.py` is what times a build.

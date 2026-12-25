@@ -54,12 +54,14 @@ import UInt64
 
 
 {-| What the builder does to files: `read` answers `Nothing` for a file that
-is not there, and `write` replaces a file whole, by rename.
+is not there, and `write` replaces a file whole, by rename. `compiled` is
+told as each of the project's modules compiles, with how many have.
 -}
 type alias Io =
     { read : String -> Task String (Maybe Bytes)
     , write : String -> Bytes -> Task String {}
     , remove : String -> Task String {}
+    , compiled : Int -> Task String {}
     }
 
 
@@ -74,8 +76,9 @@ type alias Io =
   - `roots`: the modules the crawl starts at, or with `wholeProject` every
     module of `sources` as well. With `exposed`, a package's build of its
     exposed modules (`Build.fromExposed`): the roots are crawled as any
-    module is, and since their documentation is wanted the record never
-    vouches for them.
+    module is.
+  - `docs`: the roots' documentation is wanted, so the record never vouches
+    for them.
   - `foreigns`: for each module name a direct dependency exposes, the
     packages that do, in the binary's order (descending).
   - `interfaces`: each direct dependency's exposed modules' interfaces,
@@ -93,6 +96,7 @@ type alias Project =
     , roots : Array String
     , wholeProject : Bool
     , exposed : Bool
+    , docs : Bool
     , foreigns : Dict String (Array String)
     , interfaces : Dict String (Dict String I.Interface)
     }
@@ -101,7 +105,7 @@ type alias Project =
 {-| Why an import names no module: `Import.Problem`. -}
 type Problem
     = NotFound
-    | Ambiguous { path : String, packages : Array String }
+    | Ambiguous { path : String, package : String, others : Array String }
     | AmbiguousForeign (Array String)
 
 
@@ -299,7 +303,7 @@ build io project =
                 { io = io, project = project, buildId = record.buildId, locals = record.locals }
 
             roots =
-                Array.map (\name -> { name = name, root = not project.exposed, docs = project.exposed }) project.roots
+                Array.map (\name -> { name = name, root = not project.exposed, docs = project.docs }) project.roots
 
             starts =
                 if project.wholeProject then
@@ -437,8 +441,8 @@ statusOf env start =
                     crawlKnown env start.docs name src
 
             else
-                when givesWay name (Dict.get name project.foreigns |> Maybe.withDefault []) is
-                    [] ->
+                when givesWay name (Dict.get name project.foreigns |> Maybe.withDefault []) |> Array.popFirst is
+                    Nothing ->
                         if isKernel name then
                             if project.package == "core" then
                                 Task.succeed SKernel
@@ -449,8 +453,8 @@ statusOf env start =
                         else
                             crawlKnown env start.docs name src
 
-                    packages ->
-                        Task.succeed (SBadImport (Ambiguous { path = src.path, packages = packages }))
+                    Just { first, rest } ->
+                        Task.succeed (SBadImport (Ambiguous { path = src.path, package = first, others = rest }))
 
         Nothing ->
             if root then
@@ -630,6 +634,7 @@ type alias State =
     -- the interfaces of cached modules read back, whole; `Nothing` for one
     -- whose file is missing or will not decode
     , loaded : Dict String (Maybe I.Interface)
+    , compiled : Int
     }
 
 
@@ -681,7 +686,7 @@ checkAll : Env -> Dict String Status -> Task String State
 checkAll env statuses =
     Dict.foldl
         (\name _ acc -> Task.andThen (\state -> check env statuses name state) acc)
-        (Task.succeed { results = Dict.empty, loaded = Dict.empty })
+        (Task.succeed { results = Dict.empty, loaded = Dict.empty, compiled = 0 })
         statuses
 
 
@@ -698,7 +703,29 @@ check env statuses name state =
 
             Just status ->
                 Task.await (checkStatus env statuses name status state) <| \done ->
-                    Task.succeed { results = Dict.set name done.result done.state.results, loaded = done.state.loaded }
+                    let
+                        before =
+                            done.state
+
+                        after =
+                            { before | results = Dict.set name done.result before.results }
+                    in
+                    when done.result is
+                        RNew _ ->
+                            told env after
+
+                        RSame _ ->
+                            told env after
+
+                        _ ->
+                            Task.succeed after
+
+
+{-| One module more has compiled. -}
+told : Env -> State -> Task String State
+told env state =
+    env.io.compiled (state.compiled + 1)
+        |> Task.map (\_ -> { state | compiled = state.compiled + 1 })
 
 
 checkStatus : Env -> Dict String Status -> String -> Status -> State -> Task String { result : Result_, state : State }
@@ -961,7 +988,11 @@ loadInterface env name state =
                                 whole =
                                     Maybe.map (\ifaces -> I.withImports ifaces ownIface) imported.ifaces
                             in
-                            Task.succeed { iface = whole, state = { results = imported.state.results, loaded = Dict.set name whole imported.state.loaded } }
+                            let
+                                after =
+                                    imported.state
+                            in
+                            Task.succeed { iface = whole, state = { after | loaded = Dict.set name whole after.loaded } }
 
 
 {-| The whole interfaces of a cached module's imports, as it was compiled

@@ -1,0 +1,749 @@
+module Geng.Front.Make exposing
+    ( Output(..)
+    , Program
+    , dependencies
+    , generate
+    , optimize
+    , output
+    , project
+    , roots
+    )
+
+{-| Why a build is refused, other than by one of its modules, asked in the
+binary's order: `terminal/Make.hs`, `Build`'s checks of what it compiled
+and `Generate`'s before it links (geng-lang `m4-self-host.md` §SH63).
+
+  - `dependencies`, when the dependencies are built;
+  - `roots`, for a build with no module named, which is a package's;
+  - `project`, when the project's modules are;
+  - `optimize`, for an optimized build, before it is said to have
+    succeeded;
+  - `output`, what is to be made against what the roots are;
+  - `generate`, of the program's Core, before anything is made of it.
+
+Each answers what `Report.Exit` reports.
+
+@docs dependencies, roots, project
+
+@docs Program, Output, optimize, output, generate
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Front.Build as Build
+import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Lower.Module as Lower
+import Geng.Front.Nitpick.Debug as Debug
+import Geng.Front.Report as Report
+import Geng.Front.Report.Exit as Exit
+import Geng.Front.Report.Modules as Modules
+import Geng.Front.Target as Target
+
+
+-- THE DEPENDENCIES
+
+
+{-| What is wrong with the dependencies, given the directory their cache is
+in, the directory of each package that is a member of the project's
+workspace, the packages and what came of each. A package one of whose own
+dependencies failed is not reported: the other is. -}
+dependencies : { cache : String, directories : Dict String String } -> Dict String Dependencies.Package -> Dict String (Result Dependencies.Failure Dependencies.Artifacts) -> Maybe Exit.Details
+dependencies { cache, directories } packages built =
+    let
+        failures =
+            Dict.foldl
+                (\_ result acc ->
+                    when result is
+                        Err failure ->
+                            Array.pushLast failure acc
+
+                        Ok _ ->
+                            acc
+                )
+                []
+                built
+    in
+    if Array.isEmpty failures then
+        Nothing
+
+    else
+        Just (Exit.DetailsBadDeps { cache = cache, problems = Array.mapAndKeepJust (badDependency directories packages) failures })
+
+
+badDependency : Dict String String -> Dict String Dependencies.Package -> Dependencies.Failure -> Maybe Exit.DetailsBadDep
+badDependency directories packages failure =
+    let
+        name =
+            failure.package
+
+        package =
+            Dict.get name packages
+
+        version =
+            Maybe.map .version package
+
+        bad why errors =
+            Just (Exit.BD_BadBuild { package = name, version = version, why = why, errors = errors })
+
+        path m =
+            when Dict.get name directories is
+                Just directory ->
+                    directory ++ "/src/" ++ String.replace "." "/" m ++ ".geng"
+
+                Nothing ->
+                    name ++ "/" ++ m
+
+        modul m error =
+            Modules.fromDependency
+                { name = m
+                , path = path m
+                , source = package |> Maybe.andThen (\p -> Dict.get m p.sources) |> Maybe.withDefault ""
+                }
+                error
+    in
+    when failure.problem is
+        Dependencies.DependencyFailed ->
+            Nothing
+
+        Dependencies.Corrupt why ->
+            bad (Just why) []
+
+        Dependencies.Syntax errors ->
+            bad Nothing (Array.map (\e -> modul e.name (Build.BadSyntax e.error)) errors)
+
+        Dependencies.Compile errors ->
+            bad Nothing (Array.map (\e -> modul e.name (Build.BadCompile e.error)) errors)
+
+        Dependencies.Drift found ->
+            Maybe.map (\p -> Exit.BD_TargetDrift (drift name p.targets found)) package
+
+        Dependencies.DebugUses modules ->
+            Just (Exit.BD_DebugUses { package = name, version = Maybe.withDefault "" version, modules = modules })
+
+
+drift : String -> Target.Rule -> { derived : Array Target.Target, refused : Array { target : Target.Target, refusals : Array Target.Refusal } } -> Exit.TargetDrift
+drift name rule { derived, refused } =
+    when rule is
+        Target.Declared declared ->
+            Exit.TargetDrift { package = name, declared = declared, derived = derived, refused = refused }
+
+        Target.Implied { runtime, targets } ->
+            Exit.TargetUndeclared { package = name, runtime = runtime, implied = targets, derived = derived, refused = refused }
+
+
+-- THE PROJECT
+
+
+{-| A `make` given no module builds what a package exposes, and an
+application exposes nothing. -}
+roots : { application : Bool, exposed : Array String } -> Maybe Exit.Make
+roots { application, exposed } =
+    if application then
+        Just Exit.MakeAppNeedsFileNames
+
+    else if Array.isEmpty exposed then
+        Just Exit.MakePkgNeedsExposing
+
+    else
+        Nothing
+
+
+{-| What is wrong with the project's modules as they were built, given the
+directory it is in and, for a package built from what it exposes, what its
+externs are held to and the Core of its modules, in the order of their
+names. A cycle is first, then a module it exposes and does not have, then
+the modules' errors, then its targets. -}
+project : String -> Build.Project -> Maybe { rule : Target.Rule, cores : Array Core.Module } -> Build.Outcome -> Maybe Exit.BuildProblem
+project root built targets outcome =
+    let
+        missing =
+            if built.exposed then
+                Array.mapAndKeepJust
+                    (\name ->
+                        when Dict.get name outcome.modules is
+                            Just (Build.Missing problem) ->
+                                Just { name = name, problem = Modules.problem problem }
+
+                            _ ->
+                                Nothing
+                    )
+                    built.roots
+
+            else
+                []
+
+        errors =
+            Array.map
+                (\e -> Modules.fromBuild (Dict.get e.name built.sources |> Maybe.map .source |> Maybe.withDefault "") e)
+                (Array.sortBy .name outcome.errors)
+    in
+    when { cycle = Maybe.andThen Array.popFirst outcome.cycle, missing = Array.popFirst missing, errors = Array.popFirst errors } is
+        { cycle = Just { first, rest } } ->
+            Just (Exit.BuildProjectProblem (Exit.BP_Cycle { first = first, rest = rest }))
+
+        { missing = Just { first, rest } } ->
+            Just (Exit.BuildProjectProblem (Exit.BP_MissingExposed { missing = first, rest = rest }))
+
+        { errors = Just { first, rest } } ->
+            Just (Exit.BuildBadModules { root = root, first = first, rest = rest })
+
+        _ ->
+            targets
+                |> Maybe.andThen
+                    (\{ rule, cores } ->
+                        Target.drift rule (Array.map (\m -> { home = m.name, externs = Target.externsOf m }) cores)
+                            |> Maybe.map (\found -> Exit.BuildProjectProblem (Exit.BP_TargetDrift (drift built.package rule found)))
+                    )
+
+
+-- THE PROGRAM
+
+
+{-| What a build makes something of: the project's package, its roots in
+the order they were named, what it is for, and every module's Core, its own
+and its dependencies', in the order of their packages and names. -}
+type alias Program =
+    { package : String
+    , roots : Array String
+    , target : Target.Target
+    , platform : Lower.Platform
+    , simulate : Bool
+    , cores : Array Core.Module
+    }
+
+
+{-| What to make, as the command line asked: nothing named, the program on
+standard output, no file at all, or a file of a kind. -}
+type Output
+    = Unnamed
+    | Stdout
+    | Nowhere
+    | Html
+    | Js
+    | Exe
+
+
+{-| An optimized build has no `Debug` in it (Dnene102). -}
+optimize : Program -> Maybe Exit.Make
+optimize program =
+    let
+        using =
+            Array.keepIf Debug.hasDebugUses program.cores
+
+        own =
+            Array.keepIf (\m -> m.name.package == program.package) using
+                |> Array.map (\m -> m.name.module_)
+
+        others =
+            Array.keepIf (\m -> m.name.package /= program.package) using
+                |> Array.map (\m -> m.name.module_ ++ " (" ++ m.name.package ++ ")")
+    in
+    Array.popFirst (own ++ others)
+        |> Maybe.map (\{ first, rest } -> Exit.MakeBadGenerate (Exit.GenerateCannotOptimizeDebugValues { first = first, rest = rest }))
+
+
+type Decision
+    = Refused Exit.Make
+    | Generated
+    | NothingToMake
+
+
+{-| Whether what was asked for can be made of these roots, and then
+whether the program can be (`generate`). -}
+output : Output -> Program -> Maybe Exit.Make
+output asked program =
+    when decide asked program is
+        Refused problem ->
+            Just problem
+
+        Generated ->
+            generate program |> Maybe.map Exit.MakeBadGenerate
+
+        NothingToMake ->
+            Nothing
+
+
+decide : Output -> Program -> Decision
+decide asked program =
+    let
+        rooted =
+            Array.map (\name -> { name = name, core = coreOf program name }) program.roots
+
+        hasMain r =
+            Maybe.andThen .main r.core /= Nothing
+
+        exposesNothing r =
+            r.core |> Maybe.map (\m -> Array.isEmpty m.exports && m.main == Nothing) |> Maybe.withDefault False
+
+        mains =
+            Array.keepIf hasMain rooted |> Array.map .name
+
+        mainless =
+            Array.keepIf (\r -> not (hasMain r)) rooted |> Array.map .name
+
+        empty =
+            Array.keepIf exposesNothing rooted |> Array.map .name
+
+        oneMain =
+            when program.roots is
+                [ _ ] ->
+                    if Array.isEmpty mains then
+                        Refused Exit.MakeNoMain
+
+                    else
+                        Generated
+
+                _ ->
+                    Refused Exit.MakeMultipleFiles
+
+        ifAnyMain =
+            if Array.isEmpty mains then
+                NothingToMake
+
+            else
+                Generated
+    in
+    if asked == Nowhere then
+        NothingToMake
+
+    else if program.target == Core.TargetBeam then
+        when { two = firstTwo mains, empty = Array.popFirst empty } is
+            { two = Just two } ->
+                Refused (Exit.MakeBeamManyMains two)
+
+            { two = Nothing, empty = Just { first, rest } } ->
+                if Array.length empty == Array.length rooted then
+                    Refused (Exit.MakeBeamNothingToCall { first = first, rest = rest })
+
+                else
+                    Generated
+
+            _ ->
+                Generated
+
+    else if program.platform == Lower.Host then
+        when firstTwo program.roots is
+            Just two ->
+                Refused (Exit.MakeHostManyModules two)
+
+            Nothing ->
+                when Array.first empty is
+                    Just name ->
+                        Refused (Exit.MakeHostNothingToExport name)
+
+                    Nothing ->
+                        Generated
+
+    else
+        when asked is
+            Unnamed ->
+                ifAnyMain
+
+            Stdout ->
+                ifAnyMain
+
+            Nowhere ->
+                NothingToMake
+
+            Exe ->
+                if program.platform == Lower.Node then
+                    oneMain
+
+                else
+                    Refused Exit.MakeExeOnlyForNodePlatform
+
+            Html ->
+                if program.platform == Lower.Browser then
+                    oneMain
+
+                else
+                    Refused Exit.MakeHtmlOnlyForBrowserPlatform
+
+            Js ->
+                when Array.popFirst mainless is
+                    Just { first, rest } ->
+                        Refused (Exit.MakeNonMainFilesIntoJavaScript { first = first, rest = rest })
+
+                    Nothing ->
+                        Generated
+
+
+firstTwo : Array a -> Maybe { first : a, second : a, rest : Array a }
+firstTwo items =
+    Array.popFirst items
+        |> Maybe.andThen
+            (\one ->
+                Array.popFirst one.rest
+                    |> Maybe.map (\two -> { first = one.first, second = two.first, rest = two.rest })
+            )
+
+
+coreOf : Program -> String -> Maybe Core.Module
+coreOf program name =
+    Array.findFirst (\m -> m.name.package == program.package && m.name.module_ == name) program.cores
+        |> Maybe.map .value
+
+
+-- WHAT IS GENERATED
+
+
+{-| What the program is refused for before it is linked: a module it is
+made of does not serve the target, a simulation of anything but JavaScript,
+a root that is not one function to whoever calls it, or a target with no
+backend. -}
+generate : Program -> Maybe Exit.Generate
+generate program =
+    let
+        own =
+            Array.keepIf (\m -> m.name.package == program.package) program.cores
+                |> Array.map .name
+
+        refused =
+            Target.reached program.cores own
+                |> Array.map (\m -> { home = m.name, externs = Target.externsOf m })
+                |> Target.refusals program.target
+    in
+    if not (Array.isEmpty refused) then
+        Just (Exit.GenerateTargetRefused { target = program.target, refusals = refused })
+
+    else if program.simulate && program.target /= Core.TargetJs then
+        Just (Exit.GenerateSimulateNotJs program.target)
+
+    else
+        when badRoots program is
+            Just problem ->
+                Just problem
+
+            Nothing ->
+                if program.target == Core.TargetWasm then
+                    Just (Exit.GenerateNoBackend program.target)
+
+                else
+                    Nothing
+
+
+type alias RootValue =
+    { modul : Core.Module
+    , binder : Core.Binder
+    }
+
+
+{-| `Generate.checkRoots`: every root has one name to be exported under, so
+it has no constraint (D400); and a library's is one C function, its type
+one that crosses (D619, D620). -}
+badRoots : Program -> Maybe Exit.Generate
+badRoots program =
+    let
+        values =
+            rootValues program
+    in
+    if program.platform == Lower.Host then
+        let
+            refined =
+                refinedAliases program.cores
+        in
+        when Array.mapAndKeepJust (doesNotCross refined) values is
+            [] ->
+                Nothing
+
+            problems ->
+                Just (Exit.GenerateExportsDoNotCross problems)
+
+    else
+        when Array.mapAndKeepJust constrained values is
+            [] ->
+                Nothing
+
+            problems ->
+                Just (Exit.GenerateConstrainedRoots problems)
+
+
+{-| `Generate.coreRoots`, each with its binder: the named modules' `main`s,
+and for a library or on the BEAM every value they expose; there the modules
+OTP calls into are roots as well (D414). A `main` is a value of its module. -}
+rootValues : Program -> Array RootValue
+rootValues program =
+    let
+        all =
+            program.platform == Lower.Host || program.target == Core.TargetBeam
+
+        isRoot m =
+            m.name.package == program.package
+                && (Array.member m.name.module_ program.roots
+                        || (program.target == Core.TargetBeam && callbackModule m)
+                   )
+
+        exported m b =
+            Array.any (\q -> q.home == m.name && q.name == b.name) m.exports
+    in
+    Array.keepIf isRoot program.cores
+        |> Array.map
+            (\m ->
+                Array.map .binder m.defs
+                    ++ Array.map .binder m.externs
+                    |> Array.keepIf (\b -> (b.name == "main" && m.main /= Nothing) || (all && exported m b))
+                    |> Array.map (\b -> { modul = m, binder = b })
+            )
+        |> Array.flatten
+
+
+{-| A module OTP enters: its exposed `init` answers `Beam.Server.Init`, or
+an exposed value a `Beam.Worker.Worker` or a `Beam.Supervisor.Supervisor`
+(D414, D436). -}
+callbackModule : Core.Module -> Bool
+callbackModule m =
+    Array.any
+        (\d ->
+            Array.any (\q -> q.home == m.name && q.name == d.binder.name) m.exports
+                && callback d.binder.name (answer d.binder.type_)
+        )
+        m.defs
+
+
+callback : String -> Core.Type -> Bool
+callback name type_ =
+    when type_ is
+        Core.TCon c ->
+            c.name.home.package == "beam"
+                && ((c.name.home.module_ == "Beam.Server" && c.name.name == "Init" && name == "init")
+                        || (c.name.home.module_ == "Beam.Worker" && c.name.name == "Worker")
+                        || (c.name.home.module_ == "Beam.Supervisor" && c.name.name == "Supervisor")
+                   )
+
+        _ ->
+            False
+
+
+answer : Core.Type -> Core.Type
+answer type_ =
+    when type_ is
+        Core.TForall f ->
+            answer f.body
+
+        Core.TFun f ->
+            answer f.result
+
+        _ ->
+            type_
+
+
+constrained : RootValue -> Maybe { home : String, name : String, classes : Array String }
+constrained { modul, binder } =
+    when binder.type_ is
+        Core.TForall f ->
+            if Array.isEmpty f.constraints then
+                Nothing
+
+            else
+                Just { home = modul.name.module_, name = binder.name, classes = unique (Array.map (\c -> c.className.name) f.constraints) }
+
+        _ ->
+            Nothing
+
+
+doesNotCross : Array Core.QualName -> RootValue -> Maybe { home : String, name : String, why : Array Exit.ExportProblem }
+doesNotCross refined { modul, binder } =
+    when exportProblems binder.type_ ++ refinedArguments modul binder ++ refinedRecords refined binder.type_ is
+        [] ->
+            Nothing
+
+        why ->
+            Just { home = modul.name.module_, name = binder.name, why = why }
+
+
+{-| Why a type is not one C function's, in the order it mentions each. A
+constrained variable is named once, with its classes. -}
+exportProblems : Core.Type -> Array Exit.ExportProblem
+exportProblems type_ =
+    let
+        found =
+            unique (inType type_)
+
+        isConstrained name =
+            Array.any
+                (\p ->
+                    when p is
+                        Exit.ExportConstrained c ->
+                            c.name == name
+
+                        _ ->
+                            False
+                )
+                found
+    in
+    Array.keepIf
+        (\p ->
+            when p is
+                Exit.ExportVariable name ->
+                    not (isConstrained name)
+
+                _ ->
+                    True
+        )
+        found
+
+
+inType : Core.Type -> Array Exit.ExportProblem
+inType type_ =
+    when type_ is
+        Core.TVar v ->
+            [ Exit.ExportVariable v.name ]
+
+        Core.TCon c ->
+            (when runtimeType c.name is
+                Just name ->
+                    [ Exit.ExportRuntimeType name ]
+
+                Nothing ->
+                    []
+            )
+                ++ Array.flatten (Array.map inType c.args)
+
+        Core.TFun f ->
+            Array.flatten (Array.map inType f.args) ++ inType f.result
+
+        Core.TRecord r ->
+            Array.flatten (Array.map (\f -> inType f.type_) r.fields)
+                ++ (when r.row is
+                        Just row ->
+                            [ Exit.ExportVariable row ]
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.TForall f ->
+            let
+                on name =
+                    Array.keepIf
+                        (\c ->
+                            when c.type_ is
+                                Core.TVar v ->
+                                    v.name == name
+
+                                _ ->
+                                    False
+                        )
+                        f.constraints
+            in
+            Array.mapAndKeepJust
+                (\name ->
+                    when on name is
+                        [] ->
+                            Nothing
+
+                        classes ->
+                            Just (Exit.ExportConstrained { name = name, classes = Array.map (\c -> c.className.name) classes })
+                )
+                f.vars
+                ++ inType f.body
+
+
+{-| A type only a scheduler gives a meaning, by the name a reader writes. -}
+runtimeType : Core.QualName -> Maybe String
+runtimeType { home, name } =
+    if home.package /= "core" then
+        Nothing
+
+    else
+        when home.module_ ++ "." ++ name is
+            "Task.Internal.Task" ->
+                Just "Task"
+
+            "Source.Source" ->
+                Just "Source"
+
+            "Process.Id" ->
+                Just "Process.Id"
+
+            _ ->
+                Nothing
+
+
+{-| A predicate on a value the host gives, which nothing checks at the
+boundary: an argument's, or a callback's answer, each arrow it is under
+turning who gives it. -}
+refinedArguments : Core.Module -> Core.Binder -> Array Exit.ExportProblem
+refinedArguments modul binder =
+    Array.keepIf (\s -> s.binder == binder) modul.signatures
+        |> Array.map .named
+        |> Array.flatten
+        |> Array.keepIf (\n -> n.predicate /= Nothing && modBy 2 (Array.length (Array.keepIf isArgument n.path)) == 1)
+        |> Array.map (\n -> Exit.ExportRefined { answer = endsInResult n.path, name = n.binder.name, predicate = n.source })
+
+
+isArgument : Core.Step -> Bool
+isArgument step =
+    when step is
+        Core.StepArg _ ->
+            True
+
+        _ ->
+            False
+
+
+endsInResult : Array Core.Step -> Bool
+endsInResult path =
+    Array.keepIf (\step -> isArgument step || step == Core.StepResult) path |> Array.last |> (==) (Just Core.StepResult)
+
+
+{-| The records the host gives whose alias is refined (TO17). -}
+refinedRecords : Array Core.QualName -> Core.Type -> Array Exit.ExportProblem
+refinedRecords refined type_ =
+    given False type_
+        |> Array.keepIf (\alias_ -> Array.member alias_ refined)
+        |> Array.map (\alias_ -> Exit.ExportRefinedRecord alias_.name)
+        |> unique
+
+
+given : Bool -> Core.Type -> Array Core.QualName
+given hostGives type_ =
+    when type_ is
+        Core.TFun f ->
+            Array.flatten (Array.map (given (not hostGives)) f.args) ++ given hostGives f.result
+
+        Core.TRecord r ->
+            (when { gives = hostGives, alias_ = r.alias } is
+                { gives = True, alias_ = Just name } ->
+                    [ name ]
+
+                _ ->
+                    []
+            )
+                ++ Array.flatten (Array.map (\f -> given hostGives f.type_) r.fields)
+
+        Core.TCon c ->
+            Array.flatten (Array.map (given hostGives) c.args)
+
+        Core.TForall f ->
+            given hostGives f.body
+
+        Core.TVar _ ->
+            []
+
+
+refinedAliases : Array Core.Module -> Array Core.QualName
+refinedAliases cores =
+    Array.map
+        (\m ->
+            Array.keepIf (\a -> a.invariant /= Nothing || not (Array.isEmpty a.elements)) m.aliases
+                |> Array.map .name
+        )
+        cores
+        |> Array.flatten
+
+
+{-| `List.nub`. -}
+unique : Eq a => Array a -> Array a
+unique items =
+    Array.foldl
+        (\item acc ->
+            if Array.member item acc then
+                acc
+
+            else
+                Array.pushLast item acc
+        )
+        []
+        items

@@ -35,14 +35,17 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(REPO / "harness"))
+sys.path.insert(1, str(HERE))
 import cache  # noqa: E402
 import docs  # noqa: E402
 import run  # noqa: E402
+from refusals import REFUSALS, Refusal  # noqa: E402
 
 WORK = REPO / ".harness-work" / "bench-build"
 CAPTURES = WORK / "captures"
@@ -197,28 +200,126 @@ def capture_cases(jobs: int, only: list[str]) -> list[str]:
 
 # The three ways the binary writes a refused build's reports (Dnene215):
 # plain, as to a pipe; colored, as to a terminal or with FORCE_COLOR set and
-# not 0; and as --report=json writes them. An empty NO_COLOR is no NO_COLOR.
+# not 0; and as --report=json has the command ask. An empty NO_COLOR is no
+# NO_COLOR.
 REPORT_MODES = {
-    "plain": ({"FORCE_COLOR": "0", "NO_COLOR": ""}, []),
-    "ansi": ({"FORCE_COLOR": "1", "NO_COLOR": ""}, []),
-    "json": ({"FORCE_COLOR": "0", "NO_COLOR": ""}, ["--report=json"]),
+    "plain": {"FORCE_COLOR": "0", "NO_COLOR": ""},
+    "ansi": {"FORCE_COLOR": "1", "NO_COLOR": ""},
+    "json": {"FORCE_COLOR": "0", "NO_COLOR": ""},
 }
+
+# What the binary writes on standard output for the command line, which waits
+# for it before it says `go` (Core.Stage).
+STAGED = "\0geng-refine-staged\0\n"
+
+# The directories the command line makes for a run, which a replay needs new.
+RUN_DIRECTORIES = ["GENG_JS_HANDOFF", "GENG_REFINE_STAGE"]
+
+
+def captured_env(command: Path) -> dict[str, str]:
+    text = command.with_name(command.name.replace("command-", "env-").replace(".json", ".txt")).read_bytes().decode()
+    return dict(entry.split("=", 1) for entry in text.split("\0") if entry)
+
+
+def replay(command: Path, project: Path, mode: str, base: dict[str, str]) -> subprocess.CompletedProcess:
+    """The binary given a captured command again, as the command line gave
+    it, in one of `REPORT_MODES`, and told to go on when it asks."""
+    env = {**base, **captured_env(command), **REPORT_MODES[mode]}
+    asked = json.loads(command.read_bytes().split(b"\n", 1)[0])
+    asked["report-json"] = mode == "json"
+    with tempfile.TemporaryDirectory(prefix="replay-", dir=WORK) as scratch:
+        for name in RUN_DIRECTORIES:
+            if env.get(name):
+                env[name] = str(Path(scratch) / name)
+                Path(env[name]).mkdir()
+        if env.get("GENG_STAGE_WRITE"):
+            env["GENG_STAGE_WRITE"] = env["GENG_STAGE_WRITE"].split(":", 1)[0] + ":" + str(Path(scratch) / "stage")
+        # The command line's first run of `docs` stages the package for the
+        # ownership checker and prints nothing; its second is this.
+        env["GENG_OWN_STAGE"] = ""
+        return subprocess.run(
+            capped([str(docs.FORK / "geng")]), cwd=project, env=env, input=json.dumps(asked) + "\ngo\n",
+            capture_output=True, text=True, timeout=600,
+        )
+
+
+def record_reports(where: Path, project: Path, home: Path, base: dict[str, str], refusal: Refusal | None) -> str:
+    """The command captured in `where` run by the binary in each of
+    `REPORT_MODES` from an empty project cache, then once more over what
+    that left (`warm`): `binary.<mode>.txt` is what it wrote to standard
+    error and `binary.<mode>.out.txt` to standard output. `steps.json` has
+    the driver build the same, a cold and a warm build, after the command
+    as it was if the refusal is of a cached package."""
+    command = last_command(where)
+    env = captured_env(command)
+    (where / "directories.txt").write_text(env.get("GENG_OWN_PACKAGES", ""))
+    (where / "held.txt").write_text("held" if env.get("GENG_REFINE_STAGE") else "")
+    first = []
+    if refusal and (refusal.versioned or refusal.retarget):
+        asked, *rest = command.read_text().split("\n", 1)
+        if refusal.cached:
+            shutil.copyfile(command, where / "before.json")
+            first = [{"name": "before", "out": "geng-before", "command": str(where / "before.json"), "action": "none"}]
+        else:
+            shutil.rmtree(inside_work(home), ignore_errors=True)
+            run.geng_home(home)
+        asked = json.loads(asked)
+        for name, dependency in asked["dependencies"].items():
+            if refusal.versioned:
+                dependency["local"] = False
+            if refusal.retarget and name != "core":
+                for key in ("runtime", "runtime-targets", "target"):
+                    dependency["outline"].pop(key, None)
+                dependency["outline"].update(refusal.retarget)
+        command.write_text("\n".join([json.dumps(asked), *rest]))
+    for mode in [*REPORT_MODES, "warm"]:
+        if mode != "warm":
+            shutil.rmtree(inside_work(project / ".geng"), ignore_errors=True)
+        try:
+            done = replay(command, project, "plain" if mode == "warm" else mode, base)
+        except subprocess.TimeoutExpired:
+            return f"{where.relative_to(CAPTURES)}: the binary timed out"
+        (where / f"binary.{mode}.txt").write_text(done.stderr)
+        (where / f"binary.{mode}.out.txt").write_text(done.stdout.replace(STAGED, ""))
+        if mode == "plain":
+            keep_details(project, where)
+    report = {"command": str(command), "action": "report"}
+    (where / "steps.json").write_text(json.dumps([*first, {"name": "cold", "out": "geng", **report}, {"name": "warm", "out": "geng-warm", **report}], indent=1))
+    return ""
+
+
+def inside_work(path: Path) -> Path:
+    """`path`, which is about to be removed, if it is below the bench's own
+    directory; nothing else is."""
+    if WORK.resolve() not in path.resolve().parents:
+        sys.exit(f"!! {path} is not below {WORK}")
+    return path
 
 
 def capture_rejects(jobs: int, only: list[str]) -> list[str]:
-    """Each reject case the node target builds, built three times by the
-    binary from an empty cache, once in each of `REPORT_MODES`, its command
-    captured and what it wrote to standard error kept as
-    `binary.<mode>.txt` (§SH58). A case the command line refuses before the
-    binary runs has no command, and is not compared."""
+    """Each reject case the node target builds, and each of `REFUSALS`, run
+    once by the command line, which captures the command, and then by the
+    binary alone in each way it reports (`record_reports`, §SH58, §SH63).
+    What the command line printed is `cli.txt`. A project the command line
+    refuses before the binary runs has no command, and is not compared; the
+    output is a file, since a build of `/dev/null` stops before the checks
+    of what is made."""
+    target = run.TARGETS["geng-hs"]
     home = WORK / "home"
     os.environ["GENG_HOME"] = str(run.geng_home(home))
     run.WORK = WORK / "corpus"
-    target = run.TARGETS["geng-hs"]
     cases = [c for c in run.load_cases(["reject"]) if (not only or c.id in only) and run.runs_on(c, target) and all(f in target.features for f in c.requires)]
-    workers = max(1, min(jobs, len(cases)))
+    refusals = [r for r in REFUSALS if not only or f"refusal/{r.name}" in only]
+    workers = max(1, min(jobs, len(cases) + len(refusals)))
     pool = [run.Workspace(target, i, root=WORK / "corpus") for i in range(workers)]
     free = list(pool)
+
+    def finish(where: Path, project: Path, own: Path, base: dict[str, str], proc, refusal: Refusal | None) -> str:
+        (where / "cli.txt").write_text(proc.stderr)
+        if not any(p.parent == where for p in commands(where)):
+            (where / "by-the-command-line.txt").write_text("")
+            return ""
+        return record_reports(where, project, own, base, refusal)
 
     def one(case: run.Case) -> str:
         ws = free.pop()
@@ -230,54 +331,89 @@ def capture_rejects(jobs: int, only: list[str]) -> list[str]:
             # version another case's share, so each such case has a home of
             # its own: one cache would keep only the last built.
             own = home if here is ws else WORK / "homes" / case.name
+            env = {**(case.meta.get("build-env") or {}), **capture_env(where, own), **REPORT_MODES["plain"]}
             if here is not ws:
                 shutil.rmtree(own, ignore_errors=True)
-            for mode, (variables, flags) in REPORT_MODES.items():
-                shutil.rmtree(here.dir / ".geng", ignore_errors=True)
-                env = {**(case.meta.get("build-env") or {}), **capture_env(where, own), **variables}
-                if here is not ws:
-                    env["GENG_HOME"] = str(run.geng_home(own))
-                try:
-                    proc = here.sh(target.compile_cmd(case.root_module, "/dev/null") + flags, 600, env)
-                except subprocess.TimeoutExpired:
-                    return f"{case.id}: timed out"
-                (where / f"binary.{mode}.txt").write_text(proc.stderr)
-                if mode == "plain":
-                    keep_details(here.dir, where)
-            return ""
+                env["GENG_HOME"] = str(run.geng_home(own))
+            shutil.rmtree(here.dir / ".geng", ignore_errors=True)
+            try:
+                proc = here.sh(target.compile_cmd(case.root_module, "app"), 600, env)
+            except subprocess.TimeoutExpired:
+                return f"{case.id}: timed out"
+            return finish(where, here.dir, own, {**target.env(), **env}, proc, None)
         finally:
             free.append(ws)
 
+    def refused(refusal: Refusal) -> str:
+        work = WORK / "refusals" / refusal.name
+        shutil.rmtree(work, ignore_errors=True)
+        for path, text in refusal.files.items():
+            (work / path).parent.mkdir(parents=True, exist_ok=True)
+            (work / path).write_text(text)
+        where = CAPTURES / "refusal" / refusal.name
+        own = WORK / "homes" / f"refusal-{refusal.name}"
+        shutil.rmtree(own, ignore_errors=True)
+        env = {**target.env(), **refusal.env, **capture_env(where, own), **REPORT_MODES["plain"], "GENG_HOME": str(run.geng_home(own))}
+        try:
+            proc = subprocess.run(
+                capped([*target.gren(), *refusal.args]), cwd=work / "project", env=env, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, timeout=600,
+            )
+        except subprocess.TimeoutExpired:
+            return f"refusal/{refusal.name}: timed out"
+        return finish(where, work / "project", own, env, proc, refusal)
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        return [p for p in ex.map(one, cases) if p]
+        return [p for p in [*ex.map(refused, refusals), *ex.map(one, cases)] if p]
 
 
 def compare_reports(dirs: list[Path]) -> tuple[collections.Counter, list[str]]:
-    """Each reject capture's reports as the driver rendered them, against
-    the binary's in each mode: a count by outcome, and what differs. The
-    JSON names each module by its absolute path, which the driver reads
-    from the same command, so it is compared as it is."""
+    """What the binary printed for each reject case and refusal, in each
+    mode, against the driver's: the report on standard error, or that there
+    is none, and the progress on standard output. A count by outcome, and
+    what differs. The reports name files by the absolute paths in the same
+    command, so they are compared as they are."""
     counts: collections.Counter = collections.Counter()
     differ = []
     for where in dirs:
         if not (where / "binary.plain.txt").exists():
             continue
         label = where.relative_to(CAPTURES)
-        if not (where / "geng" / "report.plain.txt").exists():
-            # The binary refused the build after its modules compiled (an
-            # extern, a host export, a refinement, a `meant`): checks the
-            # front's build does not make yet.
-            counts["refused after the modules compiled"] += 1
-            continue
-        same = True
-        for mode in REPORT_MODES:
-            want = (where / f"binary.{mode}.txt").read_text()
-            got = (where / "geng" / f"report.{mode}.txt").read_text()
-            if want != got:
-                same = False
-                differ.append(f"{label} {mode}: {first_line_difference(want, got)}")
-        counts["the binary's in all three" if same else "differ"] += 1
+        before = len(differ)
+        for mode in [*REPORT_MODES, "warm"]:
+            to = where / ("geng-warm" if mode == "warm" else "geng")
+            report = to / f"report.{'plain' if mode == 'warm' else mode}.txt"
+            pairs = [("report", where / f"binary.{mode}.txt", report.read_text() if report.exists() else "")]
+            stdout = "" if mode == "json" else (to / "stdout.txt").read_text()
+            pairs.append(("progress", where / f"binary.{mode}.out.txt", stdout))
+            for what, binary, got in pairs:
+                want = binary.read_text()
+                if mode == "json" and what == "report":
+                    want = in_order(want)
+                if want != got:
+                    differ.append(f"{label} {mode} {what}: {first_line_difference(want, got)}")
+        refused = (where / "binary.plain.txt").read_text() != ""
+        if len(differ) > before:
+            counts["differ"] += 1
+        elif refused:
+            counts["refused as the binary does"] += 1
+        else:
+            counts["not refused by either"] += 1
     return counts, differ
+
+
+def in_order(report: str) -> str:
+    """The binary's JSON with a dependency's modules by name, as its plain
+    report has them. It writes them as its threads finished
+    (`Gren.Details.build`), so two runs of one build may differ; everything
+    else is as written."""
+    if '"dependency":' not in report:
+        return report
+    found = json.loads(report)
+    if len(found.get("errors", [])) < 2:
+        return report
+    found["errors"].sort(key=lambda module: module["name"])
+    return json.dumps(found, separators=(",", ":"), ensure_ascii=False)
 
 
 def first_line_difference(want: str, got: str) -> str:
@@ -431,11 +567,11 @@ def capture(jobs: int, only: list[str], puritty: Path | None, compiler: bool) ->
     print(f"captured {len(commands())} commands")
 
 
-def commands() -> list[Path]:
+def commands(below: Path = CAPTURES) -> list[Path]:
     """Each captured command that names dependencies, and so has
     fingerprints."""
     found = []
-    for path in sorted(CAPTURES.rglob("command-*.json")):
+    for path in sorted(below.rglob("command-*.json")):
         with path.open("rb") as f:
             head = f.read(1 << 16)
         if b'"dependencies"' in head or b'"dependencies"' in path.read_bytes():
@@ -499,15 +635,17 @@ def driver_cmd(kind: str, driver: Path) -> list[str]:
     return ["sh", "-c", f'ulimit -s 1048576 && exec "{run.devbox_bin() / "node"}" --stack-size=1000000 --max-old-space-size=24000 "{driver}"']
 
 
-def builds(kind: str, driver: Path, files: list[Path]) -> list[Path]:
+def builds(kind: str, driver: Path, files: list[Path], jobs: int) -> list[Path]:
     """Each capture the binary built, built again by `kind`'s driver from an
     empty cache of its own: the capture's directories, the driver's files
-    below `geng/`."""
+below `geng/`. Captures that share a `GENG_HOME` share the driver's
+    cache beside it and are one process's, in order; the rest are spread
+    over `jobs` processes."""
     dirs = []
-    lines = []
+    lines: dict[str, list[str]] = {}
     for path in files:
         where = path.parent
-        if not (where / "d.dat").exists() or where in dirs:
+        if not ((where / "d.dat").exists() or (where / "binary.plain.txt").exists()) or where in dirs:
             continue
         dirs.append(where)
         dump = where / "dump"
@@ -516,21 +654,34 @@ def builds(kind: str, driver: Path, files: list[Path]) -> list[Path]:
         for step in steps_of(where):
             shutil.rmtree(where / step["out"], ignore_errors=True)
             (where / step["out"]).mkdir(parents=True)
-            lines.append(f"{where}\t{step['command']}\t{step['out']}\t{step['action']}\n")
+            lines.setdefault((where / "home.txt").read_text().strip(), []).append(f"{where}\t{step['command']}\t{step['out']}\t{step['action']}\n")
         shutil.rmtree(where / "geng-cache", ignore_errors=True)
         (where / "geng-cache").mkdir()
     # The driver's dependency caches, beside the binary's homes, start empty.
     for home in sorted({(where / "home.txt").read_text().strip() for where in dirs}):
         shutil.rmtree(home + "-geng", ignore_errors=True)
-    listing = WORK / "out" / kind / "builds.txt"
-    listing.parent.mkdir(parents=True, exist_ok=True)
-    listing.write_text("".join(lines))
-    done = subprocess.run(
-        capped(driver_cmd(kind, driver), "28G"),
-        env={**os.environ, "BUILD_LIST": str(listing), "BUILD_MODE": "build"}, capture_output=True, text=True,
-    )
-    if done.returncode != 0:
-        sys.exit(f"!! the {kind} driver's builds: {done.stdout[-2000:]}{done.stderr[-2000:]}")
+    shards: list[list[str]] = [[] for _ in range(max(1, min(jobs, len(lines))))]
+    for group in sorted(lines.values(), key=len, reverse=True):
+        min(shards, key=len).extend(group)
+    # The corpus's shared home, puritty and the compiler may use what one
+    # process did; the others' builds are of a few modules each.
+    large = {str(WORK / name) for name in ("home", "puritty-home", "compiler-home")}
+
+    def one(numbered: tuple[int, list[str]]) -> str:
+        i, shard = numbered
+        listing = WORK / "out" / kind / f"builds-{i}.txt"
+        listing.parent.mkdir(parents=True, exist_ok=True)
+        listing.write_text("".join(shard))
+        done = subprocess.run(
+            capped(driver_cmd(kind, driver), "28G" if any(home in large and set(group) & set(shard) for home, group in lines.items()) else "6G"),
+            env={**os.environ, "BUILD_LIST": str(listing), "BUILD_MODE": "build"}, capture_output=True, text=True,
+        )
+        return "" if done.returncode == 0 else f"!! the {kind} driver's builds: {done.stdout[-2000:]}{done.stderr[-2000:]}"
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(shards)) as ex:
+        problems = [p for p in ex.map(one, enumerate(shards)) if p]
+    if problems:
+        sys.exit("\n".join(problems))
     return dirs
 
 
@@ -548,6 +699,8 @@ def compare_steps(where: Path) -> tuple[int, list[str]]:
     the ones the binary lowered."""
     same, differ = 0, []
     for step in steps_of(where)[1:]:
+        if "lowered" not in step:
+            continue  # a refused build's (`compare_reports`)
         built = (where / step["out"] / "build.txt").read_text().splitlines()
         fresh = sorted(line.split(" ")[0] for line in built if line.split(" ")[-1] in ("new", "same"))
         if fresh == step["lowered"]:
@@ -560,7 +713,7 @@ def compare_steps(where: Path) -> tuple[int, list[str]]:
 def last_command(where: Path) -> Path:
     """The capture's last command that names dependencies, the build whose
     `d.dat` was kept."""
-    found = [p for p in commands() if p.parent == where]
+    found = [p for p in commands(where) if p.parent == where]
     return max(found, key=lambda p: p.stat().st_mtime)
 
 
@@ -577,10 +730,11 @@ def compare_dependencies(where: Path) -> tuple[int, int, int, int, list[str]]:
     for line in (where / "geng" / "deps.txt").read_text().splitlines():
         name, directory, what = line.split(" ")
         directories[name] = None if what == "failed" else Path(directory)
+    refused = {name for name, directory in directories.items() if directory is None} if (where / "binary.plain.txt").exists() else set()
     cores = ifaces = core_total = iface_total = 0
     differ = []
     dump = where / "dump"
-    for package in sorted(p for p in dump.iterdir() if p.is_dir() and p.name != own) if dump.exists() else []:
+    for package in sorted(p for p in dump.iterdir() if p.is_dir() and p.name != own and p.name not in refused) if dump.exists() else []:
         directory = directories.get(package.name)
         for core in sorted(package.glob("*.core.pb")):
             core_total += 1
@@ -721,7 +875,7 @@ def main() -> int:
         failed = failed or bool(differ)
     for kind, driver in drivers.items():
         same, total, differ, ms = 0, 0, [], 0
-        dirs = builds(kind, driver, files)
+        dirs = builds(kind, driver, files, args.jobs)
         for where in dirs:
             s, n, d, t = compare_build(where)
             same += s
@@ -748,7 +902,7 @@ def main() -> int:
         print(f"{kind}: {agreed} of {agreed + len(stepped)} later builds recompiled what the binary did")
         differ += stepped
         counts, reported = compare_reports(dirs)
-        print(f"{kind}: reports of {sum(counts.values())} refused builds: " + ", ".join(f"{n} {what}" for what, n in sorted(counts.items(), key=lambda kv: -kv[1])))
+        print(f"{kind}: what {sum(counts.values())} reject cases and refusals print: " + ", ".join(f"{n} {what}" for what, n in sorted(counts.items(), key=lambda kv: -kv[1])))
         differ += reported
         for line in differ[: args.show]:
             print(f"   {line}")

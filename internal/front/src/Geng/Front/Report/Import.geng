@@ -25,12 +25,12 @@ type alias Error =
     }
 
 
-{-| `Import.Problem`; `Ambiguous`'s first package is the one the report
-names. -}
+{-| `Import.Problem`; `Ambiguous`'s `package` is the one the report
+names. `AmbiguousLocal`, a module in two source directories, is left out:
+a project has one. -}
 type Problem
     = NotFound
-    | Ambiguous { path : String, packages : Array String }
-    | AmbiguousLocal (Array String)
+    | Ambiguous { path : String, package : String, others : Array String }
     | AmbiguousForeign (Array String)
 
 
@@ -88,11 +88,8 @@ toReport source { region, name, unimported, problem } =
                         )
                 }
 
-        Ambiguous { path, packages } ->
+        Ambiguous { path, package } ->
             let
-                pkg =
-                    Array.first packages |> Maybe.withDefault ""
-
                 words strings =
                     Array.map D.text strings
             in
@@ -103,31 +100,18 @@ toReport source { region, name, unimported, problem } =
                     (RD.stack
                         [ D.fillSep
                             (words [ "But", "I", "found", "multiple", "modules", "with", "that", "name.", "One", "in", "the" ]
-                                ++ [ D.dullyellow (D.text pkg) ]
+                                ++ [ D.dullyellow (D.text package) ]
                                 ++ words [ "package,", "and", "another", "defined", "locally", "in", "the" ]
                                 ++ [ D.dullyellow (D.text path) ]
                                 ++ words [ "file.", "I", "do", "not", "have", "a", "way", "to", "choose", "between", "them." ]
                             )
                         , RD.reflow
-                            (if pkg == "core" then
+                            (if package == "core" then
                                 "Rename your module. Every module imports core's without writing it, and so the eight default imports keep their names: Basics, Array, Maybe, Result, String, Char, Debug and Inspect. A module of yours takes any other name from the standard library."
 
                              else
                                 "Rename your module, or drop the package from [dependencies] if you do not need it. A module of yours takes its name only from the standard library, whose packages are never listed."
                             )
-                        ]
-                    )
-            }
-
-        AmbiguousLocal paths ->
-            { title = "AMBIGUOUS IMPORT"
-            , region = region
-            , message =
-                snippet tryingToImport
-                    (RD.stack
-                        [ RD.reflow "But I found multiple files in your \"source-directories\" with that name:"
-                        , D.dullyellow (D.indent 4 (D.vcat (Array.map D.text paths)))
-                        , RD.reflow "Change the module names to be distinct!"
                         ]
                     )
             }

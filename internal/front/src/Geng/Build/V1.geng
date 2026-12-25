@@ -1,23 +1,30 @@
 module Geng.Build.V1 exposing
     ( Details(..)
+    , Extern(..)
+    , ExternLanguage(..)
     , Fingerprint(..)
     , Import(..)
     , Local(..)
     , Module(..)
     , Package(..)
     , decodeDetails
+    , decodeExtern
+    , decodeExternLanguage
     , decodeFingerprint
     , decodeImport
     , decodeLocal
     , decodeModule
     , decodePackage
     , defaultDetails
+    , defaultExtern
     , defaultFingerprint
     , defaultImport
     , defaultLocal
     , defaultModule
     , defaultPackage
     , encodeDetails
+    , encodeExtern
+    , encodeExternLanguage
     , encodeFingerprint
     , encodeImport
     , encodeLocal
@@ -37,6 +44,52 @@ import Protobuf.Decode
 import Protobuf.Encode
 import Protobuf.Unknown
 import String
+
+
+type ExternLanguage
+    = ExternLanguageJs
+    | ExternLanguageErlang
+    | ExternLanguageC
+    | ExternLanguage_Unrecognized Basics.Int
+
+
+decodeExternLanguage : Protobuf.Decode.Decoder ExternLanguage
+decodeExternLanguage =
+    Protobuf.Decode.enum
+        (\n ->
+            when n is
+                0 ->
+                    Maybe.Just ExternLanguageJs
+
+                1 ->
+                    Maybe.Just ExternLanguageErlang
+
+                2 ->
+                    Maybe.Just ExternLanguageC
+
+                _ ->
+                    Maybe.Nothing
+        )
+        ExternLanguage_Unrecognized
+
+
+encodeExternLanguage : Protobuf.Encode.Encoder ExternLanguage
+encodeExternLanguage =
+    Protobuf.Encode.enum
+        (\e ->
+            when e is
+                ExternLanguageJs ->
+                    0
+
+                ExternLanguageErlang ->
+                    1
+
+                ExternLanguageC ->
+                    2
+
+                ExternLanguage_Unrecognized n ->
+                    n
+        )
 
 
 type Details
@@ -276,6 +329,8 @@ type Module
         , interface : Bytes.Bytes
         , imports : Array.Array Import
         , core : Maybe.Maybe Fingerprint
+        , externs : Array.Array Extern
+        , debug : Basics.Bool
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -288,6 +343,8 @@ defaultModule =
         , interface = Bytes.empty
         , imports = []
         , core = Maybe.Nothing
+        , externs = []
+        , debug = Basics.False
         , unknown_fields = []
         }
 
@@ -314,6 +371,12 @@ decodeModule =
                     5 ->
                         Maybe.Just (Protobuf.Decode.merge decodeFingerprint (\(Module m) -> m.core) (\v (Module m) -> Module { m | core = Maybe.Just v }))
 
+                    6 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeExtern (\(Module m) -> m.externs) (\v (Module m) -> Module { m | externs = v }))
+
+                    7 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Module m) -> Module { m | debug = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -329,6 +392,61 @@ encodeModule =
             , Protobuf.Encode.field Protobuf.Encode.bytes 3 m.interface
             , Protobuf.Encode.repeated encodeImport 4 m.imports
             , Protobuf.Encode.optional encodeFingerprint 5 m.core
+            , Protobuf.Encode.repeated encodeExtern 6 m.externs
+            , Protobuf.Encode.field Protobuf.Encode.bool 7 m.debug
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type Extern
+    = Extern
+        { name : String.String
+        , languages : Array.Array ExternLanguage
+        , hasBody : Basics.Bool
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultExtern : Extern
+defaultExtern =
+    Extern
+        { name = ""
+        , languages = []
+        , hasBody = Basics.False
+        , unknown_fields = []
+        }
+
+
+decodeExtern : Protobuf.Decode.Decoder Extern
+decodeExtern =
+    Protobuf.Decode.message
+        { default = defaultExtern
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.string (\v (Extern m) -> Extern { m | name = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeExternLanguage (\(Extern m) -> m.languages) (\v (Extern m) -> Extern { m | languages = v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Extern m) -> Extern { m | hasBody = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Extern m) -> Extern { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeExtern : Protobuf.Encode.Encoder Extern
+encodeExtern =
+    Protobuf.Encode.message
+        (\(Extern m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.string 1 m.name
+            , Protobuf.Encode.repeated encodeExternLanguage 2 m.languages
+            , Protobuf.Encode.field Protobuf.Encode.bool 3 m.hasBody
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

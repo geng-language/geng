@@ -24,18 +24,22 @@ of the project's build, what is written for the comparison not counted.
 
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
+import Geng.Core as Core
 import Geng.Front.Build as Build
 import Geng.Front.Dependencies as Dependencies
 import Geng.Front.Fingerprint as FP
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
+import Geng.Front.Make as Make
+import Geng.Front.Report as Report
+import Geng.Front.Target as Target
 import Geng.Interface.V1 as V1
 import Int64
 import Json.Decode as D
 import Json.Encode
 import Prints
 import Protobuf.Encode as Encode
-import Reports
+import Refusals
 import Task exposing (Task)
 import Time
 
@@ -59,6 +63,9 @@ type alias Command =
     , sources : Dict String { path : String, source : String }
     , dependencies : Dict String Prints.Dependency
     , projectPath : String
+    , output : Make.Output
+    , optimize : Bool
+    , simulate : Bool
     }
 
 
@@ -68,6 +75,8 @@ type alias Outline =
     , platform : String
     , direct : Array String
     , exposed : Array String
+    , targets : Target.Rule
+    , target : Target.Target
     , key : String
     }
 
@@ -78,8 +87,11 @@ written below `dir/out` once `action` is done to the cache: `none`;
 removed or cut to half; `scribble`, every file the cache may hold
 overwritten; `save-record` and `restore-record`, the record copied aside
 after the build and put back before it, a build that died before writing
-its own (harness/cache.py's checks 6 and 7); or `time`, which writes
-nothing for the comparison, only `build.txt`.
+its own (harness/cache.py's checks 6 and 7); `time`, which writes
+nothing for the comparison, only `build.txt`; or `report`, what the
+command prints (`Refusals`), which is `stdout.txt` and, of a build that is
+refused, `report.plain.txt`, `report.ansi.txt` and `report.json.txt`. A
+build its dependencies stop builds no module of its own.
 -}
 run : Io -> String -> String -> String -> String -> Task String {}
 run io dir file out action =
@@ -95,43 +107,120 @@ run io dir file out action =
                 Task.await io.now <| \t0 ->
                 Task.await (Dependencies.build (builderIo io) (text home ++ "-geng/artifacts") (packages c) (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))) <| \built ->
                 Task.await io.now <| \t1 ->
-                Task.await (Build.build (builderIo io) (project dir c (Dependencies.exposedInterfaces c.outline.direct built))) <| \outcome ->
-                Task.await io.now <| \t2 ->
-                Task.await (writeFor action (\_ -> writeDependencies io (dir ++ "/" ++ out) built listing)) <| \_ ->
-                Task.await (writeFor action (\_ -> writeOutcome io (dir ++ "/" ++ out) outcome)) <| \_ ->
-                Task.await (writeFor action (\_ -> writeReports io (dir ++ "/" ++ out) c outcome)) <| \_ ->
-                Task.await (after io (dir ++ "/geng-cache") action) <| \_ ->
-                    io.write (dir ++ "/" ++ out ++ "/build.txt")
-                        (Bytes.fromString
-                            (summary outcome
-                                ++ "deps "
-                                ++ String.fromInt (Int64.toInt (Time.inMilliseconds t1 - Time.inMilliseconds t0))
-                                ++ "\nms "
-                                ++ String.fromInt (Int64.toInt (Time.inMilliseconds t2 - Time.inMilliseconds t1))
-                                ++ "\n"
-                            )
+                Task.await
+                    (if action == "report" then
+                        Task.map Just (asks io dir home c)
+
+                     else
+                        Task.succeed Nothing
+                    ) <|
+                    \asked ->
+                        let
+                            toBuild =
+                                project dir c (Dependencies.exposedInterfaces c.outline.direct built)
+
+                            stopped =
+                                Maybe.andThen (\a -> Refusals.beforeBuild a (packages c) built) asked
+                        in
+                        Task.await
+                            (when stopped is
+                                Nothing ->
+                                    Build.build (builderIo io) toBuild
+
+                                Just _ ->
+                                    Task.succeed { cycle = Nothing, modules = Dict.empty, errors = [] }
+                            ) <|
+                            \outcome ->
+                                Task.await io.now <| \t2 ->
+                                Task.await (writeFor action (\_ -> writeDependencies io (dir ++ "/" ++ out) built listing)) <| \_ ->
+                                Task.await (writeFor action (\_ -> writeOutcome io (dir ++ "/" ++ out) outcome)) <| \_ ->
+                                Task.await (writePrinted io (dir ++ "/" ++ out) asked stopped toBuild built outcome) <| \_ ->
+                                Task.await (after io (dir ++ "/geng-cache") action) <| \_ ->
+                                    io.write (dir ++ "/" ++ out ++ "/build.txt")
+                                        (Bytes.fromString
+                                            (summary outcome
+                                                ++ "deps "
+                                                ++ String.fromInt (Int64.toInt (Time.inMilliseconds t1 - Time.inMilliseconds t0))
+                                                ++ "\nms "
+                                                ++ String.fromInt (Int64.toInt (Time.inMilliseconds t2 - Time.inMilliseconds t1))
+                                                ++ "\n"
+                                            )
+                                        )
+
+
+{-| What the command is, for what it prints: the binary's `GENG_HOME`, the
+packages the command line says are its workspace's (`directories.txt`, a
+line `<package> TAB <directory>`), and whether it holds the build's last
+line (`held.txt`). -}
+asks : Io -> String -> Bytes -> Command -> Task String Refusals.Asked
+asks io dir home c =
+    Task.await (io.read (dir ++ "/directories.txt")) <| \directories ->
+    Task.await (io.read (dir ++ "/held.txt")) <| \held ->
+        Task.succeed
+            { docs = c.kind == "docs"
+            , named = not (Array.isEmpty c.entryPoints)
+            , application = c.outline.application
+            , exposed = c.outline.exposed
+            , rule = c.outline.targets
+            , target = c.outline.target
+            , optimize = c.optimize
+            , simulate = c.simulate
+            , output = c.output
+            , held = text held == "held" && c.kind /= "docs"
+            , root = c.projectPath
+            , home = text home
+            , directories =
+                text directories
+                    |> String.lines
+                    |> Array.foldl
+                        (\line acc ->
+                            when String.split "\t" line is
+                                [ name, directory ] ->
+                                    Dict.set name directory acc
+
+                                _ ->
+                                    acc
                         )
+                        Dict.empty
+            }
 
 
-{-| The reports of a build that refused modules, as the front renders
-them (`Reports`): `report.plain.txt`, `report.ansi.txt` and
-`report.json.txt`. Nothing for a build that refused none. -}
-writeReports : Io -> String -> Command -> Build.Outcome -> Task String {}
-writeReports io to c outcome =
-    if Array.isEmpty outcome.errors then
-        Task.succeed {}
+{-| What the command prints, for the action `report`. -}
+writePrinted : Io -> String -> Maybe Refusals.Asked -> Maybe Refusals.Printed -> Build.Project -> Dict String (Result Dependencies.Failure Dependencies.Artifacts) -> Build.Outcome -> Task String {}
+writePrinted io to asked stopped built dependencies outcome =
+    when { asked = asked, stopped = stopped } is
+        { asked = Nothing } ->
+            Task.succeed {}
 
-    else
-        let
-            r =
-                Reports.render c.projectPath c.sources outcome.errors
-        in
-        Task.sequence
-            [ io.write (to ++ "/report.plain.txt") (Bytes.fromString r.plain)
-            , io.write (to ++ "/report.ansi.txt") (Bytes.fromString r.ansi)
-            , io.write (to ++ "/report.json.txt") (Bytes.fromString r.json)
-            ]
-            |> Task.map (\_ -> {})
+        { stopped = Just printed } ->
+            writeOut io to printed
+
+        { asked = Just a, stopped = Nothing } ->
+            Refusals.afterBuild (builderIo io).read a built dependencies outcome
+                |> Task.andThen (writeOut io to)
+
+
+writeOut : Io -> String -> Refusals.Printed -> Task String {}
+writeOut io to printed =
+    let
+        reports =
+            when printed.report is
+                Nothing ->
+                    []
+
+                Just exit ->
+                    let
+                        doc =
+                            Report.exitToDoc exit
+                    in
+                    [ io.write (to ++ "/report.plain.txt") (Bytes.fromString (Report.toPlain doc))
+                    , io.write (to ++ "/report.ansi.txt") (Bytes.fromString (Report.toAnsi doc))
+                    , io.write (to ++ "/report.json.txt") (Bytes.fromString (Report.exitJson exit))
+                    ]
+    in
+    Array.pushFirst (io.write (to ++ "/stdout.txt") (Bytes.fromString printed.stdout)) reports
+        |> Task.sequence
+        |> Task.map (\_ -> {})
 
 
 {-| What is written for the run to compare, after the build and not
@@ -190,6 +279,7 @@ builderIo io =
     { read = \path -> io.read path |> Task.map Just |> Task.onError (\_ -> Task.succeed Nothing)
     , write = \path bytes -> Task.await (io.makeDirectory (parentOf path)) <| \_ -> io.write path bytes
     , remove = \path -> io.remove path |> Task.onError (\_ -> Task.succeed {})
+    , compiled = \_ -> Task.succeed {}
     }
 
 
@@ -235,16 +325,24 @@ project dir c ifaces =
     , fingerprint = FP.dependencyFingerprint (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))
     , sources = c.sources
     , roots =
-        if c.kind == "docs" then
+        if exposes c then
             c.outline.exposed
 
         else
             c.entryPoints
-    , wholeProject = False
-    , exposed = c.kind == "docs"
+    , wholeProject = c.kind /= "docs" && c.outline.target == Core.TargetBeam
+    , exposed = exposes c
+    , docs = c.kind == "docs"
     , foreigns = foreigns
     , interfaces = ifaces
     }
+
+
+{-| Whether it is what a package exposes that is built, and not modules the
+command names. -}
+exposes : Command -> Bool
+exposes c =
+    c.kind == "docs" || Array.isEmpty c.entryPoints
 
 
 platformOf : String -> Lower.Platform
@@ -285,6 +383,8 @@ packages c =
                         { version = d.package.version
                         , platform = platformOf manifest.platform
                         , exposed = manifest.exposed
+                        , targets = d.targets
+                        , local = d.local
                         , dependencies = d.package.dependencies
                         , sources = Dict.map (\_ bytes -> Bytes.toString bytes |> Maybe.withDefault "") d.package.sources
                         }
@@ -428,7 +528,16 @@ command : D.Decoder Command
 command =
     D.map5
         (\kind entries o sources deps ->
-            { kind = kind, entryPoints = entries, outline = o, sources = sources, dependencies = deps }
+            { kind = kind
+            , entryPoints = entries
+            , outline = o
+            , sources = sources
+            , dependencies = deps
+            , projectPath = ""
+            , output = Make.Unnamed
+            , optimize = False
+            , simulate = False
+            }
         )
         (D.field "command" D.string)
         (D.oneOf [ D.field "entry-points" (D.array D.string), D.succeed [] ])
@@ -437,11 +546,40 @@ command =
         Prints.command
         |> D.andThen
             (\c ->
-                D.map
-                    (\path ->
-                        { kind = c.kind, entryPoints = c.entryPoints, outline = c.outline, sources = c.sources, dependencies = c.dependencies, projectPath = path }
+                D.map4
+                    (\path made optimize simulate ->
+                        { c | projectPath = path, output = made, optimize = optimize, simulate = simulate }
                     )
                     (D.oneOf [ D.field "project-path" D.string, D.succeed "" ])
+                    (D.oneOf [ D.field "output" output, D.succeed Make.Unnamed ])
+                    (D.oneOf [ D.field "optimize" D.bool, D.succeed False ])
+                    (D.oneOf [ D.field "simulate" D.bool, D.succeed False ])
+            )
+
+
+output : D.Decoder Make.Output
+output =
+    D.field "type" D.string
+        |> D.map
+            (\kind ->
+                when kind is
+                    "exe" ->
+                        Make.Exe
+
+                    "js" ->
+                        Make.Js
+
+                    "html" ->
+                        Make.Html
+
+                    "null" ->
+                        Make.Nowhere
+
+                    "stdout" ->
+                        Make.Stdout
+
+                    _ ->
+                        Make.Unnamed
             )
 
 
@@ -454,19 +592,22 @@ outline =
         |> D.andThen
             (\kind ->
                 if kind == "application" then
-                    D.map3
-                        (\platform dirs direct ->
+                    D.map4
+                        (\platform dirs direct target ->
                             { application = True
                             , name = "app"
                             , platform = platform
                             , direct = withCore "app" direct
                             , exposed = []
+                            , targets = Target.Declared []
+                            , target = Target.fromString target |> Maybe.withDefault Core.TargetJs
                             , key = String.join "\n" ([ "application", platform ] ++ dirs)
                             }
                         )
                         (D.field "platform" D.string)
                         (D.field "source-directories" (D.array D.string))
                         (D.at [ "dependencies", "direct" ] (D.dict D.value |> D.map Dict.keys))
+                        (D.oneOf [ D.field "target" D.string, D.succeed "js" ])
 
                 else
                     D.map5
@@ -476,6 +617,8 @@ outline =
                             , platform = platform
                             , direct = withCore name direct
                             , exposed = exposed
+                            , targets = Target.Declared []
+                            , target = Core.TargetJs
                             , key = String.join "\n" ([ "package", platform, name ] ++ Array.sort exposed ++ [ target ])
                             }
                         )
@@ -489,6 +632,7 @@ outline =
                             , D.succeed ""
                             ]
                         )
+                        |> D.andThen (\o -> D.map (\rule -> { o | targets = rule }) Prints.rule)
             )
 
 

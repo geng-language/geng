@@ -1,0 +1,91 @@
+module Geng.Front.Report.Modules exposing (fromBuild, fromDependency, problem)
+
+{-| A module's errors made reports, whichever phase refused it: the
+binary's `Reporting/Error.hs` (geng-lang `m4-self-host.md` §SH58 to §SH63).
+
+@docs fromBuild, fromDependency, problem
+
+-}
+
+import Geng.Front.Build as Build
+import Geng.Front.Compile as Compile
+import Geng.Front.Report as Report
+import Geng.Front.Report.Canonicalize as Canonicalize
+import Geng.Front.Report.Capability as Capability
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Import as Import
+import Geng.Front.Report.Instance as Instance
+import Geng.Front.Report.Literal as Literal
+import Geng.Front.Report.Main as Main
+import Geng.Front.Report.Pattern as Pattern
+import Geng.Front.Report.Solve as Solve
+import Geng.Front.Report.Syntax as Syntax
+import Geng.Front.Report.TypeError as TypeError
+
+
+{-| One of the project's modules, given its source. -}
+fromBuild : String -> Build.ModuleError -> Report.Module
+fromBuild text error =
+    let
+        source =
+            Code.toSource text
+    in
+    { name = error.name
+    , absolutePath = error.path
+    , reports =
+        when error.error is
+            Build.BadImports errors ->
+                Array.map (\e -> Import.toReport source { region = e.region, name = e.name, unimported = e.unimported, problem = problem e.problem }) errors
+
+            Build.BadSyntax bad ->
+                [ Syntax.toReport source bad ]
+
+            Build.BadCompile bad ->
+                compile source bad
+    }
+
+
+{-| A module of a dependency, given its name, the path it is reported
+under and its source, that did not parse or did not compile. -}
+fromDependency : { name : String, path : String, source : String } -> Build.ErrorKind -> Report.Module
+fromDependency { name, path, source } error =
+    fromBuild source { name = name, path = path, error = error }
+
+
+compile : Code.Source -> Compile.Error -> Array Report.Report
+compile source error =
+    when error is
+        Compile.Names errors ->
+            Array.map (Canonicalize.toReport source) errors
+
+        Compile.Types t ->
+            Array.map (\e -> Solve.toReport source t.localizer t.nominals (TypeError.fromSolve e)) t.errors
+
+        Compile.Instances i ->
+            Array.map (Instance.toReport i.localizer source) i.errors
+
+        Compile.Main m ->
+            [ Main.toReport m.localizer source m.error ]
+
+        Compile.Capabilities errors ->
+            Array.map (Capability.toReport source) errors
+
+        Compile.Patterns errors ->
+            Array.map (Pattern.toReport source) errors
+
+        Compile.Literals errors ->
+            Array.map (Literal.toReport source) errors
+
+
+{-| The build's reason an import names no module, as the report has it. -}
+problem : Build.Problem -> Import.Problem
+problem p =
+    when p is
+        Build.NotFound ->
+            Import.NotFound
+
+        Build.Ambiguous a ->
+            Import.Ambiguous a
+
+        Build.AmbiguousForeign packages ->
+            Import.AmbiguousForeign packages

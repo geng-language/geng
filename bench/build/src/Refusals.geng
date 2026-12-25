@@ -1,0 +1,273 @@
+module Refusals exposing (Asked, Files, Printed, afterBuild, beforeBuild)
+
+{-| What the binary prints for a command, as the front makes it (geng-lang
+`m4-self-host.md` §SH63): the lines of the build's progress on standard
+output, and the report of a build that is refused on standard error, in the
+order `terminal/Make.hs` and `terminal/Docs.hs` ask.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+import Geng.Front.Build as Build
+import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Make as Make
+import Geng.Front.Progress as Progress
+import Geng.Front.Report as Report
+import Geng.Front.Report.Exit as Exit
+import Geng.Front.Target as Target
+import Task exposing (Task)
+
+
+{-| The command: `docs` or `make`, whether it names modules, what it makes,
+and whether the build holds its `Success!` for a check after it. -}
+type alias Asked =
+    { docs : Bool
+    , named : Bool
+    , application : Bool
+    , exposed : Array String
+    , rule : Target.Rule
+    , target : Target.Target
+    , optimize : Bool
+    , simulate : Bool
+    , output : Make.Output
+    , held : Bool
+    , root : String
+    , home : String
+    , directories : Dict String String
+    }
+
+
+{-| A file's bytes, if it is there. -}
+type alias Files =
+    String -> Task String (Maybe Bytes)
+
+
+{-| -}
+type alias Printed =
+    { stdout : String, report : Maybe Report.Exit }
+
+
+{-| What stops the command before its modules are compiled. -}
+beforeBuild : Asked -> Dict String Dependencies.Package -> Dict String (Result Dependencies.Failure Dependencies.Artifacts) -> Maybe Printed
+beforeBuild asked packages built =
+    let
+        refused exit =
+            Just { stdout = "", report = Just exit }
+    in
+    when Make.dependencies { cache = asked.home, directories = asked.directories } packages built is
+        Just details ->
+            if asked.docs then
+                refused (Exit.docsToReport (Exit.DocsBadDetails details))
+
+            else
+                refused (Exit.makeToReport (Exit.MakeBadDetails details))
+
+        Nothing ->
+            if asked.docs then
+                if asked.application then
+                    refused (Exit.docsToReport Exit.DocsApplication)
+
+                else if Array.isEmpty asked.exposed then
+                    refused (Exit.docsToReport Exit.DocsNoExposed)
+
+                else
+                    Nothing
+
+            else if asked.named then
+                Nothing
+
+            else
+                Make.roots { application = asked.application, exposed = asked.exposed }
+                    |> Maybe.andThen (\problem -> refused (Exit.makeToReport problem))
+
+
+{-| What the build prints, once its modules are compiled or are not. -}
+afterBuild : Files -> Asked -> Build.Project -> Dict String (Result Dependencies.Failure Dependencies.Artifacts) -> Build.Outcome -> Task String Printed
+afterBuild read asked project built outcome =
+    let
+        held =
+            asked.held || (asked.optimize && not asked.docs)
+
+        count =
+            Dict.foldl
+                (\_ compiled n ->
+                    when compiled is
+                        Build.Fresh _ ->
+                            n + 1
+
+                        _ ->
+                            n
+                )
+                0
+                outcome.modules
+
+        progress =
+            Progress.start ++ String.join "" (Array.map Progress.compiled (Array.range 1 count))
+
+        finished ending =
+            progress ++ Progress.finish { held = held } count ending
+
+        released =
+            if held then
+                Progress.released count
+
+            else
+                ""
+    in
+    Task.map
+        (\printed ->
+            if asked.output == Make.Stdout then
+                { printed | stdout = "" }
+
+            else
+                printed
+        ) <|
+        Task.await (ownCores read project outcome) <| \own ->
+            let
+                targets =
+                    if project.exposed then
+                        Just { rule = asked.rule, cores = own }
+
+                    else
+                        Nothing
+            in
+            when Make.project asked.root project targets outcome is
+                Just problem ->
+                    let
+                        ending =
+                            when problem is
+                                Exit.BuildBadModules { rest } ->
+                                    Progress.BadModules (1 + Array.length rest)
+
+                                Exit.BuildProjectProblem _ ->
+                                    Progress.BadProject
+                    in
+                    Task.succeed
+                        { stdout = finished ending
+                        , report =
+                            if asked.docs then
+                                Just (Exit.docsToReport (Exit.DocsBadBuild problem))
+
+                            else
+                                Just (Exit.makeToReport (Exit.MakeCannotBuild problem))
+                        }
+
+                Nothing ->
+                    if not asked.named || asked.docs then
+                        Task.succeed { stdout = finished Progress.Succeeded ++ released, report = Nothing }
+
+                    else if not asked.optimize && asked.output == Make.Nowhere then
+                        -- nothing more is asked, and the dependencies' Core
+                        -- need not be read to say so
+                        Task.succeed { stdout = finished Progress.Succeeded ++ released, report = Nothing }
+
+                    else
+                        Task.await (dependencyCores read built) <| \others ->
+                            let
+                                program =
+                                    { package = project.package
+                                    , roots = project.roots
+                                    , target = asked.target
+                                    , platform = project.platform
+                                    , simulate = asked.simulate
+                                    , cores = Array.sortWith (\a b -> compare (sortKey a) (sortKey b)) (own ++ others)
+                                    }
+
+                                debug =
+                                    if asked.optimize then
+                                        Make.optimize program
+
+                                    else
+                                        Nothing
+                            in
+                            when debug is
+                                Just problem ->
+                                    Task.succeed { stdout = finished Progress.Succeeded, report = Just (Exit.makeToReport problem) }
+
+                                Nothing ->
+                                    Task.succeed
+                                        { stdout = finished Progress.Succeeded ++ released
+                                        , report = Maybe.map Exit.makeToReport (Make.output asked.output program)
+                                        }
+
+
+sortKey : Core.Module -> String
+sortKey m =
+    m.name.package ++ "\u{0000}" ++ m.name.module_
+
+
+{-| The Core of the project's modules, as they were compiled or from the
+project's cache, in the order of their names. -}
+ownCores : Files -> Build.Project -> Build.Outcome -> Task String (Array Core.Module)
+ownCores read project outcome =
+    if not (Array.isEmpty outcome.errors) || outcome.cycle /= Nothing then
+        Task.succeed []
+
+    else
+        Dict.foldl
+            (\name compiled acc ->
+                when compiled is
+                    Build.Fresh fresh ->
+                        Array.pushLast (Task.succeed fresh.core) acc
+
+                    Build.Cached ->
+                        Array.pushLast (read (project.cache ++ "/" ++ name ++ ".core.pb")) acc
+
+                    _ ->
+                        acc
+            )
+            []
+            outcome.modules
+            |> Task.sequence
+            |> Task.andThen decoded
+
+
+{-| The Core of every module of every dependency. -}
+dependencyCores : Files -> Dict String (Result Dependencies.Failure Dependencies.Artifacts) -> Task String (Array Core.Module)
+dependencyCores read built =
+    Dict.foldl
+        (\_ result acc ->
+            when result is
+                Ok artifacts ->
+                    acc ++ Array.map (\f -> read (artifacts.directory ++ "/" ++ f.name ++ ".core.pb")) artifacts.facts
+
+                Err _ ->
+                    acc
+        )
+        []
+        built
+        |> Task.sequence
+        |> Task.andThen decoded
+
+
+decoded : Array (Maybe Bytes) -> Task String (Array Core.Module)
+decoded files =
+    Array.foldl
+        (\file acc ->
+            when { file = file, acc = acc } is
+                { acc = Err _ } ->
+                    acc
+
+                { file = Nothing } ->
+                    Err "a module's Core is not in the cache"
+
+                { file = Just bytes, acc = Ok modules } ->
+                    when Wire.read bytes is
+                        Ok modul ->
+                            Ok (Array.pushLast modul modules)
+
+                        Err _ ->
+                            Err "a module's Core did not decode"
+        )
+        (Ok [])
+        files
+        |> (\result ->
+                when result is
+                    Ok modules ->
+                        Task.succeed modules
+
+                    Err problem ->
+                        Task.fail problem
+           )

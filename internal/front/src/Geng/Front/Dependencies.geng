@@ -27,6 +27,12 @@ module, unless only `core` exposes it, it is not one of the default
 imports, and the package has a module of its own of that name
 (`Details.givesWay`, Dnene137). Each module is compiled after its imports.
 
+A package whose externs do not serve the targets its rule asks for is
+refused before anything is written (D321), and so is one read from the
+cache, whose record keeps what the question needs: the rule is its
+manifest's, which its fingerprint does not cover. One reached by a version
+that calls `Debug` is refused as well (Dnene102), cached or not.
+
 @docs Package, Artifacts, Problem, Failure, build, exposedInterfaces
 
 -}
@@ -34,27 +40,33 @@ imports, and the package has a module of its own of that name
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Geng.Build.V1 as B
+import Geng.Core as Core
 import Geng.Core.Wire as Wire
 import Geng.Front.Build as Build
 import Geng.Front.Compile as Compile
 import Geng.Front.Fingerprint as FP
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
+import Geng.Front.Nitpick.Debug as Debug
 import Geng.Front.Parser.Error as E
 import Geng.Front.Src as Src
+import Geng.Front.Target as Target
 import Geng.Interface.V1 as V1
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
 import Task exposing (Task)
 
 
-{-| A dependency as the build is given it: its version, platform and
-exposed modules from its outline, its direct dependencies (`core` among
+{-| A dependency as the build is given it: its version, platform, exposed
+modules and what its externs are held to from its outline, whether it is
+taken from a path and not a version, its direct dependencies (`core` among
 them for every package but `core`), and its modules' sources by name. -}
 type alias Package =
     { version : String
     , platform : Lower.Platform
     , exposed : Array String
+    , targets : Target.Rule
+    , local : Bool
     , dependencies : Array String
     , sources : Dict String String
     }
@@ -63,7 +75,8 @@ type alias Package =
 {-| A package built or read: the interface of each of its modules as an
 importer sees it, the instances included, and which it exposes; whether
 it was compiled in this build, and then each module's Core as written,
-`Nothing` when one would not encode and nothing was.
+`Nothing` when one would not encode and nothing was. `facts` is what a
+package is refused by, of each of its modules in the order of their names.
 -}
 type alias Artifacts =
     { interfaces : Dict String I.Interface
@@ -71,18 +84,29 @@ type alias Artifacts =
     , cores : Maybe (Dict String Bytes)
     , compiled : Bool
     , directory : String
+    , facts : Array Facts
+    }
+
+
+type alias Facts =
+    { name : String
+    , externs : Array Target.Extern
+    , debug : Bool
     }
 
 
 {-| Why a package was not built: one of its own direct dependencies was
 not (`Left Nothing`, which the binary does not report again); its modules
 could not all be found (`CrawlCorruption`, the binary's text); some did not
-parse; or some did not compile. -}
+parse; some did not compile; its externs do not serve what its rule asks
+for (`Target.drift`); or modules of it call `Debug`. -}
 type Problem
     = DependencyFailed
     | Corrupt String
     | Syntax (Array { name : String, error : E.Error })
     | Compile (Array { name : String, error : Compile.Error })
+    | Drift { derived : Array Target.Target, refused : Array { target : Target.Target, refusals : Array Target.Refusal } }
+    | DebugUses (Array String)
 
 
 {-| -}
@@ -170,17 +194,45 @@ ensure io cache packages prints visiting name built =
                                         cache ++ "/" ++ name ++ "/" ++ package.version ++ "/" ++ FP.toName print
                                 in
                                 Task.await (io.read (directory ++ "/package.pb")) <| \found ->
-                                    when found |> Maybe.andThen (load name directory directArtifacts) is
+                                    (when found |> Maybe.andThen (load name directory directArtifacts) is
                                         Just artifacts ->
-                                            Task.succeed (Dict.set name (Ok artifacts) withDeps)
+                                            Task.succeed (refuseDrift name package artifacts)
 
                                         Nothing ->
                                             compilePackage io directory name package directArtifacts
-                                                |> Task.map (\result -> Dict.set name result withDeps)
+                                    )
+                                        |> Task.map (\result -> Dict.set name (Result.andThen (refuseDebug name package) result) withDeps)
                         )
 
             _ ->
                 Task.succeed built
+
+
+-- REFUSING A PACKAGE
+
+
+refuseDrift : String -> Package -> Artifacts -> Result Failure Artifacts
+refuseDrift name package artifacts =
+    when Target.drift package.targets (Array.map (\f -> { home = { package = name, module_ = f.name }, externs = f.externs }) artifacts.facts) is
+        Just drift ->
+            Err { package = name, problem = Drift drift }
+
+        Nothing ->
+            Ok artifacts
+
+
+refuseDebug : String -> Package -> Artifacts -> Result Failure Artifacts
+refuseDebug name package artifacts =
+    when Array.keepIf .debug artifacts.facts |> Array.map .name is
+        [] ->
+            Ok artifacts
+
+        modules ->
+            if package.local then
+                Ok artifacts
+
+            else
+                Err { package = name, problem = DebugUses modules }
 
 
 -- READING A PACKAGE
@@ -230,14 +282,60 @@ load name directory direct data =
 
                                                     else
                                                         sofar.exposed
+                                                , facts = Array.pushLast { name = m.name, externs = Array.map externFromV1 m.externs, debug = m.debug } sofar.facts
                                             }
 
                                     _ ->
                                         Nothing
                             )
                 )
-                (Just { interfaces = Dict.empty, exposed = [], cores = Nothing, compiled = False, directory = directory })
+                (Just { interfaces = Dict.empty, exposed = [], cores = Nothing, compiled = False, directory = directory, facts = [] })
                 package.modules
+                |> Maybe.map (\artifacts -> { artifacts | facts = Array.sortBy .name artifacts.facts })
+
+
+externFromV1 : B.Extern -> Target.Extern
+externFromV1 (B.Extern e) =
+    { name = e.name
+    , languages =
+        Array.map
+            (\l ->
+                when l is
+                    B.ExternLanguageErlang ->
+                        Core.ExternErlang
+
+                    B.ExternLanguageC ->
+                        Core.ExternC
+
+                    _ ->
+                        Core.ExternJs
+            )
+            e.languages
+    , hasBody = e.hasBody
+    }
+
+
+externToV1 : Target.Extern -> B.Extern
+externToV1 e =
+    B.Extern
+        { name = e.name
+        , languages =
+            Array.map
+                (\l ->
+                    when l is
+                        Core.ExternJs ->
+                            B.ExternLanguageJs
+
+                        Core.ExternErlang ->
+                            B.ExternLanguageErlang
+
+                        Core.ExternC ->
+                            B.ExternLanguageC
+                )
+                e.languages
+        , hasBody = e.hasBody
+        , unknown_fields = []
+        }
 
 
 -- COMPILING A PACKAGE
@@ -361,7 +459,7 @@ compilePackage io directory name package direct =
                         Dict.foldl (\m _ acc -> compileModule name package statuses [] m acc) { results = Dict.empty, order = [], errors = [] } statuses
                 in
                 if not (Array.isEmpty compiled.errors) then
-                    Task.succeed (Err { package = name, problem = Compile compiled.errors })
+                    Task.succeed (Err { package = name, problem = Compile (Array.sortBy .name compiled.errors) })
 
                 else
                     write io directory name package compiled
@@ -444,7 +542,7 @@ crawl pkg package foreigns importer m done =
 
 
 type alias Compiled =
-    { results : Dict String (Maybe { interface : Maybe I.Interface, local : Maybe { core : Maybe Bytes, deps : Array String } })
+    { results : Dict String (Maybe { interface : Maybe I.Interface, local : Maybe { core : Maybe Bytes, deps : Array String, facts : Facts } })
     , order : Array String
     , errors : Array { name : String, error : Compile.Error }
     }
@@ -504,7 +602,12 @@ compileModule pkg package statuses visiting m acc =
                                         Dict.set m
                                             (Just
                                                 { interface = Just (I.fromModule pkg ifaces artifacts.canonical artifacts.annotations)
-                                                , local = Just { core = Wire.write artifacts.core |> Result.toMaybe, deps = Dict.keys ifaces }
+                                                , local =
+                                                    Just
+                                                        { core = Wire.write artifacts.core |> Result.toMaybe
+                                                        , deps = Dict.keys ifaces
+                                                        , facts = { name = m, externs = Target.externsOf artifacts.core, debug = Debug.hasDebugUses artifacts.core }
+                                                        }
                                                 }
                                             )
                                             after.results
@@ -531,7 +634,7 @@ write io directory pkg package compiled =
                 (\m ->
                     when Dict.get m compiled.results is
                         Just (Just { interface = Just iface, local = Just local }) ->
-                            Just { name = m, interface = iface, core = local.core, deps = local.deps }
+                            Just { name = m, interface = iface, core = local.core, deps = local.deps, facts = local.facts }
 
                         _ ->
                             Nothing
@@ -558,7 +661,13 @@ write io directory pkg package compiled =
                 modules
 
         artifacts =
-            { interfaces = interfaces, exposed = exposed, cores = cores, compiled = True, directory = directory }
+            { interfaces = interfaces
+            , exposed = exposed
+            , cores = cores
+            , compiled = True
+            , directory = directory
+            , facts = Array.sortBy .name (Array.map .facts modules)
+            }
 
         homeOf d =
             when Dict.get d compiled.results is
@@ -568,11 +677,14 @@ write io directory pkg package compiled =
                 _ ->
                     pkg
     in
-    when cores is
-        Nothing ->
+    when { refused = refuseDrift pkg package artifacts, cores = cores } is
+        { refused = Err failure } ->
+            Task.succeed (Err failure)
+
+        { cores = Nothing } ->
             Task.succeed (Ok artifacts)
 
-        Just dict ->
+        { cores = Just dict } ->
             let
                 record =
                     B.Package
@@ -598,6 +710,8 @@ write io directory pkg package compiled =
                                                         in
                                                         B.Fingerprint { count = FP.count fp, digest = FP.digest fp, unknown_fields = [] }
                                                     )
+                                        , externs = Array.map externToV1 m.facts.externs
+                                        , debug = m.facts.debug
                                         , unknown_fields = []
                                         }
                                 )

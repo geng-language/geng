@@ -1,0 +1,37 @@
+module Geng.Front.Nitpick.Debug exposing (hasDebugUses)
+
+{-| Whether a module still calls `Debug`: the binary's `Nitpick/Debug.hs`
+(geng-lang `m4-self-host.md` §SH63). A use is a global whose home is
+`Debug`, or a `Debug.todo`, which is a crash of its own (D335, D346).
+`Debug` itself is not asked.
+
+@docs hasDebugUses
+
+-}
+
+import Geng.Core as Core
+import Geng.Core.Link as Link
+
+
+{-| -}
+hasDebugUses : Core.Module -> Bool
+hasDebugUses modul =
+    not (isDebug modul.name) && Array.any (\b -> uses b.value) modul.defs
+
+
+isDebug : Core.ModuleName -> Bool
+isDebug home =
+    home.package == "core" && home.module_ == "Debug"
+
+
+uses : Core.Expr -> Bool
+uses e =
+    when e.node is
+        Core.EGlobal q ->
+            isDebug q.home
+
+        Core.ECrash (Core.Todo _) ->
+            True
+
+        _ ->
+            Array.any uses (Link.kids e)

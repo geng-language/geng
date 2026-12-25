@@ -1,0 +1,190 @@
+"""Projects the binary refuses for a reason of the builder's own
+(docs/m4-self-host.md §SH63), which no reject case of the corpus holds: a
+case there is one module built with `make`, and these are packages, several
+roots, other outputs and `docs`. `run.py` builds each with the binary, in
+each way it reports, and holds the front's build of the same command to it.
+
+Each is its files by path, its command line, and what is changed in the
+command the binary is given, if anything is: `versioned` makes every
+dependency one reached by a version, which a project on this machine cannot
+have without a published package, and `retarget` replaces what the
+dependency's manifest says of its targets. With `cached` the command as it
+was is built first, so that the refusal is of a package read from the cache.
+The ones named `built-` are not refused, and hold the front to saying so.
+"""
+
+from dataclasses import dataclass, field
+
+MAIN = 'module {name} exposing (main)\n\nimport Console\nimport Task exposing (Task)\n\n\nmain : Task Never {{}}\nmain =\n    Console.write "hello\\n"\n'
+VALUE = "module {name} exposing (one)\n\n\none : Int\none =\n    1\n"
+NOTHING = "module {name} exposing (Hidden)\n\n\ntype Hidden\n    = Hidden\n"
+IMPORTS = "module {name} exposing (one)\n\nimport {of}\n\n\none : Int\none =\n    {of}.one\n"
+BAD_TYPE = 'module {name} exposing (one)\n\n\none : Int\none =\n    "one"\n'
+BAD_SYNTAX = "module {name} exposing (one)\n\n\none : Int\none =\n    (1\n"
+DEBUG = 'module {name} exposing (one)\n\n\none : Int\none =\n    Debug.log "one" 1\n'
+TODO = 'module {name} exposing (one)\n\n\none : Int\none =\n    Debug.todo "later"\n'
+DOCUMENTED = 'module {name} exposing (now)\n\n{{-| A clock.\n\n@docs now\n-}}\n\nimport Task exposing (Task)\n\n\n{{-| The time. -}}\n@extern(js, "Clock", "now")\nnow : Task x Float\n'
+EXTERN = 'module {name} exposing (now)\n\nimport Task exposing (Task)\n\n\n@extern(js, "Clock", "now")\nnow : Task x Float\n'
+EXTERN_ERLANG = 'module {name} exposing (ticks)\n\nimport Task exposing (Task)\n\n\n@extern(erlang, "clock", "ticks")\nticks : Task x Int\n'
+
+
+def application(runtime: str = "node", target: str = "", deps: tuple[str, ...] = (), beside: tuple[str, ...] = ()) -> str:
+    return (
+        f'[application]\ngeng = "0.1.0 <= v"\nruntime = "{runtime}"\n'
+        + (f'target = "{target}"\n' if target else "")
+        + dependencies(deps, beside or deps)
+    )
+
+
+def package(name: str, exposed: tuple[str, ...], runtime: str = "any", target: str = "", deps: tuple[str, ...] = ()) -> str:
+    listed = ", ".join(f'"{m}"' for m in exposed)
+    return (
+        f'[package]\nname = "example.com/refused/{name}"\nversion = "1.0.0"\nsummary = "A package that is refused"\n'
+        f'license = "BSD-3-Clause"\ngeng = "0.1.0 <= v"\n\n[platform]\nruntime = "{runtime}"\n'
+        + (f"target = {target}\n" if target else "")
+        + f"\n[modules]\nexposed = [{listed}]\n"
+        + dependencies(deps)
+    )
+
+
+def dependencies(names: tuple[str, ...], beside: tuple[str, ...] = ()) -> str:
+    """`names` as dependencies, and where the packages `beside` are."""
+    return (
+        "\n[dependencies]\n"
+        + "".join(f'"example.com/refused/{n}" = "1.0.0 <= v < 2.0.0"\n' for n in names)
+        + "\n[sources]\n"
+        + "".join(f'"example.com/refused/{n}" = {{ path = "../{n}" }}\n' for n in beside or names)
+    )
+
+
+@dataclass
+class Refusal:
+    """`files` by path below the case's directory; the project is
+    `project/`, and a dependency `<name>/` beside it."""
+
+    name: str
+    files: dict[str, str]
+    args: list[str]
+    versioned: bool = False
+    retarget: dict | None = None
+    cached: bool = False
+    env: dict[str, str] = field(default_factory=dict)
+
+
+def app(name: str, modules: dict[str, str], args: list[str], runtime: str = "node", target: str = "", **more) -> Refusal:
+    files = {"project/geng.toml": application(runtime, target)}
+    files |= {f"project/src/{m.replace('.', '/')}.geng": text.format(name=m) for m, text in modules.items()}
+    return Refusal(name, files, args, **more)
+
+
+def own_package(name: str, exposed: tuple[str, ...], modules: dict[str, str], args: list[str], runtime: str = "any", target: str = "", **more) -> Refusal:
+    files = {"project/geng.toml": package("own", exposed, runtime, target)}
+    files |= {f"project/src/{m.replace('.', '/')}.geng": text.format(name=m) for m, text in modules.items()}
+    return Refusal(name, files, args, **more)
+
+
+def with_dependency(
+    name: str, exposed: tuple[str, ...], modules: dict[str, str], imports: str = "Lib", args: tuple[str, ...] = ("make", "Main", "--output=/dev/null"),
+    runtime: str = "any", target: str = "", files: dict[str, str] | None = None, **more,
+) -> Refusal:
+    """An application whose one dependency is `lib`."""
+    all_files = {
+        "project/geng.toml": application(deps=("lib",)),
+        "project/src/Main.geng": MAIN.format(name="Main").replace("import Console\n", f"import Console\nimport {imports}\n"),
+        "lib/geng.toml": package("lib", exposed, runtime, target),
+        **{f"lib/src/{m.replace('.', '/')}.geng": text.format(name=m) for m, text in modules.items()},
+        **(files or {}),
+    }
+    return Refusal(name, all_files, list(args), **more)
+
+
+NULL = "--output=/dev/null"
+
+REFUSALS = [
+    # The modules and the roots
+    app("cycle", {"Main": IMPORTS.replace("{of}", "A"), "A": IMPORTS.replace("{of}", "B"), "B": IMPORTS.replace("{of}", "A")}, ["make", "Main", NULL]),
+    app("cycle-of-one", {"Main": IMPORTS.replace("{of}", "Main")}, ["make", "Main", NULL]),
+    app("no-input", {"Main": MAIN}, ["make"]),
+    own_package("nothing-exposed", (), {"Lib": VALUE}, ["make"]),
+    own_package("missing-exposed", ("Lib", "Gone", "Lost"), {"Lib": VALUE}, ["make"]),
+    own_package("missing-exposed-and-bad", ("Gone", "Lib"), {"Lib": BAD_TYPE}, ["make"]),
+    own_package("exposed-ambiguous", ("Maybe",), {"Maybe": VALUE}, ["make"]),
+    with_dependency("exposed-of-a-dependency", ("Lib",), {"Lib": VALUE}, args=("make",), files={
+        "project/geng.toml": package("own", ("Lib",), deps=("lib",)),
+    }),
+    with_dependency("exposed-of-two-dependencies", ("Lib",), {"Lib": VALUE}, args=("make",), files={
+        "project/geng.toml": package("own", ("Lib",), deps=("lib", "other")),
+        "other/geng.toml": package("other", ("Lib",)),
+        "other/src/Lib.geng": VALUE.format(name="Lib"),
+    }),
+    own_package("package-bad-module", ("Lib",), {"Lib": BAD_TYPE}, ["make"]),
+    own_package("package-target-drift", ("Lib",), {"Lib": EXTERN}, ["make"], target='"any"'),
+    own_package("package-target-narrow", ("Lib",), {"Lib": EXTERN}, ["make"], target='["js"]'),
+    own_package("package-target-undeclared", ("Lib",), {"Lib": EXTERN}, ["make"]),
+    own_package("package-target-none", ("Lib", "Other"), {"Lib": EXTERN, "Other": EXTERN_ERLANG}, ["make"]),
+    # What is made
+    app("html-no-main", {"Main": VALUE}, ["make", "Main", "--output=out.html"], runtime="browser"),
+    app("html-many", {"Main": VALUE, "Other": VALUE}, ["make", "Main", "Other", "--output=out.html"], runtime="browser"),
+    app("html-for-node", {"Main": MAIN}, ["make", "Main", "--output=out.html"]),
+    app("exe-for-browser", {"Main": VALUE}, ["make", "Main", "--output=out"], runtime="browser"),
+    app("exe-no-main", {"Main": VALUE}, ["make", "Main", "--output=out"]),
+    app("exe-many", {"Main": MAIN, "Other": MAIN}, ["make", "Main", "Other", "--output=out"]),
+    app("js-no-main", {"Main": VALUE}, ["make", "Main", "--output=out.js"]),
+    app("js-no-mains", {"Main": VALUE, "Other": VALUE, "Third": MAIN}, ["make", "Main", "Other", "Third", "--output=out.js"]),
+    app("optimize-debug", {"Main": DEBUG, "Other": TODO}, ["make", "Main", "Other", "--optimize", NULL]),
+    with_dependency("optimize-debug-in-a-path", ("Lib",), {"Lib": DEBUG}, args=("make", "Main", "--optimize", NULL)),
+    app("beam-many-mains", {"Main": MAIN, "Other": MAIN, "Third": MAIN}, ["make", "Main", "Other", "Third", "--output=out"], runtime="beam", target="beam"),
+    app("beam-nothing", {"Main": NOTHING, "Other": NOTHING}, ["make", "Main", "Other", "--output=out"], runtime="beam", target="beam"),
+    app("host-many", {"Main": VALUE, "Other": VALUE, "Third": VALUE}, ["make", "Main", "Other", "Third", "--output=out"], runtime="host", target="native"),
+    app("wasm", {"Main": MAIN}, ["make", "Main", "--output=out"], target="wasm"),
+    app("simulate-beam", {"Main": MAIN}, ["make", "Main", "--simulate", "--output=out"], runtime="beam", target="beam"),
+    # A dependency
+    with_dependency("dependency-debug", ("Lib", "Other"), {"Lib": DEBUG, "Other": TODO, "Third": VALUE}, versioned=True),
+    with_dependency("dependency-debug-cached", ("Lib", "Other"), {"Lib": DEBUG, "Other": TODO, "Third": VALUE}, versioned=True, cached=True),
+    with_dependency("dependency-target-cached", ("Lib",), {"Lib": EXTERN}, target='["js", "wasm"]', retarget={"target": "any"}, cached=True),
+    with_dependency("dependency-body-everywhere", ("Lib",), {"Lib": VALUE}, versioned=True),
+    with_dependency("dependency-syntax", ("Lib",), {"Lib": BAD_SYNTAX}),
+    with_dependency("dependency-syntax-twice", ("Lib", "Other"), {"Lib": BAD_SYNTAX, "Other": BAD_SYNTAX}),
+    with_dependency("dependency-types-twice", ("Lib", "Other"), {"Lib": BAD_TYPE, "Other": BAD_TYPE}),
+    with_dependency("dependency-exposes-nothing-there", ("Lib", "Gone"), {"Lib": VALUE}),
+    with_dependency("dependency-import-missing", ("Lib",), {"Lib": IMPORTS.replace("{of}", "Gone")}),
+    with_dependency("dependency-other-name", ("Lib",), {"Lib": VALUE.replace("{name}", "Other")}),
+    with_dependency("dependency-no-header", ("Lib",), {"Lib": "one : Int\none =\n    1\n"}),
+    with_dependency("dependency-target-undeclared", ("Lib", "Sub.Other"), {"Lib": EXTERN, "Sub.Other": EXTERN_ERLANG}),
+    with_dependency("dependency-target-declared", ("Lib",), {"Lib": VALUE}, target='["js", "beam"]'),
+    with_dependency("dependency-of-a-refused-one", ("Lib",), {"Lib": IMPORTS.replace("{of}", "Under")}, files={
+        "lib/geng.toml": package("lib", ("Lib",), deps=("under",)),
+        "project/geng.toml": application(deps=("lib",), beside=("lib", "under")),
+        "under/geng.toml": package("under", ("Under",)),
+        "under/src/Under.geng": BAD_TYPE.format(name="Under"),
+    }),
+    with_dependency("dependencies-clash", ("Lib",), {"Lib": IMPORTS.replace("{of}", "Under")}, files={
+        "project/geng.toml": application(deps=("lib",), beside=("lib", "under", "beneath")),
+        "lib/geng.toml": package("lib", ("Lib",), deps=("under", "beneath")),
+        "under/geng.toml": package("under", ("Under",)),
+        "under/src/Under.geng": VALUE.format(name="Under"),
+        "beneath/geng.toml": package("beneath", ("Under",)),
+        "beneath/src/Under.geng": VALUE.format(name="Under"),
+    }),
+    with_dependency("dependency-clash-with-its-own", ("Lib",), {"Lib": IMPORTS.replace("{of}", "Under"), "Under": VALUE}, files={
+        "project/geng.toml": application(deps=("lib",), beside=("lib", "under")),
+        "lib/geng.toml": package("lib", ("Lib",), deps=("under",)),
+        "under/geng.toml": package("under", ("Under",)),
+        "under/src/Under.geng": VALUE.format(name="Under"),
+    }),
+    # docs
+    app("docs-application", {"Main": MAIN}, ["generate", "docs"]),
+    own_package("docs-nothing-exposed", (), {"Lib": VALUE}, ["generate", "docs"]),
+    own_package("docs-bad-module", ("Lib",), {"Lib": BAD_TYPE}, ["generate", "docs"]),
+    own_package("docs-missing-exposed", ("Gone",), {"Lib": VALUE}, ["generate", "docs"]),
+    own_package("docs-target-drift", ("Lib",), {"Lib": DOCUMENTED}, ["generate", "docs"], target='"any"'),
+    # Built
+    app("stdout-bad-module", {"Main": BAD_TYPE}, ["make", "Main", "--output=/dev/stdout"]),
+    app("built-library", {"Main": VALUE, "Other": VALUE}, ["make", "Main", "Other"]),
+    app("built-nowhere", {"Main": VALUE}, ["make", "Main", NULL]),
+    app("built-executable", {"Main": MAIN}, ["make", "Main", "--output=out"]),
+    app("built-optimized", {"Main": MAIN}, ["make", "Main", "--optimize", "--output=out"]),
+    app("built-for-beam", {"Main": MAIN, "Other": VALUE, "Unnamed": VALUE}, ["make", "Main", "Other", "--output=out"], runtime="beam", target="beam"),
+    app("built-host", {"Main": VALUE}, ["make", "Main", "--output=out"], runtime="host", target="native"),
+    own_package("built-package", ("Lib",), {"Lib": EXTERN, "Inside": VALUE}, ["make"], target='["js", "wasm"]'),
+]

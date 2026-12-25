@@ -83,6 +83,25 @@ message Module {
   // modules' Core will not encode is not written at all, as the binary's
   // is not (`writeDepArtifacts`).
   Fingerprint core = 5;
+  // What a package read from the cache is refused by without its Core
+  // (geng-lang `docs/m4-self-host.md` §SH63): its `@extern`s, from which the
+  // targets it serves are derived, and whether it calls `Debug`.
+  repeated Extern externs = 6;
+  bool debug = 7;
+}
+
+// An `@extern` declaration's name, the language of each of its rows, in
+// order, and whether it has a Geng body.
+message Extern {
+  string name = 1;
+  repeated ExternLanguage languages = 2;
+  bool has_body = 3;
+}
+
+enum ExternLanguage {
+  EXTERN_LANGUAGE_JS = 0;
+  EXTERN_LANGUAGE_ERLANG = 1;
+  EXTERN_LANGUAGE_C = 2;
 }
 
 message Import {
