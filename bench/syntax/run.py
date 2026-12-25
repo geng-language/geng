@@ -28,9 +28,39 @@ sys.path.insert(0, str(REPO / "bench" / "doc"))
 spec = importlib.util.spec_from_file_location("benchdoc", REPO / "bench" / "doc" / "run.py")
 benchdoc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(benchdoc)
-spec = importlib.util.spec_from_file_location("reports", REPO / "scripts" / "front-syntax-reports.py")
+spec = importlib.util.spec_from_file_location("reports", REPO / "scripts" / "front-reports.py")
 reports = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reports)
+FAMILY = reports.FAMILIES["syntax"]
+
+# A field's Haskell type, as this bench makes values of it.
+FIELD = {
+    "Row": "Word16", "Col": "Word16", "Word16": "Word16", "Int": "Int", "Integer": "Integer",
+    "Name.Name": "String", "ModuleName.Raw": "String", "[Char.Char]": "String",
+    "(A.Located ModuleName.Raw)": "Located", "GN.Suffix": "E.Suffix",
+}
+
+
+class Ctor:
+    """An error's constructor: its Geng name and type, and its fields'
+    types, Geng names and Haskell types."""
+
+    def __init__(self, geng, type_, types, names, haskell):
+        self.geng, self.type, self.types, self.names, self.haskell = geng, type_, types, names, haskell
+
+
+def error_types():
+    geng = reports.geng_ctors(FAMILY.geng_errors)
+    data = []
+    for path, a, b in FAMILY.error_sources:
+        data += reports.haskell_data(path, a, b)
+    types = {d[2]: "E." + FAMILY.renames.get(d[2], d[2]) for d in data}
+    out = {}
+    for d in data:
+        for ctor, fields in d[4]:
+            texts = [" ".join(t.text for t in toks).replace("( ", "(").replace(" )", ")").replace("[ ", "[").replace(" ]", "]") for toks in fields]
+            out[ctor] = Ctor("E." + ctor, types[d[2]], [FIELD.get(t) or types[t] for t in texts], geng[ctor][1], texts)
+    return out
 
 run = benchdoc.run
 WORK = REPO / ".harness-work" / "bench-syntax"
@@ -59,7 +89,7 @@ class Values:
 
     def __init__(self, rng):
         self.rng = rng
-        self.ctors = reports.error_types()
+        self.ctors = error_types()
         self.by_type = {}
         for c in self.ctors.values():
             self.by_type.setdefault(c.type, []).append(c)
@@ -289,7 +319,7 @@ def build_haskell(coverage):
     copy = hs / "Reporting" / "Error" / "Syntax.hs"
     if coverage:
         copy.parent.mkdir(parents=True, exist_ok=True)
-        copy.write_text(reports.SYNTAX.read_text())
+        copy.write_text(FAMILY.source.read_text())
     elif copy.exists():
         copy.unlink()
     shutil.rmtree(hs / "o", ignore_errors=True)

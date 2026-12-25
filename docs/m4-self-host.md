@@ -4850,3 +4850,69 @@ here.
   written in more of Haskell than `Error/Syntax` is, so the first thing is
   to measure how much of the generator they need.
 - Then the builder's own errors (Dnene217).
+
+## SH60 · Step 5.3: the reports' generator infers types (2026-12-24, on nene)
+
+The third family of the order is canonicalize's reports,
+`Reporting/Error/Canonicalize.hs`'s 2,331 lines. Then come the type
+errors and the rest. §SH59's generator read only as much Haskell as
+`Error/Syntax.hs` is written in. Its reader, run over the other report
+modules one top-level declaration at a time, stopped on:
+
+| module | declarations read | not read (lines) |
+|---|---:|---:|
+| `Error/Canonicalize` | 36 | 11 (2,086) |
+| `Error/Type` | 102 | 22 (846) |
+| `Type/Error` | 52 | 11 (231) |
+| `Render/Type` | 19 | 6 (68) |
+| `Error/Instance` | 8 | 4 (185) |
+| `Error/Pattern`, `Error/Literal`, `Error/Main` | 17 | 4 (122) |
+
+What it stopped on is ordinary Haskell that `Error/Syntax.hs` happens
+not to use:
+
+- list and cons patterns, lambdas, operator sections, composition, list
+  comprehensions, `where`, and functions of several equations;
+- `Map`, `Set` and `List`'s functions, and the Prelude's polymorphic
+  ones: `map`, `foldr`, `take`, `length`.
+
+The syntax generator typed an expression from the type its place
+wanted, and had no type variables, so it could not follow a `map` or a
+`foldr`.
+
+### The generator
+
+`scripts/front-reports.py FAMILY OUTPUT` replaces
+`scripts/front-syntax-reports.py`. It writes a family's reports in three
+passes:
+
+1. **It parses** the module, with the layout rule. It now reads the
+   constructs above, and as-patterns and annotations.
+2. **It infers every expression's type by unification,** as GHC does.
+   - A string literal is a type variable that must end a list of `Char`
+     or a `Doc`. A number literal is one that must end an `Int`, a
+     `Word16` or an `Integer`.
+   - `String` is a list of `Char`, as in Haskell.
+   - A tuple the library has as a Geng record, a position, unifies with
+     that record.
+3. **It writes the Geng** from the typed tree, so every choice is made
+   from a resolved type:
+   - `D.text` or a plain string;
+   - `String.map` or `Array.map`, and the same for `length`, `null` and
+     `take`;
+   - `++` or `D.append` for `<>`;
+   - a tuple's record names, carried through any `if`, `when` or `let`
+     the tuple is the result of.
+
+A library function is one line of `LIBRARY`: its Haskell type, and the
+Geng it is written as, a name or a function of its typed arguments. A
+family names its Haskell module, its roots, and the front's module of
+its errors' constructors, whose field names the generator reads from
+the Geng type declarations. Only the functions the roots reach are
+written.
+
+**Measured on the syntax family:** the new generator writes
+`Geng.Front.Report.Syntax` identically, but for the line of its
+documentation that names the script. `bench/syntax`, moved to the new
+script's readers, holds it as before: 19,620 of 19,620 reports the same
+on seed 1.
