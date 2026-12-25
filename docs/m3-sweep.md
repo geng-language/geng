@@ -5500,3 +5500,36 @@ on the final build, with `suites` and `scaling` each run alone:
   too: "each way a run ends" fell back from every path to a bounded search
   and seeds. Alone it passes. Before partial calls ran nothing, it also
   failed "a recording of another project is refused".
+
+## SW49 · `simulation`'s recordings made again, 2026-12-25
+
+§SW47 registered that `simulation`'s five recordings of
+`harness/simulation/backend/recordings/` were stale on `main`. The five
+front-end builds that replay them failed with them. It also left two
+changes to explain. Both are now explained, and the recordings are made
+again with `backend/record.sh`.
+
+- **`core.Command` and `core.Command.Internal`** are in a recording's
+  `stage/ownership/` and in its `command`, since d47465af3 moved them into
+  `core` (Dgmk122).
+- **Every module's `.corepb` at the top of `stage/`** came from the same
+  commit by another path. A build whose `core` fingerprint is not the one in
+  `compiler/core-proved` stages every module and marks `core-unproved`, so
+  that `core`'s goals are checked (`Generate.hs`'s `cutAt`, §WR94).
+  d47465af3 changed `core`'s sources without recording its fingerprint
+  again. `refine` recorded it in 4681f1ca7 (§SW48), and a recording made
+  now has no such files. A binary copied away from `compiler/` shows them
+  again, because it has no `core-proved` beside it.
+
+The rest of what moved is the effect restriction's (§SW48):
+- `Main.greni` and `d.dat` carry the interface's new `_effects` field;
+- `core.String.Parser.Advanced`'s ownership Core differs because
+  `loopHelp`'s `(Parser parse) = callback state` destructures a call of a
+  parameter and is now held. Its type names only the signature's
+  variables, so nothing could have been generalized, and what changes is
+  the name of a type variable, `state1` for `state`. A recording made with
+  the binary from before the restriction keeps the old bytes;
+- the manifest follows the stage.
+
+Nothing else differs: no `.beam`, escript or native file. `simulation`,
+run alone, passes 74 of 74, where it failed ten.
