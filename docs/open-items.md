@@ -11880,10 +11880,11 @@ the way to build the first Geng-written compiler from source.
       §LM31: a case in the body is named by the call, `the case on line 37
       in twice (k - 1) unfolded`, its facts are from the measure's
       definition, and a counterexample leaves it out.
-- [ ] **A measure unfolded at a written value walks the arms it cannot
+- [x] **A measure unfolded at a written value walks the arms it cannot
       take** (`m4-lemmas.md` §LM31): `countBelow k` of a `Nil` the program
       wrote names `the constructor at 146:67.Cons.0.head`, from the `Cons`
-      arm.
+      arm. Closed on `proofs` by §LM32: in an unfolding, an arm of
+      another constructor is not walked.
 - [x] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
       `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`.
       Closed on `proofs` by §LM21.

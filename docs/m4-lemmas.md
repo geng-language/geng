@@ -21,7 +21,8 @@ the axiom that an empty container has no member. §LM27 finds the order
 laws hold of every instance a program can use. §LM28 lets a measure's
 arm be an `if`. §LM29 lets another module's measure take several arguments. §LM30 reads a
 known `Int` beside a written list to the end. §LM31 names a measure's body
-by the call that unfolds it.
+by the call that unfolds it. §LM32 leaves out the arms a written value
+cannot take.
 
 ## LM1 · The answer
 
@@ -1839,6 +1840,44 @@ beside `unfolding`).
   at 146:67.Cons.0.head` appears for a `Nil`.
 - §LM25's two atoms of one text, a code sum and a predicate's, are
   another matter.
+
+## LM32 · A written value's arms it cannot take
+
+§LM31 left one more kind of noise in a goal at a measure's call: unfolding
+`countBelow k` at a `Nil` the program wrote walked its `Cons` arm too. That
+arm's facts, and a counterexample's values for them, named parts the
+value does not have, `the constructor at 146:67.Cons.0.head`.
+
+**What changed** (`Walk.Case`, `untakeable`, `onlyTaken`):
+- In a measure's body unfolded, an arm whose constructor is not the value's
+  is not walked. The value's constructor is known when its tag is a
+  constant.
+  - Only there: nothing in a measure's body is a goal, so not walking an
+    arm drops only facts that hold of no value, and the sums such an arm
+    does, which cannot run.
+  - Elsewhere an arm a known value cannot take still has its goals
+    asked, as before.
+- The case is the one arm left's value, when arms were left out and no
+  fallback stands. The merge would otherwise have made one branch's `Int`
+  a fresh value nothing is known of.
+  - With exactly one arm left and no fallback, the match is exhaustive,
+    so that arm is the one taken.
+
+**Measured:**
+- In `belowKnownWrong`:
+  - "What I know" went from 8 facts to 5;
+  - the model went from 6 values to 4: `countBelow k` of each list, and
+    `k = 3`;
+  - no fact names a `Nil`'s parts.
+- Two recordings moved, `measure-arms` and `multi-measures`. They lost
+  only the overflow lines of a `Nil`'s `Cons` arm (`countBelow 3 the
+  constructor at 109:67.Cons.0.rest`, and two of `twoPlusOne`'s), and
+  that counterexample's two values. No verdict moved.
+- Refine: the other 148 cases pass unchanged, and the two moved are
+  recorded again.
+- The oracle passes 134/134, with 16,199 questions, 18 fewer than
+  §LM31's 16,217: the obligations of the arms not walked. Z3 agrees.
+- The refine suite passes 318/0.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

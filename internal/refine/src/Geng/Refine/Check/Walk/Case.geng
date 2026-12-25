@@ -11,6 +11,7 @@ each importing only those before it; `Walk.eval` and `Walk.definition` are
 reached through the `Context` (`Types.evalWith`, `definitionWith`).
 -}
 
+import BigInt
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Apply exposing (freshFor)
 import Geng.Refine.Check.Cases exposing (caseNamed, leaveBranch, mergeCap, mergeValue, noteDropped, pastCap, patternFacts)
@@ -45,7 +46,28 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 Nothing ->
                     caseOrigin subject e
 
+        -- an arm a value of a known constructor cannot take, in a
+        -- measure's body unfolded, where nothing is a goal: not walked, so
+        -- what it would say of parts the value does not have, a `Nil`'s
+        -- `Cons.0.head`, is not said (`m4-lemmas.md` §LM32)
+        untakeable alt =
+            when { subject = subject, pattern = alt.pattern } is
+                { subject = VCustom v, pattern = PCtor { tag } } ->
+                    Basics.not (Array.isEmpty state.unfolding)
+                        && Lin.isConstant v.tag
+                        && BigInt.compare v.tag.const (BigInt.fromInt (UInt32.toInt tag)) /= EQ
+
+                _ ->
+                    False
+
         branch alt acc =
+            if untakeable alt then
+                acc
+
+            else
+                walkBranch alt acc
+
+        walkBranch alt acc =
             let
                 facts =
                     patternFacts ctx subject alt.pattern acc.prior acc.state
@@ -168,8 +190,25 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 )
                 (Just [])
                 settled.branches
+
+        -- the one arm a value of a known constructor takes, the rest not
+        -- walked (`untakeable`): the case is that arm's value (§LM32)
+        onlyTaken =
+            when { branches = settled.branches, fallback = fallback } is
+                { branches = [ only ], fallback = Nothing } ->
+                    if Array.length alts > 1 && Array.any untakeable alts then
+                        Just only.value
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
     in
-    when { formula = asFormula, ints = asInts } is
+    when { formula = asFormula, ints = asInts, only = onlyTaken } is
+        { only = Just value } ->
+            { value = value, state = settled.state }
+
         { formula = Just fs, ints = _ } ->
             { value = VBool (F.any fs), state = settled.state }
 
