@@ -19,7 +19,8 @@ itself. §LM24 lets a measure take several arguments. §LM25 multiplies a produc
 of sums out, so that Gauss's formula is proved by induction. §LM26 writes
 the axiom that an empty container has no member. §LM27 finds the order
 laws hold of every instance a program can use. §LM28 lets a measure's
-arm be an `if`. §LM29 lets another module's measure take several arguments.
+arm be an `if`. §LM29 lets another module's measure take several arguments. §LM30 reads a
+known `Int` beside a written list to the end.
 
 ## LM1 · The answer
 
@@ -1757,6 +1758,40 @@ module, by its qualified key.
   - docs 64/64;
   - fmt changed no case, and fmt-fuzz's 8 fuzzers pass, since a
     predicate's syntax changed.
+
+## LM30 · A known `Int` beside a written list
+
+§LM28 found that a code call of a recursive measure read through to its end
+only when every argument was a constant or a constructor the program wrote.
+`countBelow 3` of the list `[1, 5]` was read to the end. `countBelow k` of
+it, with `k == 3` known, stopped one level down, at an atom, and so was
+refuted.
+
+**What changed** (`Invariants.unfoldsAgain`, used by the predicate's
+unfolding and by `Walk.Call.reentered` alike): a recursive measure's call
+met inside its own unfolding is unfolded again when:
+- every argument unfolds further, as before; or
+- one is a value of a custom type whose constructor is known, and each other
+  is that or an `Int`, whatever is known of the `Int`.
+The known value is finite, since code built it, so the recursion ends within
+`unfoldDepth` as before. Without such a value an `Int` must still be a
+constant: `twice (n - 1)` with nothing known of `n` would unfold to the depth
+for nothing.
+
+**Measured**, three more in `corpus/refine/measure-arms`:
+- `belowKnown` (`k == 3`, so `r == 1`) is proved;
+- `belowAny` (any `k`, so `0 <= r && r <= 2`) is proved: each level's `if`
+  is a case split on `k`;
+- `belowKnownWrong` (`r == 2`) is refuted at `k = 3`.
+- No other refine case moved: refine 150/150, and the oracle
+  134/134 with 16,217 questions, Z3 agreeing on `measure-arms`' 42.
+
+**Seen:** `belowKnownWrong`'s message is right but hard to read. The two
+register items it shows are open:
+- It names places in the measure's body, `the case at 34:5`, the
+  `Nil` arm, and `the case at 39:13`, the `if` (§LM22).
+- Its model gives `the case at 34:5` seven times, one per unfolding,
+  which differ only in what they are of (§LM25).
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

@@ -1,10 +1,11 @@
-module Main exposing (Ints(..), allPositive, below, belowAtMostLength, belowCons, belowConsWrong, belowNil, clamp, clampWithin, countBelow, length, main, positives, sign, signOf, signWrong)
+module Main exposing (Ints(..), allPositive, below, belowAny, belowAtMostLength, belowCons, belowConsWrong, belowKnown, belowKnownWrong, belowNil, clamp, clampWithin, countBelow, length, main, positives, sign, signOf, signWrong)
 
 {-| A measure's arm may be an `if` of terms (`docs/m4-lemmas.md` §LM28):
 `countBelow`, recursive, with one in its `Cons` arm; `allPositive`, a `Bool`;
 `sign`, an `Int`'s `else if`; and `clamp`, not recursive. Results proved with
 them and two refuted, an induction over `countBelow`, and a code call on a
-list the program wrote read through to its end.
+list the program wrote read through to its end, with a constant and with an
+`Int` known or not (§LM30).
 -}
 
 import Task exposing (Task)
@@ -141,6 +142,21 @@ clampWithin _ x =
 positives : (x : Int where x > 0) -> (xs : Ints where allPositive xs) -> (r : Ints where allPositive r)
 positives x xs =
     Cons { head = x, rest = xs }
+
+
+belowKnown : (k : Int where k == 3) -> (r : Int where r == 1)
+belowKnown k =
+    countBelow k (Cons { head = 1, rest = Cons { head = 5, rest = Nil } })
+
+
+belowKnownWrong : (k : Int where k == 3) -> (r : Int where r == 2)
+belowKnownWrong k =
+    countBelow k (Cons { head = 1, rest = Cons { head = 5, rest = Nil } })
+
+
+belowAny : Int -> (r : Int where 0 <= r && r <= 2)
+belowAny k =
+    countBelow k (Cons { head = 1, rest = Cons { head = 5, rest = Nil } })
 
 
 main : Task Never {}

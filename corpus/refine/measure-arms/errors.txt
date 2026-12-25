@@ -6,12 +6,12 @@
 
 and I cannot show it here:
 
-103|     Cons { head = x, rest = xs }
+104|     Cons { head = x, rest = xs }
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Here, with this value for its result, that is:
 
-    countBelow $0 the constructor at 103:5 == countBelow $0 xs + 1
+    countBelow $0 the constructor at 104:5 == countBelow $0 xs + 1
 
 What I know here:
 
@@ -21,17 +21,72 @@ What I know here:
         || (xs is Cons && xs is not Nil && $0 <= xs.Cons.0.head && countBelow $0
             xs.Cons.0.rest == countBelow $0 xs)
         from the measure `countBelow`
-    (x < $0 && countBelow $0 the constructor at 103:5 == countBelow $0 xs + 1)
+    (x < $0 && countBelow $0 the constructor at 104:5 == countBelow $0 xs + 1)
         || ($0 <= x && countBelow $0 xs == countBelow $0 the constructor at
-            103:5)
+            104:5)
         from the measure `countBelow`
 
-With `$0 = 0`, `countBelow $0 the constructor at 103:5 = 0`, `countBelow $0 xs =
+With `$0 = 0`, `countBelow $0 the constructor at 104:5 = 0`, `countBelow $0 xs =
 0`, `countBelow $0 xs.Cons.0.rest = 0`, `x = 0` and `xs.Cons.0.head = 0`, it is
 False.
 
 These values give `countBelow $0 xs.Cons.0.rest`, `countBelow $0 xs`,
-`countBelow $0 the constructor at 103:5` results I do not check the calls can
+`countBelow $0 the constructor at 104:5` results I do not check the calls can
+answer, so they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`belowKnownWrong` promises this of its result:
+
+    r == 2
+
+and I cannot show it here:
+
+154|     countBelow k (Cons { head = 1, rest = Cons { head = 5, rest = Nil } })
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    countBelow k the constructor at 154:18 == 2
+
+What I know here:
+
+    k == 3                                   from the refinement on `k`
+    the case at 34:5 == countBelow k the constructor at 154:67
+        from the definition of `countBelow`
+    the case at 34:5 == countBelow k the constructor at 154:43
+        from the definition of `countBelow`
+    the case at 34:5 == countBelow k the constructor at 154:18
+        from the definition of `countBelow`
+    (the constructor at 154:67.Cons.0.head < k && 1 + countBelow k the
+        constructor at 154:67.Cons.0.rest == the case at 39:13)
+        || (k <= the constructor at 154:67.Cons.0.head && countBelow k the
+            constructor at 154:67.Cons.0.rest == the case at 39:13)
+        from the case on line 39
+    the case at 34:5 == 0                    from the case on line 34
+    (6 <= k && 1 + countBelow k the constructor at 154:67 == the case at 39:13)
+        || (k <= 5 && countBelow k the constructor at 154:67 == the case at
+            39:13)
+        from the case on line 39
+    the case at 39:13 == the case at 34:5    from the case on line 34
+    (2 <= k && 1 + countBelow k the constructor at 154:43 == the case at 39:13)
+        || (k <= 1 && countBelow k the constructor at 154:43 == the case at
+            39:13)
+        from the case on line 39
+
+With `countBelow k the constructor at 154:18 = 1`, `countBelow k the constructor
+at 154:43 = 0`, `countBelow k the constructor at 154:67 = 0`, `countBelow k the
+constructor at 154:67.Cons.0.rest = -1`, `k = 3`, `the case at 34:5 = 0`, `the
+case at 34:5 = 0`, `the case at 34:5 = 0`, `the case at 34:5 = 0`, `the case at
+34:5 = 0`, `the case at 34:5 = 0`, `the case at 34:5 = 1`, `the case at 39:13 =
+0`, `the case at 39:13 = 0`, `the case at 39:13 = 0`, `the case at 39:13 = 0`,
+`the case at 39:13 = 0`, `the case at 39:13 = 0`, `the case at 39:13 = 1` and
+`the constructor at 154:67.Cons.0.head = 0`, it is False.
+
+These values give `countBelow k the constructor at 154:18`, `countBelow k the
+constructor at 154:67.Cons.0.rest`, `countBelow k the constructor at 154:67`,
+`countBelow k the constructor at 154:43` results I do not check the calls can
 answer, so they may be values the program cannot have.
 
 
@@ -43,7 +98,7 @@ answer, so they may be values the program cannot have.
 
 and I cannot show it here:
 
-133|     1
+134|     1
          ^
 
 Here, with this value for its result, that is:

@@ -11905,10 +11905,12 @@ the way to build the first Geng-written compiler from source.
       `drop n xs`, which tests `n` in its `Cons` arm, is not a measure.
       Closed on `proofs` by §LM28: an arm, and an `Int` measure's `if`,
       may be an `if` of terms, `refine/measure-arms`.
-- [ ] **A code call of a recursive measure stops at a known argument**
+- [x] **A code call of a recursive measure stops at a known argument**
       (`m4-lemmas.md` §LM28): `countBelow k` of a written list, with
       `k == 3` known, is unfolded one level, where `countBelow 3` is read
-      to its end. `reentered` asks a constant, not a known value.
+      to its end. `reentered` asks a constant, not a known value. Closed
+      on `proofs` by §LM30: an `Int` beside a known constructor unfolds
+      again (`unfoldsAgain`).
 - [x] **Another module's measure takes one argument in a predicate**
       (`m4-lemmas.md` §LM24): its own module may give it several. Closed
       on `proofs` by §LM29: qualified or exposed, typed from its
