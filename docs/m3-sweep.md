@@ -5533,3 +5533,35 @@ The rest of what moved is the effect restriction's (§SW48):
 
 Nothing else differs: no `.beam`, escript or native file. `simulation`,
 run alone, passes 74 of 74, where it failed ten.
+
+## SW50 · An accessor of a function field, on `main`, 2026-12-25
+
+0.1_fixes fixed this in a30e79ca0 (`releasing.md` RL23 item 5 on that
+branch, which Gilbert does not merge into `main`). The same fix is made
+here. nene's work on the `compiler` branch found it as `|> .gen` on a record
+whose `gen` is a function. The program typechecks, and then `geng make`
+stops with "an accessor is not a one-argument function".
+
+Core's arrows are n-ary and flatten a curried one. So `.f` at
+`{ f : Int -> Int } -> Int -> Int` has the type `TFun [record, Int] Int`,
+and `Core.Lower.Expression.accessor` took only a `TFun` of one argument. It
+is now eta-expanded over the field's arguments, as `ctorValue` is over a
+constructor's: `\$r $0 … -> ($r.f) $0 …`. The read is typed as the field's
+own function and applied to the rest. A one-argument accessor lowers as
+before.
+
+`accept/accessor-of-a-function-field`, the branch's case, covers:
+- the report's `apply = .f`;
+- a field of two arguments;
+- `|> .gen`;
+- `Array.map .f`, where the accessor's result is a function;
+- an extensible record.
+
+With `main`'s binary from before the fix it crashes in the lowering, with
+that message. With the fix it passes on `geng-hs`, `geng-beam` and `geng-c`.
+
+Gates: `run` 11408 case-runs, 9692 pass, 1655 skip and the same 61 known
+diverges; `optimize` 963, 769 pass, 190 skip and the 4 known diverges;
+`core-golden` 275, with the new case's Core recorded; `fmt` changes no
+Core; `cache` 277; `embed` 201 pass and 8 skip. `wire`'s reports count one
+more distinct module on each side, this case's.
