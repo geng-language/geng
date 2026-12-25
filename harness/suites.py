@@ -362,7 +362,7 @@ SUITES = [
     # in `vt` (§TU26, §TU27), and random views drawn into `vt` (§TU28). 42 for the decoder, 35 for the writer, 11 for the
     # probe, 35 for the screen, 55 for `TermUi`. Its tests reach `vt` by a
     # path, so puritty is checked out beside this tree.
-    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 178, "failed": 0})], beam=True, native=True),
+    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 196, "failed": 0})], beam=True, native=True),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

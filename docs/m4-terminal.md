@@ -3141,8 +3141,9 @@ cover for them.
 §TU26.5's other items: the random tree against `vt` (built in §TU28), the
 inbox replayed by the simulator, `pty.py` in a gate, and puritty's settings.
 And three that this work raised:
-- placing the cursor, or selecting, with the mouse in an input;
-- a click or a drag on a scrollbar;
+- ~~placing the cursor, or selecting, with the mouse in an input;~~
+  surveyed in §TU29, built in §TU30;
+- ~~a click or a drag on a scrollbar;~~ surveyed in §TU29, built in §TU30;
 - copying a selection out by OSC 52.
 
 
@@ -3219,3 +3220,197 @@ was a compiler bug, and 0.1.0 has it too. `main` fixed it as Dgmk123
 `0.1_fixes` carries the same fix for 0.1.1. This branch has it by the merge
 of `main`, and the property passes natively with it.
 
+## TU29 · The mouse in an input and on a scrollbar: survey, 2026-12-25
+
+§TU27.4 left two things the mouse cannot do yet. A click on an input
+focuses it, and the caret stays where it was; a drag selects nothing. A
+click on a scrollbar focuses its list or scroll and does nothing else, and
+the thumb cannot be dragged. This section reads how two frameworks do these
+and proposes how `TermUi` would.
+
+### TU29.1 · What TermUi has
+
+- **One mouse mode.** `TermUi.Loop` sets 1000 and 1006
+  (`Mode.MouseClicks`, `Mode.MouseSgr`), so the terminal reports presses
+  and releases and no moves. A drag needs 1002 (`Mode.MouseDrags`), which
+  also reports moves while a button is down. `Ansi.Event` already decodes
+  them as `MouseMoved`.
+- **A click is looked up in the frame drawn last.** `handleMouse` takes a
+  left press, finds the last `Click` drawn under it, focuses its node and
+  sends its message; a list's row selects or activates. Releases and moves
+  are dropped. Nothing outlives one event.
+- **An input** keeps `Caret { caret, anchor, value }` by id, and draws from
+  `firstShown width chars caret`, the first character shown, so the
+  column a click lands on depends on that frame's `start`.
+- **A scrollbar** is drawn by `scrollbarOps`: a thumb `clamp 1 view (view²
+  // content)` rows tall, placed so that it touches an end only at that
+  end. A list's `top` is not kept on its own: each frame it is moved just
+  far enough to show the highlight, so a list scrolls by moving its
+  highlight, as its wheel does, one item a notch.
+
+### TU29.2 · What two frameworks do, read from source
+
+Shallow clones on 2026-12-25: Textual `f69e7d7`, brick `318e7fd`, as in
+§TU25.1.
+
+**Textual.**
+- *Input* (`src/textual/widgets/_input.py:786-814`): a press puts the
+  cursor at the character under it, counting cells and the input's
+  horizontal scroll, and captures the mouse; each move while captured sets
+  the selection from the press to the character under the pointer, even
+  outside the input; a release, or the capture's loss, ends it. A
+  Shift-press does not extend a selection.
+- *Scrollbar* (`src/textual/scrollbar.py:127-142, 338-399`): the track
+  above the thumb pages up and below it pages down, on the press; a press
+  on the thumb captures the mouse, and each move scrolls to where the press
+  was plus the distance moved times `content / view`. Its own clicks do not
+  reach what is under it.
+
+**brick.**
+- *Editor* (`src/Brick/Widgets/Edit.hs:128`): a press moves the cursor to
+  the place clicked. No drag, no selection.
+- *Scrollbar* (`src/Brick/Types/Internal.hs:458-466`): a click reports
+  which part was hit (the handles, the bar, the trough before or after) to
+  the app, which decides. Nothing is dragged.
+
+### TU29.3 · What is proposed
+
+1. **Mode 1002 always.** The loop sets `MouseDrags` with `MouseClicks`.
+   It adds moves only while a button is held, so a still or idle mouse
+   costs nothing more.
+2. **A grab.** The runtime keeps, beside focus, what a press started:
+   `Grab = Selecting { id, anchor } | Thumb { id, row, top }`. While there is
+   one, a move goes to it wherever the pointer is, as Textual's capture
+   does, and a release ends it. A grab whose node is not in the frame is
+   dropped. A press while one is held ends it first, since a terminal
+   loses a release made outside its window.
+3. **An input.** A left press puts the caret at the character under the
+   pointer, by cells from that frame's `start`, past the end at the end, and
+   the anchor with it; it grabs `Selecting`. A move sets the caret to the
+   character under the pointer and keeps the anchor, so the selection runs
+   from the press. Past the input's left or right edge the caret goes to
+   the first or last character shown; it does not scroll the input.
+4. **A scrollbar.** The scrollbar's column becomes a click of its own, over
+   its node's. A press on the track above the thumb is Page Up, below it
+   Page Down, as the keys do on that node; a press on the thumb grabs
+   `Thumb` with the row and the `top` it was pressed at. A move sets
+   `top` to that `top` plus the rows moved times `content / view`, rounded,
+   clamped. For a scroll that is its offset. For a list, whose `top` follows
+   its highlight, the highlight moves by as many rows as `top` does, so the
+   list scrolls as far and the highlight stays on its row.
+5. **Messages.** None are new. An input's `onInput` is not sent, since a
+   selection does not change the value; a list's `onSelect`, if it has one,
+   is sent as its keys send it.
+
+### TU29.4 · How it would be tested
+
+- Unit tests in `tests/`: a press at each column of an input with a
+  scrolled `start`, a wide character, past the end; a drag right, left and
+  out of the input; a release; a press while grabbed; track presses above
+  and below; a thumb drag on a scroll and a list, to each end and past it;
+  a grab whose node is gone.
+- `Test.UiTree`'s random scripts gain presses, moves and releases.
+- The inbox's pty test gains a drag across an input and a thumb drag.
+- Mutations of the new code, as §TU27 did.
+
+### TU29.5 · Questions
+
+- **Q25.** A Shift-press extending a selection. Textual does not, and most
+  terminals keep Shift with the mouse for their own selection. Proposed:
+  no.
+- **Q26.** A track press: a page (Textual), or a jump to the place
+  pressed? Proposed: a page, as the keys do.
+- **Q27.** A list's thumb drag moves its highlight with it (§TU29.3.4).
+  The other way is for a list to keep its `top` apart from its highlight,
+  as a scroll does, which changes how its keys and wheel behave too.
+  Proposed: move the highlight.
+- **Q28.** A double-click selecting a word, and a triple-click the whole
+  value. Proposed: later; they need a click count and a time.
+
+### TU29.6 · Decided
+
+Gilbert, 2026-12-25: §TU29.3 as proposed, and Q25 to Q28 as proposed: no
+Shift-press extending a selection, a track press is a page, a list's thumb
+drag moves its highlight, and double- and triple-clicks wait (Dgmk125).
+
+## TU30 · The mouse in an input and on a scrollbar, built, 2026-12-25
+
+`geng-language/terminal`'s `ui`, as §TU29.3 and Dgmk125 decide.
+
+### TU30.1 · What is built
+
+- **`TermUi.Loop`** sets mode 1002 with 1000 and 1006, and the restore
+  bytes reset all three.
+- **`TermUi.Runtime`** keeps a `Grab` beside focus, `Selecting` or
+  `Dragging`. A left press drops any grab first, then does what the click
+  under it does; a move goes to the grab, read against the frame drawn
+  last; a release drops it; a frame that does not draw the grab's id drops
+  it.
+- **A click has a `Part`** where it had an `item`: `Whole`, a list's
+  `Row`, an input's `Chars` (its first column, its width and the first
+  character shown) or a scrollbar's `Bar` (its first row and the content,
+  view and top it was drawn with). A scrollbar's column is a click of its
+  own, over its node's, so a press on it pages or grabs and still focuses
+  the node.
+- **An input**: `charAt` counts cells from the first character shown; a
+  column left of the input is its first column, and one right of it its
+  last.
+- **A scrollbar**: `thumbOf` is the thumb's place, which `scrollbarOps`
+  draws and a press reads; `pageTrack` is Page Up or Page Down on the node;
+  a drag sets the top to the grabbed top plus the rows moved times
+  `content / view`, rounded half away from zero; `listTo` moves a list's
+  highlight as far as its top.
+- **`TermUi.input`'s and `TermUi.scrollbar`'s documentation** say what the
+  mouse does, and `Screen`'s `mouse` that it reports drags.
+
+### TU30.2 · Found while building
+
+- **An input's view followed its caret alone.** The first character shown
+  was the smallest that left the caret in the width, worked out afresh each
+  frame, so moving left from the end of a long value slid the text under a
+  still caret, and a press near the left would have scrolled the text the
+  pointer was on. The `Caret` widget now keeps the first character shown:
+  it stays, unless the caret goes left of it or past the right edge, when
+  it moves just far enough, and it never leaves room after the text's end,
+  so Backspace at the end of a scrolled value brings the text before it in.
+  Two tests hold the keys' side of it.
+- **`pty.py` cannot see the mouse mode.** tmux's `send-keys -l` writes the
+  bytes to the program whatever mode it set: an inbox built without mode
+  1002 passes the drag cases. The mode is held by `Test.Ui`'s loop test on
+  a fake device, which checks the bytes.
+
+### TU30.3 · Tested
+
+- **18 tests more in `tests/src/Test/Ui.geng`**, 196 in the
+  `terminal-ansi` suite, which pass on node, the BEAM and native:
+  - an input: a press at each end, in the middle and past the end; on each
+    half of a wide character and after it; in a scrolled input, with its
+    text staying put; Left and Right not moving the text until an edge;
+    Backspace at the end of a scrolled value; a drag right, left and back;
+    past both edges, of a short value, of a scrolled one and of one longer
+    than the width; a release ending a drag; a press while one is held; a
+    drag whose input a frame did not draw, though it comes back by `keep`;
+    no message from a drag;
+  - a scrollbar: a scroll's track below and above its thumb; a thumb drag
+    one and two rows, past both ends and back; a drag that goes on off the
+    bar and stops at a release; focus from a press on the bar; a list's
+    thumb drag, its rows and its highlight, and dragged back; a list's
+    track pages its highlight.
+- **`Test.UiTree`**'s random scripts gain moves, some off the screen's
+  edges, and releases. Its 200 cases pass on each target.
+- **16 mutations of the new code.** The first run left one standing: the
+  column not clamped at an input's right edge, hidden because every drag
+  past it was over a value shown to its end. A test of a longer value was
+  added, and all 16 are caught.
+- **`examples/inbox/pty.py`** gains two cases on each runner: a press on
+  the search's first character, a drag of two and Backspace, removing what
+  was selected; and the list's thumb dragged five rows, which scrolls 26
+  rows of 40 messages by 8 and moves the highlight to message 9, opened by
+  Enter. 30 of 30 pass. An inbox whose runtime drops moves fails those two
+  and passes the other eight.
+
+### TU30.4 · What is left
+
+§TU27.4's others: the inbox replayed by the simulator, `pty.py` in a gate,
+puritty's settings, and copying a selection out by OSC 52. And Q28's
+double- and triple-clicks.
