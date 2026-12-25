@@ -7,9 +7,12 @@ module Geng.Front.Target exposing
     , everything
     , externsOf
     , fromString
+    , homes
     , language
     , reached
+    , reachedBy
     , refusals
+    , served
     , toString
     )
 
@@ -24,7 +27,7 @@ package read from the cache is held to its rule without reading its Core.
 
 @docs Target, everything, toString, fromString, language
 
-@docs Extern, externsOf, Refusal, refusals, reached
+@docs Extern, externsOf, served, Refusal, refusals, homes, reached, reachedBy
 
 @docs Rule, drift
 
@@ -112,6 +115,12 @@ serves target extern_ =
     extern_.hasBody || Array.member (language target) extern_.languages
 
 
+{-| The targets a module's own declarations all serve. -}
+served : Array Extern -> Array Target
+served externs =
+    Array.keepIf (\target -> Array.all (serves target) externs) everything
+
+
 {-| The declarations of one module that do not serve a target, each with
 the languages it has rows for. -}
 type alias Refusal =
@@ -146,54 +155,100 @@ reached modules starts =
             Array.foldl (\m acc -> Dict.set (Link.homeKey m.name) m acc) Dict.empty modules
 
         seen =
-            visit byHome (Array.map Link.homeKey starts) Dict.empty
+            visit homes byHome (Array.map Link.homeKey starts) Dict.empty
     in
     Array.keepIf (\m -> Dict.member (Link.homeKey m.name) seen) modules
 
 
-visit : Dict String Core.Module -> Array String -> Dict String {} -> Dict String {}
-visit byHome pending seen =
+{-| `reached`, of what is kept of each module, by `Link.homeKey`, given how
+to ask one for the modules it names. In the keys' order. -}
+reachedBy : (a -> Array Core.ModuleName) -> Dict String a -> Array Core.ModuleName -> Array a
+reachedBy homesOf byHome starts =
+    let
+        seen =
+            visit homesOf byHome (Array.map Link.homeKey starts) Dict.empty
+    in
+    Dict.foldl
+        (\home m acc ->
+            if Dict.member home seen then
+                Array.pushLast m acc
+
+            else
+                acc
+        )
+        []
+        byHome
+
+
+visit : (a -> Array Core.ModuleName) -> Dict String a -> Array String -> Dict String {} -> Dict String {}
+visit homesOf byHome pending seen =
     when Array.popLast pending is
         Nothing ->
             seen
 
         Just { last, initial } ->
             if Dict.member last seen then
-                visit byHome initial seen
+                visit homesOf byHome initial seen
 
             else
                 when Dict.get last byHome is
                     Nothing ->
-                        visit byHome initial seen
+                        visit homesOf byHome initial seen
 
                     Just modul ->
-                        visit byHome (initial ++ Dict.keys (homes modul)) (Dict.set last {} seen)
+                        visit homesOf byHome (initial ++ Array.map Link.homeKey (homesOf modul)) (Dict.set last {} seen)
 
 
-{-| The modules a module names a value or a constructor of. -}
-homes : Core.Module -> Dict String {}
+{-| The other modules a module names a value or a constructor of, the
+constructors its patterns match among them, in the order of
+`Link.homeKey`. -}
+homes : Core.Module -> Array Core.ModuleName
 homes modul =
     Array.foldl
         (\i acc -> Array.foldl (\m inner -> homesIn m.body inner) acc i.methods)
         (Array.foldl (\b acc -> homesIn b.value acc) Dict.empty modul.defs)
         modul.instances
+        |> Dict.remove (Link.homeKey modul.name)
+        |> Dict.values
 
 
-homesIn : Core.Expr -> Dict String {} -> Dict String {}
+homesIn : Core.Expr -> Dict String Core.ModuleName -> Dict String Core.ModuleName
 homesIn e acc =
     let
         here =
             when e.node is
                 Core.EGlobal q ->
-                    Dict.set (Link.homeKey q.home) {} acc
+                    Dict.set (Link.homeKey q.home) q.home acc
 
                 Core.ECtor c ->
-                    Dict.set (Link.homeKey c.name.home) {} acc
+                    Dict.set (Link.homeKey c.name.home) c.name.home acc
+
+                Core.ECase c ->
+                    Array.foldl (\alt inner -> homesInPattern alt.pattern inner) acc c.alts
 
                 _ ->
                     acc
     in
     Array.foldl homesIn here (Link.kids e)
+
+
+homesInPattern : Core.Pattern -> Dict String Core.ModuleName -> Dict String Core.ModuleName
+homesInPattern pattern acc =
+    when pattern is
+        Core.PCtor c ->
+            Array.foldl homesInPattern (Dict.set (Link.homeKey c.name.home) c.name.home acc) c.args
+
+        Core.PRecord r ->
+            Array.foldl (\f inner -> homesInPattern f.pattern inner) acc r.fields
+
+        Core.PArray a ->
+            Array.foldl homesInPattern acc a.items
+
+        Core.PAs a ->
+            homesInPattern a.pattern acc
+
+        _ ->
+            acc
 
 
 {-| What a package's externs are held to (D318, Dgmk48): a declared

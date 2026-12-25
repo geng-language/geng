@@ -1,5 +1,6 @@
 module Geng.Front.Build exposing
     ( Compiled(..)
+    , DocsNeed(..)
     , ErrorKind(..)
     , ImportError
     , Io
@@ -8,6 +9,7 @@ module Geng.Front.Build exposing
     , Problem(..)
     , Project
     , build
+    , documentation
     , givesWay
     )
 
@@ -31,7 +33,7 @@ instances it can see are made again in memory, from its imports', when it
 is read back.
 
 @docs Io, Project, Problem, ModuleError, ErrorKind, ImportError, Outcome, Compiled
-@docs build, givesWay
+@docs DocsNeed, documentation, build, givesWay
 
 -}
 
@@ -39,7 +41,9 @@ import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Geng.Build.V1 as B
 import Geng.Core.Wire as Wire
+import Geng.Front.Canonical as Can
 import Geng.Front.Compile as Compile
+import Geng.Front.Docs as Docs
 import Geng.Front.Fingerprint as FP
 import Geng.Front.Graph as Graph
 import Geng.Front.Interface as I
@@ -77,8 +81,8 @@ type alias Io =
     module of `sources` as well. With `exposed`, a package's build of its
     exposed modules (`Build.fromExposed`): the roots are crawled as any
     module is.
-  - `docs`: the roots' documentation is wanted, so the record never vouches
-    for them.
+  - `docs`: whether the roots' documentation is wanted, when the record never
+    vouches for them.
   - `foreigns`: for each module name a direct dependency exposes, the
     packages that do, in the binary's order (descending).
   - `interfaces`: each direct dependency's exposed modules' interfaces,
@@ -96,10 +100,19 @@ type alias Project =
     , roots : Array String
     , wholeProject : Bool
     , exposed : Bool
-    , docs : Bool
+    , docs : DocsNeed
     , foreigns : Dict String (Array String)
     , interfaces : Dict String (Dict String I.Interface)
     }
+
+
+{-| Whether the documentation of the roots is made: checked, as publishing
+does, so that a gap in it is the module's error; or read, a gap left empty
+(`geng-doc.md` §DC15.3). -}
+type DocsNeed
+    = DocsNotNeeded
+    | DocsNeeded
+    | DocsRead
 
 
 {-| Why an import names no module: `Import.Problem`. -}
@@ -122,6 +135,7 @@ type ErrorKind
     = BadSyntax E.Error
     | BadImports (Array ImportError)
     | BadCompile Compile.Error
+    | BadDocs Docs.Error
 
 
 {-| `Import.Error`, as `toImportErrors` makes it: the import, its region,
@@ -140,10 +154,11 @@ type alias ImportError =
 {-| What became of each module the crawl reached. A `Fresh` module was
 compiled in this build; `changed` when its interface is not the one the
 record had. Its interface is the one importers see, the instances
-included, and its Core is `Nothing` where it would not encode.
+included, its Core is `Nothing` where it would not encode, and its
+documentation is there for a root whose was wanted.
 -}
 type Compiled
-    = Fresh { interface : I.Interface, core : Maybe Bytes, changed : Bool }
+    = Fresh { interface : I.Interface, core : Maybe Bytes, changed : Bool, docs : Maybe Docs.Module }
     | Cached
     | Failed ModuleError
     | Missing Problem
@@ -303,11 +318,11 @@ build io project =
                 { io = io, project = project, buildId = record.buildId, locals = record.locals }
 
             roots =
-                Array.map (\name -> { name = name, root = not project.exposed, docs = project.docs }) project.roots
+                Array.map (\name -> { name = name, root = not project.exposed }) project.roots
 
             starts =
                 if project.wholeProject then
-                    roots ++ Array.map (\name -> { name = name, root = False, docs = False }) (wholeProjectRoots project)
+                    roots ++ Array.map (\name -> { name = name, root = False }) (wholeProjectRoots project)
 
                 else
                     roots
@@ -373,14 +388,14 @@ wholeProjectRoots project =
 
 type Status
     = SCached Local
-    | SChanged { local : Local, modul : Src.Module }
+    | SChanged { local : Local, modul : Src.Module, docs : DocsNeed }
     | SBadImport Problem
     | SBadSyntax { path : String, error : E.Error }
     | SForeign String
     | SKernel
 
 
-crawlAll : Env -> Array { name : String, root : Bool, docs : Bool } -> Dict String Status -> Task String (Dict String Status)
+crawlAll : Env -> Array { name : String, root : Bool } -> Dict String Status -> Task String (Dict String Status)
 crawlAll env starts statuses =
     Array.foldl
         (\start acc -> Task.andThen (\done -> crawl env start done) acc)
@@ -390,10 +405,10 @@ crawlAll env starts statuses =
 
 crawlNames : Env -> Array String -> Dict String Status -> Task String (Dict String Status)
 crawlNames env names statuses =
-    crawlAll env (Array.map (\name -> { name = name, root = False, docs = False }) names) statuses
+    crawlAll env (Array.map (\name -> { name = name, root = False }) names) statuses
 
 
-crawl : Env -> { name : String, root : Bool, docs : Bool } -> Dict String Status -> Task String (Dict String Status)
+crawl : Env -> { name : String, root : Bool } -> Dict String Status -> Task String (Dict String Status)
 crawl env start statuses =
     let
         name =
@@ -419,7 +434,7 @@ crawl env start statuses =
                     Task.succeed with
 
 
-statusOf : Env -> { name : String, root : Bool, docs : Bool } -> Task String Status
+statusOf : Env -> { name : String, root : Bool } -> Task String Status
 statusOf env start =
     let
         project =
@@ -438,7 +453,7 @@ statusOf env start =
                     Task.succeed (SBadImport NotFound)
 
                 else
-                    crawlKnown env start.docs name src
+                    crawlKnown env (docsNeedOf project name) name src
 
             else
                 when givesWay name (Dict.get name project.foreigns |> Maybe.withDefault []) |> Array.popFirst is
@@ -451,7 +466,7 @@ statusOf env start =
                                 Task.succeed (SBadImport NotFound)
 
                         else
-                            crawlKnown env start.docs name src
+                            crawlKnown env (docsNeedOf project name) name src
 
                     Just { first, rest } ->
                         Task.succeed (SBadImport (Ambiguous { path = src.path, package = first, others = rest }))
@@ -503,9 +518,20 @@ isReserved name =
     isKernel name || String.startsWith "Ext." name
 
 
+{-| What is asked of a module's documentation: of a root's what the project
+asks, though another module's import may have reached it first. -}
+docsNeedOf : Project -> String -> DocsNeed
+docsNeedOf project name =
+    if Array.member name project.roots then
+        project.docs
+
+    else
+        DocsNotNeeded
+
+
 {-| A module the record vouches for, if its source is the bytes the record
 fingerprinted and its interface file is the one the record wrote. -}
-crawlKnown : Env -> Bool -> String -> { path : String, source : String } -> Task String Status
+crawlKnown : Env -> DocsNeed -> String -> { path : String, source : String } -> Task String Status
 crawlKnown env docs name src =
     let
         print =
@@ -513,7 +539,7 @@ crawlKnown env docs name src =
     in
     when Dict.get name env.locals is
         Just local ->
-            if local.source == print && not docs then
+            if local.source == print && docs == DocsNotNeeded then
                 Task.await (env.io.read (ifaceFile env.project name)) <| \onDisk ->
                     when { written = onDisk, recorded = local.interface } is
                         { written = Just written, recorded = Just recorded } ->
@@ -521,20 +547,20 @@ crawlKnown env docs name src =
                                 Task.succeed (SCached local)
 
                             else
-                                Task.succeed (crawlFile env name src print)
+                                Task.succeed (crawlFile env docs name src print)
 
                         _ ->
-                            Task.succeed (crawlFile env name src print)
+                            Task.succeed (crawlFile env docs name src print)
 
             else
-                Task.succeed (crawlFile env name src print)
+                Task.succeed (crawlFile env docs name src print)
 
         Nothing ->
-            Task.succeed (crawlFile env name src print)
+            Task.succeed (crawlFile env docs name src print)
 
 
-crawlFile : Env -> String -> { path : String, source : String } -> FP.Fingerprint -> Status
-crawlFile env expected src print =
+crawlFile : Env -> DocsNeed -> String -> { path : String, source : String } -> FP.Fingerprint -> Status
+crawlFile env docs expected src print =
     when Compile.parse env.project.package src.source is
         Err problem ->
             SBadSyntax { path = src.path, error = problem }
@@ -567,6 +593,7 @@ crawlFile env expected src print =
                                 , core = previous |> Maybe.andThen .core
                                 }
                             , modul = modul
+                            , docs = docs
                             }
 
 
@@ -626,7 +653,7 @@ type Result_
 
 
 type alias Done =
-    { local : Local, iface : I.Interface, core : Maybe Bytes }
+    { local : Local, iface : I.Interface, core : Maybe Bytes, docs : Maybe Docs.Module }
 
 
 type alias State =
@@ -658,10 +685,10 @@ compiledOf : Result_ -> Compiled
 compiledOf result =
     when result is
         RNew d ->
-            Fresh { interface = d.iface, core = d.core, changed = True }
+            Fresh { interface = d.iface, core = d.core, changed = True, docs = d.docs }
 
         RSame d ->
-            Fresh { interface = d.iface, core = d.core, changed = False }
+            Fresh { interface = d.iface, core = d.core, changed = False, docs = d.docs }
 
         RCached _ ->
             Cached
@@ -777,7 +804,7 @@ checkStatus env statuses name status state =
             Task.await (checkDeps env statuses changed.local.deps changed.local.lastCompile state) <| \deps ->
                 when deps.status is
                     DepsChange ifaces ->
-                        compile env name changed.local ifaces changed.modul deps.state
+                        compile env name changed.docs changed.local ifaces changed.modul deps.state
 
                     DepsSame unchanged ->
                         Task.await (loadInterfaces env statuses unchanged.same unchanged.cached deps.state) <| \loaded ->
@@ -786,7 +813,7 @@ checkStatus env statuses name status state =
                                     finish RBlocked loaded.state
 
                                 Just ifaces ->
-                                    compile env name changed.local ifaces changed.modul loaded.state
+                                    compile env name changed.docs changed.local ifaces changed.modul loaded.state
 
                     DepsBlock ->
                         finish RBlocked deps.state
@@ -818,7 +845,7 @@ reparse : Env -> String -> Local -> Dict String I.Interface -> State -> Task Str
 reparse env name local ifaces state =
     when Dict.get name env.project.sources |> Maybe.map (\src -> Compile.parse env.project.package src.source) is
         Just (Ok modul) ->
-            compile env name local ifaces modul state
+            compile env name DocsNotNeeded local ifaces modul state
 
         Just (Err problem) ->
             Task.succeed { result = RProblem { name = name, path = local.path, error = BadSyntax problem }, state = state }
@@ -1035,55 +1062,100 @@ importsOf env deps state =
 
 {-| `Build.compile`: the module compiled, its Core written, and its
 interface written unless the file is already the one the record has. -}
-compile : Env -> String -> Local -> Dict String I.Interface -> Src.Module -> State -> Task String { result : Result_, state : State }
-compile env name local ifaces modul state =
+compile : Env -> String -> DocsNeed -> Local -> Dict String I.Interface -> Src.Module -> State -> Task String { result : Result_, state : State }
+compile env name docsNeed local ifaces modul state =
     let
         project =
             env.project
+
+        refused error =
+            Task.succeed { result = RProblem { name = name, path = local.path, error = error }, state = state }
     in
     when Compile.compile project.platform project.application project.package ifaces modul is
         Err err ->
-            Task.succeed { result = RProblem { name = name, path = local.path, error = BadCompile err }, state = state }
+            refused (BadCompile err)
 
         Ok artifacts ->
-            let
-                iface =
-                    I.fromModule project.package ifaces artifacts.canonical artifacts.annotations
+            when documented docsNeed artifacts.canonical is
+                Err err ->
+                    refused (BadDocs err)
 
-                encoded =
-                    iface
-                        |> I.ownOnly { package = project.package, module_ = name }
-                        |> I.toV1
-                        |> Encode.encode V1.encodeInterface
+                Ok docs ->
+                    keep env name local ifaces artifacts docs state
 
-                ifacePrint =
-                    FP.ofBytes encoded
 
-                core =
-                    Wire.write artifacts.core |> Result.toMaybe
-            in
-            Task.await (writeCore env name core) <| \corePrint ->
-            Task.await (env.io.read (ifaceFile project name)) <| \onDisk ->
-                if local.interface == Just ifacePrint then
-                    Task.await
-                        (if onDisk == Just encoded then
-                            Task.succeed {}
+{-| The documentation the build made, by module, without targets
+(`Docs.withTargets`) or ownership facts (`Docs.withFacts`). -}
+documentation : Outcome -> Docs.Documentation
+documentation outcome =
+    Dict.mapAndKeepJust
+        (\_ compiled ->
+            when compiled is
+                Fresh fresh ->
+                    fresh.docs
 
-                         else
-                            env.io.write (ifaceFile project name) encoded
-                        ) <|
-                        \_ ->
-                            Task.succeed
-                                { result = RSame { local = { local | lastCompile = env.buildId, interface = Just ifacePrint, core = corePrint }, iface = iface, core = core }
-                                , state = state
-                                }
+                _ ->
+                    Nothing
+        )
+        outcome.modules
 
-                else
-                    Task.await (env.io.write (ifaceFile project name) encoded) <| \_ ->
-                        Task.succeed
-                            { result = RNew { local = { local | lastChange = env.buildId, lastCompile = env.buildId, interface = Just ifacePrint, core = corePrint }, iface = iface, core = core }
-                            , state = state
-                            }
+
+documented : DocsNeed -> Can.Module -> Result Docs.Error (Maybe Docs.Module)
+documented need canonical =
+    when need is
+        DocsNotNeeded ->
+            Ok Nothing
+
+        DocsNeeded ->
+            Result.map Just (Docs.fromModule canonical)
+
+        DocsRead ->
+            Ok (Just (Docs.fromModuleLenient canonical))
+
+
+keep : Env -> String -> Local -> Dict String I.Interface -> Compile.Artifacts -> Maybe Docs.Module -> State -> Task String { result : Result_, state : State }
+keep env name local ifaces artifacts docs state =
+    let
+        project =
+            env.project
+
+        iface =
+            I.fromModule project.package ifaces artifacts.canonical artifacts.annotations
+
+        encoded =
+            iface
+                |> I.ownOnly { package = project.package, module_ = name }
+                |> I.toV1
+                |> Encode.encode V1.encodeInterface
+
+        ifacePrint =
+            FP.ofBytes encoded
+
+        core =
+            Wire.write artifacts.core |> Result.toMaybe
+    in
+    Task.await (writeCore env name core) <| \corePrint ->
+    Task.await (env.io.read (ifaceFile project name)) <| \onDisk ->
+        if local.interface == Just ifacePrint then
+            Task.await
+                (if onDisk == Just encoded then
+                    Task.succeed {}
+
+                 else
+                    env.io.write (ifaceFile project name) encoded
+                ) <|
+                \_ ->
+                    Task.succeed
+                        { result = RSame { local = { local | lastCompile = env.buildId, interface = Just ifacePrint, core = corePrint }, iface = iface, core = core, docs = docs }
+                        , state = state
+                        }
+
+        else
+            Task.await (env.io.write (ifaceFile project name) encoded) <| \_ ->
+                Task.succeed
+                    { result = RNew { local = { local | lastChange = env.buildId, lastCompile = env.buildId, interface = Just ifacePrint, core = corePrint }, iface = iface, core = core, docs = docs }
+                    , state = state
+                    }
 
 
 writeCore : Env -> String -> Maybe Bytes -> Task String (Maybe FP.Fingerprint)

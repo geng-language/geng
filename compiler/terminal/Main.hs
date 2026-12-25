@@ -28,6 +28,7 @@ main =
   do
     setLocaleEncoding utf8
     readWireFile
+    diffDocs
     argStrings <- Env.getArgs
     case argStrings of
       [] -> do
@@ -52,6 +53,18 @@ main =
           putStrLn
             "It looks like you are trying to run Geng's internal backend directly.\
             \ The geng command runs it; geng help says how to use it."
+
+-- | @GENG_DIFF_DOCS=file@: compare pairs of @docs.json@ and exit ('Diff.pairs').
+diffDocs :: IO ()
+diffDocs =
+  do
+    maybePath <- Environment.lookup "GENG_DIFF_DOCS"
+    case maybePath of
+      Nothing -> return ()
+      Just path ->
+        do
+          Diff.pairs path
+          Exit.exitSuccess
 
 -- | @GENG_WIRE_READ=path.corepb@: read one Core file and say what happened.
 --

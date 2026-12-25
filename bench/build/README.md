@@ -10,7 +10,7 @@ Core and interfaces the binary wrote and to what it recompiled.
 | file | what |
 |---|---|
 | `capture.sh` | the binary with the command the command line writes it kept, as `GENG_BIN` |
-| `src/` | `Prints`: one captured command's dependencies, each one's fingerprint (`Geng.Front.Fingerprint`) and the set's, timed, and written; `Builds`: one captured build made by `Geng.Front.Build` |
+| `src/` | `Prints`: one captured command's dependencies, each one's fingerprint (`Geng.Front.Fingerprint`) and the set's, timed, and written; `Builds`: one captured build made by `Geng.Front.Build`; `Refusals`: what the command prints; `Diffs`: two `docs.json` compared |
 | `node/` | the driver on node, through `FileSystem` |
 | `native/` | the driver natively, through `os`, under clang (`--native`) |
 
@@ -108,3 +108,14 @@ which the captured command is edited.
 The driver runs as `--jobs` processes, the captures that share a
 `GENG_HOME` in one of them, so its milliseconds are of a busy machine;
 `times.py` is what times a build.
+
+**The documentation** (§SH70). `run.py` captures `corpus/docs/`'s fixtures
+with the other refusals (`refusals.py`), and keeps each `docs.json` the
+command line wrote, `binary.docs.json`, and the ownership facts it gave the
+binary, `facts.tsv`. The driver writes the project's `docs.json` and, read
+and written again, `docs.again.json`; the dependencies' are in its cache.
+
+`./diffs.py [--native] [--pairs N] [--seed N] [--jobs N]`, after a run,
+compares pairs of `docs.json` with `Geng.Front.Semver` and with the binary
+(`GENG_DIFF_DOCS`): the captured ones and copies changed at random. 20,000
+pairs on node and natively take about half a minute.

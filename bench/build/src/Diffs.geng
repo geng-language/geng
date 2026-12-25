@@ -1,0 +1,47 @@
+module Diffs exposing (run)
+
+{-| Pairs of `docs.json` compared (geng-lang `m4-self-host.md` §SH70), as
+the binary compares them under `GENG_DIFF_DOCS`: a line of four paths
+between tabs, an old documentation, a new one, the checker's verdicts and
+the file to write. That file gets a line for each value the types cannot
+decide, an empty one, and the diff in color, or `refused` when either file
+is not a documentation.
+-}
+
+import Bytes exposing (Bytes)
+import Geng.Front.Doc as D
+import Geng.Front.Docs as Docs
+import Geng.Front.Semver as Semver
+import Task exposing (Task)
+
+
+{-| -}
+run : { r | read : String -> Task String Bytes, write : String -> Bytes -> Task String {} } -> String -> Task String {}
+run io line =
+    when String.split "\t" line is
+        [ old, new, given, out ] ->
+            Task.await (io.read old) <| \oldBytes ->
+            Task.await (io.read new) <| \newBytes ->
+            Task.await (io.read given) <| \verdicts ->
+                io.write out (Bytes.fromString (compared (text oldBytes) (text newBytes) (text verdicts)))
+
+        _ ->
+            Task.fail ("not four paths: " ++ line)
+
+
+compared : String -> String -> String -> String
+compared oldText newText verdicts =
+    when { old = Docs.decode oldText, new = Docs.decode newText } is
+        { old = Ok old, new = Ok new } ->
+            String.join "" (Array.map (\v -> v.home ++ " " ++ v.name ++ "\n") (Semver.candidates old new))
+                ++ "\n"
+                ++ D.renderAnsi (D.layout 80 (Semver.toDoc (Semver.diff (Semver.verdicts verdicts) old new)))
+                ++ "\n"
+
+        _ ->
+            "refused\n"
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault ""

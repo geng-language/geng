@@ -25,6 +25,7 @@ where
 import Control.Arrow ((***))
 import Data.ByteString.Builder qualified as B
 import Data.ByteString.Char8 qualified as BSC
+import Data.Char qualified as Char
 import Data.Map qualified as Map
 import Data.Name qualified as Name
 import Data.Scientific qualified as Sci
@@ -100,7 +101,12 @@ escape chrs =
       | c == '\n' -> '\\' : 'n' : escape cs
       | c == '\"' -> '\\' : '"' : escape cs
       | c == '\\' -> '\\' : '\\' : escape cs
+      -- JSON has no other control character as it is, and a report quotes
+      -- the source's line (geng-lang @m4-self-host.md@ §SH69, Dnene221).
+      | c < ' ' -> "\\u00" ++ [hex (Char.ord c `div` 16), hex (Char.ord c `mod` 16)] ++ escape cs
       | otherwise -> c : escape cs
+  where
+    hex = Char.intToDigit
 
 -- HELPERS
 

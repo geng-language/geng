@@ -1,0 +1,1230 @@
+module Geng.Front.Semver exposing
+    ( Changes
+    , Magnitude(..)
+    , ModuleChanges
+    , PackageChanges
+    , Verdict
+    , candidates
+    , diff
+    , magnitudeOf
+    , magnitudeToString
+    , moduleMagnitude
+    , toDoc
+    , verdicts
+    )
+
+{-| Two versions of a package's documentation compared, the magnitude the
+changes ask of its next version, and what `geng package diff` prints: the
+binary's `Deps/Diff.hs` and the printing of `terminal/Package/Diff.hs`
+(geng-lang `m4-self-host.md` §SH70).
+
+A value whose type is the same and whose refinements are not is one the
+types cannot decide. `candidates` lists them, the refinement checker is
+asked about each, and its verdicts are given to `diff`.
+
+@docs Magnitude, magnitudeToString
+
+@docs Verdict, verdicts, candidates
+
+@docs PackageChanges, ModuleChanges, Changes, diff, magnitudeOf, moduleMagnitude
+
+@docs toDoc
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Docs as Docs exposing (Type(..))
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Type as RT
+import Geng.Front.Target as Target
+
+
+{-| How large a change to a package's interface is. -}
+type Magnitude
+    = Patch
+    | Minor
+    | Major
+
+
+{-| -}
+magnitudeToString : Magnitude -> String
+magnitudeToString magnitude =
+    when magnitude is
+        Patch ->
+            "PATCH"
+
+        Minor ->
+            "MINOR"
+
+        Major ->
+            "MAJOR"
+
+
+larger : Magnitude -> Magnitude -> Magnitude
+larger a b =
+    when { a = a, b = b } is
+        { a = Major } ->
+            Major
+
+        { b = Major } ->
+            Major
+
+        { a = Minor } ->
+            Minor
+
+        _ ->
+            b
+
+
+largest : Array Magnitude -> Magnitude
+largest =
+    Array.foldl larger Patch
+
+
+{-| What a checker says of a value whose type is the same in both versions,
+and why, a line for each reason. -}
+type alias Verdict =
+    { magnitude : Magnitude
+    , reasons : Array String
+    }
+
+
+{-| The checker's verdicts as the command line writes them, by module and
+value: a line `Module value MAGNITUDE` for each, and under it, indented,
+each line of why. -}
+verdicts : String -> Dict String Verdict
+verdicts text =
+    let
+        step line acc =
+            if String.startsWith " " line then
+                { acc | reasons = Array.pushFirst (String.trimLeft line) acc.reasons }
+
+            else
+                when RD.words line is
+                    [ home, name, magnitude ] ->
+                        { reasons = []
+                        , found = Dict.set (verdictKey home name) { magnitude = magnitudeFrom magnitude, reasons = acc.reasons } acc.found
+                        }
+
+                    _ ->
+                        { acc | reasons = [] }
+    in
+    (Array.foldr step { reasons = [], found = Dict.empty } (String.lines text)).found
+
+
+magnitudeFrom : String -> Magnitude
+magnitudeFrom text =
+    when text is
+        "PATCH" ->
+            Patch
+
+        "MINOR" ->
+            Minor
+
+        _ ->
+            Major
+
+
+{-| What the verdict on a module's value is kept by. -}
+verdictKey : String -> String -> String
+verdictKey home name =
+    home ++ " " ++ name
+
+
+{-| -}
+type alias PackageChanges =
+    { added : Array String
+    , changed : Dict String ModuleChanges
+    , removed : Array String
+    }
+
+
+{-| `instances` is by the class and the type's constructor. `verdicts` has
+the verdict on each changed value whose type is the same: a changed value
+not there is MAJOR. The targets are those a program that uses the module
+could be built for and no longer can, and those it now can. -}
+type alias ModuleChanges =
+    { unions : Changes Docs.Union
+    , aliases : Changes Docs.Alias
+    , values : Changes Docs.Value
+    , binops : Changes Docs.Binop
+    , classes : Changes Docs.Class
+    , instances : Changes Docs.Instance
+    , verdicts : Dict String Verdict
+    , targetsLost : Array Target.Target
+    , targetsGained : Array Target.Target
+    }
+
+
+{-| -}
+type alias Changes a =
+    { added : Dict String a
+    , changed : Dict String { old : a, new : a }
+    , removed : Dict String a
+    }
+
+
+changesBy : (String -> a -> a -> Bool) -> Dict String a -> Dict String a -> Changes a
+changesBy same old new =
+    { added = Dict.diff new old
+    , changed =
+        Dict.mapAndKeepJust
+            (\key before ->
+                Dict.get key new
+                    |> Maybe.andThen
+                        (\after ->
+                            if same key before after then
+                                Nothing
+
+                            else
+                                Just { old = before, new = after }
+                        )
+            )
+            old
+    , removed = Dict.diff old new
+    }
+
+
+-- WHAT THE CHECKER IS ASKED
+
+
+{-| The values the types cannot decide: in both versions, their types the
+same, and the names their signatures give, with their predicates, not. -}
+candidates : Docs.Documentation -> Docs.Documentation -> Array { home : String, name : String }
+candidates oldDocs newDocs =
+    inBoth oldDocs newDocs
+        |> Array.mapAndFlatten
+            (\modul ->
+                inBoth modul.old.values modul.new.values
+                    |> Array.keepIf (\v -> sameValue v.old v.new && not (sameNamed v.old v.new))
+                    |> Array.map (\v -> { home = modul.key, name = v.key })
+            )
+
+
+inBoth : Dict String a -> Dict String a -> Array { key : String, old : a, new : a }
+inBoth old new =
+    Dict.foldl
+        (\key before acc ->
+            when Dict.get key new is
+                Just after ->
+                    Array.pushLast { key = key, old = before, new = after } acc
+
+                Nothing ->
+                    acc
+        )
+        []
+        old
+
+
+sameNamed : Docs.Value -> Docs.Value -> Bool
+sameNamed old new =
+    let
+        -- a name there only to say `taken` refines nothing
+        refining value =
+            Array.keepIf (\n -> not (n.taken && String.isEmpty n.predicate)) value.named
+                |> Array.map contractKey
+    in
+    refining old == refining new
+
+
+contractKey : Docs.Named -> { path : Array Can.RefinementStep, name : String, predicate : String }
+contractKey named =
+    { path = named.path, name = named.name, predicate = named.predicate }
+
+
+-- DIFF
+
+
+{-| The changes from one version to the next. A module whose changes come to
+a PATCH is not listed. -}
+diff : Dict String Verdict -> Docs.Documentation -> Docs.Documentation -> PackageChanges
+diff given oldDocs newDocs =
+    let
+        oldInstances =
+            packageInstances oldDocs
+
+        newInstances =
+            packageInstances newDocs
+    in
+    { added = Dict.keys (Dict.diff newDocs oldDocs)
+    , changed =
+        Dict.mapAndKeepJust
+            (\home old ->
+                Dict.get home newDocs
+                    |> Maybe.andThen
+                        (\new ->
+                            let
+                                changes =
+                                    diffModule given oldInstances newInstances home old new
+                            in
+                            if moduleMagnitude changes == Patch then
+                                Nothing
+
+                            else
+                                Just changes
+                        )
+            )
+            oldDocs
+    , removed = Dict.keys (Dict.diff oldDocs newDocs)
+    }
+
+
+diffModule : Dict String Verdict -> Dict String Docs.Instance -> Dict String Docs.Instance -> String -> Docs.Module -> Docs.Module -> ModuleChanges
+diffModule given allOld allNew home old new =
+    let
+        verdictOf name before after =
+            if not (sameValue before after) then
+                Nothing
+
+            else
+                Just
+                    ((if sameNamed before after then
+                        { magnitude = Patch, reasons = [] }
+
+                      else
+                        Dict.get (verdictKey home name) given
+                            |> Maybe.withDefault { magnitude = Major, reasons = [ "The refinement checker did not compare this signature's refinements." ] }
+                     )
+                        |> both (ownershipVerdict before after)
+                        |> both (measureVerdict (Dict.get name old.measures) (Dict.get name new.measures))
+                    )
+
+        unions =
+            changesBy (\_ -> sameUnion) old.unions new.unions
+
+        classes =
+            changesBy (\_ -> sameClass) old.classes new.classes
+
+        values =
+            changesBy (\name before after -> Maybe.map .magnitude (verdictOf name before after) == Just Patch) old.values new.values
+
+        -- those of a type or a class that is itself new or gone go with it
+        ofOthers changedUnions changedClasses instances =
+            Dict.keepIf
+                (\_ i -> not (inModule changedClasses i.class || inModule changedUnions (constructorOf i)))
+                instances
+
+        inModule names public =
+            Dict.any (\name _ -> home ++ "." ++ name == public) names
+
+        oldOwn =
+            instancesByKey old.instances
+
+        targets =
+            when { old = old.targets, new = new.targets } is
+                { old = Just was, new = Just is_ } ->
+                    { lost = Array.keepIf (\t -> not (Array.member t is_.served)) was.served
+                    , gained = Array.keepIf (\t -> not (Array.member t was.served)) is_.served
+                    }
+
+                _ ->
+                    { lost = [], gained = [] }
+    in
+    { unions = unions
+    , aliases = changesBy (\_ -> sameAlias) old.aliases new.aliases
+    , values = values
+    , binops = changesBy (\_ -> sameBinop) old.binops new.binops
+    , classes = classes
+    , instances =
+        { added = ofOthers unions.added classes.added (Dict.diff (instancesByKey new.instances) allOld)
+        , changed = (changesBy (\_ -> sameInstance) oldOwn allNew).changed
+        , removed = ofOthers unions.removed classes.removed (Dict.diff oldOwn allNew)
+        }
+    , verdicts = Dict.mapAndKeepJust (\name v -> verdictOf name v.old v.new) values.changed
+    , targetsLost = targets.lost
+    , targetsGained = targets.gained
+    }
+
+
+{-| A version's instances, whichever module each is in: one that moved from
+its class's module to its type's is still there. -}
+packageInstances : Docs.Documentation -> Dict String Docs.Instance
+packageInstances docs =
+    Dict.foldl (\_ modul acc -> Dict.union acc (instancesByKey modul.instances)) Dict.empty docs
+
+
+instancesByKey : Array Docs.Instance -> Dict String Docs.Instance
+instancesByKey instances =
+    Array.foldl (\i acc -> Dict.set (i.class ++ "\u{0000}" ++ constructorOf i) i acc) Dict.empty instances
+
+
+constructorOf : Docs.Instance -> String
+constructorOf instance_ =
+    when instance_.type_ is
+        Type t ->
+            t.name
+
+        _ ->
+            ""
+
+
+-- VERDICTS
+
+
+{-| Two verdicts on one value: the larger magnitude, and both's reasons, the
+second's after the first's. -}
+both : Verdict -> Verdict -> Verdict
+both second first =
+    { magnitude = larger first.magnitude second.magnitude, reasons = first.reasons ++ second.reasons }
+
+
+{-| What a value's ownership facts say of a change to it. Each restricts its
+callers, so one gained is MAJOR and one lost MINOR. A parameter that is
+handed on is one taken, asking less: against the other version's `takes` of
+it, it is left out. -}
+ownershipVerdict : Docs.Value -> Docs.Value -> Verdict
+ownershipVerdict old new =
+    let
+        renaming =
+            pairs (diffType old.type_ new.type_ |> Maybe.withDefault [])
+
+        renamed fact =
+            when fact is
+                Docs.KeepsTwice var ->
+                    Docs.KeepsTwice (Dict.get var renaming |> Maybe.withDefault var)
+
+                _ ->
+                    fact
+
+        taken facts arg =
+            Array.any
+                (\f ->
+                    when f is
+                        Docs.Takes t ->
+                            t.arg == arg
+
+                        _ ->
+                            False
+                )
+                facts
+
+        without others facts =
+            Array.keepIf
+                (\f ->
+                    when f is
+                        Docs.Hands h ->
+                            not (taken others h.arg)
+
+                        _ ->
+                            True
+                )
+                facts
+
+        oldFacts =
+            without new.facts old.facts
+
+        newFacts =
+            without old.facts new.facts
+
+        gained =
+            Array.keepIf (\f -> not (Array.any (\o -> unnamed (renamed o) == unnamed f) oldFacts)) newFacts
+
+        lost =
+            Array.keepIf (\f -> not (Array.any (\n -> unnamed n == unnamed (renamed f)) newFacts)) oldFacts
+
+        handed arg =
+            Array.findFirst
+                (\f ->
+                    when f is
+                        Docs.Hands h ->
+                            h.arg == arg
+
+                        _ ->
+                            False
+                )
+                new.facts
+
+        lostWords fact =
+            when fact is
+                Docs.Takes t ->
+                    when handed t.arg is
+                        Just found ->
+                            "It now " ++ Docs.factWords found.value ++ ", which asks less of a caller."
+
+                        Nothing ->
+                            noLonger (Docs.factWords fact)
+
+                _ ->
+                    noLonger (Docs.factWords fact)
+    in
+    { magnitude =
+        if not (Array.isEmpty gained) then
+            Major
+
+        else if not (Array.isEmpty lost) then
+            Minor
+
+        else
+            Patch
+    , reasons = Array.map (\f -> now (Docs.factWords f)) gained ++ Array.map lostWords lost
+    }
+
+
+now : String -> String
+now said =
+    if String.startsWith "may " said then
+        "It may now " ++ String.dropFirst 4 said ++ ", which asks more of a caller."
+
+    else
+        "It now " ++ said ++ ", which asks more of a caller."
+
+
+noLonger : String -> String
+noLonger said =
+    if String.startsWith "may " said then
+        "It can no longer " ++ String.dropFirst 4 said ++ ", which asks less of a caller."
+
+    else
+        "It no longer " ++ said ++ ", which asks less of a caller."
+
+
+{-| A fact without its parameter's name, so that one renamed is the same
+fact. A type variable is compared by its name. -}
+unnamed : Docs.Fact -> Docs.Fact
+unnamed fact =
+    when fact is
+        Docs.Escapes f ->
+            Docs.Escapes { f | name = "" }
+
+        Docs.Borrows f ->
+            Docs.Borrows { f | name = "" }
+
+        Docs.KeepsTwice _ ->
+            fact
+
+        Docs.Lends f ->
+            Docs.Lends { f | name = "" }
+
+        Docs.Takes f ->
+            Docs.Takes { f | name = "" }
+
+        Docs.Hands f ->
+            Docs.Hands { f | name = "" }
+
+        Docs.UsesMany f ->
+            Docs.UsesMany { f | name = "" }
+
+
+{-| A refinement that names a measure is compared by its text, so a measure
+written otherwise changes what each of them means. -}
+measureVerdict : Maybe String -> Maybe String -> Verdict
+measureVerdict old new =
+    when { old = old, new = new } is
+        { old = Just before, new = Just after } ->
+            if before == after then
+                { magnitude = Patch, reasons = [] }
+
+            else
+                { magnitude = Major, reasons = [ "It is a measure whose declaration changed, so each refinement that names it means something else." ] }
+
+        { old = Just _ } ->
+            { magnitude = Major, reasons = [ "It is no longer a measure, so a refinement may not name it." ] }
+
+        { new = Just _ } ->
+            { magnitude = Minor, reasons = [ "It is now a measure, which a refinement may name." ] }
+
+        _ ->
+            { magnitude = Patch, reasons = [] }
+
+
+-- WHAT IS THE SAME
+
+
+sameUnion : Docs.Union -> Docs.Union -> Bool
+sameUnion old new =
+    old.affine == new.affine && sameShape old new && sameContracts old new
+
+
+sameContracts : Docs.Union -> Docs.Union -> Bool
+sameContracts old new =
+    let
+        keys union =
+            Array.map (\c -> { ctor = c.ctor, named = Array.map contractKey c.named }) union.contracts
+    in
+    keys old == keys new
+
+
+{-| The same but for `@affine` and the contracts. The number of parameters
+is compared by itself, since the constructors need not show them. -}
+sameShape : Docs.Union -> Docs.Union -> Bool
+sameShape old new =
+    (Array.length old.args == Array.length new.args)
+        && (Array.map .name old.cases == Array.map .name new.cases)
+        && allPairs
+            (\before after ->
+                (Array.length before.args == Array.length after.args)
+                    && allPairs (sameUnder old.args new.args) before.args after.args
+            )
+            old.cases
+            new.cases
+
+
+{-| Whether two arrays of one length agree at each place. -}
+allPairs : (a -> b -> Bool) -> Array a -> Array b -> Bool
+allPairs same old new =
+    Array.map2 same old new |> Array.all (\agrees -> agrees)
+
+
+{-| Two types the same but for their variables' names, the declarations'
+parameters among them. -}
+sameUnder : Array String -> Array String -> Type -> Type -> Bool
+sameUnder oldVars newVars old new =
+    when diffType old new is
+        Nothing ->
+            False
+
+        Just renamings ->
+            (Array.length oldVars == Array.length newVars)
+                && isRenaming (Array.map2 (\o n -> { old = o, new = n }) oldVars newVars ++ renamings)
+
+
+{-| A refined alias is the same only when its name and predicate are written
+the same: its users' callers and their own proofs both read it. -}
+sameAlias : Docs.Alias -> Docs.Alias -> Bool
+sameAlias old new =
+    let
+        key named =
+            { name = named.name, predicate = named.predicate }
+
+        elements alias_ =
+            Array.map (\e -> { field = e.field, named = key e.named }) alias_.elements
+    in
+    sameUnder old.args new.args old.type_ new.type_
+        && (Array.map key old.named == Array.map key new.named)
+        && (elements old == elements new)
+
+
+sameValue : Docs.Value -> Docs.Value -> Bool
+sameValue old new =
+    sameUnder [] [] old.type_ new.type_ && sameContext old new
+
+
+sameBinop : Docs.Binop -> Docs.Binop -> Bool
+sameBinop old new =
+    sameUnder [] [] old.type_ new.type_
+        && sameContext old new
+        && (old.associativity == new.associativity)
+        && (old.precedence == new.precedence)
+
+
+{-| Whether two signatures, or two instances, ask the same of their type's
+variables. -}
+sameContext : { r | type_ : Type, context : Array Docs.Constraint } -> { s | type_ : Type, context : Array Docs.Constraint } -> Bool
+sameContext old new =
+    when diffType old.type_ new.type_ is
+        Nothing ->
+            False
+
+        Just renamings ->
+            renamedContext renamings old.context == renamedContext [] new.context
+
+
+sameClass : Docs.Class -> Docs.Class -> Bool
+sameClass old new =
+    let
+        sameMethod before after =
+            (before.name == after.name)
+                && (when diffType before.type_ after.type_ is
+                        Nothing ->
+                            False
+
+                        Just renamings ->
+                            let
+                                all =
+                                    Array.pushFirst { old = old.param, new = new.param } renamings
+                            in
+                            isRenaming all && renamedContext all before.context == renamedContext [] after.context
+                   )
+    in
+    (Array.length old.methods == Array.length new.methods) && allPairs sameMethod old.methods new.methods
+
+
+sameInstance : Docs.Instance -> Docs.Instance -> Bool
+sameInstance =
+    sameContext
+
+
+{-| A context as a set, each variable renamed as the types say it was. -}
+renamedContext : Array Renaming -> Array Docs.Constraint -> Dict String {}
+renamedContext renamings context =
+    let
+        renamed =
+            pairs renamings
+    in
+    Array.foldl (\c acc -> Dict.set (c.class ++ " " ++ (Dict.get c.var renamed |> Maybe.withDefault c.var)) {} acc) Dict.empty context
+
+
+-- TYPES
+
+
+{-| A variable of the old version's, and what is in its place in the new. -}
+type alias Renaming =
+    { old : String, new : String }
+
+
+pairs : Array Renaming -> Dict String String
+pairs =
+    Array.foldl (\r acc -> Dict.set r.old r.new acc) Dict.empty
+
+
+{-| What each variable of the old type is in the new, or `Nothing` when the
+types differ in more than their variables. -}
+diffType : Type -> Type -> Maybe (Array Renaming)
+diffType old new =
+    when { old = old, new = new } is
+        { old = Var before, new = Var after } ->
+            Just [ { old = before, new = after } ]
+
+        { old = Lambda before, new = Lambda after } ->
+            Maybe.map2 (\a b -> a ++ b)
+                (diffType before.argument after.argument)
+                (diffType before.result after.result)
+
+        { old = Type before, new = Type after } ->
+            if sameName before.name after.name then
+                diffTypes before.args after.args
+
+            else
+                Nothing
+
+        { old = Record before, new = Record after } ->
+            when { old = before.extension, new = after.extension } is
+                { old = Nothing, new = Nothing } ->
+                    diffFields before.fields after.fields
+
+                { old = Just oldExtension, new = Just newExtension } ->
+                    diffFields before.fields after.fields
+                        |> Maybe.map (Array.pushFirst { old = oldExtension, new = newExtension })
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+diffTypes : Array Type -> Array Type -> Maybe (Array Renaming)
+diffTypes old new =
+    if Array.length old /= Array.length new then
+        Nothing
+
+    else
+        Array.map2 diffType old new
+            |> Array.foldl (\found acc -> Maybe.map2 (\sofar more -> sofar ++ more) acc found) (Just [])
+
+
+{-| Very old documentation does not say a name's module. -}
+sameName : String -> String -> Bool
+sameName old new =
+    let
+        last name =
+            Array.last (String.split "." name)
+    in
+    if String.contains "." old && String.contains "." new then
+        old == new
+
+    else
+        last old == last new
+
+
+diffFields : Array { name : String, type_ : Type } -> Array { name : String, type_ : Type } -> Maybe (Array Renaming)
+diffFields old new =
+    let
+        oldFields =
+            Array.sortBy .name old
+
+        newFields =
+            Array.sortBy .name new
+    in
+    if Array.map .name oldFields /= Array.map .name newFields then
+        Nothing
+
+    else
+        diffTypes (Array.map .type_ oldFields) (Array.map .type_ newFields)
+
+
+{-| Whether each variable became one other, and no two the same. -}
+isRenaming : Array Renaming -> Bool
+isRenaming renamings =
+    let
+        became =
+            pairs renamings
+
+        names =
+            Dict.foldl (\_ name acc -> Dict.set name {} acc) Dict.empty became
+    in
+    Array.all (\r -> Dict.get r.old became == Just r.new) renamings
+        && (Dict.count names == Dict.count became)
+
+
+-- MAGNITUDE
+
+
+{-| -}
+magnitudeOf : PackageChanges -> Magnitude
+magnitudeOf changes =
+    Dict.foldl (\_ modul acc -> larger acc (moduleMagnitude modul))
+        (if not (Array.isEmpty changes.removed) then
+            Major
+
+         else if not (Array.isEmpty changes.added) then
+            Minor
+
+         else
+            Patch
+        )
+        changes.changed
+
+
+{-| -}
+moduleMagnitude : ModuleChanges -> Magnitude
+moduleMagnitude changes =
+    largest
+        [ sized unionMagnitude changes.unions
+        , sized (\_ _ -> Major) changes.aliases
+        , sized (\name _ -> Dict.get name changes.verdicts |> Maybe.map .magnitude |> Maybe.withDefault Major) changes.values
+        , sized (\_ _ -> Major) changes.binops
+        , sized (\_ _ -> Major) changes.classes
+        , sized (\_ -> instanceMagnitude) changes.instances
+        , if not (Array.isEmpty changes.targetsLost) then
+            Major
+
+          else if not (Array.isEmpty changes.targetsGained) then
+            Minor
+
+          else
+            Patch
+        ]
+
+
+{-| One removed is MAJOR and one added MINOR; what one that changed is, is
+asked. -}
+sized : (String -> { old : a, new : a } -> Magnitude) -> Changes a -> Magnitude
+sized changed changes =
+    Dict.foldl (\key c acc -> larger acc (changed key c))
+        (if not (Dict.isEmpty changes.removed) then
+            Major
+
+         else if not (Dict.isEmpty changes.added) then
+            Minor
+
+         else
+            Patch
+        )
+        changes.changed
+
+
+{-| A type that was opaque and shows its constructors is MINOR, as one that
+loses `@affine` is; anything else asks more of whoever uses it. -}
+unionMagnitude : String -> { old : Docs.Union, new : Docs.Union } -> Magnitude
+unionMagnitude _ { old, new } =
+    if Array.length old.args /= Array.length new.args then
+        Major
+
+    else if new.affine && not old.affine then
+        Major
+
+    else if not (sameContracts old new) then
+        Major
+
+    else if sameShape old new then
+        Minor
+
+    else if Array.isEmpty old.cases && not (Array.isEmpty new.cases) then
+        Minor
+
+    else
+        Major
+
+
+{-| One that asks something of its type's variables that it did not is
+MAJOR. -}
+instanceMagnitude : { old : Docs.Instance, new : Docs.Instance } -> Magnitude
+instanceMagnitude { old, new } =
+    when diffType old.type_ new.type_ is
+        Nothing ->
+            Major
+
+        Just renamings ->
+            let
+                asked =
+                    renamedContext renamings old.context
+            in
+            if Dict.all (\constraint _ -> Dict.member constraint asked) (renamedContext [] new.context) then
+                Minor
+
+            else
+                Major
+
+
+-- PRINTED
+
+
+{-| What `geng package diff` prints. -}
+toDoc : PackageChanges -> Doc
+toDoc changes =
+    if Array.isEmpty changes.added && Dict.isEmpty changes.changed && Array.isEmpty changes.removed then
+        words [ D.text "No API changes detected, so this is a", D.green (D.text "PATCH"), D.text "change." ]
+
+    else
+        let
+            modules title magnitude names =
+                if Array.isEmpty names then
+                    []
+
+                else
+                    [ chunk title magnitude (D.vcat (Array.map D.text names)) ]
+        in
+        D.vcat
+            ([ words [ D.text "This is a", D.green (D.text (magnitudeToString (magnitudeOf changes))), D.text "change." ]
+             , D.text ""
+             ]
+                ++ modules "ADDED MODULES" Minor changes.added
+                ++ modules "REMOVED MODULES" Major changes.removed
+                ++ Dict.foldl (\name modul acc -> Array.pushLast (chunk name (moduleMagnitude modul) (moduleDoc modul)) acc) [] changes.changed
+            )
+
+
+{-| `<+>` between each. -}
+words : Array Doc -> Doc
+words docs =
+    when Array.popFirst docs is
+        Just { first, rest } ->
+            Array.foldl (\doc acc -> D.spaceAppend acc doc) first rest
+
+        Nothing ->
+            D.empty
+
+
+{-| `<>` between each. -}
+joined : Array Doc -> Doc
+joined =
+    Array.foldl (\doc acc -> D.append acc doc) D.empty
+
+
+chunk : String -> Magnitude -> Doc -> Doc
+chunk title magnitude details =
+    D.vcat
+        [ D.dullcyan (words [ D.text "----", D.text title, D.text "-", D.text (magnitudeToString magnitude), D.text "----" ])
+        , D.text ""
+        , D.indent 4 details
+        , D.text ""
+        , D.text ""
+        ]
+
+
+type alias Printed =
+    { added : Array Doc, changed : Array Doc, removed : Array Doc }
+
+
+moduleDoc : ModuleChanges -> Doc
+moduleDoc changes =
+    let
+        plain entryDoc =
+            printed entryDoc (\_ -> [])
+
+        why name =
+            when Dict.get name changes.verdicts is
+                Just verdict ->
+                    Array.map (\reason -> D.indent 4 (RD.reflow reason)) verdict.reasons
+
+                Nothing ->
+                    []
+
+        all =
+            [ plain unionDoc changes.unions
+            , plain aliasDoc changes.aliases
+            , plain classDoc changes.classes
+            , plain (\_ -> instanceDoc) changes.instances
+            , plain binopDoc changes.binops
+            , printed valueDoc why changes.values
+            ]
+
+        section title entries =
+            when Array.flatten entries is
+                [] ->
+                    Nothing
+
+                docs ->
+                    Just (D.vcat (Array.pushFirst (D.text (title ++ ":")) docs))
+    in
+    [ section "Added" (Array.map .added all)
+    , section "Removed" (Array.map .removed all)
+    , section "Changed" (Array.map .changed all)
+    , targetsDoc "No longer builds for" "A program that uses this module and is built for one of these is now refused." changes.targetsLost
+    , targetsDoc "Now builds for" "A program that uses this module can now be built for these too." changes.targetsGained
+    ]
+        |> Array.mapAndKeepJust (\doc -> doc)
+        |> Array.intersperse (D.text "")
+        |> D.vcat
+
+
+targetsDoc : String -> String -> Array Target.Target -> Maybe Doc
+targetsDoc title why targets =
+    if Array.isEmpty targets then
+        Nothing
+
+    else
+        Just
+            (D.vcat
+                [ D.text (title ++ ":")
+                , D.indent 4 (D.text (String.join ", " (Array.map Target.toString targets)))
+                , D.indent 4 (RD.reflow why)
+                ]
+            )
+
+
+{-| The entries that were added, changed and removed, `why` under each that
+changed. -}
+printed : (String -> a -> Doc) -> (String -> Array Doc) -> Changes a -> Printed
+printed entryDoc why changes =
+    let
+        indented =
+            Dict.foldl (\key entry acc -> Array.pushLast (D.indent 4 (entryDoc key entry)) acc) []
+    in
+    { added = indented changes.added
+    , changed =
+        Dict.foldl
+            (\key c acc ->
+                Array.pushLast
+                    (D.vcat
+                        ([ D.append (D.text "  - ") (entryDoc key c.old)
+                         , D.append (D.text "  + ") (entryDoc key c.new)
+                         ]
+                            ++ why key
+                            ++ [ D.text "" ]
+                        )
+                    )
+                    acc
+            )
+            []
+            changes.changed
+    , removed = indented changes.removed
+    }
+
+
+typeDoc : Type -> Doc
+typeDoc =
+    Docs.typeToDoc RT.None
+
+
+unionDoc : String -> Docs.Union -> Doc
+unionDoc name union =
+    let
+        setup =
+            words
+                (Array.pushFirst
+                    (D.text
+                        (if union.affine then
+                            "@affine type"
+
+                         else
+                            "type"
+                        )
+                    )
+                    (Array.map D.text (Array.pushFirst name union.args))
+                )
+
+        ctorDoc i ctor =
+            D.spaceAppend
+                (D.text
+                    (if i == 0 then
+                        "="
+
+                     else
+                        "|"
+                    )
+                )
+                (typeDoc (Type { name = ctor.name, args = ctor.args }))
+
+        contractDoc contract =
+            D.vcat
+                (Array.map
+                    (\n -> D.indent 4 (words [ D.text "--", D.text contract.ctor, D.text n.name, D.text "where", RD.fromChars n.predicate ]))
+                    contract.named
+                )
+    in
+    D.vcat
+        (Array.pushFirst
+            (D.hang 4 (D.sep (Array.pushFirst setup (Array.indexedMap ctorDoc union.cases))))
+            (Array.map contractDoc union.contracts)
+        )
+
+
+classDoc : String -> Docs.Class -> Doc
+classDoc name class =
+    let
+        methodDoc method =
+            D.hang 4 (D.sep [ D.text (method.name ++ " :"), D.append (contextDoc method.context) (typeDoc method.type_) ])
+    in
+    D.hang 4 (D.vcat (Array.pushFirst (D.text ("class " ++ name ++ " " ++ class.param ++ " where")) (Array.map methodDoc class.methods)))
+
+
+instanceDoc : Docs.Instance -> Doc
+instanceDoc instance_ =
+    words
+        [ D.text "instance"
+        , D.append (contextDoc instance_.context) (D.text instance_.class)
+        , Docs.typeToDoc RT.App instance_.type_
+        ]
+
+
+aliasDoc : String -> Docs.Alias -> Doc
+aliasDoc name alias_ =
+    let
+        declaration =
+            D.text (String.join " " ([ "type", "alias", name ] ++ alias_.args ++ [ "=" ]))
+
+        elementDoc e =
+            words [ D.text "--", D.text e.field, D.text "element", D.text e.named.name, D.text "where", RD.fromChars e.named.predicate ]
+    in
+    D.hang 4 (D.sep ([ declaration, signatureDoc alias_.named alias_.type_ ] ++ Array.map elementDoc alias_.elements))
+
+
+valueDoc : String -> Docs.Value -> Doc
+valueDoc name value =
+    D.vcat
+        (Array.pushFirst
+            (D.hang 4 (D.sep [ D.text (name ++ " :"), D.append (contextDoc value.context) (signatureDoc value.named value.type_) ]))
+            (Array.map (\fact -> D.indent 4 (D.spaceAppend (D.text "--") (D.text (Docs.factWords fact)))) value.facts)
+        )
+
+
+binopDoc : String -> Docs.Binop -> Doc
+binopDoc name binop =
+    let
+        associativity =
+            when binop.associativity is
+                Can.Left ->
+                    "left"
+
+                Can.Non ->
+                    "non"
+
+                Can.Right ->
+                    "right"
+    in
+    D.spaceAppend (D.text ("(" ++ name ++ ") :"))
+        (joined
+            [ contextDoc binop.context
+            , typeDoc binop.type_
+            , D.black (D.text ("    (" ++ associativity ++ "/" ++ String.fromInt binop.precedence ++ ")"))
+            ]
+        )
+
+
+{-| A signature's constraints as they are written before it, or nothing. -}
+contextDoc : Array Docs.Constraint -> Doc
+contextDoc context =
+    let
+        one c =
+            c.class ++ " " ++ c.var
+    in
+    when context is
+        [] ->
+            D.empty
+
+        [ only ] ->
+            D.text (one only ++ " => ")
+
+        _ ->
+            D.text ("(" ++ String.join ", " (Array.map one context) ++ ") => ")
+
+
+{-| A type with the names its signature gives, each with its predicate as
+written: what a caller is asked and what it is given. -}
+signatureDoc : Array Docs.Named -> Type -> Doc
+signatureDoc named =
+    place named [] RT.None
+
+
+place : Array Docs.Named -> Array Can.RefinementStep -> RT.Context -> Type -> Doc
+place named path context tipe =
+    when Array.findFirst (\n -> n.path == path) named is
+        Just found ->
+            let
+                n =
+                    found.value
+            in
+            joined
+                [ D.text
+                    (if n.taken then
+                        "(taken "
+
+                     else
+                        "("
+                    )
+                , words [ D.text n.name, D.text ":", inner named path RT.None tipe ]
+                , if String.isEmpty n.predicate then
+                    D.empty
+
+                  else
+                    D.spaceAppend (D.text " where") (RD.fromChars n.predicate)
+                , D.text ")"
+                ]
+
+        Nothing ->
+            inner named path context tipe
+
+
+inner : Array Docs.Named -> Array Can.RefinementStep -> RT.Context -> Type -> Doc
+inner named path context tipe =
+    let
+        at step =
+            Array.pushLast step path
+
+        isNamed step =
+            Array.any (\n -> n.path == at step) named
+
+        below =
+            Array.any (\n -> Array.length n.path > Array.length path && Array.takeFirst (Array.length path) n.path == path) named
+    in
+    when tipe is
+        Lambda f ->
+            if below then
+                lambda context (place named (at (Can.Arg 0)) RT.Func f.argument) (parts named path 1 f.result)
+
+            else
+                Docs.typeToDoc context tipe
+
+        Type { name, args = [ element ] } ->
+            if isNamed Can.Element then
+                RT.apply context (D.text name) [ place named (at Can.Element) RT.App element ]
+
+            else
+                Docs.typeToDoc context tipe
+
+        Type { name, args = [ key, value ] } ->
+            if isNamed Can.Key || isNamed Can.Element then
+                RT.apply context (D.text name) [ place named (at Can.Key) RT.App key, place named (at Can.Element) RT.App value ]
+
+            else
+                Docs.typeToDoc context tipe
+
+        _ ->
+            Docs.typeToDoc context tipe
+
+
+lambda : RT.Context -> Doc -> Array Doc -> Doc
+lambda context argument others =
+    when Array.popFirst others is
+        Just { first, rest } ->
+            RT.lambda context argument first rest
+
+        Nothing ->
+            argument
+
+
+{-| A function's arguments from the `index`th, and its result. -}
+parts : Array Docs.Named -> Array Can.RefinementStep -> Int -> Type -> Array Doc
+parts named path index tipe =
+    when tipe is
+        Lambda f ->
+            Array.pushFirst
+                (place named (Array.pushLast (Can.Arg index) path) RT.Func f.argument)
+                (parts named path (index + 1) f.result)
+
+        _ ->
+            [ place named (Array.pushLast Can.Result path) RT.Func tipe ]

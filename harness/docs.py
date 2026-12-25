@@ -145,12 +145,12 @@ def dependencies(path: Path, known: dict[str, Path], seen: set[str]) -> set[str]
     return seen
 
 
-def docs(work: Path) -> tuple[int, str, dict | None]:
+def docs(work: Path, *args: str) -> tuple[int, str, dict | None]:
     """`geng generate docs` in `work`: its exit status, its output, and the JSON."""
     out = work / "docs.json"
     out.unlink(missing_ok=True)
     p = subprocess.run(
-        ["node", str(FORK / "app"), "generate", "docs", f"--output={out}"],
+        ["node", str(FORK / "app"), "generate", "docs", f"--output={out}", *args],
         cwd=work,
         env=env(),
         capture_output=True,
@@ -287,13 +287,10 @@ def project(found: dict) -> str:
     return "".join(line + "\n" for line in lines)
 
 
-def fixture(case: Path) -> tuple[bool, str]:
-    """Whether `geng generate docs` did what the case's kind asks, and its output."""
-    work = WORK / "fixtures" / case.parent.name / case.name
-    shutil.rmtree(work, ignore_errors=True)
-    shutil.copytree(case / "src", work / "src")
+def manifest(case: Path) -> str:
+    """A fixture's `geng.toml`, which exposes every module it has."""
     modules = sorted(str(p.relative_to(case / "src").with_suffix("")).replace("/", ".") for p in (case / "src").rglob("*.geng"))
-    (work / "geng.toml").write_text(
+    return (
         "[package]\n"
         f'name = "github.com/geng-language/docs-{case.name}"\n'
         'version = "1.0.0"\n'
@@ -302,11 +299,17 @@ def fixture(case: Path) -> tuple[bool, str]:
         f'geng = "{GENG_RANGE}"\n\n'
         "[platform]\n"
         + ((case / "platform.txt").read_text() if (case / "platform.txt").exists() else 'runtime = "any"\n')
-        + "\n"
-
-        "[modules]\n"
+        + "\n[modules]\n"
         f"exposed = {json.dumps(modules)}\n"
     )
+
+
+def fixture(case: Path) -> tuple[bool, str]:
+    """Whether `geng generate docs` did what the case's kind asks, and its output."""
+    work = WORK / "fixtures" / case.parent.name / case.name
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(case / "src", work / "src")
+    (work / "geng.toml").write_text(manifest(case))
     status, output, found = docs(work)
     if case.parent.name == "accept":
         if status != 0:
@@ -315,6 +318,12 @@ def fixture(case: Path) -> tuple[bool, str]:
         if recorded.exists() and json.loads(recorded.read_text()) != found:
             return False, "docs.json is not the recorded one:\n" + json.dumps(found, indent=1, ensure_ascii=False)
         return True, project(found)
+    # the same refusal as JSON, which a source line quoted in it must not break
+    _, reported, _ = docs(work, "--report=json")
+    try:
+        json.loads(reported)
+    except json.JSONDecodeError as problem:
+        return False, f"--report=json is not JSON: {problem}\n{reported}"
     return status != 0, output.replace(str(work), "<case>")
 
 

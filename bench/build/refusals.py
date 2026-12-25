@@ -14,6 +14,9 @@ The ones named `built-` are not refused, and hold the front to saying so.
 """
 
 from dataclasses import dataclass, field
+from pathlib import Path
+
+import docs
 
 MAIN = 'module {name} exposing (main)\n\nimport Console\nimport Task exposing (Task)\n\n\nmain : Task Never {{}}\nmain =\n    Console.write "hello\\n"\n'
 VALUE = "module {name} exposing (one)\n\n\none : Int\none =\n    1\n"
@@ -26,6 +29,8 @@ TODO = 'module {name} exposing (one)\n\n\none : Int\none =\n    Debug.todo "late
 DOCUMENTED = 'module {name} exposing (now)\n\n{{-| A clock.\n\n@docs now\n-}}\n\nimport Task exposing (Task)\n\n\n{{-| The time. -}}\n@extern(js, "Clock", "now")\nnow : Task x Float\n'
 EXTERN = 'module {name} exposing (now)\n\nimport Task exposing (Task)\n\n\n@extern(js, "Clock", "now")\nnow : Task x Float\n'
 EXTERN_ERLANG = 'module {name} exposing (ticks)\n\nimport Task exposing (Task)\n\n\n@extern(erlang, "clock", "ticks")\nticks : Task x Int\n'
+BY_PATTERN = MAIN.replace("(main)", "(main, one)").replace("import Console\n", "import Clock\nimport Console\n") + "\n\none : Clock.Tick -> Int\none tick =\n    when tick is\n        Clock.Tick ->\n            1\n\n        Clock.Tock ->\n            2\n"
+TICKS = EXTERN.replace("(now)", "(Tick(..), now)") + "\n\ntype Tick\n    = Tick\n    | Tock\n"
 
 
 def application(runtime: str = "node", target: str = "", deps: tuple[str, ...] = (), beside: tuple[str, ...] = ()) -> str:
@@ -133,6 +138,8 @@ REFUSALS = [
     app("js-no-mains", {"Main": VALUE, "Other": VALUE, "Third": MAIN}, ["make", "Main", "Other", "Third", "--output=out.js"]),
     app("optimize-debug", {"Main": DEBUG, "Other": TODO}, ["make", "Main", "Other", "--optimize", NULL]),
     with_dependency("optimize-debug-in-a-path", ("Lib",), {"Lib": DEBUG}, args=("make", "Main", "--optimize", NULL)),
+    # Clock is reached by a pattern alone (D320), which the front once missed
+    app("target-by-pattern", {"Main": BY_PATTERN, "Clock": TICKS}, ["make", "Main", "--output=out"], runtime="beam", target="beam"),
     app("beam-many-mains", {"Main": MAIN, "Other": MAIN, "Third": MAIN}, ["make", "Main", "Other", "Third", "--output=out"], runtime="beam", target="beam"),
     app("beam-nothing", {"Main": NOTHING, "Other": NOTHING}, ["make", "Main", "Other", "--output=out"], runtime="beam", target="beam"),
     app("host-many", {"Main": VALUE, "Other": VALUE, "Third": VALUE}, ["make", "Main", "Other", "Third", "--output=out"], runtime="host", target="native"),
@@ -189,3 +196,13 @@ REFUSALS = [
     app("built-host", {"Main": VALUE}, ["make", "Main", "--output=out"], runtime="host", target="native"),
     own_package("built-package", ("Lib",), {"Lib": EXTERN, "Inside": VALUE}, ["make"], target='["js", "wasm"]'),
 ]
+
+
+def fixture(case: Path) -> Refusal:
+    """One of `corpus/docs/`, refused or not, as `harness/docs.py` builds it
+    (docs/m4-self-host.md §SH70)."""
+    files = {f"project/{p.relative_to(case)}": p.read_text() for p in sorted((case / "src").rglob("*.geng"))}
+    return Refusal(f"docs-{case.parent.name}-{case.name}", {"project/geng.toml": docs.manifest(case), **files}, ["generate", "docs", "--output=docs.json"])
+
+
+REFUSALS += [fixture(case) for kind in ("accept", "reject") for case in sorted((docs.REPO / "corpus" / "docs" / kind).iterdir())]

@@ -225,6 +225,7 @@ harness and `geng profile` set some.
 | `GENG_EXTERN_BODIES` | `1` | Compile externs as their Geng bodies (D225). |
 | `GENG_WIRE` | `1` | Round-trip every module through the wire format (D90). |
 | `GENG_WIRE_READ` | file | Decode one wire file, print it, and exit. |
+| `GENG_DIFF_DOCS` | file | Compare pairs of `docs.json`, a line of four paths each, and exit (`m4-self-host.md` §SH70). |
 | `GENG_STAGE_READ` | `stage:dir` | Start the build at a stage. A malformed value is fatal. |
 | `GENG_STAGE_WRITE` | `stage:dir` | Stop after a stage and write it. |
 | `GENG_CORE_LINT` | non-empty | Lint the Core between passes. |

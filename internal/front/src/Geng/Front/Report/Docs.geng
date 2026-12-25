@@ -1,0 +1,266 @@
+module Geng.Front.Report.Docs exposing (toReports)
+
+{-| The reports of a gap in a package's documentation,
+`Reporting/Error/Docs.hs`'s `toReports` and everything under it (geng-lang
+`m4-self-host.md` §SH70). Generated from the Haskell by
+`scripts/front-reports.py docs`, and not edited by hand.
+
+@docs toReports
+
+-}
+
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Docs as E
+import Geng.Front.Parser.Error as PE
+import Geng.Front.Report exposing (Region, Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Syntax as Syntax
+
+
+{-| The reports of what refuses a module's documentation. -}
+toReports : Code.Source -> E.Error -> Array Report
+toReports source err =
+    when err is
+        E.NoDocs region ->
+            [ { title = "NO DOCS"
+              , region = region
+              , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before = RD.reflow "You must have a documentation comment between the module declaration and the imports."
+                        , after = D.empty
+                        }
+              }
+            ]
+
+        E.ImplicitExposing region ->
+            [ { title = "IMPLICIT EXPOSING"
+              , region = region
+              , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before = RD.reflow "I need you to be explicit about what this module exposes:"
+                        , after =
+                            RD.reflow
+                                "A great API usually hides some implementation details, so it is rare that everything in the file should be exposed. And requiring package authors to be explicit about this is a way of adding another quality check before code gets published. So as you write out the public API, ask yourself if it will be easy to understand as people read the documentation!"
+                        }
+              }
+            ]
+
+        E.SyntaxProblem problem ->
+            [ toSyntaxProblemReport source problem ]
+
+        E.NameProblems problems ->
+            Array.map (toNameProblemReport source) problems
+
+        E.DefProblems problems ->
+            Array.map (toDefProblemReport source) problems
+
+
+toSyntaxProblemReport : Code.Source -> E.SyntaxProblem -> Report
+toSyntaxProblemReport source problem =
+    let
+        toSyntaxReport row col details =
+            let
+                region =
+                    toRegion row col
+            in
+            { title = "PROBLEM IN DOCS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "I was partway through parsing your module documentation, but I got stuck here:"
+                    , after = RD.stack [ RD.reflow details ]
+                    }
+            }
+    in
+    when problem is
+        E.Op { row = row, col = col } ->
+            toSyntaxReport
+                row
+                col
+                "I am trying to parse an operator like (+) or (*) but something is going wrong."
+
+        E.OpBad { row = row, col = col } ->
+            toSyntaxReport
+                row
+                col
+                "I am trying to parse an operator like (+) or (*) but it looks like you are using a reserved symbol in this case."
+
+        E.Name { row = row, col = col } ->
+            toSyntaxReport row col "I was expecting to see the name of another exposed value from this module."
+
+        E.Space { space = space, row = row, col = col } ->
+            Syntax.toSpaceReport source space row col
+
+        E.Comma { row = row, col = col } ->
+            toSyntaxReport row col "I was expecting to see a comma next."
+
+        E.BadEnd { row = row, col = col } ->
+            toSyntaxReport row col "I am not really sure what I am getting stuck on though."
+
+
+toRegion : Int -> Int -> Region
+toRegion row col =
+    let
+        pos =
+            { row = row
+            , col = col
+            }
+    in
+    { start = pos
+    , end = pos
+    }
+
+
+toNameProblemReport : Code.Source -> E.NameProblem -> Report
+toNameProblemReport source problem =
+    when problem is
+        E.NameDuplicate { name = name, first = r1, second = r2 } ->
+            { title = "DUPLICATE DOCS"
+            , region = r2
+            , message =
+                Code.toPair
+                    source
+                    r1
+                    r2
+                    { oneStart =
+                        RD.reflow
+                            ("There can only be one `" ++ name ++ "` in your module documentation, but it is listed twice:")
+                    , oneEnd = D.text "Remove one of them!"
+                    }
+                    { twoStart =
+                        RD.reflow
+                            ("There can only be one `" ++ name ++ "` in your module documentation, but I see two. One here:")
+                    , twoMiddle = D.text "And another one over here:"
+                    , twoEnd = D.text "Remove one of them!"
+                    }
+            }
+
+        E.NameOnlyInDocs { name = name, region = region } ->
+            { title = "DOCS MISTAKE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("I do not see `" ++ name ++ "` in the `exposing` list, but it is in your module documentation:")
+                    , after =
+                        RD.reflow
+                            ("Does it need to be added to the `exposing` list as well? Or maybe you removed `"
+                                ++ name
+                                ++ "` and forgot to delete it here?"
+                            )
+                    }
+            }
+
+        E.NameOnlyInExports { name = name, region = region } ->
+            { title = "DOCS MISTAKE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("I do not see `" ++ name ++ "` in your module documentation, but it is in your `exposing` list:")
+                    , after =
+                        RD.stack
+                            [ RD.reflow ("Add a line like `@docs " ++ name ++ "` to your module documentation!")
+                            , RD.link "Note" "See" "docs" "for more guidance on writing high quality docs."
+                            ]
+                    }
+            }
+
+
+toDefProblemReport : Code.Source -> E.DefProblem -> Report
+toDefProblemReport source problem =
+    when problem is
+        E.NoComment { name = name, region = region } ->
+            { title = "NO DOCS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("The `" ++ name ++ "` definition does not have a documentation comment.")
+                    , after =
+                        RD.stack
+                            [ RD.reflow "Add documentation with nice examples of how to use it!"
+                            , RD.link
+                                "Note"
+                                "Read"
+                                "docs"
+                                "for more advice on writing great docs. There are a couple important tricks!"
+                            ]
+                    }
+            }
+
+        E.InstanceNoComment { class = className, type_ = typeName2, region = region } ->
+            { title = "NO DOCS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This `" ++ className ++ "` instance for `" ++ typeName2 ++ "` does not have a documentation comment.")
+                    , after =
+                        RD.reflow
+                            "An instance someone wrote can mean anything its author chose, so a reader needs to be told what it does: what two values it calls equal, or what order it puts them in. Put a {-| -} comment just above the `instance` line."
+                    }
+            }
+
+        E.NoOrdering { type_ = typeName2, region = region } ->
+            { title = "NO ORDERING"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The `" ++ typeName2 ++ "` type derives `Ord`, and its documentation does not say what order that is.")
+                    , after =
+                        RD.reflow
+                            "Its constructors are not exposed, so a reader cannot see the structure the derived order follows. Add a line to the type's documentation comment that starts with `Ordering:` and says it, such as `Ordering: earlier times are less.`"
+                    }
+            }
+
+        E.NoAnnotation { name = name, region = region } ->
+            { title = "NO TYPE ANNOTATION"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("The `" ++ name ++ "` definition does not have a type annotation.")
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                "I use the type variable names from your annotations when generating docs. So if you say `Html msg` in your type annotation, I can use `msg` in the docs and make them a bit clearer. So add an annotation and try to use nice type variables!"
+                            , RD.link
+                                "Note"
+                                "Read"
+                                "docs"
+                                "for more advice on writing great docs. There are a couple important tricks!"
+                            ]
+                    }
+            }

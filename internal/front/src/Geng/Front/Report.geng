@@ -36,6 +36,7 @@ otherwise (`toPlain`).
 -}
 
 import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Json as J
 import Geng.Front.Report.Doc as RD
 
 
@@ -170,9 +171,9 @@ compileErrorsJson modules =
 moduleJson : Module -> String
 moduleJson m =
     "{\"path\":"
-        ++ jsonString m.absolutePath
+        ++ J.string m.absolutePath
         ++ ",\"name\":"
-        ++ jsonString m.name
+        ++ J.string m.name
         ++ ",\"problems\":["
         ++ String.join "," (Array.map reportJson m.reports)
         ++ "]}"
@@ -181,7 +182,7 @@ moduleJson m =
 reportJson : Report -> String
 reportJson report =
     "{\"title\":"
-        ++ jsonString report.title
+        ++ J.string report.title
         ++ ",\"region\":{\"start\":{\"line\":"
         ++ String.fromInt report.region.start.row
         ++ ",\"column\":"
@@ -191,36 +192,8 @@ reportJson report =
         ++ ",\"column\":"
         ++ String.fromInt report.region.end.col
         ++ "}},\"message\":["
-        ++ jsonString (RD.encode report.message)
+        ++ J.string (RD.encode report.message)
         ++ "]}"
-
-
-{-| `Json.Encode.chars`: only a carriage return, a newline, a quote and a
-backslash are escaped. -}
-jsonString : String -> String
-jsonString string =
-    "\""
-        ++ String.foldl
-            (\c acc ->
-                when c is
-                    '\r' ->
-                        acc ++ "\\r"
-
-                    '\n' ->
-                        acc ++ "\\n"
-
-                    '"' ->
-                        acc ++ "\\\""
-
-                    '\\' ->
-                        acc ++ "\\\\"
-
-                    _ ->
-                        String.pushLast c acc
-            )
-            ""
-            string
-        ++ "\""
 
 
 -- A BUILD THAT IS REFUSED
@@ -302,11 +275,11 @@ exitJson exit =
 
         Titled { title, path, message } ->
             "{\"type\":\"error\",\"path\":"
-                ++ (path |> Maybe.map jsonString |> Maybe.withDefault "null")
+                ++ (path |> Maybe.map J.string |> Maybe.withDefault "null")
                 ++ ",\"title\":"
-                ++ jsonString title
+                ++ J.string title
                 ++ ",\"message\":["
-                ++ jsonString (RD.encode message)
+                ++ J.string (RD.encode message)
                 ++ "]}"
 
 

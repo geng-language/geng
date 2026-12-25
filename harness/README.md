@@ -654,7 +654,7 @@ gate writes (`runtime = "any"`, or a case's `platform.txt`): an `accept/`
 case's module targets, classes, instances (each with its origin,
 `implicit`, `derive` or `written`), contexts and operators must read exactly
 its `expected.txt`, and a `reject/` case must be refused with exactly its
-`expected.txt`. `--show CASE` prints either as it is now, and `--no-standard`
+`expected.txt`, and with a report that parses under `--report=json` too. `--show CASE` prints either as it is now, and `--no-standard`
 runs the fixtures alone.
 
 It holds `geng doc`, the reader, too (§DC16). `corpus/doc/packages/` holds

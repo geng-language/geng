@@ -3,12 +3,14 @@
 module Package.Diff
   ( Flags (..),
     run,
+    pairs,
   )
 where
 
 import AST.Canonical qualified as Can
 import Build qualified
 import Command qualified
+import Data.ByteString qualified as BS
 import Data.List qualified as List
 import Data.Map (Map)
 import Data.Map qualified as Map
@@ -20,6 +22,8 @@ import Deps.Diff (Changes (..), ModuleChanges (..), PackageChanges (..))
 import Deps.Diff qualified as DD
 import Deps.Refinements qualified as Refinements
 import Gren.Compiler.Type qualified as Type
+import Json.Decode qualified as Json
+import System.IO qualified as IO
 import Gren.Details qualified as Details
 import Gren.Docs qualified as Docs
 import Gren.Magnitude qualified as M
@@ -91,6 +95,44 @@ writeDiff verdicts oldDocs newDocs =
   let changes = DD.diff verdicts oldDocs newDocs
       localizer = L.fromNames (Map.union oldDocs newDocs)
    in Task.io $ Help.toStdout $ toDoc localizer changes <> "\n"
+
+-- | @GENG_DIFF_DOCS=file@ (geng-lang @m4-self-host.md@ §SH70): each line of
+-- @file@ has four paths between tabs, an old @docs.json@, a new one, the
+-- checker's verdicts and the file to write. That file gets a line for each
+-- value the types cannot decide, an empty one, and the diff in color, or
+-- @refused@ when either is not a @docs.json@. It is what the front end written in Geng is held to, and it goes with this
+-- compiler.
+pairs :: FilePath -> IO ()
+pairs file =
+  do
+    text <- readFile file
+    mapM_ (one . fields) (lines text)
+  where
+    fields l =
+      case break (== '\t') l of
+        (field, _ : rest) -> field : fields rest
+        (field, []) -> [field]
+
+    one paths =
+      case paths of
+        [old, new, given, out] ->
+          do
+            oldDocs <- Json.fromByteString Docs.decoder <$> BS.readFile old
+            newDocs <- Json.fromByteString Docs.decoder <$> BS.readFile new
+            verdicts <- Refinements.parseVerdicts <$> readFile given
+            IO.withFile out IO.WriteMode $ \handle ->
+              case (oldDocs, newDocs) of
+                (Right before, Right after) ->
+                  do
+                    mapM_
+                      (\(home, name) -> IO.hPutStrLn handle (Name.toChars home ++ " " ++ Name.toChars name))
+                      (DD.refinementCandidates before after)
+                    IO.hPutStrLn handle ""
+                    D.toAnsi handle (toDoc (L.fromNames (Map.union before after)) (DD.diff verdicts before after) <> "\n")
+                _ ->
+                  IO.hPutStrLn handle "refused"
+        _ ->
+          error ("GENG_DIFF_DOCS: not four paths: " ++ show paths)
 
 -- TO DOC
 

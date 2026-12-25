@@ -1,0 +1,1991 @@
+module Geng.Front.Docs exposing
+    ( Alias
+    , Binop
+    , Class
+    , Constraint
+    , DefProblem(..)
+    , Documentation
+    , Error(..)
+    , Fact(..)
+    , Instance
+    , Method
+    , Module
+    , NameProblem(..)
+    , Named
+    , Origin(..)
+    , Reach
+    , SyntaxProblem(..)
+    , Targets
+    , Type(..)
+    , Union
+    , Value
+    , decode
+    , encode
+    , factWords
+    , fromModule
+    , fromModuleLenient
+    , reach
+    , typeToDoc
+    , typeToString
+    , withFacts
+    , withTargets
+    )
+
+{-| A module's documentation, made from its canonical form, and `docs.json`,
+written and read: the binary's `Gren/Docs.hs` (geng-lang
+`m4-self-host.md` §SH70).
+
+Publishing refuses a module whose documentation has a gap (`fromModule`),
+and reading never does (`fromModuleLenient`, `geng-doc.md` §DC15.3). The
+targets each module serves and the ownership facts are added afterwards,
+since neither is in the canonical form.
+
+A comment is its text, where the binary holds it escaped for JSON; both
+write the same bytes.
+
+@docs Documentation, Module, Union, Alias, Value, Binop, Class, Method, Instance, Origin, Constraint, Named, Type
+
+@docs fromModule, fromModuleLenient, Error, SyntaxProblem, NameProblem, DefProblem
+
+@docs Targets, Reach, reach, withTargets
+
+@docs Fact, withFacts, factWords
+
+@docs encode, decode, typeToString, typeToDoc
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Front.Canonical as Can exposing (Region)
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Json as J
+import Geng.Front.Parser.Error as E
+import Geng.Front.Parser.Primitives as P
+import Geng.Front.Parser.Space as Space
+import Geng.Front.Parser.Symbol as Symbol
+import Geng.Front.Parser.Type as PType
+import Geng.Front.Parser.Variable as Variable
+import Geng.Front.Report.Type as RT
+import Geng.Front.Src as Src
+import Geng.Front.Target as Target
+import Json.Decode as Decode exposing (Decoder)
+import UInt8
+
+
+{-| A package's exposed modules, by name. -}
+type alias Documentation =
+    Dict String Module
+
+
+{-| `measures` has each exposed `@measure`'s declaration as written, since a
+refinement that names one means what the measure's text says. `instances`
+are those a reader of the package can meet, in their keys' order. `targets`
+is `Nothing` until `withTargets`, and in an old `docs.json`. -}
+type alias Module =
+    { name : String
+    , comment : String
+    , unions : Dict String Union
+    , aliases : Dict String Alias
+    , values : Dict String Value
+    , binops : Dict String Binop
+    , measures : Dict String String
+    , classes : Dict String Class
+    , instances : Array Instance
+    , targets : Maybe Targets
+    }
+
+
+{-| A type as the documentation writes it, each name qualified by its
+module. -}
+type Type
+    = Lambda { argument : Type, result : Type }
+    | Var String
+    | Type { name : String, args : Array Type }
+    | Record { fields : Array { name : String, type_ : Type }, extension : Maybe String }
+
+
+{-| `cases` is empty for a type whose constructors are not exposed, and
+`contracts` lists only the constructors that have one. -}
+type alias Union =
+    { comment : String
+    , args : Array String
+    , cases : Array { name : String, args : Array Type }
+    , affine : Bool
+    , contracts : Array { ctor : String, named : Array Named }
+    }
+
+
+{-| `named` is a refined alias's name and predicate, at the empty path, and
+`elements` the elements its record's fields name. -}
+type alias Alias =
+    { comment : String
+    , args : Array String
+    , type_ : Type
+    , named : Array Named
+    , elements : Array { field : String, named : Named }
+    }
+
+
+{-| -}
+type alias Value =
+    { comment : String
+    , type_ : Type
+    , named : Array Named
+    , facts : Array Fact
+    , context : Array Constraint
+    }
+
+
+{-| `method` is the class method the operator names, when it names one. -}
+type alias Binop =
+    { comment : String
+    , type_ : Type
+    , associativity : Can.Associativity
+    , precedence : Int
+    , context : Array Constraint
+    , method : Maybe { class : String, name : String }
+    }
+
+
+{-| -}
+type alias Class =
+    { comment : String
+    , param : String
+    , methods : Array Method
+    }
+
+
+{-| `context` has the constraints beyond the class's own. -}
+type alias Method =
+    { name : String
+    , type_ : Type
+    , context : Array Constraint
+    , comment : String
+    }
+
+
+{-| -}
+type alias Instance =
+    { class : String
+    , type_ : Type
+    , context : Array Constraint
+    , origin : Origin
+    , comment : Maybe String
+    }
+
+
+{-| How an instance came to be: a type's own structure, `@derive` on a type
+whose constructors are not exposed, or written. -}
+type Origin
+    = Implicit
+    | Derive
+    | Written
+
+
+{-| A class by its public name, and the variable it constrains. -}
+type alias Constraint =
+    { class : String, var : String }
+
+
+{-| A name a signature gives an argument or its result, where in the type it
+is, and its predicate as written, empty when it has none. -}
+type alias Named =
+    { path : Array Can.RefinementStep
+    , name : String
+    , predicate : String
+    , taken : Bool
+    }
+
+
+{-| Why a module's documentation is refused. -}
+type Error
+    = NoDocs Region
+    | ImplicitExposing Region
+    | SyntaxProblem SyntaxProblem
+    | NameProblems (Array NameProblem)
+    | DefProblems (Array DefProblem)
+
+
+{-| -}
+type SyntaxProblem
+    = Op { row : Int, col : Int }
+    | OpBad { op : E.BadOperator, row : Int, col : Int }
+    | Name { row : Int, col : Int }
+    | Space { space : E.Space, row : Int, col : Int }
+    | Comma { row : Int, col : Int }
+    | BadEnd { row : Int, col : Int }
+
+
+{-| -}
+type NameProblem
+    = NameDuplicate { name : String, first : Region, second : Region }
+    | NameOnlyInDocs { name : String, region : Region }
+    | NameOnlyInExports { name : String, region : Region }
+
+
+{-| -}
+type DefProblem
+    = NoComment { name : String, region : Region }
+    | NoAnnotation { name : String, region : Region }
+    | InstanceNoComment { class : String, type_ : String, region : Region }
+    | NoOrdering { type_ : String, region : Region }
+
+
+-- FROM A MODULE
+
+
+{-| The documentation, or every gap in it. -}
+fromModule : Can.Module -> Result Error Module
+fromModule modul =
+    when modul.exports is
+        Can.ExportEverything region ->
+            -- canonicalize refuses such a header before this is asked
+            Err (ImplicitExposing region)
+
+        Can.Export exports ->
+            when modul.docs is
+                Can.NoDocs region ->
+                    Err (NoDocs region)
+
+                Can.YesDocs docs ->
+                    parseOverview docs.overview
+                        |> Result.andThen (checkNames exports)
+                        |> Result.andThen
+                            (\_ ->
+                                let
+                                    built =
+                                        build False exports docs modul
+                                in
+                                if Array.isEmpty built.problems then
+                                    Ok built.modul
+
+                                else
+                                    Err (DefProblems built.problems)
+                            )
+
+
+{-| The documentation with its gaps left empty: a missing comment is no
+words, and an exposed value with no annotation is left out. -}
+fromModuleLenient : Can.Module -> Module
+fromModuleLenient modul =
+    let
+        exports =
+            when modul.exports is
+                Can.ExportEverything _ ->
+                    []
+
+                Can.Export some ->
+                    some
+
+        docs =
+            when modul.docs is
+                Can.NoDocs _ ->
+                    { overview = { bytes = "", offset = 0, length = 0, row = 0, col = 0 }, named = [], regioned = [] }
+
+                Can.YesDocs some ->
+                    some
+    in
+    (build True exports docs modul).modul
+
+
+-- THE `@docs` LINES
+
+
+{-| The names the module's comment lists, in order. -}
+parseOverview : Can.DocComment -> Result Error (Array (Can.Located String))
+parseOverview comment =
+    P.fromSnippet (chompOverview [])
+        (\row col -> BadEnd { row = row, col = col })
+        { src = commentBytes comment, offset = 0, length = comment.length, row = comment.row, col = comment.col }
+        |> Result.mapError SyntaxProblem
+
+
+chompOverview : Array (Can.Located String) -> P.Parser SyntaxProblem (Array (Can.Located String))
+chompOverview names =
+    P.await chompUntilDocs <| \isDocs ->
+        if isDocs then
+            Space.chomp space
+                |> P.skip (chompDocs names)
+                |> P.andThen chompOverview
+
+        else
+            P.succeed names
+
+
+chompDocs : Array (Can.Located String) -> P.Parser SyntaxProblem (Array (Can.Located String))
+chompDocs names =
+    P.await (P.addLocation (P.oneOf name_ [ Variable.lower name_, Variable.upper name_, chompOperator ])) <| \name ->
+        let
+            with =
+                Array.pushLast name names
+        in
+        Space.chomp space
+            |> P.skip
+                (P.oneOfWithFallback
+                    [ P.await P.getPosition <| \pos ->
+                        Space.checkIndent pos comma
+                            |> P.skip (P.word1 0x2C comma)
+                            |> P.skip (Space.chomp space)
+                            |> P.skip (P.succeed {} |> P.andThen (\_ -> chompDocs with))
+                    ]
+                    with
+                )
+
+
+chompOperator : P.Parser SyntaxProblem String
+chompOperator =
+    let
+        op row col =
+            Op { row = row, col = col }
+    in
+    P.word1 0x28 op
+        |> P.skip (Symbol.operator op (\bad row col -> OpBad { op = bad, row = row, col = col }))
+        |> P.andThen (\name -> P.word1 0x29 op |> P.map (\_ -> name))
+
+
+name_ : Int -> Int -> SyntaxProblem
+name_ row col =
+    Name { row = row, col = col }
+
+
+comma : Int -> Int -> SyntaxProblem
+comma row col =
+    Comma { row = row, col = col }
+
+
+space : E.Space -> Int -> Int -> SyntaxProblem
+space problem row col =
+    Space { space = problem, row = row, col = col }
+
+
+{-| Past the next `@docs`, or at the end. One inside a word counts, as in
+`me@docs.example`; one that goes on, as `@docsify`, does not. -}
+chompUntilDocs : P.Parser SyntaxProblem Bool
+chompUntilDocs =
+    P.Parser
+        (\state ->
+            let
+                found =
+                    untilDocs state.src state.pos state.end state.row state.col
+            in
+            P.Cok { value = found.isDocs, state = { state | pos = found.pos, row = found.row, col = found.col } }
+        )
+
+
+untilDocs : Bytes -> Int -> Int -> Int -> Int -> { isDocs : Bool, pos : Int, row : Int, col : Int }
+untilDocs src pos end row col =
+    if pos >= end then
+        { isDocs = False, pos = pos, row = row, col = col }
+
+    else
+        let
+            word =
+                P.byteAt src pos
+        in
+        if word == 0x0A then
+            untilDocs src (pos + 1) end (row + 1) 1
+
+        else if
+            (word == 0x40)
+                && (pos + 5 <= end)
+                && (P.byteAt src (pos + 1) == 0x64)
+                && (P.byteAt src (pos + 2) == 0x6F)
+                && (P.byteAt src (pos + 3) == 0x63)
+                && (P.byteAt src (pos + 4) == 0x73)
+                && (Variable.getInnerWidth src (pos + 5) end == 0)
+        then
+            { isDocs = True, pos = pos + 5, row = row, col = col + 5 }
+
+        else
+            untilDocs src (pos + P.getCharWidth word) end row (col + 1)
+
+
+{-| Each exposed name is listed once, and nothing else is. -}
+checkNames : Array { key : String, value : Can.Located Can.Export } -> Array (Can.Located String) -> Result Error {}
+checkNames exports names =
+    let
+        listed =
+            Array.foldl
+                (\name acc -> Dict.set name.value (Array.pushLast name.region (Dict.get name.value acc |> Maybe.withDefault [])) acc)
+                Dict.empty
+                names
+
+        exported =
+            Array.foldl (\e acc -> Dict.set e.key e.value.region acc) Dict.empty exports
+
+        problems =
+            Dict.merge
+                (\name region acc -> Array.pushLast (NameOnlyInExports { name = name, region = region }) acc)
+                (\name _ regions acc -> acc ++ duplicates name regions)
+                (\name regions acc ->
+                    when duplicates name regions is
+                        [] ->
+                            acc ++ (Array.first regions |> Maybe.map (\region -> [ NameOnlyInDocs { name = name, region = region } ]) |> Maybe.withDefault [])
+
+                        twice ->
+                            acc ++ twice
+                )
+                exported
+                listed
+                []
+    in
+    if Array.isEmpty problems then
+        Ok {}
+
+    else
+        Err (NameProblems problems)
+
+
+duplicates : String -> Array Region -> Array NameProblem
+duplicates name regions =
+    when { first = Array.first regions, second = Array.get 1 regions } is
+        { first = Just first, second = Just second } ->
+            [ NameDuplicate { name = name, first = first, second = second } ]
+
+        _ ->
+            []
+
+
+-- THE DEFINITIONS
+
+
+type alias Info =
+    { comments : Dict String Can.DocComment
+    , regioned : Array { region : Region, comment : Can.DocComment }
+    , exports : Dict String Can.Export
+    , values : Dict String Annotated
+    , lenient : Bool
+    , modul : Can.Module
+    }
+
+
+type Annotated
+    = Unannotated Region
+    | Annotated { type_ : Can.Type, refinements : Array Can.Refinement, freeVars : Can.FreeVars }
+
+
+type alias Comments =
+    { overview : Can.DocComment
+    , named : Array { name : String, comment : Can.DocComment }
+    , regioned : Array { region : Region, comment : Can.DocComment }
+    }
+
+
+{-| The module's entries, and the problem of each export and instance that
+has one: strictly, any of them refuses the module, and leniently the export
+is left out. -}
+build : Bool -> Array { key : String, value : Can.Located Can.Export } -> Comments -> Can.Module -> { problems : Array DefProblem, modul : Module }
+build lenient exports docs modul =
+    let
+        info =
+            { comments = Array.foldl (\c acc -> Dict.set c.name c.comment acc) Dict.empty docs.named
+            , regioned = docs.regioned
+            , exports = Array.foldl (\e acc -> Dict.set e.key e.value.value acc) Dict.empty exports
+            , values = gatherTypes modul.decls Dict.empty
+            , lenient = lenient
+            , modul = modul
+            }
+
+        start =
+            { problems = []
+            , modul =
+                { name = modul.name.module_
+                , comment = commentText docs.overview
+                , unions = Dict.empty
+                , aliases = Dict.empty
+                , values = Dict.empty
+                , binops = Dict.empty
+                , measures = Dict.empty
+                , classes = Dict.empty
+                , instances = []
+                , targets = Nothing
+                }
+            }
+
+        exported =
+            Array.foldl
+                (\e acc ->
+                    when addExport info e.key e.value.region e.value.value acc.modul is
+                        Ok next ->
+                            { acc | modul = next }
+
+                        Err problem ->
+                            { acc | problems = Array.pushLast problem acc.problems }
+                )
+                start
+                exports
+
+        whole =
+            Array.foldl
+                (\i acc ->
+                    when instanceOf info i.value is
+                        Ok (Just found) ->
+                            let
+                                sofar =
+                                    acc.modul
+                            in
+                            { acc | modul = { sofar | instances = Array.pushLast found sofar.instances } }
+
+                        Ok Nothing ->
+                            acc
+
+                        Err problem ->
+                            { acc | problems = Array.pushLast problem acc.problems }
+                )
+                exported
+                modul.instances
+
+        entries =
+            whole.modul
+    in
+    { problems = whole.problems
+    , modul =
+        { entries
+            | measures =
+                Array.foldl
+                    (\m acc ->
+                        if Dict.member m.key entries.values then
+                            Dict.set m.key m.value acc
+
+                        else
+                            acc
+                    )
+                    Dict.empty
+                    modul.measures
+        }
+    }
+
+
+addExport : Info -> String -> Region -> Can.Export -> Module -> Result DefProblem Module
+addExport info name region export entries =
+    let
+        modul =
+            info.modul
+    in
+    when export is
+        Can.ExportValue ->
+            Result.map2
+                (\found comment ->
+                    { entries
+                        | values =
+                            Dict.set name
+                                { comment = comment, type_ = found.type_, named = found.named, facts = [], context = found.context }
+                                entries.values
+                    }
+                )
+                (typeOf info region name)
+                (commentOf info region name)
+
+        Can.ExportBinop ->
+            when find name modul.binops is
+                Nothing ->
+                    Err (NoAnnotation { name = name, region = region })
+
+                Just binop ->
+                    when methodOf modul binop.name is
+                        Just method ->
+                            -- the method's signature under its class's
+                            -- constraint, whose words describe it
+                            Ok
+                                { entries
+                                    | binops =
+                                        Dict.set name
+                                            { comment = ""
+                                            , type_ = method.type_
+                                            , associativity = binop.associativity
+                                            , precedence = binop.precedence
+                                            , context = method.context
+                                            , method = Just { class = method.class, name = binop.name }
+                                            }
+                                            entries.binops
+                                }
+
+                        Nothing ->
+                            Result.map2
+                                (\found comment ->
+                                    { entries
+                                        | binops =
+                                            Dict.set name
+                                                { comment = comment
+                                                , type_ = found.type_
+                                                , associativity = binop.associativity
+                                                , precedence = binop.precedence
+                                                , context = found.context
+                                                , method = Nothing
+                                                }
+                                                entries.binops
+                                    }
+                                )
+                                (typeOf info region binop.name)
+                                (commentOf info region binop.name)
+
+        Can.ExportClass ->
+            when find name modul.classes is
+                Nothing ->
+                    Err (NoComment { name = name, region = region })
+
+                Just class ->
+                    commentOf info region name
+                        |> Result.map
+                            (\comment ->
+                                let
+                                    own =
+                                        { class = publicName modul.name name, var = class.param }
+
+                                    method m =
+                                        { name = m.key
+                                        , type_ = fromType m.value.type_
+                                        , context = Array.keepIf (\c -> c /= own) (contextOf m.value.freeVars)
+                                        , comment = Dict.get m.key info.comments |> Maybe.map methodComment |> Maybe.withDefault ""
+                                        }
+                                in
+                                { entries | classes = Dict.set name { comment = comment, param = class.param, methods = Array.map method class.methods } entries.classes }
+                            )
+
+        Can.ExportAlias ->
+            when find name modul.aliases is
+                Nothing ->
+                    Err (NoComment { name = name, region = region })
+
+                Just alias_ ->
+                    commentOf info region name
+                        |> Result.map
+                            (\comment ->
+                                { entries
+                                    | aliases =
+                                        Dict.set name
+                                            { comment = comment
+                                            , args = alias_.vars
+                                            , type_ = fromType alias_.type_
+                                            , named =
+                                                when alias_.refinement is
+                                                    Just r ->
+                                                        [ { path = [], name = r.name, predicate = r.source, taken = False } ]
+
+                                                    Nothing ->
+                                                        []
+                                            , elements =
+                                                Array.map
+                                                    (\e -> { field = e.field, named = { path = [ Can.Element ], name = e.name, predicate = e.source, taken = False } })
+                                                    alias_.elements
+                                            }
+                                            entries.aliases
+                                }
+                            )
+
+        Can.ExportUnionOpen ->
+            addUnion info name region True entries
+
+        Can.ExportUnionClosed ->
+            addUnion info name region False entries
+
+
+addUnion : Info -> String -> Region -> Bool -> Module -> Result DefProblem Module
+addUnion info name region open entries =
+    when find name info.modul.unions is
+        Nothing ->
+            Err (NoComment { name = name, region = region })
+
+        Just union ->
+            commentOf info region name
+                |> Result.map
+                    (\comment ->
+                        { entries
+                            | unions =
+                                Dict.set name
+                                    { comment = comment
+                                    , args = union.vars
+                                    , cases =
+                                        if open then
+                                            Array.map (\c -> { name = c.name, args = Array.map fromType c.args }) union.alts
+
+                                        else
+                                            []
+                                    , affine = Array.member name info.modul.affines
+                                    , contracts =
+                                        if open then
+                                            contractsOf info.modul union.alts
+
+                                        else
+                                            []
+                                    }
+                                    entries.unions
+                        }
+                    )
+
+
+find : String -> Array { key : String, value : a } -> Maybe a
+find key entries =
+    Array.findFirst (\e -> e.key == key) entries |> Maybe.map (\found -> found.value.value)
+
+
+{-| The class a method of this module's belongs to, with the method's
+signature: the class's constraint first, then any its own adds. -}
+methodOf : Can.Module -> String -> Maybe { class : String, type_ : Type, context : Array Constraint }
+methodOf modul name =
+    Array.mapAndKeepJust
+        (\c ->
+            find name c.value.methods
+                |> Maybe.map
+                    (\annotation ->
+                        let
+                            class =
+                                publicName modul.name c.key
+                        in
+                        { class = class
+                        , type_ = fromType annotation.type_
+                        , context = distinct (Array.pushFirst { class = class, var = c.value.param } (contextOf annotation.freeVars))
+                        }
+                    )
+        )
+        modul.classes
+        |> Array.first
+
+
+distinct : Array Constraint -> Array Constraint
+distinct constraints =
+    Array.foldl
+        (\c acc ->
+            if Array.member c acc then
+                acc
+
+            else
+                Array.pushLast c acc
+        )
+        []
+        constraints
+
+
+contextOf : Can.FreeVars -> Array Constraint
+contextOf freeVars =
+    Array.mapAndFlatten (\v -> Array.map (\c -> { class = publicName c.home c.name, var = v.key }) v.value) freeVars
+
+
+publicName : Can.ModuleName -> String -> String
+publicName home name =
+    home.module_ ++ "." ++ name
+
+
+{-| An instance as the documentation shows it, or `Nothing` when no reader
+can meet it: its type or its class is this module's and not exposed. A
+written one needs a comment, and `Ord` derived for a type whose
+constructors are not exposed a line that says the order. -}
+instanceOf : Info -> Can.Instance -> Result DefProblem (Maybe Instance)
+instanceOf info instance_ =
+    let
+        head =
+            instance_.head
+
+        home =
+            info.modul.name
+
+        visible =
+            (head.con /= home || Dict.member head.conName info.exports)
+                && (head.class.home /= home || Dict.member head.class.name info.exports)
+
+        abstract =
+            head.con == home && Dict.get head.conName info.exports == Just Can.ExportUnionClosed
+
+        entry origin comment =
+            Ok
+                (Just
+                    { class = publicName head.class.home head.class.name
+                    , type_ = Type { name = publicName head.con head.conName, args = Array.map fromType head.args }
+                    , context = contextOf head.context
+                    , origin = origin
+                    , comment = comment
+                    }
+                )
+    in
+    if not visible then
+        Ok Nothing
+
+    else
+        when instance_.origin is
+            Can.Written ->
+                when Array.findFirst (\c -> c.region == instance_.region) info.regioned is
+                    Just found ->
+                        entry Written (Just (commentText found.value.comment))
+
+                    Nothing ->
+                        if info.lenient then
+                            entry Written Nothing
+
+                        else
+                            Err (InstanceNoComment { class = head.class.name, type_ = head.conName, region = instance_.region })
+
+            Can.Derived ->
+                if not abstract then
+                    entry Implicit Nothing
+
+                else if head.class.home == { package = "core", module_ = "Basics" } && head.class.name == "Ord" then
+                    when Dict.get head.conName info.comments |> Maybe.andThen orderingLine is
+                        Just line ->
+                            entry Derive (Just line)
+
+                        Nothing ->
+                            if info.lenient then
+                                entry Derive Nothing
+
+                            else
+                                Err (NoOrdering { type_ = head.conName, region = instance_.region })
+
+                else
+                    entry Derive Nothing
+
+
+{-| The line of a doc comment that starts `Ordering:`. -}
+orderingLine : Can.DocComment -> Maybe String
+orderingLine comment =
+    String.split "\n" (commentText comment)
+        |> Array.mapAndKeepJust
+            (\line ->
+                let
+                    trimmed =
+                        dropSpaces (String.count line) line
+                in
+                if String.startsWith "Ordering:" trimmed then
+                    Just trimmed
+
+                else
+                    Nothing
+            )
+        |> Array.first
+
+
+{-| At most `most` spaces off the start. -}
+dropSpaces : Int -> String -> String
+dropSpaces most line =
+    if most > 0 && String.startsWith " " line then
+        dropSpaces (most - 1) (String.dropFirst 1 line)
+
+    else
+        line
+
+
+{-| Each constructor's contract, in their order: its argument's refinement,
+then the elements its record's fields name. -}
+contractsOf : Can.Module -> Array Can.Ctor -> Array { ctor : String, named : Array Named }
+contractsOf modul ctors =
+    Array.mapAndKeepJust
+        (\ctor ->
+            let
+                refinement =
+                    when find ctor.name modul.ctorRefinements is
+                        Just r ->
+                            [ { path = [ Can.Arg 0 ], name = r.name, predicate = r.source, taken = False } ]
+
+                        Nothing ->
+                            []
+
+                named =
+                    refinement ++ Array.map toNamed (find ctor.name modul.ctorElements |> Maybe.withDefault [])
+            in
+            if Array.isEmpty named then
+                Nothing
+
+            else
+                Just { ctor = ctor.name, named = named }
+        )
+        ctors
+
+
+commentOf : Info -> Region -> String -> Result DefProblem String
+commentOf info region name =
+    when Dict.get name info.comments is
+        Just comment ->
+            Ok (commentText comment)
+
+        Nothing ->
+            if info.lenient then
+                Ok ""
+
+            else
+                Err (NoComment { name = name, region = region })
+
+
+typeOf : Info -> Region -> String -> Result DefProblem { type_ : Type, named : Array Named, context : Array Constraint }
+typeOf info exportRegion name =
+    when Dict.get name info.values is
+        Nothing ->
+            Err (NoAnnotation { name = name, region = exportRegion })
+
+        Just (Unannotated region) ->
+            Err (NoAnnotation { name = name, region = region })
+
+        Just (Annotated a) ->
+            Ok { type_ = fromType a.type_, named = Array.map toNamed a.refinements, context = contextOf a.freeVars }
+
+
+toNamed : Can.Refinement -> Named
+toNamed r =
+    { path = r.path, name = r.name.value, predicate = r.source, taken = r.taken }
+
+
+gatherTypes : Can.Decls -> Dict String Annotated -> Dict String Annotated
+gatherTypes decls types =
+    when decls is
+        Can.Declare d ->
+            gatherTypes d.rest (addDef d.def types)
+
+        Can.DeclareRec d ->
+            gatherTypes d.rest (Array.foldl addDef (addDef d.def types) d.defs)
+
+        Can.SaveTheEnvironment ->
+            types
+
+
+addDef : Can.Def -> Dict String Annotated -> Dict String Annotated
+addDef def types =
+    when def is
+        Can.Def d ->
+            Dict.set d.name.value (Unannotated d.name.region) types
+
+        Can.TypedDef d ->
+            Dict.set d.name.value
+                (Annotated
+                    { type_ = Array.foldr (\a result -> Can.TLambda { argument = a.type_, result = result }) d.result d.args
+                    , refinements = d.refinements
+                    , freeVars = d.freeVars
+                    }
+                )
+                types
+
+
+-- COMMENTS
+
+
+{-| A comment's bytes: it holds each as a character. -}
+commentBytes : Can.DocComment -> Bytes
+commentBytes comment =
+    if String.any (\c -> Char.toCode c >= 0x80) comment.bytes then
+        String.foldl (\c acc -> Array.pushLast (UInt8.fromInt (Char.toCode c)) acc) [] comment.bytes
+            |> Bytes.fromUInt8s
+
+    else
+        Bytes.fromString comment.bytes
+
+
+{-| Its text, without the carriage returns (`Json.String.fromComment`). -}
+commentText : Can.DocComment -> String
+commentText comment =
+    let
+        text =
+            if String.any (\c -> Char.toCode c >= 0x80) comment.bytes then
+                Bytes.toString (commentBytes comment) |> Maybe.withDefault ""
+
+            else
+                comment.bytes
+    in
+    if String.contains "\r" text then
+        String.replace "\r" "" text
+
+    else
+        text
+
+
+{-| A method's comment, the method's indent taken off its later rows, which
+a reader would otherwise take for markdown's indented code. -}
+methodComment : Can.DocComment -> String
+methodComment comment =
+    let
+        indent =
+            max 0 (comment.col - 4)
+    in
+    String.split "\n" (commentText comment)
+        |> Array.indexedMap
+            (\i line ->
+                if i == 0 then
+                    line
+
+                else
+                    dropSpaces indent line
+            )
+        |> String.join "\n"
+
+
+-- TYPES
+
+
+fromType : Can.Type -> Type
+fromType tipe =
+    when tipe is
+        Can.TLambda f ->
+            Lambda { argument = fromType f.argument, result = fromType f.result }
+
+        Can.TVar name ->
+            Var name
+
+        Can.TType t ->
+            Type { name = publicName t.home t.name, args = Array.map fromType t.args }
+
+        Can.TRecord r ->
+            Record
+                { fields =
+                    Array.sortBy (\f -> f.value.order) r.fields
+                        |> Array.map (\f -> { name = f.key, type_ = fromType f.value.type_ })
+                , extension = r.extension
+                }
+
+        Can.TAlias a ->
+            Type { name = publicName a.home a.name, args = Array.map (\arg -> fromType arg.type_) a.args }
+
+
+{-| The type as `docs.json` has it, on one line. -}
+typeToString : Type -> String
+typeToString =
+    write RT.None
+
+
+write : RT.Context -> Type -> String
+write context tipe =
+    let
+        parens needed text =
+            if needed then
+                "(" ++ text ++ ")"
+
+            else
+                text
+    in
+    when tipe is
+        Lambda _ ->
+            lambdas tipe
+                |> Array.map (write RT.Func)
+                |> String.join " -> "
+                |> parens (context /= RT.None)
+
+        Var name ->
+            name
+
+        Type t ->
+            if Array.isEmpty t.args then
+                t.name
+
+            else
+                (t.name ++ " " ++ String.join " " (Array.map (write RT.App) t.args))
+                    |> parens (context == RT.App)
+
+        Record r ->
+            let
+                fields =
+                    Array.map (\f -> f.name ++ " : " ++ write RT.None f.type_) r.fields |> String.join ", "
+            in
+            when r.extension is
+                Just ext ->
+                    "{ " ++ ext ++ " | " ++ fields ++ " }"
+
+                Nothing ->
+                    if Array.isEmpty r.fields then
+                        "{}"
+
+                    else
+                        "{ " ++ fields ++ " }"
+
+
+{-| A function's arguments, and its result last. -}
+lambdas : Type -> Array Type
+lambdas tipe =
+    when tipe is
+        Lambda f ->
+            Array.pushFirst f.argument (lambdas f.result)
+
+        _ ->
+            [ tipe ]
+
+
+{-| The type as `geng package diff` prints it, broken over lines where it
+is long. -}
+typeToDoc : RT.Context -> Type -> Doc
+typeToDoc context tipe =
+    when tipe is
+        Lambda f ->
+            when Array.map (typeToDoc RT.Func) (lambdas f.result) |> Array.popFirst is
+                Just { first, rest } ->
+                    RT.lambda context (typeToDoc RT.Func f.argument) first rest
+
+                Nothing ->
+                    typeToDoc RT.Func f.argument
+
+        Var name ->
+            D.text name
+
+        Type t ->
+            RT.apply context (D.text t.name) (Array.map (typeToDoc RT.App) t.args)
+
+        Record r ->
+            RT.record
+                (Array.map (\f -> { name = D.text f.name, type_ = typeToDoc RT.None f.type_ }) r.fields)
+                (Maybe.map D.text r.extension)
+
+
+{-| A type read back: each name keeps its module, as `typeToString` wrote
+it. -}
+fromString : String -> Maybe Type
+fromString text =
+    P.fromBytes (PType.expression {}) (\row col -> E.TStart { row = row, col = col }) (Bytes.fromString text)
+        |> Result.toMaybe
+        |> Maybe.map (\parsed -> fromRaw parsed.value)
+
+
+fromRaw : Src.Type -> Type
+fromRaw located =
+    when located.value is
+        Src.TLambda f ->
+            Lambda { argument = fromRaw f.argument, result = fromRaw f.result }
+
+        Src.TVar name ->
+            Var name
+
+        Src.TType t ->
+            Type { name = t.name, args = Array.map fromRaw t.args }
+
+        Src.TTypeQual t ->
+            Type { name = t.qualifier ++ "." ++ t.name, args = Array.map fromRaw t.args }
+
+        Src.TRecord r ->
+            Record
+                { fields = Array.map (\f -> { name = f.name.value, type_ = fromRaw f.type_ }) r.fields
+                , extension = Maybe.map .value r.extension
+                }
+
+        Src.TParens inner ->
+            fromRaw inner
+
+        Src.TNamed n ->
+            fromRaw n.type_
+
+        Src.TWhere w ->
+            fromRaw w.type_
+
+
+-- TARGETS
+
+
+{-| The targets a program that uses a module can be built for, and the
+modules other than itself that limit them. -}
+type alias Targets =
+    { served : Array Target.Target
+    , limitedBy : Array Core.ModuleName
+    }
+
+
+{-| What `withTargets` asks of a module: what its own externs serve, and the
+modules it names. A dependency's are in its record in the cache. -}
+type alias Reach =
+    { home : Core.ModuleName
+    , targets : Array Target.Target
+    , homes : Array Core.ModuleName
+    }
+
+
+{-| -}
+reach : Core.Module -> Reach
+reach modul =
+    { home = modul.name, targets = Target.served (Target.externsOf modul), homes = Target.homes modul }
+
+
+{-| Each module of `package` given its targets: those every module it
+reaches serves. One whose own reach is not among `reaches` is left as it
+is. -}
+withTargets : String -> Array Reach -> Documentation -> Documentation
+withTargets package reaches docs =
+    let
+        byHome =
+            Array.foldl (\r acc -> Dict.set (Link.homeKey r.home) r acc) Dict.empty reaches
+    in
+    Dict.map
+        (\name modul ->
+            let
+                home =
+                    { package = package, module_ = name }
+            in
+            if Dict.member (Link.homeKey home) byHome then
+                let
+                    reached =
+                        Target.reachedBy .homes byHome [ home ]
+
+                    all =
+                        Array.length Target.everything
+                in
+                { modul
+                    | targets =
+                        Just
+                            { served = Array.keepIf (\t -> Array.all (\r -> Array.member t r.targets) reached) Target.everything
+                            , limitedBy =
+                                Array.keepIf (\r -> r.home /= home && Array.length r.targets /= all) reached
+                                    |> Array.map .home
+                                    |> Array.sortWith byName
+                            }
+                }
+
+            else
+                modul
+        )
+        docs
+
+
+{-| Modules by name, and by package where two share one. -}
+byName : Core.ModuleName -> Core.ModuleName -> Order
+byName a b =
+    when compare a.module_ b.module_ is
+        EQ ->
+            compare a.package b.package
+
+        order ->
+            order
+
+
+-- OWNERSHIP
+
+
+{-| What an exposed function's callers' checks read of it, each a parameter
+by its index and its name (geng-lang `m4-own.md` §OW33): one that outlives
+the call; that the result borrows, at a field path; a type variable whose
+values may be kept twice; a callback that is lent an argument; a parameter
+taken; one taken only to be handed to a callback; a function called more
+than once. -}
+type Fact
+    = Escapes { arg : Int, name : String }
+    | Borrows { arg : Int, name : String, path : String }
+    | KeepsTwice String
+    | Lends { arg : Int, lent : Int, name : String }
+    | Takes { arg : Int, name : String }
+    | Hands { arg : Int, callback : Int, lent : Int, count : Int, name : String }
+    | UsesMany { arg : Int, name : String }
+
+
+{-| Each exposed value given its facts, from the ownership checker's lines:
+the `I` lines whose module is `package`'s. -}
+withFacts : String -> Array String -> Documentation -> Documentation
+withFacts package lines docs =
+    let
+        facts =
+            Array.foldl
+                (\line acc ->
+                    let
+                        columns =
+                            String.split "\t" line
+                    in
+                    when { kind = Array.get 0 columns, home = Array.get 1 columns, def = Array.get 2 columns } is
+                        { kind = Just "I", home = Just home, def = Just def } ->
+                            if String.startsWith (package ++ ":") home then
+                                let
+                                    key =
+                                        String.dropFirst (String.count package + 1) home ++ "\t" ++ def
+                                in
+                                Dict.set key
+                                    ((Dict.get key acc |> Maybe.withDefault []) ++ Array.mapAndKeepJust factFromToken (Array.dropFirst 3 columns))
+                                    acc
+
+                            else
+                                acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                lines
+    in
+    Dict.map
+        (\home modul ->
+            { modul | values = Dict.map (\name value -> { value | facts = Dict.get (home ++ "\t" ++ name) facts |> Maybe.withDefault value.facts }) modul.values }
+        )
+        docs
+
+
+{-| A fact as the checker writes it: `escapes:0:fn`, `borrows:1:array:path`,
+`keeps-twice:a`, `lends:0.1:fn`, `takes:1:acc`, `hands:1.0.0.1:maybe`,
+`uses-many:0:fn`. -}
+factFromToken : String -> Maybe Fact
+factFromToken token =
+    let
+        numbers text =
+            Array.map digits (String.split "." text)
+    in
+    when String.split ":" token is
+        [ "escapes", i, name ] ->
+            digits i |> Maybe.map (\arg -> Escapes { arg = arg, name = name })
+
+        [ "borrows", i, name, path ] ->
+            digits i |> Maybe.map (\arg -> Borrows { arg = arg, name = name, path = path })
+
+        [ "keeps-twice", var ] ->
+            Just (KeepsTwice var)
+
+        [ "lends", places, name ] ->
+            when numbers places is
+                [ Just arg, Just lent ] ->
+                    Just (Lends { arg = arg, lent = lent, name = name })
+
+                _ ->
+                    Nothing
+
+        [ "takes", i, name ] ->
+            digits i |> Maybe.map (\arg -> Takes { arg = arg, name = name })
+
+        [ "hands", places, name ] ->
+            when numbers places is
+                [ Just arg, Just callback, Just lent, Just count ] ->
+                    Just (Hands { arg = arg, callback = callback, lent = lent, count = count, name = name })
+
+                _ ->
+                    Nothing
+
+        [ "uses-many", i, name ] ->
+            digits i |> Maybe.map (\arg -> UsesMany { arg = arg, name = name })
+
+        _ ->
+            Nothing
+
+
+{-| A number written in digits alone. -}
+digits : String -> Maybe Int
+digits text =
+    if not (String.isEmpty text) && String.all Char.isDigit text then
+        String.toInt text
+
+    else
+        Nothing
+
+
+{-| A fact in words, as it is printed under a signature: a parameter by its
+name, or by where it is when it is a pattern. -}
+factWords : Fact -> String
+factWords fact =
+    let
+        param arg name =
+            if String.startsWith "$" name then
+                "its " ++ ordinal (arg + 1) ++ " argument"
+
+            else
+                "`" ++ name ++ "`"
+    in
+    when fact is
+        Escapes f ->
+            "keeps " ++ param f.arg f.name ++ " after it returns"
+
+        Borrows f ->
+            "answers a borrow of "
+                ++ param f.arg f.name
+                ++ (if String.isEmpty f.path then
+                        ""
+
+                    else
+                        " (at ." ++ f.path ++ ")"
+                   )
+
+        KeepsTwice var ->
+            "may keep a value of type " ++ var ++ " twice"
+
+        Lends f ->
+            "lends " ++ param f.arg f.name ++ " its " ++ ordinal (f.lent + 1) ++ " argument to look at"
+
+        Takes f ->
+            "takes " ++ param f.arg f.name
+
+        Hands f ->
+            "takes "
+                ++ param f.arg f.name
+                ++ " only to hand it to its "
+                ++ ordinal (f.callback + 1)
+                ++ " argument"
+                ++ (if f.lent == 0 then
+                        ""
+
+                    else
+                        " as its " ++ ordinal (f.lent + 1)
+                   )
+
+        UsesMany f ->
+            "may call " ++ param f.arg f.name ++ " more than once"
+
+
+ordinal : Int -> String
+ordinal n =
+    let
+        teen =
+            modBy 100 n >= 11 && modBy 100 n <= 13
+    in
+    String.fromInt n
+        ++ (if teen then
+                "th"
+
+            else
+                when modBy 10 n is
+                    1 ->
+                        "st"
+
+                    2 ->
+                        "nd"
+
+                    3 ->
+                        "rd"
+
+                    _ ->
+                        "th"
+           )
+
+
+-- WRITING `docs.json`
+
+
+type alias Field =
+    { key : String, value : String }
+
+
+{-| `docs.json`, byte for byte the binary's. A field that has nothing to say
+is left out, but for those stock Gren's has. -}
+encode : Documentation -> String
+encode docs =
+    J.object (Dict.foldl (\name modul acc -> Array.pushLast { key = name, value = encodeModule modul } acc) [] docs)
+
+
+field : String -> String -> Field
+field key value =
+    { key = key, value = value }
+
+
+entriesOf : (String -> a -> String) -> Dict String a -> String
+entriesOf encodeEntry entries =
+    J.array (\e -> encodeEntry e.key e.value) (Dict.foldl (\key value acc -> Array.pushLast { key = key, value = value } acc) [] entries)
+
+
+encodeModule : Module -> String
+encodeModule modul =
+    J.object
+        ([ field "name" (J.string modul.name)
+         , field "comment" (J.string modul.comment)
+         , field "unions" (entriesOf encodeUnion modul.unions)
+         , field "aliases" (entriesOf encodeAlias modul.aliases)
+         , field "values" (entriesOf encodeValue modul.values)
+         , field "binops" (entriesOf encodeBinop modul.binops)
+         ]
+            ++ J.when_ (not (Dict.isEmpty modul.measures))
+                "measures"
+                (entriesOf (\name source -> J.object [ field "name" (J.string name), field "source" (J.string source) ]) modul.measures)
+            ++ J.when_ (not (Dict.isEmpty modul.classes)) "classes" (entriesOf encodeClass modul.classes)
+            ++ J.when_ (not (Array.isEmpty modul.instances)) "instances" (J.array encodeInstance modul.instances)
+            ++ (when modul.targets is
+                    Just targets ->
+                        encodeTargets targets
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+encodeUnion : String -> Union -> String
+encodeUnion name union =
+    J.object
+        ([ field "name" (J.string name)
+         , field "comment" (J.string union.comment)
+         , field "args" (J.array J.string union.args)
+         , field "cases" (J.array (\c -> "[" ++ J.string c.name ++ "," ++ J.array encodeType c.args ++ "]") union.cases)
+         ]
+            ++ J.when_ union.affine "affine" (J.bool True)
+            ++ J.when_ (not (Array.isEmpty union.contracts))
+                "contracts"
+                (J.array (\c -> J.object [ field "ctor" (J.string c.ctor), field "named" (J.array encodeNamed c.named) ]) union.contracts)
+        )
+
+
+encodeAlias : String -> Alias -> String
+encodeAlias name alias_ =
+    J.object
+        ([ field "name" (J.string name)
+         , field "comment" (J.string alias_.comment)
+         , field "args" (J.array J.string alias_.args)
+         , field "type" (encodeType alias_.type_)
+         ]
+            ++ namedField alias_.named
+            ++ J.when_ (not (Array.isEmpty alias_.elements))
+                "elements"
+                (J.array (\e -> J.object [ field "field" (J.string e.field), field "named" (encodeNamed e.named) ]) alias_.elements)
+        )
+
+
+encodeValue : String -> Value -> String
+encodeValue name value =
+    J.object
+        ([ field "name" (J.string name)
+         , field "comment" (J.string value.comment)
+         , field "type" (encodeType value.type_)
+         ]
+            ++ contextField value.context
+            ++ namedField value.named
+            ++ J.when_ (not (Array.isEmpty value.facts)) "ownership" (J.array encodeFact value.facts)
+        )
+
+
+encodeBinop : String -> Binop -> String
+encodeBinop name binop =
+    J.object
+        ([ field "name" (J.string name)
+         , field "comment" (J.string binop.comment)
+         , field "type" (encodeType binop.type_)
+         , field "associativity"
+            (when binop.associativity is
+                Can.Left ->
+                    J.string "left"
+
+                Can.Non ->
+                    J.string "non"
+
+                Can.Right ->
+                    J.string "right"
+            )
+         , field "precedence" (J.int binop.precedence)
+         ]
+            ++ contextField binop.context
+            ++ (when binop.method is
+                    Just method ->
+                        [ field "method" (J.object [ field "class" (J.string method.class), field "name" (J.string method.name) ]) ]
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+encodeClass : String -> Class -> String
+encodeClass name class =
+    J.object
+        [ field "name" (J.string name)
+        , field "comment" (J.string class.comment)
+        , field "param" (J.string class.param)
+        , field "methods"
+            (J.array
+                (\m ->
+                    J.object
+                        ([ field "name" (J.string m.name), field "type" (encodeType m.type_) ]
+                            ++ contextField m.context
+                            ++ J.when_ (not (String.isEmpty m.comment)) "comment" (J.string m.comment)
+                        )
+                )
+                class.methods
+            )
+        ]
+
+
+encodeInstance : Instance -> String
+encodeInstance instance_ =
+    J.object
+        ([ field "class" (J.string instance_.class)
+         , field "type" (encodeType instance_.type_)
+         , field "origin"
+            (when instance_.origin is
+                Implicit ->
+                    J.string "implicit"
+
+                Derive ->
+                    J.string "derive"
+
+                Written ->
+                    J.string "written"
+            )
+         ]
+            ++ contextField instance_.context
+            ++ (when instance_.comment is
+                    Just comment ->
+                        [ field "comment" (J.string comment) ]
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+encodeType : Type -> String
+encodeType tipe =
+    J.string (typeToString tipe)
+
+
+contextField : Array Constraint -> Array Field
+contextField context =
+    J.when_ (not (Array.isEmpty context))
+        "context"
+        (J.array (\c -> J.object [ field "class" (J.string c.class), field "var" (J.string c.var) ]) context)
+
+
+namedField : Array Named -> Array Field
+namedField named =
+    J.when_ (not (Array.isEmpty named)) "named" (J.array encodeNamed named)
+
+
+encodeNamed : Named -> String
+encodeNamed named =
+    J.object
+        ([ field "path" (J.array (\step -> J.string (stepText step)) named.path)
+         , field "name" (J.string named.name)
+         , field "predicate" (J.string named.predicate)
+         ]
+            ++ J.when_ named.taken "taken" (J.bool True)
+        )
+
+
+stepText : Can.RefinementStep -> String
+stepText step =
+    when step is
+        Can.Arg i ->
+            "arg " ++ String.fromInt i
+
+        Can.Result ->
+            "result"
+
+        Can.Element ->
+            "element"
+
+        Can.Key ->
+            "key"
+
+        Can.Field name ->
+            "field " ++ name
+
+
+encodeFact : Fact -> String
+encodeFact fact =
+    let
+        kind name fields =
+            J.object (Array.pushFirst (field "fact" (J.string name)) fields)
+
+        on f =
+            [ field "arg" (J.int f.arg), field "name" (J.string f.name) ]
+    in
+    when fact is
+        Escapes f ->
+            kind "escapes" (on { arg = f.arg, name = f.name })
+
+        Borrows f ->
+            kind "borrows" (on { arg = f.arg, name = f.name } ++ J.when_ (not (String.isEmpty f.path)) "path" (J.string f.path))
+
+        KeepsTwice var ->
+            kind "keeps-twice" [ field "var" (J.string var) ]
+
+        Lends f ->
+            kind "lends" (on { arg = f.arg, name = f.name } ++ [ field "lent" (J.int f.lent) ])
+
+        Takes f ->
+            kind "takes" (on { arg = f.arg, name = f.name })
+
+        Hands f ->
+            kind "hands"
+                (on { arg = f.arg, name = f.name }
+                    ++ [ field "callback" (J.int f.callback), field "lent" (J.int f.lent), field "count" (J.int f.count) ]
+                )
+
+        UsesMany f ->
+            kind "uses-many" (on { arg = f.arg, name = f.name })
+
+
+{-| `limitedBy` is there only when another module limits them. -}
+encodeTargets : Targets -> Array Field
+encodeTargets targets =
+    Array.pushFirst (field "targets" (J.array (\t -> J.string (Target.toString t)) targets.served))
+        (J.when_ (not (Array.isEmpty targets.limitedBy))
+            "limitedBy"
+            (J.array (\m -> J.object [ field "package" (J.string m.package), field "module" (J.string m.module_) ]) targets.limitedBy)
+        )
+
+
+-- READING `docs.json`
+
+
+{-| `docs.json` read, or why it is not one. A field an older one has not is
+what its absence means. -}
+decode : String -> Result String Documentation
+decode text =
+    Decode.decodeString (Decode.dict moduleDecoder) text
+        |> Result.mapError Decode.errorToString
+        |> Result.andThen
+            (\docs ->
+                if Dict.all (\key modul -> isModuleName key && isModuleName modul.name) docs then
+                    Ok docs
+
+                else
+                    Err "A module's name is not a module name."
+            )
+
+
+isModuleName : String -> Bool
+isModuleName name =
+    when P.fromBytes (Variable.moduleName (\_ _ -> {})) (\_ _ -> {}) (Bytes.fromString name) is
+        Ok _ ->
+            True
+
+        Err _ ->
+            False
+
+
+optional : String -> Decoder a -> a -> Decoder a
+optional key decoder default =
+    Decode.oneOf [ Decode.field key decoder, Decode.succeed default ]
+
+
+named_ : Decoder a -> Decoder (Dict String a)
+named_ decoder =
+    Decode.array (Decode.map2 (\name entry -> { name = name, entry = entry }) (Decode.field "name" Decode.string) decoder)
+        |> Decode.map (Array.foldl (\e acc -> Dict.set e.name e.entry acc) Dict.empty)
+
+
+moduleDecoder : Decoder Module
+moduleDecoder =
+    Decode.succeed
+        (\name comment unions aliases values binops measures classes instances targets ->
+            { name = name
+            , comment = comment
+            , unions = unions
+            , aliases = aliases
+            , values = values
+            , binops = binops
+            , measures = measures
+            , classes = classes
+            , instances = instances
+            , targets = targets
+            }
+        )
+        |> Decode.andMap (Decode.field "name" Decode.string)
+        |> Decode.andMap (Decode.field "comment" Decode.string)
+        |> Decode.andMap (Decode.field "unions" (named_ unionDecoder))
+        |> Decode.andMap (Decode.field "aliases" (named_ aliasDecoder))
+        |> Decode.andMap (Decode.field "values" (named_ valueDecoder))
+        |> Decode.andMap (Decode.field "binops" (named_ binopDecoder))
+        |> Decode.andMap (optional "measures" (named_ (Decode.field "source" Decode.string)) Dict.empty)
+        |> Decode.andMap (optional "classes" (named_ classDecoder) Dict.empty)
+        |> Decode.andMap (optional "instances" (Decode.array instanceDecoder) [])
+        |> Decode.andMap (Decode.maybe targetsDecoder)
+
+
+typeDecoder : Decoder Type
+typeDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\text ->
+                when fromString text is
+                    Just tipe ->
+                        Decode.succeed tipe
+
+                    Nothing ->
+                        Decode.fail ("not a type: " ++ text)
+            )
+
+
+contextDecoder : Decoder (Array Constraint)
+contextDecoder =
+    optional "context"
+        (Decode.array (Decode.map2 (\class var -> { class = class, var = var }) (Decode.field "class" Decode.string) (Decode.field "var" Decode.string)))
+        []
+
+
+{-| A constructor: its name and its arguments, and nothing after them. -}
+caseDecoder : Decoder { name : String, args : Array Type }
+caseDecoder =
+    Decode.map3 (\name args parts -> { name = name, args = args, count = Array.length parts })
+        (Decode.index 0 Decode.string)
+        (Decode.index 1 (Decode.array typeDecoder))
+        (Decode.array Decode.value)
+        |> Decode.andThen
+            (\found ->
+                if found.count == 2 then
+                    Decode.succeed { name = found.name, args = found.args }
+
+                else
+                    Decode.fail "A constructor is its name and its arguments."
+            )
+
+
+unionDecoder : Decoder Union
+unionDecoder =
+    Decode.map5
+        (\comment args cases affine contracts -> { comment = comment, args = args, cases = cases, affine = affine, contracts = contracts })
+        (Decode.field "comment" Decode.string)
+        (Decode.field "args" (Decode.array Decode.string))
+        (Decode.field "cases"
+            (Decode.array caseDecoder)
+        )
+        (optional "affine" Decode.bool False)
+        (optional "contracts"
+            (Decode.array (Decode.map2 (\ctor named -> { ctor = ctor, named = named }) (Decode.field "ctor" Decode.string) (Decode.field "named" (Decode.array namedDecoder))))
+            []
+        )
+
+
+aliasDecoder : Decoder Alias
+aliasDecoder =
+    Decode.map5
+        (\comment args tipe named elements -> { comment = comment, args = args, type_ = tipe, named = named, elements = elements })
+        (Decode.field "comment" Decode.string)
+        (Decode.field "args" (Decode.array Decode.string))
+        (Decode.field "type" typeDecoder)
+        (optional "named" (Decode.array namedDecoder) [])
+        (optional "elements"
+            (Decode.array (Decode.map2 (\name named -> { field = name, named = named }) (Decode.field "field" Decode.string) (Decode.field "named" namedDecoder)))
+            []
+        )
+
+
+valueDecoder : Decoder Value
+valueDecoder =
+    Decode.map5
+        (\comment tipe named facts context -> { comment = comment, type_ = tipe, named = named, facts = facts, context = context })
+        (Decode.field "comment" Decode.string)
+        (Decode.field "type" typeDecoder)
+        (optional "named" (Decode.array namedDecoder) [])
+        (optional "ownership" (Decode.array factDecoder) [])
+        contextDecoder
+
+
+binopDecoder : Decoder Binop
+binopDecoder =
+    Decode.map6
+        (\comment tipe associativity precedence context method ->
+            { comment = comment, type_ = tipe, associativity = associativity, precedence = precedence, context = context, method = method }
+        )
+        (Decode.field "comment" Decode.string)
+        (Decode.field "type" typeDecoder)
+        (Decode.field "associativity" (oneOfNames [ { key = "left", value = Can.Left }, { key = "non", value = Can.Non }, { key = "right", value = Can.Right } ]))
+        (Decode.field "precedence" Decode.int)
+        contextDecoder
+        (Decode.maybe (Decode.field "method" (Decode.map2 (\class name -> { class = class, name = name }) (Decode.field "class" Decode.string) (Decode.field "name" Decode.string))))
+
+
+oneOfNames : Array { key : String, value : a } -> Decoder a
+oneOfNames names =
+    Decode.string
+        |> Decode.andThen
+            (\text ->
+                when find text names is
+                    Just value ->
+                        Decode.succeed value
+
+                    Nothing ->
+                        Decode.fail ("not one of " ++ String.join ", " (Array.map .key names) ++ ": " ++ text)
+            )
+
+
+classDecoder : Decoder Class
+classDecoder =
+    Decode.map3 (\comment param methods -> { comment = comment, param = param, methods = methods })
+        (Decode.field "comment" Decode.string)
+        (Decode.field "param" Decode.string)
+        (Decode.field "methods"
+            (Decode.array
+                (Decode.map4 (\name tipe context comment -> { name = name, type_ = tipe, context = context, comment = comment })
+                    (Decode.field "name" Decode.string)
+                    (Decode.field "type" typeDecoder)
+                    contextDecoder
+                    (optional "comment" Decode.string "")
+                )
+            )
+        )
+
+
+instanceDecoder : Decoder Instance
+instanceDecoder =
+    Decode.map5
+        (\class tipe context origin comment -> { class = class, type_ = tipe, context = context, origin = origin, comment = comment })
+        (Decode.field "class" Decode.string)
+        (Decode.field "type" typeDecoder)
+        contextDecoder
+        (Decode.field "origin" (oneOfNames [ { key = "implicit", value = Implicit }, { key = "derive", value = Derive }, { key = "written", value = Written } ]))
+        (Decode.maybe (Decode.field "comment" Decode.string))
+
+
+namedDecoder : Decoder Named
+namedDecoder =
+    Decode.map4 (\path name predicate taken -> { path = path, name = name, predicate = predicate, taken = taken })
+        (Decode.field "path" (Decode.array stepDecoder))
+        (Decode.field "name" Decode.string)
+        (Decode.field "predicate" Decode.string)
+        (optional "taken" Decode.bool False)
+
+
+stepDecoder : Decoder Can.RefinementStep
+stepDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\text ->
+                when String.split " " text is
+                    [ "result" ] ->
+                        Decode.succeed Can.Result
+
+                    [ "element" ] ->
+                        Decode.succeed Can.Element
+
+                    [ "key" ] ->
+                        Decode.succeed Can.Key
+
+                    [ "field", name ] ->
+                        Decode.succeed (Can.Field name)
+
+                    [ "arg", n ] ->
+                        when digits n is
+                            Just i ->
+                                Decode.succeed (Can.Arg i)
+
+                            Nothing ->
+                                Decode.fail ("not a step: " ++ text)
+
+                    _ ->
+                        Decode.fail ("not a step: " ++ text)
+            )
+
+
+factDecoder : Decoder Fact
+factDecoder =
+    let
+        arg =
+            Decode.field "arg" Decode.int
+
+        name =
+            Decode.field "name" Decode.string
+
+        lent =
+            Decode.field "lent" Decode.int
+    in
+    Decode.field "fact" Decode.string
+        |> Decode.andThen
+            (\kind ->
+                when kind is
+                    "escapes" ->
+                        Decode.map2 (\i n -> Escapes { arg = i, name = n }) arg name
+
+                    "borrows" ->
+                        Decode.map3 (\i n path -> Borrows { arg = i, name = n, path = path }) arg name (optional "path" Decode.string "")
+
+                    "keeps-twice" ->
+                        Decode.map KeepsTwice (Decode.field "var" Decode.string)
+
+                    "lends" ->
+                        Decode.map3 (\i n j -> Lends { arg = i, lent = j, name = n }) arg name lent
+
+                    "takes" ->
+                        Decode.map2 (\i n -> Takes { arg = i, name = n }) arg name
+
+                    "hands" ->
+                        Decode.map5 (\i n k j c -> Hands { arg = i, callback = k, lent = j, count = c, name = n })
+                            arg
+                            name
+                            (Decode.field "callback" Decode.int)
+                            lent
+                            (Decode.field "count" Decode.int)
+
+                    "uses-many" ->
+                        Decode.map2 (\i n -> UsesMany { arg = i, name = n }) arg name
+
+                    _ ->
+                        Decode.fail ("not a fact: " ++ kind)
+            )
+
+
+targetsDecoder : Decoder Targets
+targetsDecoder =
+    Decode.map2 (\served limitedBy -> { served = served, limitedBy = limitedBy })
+        (Decode.field "targets" (Decode.array (oneOfNames (Array.map (\t -> { key = Target.toString t, value = t }) Target.everything))))
+        (optional "limitedBy"
+            (Decode.array (Decode.map2 (\package name -> { package = package, module_ = name }) (Decode.field "package" Decode.string) (Decode.field "module" Decode.string)))
+            []
+        )

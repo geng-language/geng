@@ -331,6 +331,7 @@ type Module
         , core : Maybe.Maybe Fingerprint
         , externs : Array.Array Extern
         , debug : Basics.Bool
+        , names : Array.Array Import
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -345,6 +346,7 @@ defaultModule =
         , core = Maybe.Nothing
         , externs = []
         , debug = Basics.False
+        , names = []
         , unknown_fields = []
         }
 
@@ -377,6 +379,9 @@ decodeModule =
                     7 ->
                         Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Module m) -> Module { m | debug = v }))
 
+                    8 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeImport (\(Module m) -> m.names) (\v (Module m) -> Module { m | names = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -394,6 +399,7 @@ encodeModule =
             , Protobuf.Encode.optional encodeFingerprint 5 m.core
             , Protobuf.Encode.repeated encodeExtern 6 m.externs
             , Protobuf.Encode.field Protobuf.Encode.bool 7 m.debug
+            , Protobuf.Encode.repeated encodeImport 8 m.names
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

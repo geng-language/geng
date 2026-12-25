@@ -27,6 +27,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core
 import Geng.Front.Build as Build
 import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Docs as Docs
 import Geng.Front.Fingerprint as FP
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
@@ -135,6 +136,7 @@ run io dir file out action =
                                 Task.await io.now <| \t2 ->
                                 Task.await (writeFor action (\_ -> writeDependencies io (dir ++ "/" ++ out) built listing)) <| \_ ->
                                 Task.await (writeFor action (\_ -> writeOutcome io (dir ++ "/" ++ out) outcome)) <| \_ ->
+                                Task.await (writeFor action (\_ -> writeDocs io dir (dir ++ "/" ++ out) toBuild (text home ++ "-geng/artifacts") c built outcome)) <| \_ ->
                                 Task.await (writePrinted io (dir ++ "/" ++ out) asked stopped toBuild built outcome) <| \_ ->
                                 Task.await (after io (dir ++ "/geng-cache") action) <| \_ ->
                                     io.write (dir ++ "/" ++ out ++ "/build.txt")
@@ -334,7 +336,12 @@ project dir c ifaces =
             c.entryPoints
     , wholeProject = c.kind /= "docs" && c.outline.target == Core.TargetBeam
     , exposed = exposes c
-    , docs = c.kind == "docs"
+    , docs =
+        if c.kind == "docs" then
+            Build.DocsNeeded
+
+        else
+            Build.DocsNotNeeded
     , foreigns = foreigns
     , interfaces = ifaces
     }
@@ -447,6 +454,73 @@ writeDependencies io to built listing =
                     )
     in
     Array.pushLast (io.write (to ++ "/deps.txt") (Bytes.fromString summaryLines)) files
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+{-| `docs.json` of a build whose documentation was wanted, the ownership
+facts of `facts.tsv` in it; `docs.again.json`, the same read and written
+once more; and beside each dependency's `docs.json` its `again`, a
+dependency refused for its `Debug` among them, which is written before it
+is refused. -}
+writeDocs : Io -> String -> String -> Build.Project -> String -> Command -> Dict String (Result Dependencies.Failure Dependencies.Artifacts) -> Build.Outcome -> Task String {}
+writeDocs io dir to built cache c dependencies outcome =
+    let
+        prints =
+            FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies)
+
+        againIn directory =
+            Task.await (io.read (directory ++ "/docs.json")) <| \bytes ->
+                again (directory ++ "/docs.again.json") (Bytes.toString bytes |> Maybe.withDefault "")
+
+        again path written =
+            when Docs.decode written is
+                Ok docs ->
+                    io.write path (Bytes.fromString (Docs.encode docs))
+
+                Err problem ->
+                    Task.fail (path ++ ": " ++ problem)
+
+        own =
+            if built.docs == Build.DocsNotNeeded || not (Array.isEmpty outcome.errors) || outcome.cycle /= Nothing || Dict.isEmpty outcome.modules then
+                Task.succeed {}
+
+            else
+                Task.await (Refusals.ownCores (builderIo io).read built outcome) <| \cores ->
+                Task.await ((builderIo io).read (dir ++ "/facts.tsv")) <| \facts ->
+                    let
+                        written =
+                            Build.documentation outcome
+                                |> Docs.withTargets built.package (Array.map Docs.reach cores ++ Dependencies.reaches dependencies)
+                                |> Docs.withFacts built.package (facts |> Maybe.andThen Bytes.toString |> Maybe.withDefault "" |> String.lines)
+                                |> Docs.encode
+                    in
+                    Task.await (io.write (to ++ "/docs.json") (Bytes.fromString written)) <| \_ ->
+                        again (to ++ "/docs.again.json") written
+    in
+    Dict.foldl
+        (\name result acc ->
+            when result is
+                Ok artifacts ->
+                    if artifacts.compiled then
+                        Array.pushLast (againIn artifacts.directory) acc
+
+                    else
+                        acc
+
+                Err { problem = Dependencies.DebugUses _ } ->
+                    when { package = Dict.get name (packages c), print = Dict.get name prints } is
+                        { package = Just package, print = Just print } ->
+                            Array.pushLast (againIn (cache ++ "/" ++ name ++ "/" ++ package.version ++ "/" ++ FP.toName print)) acc
+
+                        _ ->
+                            acc
+
+                Err _ ->
+                    acc
+        )
+        [ own ]
+        dependencies
         |> Task.sequence
         |> Task.map (\_ -> {})
 

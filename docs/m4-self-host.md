@@ -1,6 +1,6 @@
 # M4 · The compiler in Geng: survey (2026-12-18, on gmktec7)
 
-Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them, and natively the front is faster than the binary on the standard packages and puritty, `Main` 25.0 s against 27.9 s (§SH45); step 4 is surveyed (§SH46): the instance closure is 19.2 of the 31.7 MB of interfaces a build of `compiler/` reads, Geng decodes them at 67 MB/s natively, and the cache gate and the interface dump are its oracles; its five questions are decided as Dnene206–Dnene210 (§SH47); a module's interface is made in Geng, the binary's byte for byte on 1,176 modules, on node and natively (§SH48); SHA-256 and the fingerprints are in Geng, 769 of 769 the binary's cache names and `d.dat`s, hashing 13 MB/s on node and 280 MB/s natively (§SH49); the module graph and the project cache are in Geng, 948 of 948 modules the binary's Core and interface and 1,057 of 1,057 later builds recompiling what the binary did, the record protobuf (§SH50, Dnene211); the dependencies are built in Geng into a cache of a directory per package (§SH51, Dnene212), 1,812 of 1,812 dependency modules the binary's Core and 4,874 of 4,874 dependency interfaces the binary's; cold and warm builds measured (§SH52): warm, natively the builder takes 0.29 s for `compiler/` and 0.27 s for puritty against the binary's 0.77 s and 0.61 s, cold 7.65 s and 38.5 s against 6.17 s and 27.6 s; step 4 is done; step 5 is surveyed (§SH53): the reject cases reach 31% of `Error/Type`'s alternatives and 54% of `Type/Error`'s, and the front's parser cannot give the Haskell's syntax errors without its error type remade; five questions for Gilbert; the first decided, the parser is the Haskell's `Parse/` ported, its errors the binary's constructors on 366 of the 368 syntax cases (the other two the crawl's), every bench the binary's again, and it parses faster than the copy it replaced (§SH54, Dnene213); the other four questions are decided as Dnene214–Dnene217 (§SH55); step 5.1's 125 reject cases take the reports' alternatives reached from 31% to 75% of `Error/Type`'s and 54% to 88% of `Type/Error`'s, and what no program reaches is listed with why (§SH56); the document is in Geng, `prettyprinter`'s layout made strict, the Haskell library's in all four renderings of 20,000 random documents, on node and natively (§SH57); the reports' frame, their helpers and the imports' reports are in Geng, the binary's plain, colored and as JSON on the 6 reject cases of the imports, (§SH58); the syntax errors' reports are generated from the Haskell's, the binary's on all 395 syntax cases and on 19,620 of 19,620 errors made for every constructor, with 277 compile cases left (§SH59); the generator infers types, canonicalize's reports are generated from the Haskell's, the binary's on the 126 builds canonicalize refuses and on 6,420 of 6,420 errors made for every constructor, with 151 compile cases left (§SH60); the type errors' reports are generated too, their diff ported by hand, the binary's on the 119 builds the solver refuses and on 12,000 of 12,000 random type errors over three seeds, with 32 compile cases left (§SH61); the reports of the instances, patterns, literals, `main` and capabilities are generated too, the binary's on those 32 builds and on 9,000 of 9,000 random errors over three seeds, so every error of a module has its report (§SH62); the builder's own errors, the refusals of a dependency and the lines of a build's progress are in Geng, what the binary prints on the 713 reject cases and 58 projects made for the rest, plain, colored, as JSON and on a second build (§SH63, Dnene218); the three texts that found wrong are right in both compilers (§SH64, Dnene219); a false alarm of the collector's stress check is gone (§SH65); a race in GHC's `makeStableName` crashed the binary, and it is called by one thread at a time (§SH66, Dnene220); step 5 is measured and done (§SH67): the reports take the native program from 5.9 to 8.3 MB and cost a build nothing that shows, a refused build of `compiler/` takes 0.35 s natively against the binary's 0.79 s, and the lock costs nothing measured. Step 6, `docs.json` and the package commands, is surveyed (§SH68): about 2,900 lines, with cases missing for much of it, and four faults found in what they answer, a lost instance called a PATCH the worst; the questions are decided and the faults fixed in the binary, with 24 cases (§SH69, Dnene221–Dnene224). The port of the documentation is next.**
+Status: **survey, measured on gmktec7; §SH9's six questions decided as Dgmk101–Dgmk106 (§SH10). P0 done on nene, 2026-12-19 (§SH11, Dnene185); P1 measured the same day (§SH12, Dnene186); the decision point is passed, the host is native at the end (Dnene187). P2 surveyed (§SH13, Dnene188); its link order is in Geng (§SH14); the JavaScript backend is in Geng (§SH15, §SH16) and since the cut writes every JavaScript build (§SH17, Dnene190); P2 is measured and done (§SH18); P3 surveyed (§SH19, Dnene191); steps 1 to 5 hold every pass to the binary (§SH20 to §SH23); step 6, the cut, is in (§SH25, Dnene193, Dnene194), with `type-depth` at 4,096 left; types with identity surveyed (§SH26) and in (§SH27, Dnene195, Dnene196), with which `type-depth` at 4,096 passes; step 7 measured (§SH28): the cut adds 26 s to a warm build of `compiler/` on node, and natively `inplace`, `drop` and `appends` are no faster than on node; the minors' weak list is why, and a budget that counts it is refused by D766's bound on memory (§SH29); not reading a weak object again while its targets stay pinned is surveyed (§SH30) and built (§SH31, Dnene197); `appends` no longer walks for a freshness the binary never forces (§SH32): native's list of passes takes 52.8 s, against node's 209 s and the binary's 42.5 s; what `appends` allocates, two shapes of it fewer, and what a larger nursery buys (§SH33); an application sets its own nursery, `[native]`'s `nursery-mib` (§SH34, Dnene198); P3 is done (§SH35): native's list of passes takes 49.8 s against the binary's 42.5 s and node's 155.1 s; P4 is surveyed (§SH36), and its five questions decided as Dnene199–Dnene203 (§SH37); step 1 pins the binary's syntax errors, 368 cases reaching 290 of the 314 constructors, every one the parser can reach, and 89% of the renderer's alternatives (§SH38, Dnene204); step 2 is surveyed and the front's parser is a copy of its own (§SH39, Dnene205); canonicalize and numbering in Geng give the binary's dump byte for byte on the corpus, every standard package and puritty, 1,343 modules (§SH40); step 4, the constraint in Geng, is the binary's byte for byte, and solved by `Geng.Solve` to the binary's text, on 1,215 modules (§SH41); step 5 measures the front (§SH42): natively it is the binary's speed or better but on puritty's `Main`, whose solve lost 9.6 s to Dnene195's interning keys (bisected); Core types are interned without a string, and the native solve of `Main` takes 18.4 to 19.0 s again of 24.5 (§SH43); step 3 is surveyed (§SH44): the binary's lowering costs it 5.7 s on `Main` and the rest nearly nothing, and counted with the Core types it leaves lazy, the binary's solve of `Main` is 22.6 s, so the native front is faster there too; the resolve, the checks and the lowering are in Geng and the binary's byte for byte on 1,199 resolves and 1,175 lowerings, puritty's `Main` among them, and natively the front is faster than the binary on the standard packages and puritty, `Main` 25.0 s against 27.9 s (§SH45); step 4 is surveyed (§SH46): the instance closure is 19.2 of the 31.7 MB of interfaces a build of `compiler/` reads, Geng decodes them at 67 MB/s natively, and the cache gate and the interface dump are its oracles; its five questions are decided as Dnene206–Dnene210 (§SH47); a module's interface is made in Geng, the binary's byte for byte on 1,176 modules, on node and natively (§SH48); SHA-256 and the fingerprints are in Geng, 769 of 769 the binary's cache names and `d.dat`s, hashing 13 MB/s on node and 280 MB/s natively (§SH49); the module graph and the project cache are in Geng, 948 of 948 modules the binary's Core and interface and 1,057 of 1,057 later builds recompiling what the binary did, the record protobuf (§SH50, Dnene211); the dependencies are built in Geng into a cache of a directory per package (§SH51, Dnene212), 1,812 of 1,812 dependency modules the binary's Core and 4,874 of 4,874 dependency interfaces the binary's; cold and warm builds measured (§SH52): warm, natively the builder takes 0.29 s for `compiler/` and 0.27 s for puritty against the binary's 0.77 s and 0.61 s, cold 7.65 s and 38.5 s against 6.17 s and 27.6 s; step 4 is done; step 5 is surveyed (§SH53): the reject cases reach 31% of `Error/Type`'s alternatives and 54% of `Type/Error`'s, and the front's parser cannot give the Haskell's syntax errors without its error type remade; five questions for Gilbert; the first decided, the parser is the Haskell's `Parse/` ported, its errors the binary's constructors on 366 of the 368 syntax cases (the other two the crawl's), every bench the binary's again, and it parses faster than the copy it replaced (§SH54, Dnene213); the other four questions are decided as Dnene214–Dnene217 (§SH55); step 5.1's 125 reject cases take the reports' alternatives reached from 31% to 75% of `Error/Type`'s and 54% to 88% of `Type/Error`'s, and what no program reaches is listed with why (§SH56); the document is in Geng, `prettyprinter`'s layout made strict, the Haskell library's in all four renderings of 20,000 random documents, on node and natively (§SH57); the reports' frame, their helpers and the imports' reports are in Geng, the binary's plain, colored and as JSON on the 6 reject cases of the imports, (§SH58); the syntax errors' reports are generated from the Haskell's, the binary's on all 395 syntax cases and on 19,620 of 19,620 errors made for every constructor, with 277 compile cases left (§SH59); the generator infers types, canonicalize's reports are generated from the Haskell's, the binary's on the 126 builds canonicalize refuses and on 6,420 of 6,420 errors made for every constructor, with 151 compile cases left (§SH60); the type errors' reports are generated too, their diff ported by hand, the binary's on the 119 builds the solver refuses and on 12,000 of 12,000 random type errors over three seeds, with 32 compile cases left (§SH61); the reports of the instances, patterns, literals, `main` and capabilities are generated too, the binary's on those 32 builds and on 9,000 of 9,000 random errors over three seeds, so every error of a module has its report (§SH62); the builder's own errors, the refusals of a dependency and the lines of a build's progress are in Geng, what the binary prints on the 713 reject cases and 58 projects made for the rest, plain, colored, as JSON and on a second build (§SH63, Dnene218); the three texts that found wrong are right in both compilers (§SH64, Dnene219); a false alarm of the collector's stress check is gone (§SH65); a race in GHC's `makeStableName` crashed the binary, and it is called by one thread at a time (§SH66, Dnene220); step 5 is measured and done (§SH67): the reports take the native program from 5.9 to 8.3 MB and cost a build nothing that shows, a refused build of `compiler/` takes 0.35 s natively against the binary's 0.79 s, and the lock costs nothing measured. Step 6, `docs.json` and the package commands, is surveyed (§SH68): about 2,900 lines, with cases missing for much of it, and four faults found in what they answer, a lost instance called a PATCH the worst; the questions are decided and the faults fixed in the binary, with 24 cases (§SH69, Dnene221–Dnene224). `docs.json` and the version comparison are in Geng (§SH70), the binary's byte for byte on every standard package and fixture and on 60,000 random pairs, on node and natively; the package commands are next.**
 The work is on the branch `compiler`, in this repository and in any sibling
 that needs a commit for it, so that `main` stays ready for a 0.1.1 (Gilbert,
 2026-12-18).
@@ -5625,3 +5625,93 @@ a module's comment is read as a `@docs` line, as stock Gren reads it.
 pass, and `refine`'s 17 semver cases and `own`'s 4 after the space was taken
 out of three recorded outputs, the only recorded text that moved. The other
 gates were not run.
+
+## SH70 · The documentation and the version comparison, ported (2026-12-25, on nene)
+
+Step 6's third and fourth pieces (§SH68). `docs.json`, both ways, and what
+two versions' documentations differ in are made in Geng, on node and
+natively, and are the binary's byte for byte on everything below. The
+commands themselves are the fifth piece, and next.
+
+### What is in Geng
+
+| module | what |
+|---|---|
+| `Geng.Front.Docs` | a checked module's documentation, strict and lenient; `docs.json` written and read; the targets and the ownership facts put in it |
+| `Geng.Front.Report.Docs` | the reports of a module whose documentation is refused, generated from `Error/Docs.hs` by `scripts/front-reports.py docs` |
+| `Geng.Front.Json` | the writer of compact JSON, which the refusals' `--report=json` uses too |
+| `Geng.Front.Semver` | `Deps/Diff.hs` and the text `geng package diff` prints; the values the refinement checker is asked about, and its verdicts read |
+
+- **`Geng.Front.Build`** is told whether documentation is wanted: not, made
+  (`geng generate docs`), or made and refused where words are missing.
+- **`Geng.Front.Dependencies`** writes each dependency's `docs.json` in its
+  cache directory, and in `package.pb` the modules each module names
+  (Dnene222, `Module.names` in `schema/geng/build/v1.proto`).
+
+### Held to the binary's
+
+- **`bench/build/run.py`** now has each of `corpus/docs/`'s fixtures as well,
+  and keeps the `docs.json` the command line wrote and the ownership facts it
+  gave the binary. A dependency's is held to the JSON at the head of the
+  binary's `.docs` file. Each is also read and written again, which must give
+  the same bytes.
+- **`bench/build/diffs.py`**, new, compares pairs of `docs.json`: each
+  captured one with itself and with the next, and with copies changed at
+  random, with verdicts made up. The binary compares the same pairs under a
+  debug variable of its own, `GENG_DIFF_DOCS`, which goes with it at the cut.
+  What must agree is the values the checker is asked about and the diff in
+  color, or that the file is refused.
+
+| what | node | natively |
+|---|---|---|
+| documentations: 24 standard packages, 4 fixtures and their dependencies' | 110 of 110 | 110 of 110 |
+| refusals of `geng generate docs` and of one build, plain, in color and as JSON | 26 of 26 | 26 of 26 |
+| pairs compared, three seeds of 20,000 | 60,000 of 60,000 | 60,000 of 60,000 |
+
+Of the pairs, about 56% are MAJOR, 10% MINOR, 23% PATCH and 11% refused.
+
+### Found by it
+
+In the port, all fixed:
+
+1. **A module reached only by a pattern was not seen as part of the
+   program.** `Geng.Front.Target` took the modules an expression builds a
+   constructor of, and not those whose constructor a `when` matches. So the
+   check that a program's modules serve its target (D320), ported in step 5,
+   let a program for `beam` name a type of a module that serves only `js`.
+   `limitedBy` in two standard packages showed it. The bench's refusal
+   `target-by-pattern` pins it.
+2. **An exposed module that another exposed module imports had no
+   documentation**, when the import was read first.
+3. The reader of `docs.json` took a module name that is none, and a
+   constructor with something after its arguments.
+
+In the binary, a sixth fault after §SH69's five: **`--report=json` was not
+valid JSON when the source line it quotes holds a control character.**
+`Json/Encode.hs` escapes it now. `harness/docs.py` reads every refused
+fixture's report as JSON too, and `report-control-character` pins it.
+
+One difference is left as it is: the binary's reader of `docs.json` takes an
+underscore in a module's name and the port's does not. No source module can
+have such a name (D171), so no `docs.json` has one, and `diffs.py` makes
+none.
+
+### Measured on the whole bench
+
+The build and the target check are shared with every other command, so all
+of `bench/build/run.py --native` was run again, over 2,172 commands. Node
+and native give the same counts:
+
+| what | the binary's |
+|---|---|
+| fingerprints | 3,593 of 3,593 |
+| the project's modules, Core and interface | 852 of 852 |
+| dependency modules' Core | 8,221 of 8,221 |
+| dependency interfaces | 13,873 of 13,873 |
+| documentations, every build's dependencies among them | 226 of 226 |
+| later builds that recompile what the binary did | 1,057 of 1,057 |
+| what reject cases and refusals print | 798 of 798 |
+
+**The gates:** `proto`, `stage0`, `docs`, `own`, `resolve`, `oracle`,
+`refine`, `cache` and `fmt` pass. The other gates were not run; all of them
+run when step 6 is done.

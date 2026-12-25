@@ -30,6 +30,7 @@ module Deps.Refinements
   ( Version (..),
     Outcome (..),
     decide,
+    parseVerdicts,
   )
 where
 

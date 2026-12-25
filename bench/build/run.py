@@ -102,6 +102,13 @@ def keep_details(project: Path, where: Path) -> str:
     return ""
 
 
+def keep_docs(written: Path, where: Path) -> None:
+    """The `docs.json` the command line had the binary write, the ownership
+    checker's facts in it, beside the command."""
+    if written.exists():
+        shutil.copyfile(written, where / "binary.docs.json")
+
+
 def newest(where: Path) -> Path:
     """The last command captured in `where`."""
     return max(where.glob("command-*.json"), key=lambda p: p.stat().st_mtime)
@@ -361,6 +368,7 @@ def capture_rejects(jobs: int, only: list[str]) -> list[str]:
             )
         except subprocess.TimeoutExpired:
             return f"refusal/{refusal.name}: timed out"
+        keep_docs(work / "project" / "docs.json", where)
         return finish(where, work / "project", own, env, proc, refusal)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
@@ -516,6 +524,7 @@ def capture_standard(package: tuple[str, Path]) -> str:
         capped(["node", str(docs.FORK / "app"), "generate", "docs", f"--output={work / 'docs.json'}"]),
         cwd=work, env=env, capture_output=True, text=True, timeout=1800,
     )
+    keep_docs(work / "docs.json", where)
     kept = keep_details(work, where)
     return kept if done.returncode == 0 else f"std/{name}: {(done.stdout + done.stderr)[-600:]}"
 
@@ -755,6 +764,31 @@ def compare_dependencies(where: Path) -> tuple[int, int, int, int, list[str]]:
     return cores, core_total, ifaces, iface_total, differ
 
 
+def compare_docs(dirs: list[Path]) -> tuple[int, int, list[str]]:
+    """Each `docs.json` the binary wrote, and each dependency's
+    documentation it keeps beside its artifacts (`<name>.docs`: the length in
+    eight bytes and then the JSON), against the driver's, and the driver's
+    read back and written again."""
+    pairs = [(str(w.relative_to(CAPTURES)), (w / "binary.docs.json").read_bytes(), w / "geng") for w in dirs if (w / "binary.docs.json").exists()]
+    for home in sorted({(w / "home.txt").read_text().strip() for w in dirs}):
+        theirs, mine = artifacts(Path(home)), Path(home + "-geng") / "artifacts"
+        if theirs is None:
+            continue
+        for path in sorted(mine.rglob("docs.json")):
+            package = path.parent.relative_to(mine)
+            data = (theirs / package.parent / f"{package.name}.docs").read_bytes()
+            pairs.append((f"{Path(home).name} {package}", data[8 : 8 + int.from_bytes(data[:8], "big")], path.parent))
+    differ = []
+    for label, want, where in pairs:
+        for name in ("docs.json", "docs.again.json"):
+            got = (where / name).read_bytes() if (where / name).exists() else b""
+            if got != want:
+                at = next((i for i, (a, b) in enumerate(zip(want, got)) if a != b), min(len(want), len(got)))
+                differ.append(f"{label} {name}: at byte {at}, binary {want[max(0, at - 60):at + 60]!r}, driver {got[max(0, at - 60):at + 60]!r}")
+                break
+    return len(pairs) - len(differ), len(pairs), differ
+
+
 def compare_build(where: Path) -> tuple[int, int, list[str], int]:
     """One capture: how many modules the driver compiled have the binary's
     Core and interface, how many it compiled, what differs, and its
@@ -894,6 +928,9 @@ def main() -> int:
             differ += d
         print(f"{kind}: {dc} of {dct} dependency modules the binary compiled have its Core, "
               f"{di} of {dit} dependency interfaces it gave a module are the driver's")
+        written, documented, undocumented = compare_docs(dirs)
+        print(f"{kind}: {written} of {documented} documentations are the binary's, and read back and written again")
+        differ += undocumented
         agreed, stepped = 0, []
         for where in dirs:
             a, d = compare_steps(where)

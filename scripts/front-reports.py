@@ -775,6 +775,9 @@ TYPE_NAMES = {
 STRINGS = {"Name.Name", "N.Name", "ES.String", "ModuleName.Raw", "String", "[Char]", "Name", "Pkg.Name", "V.Version", "FilePath"}
 
 
+NONEMPTY = T("NonEmpty")
+
+
 def parse_type(toks, env, aliases, line):
     """A Haskell type from its tokens; `env` maps its variables."""
     pos = [0]
@@ -802,6 +805,9 @@ def parse_type(toks, env, aliases, line):
             if x is None or (x.kind == "op") or (x.kind == "special" and x.text in ")],"):
                 break
             args.append(atype())
+        if head == NONEMPTY:
+            # a list with a first element, which the front has as an array
+            return lst(args[0])
         if args:
             if not isinstance(head, T) or head.args:
                 fail(line, "an applied type variable")
@@ -838,6 +844,8 @@ def parse_type(toks, env, aliases, line):
                 return aliases[x.text]()
             if x.text in STRINGS:
                 return lst(CHAR)
+            if x.text == "NE.List":
+                return NONEMPTY
             if x.text in TYPE_NAMES:
                 return T(TYPE_NAMES[x.text])
             fail(line, f"a type {x.text}")
@@ -1918,7 +1926,7 @@ FAMILIES = {
         name="syntax",
         source=HS / "Reporting/Error/Syntax.hs",
         start="-- TO REPORT",
-        roots=["toReport"],
+        roots=["toReport", "toSpaceReport"],
         module="Geng.Front.Report.Syntax",
         doc="""The reports of the parser's errors, `Reporting/Error/Syntax.hs`'s
 `toReport` and everything under it (geng-lang `m4-self-host.md` §SH59).
@@ -2149,6 +2157,30 @@ FAMILIES["main"] = check_family(
         "RT.canToDoc": ("Localizer -> RTContext -> Can.Type -> Doc", "RT.solvedToDoc"),
         "RT.None": ("RTContext", "RT.None"),
     },
+)
+FAMILIES["docs"] = Family(
+    name="docs",
+    source=HS / "Reporting/Error/Docs.hs",
+    start="-- TO REPORTS",
+    roots=["toReports"],
+    module="Geng.Front.Report.Docs",
+    doc="""The reports of a gap in a package's documentation,
+`Reporting/Error/Docs.hs`'s `toReports` and everything under it (geng-lang
+`m4-self-host.md` §SH70). Generated from the Haskell by
+`scripts/front-reports.py docs`, and not edited by hand.""",
+    imports=["Geng.Front.Doc as D exposing (Doc)", "Geng.Front.Docs as E", "Geng.Front.Parser.Error as PE",
+             "Geng.Front.Report exposing (Region, Report)", "Geng.Front.Report.Code as Code",
+             "Geng.Front.Report.Doc as RD", "Geng.Front.Report.Syntax as Syntax"],
+    error_sources=[(HS / "Reporting/Error/Docs.hs", "data Error", "-- TO REPORTS")],
+    geng_errors=FRONT / "Docs.geng",
+    prefix="E.",
+    help_text="",
+    root_doc="The reports of what refuses a module's documentation.",
+    map_as_dict=True,
+    types={"E.Space": ("Space_", "PE.Space"), "BadOperator": ("BadOperator", "PE.BadOperator")},
+    library={"D.empty": ("Doc", "D.empty"), "NE.singleton": ("a -> [a]", lambda gen, args: list_out([args[0].out])),
+             "fmap": ("(a -> b) -> [a] -> [b]", "Array.map"),
+             "E.toSpaceReport": ("Code.Source -> E.Space -> Row -> Col -> Report", "Syntax.toSpaceReport")},
 )
 FAMILIES["capability"] = check_family(
     "capability", "Capability", "Capability.hs",

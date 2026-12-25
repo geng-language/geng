@@ -8,6 +8,7 @@ import Builds
 import Bytes exposing (Bytes)
 import Console
 import Dict
+import Diffs
 import Os.Directory as Directory
 import Os.Env
 import Os.Error
@@ -74,6 +75,7 @@ makeDirectory fs path =
 {-| One line of `BUILD_LIST`: with `BUILD_MODE` `build`, a capture's
 directory, its command's file, the directory to write to below it and what
 to do to the cache first, separated by tabs, built (`Builds`);
+with `diff`, two documentations compared (`Diffs`);
 otherwise a command's file, whose fingerprints are written beside it with
 `.prints.txt` added (`Prints`).
 -}
@@ -86,6 +88,9 @@ one io mode line =
 
             _ ->
                 Task.fail ("not a directory, a command, an output and an action: " ++ line)
+
+    else if mode == "diff" then
+        Diffs.run io line
 
     else
         Prints.run { read = io.read, write = io.write, now = io.now } line (line ++ ".prints.txt")

@@ -5,6 +5,7 @@ module Geng.Front.Dependencies exposing
     , Problem(..)
     , build
     , exposedInterfaces
+    , reaches
     )
 
 {-| A project's dependencies built, each package once into the shared
@@ -13,7 +14,9 @@ cache, or read from it: the binary's `Gren.Details.verifyDependencies`,
 
 A package's cache is a directory named for its fingerprint,
 `<cache>/<package>/<version>/<name>/`: each module's Core in
-`<Module>.core.pb`, and `package.pb` written last, each module's interface
+`<Module>.core.pb`, its exposed modules' documentation in `docs.json`, as
+`geng doc` reads it and without the targets, which are made from what
+`package.pb` says of each module (Dnene222), and `package.pb` written last, each module's interface
 with its own instances only (Dnene206), its imports and the fingerprint of
 its Core. Reading a package decodes its interfaces and makes, in memory,
 the instances each one's importers see from its imports', in the order the
@@ -33,7 +36,7 @@ cache, whose record keeps what the question needs: the rule is its
 manifest's, which its fingerprint does not cover. One reached by a version
 that calls `Debug` is refused as well (Dnene102), cached or not.
 
-@docs Package, Artifacts, Problem, Failure, build, exposedInterfaces
+@docs Package, Artifacts, Problem, Failure, build, exposedInterfaces, reaches
 
 -}
 
@@ -44,6 +47,7 @@ import Geng.Core as Core
 import Geng.Core.Wire as Wire
 import Geng.Front.Build as Build
 import Geng.Front.Compile as Compile
+import Geng.Front.Docs as Docs
 import Geng.Front.Fingerprint as FP
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
@@ -91,6 +95,7 @@ type alias Artifacts =
 type alias Facts =
     { name : String
     , externs : Array Target.Extern
+    , names : Array Core.ModuleName
     , debug : Bool
     }
 
@@ -141,6 +146,23 @@ exposedInterfaces names built =
         )
         Dict.empty
         names
+
+
+{-| What `Docs.withTargets` asks of the packages' modules, from their
+records and not their Core (Dnene222). -}
+reaches : Dict String (Result Failure Artifacts) -> Array Docs.Reach
+reaches built =
+    Dict.foldl
+        (\name result acc ->
+            when result is
+                Ok artifacts ->
+                    acc ++ Array.map (\f -> { home = { package = name, module_ = f.name }, targets = Target.served f.externs, homes = f.names }) artifacts.facts
+
+                Err _ ->
+                    acc
+        )
+        []
+        built
 
 
 type alias Built =
@@ -282,7 +304,7 @@ load name directory direct data =
 
                                                     else
                                                         sofar.exposed
-                                                , facts = Array.pushLast { name = m.name, externs = Array.map externFromV1 m.externs, debug = m.debug } sofar.facts
+                                                , facts = Array.pushLast { name = m.name, externs = Array.map externFromV1 m.externs, names = Array.map (\(B.Import i) -> { package = i.package, module_ = i.name }) m.names, debug = m.debug } sofar.facts
                                             }
 
                                     _ ->
@@ -542,7 +564,7 @@ crawl pkg package foreigns importer m done =
 
 
 type alias Compiled =
-    { results : Dict String (Maybe { interface : Maybe I.Interface, local : Maybe { core : Maybe Bytes, deps : Array String, facts : Facts } })
+    { results : Dict String (Maybe { interface : Maybe I.Interface, local : Maybe { core : Maybe Bytes, deps : Array String, facts : Facts, docs : Maybe Docs.Module } })
     , order : Array String
     , errors : Array { name : String, error : Compile.Error }
     }
@@ -606,7 +628,13 @@ compileModule pkg package statuses visiting m acc =
                                                     Just
                                                         { core = Wire.write artifacts.core |> Result.toMaybe
                                                         , deps = Dict.keys ifaces
-                                                        , facts = { name = m, externs = Target.externsOf artifacts.core, debug = Debug.hasDebugUses artifacts.core }
+                                                        , facts = { name = m, externs = Target.externsOf artifacts.core, names = Target.homes artifacts.core, debug = Debug.hasDebugUses artifacts.core }
+                                                        , docs =
+                                                            if Array.member m package.exposed then
+                                                                Just (Docs.fromModuleLenient artifacts.canonical)
+
+                                                            else
+                                                                Nothing
                                                         }
                                                 }
                                             )
@@ -634,7 +662,7 @@ write io directory pkg package compiled =
                 (\m ->
                     when Dict.get m compiled.results is
                         Just (Just { interface = Just iface, local = Just local }) ->
-                            Just { name = m, interface = iface, core = local.core, deps = local.deps, facts = local.facts }
+                            Just { name = m, interface = iface, core = local.core, deps = local.deps, facts = local.facts, docs = local.docs }
 
                         _ ->
                             Nothing
@@ -712,13 +740,28 @@ write io directory pkg package compiled =
                                                     )
                                         , externs = Array.map externToV1 m.facts.externs
                                         , debug = m.facts.debug
+                                        , names = Array.map (\home -> B.Import { name = home.module_, package = home.package, unknown_fields = [] }) m.facts.names
                                         , unknown_fields = []
                                         }
                                 )
                                 modules
                         , unknown_fields = []
                         }
+
+                docs =
+                    Array.foldl
+                        (\m acc ->
+                            when m.docs is
+                                Just modul ->
+                                    Dict.set m.name modul acc
+
+                                Nothing ->
+                                    acc
+                        )
+                        Dict.empty
+                        modules
             in
             Dict.foldl (\m bytes acc -> Task.andThen (\_ -> io.write (directory ++ "/" ++ m ++ ".core.pb") bytes) acc) (Task.succeed {}) dict
+                |> Task.andThen (\_ -> io.write (directory ++ "/docs.json") (Bytes.fromString (Docs.encode docs)))
                 |> Task.andThen (\_ -> io.write (directory ++ "/package.pb") (Encode.encode B.encodePackage record))
                 |> Task.map (\_ -> Ok artifacts)
