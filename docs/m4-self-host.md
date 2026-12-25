@@ -5254,9 +5254,15 @@ has a body) and whether it calls `Debug`.
   that declares `target = ["js", "beam"]` is told that "Its JavaScript
   externs serve wasm as well as js". It has none. The front says the same,
   since it is held to the binary.
-- **A package may expose one of its dependencies' modules.** The build
-  succeeds, and it is refused as a re-export only when two dependencies
-  have a module of that name. The front does the same.
+- **A package may expose one of its dependencies' modules**, and that is a
+  defect, stock Gren's as well (0.6.6). `make` and `docs` succeed, the
+  module is not in `docs.json`, and an application that imports it from the
+  package gets `MODULE NOT FOUND`. The re-export report is given only when
+  two dependencies have a module of the name. `Build.addImportProblems`
+  passes a module that is a dependency's. The front does the same. Written
+  up in `docs/upstream/compiler-exposed-dependency-module-accepted.md`.
+- **An executable with no `main` is refused as "an HTML file"**, stock
+  Gren's too: `docs/upstream/compiler-no-main-executable-says-html.md`.
 
 ### Measured
 
