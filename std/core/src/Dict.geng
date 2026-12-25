@@ -5,6 +5,7 @@ module Dict exposing
     , count
     , diff
     , empty
+    , emptyHasNoMember
     , findFirst
     , findLast
     , first
@@ -91,7 +92,7 @@ reads only their common prefix.
 A fact the refinement checker is given and does not prove, called as a fact
 of its own where a refinement needs it (`geng help refinements`).
 
-@docs memberCounts
+@docs memberCounts, emptyHasNoMember
 
 -}
 
@@ -224,6 +225,22 @@ nothing.
 @trusted
 memberCounts : (key : k) -> (d : Dict k v where Dict.member key d) -> ({} where 1 <= Dict.count d)
 memberCounts _ _ =
+    {}
+
+
+{-| A dictionary with no entries has `key` nowhere in it: after `_ =
+Dict.emptyHasNoMember key d`, the refinement checker knows
+`not (Dict.member key d)`. It asks `Dict.count d == 0`, which
+`Dict.isEmpty d` and `Dict.empty` give.
+
+It is an axiom, assumed and not proved, which holds whatever `Ord` the keys
+have. It costs nothing: the call is pure and its answer is read by nothing.
+
+-}
+@lemma
+@trusted
+emptyHasNoMember : (key : k) -> (d : Dict k v where Dict.count d == 0) -> ({} where not (Dict.member key d))
+emptyHasNoMember _ _ =
     {}
 
 
@@ -438,10 +455,13 @@ fromStringPairs pairs =
 
     isEmpty empty == True
 
-It costs O(1).
+It costs O(1). The refinement checker knows its answer is whether
+`Dict.count d == 0`, which is assumed and not proved: the tree has no count
+to read it from.
 
 -}
-isEmpty : Dict k v -> Bool
+@trusted
+isEmpty : (d : Dict k v) -> (r : Bool where r == (Dict.count d == 0))
 isEmpty dict =
     when dict is
         RBEmpty_gren_builtin ->

@@ -35,7 +35,7 @@ import Geng.Refine.Check.Predicate exposing (predicate)
 import Geng.Refine.Check.Show exposing (callArgShown, callShown, operand)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Callable, Context, CtorContract, Env, Inline, Integral(..), Loop, MeasureDef, Operation(..), State, Value(..), Walked)
-import Geng.Refine.Check.Values exposing (freshIntKey)
+import Geng.Refine.Check.Values exposing (containerKey, freshIntKey, keysOf, memberFormula, memberIdentity)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Width as Width exposing (Width)
@@ -594,6 +594,47 @@ fresh value as before.
 -}
 pureCall : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe Walked
 pureCall head values type_ state =
+    when memberCallValue head values is
+        Just f ->
+            Just { value = VBool f, state = state }
+
+        Nothing ->
+            pureCallOf head values type_ state
+
+
+{-| `Array.member x items`, `Set.member x s` or `Dict.member k d` in code,
+as the membership a predicate's call of it is (`Predicate.memberCall`,
+§WR47), so that what a refinement or a lemma says of it, `not (Set.member
+x s)` after `Set.emptyHasNoMember x s` (`m4-lemmas.md` §LM26), is what the
+code's call answers. -}
+memberCallValue : { fn : Expr, witness : Maybe Expr } -> Array Value -> Maybe Formula
+memberCallValue head values =
+    when head.fn.node is
+        EGlobal q ->
+            if q.home.package == "core" && q.name == "member" && Array.member q.home.module_ [ "Array", "Set", "Dict" ] then
+                when values is
+                    [ v, c ] ->
+                        (if q.home.module_ == "Dict" then
+                            keysOf c
+
+                         else
+                            c
+                        )
+                            |> containerKey
+                            |> Maybe.andThen (\key -> memberIdentity v |> Maybe.map (\id -> memberFormula id key))
+
+                    _ ->
+                        Nothing
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+pureCallOf : { fn : Expr, witness : Maybe Expr } -> Array Value -> Core.Type -> State -> Maybe Walked
+pureCallOf head values type_ state =
     if String.contains "$" (String.join " " (Array.map (callArgShown state) values)) then
         -- an argument only the compiler named (`$eta0`, a function passed as
         -- a callback) would show a reader nothing: such a call keeps a fresh

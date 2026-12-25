@@ -5,6 +5,7 @@ module Set exposing
     , count
     , diff
     , empty
+    , emptyHasNoMember
     , findFirst
     , findLast
     , first
@@ -78,7 +79,7 @@ two sets builds both as arrays before it compares anything, O(n + m), where
 A fact the refinement checker is given and does not prove, called as a fact
 of its own where a refinement needs it (`geng help refinements`).
 
-@docs memberCounts
+@docs memberCounts, emptyHasNoMember
 
 -}
 
@@ -159,10 +160,13 @@ toggle key (Set_gren_builtin dict) =
 
 {-| Determine if a set is empty.
 
-It costs O(1).
+It costs O(1). The refinement checker knows its answer is whether
+`Set.count s == 0`, which is assumed and not proved: the set's tree has no
+count to read it from.
 
 -}
-isEmpty : Set a -> Bool
+@trusted
+isEmpty : (s : Set a) -> (r : Bool where r == (Set.count s == 0))
 isEmpty (Set_gren_builtin dict) =
     Dict.isEmpty dict
 
@@ -189,6 +193,23 @@ nothing.
 @trusted
 memberCounts : (x : a) -> (s : Set a where Set.member x s) -> ({} where 1 <= Set.count s)
 memberCounts _ _ =
+    {}
+
+
+{-| A set with no members has `x` nowhere in it: after `_ =
+Set.emptyHasNoMember x s`, the refinement checker knows
+`not (Set.member x s)`. It asks `Set.count s == 0`, which `Set.isEmpty s`
+and `Set.empty` give.
+
+It is an axiom, assumed and not proved, which holds whatever `Ord` the
+members have. It costs nothing: the call is pure and its answer is read by
+nothing.
+
+-}
+@lemma
+@trusted
+emptyHasNoMember : (x : a) -> (s : Set a where Set.count s == 0) -> ({} where not (Set.member x s))
+emptyHasNoMember _ _ =
     {}
 
 

@@ -1253,6 +1253,15 @@ Elsewhere in `core`:
   Set.memberCounts x s` and `_ = Dict.memberCounts key d` are axioms,
   lemmas the standard library assumes (`@lemma @trusted`, below), and
   after one the checker knows `1 <= Set.count s` or `1 <= Dict.count d`.
+- A set or a dictionary with a count of 0 has nothing in it, again where
+  you say so: `_ = Set.emptyHasNoMember x s` asks `Set.count s == 0` and
+  gives `not (Set.member x s)`, and `Dict.emptyHasNoMember key d` the same
+  of a key. `Set.isEmpty s` answers whether `Set.count s == 0`, and
+  `Dict.isEmpty d` whether `Dict.count d == 0`, so either branch of an `if`
+  on one knows the count. These hold whatever `Ord` the members have.
+- A `member` call in code, `Set.member x s`, answers what a refinement says
+  of it: after `(s : Set String where Set.member x s)`, `if Set.member x s`
+  takes its first branch.
 - Two strings, arrays or dictionaries that are equal have one size, and
   two empty ones are equal: `sep == ""` is `String.count sep == 0` to the
   checker.

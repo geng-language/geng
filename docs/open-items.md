@@ -7314,6 +7314,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       would too. It is not reproduced against stock yet, so there is no
       report.
 - [ ] **`String`, `Dict` and `Set`'s `isEmpty` say nothing of a count**
+      *`Dict` and `Set` closed on `proofs` by `m4-lemmas.md` §LM26, a
+      `@trusted` contract (Dbee22); `String`'s is left.*
       (`m4-refine-wrap.md` §WR101). `Array.isEmpty` and `Bytes.isEmpty`
       say `empty == (length == 0)`. `String.isEmpty` is `string == ""`,
       and `Dict`'s and `Set`'s match on a tree, so neither body shows a
@@ -11843,12 +11845,14 @@ the way to build the first Geng-written compiler from source.
       for every instance `core` writes. A hand-written `instance Ord` that
       breaks the laws makes them false, and the checker proves what follows.
       Asking each instance for its laws waits for `@lemma`.
-- [ ] **A container's member and its count are not tied**
+- [x] **A container's member and its count are not tied**
       (`m4-lemmas.md` §LM15): a counterexample can give `Dict.count d = 0`
       with `k` a member of `d`. Nothing says a member makes a count of at
       least 1, nor that no value is a member of an empty one. A lemma for
       `@lemma`. The first half is said, when asked, by §LM21's
-      `Set.memberCounts` and `Dict.memberCounts`; the second is not yet.
+      `Set.memberCounts` and `Dict.memberCounts`; the second, closed on
+      `proofs` by §LM26, by `Set.emptyHasNoMember` and
+      `Dict.emptyHasNoMember`.
 - [x] **Three faults in how a refused goal is shown** (`m4-lemmas.md`
       §LM15):
       - a counterexample names a `Dict`'s keys `v2#keys`, where it should

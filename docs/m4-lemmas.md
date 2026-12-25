@@ -5,7 +5,7 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee21. Section numbers are `LM`. Built since: the
+Decisions are Dbee1 to Dbee22. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
@@ -16,7 +16,8 @@ itself, with its answer written `({} where P)`. §LM21 writes the standard
 library's first axioms. §LM22 shows a measure's arithmetic at the call
 that owes it. §LM23 lets a measure of a custom type call
 itself. §LM24 lets a measure take several arguments. §LM25 multiplies a product
-of sums out, so that Gauss's formula is proved by induction.
+of sums out, so that Gauss's formula is proved by induction. §LM26 writes
+the axiom that an empty container has no member.
 
 ## LM1 · The answer
 
@@ -1257,7 +1258,7 @@ Each module also imports `(<=)` from `Basics`, for the axiom's predicate.
 
 **Not yet:** that no value is a member of an empty container, the other
 half of §LM15's item. It is an axiom of the same kind, and none of these
-cases needs it.
+cases needs it. §LM26 writes it.
 
 ## LM22 · A measure's arithmetic, shown at the call
 
@@ -1532,6 +1533,70 @@ and 16,141 questions, `product-expansion`'s 56 among them.
 - A counterexample shows `sumTo (n - 1) = 0` twice: once for the sum code
   computed and once for the predicate's `n - 1`, two atoms with the same
   text.
+
+## LM26 · An empty container has no member
+
+§LM21 left the other half of §LM15's item: that no value is a member of an
+empty container. A probe found that the checker knew `Set.count Set.empty`
+is 0, but not:
+- `not (Set.member x s)` after `Set.count s == 0`, nor of `Set.empty`;
+- the count after `Set.isEmpty s` (§WR101's item, for `Set` and `Dict`);
+- and under both, that a code call `Set.member x s` answers what a
+  refinement says of it. Given `(s where Set.member x s)`, `Set.member x s`
+  in code was refuted with `member x s = False`.
+
+**What changed, in `core`:**
+- **Two axioms**, `@lemma @trusted` as §LM21's are, and documented in each
+  module's `Facts`:
+
+  ```geng
+  emptyHasNoMember : (x : a) -> (s : Set a where Set.count s == 0) -> ({} where not (Set.member x s))
+  ```
+
+  `Dict.emptyHasNoMember key d` says the same of a key. Each holds whatever
+  `Ord` the members have: an empty tree has no member under any order.
+- **`isEmpty`'s contract**, `@trusted`: `Set.isEmpty`'s answer is
+  `r == (Set.count s == 0)`, and `Dict.isEmpty`'s `r == (Dict.count d == 0)`.
+
+- **Dbee22 · `isEmpty` is a contract, the emptiness an axiom.** Claude's,
+  for Gilbert to see. `isEmpty` is a function code calls, and what it
+  answers is what it is: a contract, like §LM15's `set` and `remove`, known
+  at every call with nothing more written. That no value is in an empty
+  container is a fact about two values with no call that computes it, so
+  it is an axiom the program calls (Dbee17), as `memberCounts` is.
+  `String.isEmpty` is left: its body, `string == ""`, is already read.
+
+**What changed, in the checker** (`Check/Calls.geng`):
+- **A code call of `core`'s `member`** on an `Array`, a `Set` or a `Dict`'s
+  keys is the membership a predicate's call of it is (`memberCallValue`,
+  through §WR47's `memberFormula`), and no longer a pure call's atom of its
+  own. So a lemma's or a refinement's `Set.member x s` is what the code's
+  `Set.member x s` answers. No other recording moved: refine passed
+  147/147 warm with it.
+
+**What it measured** (`corpus/refine/empty-members`):
+- `emptyNoMember` and `memberOfEmpty` (of `Set.empty`) are proved with the
+  axiom, and `unasked`, without it, is refuted;
+- `isEmptyCount` and `isEmptyFalse` are proved in both branches, from
+  `isEmpty`'s contract;
+- `emptyByTest` (the axiom under `if Set.isEmpty s`) and `removedLast` (the
+  axiom after `Set.remove` of the only member) are proved;
+- `afterMember` (`Set.memberCounts` under `if Set.member x s`), `given` and
+  `givenPositive` are proved: the code's call meets the refinement's
+  membership;
+- `dictEmpty` and `dictIsEmpty` are proved for `Dict`.
+
+**Recorded again**, as §LM21's were:
+- `corpus/refine/core`, with the four new lines, and lines moved;
+- `compiler/core-proved`;
+- the core-golden hashes of `core.Dict` and `core.Set`, in its three
+  manifests;
+- the wire gate's `COVERAGE.txt` and `SIZES.txt`, whose counts moved with
+  the two modules' Core.
+
+**Gates:** refine 148/148; the oracle 132/132, 16,166 questions, Z3 agreeing
+on `empty-members`' 25; docs 64/64; core-golden and wire after recording;
+the core suite's 1,060 and the refine suite's 318.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

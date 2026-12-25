@@ -55,6 +55,11 @@ by that call.
 in predicates and in code, lemmas and results proved with them, a wrong
 constant refused, and a call on a list the program wrote read to its end.
 
+`empty-members/` holds that an empty container has no member
+(`docs/m4-lemmas.md` §LM26): the axioms `Set.emptyHasNoMember` and
+`Dict.emptyHasNoMember`, `isEmpty`'s contract, and a code call of `member`
+answering what a refinement says of it.
+
 `product-expansion/` holds products of sums multiplied out (`docs/m4-lemmas.md`
 §LM25): of a predicate's sums and of the sums code computed, and a product
 with a factor the hypotheses fix, so that Gauss's formula is proved by
