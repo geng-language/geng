@@ -11923,9 +11923,11 @@ the way to build the first Geng-written compiler from source.
       (`m4-lemmas.md` §LM24): its own module may give it several. Closed
       on `proofs` by §LM29: qualified or exposed, typed from its
       annotation, `refine/foreign-measures`.
-- [ ] **A payload's field is shown by the checker's path**
+- [x] **A payload's field is shown by the checker's path**
       (`m4-lemmas.md` §LM23): `length xs.Cons.0.rest`, where the
-      pattern's `rest` would read better.
+      pattern's `rest` would read better. Closed on `proofs` by §LM33: a
+      part a program's pattern binds is shown by the binder's name. A
+      predicate's unfolding binds none, so its parts keep their paths.
 - [ ] **A `Result`'s recovered value is shown by the checker's own name**
       (`m4-lemmas.md` §LM16): `member x v6#recovered` in
       `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before

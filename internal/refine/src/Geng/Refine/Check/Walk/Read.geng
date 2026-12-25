@@ -812,7 +812,7 @@ bindPattern : Dict String CtorContract -> Value -> Pattern -> Env -> State -> { 
 bindPattern contracts subject pattern env state =
     let
         bindAs b value =
-            { env = { env | locals = Dict.set b.name value env.locals }, state = assumeInvariant b.type_ value state }
+            { env = { env | locals = Dict.set b.name value env.locals }, state = assumeInvariant b.type_ value (namePart b.name value state) }
 
         inner p acc =
             bindPattern contracts VOther p acc.env acc.state
@@ -907,6 +907,53 @@ bindPattern contracts subject pattern env state =
 
 
 -- GOALS
+
+
+{-| A part of a value a pattern of the program's own binds to a name,
+`Cons { rest }`, shown by that name, `rest`, where it was the checker's path,
+`xs.Cons.0.rest` (`m4-lemmas.md` §LM33). Only a part nothing has named, and
+only by a name no other part has. Not in a measure's body unfolded, whose
+names mean nothing at the call.
+-}
+namePart : String -> Value -> State -> State
+namePart name value state =
+    let
+        key =
+            when value is
+                VCustom c ->
+                    Just c.key
+
+                VContainer k ->
+                    Just k
+
+                VRecord r ->
+                    Just r.from
+
+                VInt l ->
+                    when Lin.variables l is
+                        [ only ] ->
+                            if Lin.isConstant (Lin.sub l (Lin.variable only)) && BigInt.compare (Lin.sub l (Lin.variable only)).const BigInt.zero == EQ then
+                                Just only
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+    in
+    when key is
+        Just k ->
+            if Array.isEmpty state.unfolding && String.contains "." k && Basics.not (Dict.member k state.display) && Basics.not (Dict.member name state.partNames) then
+                { state | display = Dict.set k name state.display, partNames = Dict.set name {} state.partNames }
+
+            else
+                state
+
+        Nothing ->
+            state
 
 
 {-| A tail's value against the result refinement it owes. -}

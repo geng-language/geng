@@ -22,7 +22,7 @@ laws hold of every instance a program can use. §LM28 lets a measure's
 arm be an `if`. §LM29 lets another module's measure take several arguments. §LM30 reads a
 known `Int` beside a written list to the end. §LM31 names a measure's body
 by the call that unfolds it. §LM32 leaves out the arms a written value
-cannot take.
+cannot take. §LM33 shows a pattern's part by the name the pattern gives it.
 
 ## LM1 · The answer
 
@@ -1878,6 +1878,47 @@ value does not have, `the constructor at 146:67.Cons.0.head`.
 - The oracle passes 134/134, with 16,199 questions, 18 fewer than
   §LM31's 16,217: the obligations of the arms not walked. Z3 agrees.
 - The refine suite passes 318/0.
+
+## LM33 · A pattern's part, by the name the pattern gives it
+
+§LM23 left a payload's field shown by the checker's path: `length
+xs.Cons.0.rest`, where the program's pattern `Cons { rest }` names it `rest`.
+
+**What changed** (`Walk.Read.bindPattern`, `namePart`): when a pattern of the
+program's own binds a part of a value to a name, that name is the part's
+display. A part is a key with a path, such as `m.Just.0`, `s.Loose.0` or a
+call's result's `Just.0`.
+- Only a part nothing has named yet.
+- Only by a name no other part of the same definition has (`partNames`).
+  So two `Cons { rest }` over different lists do not show alike; the
+  second keeps its path.
+- Not in a measure's body unfolded, whose names are the measure's own and
+  mean nothing at the call. A predicate's unfolding binds no names, so
+  `countBelow k xs.Cons.0.rest` from a refinement stays as it was.
+
+**Measured:** ten recordings moved, and each line's place and outcome are
+as before, compared by script:
+- `call-reads`, `constructors`, `element-rows`, `field-elements` and
+  `if-branch-elements`;
+- `invariant-matched`, `record-elements-asked`, `record-elements-read`,
+  `refined-payload` and `variant-elements`.
+
+For example:
+- `m.Just.0 = -1` is now `i = -1`;
+- `get's result at 51:10.Just.0 = -1` is now `v = -1`;
+- `s.Loose.0.at` is now `r.at`;
+- a sum in `os`'s `Charset`, `p.Path.0.sep - 1`, is now `sep - 1`.
+
+The other gates:
+- refine: the other 140 cases pass unchanged;
+- the oracle 134/134, with 16,199 questions, the same as §LM32's;
+- the refine suite 318/0.
+No help page or `corpus/docs` case quotes such a path.
+
+**A trade-off:** a fact that holds outside the arm now names the arm's
+binder: `m is not Just || x <= 0`, where it said `m.Just.0`. `x` is what the
+program called the `Just`'s payload, so it reads, but it is not in scope
+there.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
