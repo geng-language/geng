@@ -205,9 +205,10 @@ type Rule
 
 
 {-| What is wrong with a package's targets, if anything: what its externs
-serve, and for each target its rule asks for that they do not, the modules
+serve, whether one has no Geng body (`bound`), which is what serves less
+than every target, and for each target its rule asks for that they do not, the modules
 that are why. `modules` are the package's, in the order of their names. -}
-drift : Rule -> Array { home : Core.ModuleName, externs : Array Extern } -> Maybe { derived : Array Target, refused : Array { target : Target, refusals : Array Refusal } }
+drift : Rule -> Array { home : Core.ModuleName, externs : Array Extern } -> Maybe { derived : Array Target, bound : Bool, refused : Array { target : Target, refusals : Array Refusal } }
 drift rule modules =
     let
         derived =
@@ -218,6 +219,7 @@ drift rule modules =
 
         because targets =
             { derived = derived
+            , bound = Array.any (\m -> Array.any (\e -> not e.hasBody) m.externs) modules
             , refused = Array.map (\target -> { target = target, refusals = refusals target modules }) (missing targets)
             }
     in

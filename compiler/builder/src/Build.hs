@@ -948,17 +948,29 @@ addErrors result errors =
     RForeign _ -> errors
     RKernel -> errors
 
-addImportProblems :: Map.Map ModuleName.Raw Result -> ModuleName.Raw -> [(ModuleName.Raw, Import.Problem)] -> [(ModuleName.Raw, Import.Problem)]
+-- | What keeps a package from exposing a module. One that is a dependency's
+-- was let through, and nothing then had it: not the documentation, and not a
+-- project that imports it (geng-lang m4-self-host.md §SH64).
+addImportProblems :: Map.Map ModuleName.Raw Result -> ModuleName.Raw -> [(ModuleName.Raw, Exit.ExposedProblem)] -> [(ModuleName.Raw, Exit.ExposedProblem)]
 addImportProblems results name problems =
   case results ! name of
     RNew _ _ _ _ -> problems
     RSame _ _ _ _ -> problems
     RCached _ _ _ -> problems
-    RNotFound p -> (name, p) : problems
+    RNotFound p -> (name, exposedProblem p) : problems
     RProblem _ -> problems
     RBlocked -> problems
-    RForeign _ -> problems
+    RForeign _ -> (name, Exit.ExposedForeign) : problems
     RKernel -> problems
+
+exposedProblem :: Import.Problem -> Exit.ExposedProblem
+exposedProblem problem =
+  case problem of
+    Import.NotFound -> Exit.ExposedNotFound
+    Import.Ambiguous _ _ pkg _ -> Exit.ExposedAmbiguous pkg
+    -- nothing makes this one
+    Import.AmbiguousLocal _ _ _ -> Exit.ExposedNotFound
+    Import.AmbiguousForeign _ _ _ -> Exit.ExposedForeign
 
 -- DOCS
 

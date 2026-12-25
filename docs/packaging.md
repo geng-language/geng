@@ -80,6 +80,10 @@ exposed = ["Basics", "Array", "Dict", "..."]
 # `core` is implied and never listed (K7)
 ```
 
+`exposed` names the package's own modules. One that is a dependency's is
+refused, since nothing could import it from this package (Dnene219,
+`m4-self-host.md` §SH64).
+
 **`runtime` is declared** because nothing in the source implies it: a package
 that only *names* `Time.now` works on every executing runtime, and one that
 wraps `epoll` does not, and no analysis distinguishes them. It takes a value

@@ -154,7 +154,7 @@ runHelp style flags@(Flags optimize withSourceMaps maybeOutput _ modules root ou
               Just (Exe target) ->
                 case platform of
                   Platform.Node -> do
-                    name <- hasOneMain artifacts
+                    name <- hasOneMain Exit.MakeExeNoMain artifacts
                     build (Generate.NodeScript name) target (NE.List name [])
                   _ -> do
                     Task.throw Exit.MakeExeOnlyForNodePlatform
@@ -175,7 +175,7 @@ runHelp style flags@(Flags optimize withSourceMaps maybeOutput _ modules root ou
               Just (Html target) ->
                 case platform of
                   Platform.Browser -> do
-                    name <- hasOneMain artifacts
+                    name <- hasOneMain Exit.MakeNoMain artifacts
                     build (Generate.HtmlPage name) target (NE.List name [])
                   _ -> do
                     Task.throw Exit.MakeHtmlOnlyForBrowserPlatform
@@ -373,10 +373,11 @@ isMain targetName modul =
 
 -- HAS ONE MAIN
 
-hasOneMain :: Build.Artifacts -> Task ModuleName.Raw
-hasOneMain (Build.Artifacts _ _ roots modules) =
+-- | The one root's name, or the error for one with no @main@.
+hasOneMain :: Exit.Make -> Build.Artifacts -> Task ModuleName.Raw
+hasOneMain noMain (Build.Artifacts _ _ roots modules) =
   case roots of
-    NE.List root [] -> Task.mio Exit.MakeNoMain (return $ getMain modules root)
+    NE.List root [] -> Task.mio noMain (return $ getMain modules root)
     NE.List _ (_ : _) -> Task.throw Exit.MakeMultipleFiles
 
 -- GET MAINLESS

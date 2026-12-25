@@ -122,11 +122,11 @@ badDependency directories packages failure =
             Just (Exit.BD_DebugUses { package = name, version = Maybe.withDefault "" version, modules = modules })
 
 
-drift : String -> Target.Rule -> { derived : Array Target.Target, refused : Array { target : Target.Target, refusals : Array Target.Refusal } } -> Exit.TargetDrift
-drift name rule { derived, refused } =
+drift : String -> Target.Rule -> { derived : Array Target.Target, bound : Bool, refused : Array { target : Target.Target, refusals : Array Target.Refusal } } -> Exit.TargetDrift
+drift name rule { derived, bound, refused } =
     when rule is
         Target.Declared declared ->
-            Exit.TargetDrift { package = name, declared = declared, derived = derived, refused = refused }
+            Exit.TargetDrift { package = name, declared = declared, derived = derived, bound = bound, refused = refused }
 
         Target.Implied { runtime, targets } ->
             Exit.TargetUndeclared { package = name, runtime = runtime, implied = targets, derived = derived, refused = refused }
@@ -163,7 +163,10 @@ project root built targets outcome =
                     (\name ->
                         when Dict.get name outcome.modules is
                             Just (Build.Missing problem) ->
-                                Just { name = name, problem = Modules.problem problem }
+                                Just { name = name, problem = unexposed problem }
+
+                            Just Build.Foreign ->
+                                Just { name = name, problem = Exit.ExposedForeign }
 
                             _ ->
                                 Nothing
@@ -195,6 +198,19 @@ project root built targets outcome =
                         Target.drift rule (Array.map (\m -> { home = m.name, externs = Target.externsOf m }) cores)
                             |> Maybe.map (\found -> Exit.BuildProjectProblem (Exit.BP_TargetDrift (drift built.package rule found)))
                     )
+
+
+unexposed : Build.Problem -> Exit.ExposedProblem
+unexposed problem =
+    when problem is
+        Build.NotFound ->
+            Exit.ExposedNotFound
+
+        Build.Ambiguous { package } ->
+            Exit.ExposedAmbiguous package
+
+        Build.AmbiguousForeign _ ->
+            Exit.ExposedForeign
 
 
 -- THE PROGRAM
@@ -285,11 +301,11 @@ decide asked program =
         empty =
             Array.keepIf exposesNothing rooted |> Array.map .name
 
-        oneMain =
+        oneMain noMain =
             when program.roots is
                 [ _ ] ->
                     if Array.isEmpty mains then
-                        Refused Exit.MakeNoMain
+                        Refused noMain
 
                     else
                         Generated
@@ -348,14 +364,14 @@ decide asked program =
 
             Exe ->
                 if program.platform == Lower.Node then
-                    oneMain
+                    oneMain Exit.MakeExeNoMain
 
                 else
                     Refused Exit.MakeExeOnlyForNodePlatform
 
             Html ->
                 if program.platform == Lower.Browser then
-                    oneMain
+                    oneMain Exit.MakeNoMain
 
                 else
                     Refused Exit.MakeHtmlOnlyForBrowserPlatform

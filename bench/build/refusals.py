@@ -139,6 +139,7 @@ REFUSALS = [
     app("wasm", {"Main": MAIN}, ["make", "Main", "--output=out"], target="wasm"),
     app("simulate-beam", {"Main": MAIN}, ["make", "Main", "--simulate", "--output=out"], runtime="beam", target="beam"),
     # A dependency
+    with_dependency("dependency-target-short", ("Lib",), {"Lib": EXTERN}, target='["js"]'),
     with_dependency("dependency-debug", ("Lib", "Other"), {"Lib": DEBUG, "Other": TODO, "Third": VALUE}, versioned=True),
     with_dependency("dependency-debug-cached", ("Lib", "Other"), {"Lib": DEBUG, "Other": TODO, "Third": VALUE}, versioned=True, cached=True),
     with_dependency("dependency-target-cached", ("Lib",), {"Lib": EXTERN}, target='["js", "wasm"]', retarget={"target": "any"}, cached=True),

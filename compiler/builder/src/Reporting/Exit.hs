@@ -23,6 +23,7 @@ module Reporting.Exit
     DocsProblem (..),
     Generate (..),
     ExportProblem (..),
+    ExposedProblem (..),
     --
     toString,
     toStderr,
@@ -48,7 +49,6 @@ import Json.String qualified as Json
 import Parse.Primitives (Col, Row)
 import Reporting.Doc qualified as D
 import Reporting.Error qualified as Error
-import Reporting.Error.Import qualified as Import
 import Reporting.Exit.Help qualified as Help
 import System.FilePath ((<.>), (</>))
 import System.FilePath qualified as FP
@@ -841,7 +841,10 @@ data DetailsBadDep
 -- D318): the package, what it declares, what is derived, and for each target
 -- it declares and does not serve, the modules that are why.
 data TargetDrift
-  = TargetDrift Pkg.Name (Set.Set Target.Target) (Set.Set Target.Target) [(Target.Target, [Target.Refusal])]
+  = -- | The package, what it declares, what its externs serve, whether it has
+    -- an extern with no Geng body, which is what serves less than every
+    -- target, and what it declares and does not serve.
+    TargetDrift Pkg.Name (Set.Set Target.Target) (Set.Set Target.Target) Bool [(Target.Target, [Target.Refusal])]
   | -- | A package that declares no @target@ and whose externs serve less than
     -- its runtime, named, implies (geng-lang @geng-doc.md@ Dgmk48).
     TargetUndeclared Pkg.Name String (Set.Set Target.Target) (Set.Set Target.Target) [(Target.Target, [Target.Refusal])]
@@ -968,7 +971,7 @@ targetDriftReport (TargetUndeclared pkg runtime implied derived refused) =
                     \."
            ]
     )
-targetDriftReport (TargetDrift pkg declared derived refused) =
+targetDriftReport (TargetDrift pkg declared derived bound refused) =
   Help.report
     "TARGET DOES NOT MATCH THE EXTERNS"
     Nothing
@@ -988,7 +991,7 @@ targetDriftReport (TargetDrift pkg declared derived refused) =
               ]
       | not (null refused)
       ]
-        ++ wasmThroughJs derived
+        ++ (if bound then wasmThroughJs derived else [])
         ++ [ D.reflow $
                "The target is derived from the externs, so writing it down only has it checked. Write\
                \ target = "
@@ -1114,6 +1117,7 @@ data Make
   | MakePkgNeedsExposing
   | MakeMultipleFiles
   | MakeNoMain
+  | MakeExeNoMain
   | MakeNonMainFilesIntoJavaScript ModuleName.Raw [ModuleName.Raw]
   | MakeCannotBuild BuildProblem
   | MakeBadGenerate Generate
@@ -1123,6 +1127,25 @@ data Make
   | MakeBeamNothingToCall ModuleName.Raw [ModuleName.Raw]
   | MakeHostManyModules ModuleName.Raw ModuleName.Raw [ModuleName.Raw]
   | MakeHostNothingToExport ModuleName.Raw
+
+-- | How to add a @main@, for a file that is to have one and does not.
+addingMain :: [D.Doc]
+addingMain =
+  [ D.reflow $
+      "Try adding a `main` value to your file? Or if you just want to verify that this\
+      \ module compiles, switch to --output=/dev/null to skip the code gen phase\
+      \ altogether.",
+    D.toSimpleNote $
+      "Adding a `main` value can be as brief as adding something like this:",
+    D.vcat
+      [ D.fillSep [D.cyan "import", "Console"],
+        "",
+        D.fillSep [D.green "main", "="],
+        D.indent 4 $ D.fillSep [D.cyan "Console" <> ".write", D.dullyellow "\"Hello!\\n\""]
+      ],
+    D.reflow $
+      "A `main` is a `Task Never {}`, and the program ends when it completes."
+  ]
 
 makeToReport :: Make -> Help.Report
 makeToReport make =
@@ -1371,21 +1394,15 @@ makeToReport make =
         ( "When producing an HTML file, I require that the given file has a `main` value.\
           \ That way I have something to show on screen!"
         )
-        [ D.reflow $
-            "Try adding a `main` value to your file? Or if you just want to verify that this\
-            \ module compiles, switch to --output=/dev/null to skip the code gen phase\
-            \ altogether.",
-          D.toSimpleNote $
-            "Adding a `main` value can be as brief as adding something like this:",
-          D.vcat
-            [ D.fillSep [D.cyan "import", "Console"],
-              "",
-              D.fillSep [D.green "main", "="],
-              D.indent 4 $ D.fillSep [D.cyan "Console" <> ".write", D.dullyellow "\"Hello!\\n\""]
-            ],
-          D.reflow $
-            "A `main` is a `Task Never {}`, and the program ends when it completes."
-        ]
+        addingMain
+    MakeExeNoMain ->
+      Help.report
+        "NO MAIN"
+        Nothing
+        ( "When producing an executable, I require that the given file has a `main` value.\
+          \ That way the program has something to run!"
+        )
+        addingMain
     MakeNonMainFilesIntoJavaScript m ms ->
       case ms of
         [] ->
@@ -1468,6 +1485,14 @@ data BuildProblem
   = BuildBadModules FilePath Error.Module [Error.Module]
   | BuildProjectProblem BuildProjectProblem
 
+-- | Why a package cannot expose a module.
+data ExposedProblem
+  = ExposedNotFound
+  | -- | The project's own, whose name this package's module has.
+    ExposedAmbiguous Pkg.Name
+  | -- | A dependency's, or several's: a package exposes its own modules.
+    ExposedForeign
+
 data BuildProjectProblem
   = BP_PathUnknown FilePath
   | BP_WithBadExtension FilePath
@@ -1477,7 +1502,7 @@ data BuildProjectProblem
   | BP_RootNameInvalid FilePath FilePath [String]
   | BP_CannotLoadDependencies
   | BP_Cycle ModuleName.Raw [ModuleName.Raw]
-  | BP_MissingExposed (NE.List (ModuleName.Raw, Import.Problem))
+  | BP_MissingExposed (NE.List (ModuleName.Raw, ExposedProblem))
   | BP_TargetDrift TargetDrift
 
 toBuildProblemReport :: BuildProblem -> Help.Report
@@ -1594,7 +1619,7 @@ toProjectProblemReport projectProblem =
         ]
     BP_MissingExposed (NE.List (name, problem) _) ->
       case problem of
-        Import.NotFound ->
+        ExposedNotFound ->
           Help.report
             "MISSING MODULE"
             (Just "geng.toml")
@@ -1603,7 +1628,7 @@ toProjectProblemReport projectProblem =
               D.reflow $
                 "But I cannot find it in your src/ directory. Is there a typo? Was it renamed?"
             ]
-        Import.Ambiguous _ _ pkg _ ->
+        ExposedAmbiguous pkg ->
           Help.report
             "AMBIGUOUS MODULE NAME"
             (Just "geng.toml")
@@ -1615,22 +1640,7 @@ toProjectProblemReport projectProblem =
                   ++ " already uses that name. Try\
                      \ choosing a different name for your local file."
             ]
-        Import.AmbiguousLocal path1 path2 paths ->
-          Help.report
-            "AMBIGUOUS MODULE NAME"
-            (Just "geng.toml")
-            "The [modules] table of your geng.toml exposes the following module:"
-            [ D.indent 4 $ D.red $ D.fromName name,
-              D.reflow $
-                "But I found multiple files with that name:",
-              D.dullyellow $
-                D.indent 4 $
-                  D.vcat $
-                    map D.fromChars (path1 : path2 : paths),
-              D.reflow $
-                "Change the module names to be distinct!"
-            ]
-        Import.AmbiguousForeign _ _ _ ->
+        ExposedForeign ->
           Help.report
             "MISSING MODULE"
             (Just "geng.toml")
