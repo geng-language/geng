@@ -20,7 +20,8 @@ of sums out, so that Gauss's formula is proved by induction. §LM26 writes
 the axiom that an empty container has no member. §LM27 finds the order
 laws hold of every instance a program can use. §LM28 lets a measure's
 arm be an `if`. §LM29 lets another module's measure take several arguments. §LM30 reads a
-known `Int` beside a written list to the end.
+known `Int` beside a written list to the end. §LM31 names a measure's body
+by the call that unfolds it.
 
 ## LM1 · The answer
 
@@ -1792,6 +1793,52 @@ register items it shows are open:
   `Nil` arm, and `the case at 39:13`, the `if` (§LM22).
 - Its model gives `the case at 34:5` seven times, one per unfolding,
   which differ only in what they are of (§LM25).
+
+## LM31 · A measure's body, named by its call
+
+§LM22 left a refused goal at a measure's call naming places in the measure's
+body. §LM30's `belowKnownWrong` showed how much that costs:
+- what it knows named `the case at 34:5` and `the case at 39:13`, and said
+  `from the case on line 39`, all inside `countBelow`;
+- its model gave `the case at 34:5` seven times, one per unfolding, each a
+  different value.
+
+**What changed** (`Walk.Call.unfold`, `Cases.caseNamed`, `Walk.Case`): the
+state keeps each call being unfolded, as it kept their keys (`unfoldedAs`
+beside `unfolding`).
+- **Names:** a case met in the body is named by the call and its line,
+  `the case on line 39 in countBelow k xs unfolded`, so each unfolding's
+  is its own.
+- **Where facts come from:** what its branches and its tests say is
+  `from the definition of countBelow`, where it was a line of the body.
+- **The model:** such a case's value is left out of a counterexample.
+  The call's own atom shows what the call is, and the case is the
+  definition's intermediate (`isUnfoldedCase`).
+- **An argument that is a name** is shown by its value inside another
+  unfolding, where the name is the measure's own parameter: `sumPlus 1
+  rest` is now `sumPlus 1 the constructor at 89:64`. A sum an unfolding
+  does is named by that call too, §LM22's `in ... unfolded`.
+
+**Measured:**
+- `belowKnownWrong`'s model went from 21 values to 6:
+  - `countBelow k` of each of the three lists;
+  - the `Nil`'s unreachable `rest`;
+  - `k = 3`;
+  - the `Nil`'s unreachable `head`.
+- Four recordings moved, each only in names and in where a fact comes
+  from, and no verdict: `custom-measures`, `measure-arithmetic`,
+  `measure-arms` and `multi-measures`. The report lines were compared
+  with the model and the `in ... unfolded` taken out.
+- Refine 150/150 and the oracle 134/134, with 16,217 questions, the same
+  number as before, since only names changed; the refine suite 318/0.
+
+**Still open:**
+- A list the program wrote is still `the constructor at 146:67`
+  (§LM24).
+- Its arms the value cannot take are still walked, so `the constructor
+  at 146:67.Cons.0.head` appears for a `Nil`.
+- §LM25's two atoms of one text, a code sum and a predicate's, are
+  another matter.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

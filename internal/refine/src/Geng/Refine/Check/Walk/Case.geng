@@ -13,7 +13,7 @@ reached through the `Context` (`Types.evalWith`, `definitionWith`).
 
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Apply exposing (freshFor)
-import Geng.Refine.Check.Cases exposing (leaveBranch, mergeCap, mergeValue, noteDropped, pastCap, patternFacts)
+import Geng.Refine.Check.Cases exposing (caseNamed, leaveBranch, mergeCap, mergeValue, noteDropped, pastCap, patternFacts)
 import Geng.Refine.Check.Elements exposing (Asked(..))
 import Geng.Refine.Check.Facts exposing (define, enter, factOf, knowHere, spanText)
 import Geng.Refine.Check.Goals exposing (askFallback, caseOrigin, catchAll, fallbackKind, markTaken)
@@ -35,6 +35,16 @@ evalCase ctx env tail e scrutinee alts fallback state =
         subject =
             scrutinized.value
 
+        -- where a test's facts come from: its line, or in a measure's body
+        -- unfolded, the measure's definition (`m4-lemmas.md` §LM31)
+        tested =
+            when Array.last state.unfoldedAs is
+                Just { measure } ->
+                    "from the definition of `" ++ measure ++ "`"
+
+                Nothing ->
+                    caseOrigin subject e
+
         branch alt acc =
             let
                 facts =
@@ -50,7 +60,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                     bound.env
 
                 innerFacts =
-                    { inner | facts = env.facts ++ Array.map (\f -> factOf f (caseOrigin subject e)) facts.here }
+                    { inner | facts = env.facts ++ Array.map (\f -> factOf f tested) facts.here }
 
                 -- the checks report's question (geng-lang
                 -- m4-proof-report.md): can a fallback alternative run?
@@ -98,7 +108,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                             entered.env
 
                         fallbackFacts =
-                            { inner | facts = env.facts ++ Array.map (\f -> factOf f (caseOrigin subject e)) walkedAlts.prior }
+                            { inner | facts = env.facts ++ Array.map (\f -> factOf f tested) walkedAlts.prior }
 
                         probed =
                             when catchAll scrutinee.type_ (Array.isEmpty walkedAlts.branches) "_" is
@@ -125,6 +135,10 @@ evalCase ctx env tail e scrutinee alts fallback state =
         -- another's.
         settled =
             { walkedAll | state = Array.foldl (\f acc -> knowHere env f.formula f.origin acc) walkedAll.state walkedAll.leaving }
+
+        -- by its place, or in a measure unfolded by the call (§LM31)
+        named =
+            caseNamed settled.state e.span (UInt32.toInt e.span.startRow)
 
         asFormula =
             Array.foldl
@@ -168,12 +182,12 @@ evalCase ctx env tail e scrutinee alts fallback state =
             -- inference asks a question for each candidate at each call, and
             -- over `core` the merged values made that 25 s from 4.
             if Array.length ls < 2 || settled.state.probing then
-                freshFor ("the case at " ++ spanText e.span) e.type_ settled.state
+                freshFor named.display e.type_ settled.state
 
             else
                 let
                     made =
-                        freshIntKey e.type_ ("the case at " ++ spanText e.span) settled.state
+                        freshIntKey e.type_ named.display settled.state
 
                     r =
                         Lin.variable made.key
@@ -191,8 +205,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                          else
                             F.any (Array.map (\b -> F.eq r b.value) ls)
                         )
-                        ("from the case on line "
-                            ++ String.fromInt (UInt32.toInt e.span.startRow)
+                        (named.origin
                             ++ (if conditioned then
                                     ""
 
@@ -204,4 +217,4 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 }
 
         _ ->
-            mergeValue ("the case at " ++ spanText e.span) (UInt32.toInt e.span.startRow) Nothing e.type_ settled.branches settled.state
+            mergeValue named.display (UInt32.toInt e.span.startRow) Nothing e.type_ settled.branches settled.state

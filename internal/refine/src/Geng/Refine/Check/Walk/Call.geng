@@ -621,18 +621,27 @@ unfold ctx env e measure state =
             Array.foldl (\{ name, value } acc -> Dict.set name value acc) env.locals (Array.map2 (\name value -> { name = name, value = value }) measure.def.params walkedArgs.values)
 
         walked =
-            evalWith ctx { env | locals = locals } Nothing measure.def.body { before | unfolding = Array.pushLast measure.key before.unfolding }
+            evalWith ctx
+                { env | locals = locals }
+                Nothing
+                measure.def.body
+                { before
+                    | unfolding = Array.pushLast measure.key before.unfolding
+                    , unfoldedAs = Array.pushLast { call = calledAs, measure = measureName measure.key } before.unfoldedAs
+                }
 
         after =
             walked.state
 
-        -- an `Int` argument as it is known here, any other by its name
+        -- an `Int` argument as it is known here, any other by its name,
+        -- but inside another unfolding, where a name is the measure's own
+        -- parameter, by its value (`m4-lemmas.md` §LM31)
         shownArg arg value =
-            when { value = value, arg = (stripTypes arg).node } is
+            when { value = value, arg = (stripTypes arg).node, outer = Array.isEmpty before.unfolding } is
                 { value = VInt _ } ->
                     callArgShown before value
 
-                { arg = EVar name } ->
+                { arg = EVar name, outer = True } ->
                     name
 
                 _ ->
@@ -653,7 +662,7 @@ unfold ctx env e measure state =
             else
                 { sum | span = e.span }
     in
-    { value = walked.value, state = { after | unfolding = state.unfolding, sums = Dict.map (\_ sum -> atCall sum) after.sums } }
+    { value = walked.value, state = { after | unfolding = state.unfolding, unfoldedAs = state.unfoldedAs, sums = Dict.map (\_ sum -> atCall sum) after.sums } }
 
 
 {-| A measure's name as a program writes it, from its key, `app:Main.twice`. -}

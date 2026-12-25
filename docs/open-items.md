@@ -11874,9 +11874,16 @@ the way to build the first Geng-written compiler from source.
       caller at a span in `twice`'s body, and the argument is in two pairs
       of parentheses. Closed on `proofs` by §LM22: the line is at
       the call, `in twice k unfolded`, and the argument in one pair.
-- [ ] **A refused goal at a measure's call names places in its body**
+- [x] **A refused goal at a measure's call names places in its body**
       (`m4-lemmas.md` §LM22): what it knows reads `the case at 37:5` and
-      `the test on line 37`, the measure's `if`.
+      `the test on line 37`, the measure's `if`. Closed on `proofs` by
+      §LM31: a case in the body is named by the call, `the case on line 37
+      in twice (k - 1) unfolded`, its facts are from the measure's
+      definition, and a counterexample leaves it out.
+- [ ] **A measure unfolded at a written value walks the arms it cannot
+      take** (`m4-lemmas.md` §LM31): `countBelow k` of a `Nil` the program
+      wrote names `the constructor at 146:67.Cons.0.head`, from the `Cons`
+      arm.
 - [x] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
       `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`.
       Closed on `proofs` by §LM21.

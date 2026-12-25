@@ -2,6 +2,8 @@ module Geng.Refine.Check.Cases exposing
     ( distinct
     , leaveBranch
     , mergeCap
+    , caseNamed
+    , isUnfoldedCase
     , mergeValue
     , noteDropped
     , notePart
@@ -18,7 +20,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (measureKey, tagKey)
 import Geng.Refine.Check.Apply exposing (fieldOf, freshFor)
 import Geng.Refine.Check.Elements exposing (madeOf, madeOfBranches, payloadKnown)
-import Geng.Refine.Check.Facts exposing (define, factOf, isCore, qualKey)
+import Geng.Refine.Check.Facts exposing (define, factOf, isCore, qualKey, spanText)
 import Geng.Refine.Check.Types exposing (Branch, Condition, Context, Custom, Fact, Known, Record, State, Value(..), Walked)
 import Geng.Refine.Check.Values exposing (constantTag, customPart, elementAtom, freshKey, freshKeyAs, keysOf, knowElements, lazyValue, measureOf, nameTag, noteMeasure, recordPart, retypeKey, valueKeys)
 import Geng.Refine.Formula as F exposing (Formula)
@@ -154,6 +156,45 @@ noteDropped exact e dropped state =
         state
 
 
+{-| A case's value's name, and where what it is known to be comes from: the
+case's place, or, in a measure's body unfolded at a call, that call, so that
+a goal at the call names nothing in the body (`m4-lemmas.md` §LM31): `the
+case on line 39 in countBelow k xs unfolded`, `from the definition of
+countBelow`. -}
+caseNamed : State -> Core.Span -> Int -> { display : String, origin : String }
+caseNamed state span line =
+    when Array.last state.unfoldedAs is
+        Just { call, measure } ->
+            { display = "the case on line " ++ String.fromInt line ++ " in " ++ call ++ " unfolded"
+            , origin = lineOrigin state line
+            }
+
+        Nothing ->
+            { display = "the case at " ++ spanText span
+            , origin = lineOrigin state line
+            }
+
+
+{-| Whether a value's name is a case's in a measure's body unfolded
+(`caseNamed`): what the call is is shown by the call's own atom, so a
+counterexample leaves it out (§LM31). -}
+isUnfoldedCase : String -> Bool
+isUnfoldedCase shown =
+    String.startsWith "the case on line " shown && String.endsWith " unfolded" shown
+
+
+{-| Where a case's facts come from: its line, or the measure whose body is
+being unfolded (§LM31). -}
+lineOrigin : State -> Int -> String
+lineOrigin state line =
+    when Array.last state.unfoldedAs is
+        Just { measure } ->
+            "from the definition of `" ++ measure ++ "`"
+
+        Nothing ->
+            "from the case on line " ++ String.fromInt line
+
+
 {-| A `case`'s value from its branches' values, each under its branch's
 condition: the one value every branch gives; an `Int`, or a container's
 measure, equal to each branch's under that branch's condition, from up to
@@ -177,7 +218,7 @@ mergeValue display line at type_ branches state =
             Array.length branches >= 2 && Basics.not state.probing
 
         origin =
-            "from the case on line " ++ String.fromInt line ++ pastCap (Array.length branches)
+            lineOrigin state line ++ pastCap (Array.length branches)
 
         keyed st =
             when at is
@@ -524,7 +565,7 @@ mergeRecords display line keyed fields branches0 rs merges state0 =
                 , state =
                     define branch.key
                         (F.any (Array.indexedMap (\i b -> F.all [ withoutRepeats b.condition, F.eq s (Lin.fromInt i) ]) branches0))
-                        ("from the case on line " ++ String.fromInt line)
+                        (lineOrigin state0 line)
                         branch.state
                 }
 

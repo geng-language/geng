@@ -8,7 +8,7 @@ definition, stays inside `Int` here:
 
 What I know here:
 
-    s is Polygon    from the patterns on line 20
+    s is Polygon    from the definition of `sides`
 
 With `s.Polygon.0 = 2147483647`, `s.Polygon.0 + 1` is 2147483648, past the
 largest `Int`, 2147483647.
@@ -25,7 +25,7 @@ by its definition, stays inside `Int` here:
 What I know here:
 
     0 < k && k <= 10    from the refinement on `k`
-    0 < k - 1           from the test on line 37
+    0 < k - 1           from the definition of `twice`
 
 With `k = 2` and `twice ((k - 1) - 1) = 2147483646`, `2 + twice ((k - 1) - 1)`
 is 2147483648, past the largest `Int`, 2147483647.
@@ -48,14 +48,15 @@ Here, with this value for its result, that is:
 
 What I know here:
 
-    0 < k && k <= 10                     from the refinement on `k`
-    the case at 37:5 == twice (k - 1)    from the definition of `twice`
-    (k - 1 <= 0 && the case at 37:5 == 0)
-        || (0 < k - 1 && 2 + twice ((k - 1) - 1) == the case at 37:5)
-        from the case on line 37
+    0 < k && k <= 10    from the refinement on `k`
+    the case on line 37 in twice (k - 1) unfolded == twice (k - 1)
+        from the definition of `twice`
+    (k - 1 <= 0 && the case on line 37 in twice (k - 1) unfolded == 0)
+        || (0 < k - 1 && 2 + twice ((k - 1) - 1) == the case on line 37 in twice
+            (k - 1) unfolded)
+        from the definition of `twice`
 
-With `k = 2`, `the case at 37:5 = 0`, `twice ((k - 1) - 1) = -2` and `twice (k -
-1) = 0`, it is False.
+With `k = 2`, `twice ((k - 1) - 1) = -2` and `twice (k - 1) = 0`, it is False.
 
 These values give `twice (k - 1)`, `twice ((k - 1) - 1)` results I do not check
 the calls can answer, so they may be values the program cannot have.
@@ -72,7 +73,7 @@ definition, stays inside `Int` here:
 What I know here:
 
     0 <= k && k <= 10    from the refinement on `k`
-    0 < k                from the test on line 37
+    0 < k                from the definition of `twice`
 
 With `k = 1` and `twice (k - 1) = 2147483646`, `2 + twice (k - 1)` is
 2147483648, past the largest `Int`, 2147483647.
@@ -95,14 +96,15 @@ Here, with this value for its result, that is:
 
 What I know here:
 
-    0 <= k && k <= 10              from the refinement on `k`
-    the case at 37:5 == twice k    from the definition of `twice`
-    (k <= 0 && the case at 37:5 == 0)
-        || (0 < k && 2 + twice (k - 1) == the case at 37:5)
-        from the case on line 37
+    0 <= k && k <= 10    from the refinement on `k`
+    the case on line 37 in twice k unfolded == twice k
+        from the definition of `twice`
+    (k <= 0 && the case on line 37 in twice k unfolded == 0)
+        || (0 < k && 2 + twice (k - 1) == the case on line 37 in twice k
+            unfolded)
+        from the definition of `twice`
 
-With `k = 1`, `the case at 37:5 = 0`, `twice (k - 1) = -2` and `twice k = 0`, it
-is False.
+With `k = 1`, `twice (k - 1) = -2` and `twice k = 0`, it is False.
 
 These values give `twice (k - 1)`, `twice k` results I do not check the calls
 can answer, so they may be values the program cannot have.

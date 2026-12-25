@@ -34,7 +34,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (bigIntBitLemmas, callLemmas, callOperands, callParts, decodeLin, intArgument, isBool, isMembersOf, isPow, isProduct, isRemainder, isSum, isTag, memberParts, powLemmas, productFactors, remainderLemmas, remainderParts)
 import Geng.Refine.Blast as Blast
 import Geng.Refine.Check.Arith exposing (multiply, productLemmas)
-import Geng.Refine.Check.Cases exposing (distinct)
+import Geng.Refine.Check.Cases exposing (distinct, isUnfoldedCase)
 import Geng.Refine.Check.Facts exposing (atomSet, factOf, factorSet, intMembership, isCore, isJust, isNothing, isTruth, newGoal, notChecked, visible, withFactors)
 import Geng.Refine.Check.Invariants exposing (unfoldMeasures)
 import Geng.Refine.Check.Predicate exposing (atomBounds, predicate)
@@ -1524,7 +1524,7 @@ solve kind definitionName problem goal state =
 
                     else
                         problem.atoms
-                            |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Atom.classify a /= Atom.Branch && Basics.not (isTag a) && Basics.not (isProduct a))
+                            |> Array.keepIf (\a -> (Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact)) && Atom.classify a /= Atom.Branch && Basics.not (isTag a) && Basics.not (isProduct a) && Basics.not (isUnfoldedCase (displayOf state a)))
                             |> Array.map
                                 (\a ->
                                     let
