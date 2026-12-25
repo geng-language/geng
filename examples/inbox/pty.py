@@ -11,7 +11,7 @@ in BUILT, with `$TMUX` taken out of its environment, and only that server is
 ever stopped, so a tmux the person running this is in is not touched.
 """
 
-import subprocess, time, os, sys
+import subprocess, time, os, sys, re
 S=os.path.abspath(sys.argv[1])
 SOCK=S+'/tmux.sock'
 env={k:v for k,v in os.environ.items() if k not in ('TMUX','TMUX_PANE')}
@@ -19,13 +19,14 @@ def tm(*a, check=True):
     return subprocess.run(['tmux','-S',SOCK,*a],env=env,capture_output=True,text=True,check=check).stdout
 def screen(): return tm('capture-pane','-p','-t','t')
 def keys(*k): tm('send-keys','-t','t',*k); time.sleep(0.6)
-def wait_for(text, secs=20):
+def wait_until(ok, what, secs=20):
     end=time.time()+secs
     while time.time()<end:
         s=screen()
-        if text in s: return s
+        if ok(s): return s
         time.sleep(0.2)
-    raise AssertionError('never saw %r; screen:\n%s'%(text,screen()))
+    raise AssertionError('never saw %s; screen:\n%s'%(what,screen()))
+def wait_for(text, secs=20): return wait_until(lambda s: text in s, repr(text), secs)
 CMD={'node':['node',S+'/inbox-node'],'os':[S+'/inbox-os'],'beam':[S+'/inbox-beam']}
 results=[]
 def case(name, f):
@@ -84,9 +85,10 @@ def ctrl_z(k):
 def resize(k):
     def f():
         start(k, ['--inline']); wait_for('of 40')
-        tm('resize-window','-t','t','-x','70','-y','24'); time.sleep(1.5)
-        s=screen()
-        assert max(len(l.rstrip()) for l in s.splitlines()) <= 70, s
+        tm('resize-window','-t','t','-x','70','-y','24')
+        # tmux reflows the old frame into 70 columns at once, so wait for the
+        # new one: a top border whole on one row, its right corner inside 70
+        s=wait_until(lambda s: 'Search' in s and any(l.startswith('┌ Inbox') and l.rstrip().endswith('┐') and len(l.rstrip()) <= 70 for l in s.splitlines()), 'the frame redrawn in 70 columns')
         assert 'of 40' in s, s
         assert 'Search' in s and '┘' in s, s
         keys('Escape'); wait_for('status 0')
@@ -94,9 +96,8 @@ def resize(k):
 def paste(k):
     def f():
         start(k); wait_for('of 40')
-        tm('set-buffer','-b','p','qui\nck'); tm('paste-buffer','-p','-b','p','-t','t'); time.sleep(0.8)
-        s=screen()
-        assert 'qui ck' in s, s           # pasted as text into the search, q not taken as quit
+        tm('set-buffer','-b','p','qui\nck'); tm('paste-buffer','-p','-b','p','-t','t')
+        s=wait_for('qui ck')              # pasted as text into the search, q not taken as quit
         keys('Escape'); wait_for('status 0')
     return f
 def select(k):
@@ -115,7 +116,7 @@ def click(k):
         start(k); wait_for('of 40')
         # a left press and release on the third message's row: the search is row 1,
         # the list's border row 2, so the third item is row 5 (SGR counts from 1)
-        tm('send-keys','-t','t','-l','\x1b[<0;4;5M\x1b[<0;4;5m'); time.sleep(0.8)
+        tm('send-keys','-t','t','-l','\x1b[<0;4;5M\x1b[<0;4;5m')
         s=wait_for('from Chen')
         assert 'the release notes (3)' in s, s
         keys('Escape'); wait_for('status 0')
@@ -126,7 +127,12 @@ def drag_input(k):
         keys('z','z','l','u','n','c','h'); wait_for(' 0 of 40')
         # the search starts at column 9 of row 1 (SGR counts from 1): a press on
         # the first z, a move with the button held (32 added) to the l, a release
-        tm('send-keys','-t','t','-l','\x1b[<0;9;1M\x1b[<32;10;1M\x1b[<32;11;1M\x1b[<0;11;1m'); time.sleep(0.8)
+        tm('send-keys','-t','t','-l','\x1b[<0;9;1M\x1b[<32;10;1M\x1b[<32;11;1M\x1b[<0;11;1m')
+        # nothing on the screen shows the selection's end, so wait for its start:
+        # the selection is drawn inverse, which capture-pane -e shows as SGR 7
+        end=time.time()+20
+        while not re.search(r'\x1b\[(?:[0-9;]*;)?7(?:;[0-9;]*)?m', tm('capture-pane','-p','-e','-t','t')) and time.time()<end: time.sleep(0.2)
+        time.sleep(0.6)
         keys('BSpace')                   # the selection, zz, is removed
         s=wait_for('6 of 40')
         assert 'zz' not in s and 'lunch' in s, s
@@ -139,9 +145,8 @@ def drag_thumb(k):
         column=lines[2].index('\u2588')+1  # the thumb, at the top of the list's last column
         # pressed on the thumb and dragged down five rows: 26 rows show 40
         # messages, so the list scrolls by 5 * 40 / 26, 8, and its highlight with it
-        tm('send-keys','-t','t','-l','\x1b[<0;%d;3M\x1b[<32;%d;5M\x1b[<32;%d;8M\x1b[<0;%d;8m'%(column,column,column,column)); time.sleep(0.8)
-        s=screen()
-        assert '(9)' in s.splitlines()[2], s
+        tm('send-keys','-t','t','-l','\x1b[<0;%d;3M\x1b[<32;%d;5M\x1b[<32;%d;8M\x1b[<0;%d;8m'%(column,column,column,column))
+        s=wait_until(lambda s: '(9)' in s.splitlines()[2], 'message 9 at the top of the list')
         assert '\u2588' not in s.splitlines()[2][column-1:column], s
         keys('Enter')                    # the list has focus from the press, its highlight on (9)
         s=wait_for('status 0')
