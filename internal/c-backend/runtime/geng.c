@@ -1394,8 +1394,10 @@ static void weak_read(uint32_t i) {
 
 #ifdef GENG_GC_STRESS
 /* That an entry left unread, every target of it pinned, would be read to the
- * same bytes: what Dnene197 skips is nothing. A store into it since the last
- * collection went through the barrier, whose lists this one has read. */
+ * same pointers: what Dnene197 skips is nothing. A store into it since the
+ * last collection went through the barrier, whose lists this one has read.
+ * Only a word that was a young pointer is compared, which is all a read
+ * changes: a post's counts are another thread's to change meanwhile (D897). */
 static void weak_check(void) {
     static char *copy;
     static size_t room;
@@ -1416,7 +1418,12 @@ static void weak_check(void) {
         scan(object, e->header, 1);
         reading = NULL;
         N.found.count = 0;
-        if (memcmp(copy, object, body) != 0) geng_crash("the nursery: a weak object left unread had something moved under it");
+        for (size_t at = 0; at + sizeof(void *) <= body; at += sizeof(void *)) {
+            void *was, *is;
+            memcpy(&was, copy + at, sizeof was);
+            memcpy(&is, object + at, sizeof is);
+            if (was != is && geng_young(was)) geng_crash("the nursery: a weak object left unread had something moved under it");
+        }
     }
 }
 #endif
