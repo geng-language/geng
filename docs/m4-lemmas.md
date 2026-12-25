@@ -5,7 +5,7 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee22. Section numbers are `LM`. Built since: the
+Decisions are Dbee1 to Dbee23. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
@@ -17,7 +17,8 @@ library's first axioms. §LM22 shows a measure's arithmetic at the call
 that owes it. §LM23 lets a measure of a custom type call
 itself. §LM24 lets a measure take several arguments. §LM25 multiplies a product
 of sums out, so that Gauss's formula is proved by induction. §LM26 writes
-the axiom that an empty container has no member.
+the axiom that an empty container has no member. §LM27 finds the order
+laws hold of every instance a program can use.
 
 ## LM1 · The answer
 
@@ -1597,6 +1598,54 @@ is 0, but not:
 **Gates:** refine 148/148; the oracle 132/132, 16,166 questions, Z3 agreeing
 on `empty-members`' 25; docs 64/64; core-golden and wire after recording;
 the core suite's 1,060 and the refine suite's 318.
+
+## LM27 · The order laws: no program writes an `Ord`
+
+§LM15's contracts (`Set.set`, `Set.remove`, `Dict.set`, `Dict.remove`) are
+`@trusted`, and hold only when the key type's `compare` is a total order
+(Dbee15). The register kept that as a caveat: a hand-written `instance Ord`
+that breaks the laws makes them false. Of the order-free facts, §LM21's
+`memberCounts` and §LM26's `emptyHasNoMember` and `isEmpty` hold under any
+`compare`: `member` answers `True` only on finding a node, and an empty tree
+has none.
+
+**What was found:**
+- **A program cannot write an instance.** Only the packages the toolchain
+  ships may declare classes and instances (classes.md §8.3,
+  `corpus/reject/instance-third-party`). A program's key type has a derived
+  `Ord` or a standard one.
+- **The standard library writes 17**, and each is a total order by its
+  definition:
+  - the integer types, numerically;
+  - `Float` and `Float32`, numerically with every NaN equal to every other
+    and above every number;
+  - `Bool`, `False < True`;
+  - `Char`, by code point, and `String`, code point by code point;
+  - `Array a`, lexicographically over `a`'s;
+  - `Json.Value`, as a derived instance would answer;
+  - `os`'s `Path`, by its flags and then its bytes in turn.
+- **A derived instance** orders by constructor and then by field, a total
+  order over total ones.
+
+So the contracts are sound for every program today, and nothing is built.
+
+- **Dbee23 · When programs may write instances, a written `Ord` withholds
+  the callee's promise.** Gilbert's, asked 2026-12-24: of withholding,
+  proving the laws, both, or leaving the caveat, he chose withholding.
+  - At a call whose `Ord` witness is a program's written instance, at any
+    depth (`Ord (Array Key)`), the callee's result refinement is not
+    assumed. The call reports why, as a not-checked line naming the type.
+  - Core already says which instances are written (`InstanceDecl`'s
+    `origin`, `Written` or `Derived`). A witness is named
+    `$i$Ord$<type>`, with a `$n` after it only where two types share a
+    name (`Canonicalize.Instance.witnessNameOf`).
+  - A standard package's instances, and derived ones, stay trusted.
+  - A witness that is a generic function's own `Ord k` is taken as lawful,
+    as the function assumes. A call of such a function at a written
+    instance trusts that assumption, which is a gap to close then.
+  - It was written and reverted: no program can reach it, so it could not
+    be tested (`corpus/reject/instance-third-party` refuses the probe's
+    instance).
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

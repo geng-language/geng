@@ -11844,7 +11844,10 @@ the way to build the first Geng-written compiler from source.
       `count`. That holds only when `compare` is a total order, as it is
       for every instance `core` writes. A hand-written `instance Ord` that
       breaks the laws makes them false, and the checker proves what follows.
-      Asking each instance for its laws waits for `@lemma`.
+      Asking each instance for its laws waits for `@lemma`. *§LM27: no
+      program can write an instance today, and the standard library's 17
+      are total orders, so it holds. When instances open to programs, a
+      written `Ord` withholds the callee's promise (Dbee23).*
 - [x] **A container's member and its count are not tied**
       (`m4-lemmas.md` §LM15): a counterexample can give `Dict.count d = 0`
       with `k` a member of `d`. Nothing says a member makes a count of at
