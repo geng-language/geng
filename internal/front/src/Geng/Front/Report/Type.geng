@@ -1,0 +1,310 @@
+module Geng.Front.Report.Type exposing
+    ( Context(..)
+    , Localizer
+    , apply
+    , canToDoc
+    , emptyLocalizer
+    , lambda
+    , localize
+    , record
+    , srcToDoc
+    , vrecord
+    , vrecordSnippet
+    )
+
+{-| `Reporting/Render/Type.hs` and `Reporting/Render/Type/Localizer.hs`:
+a type as a report writes it (geng-lang `m4-self-host.md` §SH60). Ported
+by hand, line for line, since the generator writes the reports and not
+these.
+
+A localizer is the binary's: for each module imported, the name it is
+imported as and what it exposes. A type is written unqualified where its
+module exposes it, and qualified by the module's alias or name where it
+does not.
+
+@docs Context, lambda, apply, record, vrecordSnippet, vrecord
+@docs srcToDoc, canToDoc
+@docs Localizer, emptyLocalizer, localize
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Canonical as Can
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Src as Src
+
+
+-- TO DOC
+
+
+{-| Where a type is written: alone, as a function's argument or result, or
+as a type's argument.
+-}
+type Context
+    = None
+    | Func
+    | App
+
+
+{-| A function's type, from its arguments and result.
+-}
+lambda : Context -> Doc -> Doc -> Array Doc -> Doc
+lambda context arg1 arg2 args =
+    let
+        lambdaDoc =
+            D.align (D.sep (Array.pushFirst arg1 (Array.map (\a -> D.spaceAppend (D.text "->") a) (Array.pushFirst arg2 args))))
+    in
+    when context is
+        None ->
+            lambdaDoc
+
+        Func ->
+            D.cat [ D.text "(", lambdaDoc, D.text ")" ]
+
+        App ->
+            D.cat [ D.text "(", lambdaDoc, D.text ")" ]
+
+
+{-| A type applied to its arguments.
+-}
+apply : Context -> Doc -> Array Doc -> Doc
+apply context name args =
+    if Array.isEmpty args then
+        name
+
+    else
+        let
+            applyDoc =
+                D.hang 4 (D.sep (Array.pushFirst name args))
+        in
+        when context is
+            App ->
+                D.cat [ D.text "(", applyDoc, D.text ")" ]
+
+            Func ->
+                applyDoc
+
+            None ->
+                applyDoc
+
+
+{-| `zipWith (<+>) (first : repeat rest)`.
+-}
+leading : String -> String -> Array Doc -> Array Doc
+leading first rest docs =
+    Array.indexedMap
+        (\i doc ->
+            D.spaceAppend
+                (D.text
+                    (if i == 0 then
+                        first
+
+                     else
+                        rest
+                    )
+                )
+                doc
+        )
+        docs
+
+
+{-| A record type, from its fields and its extension.
+-}
+record : Array { name : Doc, type_ : Doc } -> Maybe Doc -> Doc
+record entries maybeExt =
+    let
+        fields =
+            Array.map entryToDoc entries
+    in
+    when maybeExt is
+        Nothing ->
+            if Array.isEmpty fields then
+                D.text "{}"
+
+            else
+                D.align (D.sep [ D.cat (leading "{" "," fields), D.text "}" ])
+
+        Just ext ->
+            D.align
+                (D.sep
+                    [ D.hang 4 (D.sep [ D.spaceAppend (D.text "{") ext, D.cat (leading "|" "," fields) ])
+                    , D.text "}"
+                    ]
+                )
+
+
+entryToDoc : { name : Doc, type_ : Doc } -> Doc
+entryToDoc entry =
+    D.hang 4 (D.sep [ D.spaceAppend entry.name (D.text ":"), entry.type_ ])
+
+
+{-| A record's one field and the rest left out, one to a line.
+-}
+vrecordSnippet : { name : Doc, type_ : Doc } -> Array { name : Doc, type_ : Doc } -> Doc
+vrecordSnippet entry entries =
+    let
+        field =
+            D.spaceAppend (D.text "{") (entryToDoc entry)
+
+        fields =
+            Array.map (\doc -> D.spaceAppend (D.text ",") doc) (Array.map entryToDoc entries ++ [ D.text "..." ])
+    in
+    D.vcat (Array.pushFirst field fields ++ [ D.text "}" ])
+
+
+{-| A record type one field to a line.
+-}
+vrecord : Array { name : Doc, type_ : Doc } -> Maybe Doc -> Doc
+vrecord entries maybeExt =
+    let
+        fields =
+            Array.map entryToDoc entries
+    in
+    when maybeExt is
+        Nothing ->
+            if Array.isEmpty fields then
+                D.text "{}"
+
+            else
+                D.vcat (leading "{" "," fields ++ [ D.text "}" ])
+
+        Just ext ->
+            D.vcat
+                [ D.hang 4 (D.vcat [ D.spaceAppend (D.text "{") ext, D.cat (leading "|" "," fields) ])
+                , D.text "}"
+                ]
+
+
+-- SOURCE TYPE TO DOC
+
+
+{-| A type as it was written.
+-}
+srcToDoc : Context -> Src.Type -> Doc
+srcToDoc context tipe =
+    when tipe.value is
+        Src.TLambda l ->
+            let
+                rest =
+                    collectSrcArgs l.result
+            in
+            lambda context (srcToDoc Func l.argument) (srcToDoc Func rest.first) (Array.map (srcToDoc Func) rest.rest)
+
+        Src.TVar name ->
+            D.text name
+
+        Src.TType t ->
+            apply context (D.text t.name) (Array.map (srcToDoc App) t.args)
+
+        Src.TTypeQual t ->
+            apply context (D.text (t.qualifier ++ "." ++ t.name)) (Array.map (srcToDoc App) t.args)
+
+        Src.TRecord r ->
+            record
+                (Array.map (\f -> { name = D.text f.name.value, type_ = srcToDoc None f.type_ }) r.fields)
+                (Maybe.map (\e -> D.text e.value) r.extension)
+
+        Src.TParens inner ->
+            srcToDoc context inner
+
+        Src.TNamed n ->
+            srcToDoc context n.type_
+
+        Src.TWhere w ->
+            srcToDoc context w.type_
+
+
+collectSrcArgs : Src.Type -> { first : Src.Type, rest : Array Src.Type }
+collectSrcArgs tipe =
+    when tipe.value is
+        Src.TLambda l ->
+            let
+                more =
+                    collectSrcArgs l.result
+            in
+            { first = l.argument, rest = Array.pushFirst more.first more.rest }
+
+        _ ->
+            { first = tipe, rest = [] }
+
+
+-- CANONICAL TYPE TO DOC
+
+
+{-| A canonical type, its names as the localizer writes them.
+-}
+canToDoc : Localizer -> Context -> Can.Type -> Doc
+canToDoc localizer context tipe =
+    when tipe is
+        Can.TLambda l ->
+            let
+                rest =
+                    collectArgs l.result
+            in
+            lambda context (canToDoc localizer Func l.argument) (canToDoc localizer Func rest.first) (Array.map (canToDoc localizer Func) rest.rest)
+
+        Can.TVar name ->
+            D.text name
+
+        Can.TType t ->
+            apply context (D.text (localize localizer t.home t.name)) (Array.map (canToDoc localizer App) t.args)
+
+        Can.TRecord r ->
+            record
+                (Array.map (\f -> { name = D.text f.key, type_ = canToDoc localizer None f.value.type_ }) (Array.sortBy (\f -> f.value.order) r.fields))
+                (Maybe.map D.text r.extension)
+
+        Can.TAlias a ->
+            apply context (D.text (localize localizer a.home a.name)) (Array.map (\arg -> canToDoc localizer App arg.type_) a.args)
+
+
+collectArgs : Can.Type -> { first : Can.Type, rest : Array Can.Type }
+collectArgs tipe =
+    when tipe is
+        Can.TLambda l ->
+            let
+                more =
+                    collectArgs l.result
+            in
+            { first = l.argument, rest = Array.pushFirst more.first more.rest }
+
+        _ ->
+            { first = tipe, rest = [] }
+
+
+-- LOCALIZER
+
+
+{-| For each module imported, by name: the name it is imported as, if
+another, and the types it exposes, or `Nothing` for all of them.
+-}
+type alias Localizer =
+    Dict String { alias : Maybe String, exposing_ : Maybe (Array String) }
+
+
+{-| No module imported: every type is written qualified by its module.
+-}
+emptyLocalizer : Localizer
+emptyLocalizer =
+    Dict.empty
+
+
+{-| `Localizer.toChars`: a type's name as the module writes it.
+-}
+localize : Localizer -> Can.ModuleName -> String -> String
+localize localizer home name =
+    when Dict.get home.module_ localizer is
+        Nothing ->
+            home.module_ ++ "." ++ name
+
+        Just imported ->
+            when imported.exposing_ is
+                Nothing ->
+                    name
+
+                Just set ->
+                    if Array.member name set then
+                        name
+
+                    else
+                        Maybe.withDefault home.module_ imported.alias ++ "." ++ name

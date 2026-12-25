@@ -1,7 +1,7 @@
 module Reports exposing (Rendered(..), render)
 
 {-| What a build that refused modules prints, as the front makes it
-(geng-lang `m4-self-host.md` §SH58 and §SH59, Dnene215): the reports in the binary's
+(geng-lang `m4-self-host.md` §SH58 to §SH60, Dnene215): the reports in the binary's
 frame, plain, colored as on a terminal, and as `--report=json` writes them.
 A build with a module whose errors are of a kind not ported yet is listed
 with those kinds instead.
@@ -9,7 +9,9 @@ with those kinds instead.
 
 import Dict exposing (Dict)
 import Geng.Front.Build as Build
+import Geng.Front.Compile as Compile
 import Geng.Front.Report as Report
+import Geng.Front.Report.Canonicalize as Canonicalize
 import Geng.Front.Report.Code as Code
 import Geng.Front.Report.Import as Import
 import Geng.Front.Report.Syntax as Syntax
@@ -81,6 +83,9 @@ reports source kind =
 
         Build.BadSyntax error ->
             Ok [ Syntax.toReport source error ]
+
+        Build.BadCompile (Compile.Names errors) ->
+            Ok (Array.map (Canonicalize.toReport source) errors)
 
         Build.BadCompile _ ->
             Err "compile"

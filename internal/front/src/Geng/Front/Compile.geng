@@ -52,7 +52,7 @@ type alias Artifacts =
 {-| The first phase that refused the module, and why.
 -}
 type Error
-    = Names String
+    = Names (Array CanError.Error)
     | Capabilities (Array Nitpick.CapabilityError)
     | Types (Array T.Error)
     | Instances (Array Resolve.Error)
@@ -79,7 +79,7 @@ compile : Lower.Platform -> Bool -> String -> Dict String I.Interface -> Src.Mod
 compile platform application package ifaces src =
     when (Module.canonicalize package ifaces src).outcome is
         R.Bad errors ->
-            Err (Names (CanError.showErrors errors ++ "\n"))
+            Err (Names (R.destruct errors))
 
         R.Good unnumbered ->
             let

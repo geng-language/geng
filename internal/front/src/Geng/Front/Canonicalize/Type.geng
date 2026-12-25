@@ -20,9 +20,7 @@ module Geng.Front.Canonicalize.Type exposing
 {-| `Canonicalize/Type.hs`: a type as written, canonicalized, with its
 refinements (geng-lang `m4-self-host.md` §SH40).
 
-A refinement's place, as `Error.RefinementPlace` names it, is its
-constructor's name (`InAlias`, `InTypeArgument`, …), since an error shows
-it so.
+A refinement's place is an `Error.RefinementPlace`.
 
 @docs Signature, toAnnotation, toSignature, checkBody, canonicalize, canonicalizeAliasBody, FieldElementSrc, aliasFieldElements, elementAliasesPlain, canonicalizeFieldElement, canonicalizeVariantArg, addFreeVars, equatesConditions, boolPath, isMeasure, operators
 
@@ -89,7 +87,7 @@ isPrefixOf prefix whole =
 
 
 {-| -}
-toAnnotation : String -> Env -> Maybe (Array (Can.Located Src.Constraint)) -> Src.Type -> Res w Can.Annotation
+toAnnotation : Error.RefinementPlace -> Env -> Maybe (Array (Can.Located Src.Constraint)) -> Src.Type -> Res w Can.Annotation
 toAnnotation place env maybeContext srcType =
     canonicalize place env srcType
         |> R.andThen
@@ -239,7 +237,7 @@ resolve table tipe =
 
 
 {-| -}
-canonicalize : String -> Env -> Src.Type -> Res w Can.Type
+canonicalize : Error.RefinementPlace -> Env -> Src.Type -> Res w Can.Type
 canonicalize place env srcType =
     let
         typeRegion =
@@ -271,7 +269,7 @@ canonicalize place env srcType =
                         R.throw (Error.FieldRefinementExtensible typeRegion)
 
                     Nothing ->
-                        R.throw (Error.FieldRefinementMisplaced { region = typeRegion, shown = place })
+                        R.throw (Error.FieldRefinementMisplaced { region = typeRegion, place = place })
 
             else
                 Dups.checkFields (canonicalizeFields env r.fields)
@@ -282,13 +280,13 @@ canonicalize place env srcType =
             canonicalize place env inner
 
         Src.TNamed n ->
-            R.throw (Error.RefinementMisplaced { region = typeRegion, flag = n.predicate /= Nothing, shown = place })
+            R.throw (Error.RefinementMisplaced { region = typeRegion, flag = n.predicate /= Nothing, place = place })
 
         Src.TWhere _ ->
-            R.throw (Error.RefinementMisplaced { region = typeRegion, flag = True, shown = place })
+            R.throw (Error.RefinementMisplaced { region = typeRegion, flag = True, place = place })
 
 
-refuseRefined : String -> Can.Region -> String -> { type_ : Can.Type, refinement : Maybe Can.AliasRefinement } -> Res w Can.Type
+refuseRefined : Error.RefinementPlace -> Can.Region -> String -> { type_ : Can.Type, refinement : Maybe Can.AliasRefinement } -> Res w Can.Type
 refuseRefined place region name found =
     when found.refinement is
         Nothing ->
@@ -305,16 +303,16 @@ refuseRefined place region name found =
                                         R.ok found.type_
 
                                     else
-                                        R.throw (Error.RefinedAliasMisplaced { region = region, name = name, shown = place })
+                                        R.throw (Error.RefinedAliasMisplaced { region = region, name = name, place = place })
 
                                 _ ->
-                                    R.throw (Error.RefinedAliasMisplaced { region = region, name = name, shown = place })
+                                    R.throw (Error.RefinedAliasMisplaced { region = region, name = name, place = place })
 
                         _ ->
-                            R.throw (Error.RefinedAliasMisplaced { region = region, name = name, shown = place })
+                            R.throw (Error.RefinedAliasMisplaced { region = region, name = name, place = place })
 
                 _ ->
-                    R.throw (Error.RefinedAliasMisplaced { region = region, name = name, shown = place })
+                    R.throw (Error.RefinedAliasMisplaced { region = region, name = name, place = place })
 
 
 type alias Refined =
@@ -463,12 +461,12 @@ aliasBody readPredicate env alias srcType =
                                 Just n ->
                                     (when n.colon is
                                         Just at ->
-                                            R.throw (Error.TakenMisplaced { region = at, shown = "TakenInAlias" })
+                                            R.throw (Error.TakenMisplaced { region = at, place = Error.TakenInAlias })
 
                                         Nothing ->
                                             R.ok {}
                                     )
-                                        |> R.andThen (\_ -> canonicalize "InAlias" env n.type_)
+                                        |> R.andThen (\_ -> canonicalize Error.InAlias env n.type_)
                                         |> R.andThen
                                             (\innerType ->
                                                 when n.predicate is
@@ -489,7 +487,7 @@ aliasBody readPredicate env alias srcType =
                                             )
 
                                 Nothing ->
-                                    canonicalize "InAlias" env srcType
+                                    canonicalize Error.InAlias env srcType
                                         |> R.map (\t -> { type_ = t, refinement = Nothing })
 
 
@@ -521,7 +519,7 @@ canonicalizeVariantArg env srcType =
 
                                             Nothing ->
                                                 if Array.isEmpty named then
-                                                    canonicalize "InConstructor" env srcType
+                                                    canonicalize Error.InConstructor env srcType
                                                         |> R.map (\t -> { type_ = t, refinement = Nothing, elements = [] })
 
                                                 else
@@ -533,7 +531,7 @@ canonicalizeVariantArg env srcType =
                                                                         R.ok { type_ = f.type_, refinement = Nothing, elements = elements }
 
                                                                     Nothing ->
-                                                                        canonicalize "InConstructor" env srcType
+                                                                        canonicalize Error.InConstructor env srcType
                                                                             |> R.map (\t -> { type_ = t, refinement = Nothing, elements = [] })
                                                             )
                                     )
@@ -614,7 +612,7 @@ canonicalizeFields env fields =
     Array.indexedMap
         (\index field ->
             { name = field.name
-            , value = canonicalize "InRecordField" env field.type_ |> R.map (\t -> { order = index, type_ = t })
+            , value = canonicalize Error.InRecordField env field.type_ |> R.map (\t -> { order = index, type_ = t })
             }
         )
         fields
@@ -936,7 +934,7 @@ fieldOf env field =
                                             R.ok f.type_
 
                                         Nothing ->
-                                            canonicalize "InRecordField" env field.type_
+                                            canonicalize Error.InRecordField env field.type_
                                 )
                             |> R.map (\t -> { name = field.name, type_ = t, refinement = Nothing })
             )
@@ -1563,7 +1561,7 @@ container env base names fieldName arg rebuild name info =
             else
                 (when n.colon is
                     Just at ->
-                        R.throw (Error.TakenMisplaced { region = at, shown = "TakenInAlias" })
+                        R.throw (Error.TakenMisplaced { region = at, place = Error.TakenInAlias })
 
                     Nothing ->
                         R.ok {}
@@ -1669,11 +1667,11 @@ canonicalizeFieldElement : Env -> Can.Type -> FieldElementSrc -> Res w Can.Field
 canonicalizeFieldElement env recordType element =
     when element is
         FieldElementAliased a ->
-            canonicalize "InTypeArgument" (elementAliasesPlain [ element ] env) a.arg
+            canonicalize Error.InTypeArgument (elementAliasesPlain [ element ] env) a.arg
                 |> R.map (\elementType -> { field = a.field, record = a.record, name = a.refinement.name, type_ = elementType, predicate = a.refinement.predicate, source = a.refinement.source })
 
         FieldElementSrc f ->
-            canonicalize "InTypeArgument" env f.type_
+            canonicalize Error.InTypeArgument env f.type_
                 |> R.andThen
                     (\elementType ->
                         let
@@ -1708,7 +1706,7 @@ positionType env path srcType =
                             R.ok answer
 
                         Nothing ->
-                            canonicalize "InTypeArgument" env srcType |> R.map (\t -> { type_ = t, named = [] })
+                            canonicalize Error.InTypeArgument env srcType |> R.map (\t -> { type_ = t, named = [] })
                 )
 
 
@@ -1753,7 +1751,7 @@ containerElement env path srcType =
                                             R.ok Nothing
 
                                         Just f ->
-                                            canonicalize "InTypeArgument" env key
+                                            canonicalize Error.InTypeArgument env key
                                                 |> R.map (\errorType -> Just { type_ = Can.TType { home = u.home, name = name, args = [ errorType, f.type_ ] }, named = f.named })
                                 )
 
@@ -1844,7 +1842,7 @@ orCanonical env srcType found =
             R.ok f.type_
 
         Nothing ->
-            canonicalize "InTypeArgument" env srcType
+            canonicalize Error.InTypeArgument env srcType
 
 
 plainField : Env -> Src.Type -> Res w Can.Type
@@ -1857,7 +1855,7 @@ plainField env t =
                         R.ok r.type_
 
                     Nothing ->
-                        canonicalize "InRecordField" env t
+                        canonicalize Error.InRecordField env t
             )
 
 
@@ -1935,7 +1933,7 @@ elementPosition env path srcType =
                                 R.ok r.type_
 
                             Nothing ->
-                                canonicalize "InTypeArgument" env n.type_
+                                canonicalize Error.InTypeArgument env n.type_
                         )
                             |> R.map
                                 (\innerType ->
@@ -2078,14 +2076,14 @@ checkTaken n =
                     R.ok {}
 
                 [ Can.Result ] ->
-                    R.throw (Error.TakenMisplaced { region = at, shown = "TakenOnResult" })
+                    R.throw (Error.TakenMisplaced { region = at, place = Error.TakenOnResult })
 
                 _ ->
                     if isElement n.path then
-                        R.throw (Error.TakenMisplaced { region = at, shown = "TakenOnElement" })
+                        R.throw (Error.TakenMisplaced { region = at, place = Error.TakenOnElement })
 
                     else
-                        R.throw (Error.TakenMisplaced { region = at, shown = "TakenInCallback" })
+                        R.throw (Error.TakenMisplaced { region = at, place = Error.TakenInCallback })
 
 
 checkRead : Array String -> Named -> Res w (Array (Can.Located String))
@@ -3014,23 +3012,23 @@ foldExponents env e =
                                     else
                                         when literalValue l is
                                             Nothing ->
-                                                R.throw (Error.RefinementExponent { region = l.region, shown = "ExponentBaseNotLiteral" })
+                                                R.throw (Error.RefinementExponent { region = l.region, problem = Error.ExponentBaseNotLiteral })
 
                                             Just base ->
                                                 when literalValue r is
                                                     Just ex ->
                                                         if BigInt.isNegative ex then
-                                                            R.throw (Error.RefinementExponent { region = r.region, shown = "ExponentNegative" })
+                                                            R.throw (Error.RefinementExponent { region = r.region, problem = Error.ExponentNegative })
 
                                                         else if BigInt.compare ex (BigInt.fromInt largestExponent) == GT && BigInt.compare (BigInt.abs base) (BigInt.fromInt 1) == GT then
-                                                            R.throw (Error.RefinementExponent { region = r.region, shown = "ExponentTooLarge" })
+                                                            R.throw (Error.RefinementExponent { region = r.region, problem = Error.ExponentTooLarge })
 
                                                         else
                                                             R.ok (rebuilt (Can.Int (BigInt.toString (power base ex))))
 
                                                     Nothing ->
                                                         if BigInt.compare base (BigInt.fromInt 2) == LT then
-                                                            R.throw (Error.RefinementExponent { region = l.region, shown = "ExponentBaseBelowTwo" })
+                                                            R.throw (Error.RefinementExponent { region = l.region, problem = Error.ExponentBaseBelowTwo })
 
                                                         else
                                                             when Dict.get "fromInt" env.methods is
@@ -3372,7 +3370,7 @@ isLiteral e =
 
 canonicalizeType : Env -> Can.Region -> String -> Array Src.Type -> Env.Type -> Res w MaybeRefined
 canonicalizeType env region name args info =
-    R.traverse (canonicalize "InTypeArgument" env) args
+    R.traverse (canonicalize Error.InTypeArgument env) args
         |> R.andThen
             (\cargs ->
                 when info is
@@ -3404,7 +3402,7 @@ checkArity expected region name args answer =
         R.ok answer
 
     else
-        R.throw (Error.BadArity { region = region, shown = "TypeArity", name = name, int = expected, int2 = actual })
+        R.throw (Error.BadArity { region = region, context = Error.TypeArity, name = name, int = expected, int2 = actual })
 
 
 {-| -}

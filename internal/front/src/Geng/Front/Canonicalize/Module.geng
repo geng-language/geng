@@ -1254,7 +1254,7 @@ toNodeOne env located =
                 Src.Extern ext ->
                     when ext.body is
                         Nothing ->
-                            Type.toAnnotation "InExtern" env annotation.context annotation.type_
+                            Type.toAnnotation Error.InExtern env annotation.context annotation.type_
                                 |> R.andThen
                                     (\canAnnotation ->
                                         externChecks env aname ext.impls canAnnotation.type_
@@ -1334,9 +1334,9 @@ typedValue env value annotation checks body =
             )
 
 
-funcArgs : String -> String
+funcArgs : String -> Error.DuplicatePatternContext
 funcArgs name =
-    "(DPFuncArgs \"" ++ name ++ "\")"
+    Error.DPFuncArgs name
 
 
 toNodeTwo : String -> Can.Def -> Expr.FreeLocals -> NodeTwo
@@ -1557,8 +1557,8 @@ checkJsExtern aname impls tipe =
                             Nothing ->
                                 R.ok {}
 
-                            Just shown ->
-                                R.throw (Error.ExternDoesNotCross { region = aname.region, name = aname.value, shown = shown })
+                            Just p ->
+                                R.throw (Error.ExternDoesNotCross { region = aname.region, name = aname.value, problem = p })
                     )
 
         _ ->
@@ -1823,14 +1823,14 @@ checkExposed values unions aliases classes binops exposed =
                         R.throw (Error.ExportMethodByName { region = l.region, name = l.value, name2 = className })
 
                     Nothing ->
-                        R.throw (Error.ExportNotFound { region = l.region, shown = "BadVar", name = l.value, names = Dict.keys values })
+                        R.throw (Error.ExportNotFound { region = l.region, kind = Error.BadVar, name = l.value, names = Dict.keys values })
 
         Src.Operator o ->
             if Dict.member o.name binops then
                 found o.name o.region Can.ExportBinop
 
             else
-                R.throw (Error.ExportNotFound { region = o.region, shown = "BadOp", name = o.name, names = Dict.keys binops })
+                R.throw (Error.ExportNotFound { region = o.region, kind = Error.BadOp, name = o.name, names = Dict.keys binops })
 
         Src.Upper u ->
             let
@@ -1852,7 +1852,7 @@ checkExposed values unions aliases classes binops exposed =
                         R.throw (Error.ExportOpenClass { region = dotDotRegion, name = name })
 
                     else
-                        R.throw (Error.ExportNotFound { region = region, shown = "BadType", name = name, names = typeNames })
+                        R.throw (Error.ExportNotFound { region = region, kind = Error.BadType, name = name, names = typeNames })
 
                 Src.Private ->
                     if Dict.member name unions then
@@ -1865,7 +1865,7 @@ checkExposed values unions aliases classes binops exposed =
                         found name region Can.ExportClass
 
                     else
-                        R.throw (Error.ExportNotFound { region = region, shown = "BadType", name = name, names = typeNames })
+                        R.throw (Error.ExportNotFound { region = region, kind = Error.BadType, name = name, names = typeNames })
 
 
 classOf : String -> Dict String Can.ClassDecl -> Maybe String

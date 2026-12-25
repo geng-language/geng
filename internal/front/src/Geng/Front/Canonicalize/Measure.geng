@@ -55,16 +55,16 @@ check home known operators measures decls =
         |> R.foldM (\_ d -> checkDef home known operators d) {}
 
 
-broken : Can.Region -> String -> String -> Res w a
+broken : Can.Region -> String -> Error.MeasureRule -> Res w a
 broken region name why =
-    R.throw (Error.MeasureBroken { region = region, name = name, shown = why })
+    R.throw (Error.MeasureBroken { region = region, name = name, rule = why })
 
 
 checkDef : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> Can.Def -> Res w {}
 checkDef home known operators def =
     when def is
         Can.Def d ->
-            broken d.name.region d.name.value "MeasureArgument"
+            broken d.name.region d.name.value Error.MeasureArgument
 
         Can.TypedDef d ->
             let
@@ -82,7 +82,7 @@ checkDef home known operators def =
                                 R.ok {}
 
                              else
-                                broken region name "MeasureNotOwnType"
+                                broken region name Error.MeasureNotOwnType
                             )
                                 |> R.andThen
                                     (\_ ->
@@ -90,15 +90,15 @@ checkDef home known operators def =
                                             R.ok {}
 
                                         else
-                                            broken region name "MeasureAnswer"
+                                            broken region name Error.MeasureAnswer
                                     )
                                 |> R.andThen (\_ -> checkBody home known operators name param d.body)
 
                         _ ->
-                            broken region name "MeasureArgument"
+                            broken region name Error.MeasureArgument
 
                 _ ->
-                    broken region name "MeasureArgument"
+                    broken region name Error.MeasureArgument
 
 
 checkBody : Can.ModuleName -> (Can.ModuleName -> String -> Bool) -> Array String -> String -> String -> Can.Expr -> Res w {}
@@ -135,7 +135,7 @@ term home known operators self locals e =
                 R.ok {}
 
             else
-                broken e.region self "MeasureTerm"
+                broken e.region self Error.MeasureTerm
     in
     when e.value is
         Can.Int _ ->
@@ -164,13 +164,13 @@ term home known operators self locals e =
                     when measureName c.function.value is
                         Just fn ->
                             if fn.home == home && fn.name == self then
-                                broken e.region self "MeasureRecursion"
+                                broken e.region self Error.MeasureRecursion
 
                             else if known fn.home fn.name && isPath locals arg then
                                 R.ok {}
 
                             else
-                                broken e.region self "MeasureTerm"
+                                broken e.region self Error.MeasureTerm
 
                         Nothing ->
                             fallback {}

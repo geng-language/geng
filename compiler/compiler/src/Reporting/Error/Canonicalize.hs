@@ -20,7 +20,7 @@ import Core.AST qualified as Core
 import Core.Extern qualified as Extern
 import Core.Pretty qualified as Pretty
 import Data.ByteString.Builder qualified as B
-import Data.ByteString.Lazy.Char8 qualified as LChar8
+import Data.ByteString.Lazy.UTF8 qualified as LUTF8
 import Data.Char qualified as Char
 import Data.Index qualified as Index
 import Data.List qualified as List
@@ -2256,7 +2256,7 @@ externProblem problem =
 -- that: what the source said was @Task@, so that is what this prints.
 coreType :: Core.Type -> D.Doc
 coreType tipe =
-  D.fromChars (LChar8.unpack (B.toLazyByteString (Pretty.typeToBuilder Pretty.defaultOptions (asWritten tipe))))
+  D.fromChars (LUTF8.toString (B.toLazyByteString (Pretty.typeToBuilder Pretty.defaultOptions (asWritten tipe))))
 
 asWritten :: Core.Type -> Core.Type
 asWritten tipe =

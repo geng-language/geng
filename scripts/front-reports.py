@@ -612,8 +612,12 @@ class V:
 
 
 class T:
+    """A type applied to its arguments. A tuple's, unified with another
+    tuple's, forwards to it (`fwd`), so that a record's names given one
+    later are the other's too."""
+
     def __init__(self, name, args=()):
-        self.name, self.args = name, list(args)
+        self.name, self.args, self.fwd = name, list(args), None
 
     def __repr__(self):
         if self.name == "->":
@@ -624,8 +628,8 @@ class T:
 
 
 def prune(t):
-    while isinstance(t, V) and t.ref is not None:
-        t = t.ref
+    while (isinstance(t, V) and t.ref is not None) or (isinstance(t, T) and t.fwd is not None):
+        t = t.ref if isinstance(t, V) else t.fwd
     return t
 
 
@@ -638,6 +642,20 @@ def fun(*ts):
 
 def lst(t):
     return T("[]", [t])
+
+
+def rec(names, args):
+    """A record the Geng has where the Haskell has a tuple."""
+    return T("rec:" + ",".join(names), args)
+
+
+def rec_names(t):
+    t = prune(t) if t is not None else None
+    if isinstance(t, T) and t.name.startswith("rec:"):
+        return t.name[4:].split(",")
+    if isinstance(t, T) and t.name in NAMED_TUPLES:
+        return NAMED_TUPLES[t.name][0]
+    return None
 
 
 CHAR, STRING_T = T("Char"), None
@@ -678,6 +696,13 @@ def unify(a, b, line):
         a.ref = b
         return
     for x, y in ((a, b), (b, a)):
+        if x.name.startswith("rec:") and re.fullmatch(r"\(\d+\)", y.name) and len(x.args) == len(y.args):
+            # a tuple where a record of named fields is wanted: it is that
+            # record, wherever else it is held
+            for p, q in zip(x.args, y.args):
+                unify(p, q, line)
+            y.fwd = x
+            return
         if x.name in NAMED_TUPLES and re.fullmatch(r"\(\d+\)", y.name):
             types = NAMED_TUPLES[x.name][1]()
             if len(types) != len(y.args):
@@ -689,6 +714,8 @@ def unify(a, b, line):
         fail(line, f"a {show_type(a)} where a {show_type(b)} is wanted")
     for x, y in zip(a.args, b.args):
         unify(x, y, line)
+    if re.fullmatch(r"\(\d+\)", a.name) or a.name.startswith("rec:"):
+        a.fwd = b
 
 
 def resolve(t):
@@ -737,6 +764,10 @@ TYPE_NAMES = {
     # the library's entries write these as themselves
     "Region": "Region", "Position": "Position", "Report": "Report", "Next": "Next", "Located": "Located",
     "ModuleName": "ModuleName", "GN.Suffix": "E.Suffix",
+    "Src.Type": "SrcType", "Can.Type": "CanType", "Core.Type": "CoreType", "Extern.Problem": "ExternProblem",
+    "RT.Context": "RTContext", "L.Localizer": "Localizer", "SrcType": "SrcType", "CanType": "CanType",
+    "CoreType": "CoreType", "ExternProblem": "ExternProblem", "RTContext": "RTContext", "Localizer": "Localizer",
+    "Index.ZeroBased": "Int", "Set": "Set", "Map": "Map", "OneOrMore": "OneOrMore",
 }
 STRINGS = {"Name.Name", "ModuleName.Raw", "String", "[Char]", "Name", "Pkg.Name"}
 
@@ -819,7 +850,9 @@ def type_of(text, aliases=None, line=0):
 
 # GENG TYPES, FOR THE SIGNATURES WRITTEN
 
-GENG_TYPE_NAMES = {"Located": "Located", "Word16": "Int", "Integer": "String", "Source": "Code.Source", "Next": "Code.Next",
+GENG_TYPE_NAMES = {"SrcType": "Src.Type", "CanType": "Can.Type", "CoreType": "Extern.Type",
+                   "ExternProblem": "Extern.Problem", "RTContext": "RT.Context", "Localizer": "RT.Localizer",
+                   "Located": "Located", "Word16": "Int", "Integer": "String", "Source": "Code.Source", "Next": "Code.Next",
                    "ModuleName": "Can.ModuleName", "Position": "{ row : Int, col : Int }"}
 TUPLE_NAMES = ["first", "second", "third", "fourth", "fifth"]
 # Types the library has as Haskell tuples and Geng as records: each its
@@ -840,8 +873,9 @@ def geng_type(t, names):
         return "Array " + paren(geng_type(t.args[0], names))
     if t.name == "Map":
         return f"Array {{ key : {geng_type(t.args[0], names)}, value : {geng_type(t.args[1], names)} }}"
-    if re.fullmatch(r"\(\d+\)", t.name):
-        return "{ " + ", ".join(f"{n} : {geng_type(a, names)}" for n, a in zip(TUPLE_NAMES, t.args)) + " }"
+    if re.fullmatch(r"\(\d+\)", t.name) or t.name.startswith("rec:"):
+        fields = rec_names(t) or TUPLE_NAMES
+        return "{ " + ", ".join(f"{n} : {geng_type(a, names)}" for n, a in zip(fields, t.args)) + " }"
     head = names.get(t.name, GENG_TYPE_NAMES.get(t.name, t.name))
     return " ".join([head] + [paren(geng_type(a, names)) for a in t.args])
 
@@ -1019,10 +1053,24 @@ def tuple_record(names):
     return to
 
 
+def is_identity(node):
+    """Whether the expression is a library function that Geng writes as
+    its argument, `Name.toChars` among them."""
+    node = strip_paren(node)
+    return node[0] == "var" and node[2] in LIBRARY and LIBRARY[node[2]][1] is identity
+
+
 def strip_paren(node):
     while node[0] == "paren":
         node = node[2]
     return node
+
+
+def field_of(arg, i):
+    """A tuple's field: `fst`'s and `snd`'s."""
+    if not arg.out.one():
+        fail(arg.node[1], "a field of a tuple written on several lines")
+    return flat(arg.out.arg().lines[0] + "." + (rec_names(arg.type) or TUPLE_NAMES)[i])
 
 
 def show_emit(gen, args):
@@ -1130,7 +1178,7 @@ LIBRARY = {
     "Name.toChars": ("String -> String", identity),
     "ModuleName.toChars": ("String -> String", identity),
     # the Prelude's
-    "map": ("(a -> b) -> [a] -> [b]", by_string("String.map", "Array.map")),
+    "map": ("(a -> b) -> [a] -> [b]", lambda g, a: a[1].out if is_identity(a[0].node) else by_string("String.map", "Array.map")(g, a)),
     "length": ("[a] -> Int", by_string("String.count", "Array.length", at=0)),
     "null": ("[a] -> Bool", by_string("String.isEmpty", "Array.isEmpty", at=0)),
     "take": ("Int -> [a] -> [a]", by_string("String.left", "Array.takeFirst")),
@@ -1138,8 +1186,8 @@ LIBRARY = {
     "not": ("Bool -> Bool", "not"),
     "show": ("a -> String", show_emit),
     "maybe": ("b -> (a -> b) -> Maybe a -> b", maybe_emit),
-    "fst": ("(a, b) -> a", lambda g, a: flat(a[0].out.arg().lines[0] + ".first") if a[0].out.one() else fail(a[0].node[1], "fst")),
-    "snd": ("(a, b) -> b", lambda g, a: flat(a[0].out.arg().lines[0] + ".second") if a[0].out.one() else fail(a[0].node[1], "snd")),
+    "fst": ("(a, b) -> a", lambda g, a: field_of(a[0], 0)),
+    "snd": ("(a, b) -> b", lambda g, a: field_of(a[0], 1)),
     "id": ("a -> a", identity),
     "replicate": ("Int -> Char -> String", "Help.replicate"),
     "showHex": ("Int -> String -> String", "Help.showHex"),
@@ -1148,6 +1196,27 @@ LIBRARY = {
     "GN.typeName": ("GN.Suffix -> String", "Help.typeName"),
     "otherwise": ("Bool", "True"),
     "elem": ("a -> [a] -> Bool", elem_emit),
+    "Index.toMachine": ("Int -> Int", identity),
+    "List.intercalate": ("String -> [String] -> String", "String.join"),
+    "Set.toList": ("Set a -> [a]", identity),
+    "Set.foldr": ("(a -> b -> b) -> b -> Set a -> b", "Array.foldr"),
+    "foldr": ("(a -> b -> b) -> b -> [a] -> b", by_string("String.foldr", "Array.foldr", at=2)),
+    "Map.foldrWithKey": ("(k -> v -> b -> b) -> b -> Map k v -> b", lambda g, a: apply(flat("Array.foldr"), [
+        Out([f"\\e acc -> {a[0].out.arg().lines[0]} e.key e.value acc"], False, True) if a[0].out.one() else fail(a[0].node[1], "foldrWithKey"),
+        a[1].out, a[2].out])),
+    "Map.lookup": ("k -> Map k v -> Maybe v", "Help.lookup"),
+    "List.sort": ("[a] -> [a]", "Array.sort"),
+    "words": ("String -> [String]", "Help.words"),
+    "all": ("(a -> Bool) -> [a] -> Bool", by_string("String.all", "Array.all")),
+    "any": ("(a -> Bool) -> [a] -> Bool", by_string("String.any", "Array.any")),
+    "filter": ("(a -> Bool) -> [a] -> [a]", by_string("String.filter", "Array.keepIf")),
+    "reverse": ("[a] -> [a]", by_string("String.reverse", "Array.reverse", at=0)),
+    "drop": ("Int -> [a] -> [a]", by_string("String.dropLeft", "Array.dropFirst")),
+    "init": ("[a] -> [a]", by_string("String.dropRight 1", "Array.dropLast 1", at=0)),
+    "last": ("[a] -> a", "Help.last"),
+    "min": ("Int -> Int -> Int", "min"),
+    "max": ("Int -> Int -> Int", "max"),
+    "mempty": ("Doc", "D.empty"),
     "++": ("[a] -> [a] -> [a]", lambda g, a: binop(a[0].out, "++", a[1].out)),
     ":": ("a -> [a] -> [a]", cons_emit),
     "<>": ("a -> a -> a", append_emit),
@@ -1203,17 +1272,73 @@ def geng_ctors(path):
                     else:
                         cur += c
                 fields.append(cur)
-                out[name] = (m.group(1), [f.split(":")[0].strip() for f in fields])
+                out[name] = (m.group(1), [f.split(":")[0].strip() for f in fields],
+                             [f.split(":", 1)[1].strip() for f in fields])
             elif rest:
-                out[name] = (m.group(1), [""])
+                out[name] = (m.group(1), [""], [rest])
             else:
-                out[name] = (m.group(1), [])
+                out[name] = (m.group(1), [], [])
     return out
+
+
+def geng_records(text):
+    """The field names of each record a Geng type writes, in the order
+    their braces open."""
+    out = []
+    for i, c in enumerate(text):
+        if c != "{":
+            continue
+        depth, names, cur = 0, [], ""
+        for d in text[i + 1:]:
+            if d in "{(":
+                depth += 1
+            elif d in "})":
+                if depth == 0:
+                    break
+                depth -= 1
+            if d == "," and depth == 0:
+                names.append(cur)
+                cur = ""
+            else:
+                cur += d
+        names.append(cur)
+        out.append([n.split(":")[0].strip() for n in names])
+    return out
+
+
+def recify(t, records, where):
+    """The Haskell's field type with each of its tuples the record the
+    Geng's declaration has for it; a map's entries are a record too."""
+    queue = list(records)
+
+    def walk(t):
+        t = prune(t)
+        if not isinstance(t, T):
+            return
+        if re.fullmatch(r"\(\d+\)", t.name):
+            if not queue:
+                fail(where, "a tuple that the Geng has as other than a record")
+            names = queue.pop(0)
+            if len(names) != len(t.args):
+                fail(where, f"a tuple of {len(t.args)} that the Geng has as a record of {names}")
+            t.name = "rec:" + ",".join(names)
+        elif t.name == "Map":
+            if not queue or queue[0] != ["key", "value"]:
+                fail(where, "a map that the Geng has as other than its entries")
+            queue.pop(0)
+        for a in t.args:
+            walk(a)
+
+    walk(t)
+    if queue:
+        fail(where, f"records {queue} in the Geng that the Haskell does not have")
+    return t
 
 
 class Family:
     def __init__(self, name, source, start, roots, module, doc, imports, error_sources, geng_errors, prefix,
-                 help_text, root_doc, own_field_names=None, library=None, aliases=None, renames=None):
+                 help_text, root_doc, own_field_names=None, library=None, aliases=None, renames=None,
+                 records=None, foreign=None):
         self.name, self.source, self.start, self.roots, self.module = name, source, start, roots, module
         self.doc, self.imports, self.error_sources, self.geng_errors = doc, imports, error_sources, geng_errors
         self.prefix, self.help_text, self.root_doc = prefix, help_text, root_doc
@@ -1221,6 +1346,12 @@ class Family:
         self.library = library or {}
         self.aliases = aliases or {}
         self.renames = renames or {}
+        # Haskell record types among the errors': (name, field types as
+        # Haskell, Geng field names)
+        self.records = records or []
+        # other modules' constructors: (Haskell module, data name, Haskell
+        # qualifier, Geng module of the type, Geng qualifier, type name)
+        self.foreign = foreign or []
 
 
 def haskell_data(path, start=None, end=None):
@@ -1323,6 +1454,107 @@ typeName suffix =
             "UInt16"
 '''
 
+CANONICALIZE_HELP = '''
+
+-- WHAT THE HASKELL'S LIBRARIES GAVE
+
+
+{-| `Core.Pretty.typeToBuilder` of the type, `asWritten`: `Task.Internal`'s
+types written as `Task`'s, since that is the module a program imports.
+`asWritten` rebuilds every record with `Core.TRecord`, which names no alias,
+so no record is written with the alias it was written as. -}
+coreType : Extern.Type -> D.Doc
+coreType tipe =
+    D.text (corePretty tipe)
+
+
+corePretty : Extern.Type -> String
+corePretty tipe =
+    when tipe is
+        Extern.TVar name ->
+            name
+
+        Extern.TCon c ->
+            if Array.isEmpty c.args then
+                coreQual c.home c.name
+
+            else
+                coreQual c.home c.name ++ String.join "" (Array.map (\\a -> " " ++ coreAtomic a) c.args)
+
+        Extern.TFun f ->
+            "(" ++ String.join ", " (Array.map corePretty f.args) ++ " -> " ++ corePretty f.result ++ ")"
+
+        Extern.TRecord r ->
+            "{ "
+                ++ Maybe.withDefault "" (Maybe.map (\\row -> row ++ " | ") r.row)
+                ++ String.join ", " (Array.map (\\f -> f.name ++ " : " ++ corePretty f.type_) r.fields)
+                ++ " }"
+
+
+coreAtomic : Extern.Type -> String
+coreAtomic tipe =
+    when tipe is
+        Extern.TVar _ ->
+            corePretty tipe
+
+        Extern.TCon c ->
+            if Array.isEmpty c.args then
+                corePretty tipe
+
+            else
+                "(" ++ corePretty tipe ++ ")"
+
+        Extern.TRecord _ ->
+            corePretty tipe
+
+        Extern.TFun _ ->
+            "(" ++ corePretty tipe ++ ")"
+
+
+coreQual : Can.ModuleName -> String -> String
+coreQual home name =
+    if home == { package = "core", module_ = "Task.Internal" } then
+        "Task." ++ name
+
+    else
+        home.module_ ++ "." ++ name
+
+
+{-| `OneOrMore.destruct`: the first and the rest, in order. -}
+destruct : (a -> Array a -> b) -> OneOrMore a -> b
+destruct f oneOrMore =
+    when oneOrMore is
+        One a ->
+            f a []
+
+        More m ->
+            destruct (\\first rest -> f first (rest ++ toArray m.right)) m.left
+
+
+toArray : OneOrMore a -> Array a
+toArray oneOrMore =
+    destruct Array.pushFirst oneOrMore
+
+
+{-| `Map.lookup`, on a map as its entries in order. -}
+lookup : Eq k => k -> Array { key : k, value : v } -> Maybe v
+lookup k entries =
+    Array.findFirst (\\e -> e.key == k) entries |> Maybe.map (\\found -> found.value.value)
+
+
+{-| `words`: the runs of what `isSpace` is not. -}
+words : String -> Array String
+words s =
+    String.words s
+
+
+{-| `last` of an array the report knows is not empty. -}
+last : Array String -> String
+last items =
+    Array.last items |> Maybe.withDefault ""
+'''
+
+
 FAMILIES = {
     "syntax": Family(
         name="syntax",
@@ -1347,6 +1579,41 @@ edited by hand.""",
         aliases={"A.Located": None},
         renames={"Array": "EArray", "String": "EString", "Char": "EChar"},
         own_field_names={"Node": "node", "Context": "context", "Row": "row", "Col": "col", "Name.Name": "name"},
+    ),
+    "canonicalize": Family(
+        name="canonicalize",
+        source=HS / "Reporting/Error/Canonicalize.hs",
+        start="-- KIND",
+        roots=["toReport"],
+        module="Geng.Front.Report.Canonicalize",
+        doc="""The reports of canonicalize's errors, `Reporting/Error/Canonicalize.hs`'s
+`toReport` and everything under it (geng-lang `m4-self-host.md` §SH60).
+Generated from the Haskell by `scripts/front-reports.py canonicalize`, and
+not edited by hand.""",
+        imports=["Geng.Front.Canonical as Can", "Geng.Front.Canonicalize.Error as E",
+                 "Geng.Front.Canonicalize.Extern as Extern", "Geng.Front.Doc as D exposing (Doc)",
+                 "Geng.Front.Report exposing (Region, Report)", "Geng.Front.Report.Code as Code",
+                 "Geng.Front.Report.Doc as RD", "Geng.Front.Report.Suggest as Suggest",
+                 "Geng.Front.Report.Type as RT", "Geng.Front.Result exposing (OneOrMore(..))",
+                 "Geng.Front.Src as Src"],
+        error_sources=[(HS / "Reporting/Error/Canonicalize.hs", "-- CANONICALIZATION ERRORS", "-- TO REPORT")],
+        geng_errors=FRONT / "Canonicalize/Error.geng",
+        prefix="E.",
+        help_text=CANONICALIZE_HELP,
+        root_doc="The report of a canonicalize error.",
+        records=[("PossibleNames", ["Set.Set Name.Name", "Map.Map Name.Name (Set.Set Name.Name)"], ["locals", "quals"])],
+        foreign=[(HS / "Core/Extern.hs", "Problem", "Extern.", FRONT / "Canonicalize/Extern.geng", "Extern.",
+                  "ExternProblem")],
+        library={
+            "coreType": ("CoreType -> Doc", "Help.coreType"),
+            "OneOrMore.destruct": ("(a -> [a] -> b) -> OneOrMore a -> b", "Help.destruct"),
+            "RT.srcToDoc": ("RTContext -> SrcType -> Doc", "RT.srcToDoc"),
+            "RT.canToDoc": ("Localizer -> RTContext -> CanType -> Doc", "RT.canToDoc"),
+            "L.empty": ("Localizer", "RT.emptyLocalizer"),
+            "RT.None": ("RTContext", "RT.None"),
+            "RT.App": ("RTContext", "RT.App"),
+            "RT.Func": ("RTContext", "RT.Func"),
+        },
     ),
 }
 
@@ -1640,7 +1907,7 @@ class Gen:
             return ifthen(c, self.emit(e[3], sc), self.emit(e[4], sc))
         if k == "case":
             s = self.emit(e[2], sc)
-            return self.alternatives(s, self.ty(e[2]), e[3], sc, line)
+            return self.alternatives(s, self.ty(e[2]), e[3], sc, line, snode=e[2])
         if k == "guarded":
             return self.guards(e[2], [], None, None, sc, line)
         if k == "let":
@@ -1663,7 +1930,7 @@ class Gen:
                 return apply(flat("String.fromArray"), [list_out([self.emit(x, sc) for x in e[2]])])
             return list_out([self.emit(x, sc) for x in e[2]])
         if k == "tuple":
-            return record_out([(n, self.emit(x, sc)) for n, x in zip(TUPLE_NAMES, e[2])])
+            return record_out([(n, self.emit(x, sc)) for n, x in zip(rec_names(self.ty(e)) or TUPLE_NAMES, e[2])])
         if k == "comp":
             return self.comprehension(e, sc)
         fail(line, f"an expression {k}")
@@ -1719,6 +1986,8 @@ class Gen:
             if not args:
                 return flat(emitter)
             return self.saturate(f, args, arity, lambda outs: apply(flat(emitter), outs), sc)
+        if emitter is identity and not args:
+            return flat("identity")
         # an emitter needs every argument, with its type
         ats = arg_types(ftype, arity) if ftype is not None else [None] * arity
         given = [Arg(self.emit(a, sc), self.ty(a), a) for a in args[:arity]]
@@ -1782,6 +2051,10 @@ class Gen:
     def op_of(self, op, x, y, line):
         if op in ("==", "/=", "<", "<=", ">", ">=", "&&", "||", "+", "-", "*"):
             return binop(paren_if_op(x.out), op, paren_if_op(y.out))
+        if op == "elem":
+            return elem_emit(self, [x, y])
+        if op == "notElem":
+            return apply(flat("not"), [elem_emit(self, [x, y])])
         lib = self.fam.library.get(op) or LIBRARY.get(op)
         if lib is None:
             fail(line, f"an operator {op}")
@@ -1821,7 +2094,7 @@ class Gen:
             c = one_line(self.emit(node[2], sc), node[1])
             return ifthen(c, body(node[3], sc), body(node[4], sc))
         if k == "case":
-            return self.alternatives(self.emit(node[2], sc), self.ty(node[2]), node[3], sc, node[1], body)
+            return self.alternatives(self.emit(node[2], sc), self.ty(node[2]), node[3], sc, node[1], body, snode=node[2])
         if k == "let":
             return self.let(node, sc, body)
         if k == "op" and node[2] == "$":
@@ -1832,11 +2105,35 @@ class Gen:
             fail(node[1], "a tuple for a record, other than a literal, a name or a branch's result")
         return record_out([(n, flat(f"{v}.{t}")) for n, t in zip(names, TUPLE_NAMES)])
 
-    def alternatives(self, s, ts, alts, sc, line, body_emit=None):
+    def alternatives(self, s, ts, alts, sc, line, body_emit=None, snode=None):
         body_emit = body_emit or self.emit
         ts = prune(ts)
         if any(has_cons(a[2]) for a in alts):
             return self.list_alternatives(s, ts, alts, sc, line, body_emit)
+        cols = sorted({i for a in alts if a[2][0] == "ptuple" for i, x in enumerate(a[2][2]) if has_cons(x)})
+        if cols:
+            # a tuple of the scrutinee's, a list among them matched by its
+            # first element: that column is matched on its `popFirst`
+            node = strip_paren(snode) if snode is not None else None
+            if node is None or node[0] != "tuple":
+                fail(line, "a list pattern in a tuple of other than a tuple literal")
+            comps, types, outs = node[2], list(ts.args), []
+            for i, c in enumerate(comps):
+                o = self.emit(c, sc)
+                if i in cols:
+                    ct = prune(types[i])
+                    o = apply(flat("String.popFirst" if is_string(ct) else "Array.popFirst"), [o])
+                    types[i] = T("Maybe", [popped(ct)])
+                outs.append((TUPLE_NAMES[i], o))
+            new = []
+            for a in alts:
+                p = a[2]
+                if p[0] == "ptuple":
+                    p = ("ptuple", p[1], [to_pop(x, p[1]) if i in cols else x for i, x in enumerate(p[2])])
+                elif p[0] != "pwild":
+                    fail(a[1], "a tuple's alternative that is not a tuple")
+                new.append(("alt", a[1], p, a[3]))
+            return self.alternatives(record_out(outs), T(ts.name, types), new, sc, line, body_emit)
         branches = []
         for idx, (_, aline, p, body) in enumerate(alts):
             pat, sc2 = self.pattern(p, sc, ts)
@@ -1864,21 +2161,7 @@ class Gen:
         new = []
         for a in alts:
             new.append(("alt", a[1], to_pop(a[2], a[1]), a[3]))
-        self.pop_types(new, ts)
-        return self.alternatives(apply(flat(pop), [s]), T("Maybe", [T("(2)", [V(), ts])]), new, sc, line, body_emit)
-
-    def pop_types(self, alts, ts):
-        # the new patterns' types, for the variables they bind
-        el = prune(ts).args[0]
-        for a in alts:
-            self.type_pop(a[2], el, ts)
-
-    def type_pop(self, p, el, ts):
-        if p[0] == "pcon" and p[2] == "Just":
-            rec = p[3][0]
-            self.types[id(rec)] = T("(2)", [el, ts])
-            self.types[id(rec[2][0])] = self.types.get(id(rec[2][0]), el)
-            self.types[id(rec[2][1])] = self.types.get(id(rec[2][1]), ts)
+        return self.alternatives(apply(flat(pop), [s]), T("Maybe", [popped(ts)]), new, sc, line, body_emit)
 
     def guards(self, guards, rest, s, ts, sc, line, body_emit=None):
         body_emit = body_emit or self.emit
@@ -1918,9 +2201,9 @@ class Gen:
                 return char_literal(p[3]), sc
             return str(p[3]), sc
         if k == "ptuple":
-            if isinstance(matched, T) and matched.name in NAMED_TUPLES:
-                names = NAMED_TUPLES[matched.name][0]
-                inner = [None] * len(p[2])
+            if rec_names(matched) is not None:
+                names = rec_names(matched)
+                inner = matched.args if matched.args else [None] * len(p[2])
             else:
                 names = TUPLE_NAMES[: len(p[2])]
                 inner = matched.args if isinstance(matched, T) and re.fullmatch(r"\(\d+\)", matched.name) else [None] * len(p[2])
@@ -2002,7 +2285,7 @@ class Gen:
             simple = all(irrefutable(p) for p in b[3])
             if simple:
                 for p in b[3]:
-                    q, sc2 = self.pattern(p, sc2)
+                    q, sc2 = self.pattern(p, sc2, self.types.get(id(p)))
                     params.append(pat_arg(q))
                 return " ".join([g] + params), self.emit(b[4], sc2)
         n = len(eqs[0][3])
@@ -2030,6 +2313,13 @@ class Gen:
         return " ".join([g] + params), body
 
 
+def popped(ts):
+    """What `popFirst` answers of a list of this type: its first element,
+    a character where the list is a string, and the rest."""
+    ts = prune(ts)
+    return rec(["first", "rest"], [prune(ts.args[0]), ts])
+
+
 def has_cons(p):
     if p[0] == "pcons":
         return True
@@ -2046,9 +2336,9 @@ def to_pop(p, line):
         return ("pcon", line, "Nothing", [])
     if p[0] == "plist":
         return ("pcon", line, "Just", [("ptuple", line, [p[2][0], ("plist", line, p[2][1:])])])
-    if p[0] in ("pwild", "pvar"):
+    if p[0] == "pwild":
         return p
-    fail(line, "a pattern on a list")
+    fail(line, "a pattern on a list, other than `[]`, `[x, ...]`, `x : xs` or `_`")
 
 
 def irrefutable(p):
@@ -2147,11 +2437,25 @@ def build(fam):
         for ctor, fields in alts:
             if ctor not in geng:
                 fail(line, f"{ctor}, which {fam.geng_errors.name} does not have")
-            _, names = geng[ctor]
+            _, names, gtypes = geng[ctor]
             fts = [field_type_fn(toks, data_names, fam, line) for toks in fields]
+            if names == [""] or len(gtypes) == len(fts):
+                fts = [(lambda f=f, g=g, c=ctor: (lambda env: recify(f(env), geng_records(g), c)))() for f, g in zip(fts, gtypes)]
             if len(names) not in (len(fts), 1 if len(fts) == 1 else -1) and not (not names and not fts):
                 fail(line, f"{ctor}: {len(fts)} fields, {len(names)} in Geng")
             gen.ctors[ctor] = Ctor(ctor, fam.prefix + ctor, (lambda n=data_names[name]: (lambda env: T(n)))(), fts, names)
+    for rname, ftexts, names in fam.records:
+        data_names[rname] = fam.prefix + rname
+        fts = [field_type_fn(lex(t, 0)[:-1], data_names, fam, 0) for t in ftexts]
+        gen.ctors[rname] = Ctor(rname, None, (lambda n=fam.prefix + rname: (lambda env: T(n)))(), fts, names)
+    for hs_path, dname, hq, geng_path, gq, tname in fam.foreign:
+        fgeng = geng_ctors(geng_path)
+        for d in haskell_data(hs_path):
+            if d[2] != dname:
+                continue
+            for ctor, fields in d[4]:
+                fts = [field_type_fn(toks, data_names, fam, d[1]) for toks in fields]
+                gen.ctors[hq + ctor] = Ctor(hq + ctor, gq + ctor, (lambda n=tname: (lambda env: T(n)))(), fts, fgeng[ctor][1])
     # the library's constructors: `Code.Next`'s
     code_geng = geng_ctors(FRONT / "Report/Code.geng")
     for d in haskell_data(HS / "Reporting/Render/Code.hs"):
@@ -2160,6 +2464,9 @@ def build(fam):
         for ctor, fields in d[4]:
             fts = [field_type_fn(toks, {"Next": "Next"}, fam, d[1]) for toks in fields]
             gen.ctors["Code." + ctor] = Ctor("Code." + ctor, "Code." + ctor, lambda env: T("Next"), fts, code_geng[ctor][1])
+    # a module's canonical name, which Geng has as a record
+    gen.ctors["ModuleName.Canonical"] = Ctor("ModuleName.Canonical", None, lambda env: T("ModuleName"),
+                                             [lambda env: lst(CHAR), lambda env: lst(CHAR)], ["package", "module_"])
     # A.At: a located value, which Geng has as a record of a region and
     # the value
     def at_type(env):
@@ -2174,6 +2481,8 @@ def build(fam):
     FILE[0] = fam.source.name
     decls = Parser(lex(src[a:], line0)).decls()
     own_types = []
+    error_data = set(data_names)
+    decls = [d for d in decls if not (d[0] == "data" and d[2] in error_data)]
     for d in decls:
         if d[0] != "data":
             continue
@@ -2219,7 +2528,7 @@ def build(fam):
     reach, todo = set(), list(fam.roots)
     while todo:
         n = todo.pop()
-        if n in reach or n not in defs:
+        if n in reach or n not in defs or n in fam.library:
             continue
         reach.add(n)
         for d in defs[n]:
@@ -2231,25 +2540,33 @@ def build(fam):
         if n not in sig_toks:
             fail(defs[n][0][1], f"{n} without a signature")
         line, toks = sig_toks[n]
-        gen.sigs[n] = (lambda toks=toks, line=line: parse_type(toks, {}, aliases, line))
+        # A signature without type variables is one type, shared by every
+        # use, so that a record a call gives a tuple is the definition's
+        # too; one with them is instantiated afresh at each.
+        env = {}
+        once = parse_type(toks, env, aliases, line)
+        gen.sigs[n] = (lambda once=once: once) if not env else (lambda toks=toks, line=line: parse_type(toks, {}, aliases, line))
     taken = set(gen.sigs) | {"D", "RD", "Code", "E", "Suggest", "showHex", "replicate", "toUpper", "toLower", "typeName"}
     gen.sig_names = {n: (n + "_" if n in GENG_KEYWORDS else n) for n in gen.sigs}
-    values = []
-    for n in order:
-        if n not in reach:
-            continue
+    # every function's types first, then the Geng of each
+    reached = [n for n in order if n in reach]
+    principal = {}
+    for n in reached:
         eqs = [("bind", d[1], ("pvar", d[1], n), d[3], d[4]) for d in defs[n]]
         t = gen.sigs[n]()
-        env = {}
+        principal[n] = t
         for b in eqs:
-            env3 = dict(env)
+            env3 = {}
             ps = [gen.infer_pat(p, env3) for p in b[3]]
             unify(t, fun(*ps, gen.infer_rhs(b[4], env3)), b[1])
-        for k in list(gen.types):
-            gen.types[k] = resolve(gen.types[k]) if not isinstance(gen.types[k], dict) else gen.types[k]
+    for k in list(gen.types):
+        gen.types[k] = resolve(gen.types[k]) if not isinstance(gen.types[k], dict) else gen.types[k]
+    values = []
+    for n in reached:
+        eqs = [("bind", d[1], ("pvar", d[1], n), d[3], d[4]) for d in defs[n]]
         sc = Scope({}, set(taken))
         head, body = gen.function(gen.sig_names[n], eqs, sc)
-        sig = f"{gen.sig_names[n]} : {geng_type(resolve(gen.sigs[n]()), {})}"
+        sig = f"{gen.sig_names[n]} : {geng_type(resolve(principal[n]), {})}"
         doc = "{-| " + fam.root_doc + " -}\n" if n in fam.roots else ""
         values.append(doc + sig + "\n" + head + " =\n" + "\n".join("    " + ln if ln else "" for ln in body.lines))
     exposing = ", ".join(fam.roots)

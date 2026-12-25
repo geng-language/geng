@@ -1,7 +1,13 @@
 module Geng.Front.Canonicalize.Error exposing
-    ( Error(..)
+    ( BadArityContext(..)
+    , DuplicatePatternContext(..)
+    , Error(..)
+    , ExponentProblem(..)
+    , MeasureRule(..)
     , PossibleNames
-    , Shown
+    , RefinementPlace(..)
+    , TakenPlace(..)
+    , VarKind(..)
     , show
     , showErrors
     )
@@ -10,24 +16,21 @@ module Geng.Front.Canonicalize.Error exposing
 and the `Show` the binary derives for it: the text of `GENG_DUMP_CANONICAL`'s
 `.can-errors.txt` (geng-lang `m4-self-host.md` §SH40).
 
-A field whose type only an error has (a context, a place, a rule, the
-source type of a recursive alias) is held as its `Show`, as an argument
-writes it: `Shown`. The reports, step 5's, will want them as values.
+A field whose type only an error has, a context, a place or a rule, is
+the type here of the Haskell's, so that the reports can read it
+(§SH60).
 
-@docs Error, PossibleNames, Shown, show, showErrors
+@docs Error, PossibleNames, show, showErrors
+@docs BadArityContext, DuplicatePatternContext, ExponentProblem, MeasureRule, RefinementPlace, TakenPlace, VarKind
 
 -}
 
 import Geng.Front.Canonical as Can
 import Geng.Front.Canonical.Show as CShow
+import Geng.Front.Canonicalize.Extern as Extern
 import Geng.Front.Result exposing (OneOrMore(..))
 import Geng.Front.Show as S exposing (Shows)
-
-
-{-| A value's `Show`, at an argument's precedence.
--}
-type alias Shown =
-    String
+import Geng.Front.Src as Src
 
 
 {-| The names in scope, for a suggestion: those exposed, and by qualifier
@@ -112,16 +115,16 @@ type Error
     | AmbiguousVariant { region : Can.Region, qualifier : Maybe String, name : String, home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
     | AmbiguousBinop { region : Can.Region, name : String, home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
     | AmbiguousClass { region : Can.Region, qualifier : Maybe String, name : String, home : Can.ModuleName, homes : OneOrMore Can.ModuleName }
-    | BadArity { region : Can.Region, shown : Shown, name : String, int : Int, int2 : Int }
+    | BadArity { region : Can.Region, context : BadArityContext, name : String, int : Int, int2 : Int }
     | ClassDeclThirdParty { region : Can.Region, name : String }
     | ClassMethodWithoutParam { region : Can.Region, name : String, name2 : String, name3 : String }
     | ConstraintDuplicate { region : Can.Region, name : String, name2 : String }
-    | RefinementMisplaced { region : Can.Region, flag : Bool, shown : Shown }
-    | RefinedAliasMisplaced { region : Can.Region, name : String, shown : Shown }
-    | FieldRefinementMisplaced { region : Can.Region, shown : Shown }
+    | RefinementMisplaced { region : Can.Region, flag : Bool, place : RefinementPlace }
+    | RefinedAliasMisplaced { region : Can.Region, name : String, place : RefinementPlace }
+    | FieldRefinementMisplaced { region : Can.Region, place : RefinementPlace }
     | FieldRefinementExtensible Can.Region
     | FieldRefinementUnknown { region : Can.Region, name : String, names : Array String }
-    | TakenMisplaced { region : Can.Region, shown : Shown }
+    | TakenMisplaced { region : Can.Region, place : TakenPlace }
     | RefinementNameUnknown { region : Can.Region, name : String, names : Array String }
     | RefinementNameOutOfScope { region : Can.Region, name : String, flag : Bool }
     | RefinementElementOutOfScope { region : Can.Region, name : String }
@@ -135,9 +138,9 @@ type Error
     | RefinementNoSuchField { region : Can.Region, name : String, name2 : String, names : Array String }
     | RefinementNotCore { region : Can.Region, name : String }
     | RefinementNonlinear Can.Region
-    | RefinementExponent { region : Can.Region, shown : Shown }
+    | RefinementExponent { region : Can.Region, problem : ExponentProblem }
     | RefinementComparesConditions Can.Region
-    | MeasureBroken { region : Can.Region, name : String, shown : Shown }
+    | MeasureBroken { region : Can.Region, name : String, rule : MeasureRule }
     | CandidateAsksNothing { region : Can.Region, name : String }
     | CandidateExposed { region : Can.Region, name : String }
     | CandidateUsed { region : Can.Region, name : String }
@@ -170,9 +173,9 @@ type Error
     | DuplicateField { name : String, region : Can.Region, region2 : Can.Region }
     | DuplicateAliasArg { name : String, name2 : String, region : Can.Region, region2 : Can.Region }
     | DuplicateUnionArg { name : String, name2 : String, region : Can.Region, region2 : Can.Region }
-    | DuplicatePattern { shown : Shown, name : String, region : Can.Region, region2 : Can.Region }
+    | DuplicatePattern { context : DuplicatePatternContext, name : String, region : Can.Region, region2 : Can.Region }
     | ExportDuplicate { name : String, region : Can.Region, region2 : Can.Region }
-    | ExportNotFound { region : Can.Region, shown : Shown, name : String, names : Array String }
+    | ExportNotFound { region : Can.Region, kind : VarKind, name : String, names : Array String }
     | ExportOpenAlias { region : Can.Region, name : String }
     | ExportOpenClass { region : Can.Region, name : String }
     | ExportMethodByName { region : Can.Region, name : String, name2 : String }
@@ -205,9 +208,9 @@ type Error
     | ExternErlangVariable { region : Can.Region, name : String, name2 : String }
     | ExternErlangFunction { region : Can.Region, name : String }
     | ExternCName { region : Can.Region, name : String }
-    | ExternDoesNotCross { region : Can.Region, name : String, shown : Shown }
+    | ExternDoesNotCross { region : Can.Region, name : String, problem : Extern.Problem }
     | ExternNotCompiledYet { region : Can.Region, name : String }
-    | RecursiveAlias { region : Can.Region, name : String, names : Array String, shown : Shown, names2 : Array String }
+    | RecursiveAlias { region : Can.Region, name : String, names : Array String, type_ : Src.Type, names2 : Array String }
     | RecursiveDecl { region : Can.Region, name : String, names : Array String }
     | RecursiveLet { located : Can.Located String, names : Array String }
     | Shadowing { name : String, region : Can.Region, region2 : Can.Region }
@@ -238,7 +241,7 @@ show error =
             S.constructor "AmbiguousClass" [ region x.region, S.maybe S.utf8 x.qualifier, S.utf8 x.name, moduleName x.home, oneOrMore moduleName x.homes ]
 
         BadArity x ->
-            S.constructor "BadArity" [ region x.region, S.text x.shown, S.utf8 x.name, S.int x.int, S.int x.int2 ]
+            S.constructor "BadArity" [ region x.region, showBadArityContext x.context, S.utf8 x.name, S.int x.int, S.int x.int2 ]
 
         ClassDeclThirdParty x ->
             S.constructor "ClassDeclThirdParty" [ region x.region, S.utf8 x.name ]
@@ -250,13 +253,13 @@ show error =
             S.constructor "ConstraintDuplicate" [ region x.region, S.utf8 x.name, S.utf8 x.name2 ]
 
         RefinementMisplaced x ->
-            S.constructor "RefinementMisplaced" [ region x.region, S.bool x.flag, S.text x.shown ]
+            S.constructor "RefinementMisplaced" [ region x.region, S.bool x.flag, showRefinementPlace x.place ]
 
         RefinedAliasMisplaced x ->
-            S.constructor "RefinedAliasMisplaced" [ region x.region, S.utf8 x.name, S.text x.shown ]
+            S.constructor "RefinedAliasMisplaced" [ region x.region, S.utf8 x.name, showRefinementPlace x.place ]
 
         FieldRefinementMisplaced x ->
-            S.constructor "FieldRefinementMisplaced" [ region x.region, S.text x.shown ]
+            S.constructor "FieldRefinementMisplaced" [ region x.region, showRefinementPlace x.place ]
 
         FieldRefinementExtensible a0 ->
             S.constructor "FieldRefinementExtensible" [ region a0 ]
@@ -265,7 +268,7 @@ show error =
             S.constructor "FieldRefinementUnknown" [ region x.region, S.utf8 x.name, names x.names ]
 
         TakenMisplaced x ->
-            S.constructor "TakenMisplaced" [ region x.region, S.text x.shown ]
+            S.constructor "TakenMisplaced" [ region x.region, showTakenPlace x.place ]
 
         RefinementNameUnknown x ->
             S.constructor "RefinementNameUnknown" [ region x.region, S.utf8 x.name, names x.names ]
@@ -307,13 +310,13 @@ show error =
             S.constructor "RefinementNonlinear" [ region a0 ]
 
         RefinementExponent x ->
-            S.constructor "RefinementExponent" [ region x.region, S.text x.shown ]
+            S.constructor "RefinementExponent" [ region x.region, showExponentProblem x.problem ]
 
         RefinementComparesConditions a0 ->
             S.constructor "RefinementComparesConditions" [ region a0 ]
 
         MeasureBroken x ->
-            S.constructor "MeasureBroken" [ region x.region, S.utf8 x.name, S.text x.shown ]
+            S.constructor "MeasureBroken" [ region x.region, S.utf8 x.name, showMeasureRule x.rule ]
 
         CandidateAsksNothing x ->
             S.constructor "CandidateAsksNothing" [ region x.region, S.utf8 x.name ]
@@ -412,13 +415,13 @@ show error =
             S.constructor "DuplicateUnionArg" [ S.utf8 x.name, S.utf8 x.name2, region x.region, region x.region2 ]
 
         DuplicatePattern x ->
-            S.constructor "DuplicatePattern" [ S.text x.shown, S.utf8 x.name, region x.region, region x.region2 ]
+            S.constructor "DuplicatePattern" [ showDuplicatePatternContext x.context, S.utf8 x.name, region x.region, region x.region2 ]
 
         ExportDuplicate x ->
             S.constructor "ExportDuplicate" [ S.utf8 x.name, region x.region, region x.region2 ]
 
         ExportNotFound x ->
-            S.constructor "ExportNotFound" [ region x.region, S.text x.shown, S.utf8 x.name, names x.names ]
+            S.constructor "ExportNotFound" [ region x.region, showVarKind x.kind, S.utf8 x.name, names x.names ]
 
         ExportOpenAlias x ->
             S.constructor "ExportOpenAlias" [ region x.region, S.utf8 x.name ]
@@ -517,13 +520,13 @@ show error =
             S.constructor "ExternCName" [ region x.region, S.haskellString x.name ]
 
         ExternDoesNotCross x ->
-            S.constructor "ExternDoesNotCross" [ region x.region, S.utf8 x.name, S.text x.shown ]
+            S.constructor "ExternDoesNotCross" [ region x.region, S.utf8 x.name, Extern.showProblem x.problem ]
 
         ExternNotCompiledYet x ->
             S.constructor "ExternNotCompiledYet" [ region x.region, S.utf8 x.name ]
 
         RecursiveAlias x ->
-            S.constructor "RecursiveAlias" [ region x.region, S.utf8 x.name, names x.names, S.text x.shown, names x.names2 ]
+            S.constructor "RecursiveAlias" [ region x.region, S.utf8 x.name, names x.names, showSrcType x.type_, names x.names2 ]
 
         RecursiveDecl x ->
             S.constructor "RecursiveDecl" [ region x.region, S.utf8 x.name, names x.names ]
@@ -539,3 +542,251 @@ show error =
 
         TypeVarsMessedUpInAlias x ->
             S.constructor "TypeVarsMessedUpInAlias" [ region x.region, S.utf8 x.name, names x.names, (\xs -> S.list (Array.map nameRegion xs)) x.bindings, (\xs -> S.list (Array.map nameRegion xs)) x.bindings2 ]
+
+
+{-| `BadArityContext`. -}
+type BadArityContext
+    = TypeArity
+    | PatternArity
+
+
+{-| -}
+showBadArityContext : BadArityContext -> Shows
+showBadArityContext v =
+    when v is
+        TypeArity ->
+            S.constructor "TypeArity" []
+
+        PatternArity ->
+            S.constructor "PatternArity" []
+
+
+{-| `RefinementPlace`. -}
+type RefinementPlace
+    = InAlias
+    | InConstructor
+    | InMethod
+    | InInstance
+    | InAnnotation
+    | InExtern
+    | InTypeArgument
+    | InRecordField
+
+
+{-| -}
+showRefinementPlace : RefinementPlace -> Shows
+showRefinementPlace v =
+    when v is
+        InAlias ->
+            S.constructor "InAlias" []
+
+        InConstructor ->
+            S.constructor "InConstructor" []
+
+        InMethod ->
+            S.constructor "InMethod" []
+
+        InInstance ->
+            S.constructor "InInstance" []
+
+        InAnnotation ->
+            S.constructor "InAnnotation" []
+
+        InExtern ->
+            S.constructor "InExtern" []
+
+        InTypeArgument ->
+            S.constructor "InTypeArgument" []
+
+        InRecordField ->
+            S.constructor "InRecordField" []
+
+
+{-| `TakenPlace`. -}
+type TakenPlace
+    = TakenOnResult
+    | TakenInCallback
+    | TakenInAlias
+    | TakenOnElement
+
+
+{-| -}
+showTakenPlace : TakenPlace -> Shows
+showTakenPlace v =
+    when v is
+        TakenOnResult ->
+            S.constructor "TakenOnResult" []
+
+        TakenInCallback ->
+            S.constructor "TakenInCallback" []
+
+        TakenInAlias ->
+            S.constructor "TakenInAlias" []
+
+        TakenOnElement ->
+            S.constructor "TakenOnElement" []
+
+
+{-| `ExponentProblem`. -}
+type ExponentProblem
+    = ExponentBaseNotLiteral
+    | ExponentBaseBelowTwo
+    | ExponentNegative
+    | ExponentTooLarge
+
+
+{-| -}
+showExponentProblem : ExponentProblem -> Shows
+showExponentProblem v =
+    when v is
+        ExponentBaseNotLiteral ->
+            S.constructor "ExponentBaseNotLiteral" []
+
+        ExponentBaseBelowTwo ->
+            S.constructor "ExponentBaseBelowTwo" []
+
+        ExponentNegative ->
+            S.constructor "ExponentNegative" []
+
+        ExponentTooLarge ->
+            S.constructor "ExponentTooLarge" []
+
+
+{-| `MeasureRule`. -}
+type MeasureRule
+    = MeasureArgument
+    | MeasureNotOwnType
+    | MeasureAnswer
+    | MeasureTerm
+    | MeasureRecursion
+
+
+{-| -}
+showMeasureRule : MeasureRule -> Shows
+showMeasureRule v =
+    when v is
+        MeasureArgument ->
+            S.constructor "MeasureArgument" []
+
+        MeasureNotOwnType ->
+            S.constructor "MeasureNotOwnType" []
+
+        MeasureAnswer ->
+            S.constructor "MeasureAnswer" []
+
+        MeasureTerm ->
+            S.constructor "MeasureTerm" []
+
+        MeasureRecursion ->
+            S.constructor "MeasureRecursion" []
+
+
+{-| `VarKind`. -}
+type VarKind
+    = BadOp
+    | BadVar
+    | BadPattern
+    | BadType
+
+
+{-| -}
+showVarKind : VarKind -> Shows
+showVarKind v =
+    when v is
+        BadOp ->
+            S.constructor "BadOp" []
+
+        BadVar ->
+            S.constructor "BadVar" []
+
+        BadPattern ->
+            S.constructor "BadPattern" []
+
+        BadType ->
+            S.constructor "BadType" []
+
+
+{-| `DuplicatePatternContext`. -}
+type DuplicatePatternContext
+    = DPLambdaArgs
+    | DPFuncArgs String
+    | DPCaseBranch
+    | DPLetBinding
+    | DPDestruct
+
+
+{-| -}
+showDuplicatePatternContext : DuplicatePatternContext -> Shows
+showDuplicatePatternContext v =
+    when v is
+        DPLambdaArgs ->
+            S.constructor "DPLambdaArgs" []
+
+        DPFuncArgs name ->
+            S.constructor "DPFuncArgs" [ S.utf8 name ]
+
+        DPCaseBranch ->
+            S.constructor "DPCaseBranch" []
+
+        DPLetBinding ->
+            S.constructor "DPLetBinding" []
+
+        DPDestruct ->
+            S.constructor "DPDestruct" []
+
+
+{-| `RecursiveAlias` shows the alias's `Src.Type` as the binary derives its
+`Show`, comments and all. `Src` keeps no comments, so every list of them
+is written empty, and a refinement's predicate, an expression nothing here
+shows, is written `<Src.Expr>`: a recursive alias with either inside it is
+shown otherwise than the binary does.
+-}
+showSrcType : Src.Type -> Shows
+showSrcType t =
+    let
+        none =
+            S.list []
+
+        comments name fields =
+            S.record name (Array.map (\f -> { field = f, value = none }) fields)
+
+        located showValue l =
+            S.constructor "At" [ CShow.region l.region, showValue l.value ]
+
+        predicate p =
+            S.tuple [ S.text "<Src.Expr>", S.haskellString p.source ]
+    in
+    S.constructor "At"
+        [ CShow.region t.region
+        , when t.value is
+            Src.TLambda l ->
+                S.constructor "TLambda" [ showSrcType l.argument, showSrcType l.result, comments "TLambdaComments" [ "_beforeTArrow", "_afterTArrow" ] ]
+
+            Src.TVar name ->
+                S.constructor "TVar" [ S.utf8 name ]
+
+            Src.TType tt ->
+                S.constructor "TType" [ CShow.region tt.region, S.utf8 tt.name, S.list (Array.map (\a -> S.tuple [ none, showSrcType a ]) tt.args) ]
+
+            Src.TTypeQual tt ->
+                S.constructor "TTypeQual" [ CShow.region tt.region, S.utf8 tt.qualifier, S.utf8 tt.name, S.list (Array.map (\a -> S.tuple [ none, showSrcType a ]) tt.args) ]
+
+            Src.TRecord r ->
+                S.constructor "TRecord"
+                    [ S.list
+                        (Array.map
+                            (\f -> S.tuple [ located S.utf8 f.name, showSrcType f.type_, comments "RecordFieldComments" [ "_beforeFieldName", "_afterFieldName", "_beforeFieldValue", "_afterFieldValue" ] ])
+                            r.fields
+                        )
+                    , S.maybe (\e -> S.tuple [ located S.utf8 e, comments "UpdateComments" [ "_beforeBase", "_afterBase" ] ]) r.extension
+                    ]
+
+            Src.TParens inner ->
+                S.constructor "TParens" [ showSrcType inner, comments "TParensComments" [ "_afterOpening", "_beforeClosing" ] ]
+
+            Src.TNamed n ->
+                S.constructor "TNamed" [ S.maybe CShow.region n.colon, located S.utf8 n.name, showSrcType n.type_, S.maybe predicate n.predicate ]
+
+            Src.TWhere w ->
+                S.constructor "TWhere" [ showSrcType w.type_, predicate w.predicate ]
+        ]

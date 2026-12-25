@@ -310,13 +310,13 @@ def write_programs(cases):
     )
 
 
-def build_haskell(coverage):
+def build_haskell(coverage, module="Syntax.hs"):
     """The Haskell program, against the compiler's library; with
     `coverage`, against a copy of `Reporting/Error/Syntax.hs` compiled for
     `hpc` instead of the library's, which a module of the program's own
     shadows."""
     hs = WORK / "hs"
-    copy = hs / "Reporting" / "Error" / "Syntax.hs"
+    copy = hs / "Reporting" / "Error" / module
     if coverage:
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_text(FAMILY.source.read_text())

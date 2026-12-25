@@ -31,7 +31,7 @@ type alias Bindings =
 {-| The names a pattern binds, each bound once. `context` is how the error
 shows the place, `DPLambdaArgs` and the rest.
 -}
-verify : String -> PatternState w a -> State i w Error { value : a, bindings : Bindings }
+verify : Error.DuplicatePatternContext -> PatternState w a -> State i w Error { value : a, bindings : Bindings }
 verify context k info =
     let
         step =
@@ -44,7 +44,7 @@ verify context k info =
         Good value ->
             let
                 detected =
-                    Dups.detect (\name r1 r2 -> Error.DuplicatePattern { shown = context, name = name, region = r1, region2 = r2 }) step.info
+                    Dups.detect (\name r1 r2 -> Error.DuplicatePattern { context = context, name = name, region = r1, region2 = r2 }) step.info
             in
             { info = info
             , warnings = step.warnings ++ detected.warnings
@@ -116,7 +116,7 @@ canonicalizeRecordField env field =
 canonicalizeCtor : Env -> Can.Region -> String -> Array Src.Pattern -> Env.Ctor -> PatternState w Can.Pattern_
 canonicalizeCtor env region name patterns ctor =
     if Array.length patterns /= Array.length ctor.args then
-        S.throw (Error.BadArity { region = region, shown = "PatternArity", name = name, int = Array.length ctor.args, int2 = Array.length patterns })
+        S.throw (Error.BadArity { region = region, context = Error.PatternArity, name = name, int = Array.length ctor.args, int2 = Array.length patterns })
 
     else
         S.traverse

@@ -92,13 +92,13 @@ toPair (Source lines) r1 r2 one two =
                 String.repeat (r1.start.col + String.count lineNumber + 1) " "
 
             zigzag1 =
-                String.repeat (r1.end.col - r1.start.col) "^"
+                String.repeat (word16 (r1.end.col - r1.start.col)) "^"
 
             spaces2 =
-                String.repeat (r2.start.col - r1.end.col) " "
+                String.repeat (word16 (r2.start.col - r1.end.col)) " "
 
             zigzag2 =
-                String.repeat (r2.end.col - r2.start.col) "^"
+                String.repeat (word16 (r2.end.col - r2.start.col)) "^"
 
             line =
                 lineAt r1.start.row lines |> Maybe.withDefault ""
@@ -123,14 +123,23 @@ toPair (Source lines) r1 r2 one two =
             ]
 
 
+{-| Rows and columns are the Haskell's `Word16`s, and their differences
+wrap as its do: a region whose end is before its start is underlined as
+the binary underlines it.
+-}
+word16 : Int -> Int
+word16 n =
+    modBy 65536 n
+
+
 render : Source -> Region -> Maybe Region -> Doc
 render (Source lines) region maybeSubRegion =
     let
         relevant =
             lines
                 |> Array.indexedMap (\i line -> { n = i + 1, line = line })
-                |> Array.dropFirst (region.start.row - 1)
-                |> Array.takeFirst (1 + region.end.row - region.start.row)
+                |> Array.dropFirst (word16 (region.start.row - 1))
+                |> Array.takeFirst (word16 (1 + region.end.row - region.start.row))
 
         width =
             Array.last relevant
@@ -159,7 +168,7 @@ makeUnderline width realEndLine r =
                 String.repeat (r.start.col + width + 1) " "
 
             zigzag =
-                String.repeat (max 1 (r.end.col - r.start.col)) "^"
+                String.repeat (max 1 (word16 (r.end.col - r.start.col))) "^"
         in
         Just (D.append (D.text spaces) (D.red (D.text zigzag)))
 

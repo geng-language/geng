@@ -175,7 +175,7 @@ canonicalize env e =
 
             Src.Lambda l ->
                 delayedUsage
-                    (Pattern.verify "DPLambdaArgs" (S.traverse (Pattern.canonicalize env) l.patterns)
+                    (Pattern.verify Error.DPLambdaArgs (S.traverse (Pattern.canonicalize env) l.patterns)
                         |> S.andThen
                             (\verified ->
                                 lift (Env.addLocals verified.bindings env)
@@ -278,7 +278,7 @@ canonicalize env e =
             Src.Annotated a ->
                 S.map2 (\expr annotation -> Can.Annotated { expr = expr, annotation = annotation })
                     (canonicalize env a.expr)
-                    (lift (Type.toAnnotation "InAnnotation" env Nothing a.type_))
+                    (lift (Type.toAnnotation Error.InAnnotation env Nothing a.type_))
 
             Src.Prim primName ->
                 canonicalizePrim env primName
@@ -308,7 +308,7 @@ canonicalizePrim env primName =
 canonicalizeCaseBranch : Env -> { pattern : Src.Pattern, body : Src.Expr } -> Canon FreeLocals Can.CaseBranch
 canonicalizeCaseBranch env branch =
     directUsage
-        (Pattern.verify "DPCaseBranch" (Pattern.canonicalize env branch.pattern)
+        (Pattern.verify Error.DPCaseBranch (Pattern.canonicalize env branch.pattern)
             |> S.andThen
                 (\verified ->
                     lift (Env.addLocals verified.bindings env)
@@ -339,7 +339,7 @@ canonicalizeBinops overallRegion env ops final =
 canonicalizeLet : Can.Region -> Env -> Array (Can.Located Src.Def) -> Src.Expr -> Canon FreeLocals Can.Expr
 canonicalizeLet letRegion env defs body =
     directUsage
-        (lift (Dups.detect (\name r1 r2 -> Error.DuplicatePattern { shown = "DPLetBinding", name = name, region = r1, region2 = r2 }) (Array.foldl (\d acc -> addBindings acc d) Dups.none defs))
+        (lift (Dups.detect (\name r1 r2 -> Error.DuplicatePattern { context = Error.DPLetBinding, name = name, region = r1, region2 = r2 }) (Array.foldl (\d acc -> addBindings acc d) Dups.none defs))
             |> S.andThen
                 (\bindings ->
                     lift (Env.addLocals bindings env)
@@ -471,7 +471,7 @@ addDefNodes env nodes def =
                             )
 
         Src.Destruct d ->
-            Pattern.verify "DPDestruct" (Pattern.canonicalize env d.pattern)
+            Pattern.verify Error.DPDestruct (Pattern.canonicalize env d.pattern)
                 |> S.andThen
                     (\verified fs ->
                         let
@@ -500,9 +500,9 @@ addDefNodes env nodes def =
                     )
 
 
-funcArgs : String -> String
+funcArgs : String -> Error.DuplicatePatternContext
 funcArgs name =
-    "(DPFuncArgs \"" ++ name ++ "\")"
+    Error.DPFuncArgs name
 
 
 {-| `Name.fromManyNames`: `_M$` and the first name.

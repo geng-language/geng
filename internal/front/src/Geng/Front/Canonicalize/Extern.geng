@@ -1,11 +1,11 @@
-module Geng.Front.Canonicalize.Extern exposing (problem)
+module Geng.Front.Canonicalize.Extern exposing (Problem(..), Type(..), problem, showProblem)
 
 {-| Whether a JavaScript extern's type crosses (geng-lang `m4-self-host.md`
 §SH40): `Core.Lower.Type.lowerType` and `Core.Extern.classify`, ported for
 what canonicalize asks of them, the problem `classify` finds and its
 `Show`. The Core type here is only what a problem shows.
 
-@docs problem
+@docs Problem, Type, problem, showProblem
 
 -}
 
@@ -39,17 +39,17 @@ type Value
     | SourceOf
 
 
-{-| The problem with an extern's type, shown as an argument of
-`ExternDoesNotCross` is, or nothing when it crosses.
+{-| The problem with an extern's type, `ExternDoesNotCross`'s, or nothing
+when it crosses.
 -}
-problem : Bool -> Can.Type -> Maybe String
+problem : Bool -> Can.Type -> Maybe Problem
 problem isPure tipe =
     when classify isPure (lowerType tipe) is
         Ok _ ->
             Nothing
 
         Err p ->
-            Just (S.renderAt 11 (showProblem p))
+            Just p
 
 
 -- LOWERING

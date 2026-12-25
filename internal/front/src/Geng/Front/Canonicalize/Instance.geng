@@ -132,7 +132,7 @@ addInstance pkg imported env acc located =
                                     cls.name
                             in
                             checkNotClosed pkg region cls
-                                |> R.andThen (\_ -> Type.toAnnotation "InInstance" env inst.context split.arg)
+                                |> R.andThen (\_ -> Type.toAnnotation Error.InInstance env inst.context split.arg)
                                 |> R.andThen
                                     (\annotation ->
                                         when annotation.type_ is
@@ -372,7 +372,7 @@ canonicalizeMethod env className published head_ param located =
                     specialize head_ param found.value.value
 
                 step =
-                    (Pattern.verify ("(DPFuncArgs \"" ++ name ++ "\")") (Expr.gatherTypedArgs env name value.args specialized.type_ 0 [])
+                    (Pattern.verify (Error.DPFuncArgs name) (Expr.gatherTypedArgs env name value.args specialized.type_ 0 [])
                         |> S.andThen
                             (\verified ->
                                 S.lift (Env.addLocals verified.bindings env)

@@ -1,0 +1,2868 @@
+module Geng.Front.Report.Canonicalize exposing (toReport)
+
+{-| The reports of canonicalize's errors, `Reporting/Error/Canonicalize.hs`'s
+`toReport` and everything under it (geng-lang `m4-self-host.md` §SH60).
+Generated from the Haskell by `scripts/front-reports.py canonicalize`, and
+not edited by hand.
+
+@docs toReport
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Canonicalize.Error as E
+import Geng.Front.Canonicalize.Extern as Extern
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Report exposing (Region, Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Suggest as Suggest
+import Geng.Front.Report.Type as RT
+import Geng.Front.Result exposing (OneOrMore(..))
+import Geng.Front.Src as Src
+
+
+toKindInfo : E.VarKind -> String -> { first : Doc, second : Doc, third : Doc }
+toKindInfo kind name =
+    when kind is
+        E.BadOp ->
+            { first = D.text "an"
+            , second = D.text "operator"
+            , third = D.append (D.text "(") (D.append (RD.fromChars name) (D.text ")"))
+            }
+
+        E.BadVar ->
+            { first = D.text "a"
+            , second = D.text "value"
+            , third = D.append (D.text "`") (D.append (RD.fromChars name) (D.text "`"))
+            }
+
+        E.BadPattern ->
+            { first = D.text "a"
+            , second = D.text "pattern"
+            , third = D.append (D.text "`") (D.append (RD.fromChars name) (D.text "`"))
+            }
+
+        E.BadType ->
+            { first = D.text "a"
+            , second = D.text "type"
+            , third = D.append (D.text "`") (D.append (RD.fromChars name) (D.text "`"))
+            }
+
+
+{-| The report of a canonicalize error. -}
+toReport : Code.Source -> E.Error -> Report
+toReport source err =
+    when err is
+        E.AnnotationTooShort { region = region, name = name, int = index, int2 = leftovers } ->
+            let
+                numTypeArgs =
+                    index
+
+                numDefArgs =
+                    numTypeArgs + leftovers
+            in
+            { title = "BAD TYPE ANNOTATION"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The type annotation for `"
+                                ++ name
+                                ++ "` says it can accept "
+                                ++ RD.args numTypeArgs
+                                ++ ", but the definition says it has "
+                                ++ RD.args numDefArgs
+                                ++ ":"
+                            )
+                    , after =
+                        RD.reflow
+                            ("Is the type annotation missing something? Should some argument"
+                                ++ (if leftovers == 1 then
+                                        ""
+
+                                    else
+                                        "s"
+                                   )
+                                ++ " be deleted? Maybe some parentheses are missing?"
+                            )
+                    }
+            }
+
+        E.AmbiguousVar { region = region, qualifier = maybePrefix, name = name, home = h, homes = hs } ->
+            ambiguousName source region maybePrefix name h hs "variable"
+
+        E.AmbiguousType { region = region, qualifier = maybePrefix, name = name, home = h, homes = hs } ->
+            ambiguousName source region maybePrefix name h hs "type"
+
+        E.AmbiguousVariant { region = region, qualifier = maybePrefix, name = name, home = h, homes = hs } ->
+            ambiguousName source region maybePrefix name h hs "variant"
+
+        E.AmbiguousClass { region = region, qualifier = maybePrefix, name = name, home = h, homes = hs } ->
+            ambiguousName source region maybePrefix name h hs "class"
+
+        E.AmbiguousBinop { region = region, name = name, home = h, homes = hs } ->
+            ambiguousName source region Nothing name h hs "operator"
+
+        E.BadArity { region = region, context = badArityContext, name = name, int = expected, int2 = actual } ->
+            let
+                thing =
+                    when badArityContext is
+                        E.TypeArity ->
+                            "type"
+
+                        E.PatternArity ->
+                            "variant"
+            in
+            if actual < expected then
+                { title = "TOO FEW ARGS"
+                , region = region
+                , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before =
+                            RD.reflow
+                                ("The `"
+                                    ++ name
+                                    ++ "` "
+                                    ++ thing
+                                    ++ " needs "
+                                    ++ RD.args expected
+                                    ++ ", but I see "
+                                    ++ String.fromInt actual
+                                    ++ " instead:"
+                                )
+                        , after = RD.reflow "What is missing? Are some parentheses misplaced?"
+                        }
+                }
+
+            else
+                { title = "TOO MANY ARGS"
+                , region = region
+                , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before =
+                            RD.reflow
+                                ("The `"
+                                    ++ name
+                                    ++ "` "
+                                    ++ thing
+                                    ++ " needs "
+                                    ++ RD.args expected
+                                    ++ ", but I see "
+                                    ++ String.fromInt actual
+                                    ++ " instead:"
+                                )
+                        , after =
+                            if actual - expected == 1 then
+                                D.text "Which is the extra one? Maybe some parentheses are missing?"
+
+                            else
+                                D.text "Which are the extra ones? Maybe some parentheses are missing?"
+                        }
+                }
+
+        E.Binop { region = region, name = op1, name2 = op2 } ->
+            { title = "INFIX PROBLEM"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("You cannot mix (" ++ op1 ++ ") and (" ++ op2 ++ ") without parentheses.")
+                    , after = RD.reflow "I do not know how to group these expressions. Add parentheses for me!"
+                    }
+            }
+
+        E.CustomTypeTooManyParams { region = region, name = name, int = actual } ->
+            { title = "TOO MANY PARAMETERS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The `"
+                                ++ name
+                                ++ "` "
+                                ++ " variant can have at most 1 parameter, but I see "
+                                ++ String.fromInt actual
+                                ++ "."
+                            )
+                    , after =
+                        RD.reflow
+                            "Reduce the number of parameters to 1 or 0. You can always use a record to attach multiple pieces of information."
+                    }
+            }
+
+        E.DuplicateDecl { name = name, region = r1, region2 = r2 } ->
+            nameClash source r1 r2 ("This file has multiple `" ++ name ++ "` declarations.")
+
+        E.DuplicateType { name = name, region = r1, region2 = r2 } ->
+            nameClash source r1 r2 ("This file defines multiple `" ++ name ++ "` types.")
+
+        E.DuplicateCtor { name = name, region = r1, region2 = r2 } ->
+            nameClash source r1 r2 ("This file defines multiple `" ++ name ++ "` type constructors.")
+
+        E.DuplicateBinop { name = name, region = r1, region2 = r2 } ->
+            nameClash source r1 r2 ("This file defines multiple (" ++ name ++ ") operators.")
+
+        E.DuplicateField { name = name, region = r1, region2 = r2 } ->
+            nameClash source r1 r2 ("This record has multiple `" ++ name ++ "` fields.")
+
+        E.DuplicateAliasArg { name = typeName2, name2 = name, region = r1, region2 = r2 } ->
+            nameClash
+                source
+                r1
+                r2
+                ("The `" ++ typeName2 ++ "` type alias has multiple `" ++ name ++ "` type variables.")
+
+        E.DuplicateUnionArg { name = typeName2, name2 = name, region = r1, region2 = r2 } ->
+            nameClash
+                source
+                r1
+                r2
+                ("The `" ++ typeName2 ++ "` type has multiple `" ++ name ++ "` type variables.")
+
+        E.DuplicatePattern { context = context, name = name, region = r1, region2 = r2 } ->
+            nameClash
+                source
+                r1
+                r2
+                (when context is
+                    E.DPLambdaArgs ->
+                        "This anonymous function has multiple `" ++ name ++ "` arguments."
+
+                    E.DPFuncArgs funcName ->
+                        "The `" ++ funcName ++ "` function has multiple `" ++ name ++ "` arguments."
+
+                    E.DPCaseBranch ->
+                        "This `when` pattern has multiple `" ++ name ++ "` variables."
+
+                    E.DPLetBinding ->
+                        "This `let` expression defines `" ++ name ++ "` more than once!"
+
+                    E.DPDestruct ->
+                        "This pattern contains multiple `" ++ name ++ "` variables."
+                )
+
+        E.ExportDuplicate { name = name, region = r1, region2 = r2 } ->
+            let
+                messageThatEndsWithPunctuation =
+                    "You are trying to expose `" ++ name ++ "` multiple times!"
+            in
+            { title = "REDUNDANT EXPORT"
+            , region = r2
+            , message =
+                Code.toPair
+                    source
+                    r1
+                    r2
+                    { oneStart = RD.reflow messageThatEndsWithPunctuation
+                    , oneEnd = D.text "Remove one of them and you should be all set!"
+                    }
+                    { twoStart = RD.reflow (messageThatEndsWithPunctuation ++ " Once here:")
+                    , twoMiddle = D.text "And again right here:"
+                    , twoEnd = D.text "Remove one of them and you should be all set!"
+                    }
+            }
+
+        E.ExportNotFound { region = region, kind = kind, name = rawName, names = possibleNames } ->
+            let
+                suggestions =
+                    Array.takeFirst 4 (Suggest.sort rawName identity possibleNames)
+            in
+            { title = "UNKNOWN EXPORT"
+            , region = region
+            , message =
+                let
+                    { first = a, second = thing, third = name } =
+                        toKindInfo kind rawName
+                in
+                RD.stack
+                    [ D.fillSep
+                        [ D.text "You"
+                        , D.text "are"
+                        , D.text "trying"
+                        , D.text "to"
+                        , D.text "expose"
+                        , a
+                        , thing
+                        , D.text "named"
+                        , name
+                        , D.text "but"
+                        , D.text "I"
+                        , D.text "cannot"
+                        , D.text "find"
+                        , D.text "its"
+                        , D.text "definition."
+                        ]
+                    , when Array.map RD.fromChars suggestions is
+                        [] ->
+                            RD.reflow "I do not see any super similar names in this file. Is the definition missing?"
+
+                        [ alt ] ->
+                            D.fillSep [ D.text "Maybe", D.text "you", D.text "want", D.dullyellow alt, D.text "instead?" ]
+
+                        alts ->
+                            RD.stack
+                                [ D.text "These names seem close though:"
+                                , D.indent 4 (D.vcat (Array.map D.dullyellow alts))
+                                ]
+                    ]
+            }
+
+        E.ClassDeclThirdParty { region = region, name = name } ->
+            { title = "CLASS DECLARATION NOT ALLOWED HERE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The `" ++ name ++ "` class is declared in a package that is not allowed to declare one:")
+                    , after =
+                        RD.reflow
+                            "Only the packages the toolchain ships may declare classes and instances for now. The restriction is on who writes the declaration, not on what it says, and it lifts when user-defined classes open up."
+                    }
+            }
+
+        E.ClassMethodWithoutParam { region = region, name = className, name2 = param, name3 = methodName } ->
+            { title = "BAD CLASS METHOD"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The type of `"
+                                ++ methodName
+                                ++ "` does not mention `"
+                                ++ param
+                                ++ "`, which is what the `"
+                                ++ className
+                                ++ "` class is about:"
+                            )
+                    , after =
+                        RD.reflow
+                            "A method is picked by what its class parameter turns out to be, so a method whose type never mentions the parameter can never be called: there would be nothing at the call to say which instance is meant."
+                    }
+            }
+
+        E.RefinementMisplaced { region = region, flag = refined, place = place } ->
+            { title = "MISPLACED REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ((if refined then
+                                "This type is refined"
+
+                              else
+                                "This type is named"
+                             )
+                                ++ ", and "
+                                ++ placeText place
+                                ++ ":"
+                            )
+                    , after =
+                        RD.reflow
+                            ("A name or a refinement goes on an argument or the result of a value's signature, top-level or in a `let`, "
+                                ++ placeHint place
+                            )
+                    }
+            }
+
+        E.RefinedAliasMisplaced { region = region, name = name, place = place } ->
+            { title = "MISPLACED REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is a refined type alias, and " ++ placeText place ++ ":")
+                    , after =
+                        RD.reflow
+                            "A refined alias goes where a signature names a value, an argument or the result of a value's signature, top-level or in a `let`, or a field of a record there or of a type alias's record, as the whole argument of a variant, or as the element of an `Array`, an `Array.Builder` or a `Set`, the payload of a `Maybe` or a `Result`'s `Ok`, or the key or value of a `Dict` there, since its predicate is about that value."
+                    }
+            }
+
+        E.FieldRefinementMisplaced { region = region, place = place } ->
+            { title = "MISPLACED REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This record has a refinement on a field, and " ++ placeText place ++ ":")
+                    , after =
+                        RD.reflow
+                            "A record with refined fields goes where a refined alias may go: a type alias's body or a field of its record, an argument or the result of a value's signature, top-level or in a `let`, or the whole argument of a variant, since its predicate is about that value."
+                    }
+            }
+
+        E.FieldRefinementExtensible region ->
+            { title = "MISPLACED REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "This extensible record has a refinement on a field:"
+                    , after =
+                        RD.reflow
+                            "A refined field goes in a closed record, `{ items : Array Int, index : Int where index < Array.length items }`; an extensible one waits until programs show it is wanted."
+                    }
+            }
+
+        E.FieldRefinementUnknown { region = region, name = name, names = fields } ->
+            { title = "UNKNOWN NAME IN REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This field's refinement reads `" ++ name ++ "`, which is not a field of its record:")
+                    , after =
+                        RD.reflow
+                            ("A field's predicate names the record's fields, "
+                                ++ commaList (Array.map (\f -> "`" ++ f ++ "`") fields)
+                                ++ ", and measures of them; one that reads an argument goes on the whole record, `(r : { ... } where r.index < n)`."
+                            )
+                    }
+            }
+
+        E.TakenMisplaced { region = region, place = place } ->
+            { title = "MISPLACED TAKEN"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            (when place is
+                                E.TakenOnResult ->
+                                    "This signature says its result is `taken`:"
+
+                                E.TakenInCallback ->
+                                    "This signature says a callback's argument is `taken`:"
+
+                                E.TakenInAlias ->
+                                    "This type alias says its value is `taken`:"
+
+                                E.TakenOnElement ->
+                                    "This signature says an element, a `Maybe`'s payload, a `Result`'s `Ok` or a `Dict`'s key or value is `taken`:"
+                            )
+                    , after =
+                        RD.reflow
+                            ("`taken` says that a function takes the value of one of its arguments, so that its caller cannot use it after the call. It goes on an argument of a value's signature, top-level or in a `let`, and nowhere else. "
+                                ++ (when place is
+                                        E.TakenOnResult ->
+                                            "A function's result is its own to give."
+
+                                        E.TakenInCallback ->
+                                            "What a callback does with its arguments is worked out from the function that calls it, and never written."
+
+                                        E.TakenInAlias ->
+                                            "Write it on the argument that has this type."
+
+                                        E.TakenOnElement ->
+                                            "An element is taken with what holds it, a payload with its `Maybe` and a key or value with its `Dict`, so write it on the argument that holds it."
+                                   )
+                            )
+                    }
+            }
+
+        E.RefinementNameUnknown { region = region, name = name, names = seen } ->
+            { title = "UNKNOWN NAME IN REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement reads `"
+                                ++ name
+                                ++ "`, which is not an argument of its signature or of one around it:"
+                            )
+                    , after =
+                        RD.reflow
+                            ("A refinement names only the arguments of the signature it is in, and of the signatures around a `let`, never a value in scope. "
+                                ++ (when seen is
+                                        [] ->
+                                            "This one can see no names."
+
+                                        _ ->
+                                            "It can see " ++ commaList (Array.map (\n -> "`" ++ n ++ "`") seen) ++ "."
+                                   )
+                            )
+                    }
+            }
+
+        E.RefinementNameOutOfScope { region = region, name = name, flag = isResult } ->
+            { title = "NAME OUT OF REACH"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This refinement reads `" ++ name ++ "`, which it cannot see:")
+                    , after =
+                        RD.reflow
+                            (if isResult then
+                                "`"
+                                    ++ name
+                                    ++ "` names a result, and only that result's own refinement may read it: the arguments are what a call is checked against, before there is a result."
+
+                             else
+                                "`"
+                                    ++ name
+                                    ++ "` names an argument of a callback, and only the callback's own refinements may read it: it has a value only when the callback is called."
+                            )
+                    }
+            }
+
+        E.RefinementElementOutOfScope { region = region, name = name } ->
+            { title = "NAME OUT OF REACH"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This refinement reads `" ++ name ++ "`, which it cannot see:")
+                    , after =
+                        RD.reflow
+                            ("`"
+                                ++ name
+                                ++ "` names an element, a `Maybe`'s payload, a `Result`'s `Ok` or a `Dict`'s key or value, and only its own refinement may read it: it stands for each in turn, or for a payload that may not be there, not for one value."
+                            )
+                    }
+            }
+
+        E.RefinementNameDuplicate { name = name, region = r1, region2 = r2 } ->
+            nameClash source r1 r2 ("This signature names `" ++ name ++ "` more than once.")
+
+        E.RefinementNameShadows { name = name, region = outer, region2 = inner } ->
+            nameClash
+                source
+                outer
+                inner
+                ("This signature names `" ++ name ++ "`, and so does a signature around it.")
+
+        E.RefinementNameUnused { region = region, name = name } ->
+            { title = "UNUSED NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This signature names `" ++ name ++ "`, and no refinement reads it:")
+                    , after =
+                        RD.reflow
+                            "A name is there for a refinement to read. One nothing reads would look as if it meant something, so write the type without it, or refine it."
+                    }
+            }
+
+        E.RefinementNameNotInt { region = region, name = name } ->
+            { title = "REFINEMENT READS A NON-INTEGER"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement reads `" ++ name ++ "` directly, and it is not an integer or a `Bool`:")
+                    , after =
+                        RD.reflow
+                            "A refinement's arithmetic and comparisons are on integers, `Int` or one of `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`, and a `Bool` is a condition. An argument of any other type is read through a measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or `Set.count`."
+                    }
+            }
+
+        E.RefinementNotMeasure { region = region, name = prefix, name2 = name } ->
+            { title = "NOT A MEASURE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement calls `"
+                                ++ (if prefix == "" then
+                                        ""
+
+                                    else
+                                        prefix ++ "."
+                                   )
+                                ++ name
+                                ++ "`, which is not a measure here:"
+                            )
+                    , after =
+                        RD.reflow
+                            "A refinement may apply only a measure, each to a name or a name's field, so that the checker knows what each means: core's `Array.length`, `Array.Builder.length`, `Bytes.length`, `Bytes.Owned.length`, `String.count`, `Dict.count`, `Set.count`, `Maybe.isJust` and `Result.isOk`, or a function declared `@measure`, applied to the type it measures."
+                    }
+            }
+
+        E.RefinementBigIntFunction { region = region, name = prefix, name2 = name } ->
+            { title = "NOT A MEASURE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement calls `" ++ prefix ++ "." ++ name ++ "`, which a refinement cannot call:")
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                "A refinement may call the `BigInt` functions the checker reads exactly: `add`, `mul`, `subBy`, `negate`, `abs`, `min`, `max`, `fromInt`, `fromInt64`, `isZero`, `isNegative`, `isEven`, `isOdd`, `fitsSigned`, `fitsUnsigned`, `and`, `or`, `xor`, `complement`, `shiftLeftBy`, `shiftRightBy`, `maskTo` and `toSigned`, each with all its arguments."
+                            , RD.reflow
+                                "The divisions answer a `Maybe`, and the counts, `bitLength` and `popCount`, are not a refinement's arithmetic."
+                            ]
+                    }
+            }
+
+        E.RefinementMemberArguments { region = region, name = prefix, name2 = name } ->
+            { title = "NOT A MEASURE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement calls `" ++ prefix ++ "." ++ name ++ "` with something other than two names:")
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                ("A refinement may say a value is one of a container's, `"
+                                    ++ prefix
+                                    ++ "."
+                                    ++ name
+                                    ++ " x items`, where `x` and `items` are each a name of the signature or a field of one. The checker reads it as where `x` came from, so it takes no other expression."
+                                )
+                            , RD.reflow
+                                "A callback whose argument says so, `(x : a where Array.member x items) -> b`, is handed only values read out of `items`, and a caller's lambda knows what `items`' elements are known to be."
+                            ]
+                    }
+            }
+
+        E.RefinementNoSuchField { region = region, name = record, name2 = field, names = fields } ->
+            { title = "NO SUCH FIELD IN A REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This refinement reads the field `"
+                                ++ field
+                                ++ "` of `"
+                                ++ record
+                                ++ "`, "
+                                ++ (if Array.isEmpty fields then
+                                        "which is not a record:"
+
+                                    else
+                                        "which has no such field:"
+                                   )
+                            )
+                    , after =
+                        RD.reflow
+                            (if Array.isEmpty fields then
+                                "A refinement reads a field of a record only, written `" ++ record ++ ".field`."
+
+                             else
+                                "Its fields are " ++ String.join ", " (Array.map (\f -> "`" ++ f ++ "`") fields) ++ "."
+                            )
+                    }
+            }
+
+        E.RefinementNotCore { region = region, name = name } ->
+            { title = "NOT CORE'S IN A REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This refinement uses `" ++ name ++ "`, and it does not name core's:")
+                    , after =
+                        RD.reflow
+                            "In a refinement, `not`, `modBy`, `divFloor`, `remainderBy`, `True`, `False` and the operators mean what core's Basics defines, since the checker reads them as that. Make sure nothing in this module hides them."
+                    }
+            }
+
+        E.CandidateAsksNothing { region = region, name = name } ->
+            { title = "CANDIDATE ASKS NOTHING"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is declared `@candidate`, and its annotation refines nothing:")
+                    , after =
+                        RD.reflow
+                            "A candidate asks the checker whether the refinements in its annotation hold, without requiring them. Refine something in it, as in `(ok : Bool where r.size <= 4)`, or take the attribute away."
+                    }
+            }
+
+        E.CandidateExposed { region = region, name = name } ->
+            { title = "EXPOSED CANDIDATE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is declared `@candidate`, and this module exposes it:")
+                    , after =
+                        RD.reflow
+                            "A candidate's refinements are asked, not proved, so nothing outside this module may call it and rely on them. Take it out of the module's `exposing` list; with `exposing (..)`, list what the module exposes instead."
+                    }
+            }
+
+        E.CandidateUsed { region = region, name = name } ->
+            { title = "CANDIDATE USED"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This uses `" ++ name ++ "`, which is declared `@candidate`:")
+                    , after =
+                        RD.reflow
+                            "A candidate's refinements are asked, not proved, so nothing may call it, pass it on or otherwise use it: a refinement it could not show would become a fact its user relied on. Use a function without the attribute here."
+                    }
+            }
+
+        E.MeasureBroken { region = region, name = name, rule = rule } ->
+            { title = "NOT A MEASURE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is declared `@measure`, and " ++ measureProblem rule)
+                    , after = RD.reflow (measureRuleText rule)
+                    }
+            }
+
+        E.RefinementComparesConditions region ->
+            { title = "COMPARED CONDITIONS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "This refinement compares a condition:"
+                    , after =
+                        RD.reflow
+                            "A comparison in a refinement compares two `Int`s, or with `==` and `/=` two conditions, never a condition and an `Int`. Conditions are joined with `&&`, `||` and `not`."
+                    }
+            }
+
+        E.RefinementNonlinear region ->
+            { title = "NONLINEAR REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "This refinement multiplies more than two values:"
+                    , after =
+                        RD.reflow
+                            "A refinement may multiply two values, as in `rows * cols`, which the checker reads as a value of its own; a product of three, `a * b * c`, it cannot reason about. State what you need of it another way, with a product of two."
+                    }
+            }
+
+        E.RefinementExponent { region = region, problem = problem } ->
+            { title = "EXPONENT IN A REFINEMENT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            (when problem is
+                                E.ExponentBaseNotLiteral ->
+                                    "This base of a `^` is not a literal:"
+
+                                E.ExponentBaseBelowTwo ->
+                                    "This base of a `^` is below 2:"
+
+                                E.ExponentNegative ->
+                                    "This exponent is below zero:"
+
+                                E.ExponentTooLarge ->
+                                    "This exponent is larger than a refinement takes:"
+                            )
+                    , after =
+                        RD.reflow
+                            (when problem is
+                                E.ExponentBaseNotLiteral ->
+                                    "A refinement's `^` has a literal base, as in `a < 2 ^ 128` or `a < 2 ^ k`. A base the refinement names, as `b ^ 2` does, is not linear, and the checker cannot reason about it; write a product of two values as `b * b`."
+
+                                E.ExponentBaseBelowTwo ->
+                                    "A refinement's `^` of an exponent a value names, as in `a < 2 ^ k`, has a base of at least 2. At 0, 1 and -1 every exponent gives 0, 1 or -1: write the value it is."
+
+                                E.ExponentNegative ->
+                                    "A refinement's `^` makes a whole number, and an exponent below zero makes a fraction at every base but 1 and -1. Write the bound as the number it is."
+
+                                E.ExponentTooLarge ->
+                                    "A refinement's `^` takes an exponent of at most 4096, past every width a type is written at. Write a larger number in its digits."
+                            )
+                    }
+            }
+
+        E.ConstraintDuplicate { region = region, name = className, name2 = var } ->
+            { title = "DUPLICATE CONSTRAINT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This annotation says `" ++ var ++ "` is a `" ++ className ++ "` more than once:")
+                    , after = RD.reflow "Saying it twice says nothing the first one did not. Remove one of them."
+                    }
+            }
+
+        E.ConstraintNotAClass { region = region, name = name } ->
+            { title = "NOT A CLASS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is a type, and a constraint has to name a class:")
+                    , after =
+                        RD.reflow
+                            ("A class and a type share the same namespace here, so I can tell you which one this is. `"
+                                ++ name
+                                ++ " a` on the left of a `=>` means \"whatever `a` turns out to be, it is one of these\", and only a class says that."
+                            )
+                    }
+            }
+
+        E.ConstraintVarUnbound { region = region, name = className, name2 = var } ->
+            { title = "CONSTRAINT ON NOTHING"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This annotation constrains `"
+                                ++ var
+                                ++ "` to be a `"
+                                ++ className
+                                ++ "`, and its type never mentions `"
+                                ++ var
+                                ++ "`:"
+                            )
+                    , after =
+                        RD.reflow
+                            "A constraint says something about a variable the type binds, so one on a variable that does not appear says nothing at all. Either use it in the type or drop the constraint."
+                    }
+            }
+
+        E.ConstraintOnRow { region = region, name = className, name2 = var } ->
+            { title = "CONSTRAINT ON A RECORD'S REST"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This annotation constrains `"
+                                ++ var
+                                ++ "` to be a `"
+                                ++ className
+                                ++ "`, and its type uses `"
+                                ++ var
+                                ++ "` only for the rest of a record's fields:"
+                            )
+                    , after =
+                        RD.reflow
+                            "A class is about a type, and a record's other fields are not one, so there is no instance to pick for them. A constraint on the type of a field, as in `Eq a => { r | x : a } -> Bool`, is one that can be kept."
+                    }
+            }
+
+        E.DeriveOnTransparent { region = region, name = typeName2, name2 = className, flag = exposed } ->
+            { title = "REDUNDANT DERIVE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ typeName2 ++ "` does not have to ask to derive `" ++ className ++ "`:")
+                    , after =
+                        RD.reflow
+                            ("`@derive` is for an abstract type — one its module exposes without its constructors, so that nobody outside can see what it is made of and it means nothing to derive from. "
+                                ++ (if exposed then
+                                        "This type exposes its constructors, so its structure is already public and deriving from it is what that structure means. Expose it without its constructors, or drop the attribute."
+
+                                    else
+                                        "This module does not expose this type at all, so the only code that can name it is here, where its constructors are in view, and it derives from its structure already. Drop the attribute, or expose the type without its constructors."
+                                   )
+                            )
+                    }
+            }
+
+        E.DeriveNotStructural { region = region, name = typeName2, name2 = className } ->
+            { title = "CANNOT DERIVE THIS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("I do not know how to derive `" ++ className ++ "` for `" ++ typeName2 ++ "`:")
+                    , after =
+                        RD.reflow
+                            "Deriving means building the instance from the type's structure, and that is defined for `Eq`, `Ord` and `Inspect` and for nothing else. Any other class needs an `instance` declaration saying what it does."
+                    }
+            }
+
+        E.DeriveTwice { region = region, name = typeName2, name2 = className } ->
+            { title = "DUPLICATE DERIVE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ typeName2 ++ "` asks to derive `" ++ className ++ "` twice:")
+                    , after = RD.reflow "Remove one of them."
+                    }
+            }
+
+        E.DeriveComponentIsFunction { region = region, name = typeName2, int = index, names = path } ->
+            { title = "CANNOT DERIVE THIS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("`"
+                                ++ typeName2
+                                ++ "` holds a function in "
+                                ++ (when path is
+                                        [] ->
+                                            ""
+
+                                        _ ->
+                                            "the field `" ++ String.join "." path ++ "` of "
+                                   )
+                                ++ "argument "
+                                ++ String.fromInt (index + 1)
+                                ++ " of one of its constructors, so it cannot be derived:"
+                            )
+                    , after =
+                        RD.reflow
+                            "Deriving compares, orders or renders a value by its parts, and there is no answer for a function: whether two functions are the same is undecidable. Write the instance by hand, or keep functions out of the type."
+                    }
+            }
+
+        E.DeriveMethodMissing { region = region, name = typeName2, name2 = methodName } ->
+            { title = "CANNOT DERIVE THIS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("I cannot derive this instance for `"
+                                ++ typeName2
+                                ++ "` because the class does not declare `"
+                                ++ methodName
+                                ++ "`:"
+                            )
+                    , after =
+                        RD.reflow
+                            "The structural rule knows what this class's methods mean, so the class has to be the one it knows."
+                    }
+            }
+
+        E.DeriveMethodShape { region = region, name = typeName2, name2 = methodName } ->
+            { title = "CANNOT DERIVE THIS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("I cannot derive this instance for `"
+                                ++ typeName2
+                                ++ "` because `"
+                                ++ methodName
+                                ++ "` does not have the type the structural rule is written for:"
+                            )
+                    , after =
+                        RD.reflow
+                            "Deriving builds the method from the type's structure, and it can only do that for the signature the class is specified to have."
+                    }
+            }
+
+        E.InstanceDeclThirdParty { region = region, name = className } ->
+            { title = "INSTANCE DECLARATION NOT ALLOWED HERE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This `" ++ className ++ "` instance is declared in a package that is not allowed to declare one:")
+                    , after =
+                        RD.reflow
+                            "Only the packages the toolchain ships may declare classes and instances for now. An instance is not exported and not imported — it holds for every module that depends on this one — so who may write one is the whole of what keeps two packages from disagreeing about the same type. The restriction lifts when user-defined classes open up."
+                    }
+            }
+
+        E.InstanceForClosedClass { region = region, name = className } ->
+            { title = "INSTANCE FOR A CLOSED CLASS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("`" ++ className ++ "` is a closed class, so only `core` may declare an instance of it:")
+                    , after =
+                        RD.reflow
+                            ("Which types are in `"
+                                ++ className
+                                ++ "` is fixed by the compiler and cannot be added to, now or later. The instances `core` writes are what its methods do at each of those types, and they are the whole list -- there is no type left for another one to be about."
+                            )
+                    }
+            }
+
+        E.ClosedClassMissingInstance { region = region, name = className, name2 = typeName2 } ->
+            { title = "CLOSED CLASS WITHOUT AN INSTANCE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("`"
+                                ++ typeName2
+                                ++ "` is a member of `"
+                                ++ className
+                                ++ "` and this module does not declare an instance for it:"
+                            )
+                    , after =
+                        RD.reflow
+                            "A closed class says which types belong to it in `Type.Class.members`, and the instances beside the declaration are what its methods do at each of them. A member with no instance is a type the compiler will accept the constraint for and then have no method to call at, which is a confusing error a long way from here. Add the instance, or take the type out of the table."
+                    }
+            }
+
+        E.InstanceHeadNotApplied region ->
+            { title = "BAD INSTANCE HEAD"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "An instance head is a class applied to one type, and this is not that:"
+                    , after =
+                        RD.reflow
+                            "It looks like `instance Eq (Array a) where`: the class first, then the one type the instance is for. A class takes exactly one argument here, so there is never more than one type after it."
+                    }
+            }
+
+        E.InstanceHeadNotType { region = region, name = className } ->
+            { title = "BAD INSTANCE HEAD"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This says which `" ++ className ++ "` instance to declare, and it does not name a type:")
+                    , after =
+                        RD.reflow
+                            "An instance is for a type — `Int`, `Array a`, a custom type of your own — because that is what a call site has in its hand when it looks one up. A type variable, a record or a function has nothing to look up."
+                    }
+            }
+
+        E.InstanceHeadArgumentNotVariable { region = region, name = className, name2 = typeName2 } ->
+            { title = "BAD INSTANCE HEAD"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This `"
+                                ++ className
+                                ++ "` instance is for `"
+                                ++ typeName2
+                                ++ "` applied to something other than a type variable:"
+                            )
+                    , after =
+                        RD.reflow
+                            ("An instance is chosen by its type alone, so it is for every `"
+                                ++ typeName2
+                                ++ "`, whatever it holds. Write each argument as a variable, as in `instance Eq a => Eq (Array a)`, and put what the instance needs of it in the context."
+                            )
+                    }
+            }
+
+        E.InstanceHeadRepeatsVariable { region = region, name = className, name2 = typeName2, name3 = var } ->
+            { title = "BAD INSTANCE HEAD"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This `"
+                                ++ className
+                                ++ "` instance names `"
+                                ++ var
+                                ++ "` twice among the arguments of `"
+                                ++ typeName2
+                                ++ "`:"
+                            )
+                    , after =
+                        RD.reflow
+                            ("An instance is chosen by its type alone, so it is for every `"
+                                ++ typeName2
+                                ++ "`, including one whose arguments differ. Give each argument a variable of its own."
+                            )
+                    }
+            }
+
+        E.InstanceHeadIsAlias { region = region, name = className, name2 = aliasName } ->
+            { title = "BAD INSTANCE HEAD"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("`" ++ aliasName ++ "` is a type alias, so it cannot be what a `" ++ className ++ "` instance is for:")
+                    , after =
+                        RD.reflow
+                            ("An alias is another spelling of a type rather than a type of its own, so an instance for `"
+                                ++ aliasName
+                                ++ "` and an instance for what it stands for would be two instances for one type and I could not tell which one a call meant. Name the type it stands for instead."
+                            )
+                    }
+            }
+
+        E.InstanceDuplicate { region = region, name = className, name2 = typeName2 } ->
+            { title = "DUPLICATE INSTANCE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("There is already a `" ++ className ++ "` instance for `" ++ typeName2 ++ "`:")
+                    , after =
+                        RD.reflow
+                            "A type belongs to a class in one way, and that is what lets a call site pick an instance without being told which. The other one may be in this module or in something it depends on — an instance holds everywhere, so both are in scope here."
+                    }
+            }
+
+        E.InstanceMethodUnknown { region = region, name = className, name2 = methodName, names = methodNames } ->
+            { title = "UNKNOWN METHOD"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("The `" ++ className ++ "` class does not declare a `" ++ methodName ++ "` method:")
+                    , after =
+                        RD.stack
+                            [ RD.reflow "These are the methods it declares:"
+                            , D.indent 4 (D.vcat (Array.map (D.dullyellow << RD.fromChars) methodNames))
+                            , RD.reflow
+                                "An instance says what the class's methods do for one type, so a definition of anything else has nothing to be."
+                            ]
+                    }
+            }
+
+        E.InstanceMethodMissing { region = region, name = className, name2 = typeName2, names = methodNames } ->
+            { title = "MISSING METHODS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This `" ++ className ++ "` instance for `" ++ typeName2 ++ "` does not define every method:")
+                    , after =
+                        RD.stack
+                            [ RD.reflow "These are missing:"
+                            , D.indent 4 (D.vcat (Array.map (D.dullyellow << RD.fromChars) methodNames))
+                            , RD.reflow
+                                "A class has no default implementations, so an instance that leaves a method out is an instance a call to that method cannot use."
+                            ]
+                    }
+            }
+
+        E.ExportOpenAlias { region = region, name = name } ->
+            { title = "BAD EXPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The (..) syntax is for exposing variants of a custom type. It cannot be used with a type alias like `"
+                                ++ name
+                                ++ "` though."
+                            )
+                    , after = RD.reflow "Remove the (..) and you should be fine!"
+                    }
+            }
+
+        E.ExportOpenClass { region = region, name = name } ->
+            { title = "BAD EXPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The (..) syntax is for exposing variants of a custom type. It cannot be used with a class like `"
+                                ++ name
+                                ++ "` though."
+                            )
+                    , after =
+                        RD.reflow
+                            "Remove the (..). A class always exposes its methods, so there is nothing the dots could add."
+                    }
+            }
+
+        E.ExportMethodByName { region = region, name = method, name2 = className } ->
+            { title = "BAD EXPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("You are trying to expose `" ++ method ++ "`, which is a method of the `" ++ className ++ "` class:")
+                    , after =
+                        D.fillSep
+                            [ D.text "Expose"
+                            , D.green (RD.fromChars className)
+                            , D.text "instead."
+                            , D.text "A"
+                            , D.text "method"
+                            , D.text "travels"
+                            , D.text "with"
+                            , D.text "its"
+                            , D.text "class"
+                            , D.text "rather"
+                            , D.text "than"
+                            , D.text "on"
+                            , D.text "its"
+                            , D.text "own."
+                            ]
+                    }
+            }
+
+        E.ImportCtorByName { region = region, name = ctor, name2 = tipe } ->
+            { title = "BAD IMPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("You are trying to import the `" ++ ctor ++ "` variant by name:")
+                    , after =
+                        D.fillSep
+                            [ D.text "Try"
+                            , D.text "importing"
+                            , D.green (D.append (RD.fromChars tipe) (D.text "(..)"))
+                            , D.text "instead."
+                            , D.text "The"
+                            , D.text "dots"
+                            , D.text "mean"
+                            , D.text "“expose"
+                            , D.text "the"
+                            , RD.fromChars tipe
+                            , D.text "type"
+                            , D.text "and"
+                            , D.text "all"
+                            , D.text "its"
+                            , D.text "variants"
+                            , D.text "so"
+                            , D.text "it"
+                            , D.text "gives"
+                            , D.text "you"
+                            , D.text "access"
+                            , D.text "to"
+                            , D.append (RD.fromChars ctor) (D.text ".")
+                            ]
+                    }
+            }
+
+        E.ImportNotFound { region = region, name = name } ->
+            { title = "UNKNOWN IMPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("I could not find a `" ++ name ++ "` module to import!")
+                    , after = D.empty
+                    }
+            }
+
+        E.ImportExposesEverything { region = region, name = name, qualifier = maybeAlias, names = names } ->
+            let
+                prefix =
+                    Maybe.withDefault name (Maybe.map identity maybeAlias)
+
+                asPart =
+                    Maybe.withDefault [] (Maybe.map (\a -> [ "as", a ]) maybeAlias)
+
+                suggestion =
+                    if Array.isEmpty names then
+                        [ "import", name ] ++ asPart
+
+                    else
+                        [ "import", name ] ++ asPart ++ [ "exposing" ] ++ listed names
+            in
+            { title = "EXPOSING EVERYTHING"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This import exposes everything `" ++ name ++ "` exposes, and an import names what it uses:")
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                (if Array.isEmpty names then
+                                    "Nothing this module writes without `"
+                                        ++ prefix
+                                        ++ ".` in front needs this import to expose it, so the import is:"
+
+                                 else
+                                    "These are the names this module uses from it without `" ++ prefix ++ ".` in front, so the import is:"
+                                )
+                            , D.indent 4 (D.fillSep (Array.map RD.fromChars suggestion))
+                            , RD.toSimpleNote
+                                "Naming them says where each name comes from, and a new name in the other module cannot take the place of one of yours."
+                            ]
+                    }
+            }
+
+        E.ModuleExposesEverything { region = region, name = name, names = names } ->
+            { title = "EXPOSING EVERYTHING"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "This module exposes everything it declares, and a module names what it exposes:"
+                    , after =
+                        RD.stack
+                            [ RD.reflow "This is everything it declares, so the header that exposes the same is:"
+                            , D.indent 4 (D.fillSep (Array.map RD.fromChars ([ "module", name, "exposing" ] ++ listed names)))
+                            , RD.toSimpleNote
+                                "Keep the names other modules use. What a module exposes is its interface, and a helper left out of it can change without breaking them."
+                            ]
+                    }
+            }
+
+        E.ImportOpenAlias { region = region, name = name } ->
+            { title = "BAD IMPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("The `" ++ name ++ "` type alias cannot be followed by (..) like this:")
+                    , after = RD.reflow "Remove the (..) and it should work."
+                    }
+            }
+
+        E.ImportOpenClass { region = region, name = name } ->
+            { title = "BAD IMPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("The `" ++ name ++ "` class cannot be followed by (..) like this:")
+                    , after =
+                        RD.reflow
+                            "Remove the (..). A class always brings its methods with it, so there is nothing the dots could add."
+                    }
+            }
+
+        E.ImportMethodByName { region = region, name = method, name2 = className } ->
+            { title = "BAD IMPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("You are trying to import `" ++ method ++ "`, which is a method of the `" ++ className ++ "` class:")
+                    , after =
+                        D.fillSep
+                            [ D.text "Try"
+                            , D.text "importing"
+                            , D.green (RD.fromChars className)
+                            , D.text "instead."
+                            , D.text "A"
+                            , D.text "method"
+                            , D.text "comes"
+                            , D.text "with"
+                            , D.text "its"
+                            , D.text "class"
+                            , D.text "rather"
+                            , D.text "than"
+                            , D.text "on"
+                            , D.text "its"
+                            , D.text "own."
+                            ]
+                    }
+            }
+
+        E.ImportExposingNotFound { region = region, home = { module_ = home }, name = value, names = possibleNames } ->
+            let
+                suggestions =
+                    Array.takeFirst 4 (Suggest.sort home identity possibleNames)
+            in
+            { title = "BAD IMPORT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("The `" ++ home ++ "` module does not expose `" ++ value ++ "`:")
+                    , after =
+                        when Array.map RD.fromChars suggestions is
+                            [] ->
+                                D.text "I cannot find any super similar exposed names. Maybe it is private?"
+
+                            [ alt ] ->
+                                D.fillSep [ D.text "Maybe", D.text "you", D.text "want", D.dullyellow alt, D.text "instead?" ]
+
+                            alts ->
+                                RD.stack
+                                    [ D.text "These names seem close though:"
+                                    , D.indent 4 (D.vcat (Array.map D.dullyellow alts))
+                                    ]
+                    }
+            }
+
+        E.NotFoundVar { region = region, qualifier = prefix, name = name, possible = possibleNames } ->
+            notFound source region prefix name "variable" possibleNames
+
+        E.NotFoundClass { region = region, qualifier = prefix, name = name, possible = possibleNames } ->
+            notFound source region prefix name "class" possibleNames
+
+        E.NotFoundType { region = region, qualifier = prefix, name = name, possible = possibleNames } ->
+            notFound source region prefix name "type" possibleNames
+
+        E.NotFoundVariant { region = region, qualifier = prefix, name = name, possible = possibleNames } ->
+            notFound source region prefix name "variant" possibleNames
+
+        E.MeantReasonTakesArguments { region = region, name = name, int = count } ->
+            { title = "MEANT REASON TAKES ARGUMENTS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The reason after `meant` is `"
+                                ++ name
+                                ++ "`, a constructor that takes "
+                                ++ (if count == 1 then
+                                        "an argument"
+
+                                    else
+                                        String.fromInt count ++ " arguments"
+                                   )
+                                ++ ":"
+                            )
+                    , after =
+                        RD.reflow
+                            "A reason names why a fallback runs, and nothing more: it is a constructor with no arguments, such as `Input` of `type Reason = Input | Closed`."
+                    }
+            }
+
+        E.NotFoundBinop { region = region, name = op, names = locals } ->
+            if op == "===" then
+                { title = "UNKNOWN OPERATOR"
+                , region = region
+                , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before = D.text "Geng does not have a (===) operator like JavaScript."
+                        , after = D.text "Switch to (==) instead."
+                        }
+                }
+
+            else if (op == "!=") || (op == "!==") then
+                { title = "UNKNOWN OPERATOR"
+                , region = region
+                , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before = RD.reflow "Geng uses a different name for the “not equal” operator:"
+                        , after =
+                            RD.stack
+                                [ RD.reflow "Switch to (/=) instead."
+                                , RD.toSimpleNote
+                                    ("Our (/=) operator is supposed to look like a real “not equal” sign (≠). I hope that history will remember ("
+                                        ++ op
+                                        ++ ") as a weird and temporary choice."
+                                    )
+                                ]
+                        }
+                }
+
+            else if op == "**" then
+                { title = "UNKNOWN OPERATOR"
+                , region = region
+                , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before = RD.reflow "I do not recognize the (**) operator:"
+                        , after = RD.reflow "Switch to (^) for exponentiation. Or switch to (*) for multiplication."
+                        }
+                }
+
+            else if op == "%" then
+                { title = "UNKNOWN OPERATOR"
+                , region = region
+                , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before = RD.reflow "Geng does not use (%) as the remainder operator:"
+                        , after =
+                            RD.stack
+                                [ RD.reflow "If you want the behavior of (%) like in JavaScript, switch to remainderBy."
+                                , RD.reflow "If you want modular arithmetic like in math, switch to modBy."
+                                , RD.reflow "Both are methods of the Integral class: geng doc Basics.Integral shows them."
+                                , RD.reflow "The difference is how things work when negative numbers are involved."
+                                ]
+                        }
+                }
+
+            else
+                let
+                    suggestions =
+                        Array.takeFirst 2 (Suggest.sort op identity locals)
+
+                    format altOp =
+                        D.green (D.append (D.text "(") (D.append altOp (D.text ")")))
+                in
+                { title = "UNKNOWN OPERATOR"
+                , region = region
+                , message =
+                    Code.toSnippet
+                        source
+                        region
+                        Nothing
+                        { before = RD.reflow ("I do not recognize the (" ++ op ++ ") operator.")
+                        , after =
+                            D.fillSep
+                                ([ D.text "Is"
+                                 , D.text "there"
+                                 , D.text "an"
+                                 , D.text "`import`"
+                                 , D.text "and"
+                                 , D.text "`exposing`"
+                                 , D.text "entry"
+                                 , D.text "for"
+                                 , D.text "it?"
+                                 ]
+                                    ++ (when Array.map RD.fromChars suggestions is
+                                            [] ->
+                                                []
+
+                                            alts ->
+                                                [ D.text "Maybe", D.text "you", D.text "want" ]
+                                                    ++ RD.commaSep (D.text "or") format alts
+                                                    ++ [ D.text "instead?" ]
+                                       )
+                                )
+                        }
+                }
+
+        E.PrimOutsideCore { region = region, name = name } ->
+            { title = "PRIMITIVE OUTSIDE CORE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This `@prim` names the `" ++ name ++ "` primitive, and only `core` may name a primitive:")
+                    , after =
+                        RD.reflow
+                            "A primitive is not a capability a package can be granted -- it is the language itself, and its preconditions are guarded by the functions `core` wraps it in. Whatever you were reaching for, a `core` function is the way to reach it."
+                    }
+            }
+
+        E.InlineOutsideCore { region = region, name = name } ->
+            { title = "INLINE OUTSIDE CORE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("This `@inline` is on `" ++ name ++ "`, and only `core` may write `@inline`:")
+                    , after =
+                        RD.reflow
+                            "It makes the compiler copy a function into every call whatever its size, which `core` promises only for the few functions a count showed hot. The compiler already copies every small function without being asked."
+                    }
+            }
+
+        E.PrimUnknown { region = region, name = name } ->
+            { title = "UNKNOWN PRIMITIVE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("I do not know a primitive named `" ++ name ++ "`:")
+                    , after =
+                        RD.reflow
+                            "The primitive table is the compiler's own, so this is a name that does not exist rather than one that has not been implemented. Primitives are spelled <type>_<operation>, as in `i32_add`, `f64_sqrt` or `str_length`."
+                    }
+            }
+
+        E.PrimHasNoTypeYet { region = region, name = name } ->
+            { title = "PRIMITIVE NOT AVAILABLE YET"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is a real primitive, but I do not know what its Geng type is yet:")
+                    , after =
+                        RD.reflow
+                            "The compiler checks a `@prim` declaration against its own table of types, and that table is filled in group by group as the Geng types each group names come to exist. This primitive's group is not in it yet."
+                    }
+            }
+
+        E.ExternUnknownLanguage { region = region, name = language } ->
+            { title = "UNKNOWN EXTERN LANGUAGE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ language ++ "` is not a language an extern can be implemented in:")
+                    , after =
+                        RD.reflow
+                            "An extern names the language its implementation is written in, and each language serves the targets that can run it: `js` for the JavaScript and WebAssembly targets, `erlang` for the BEAM, and `c` for native code."
+                    }
+            }
+
+        E.ExternNames { region = region, name = language, int = wanted, int2 = got } ->
+            { title = "EXTERN NAMES"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("An extern in `"
+                                ++ language
+                                ++ "` names its implementation with "
+                                ++ (if wanted == 1 then
+                                        "one string"
+
+                                    else
+                                        String.fromInt wanted ++ " strings"
+                                   )
+                                ++ ", and this one has "
+                                ++ String.fromInt got
+                                ++ ":"
+                            )
+                    , after =
+                        RD.reflow
+                            "`js` and `erlang` take a module and a function, as in `@extern(js, \"GengTime\", \"now\")`. `c` takes one symbol, as in `@extern(c, \"geng_time_now\")`."
+                    }
+            }
+
+        E.ExternDuplicateLanguage { region = region, name = language, region2 = first } ->
+            { title = "DUPLICATE EXTERN LANGUAGE"
+            , region = region
+            , message =
+                Code.toPair
+                    source
+                    first
+                    region
+                    { oneStart = RD.reflow ("This extern names two `" ++ language ++ "` implementations.")
+                    , oneEnd = RD.reflow "Each language has one implementation, so remove one of the two attributes."
+                    }
+                    { twoStart = RD.reflow ("This extern names a `" ++ language ++ "` implementation here:")
+                    , twoMiddle = D.text "And a second one here:"
+                    , twoEnd = RD.reflow "Each language has one implementation, so remove one of the two attributes."
+                    }
+            }
+
+        E.ExternMixedPurity { region = region, name = name } ->
+            { title = "MIXED EXTERN PURITY"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("The attributes on `" ++ name ++ "` mix `@extern` and `@externPure`:")
+                    , after =
+                        RD.reflow
+                            "Purity is a property of the declaration and not of one language's implementation, since the same code has to mean the same thing on every target. Write every row with the same one."
+                    }
+            }
+
+        E.ExternNotTask { region = region, name = name, type_ = tipe } ->
+            { title = "EXTERN IS NOT A TASK"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is an `@extern`, so its type has to end in a `Task`, and it is:")
+                    , after =
+                        RD.stack
+                            [ D.indent 4 (RT.canToDoc RT.emptyLocalizer RT.None tipe)
+                            , RD.reflow
+                                "Calling the host is an effect, and an effect is a Task. If the host function really is pure, declare it with `@externPure` instead, which says so where anyone can find it and is counted in the package interface."
+                            ]
+                    }
+            }
+
+        E.ExternJsModule { region = region, name = modul } ->
+            { title = "EXTERN MODULE NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("A `js` extern's module names its implementation file, and `" ++ modul ++ "` cannot:")
+                    , after =
+                        RD.reflow
+                            "The file is `src/Ext/<Module>.js`, so the module is written the way a Geng module name's part is: a capital letter, then letters and digits, as in `@extern(js, \"GengTime\", \"now\")`."
+                    }
+            }
+
+        E.ExternJsFunction { region = region, name = function } ->
+            { title = "EXTERN FUNCTION NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("A `js` extern's function is a declaration in its implementation file, and `"
+                                ++ function
+                                ++ "` is not a JavaScript name:"
+                            )
+                    , after =
+                        RD.reflow
+                            "Write it as the file declares it: letters, digits, `_` and `$`, not starting with a digit."
+                    }
+            }
+
+        E.ExternErlangModule { region = region, name = modul } ->
+            { title = "EXTERN MODULE NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("An `erlang` extern's module names its implementation file, and `" ++ modul ++ "` cannot:")
+                    , after =
+                        RD.reflow
+                            "The file is `src/Ext/<module>.erl`, and its name is the Erlang module's own atom, so the module is written as a bare atom: a lowercase letter, then letters, digits and `_`, and not one of Erlang's reserved words, as in `@extern(erlang, \"geng_time\", \"now\")`."
+                    }
+            }
+
+        E.ExternErlangVariable { region = region, name = name, name2 = variable } ->
+            { title = "EXTERN HANDS IN A TYPE VARIABLE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("The `erlang` extern `"
+                                ++ name
+                                ++ "` has Erlang hand Geng a value at the type variable `"
+                                ++ variable
+                                ++ "`, and only Erlang could say what that value is:"
+                            )
+                    , after =
+                        RD.reflow
+                            "Nothing checks such a value, so a wrong one fails later, wherever Geng first uses it, naming neither this extern nor the type. Have the row answer an `Extern.Handle`, which is the host's own value and is never looked inside, and put the constraint on the Geng function around it, as in `call : Inbound reply => Server req reply -> req -> Task x reply`, whose body applies `inbound` to the handle. The check is then made at the type each caller asks for."
+                    }
+            }
+
+        E.ExternErlangFunction { region = region, name = function } ->
+            { title = "EXTERN FUNCTION NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("An `erlang` extern's function is exported by its implementation file, and `"
+                                ++ function
+                                ++ "` is not written as an Erlang function name:"
+                            )
+                    , after =
+                        RD.reflow
+                            "Write it as a bare atom: a lowercase letter, then letters, digits, `_` and `@`, and not one of Erlang's reserved words."
+                    }
+            }
+
+        E.ExternCName { region = region, name = symbol } ->
+            { title = "EXTERN C NAME"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("A `c` extern names a C function, and `" ++ symbol ++ "` is not written as a C identifier:")
+                    , after =
+                        RD.reflow
+                            "Write it as one: a letter or `_`, then letters, digits and `_`, and not one of C's keywords. The name is written into the C the compiler makes as it is, so anything else would be C of its own."
+                    }
+            }
+
+        E.ExternDoesNotCross { region = region, name = name, problem = problem } ->
+            { title = "EXTERN TYPE DOES NOT CROSS"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` has a `js` implementation, and its type cannot cross to JavaScript:")
+                    , after = RD.stack (externProblem problem)
+                    }
+            }
+
+        E.ExternNotCompiledYet { region = region, name = name } ->
+            { title = "EXTERN NOT COMPILED YET"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow ("`" ++ name ++ "` is a well-formed extern, but this compiler cannot compile one yet:")
+                    , after =
+                        RD.reflow
+                            "The declaration's attributes and type have been checked. Lowering an extern to Core and emitting it for a backend are the next two steps of the work (m1b-extern.md §H8), and until they land a program that declares one is refused here."
+                    }
+            }
+
+        E.RecursiveAlias { region = region, name = name, names = args, type_ = tipe, names2 = others } ->
+            aliasRecursionReport source region name args tipe others
+
+        E.RecursiveDecl { region = region, name = name, names = names } ->
+            let
+                makeTheory question details =
+                    D.fillSep
+                        (Array.map (D.dullyellow << RD.fromChars) (words question)
+                            ++ Array.map RD.fromChars (words details)
+                        )
+            in
+            { title = "CYCLIC DEFINITION"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    (when Array.popFirst names is
+                        Nothing ->
+                            { before =
+                                RD.reflow
+                                    ("The `" ++ name ++ "` value is defined directly in terms of itself, causing an infinite loop.")
+                            , after =
+                                RD.stack
+                                    [ makeTheory
+                                        "Are you trying to mutate a variable?"
+                                        ("Geng does not have mutation, so when I see "
+                                            ++ name
+                                            ++ " defined in terms of "
+                                            ++ name
+                                            ++ ", I treat it as a recursive definition. Try giving the new value a new name!"
+                                        )
+                                    , makeTheory
+                                        "Maybe you DO want a recursive value?"
+                                        ("To define "
+                                            ++ name
+                                            ++ " we need to know what "
+                                            ++ name
+                                            ++ " is, so let’s expand it. Wait, but now we need to know what "
+                                            ++ name
+                                            ++ " is, so let’s expand it... This will keep going infinitely!"
+                                        )
+                                    , RD.link
+                                        "Hint"
+                                        "The root problem is often a typo in some variable name, but I recommend reading"
+                                        "bad-recursion"
+                                        "for more detailed advice, especially if you actually do need a recursive value."
+                                    ]
+                            }
+
+                        Just _ ->
+                            { before = RD.reflow ("The `" ++ name ++ "` definition is causing a very tricky infinite loop.")
+                            , after =
+                                RD.stack
+                                    [ RD.reflow
+                                        ("The `" ++ name ++ "` value depends on itself through the following chain of definitions:")
+                                    , RD.cycle 4 name names
+                                    , RD.link
+                                        "Hint"
+                                        "The root problem is often a typo in some variable name, but I recommend reading"
+                                        "bad-recursion"
+                                        "for more detailed advice, especially if you actually do want mutually recursive values."
+                                    ]
+                            }
+                    )
+            }
+
+        E.RecursiveLet { located = { region = region, value = name }, names = names } ->
+            { title = "CYCLIC VALUE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    (when names is
+                        [] ->
+                            let
+                                makeTheory question details =
+                                    D.fillSep
+                                        (Array.map (D.dullyellow << RD.fromChars) (words question)
+                                            ++ Array.map RD.fromChars (words details)
+                                        )
+                            in
+                            { before =
+                                RD.reflow
+                                    ("The `" ++ name ++ "` value is defined directly in terms of itself, causing an infinite loop.")
+                            , after =
+                                RD.stack
+                                    [ makeTheory
+                                        "Are you trying to mutate a variable?"
+                                        ("Geng does not have mutation, so when I see "
+                                            ++ name
+                                            ++ " defined in terms of "
+                                            ++ name
+                                            ++ ", I treat it as a recursive definition. Try giving the new value a new name!"
+                                        )
+                                    , makeTheory
+                                        "Maybe you DO want a recursive value?"
+                                        ("To define "
+                                            ++ name
+                                            ++ " we need to know what "
+                                            ++ name
+                                            ++ " is, so let’s expand it. Wait, but now we need to know what "
+                                            ++ name
+                                            ++ " is, so let’s expand it... This will keep going infinitely!"
+                                        )
+                                    , RD.link
+                                        "Hint"
+                                        "The root problem is often a typo in some variable name, but I recommend reading"
+                                        "bad-recursion"
+                                        "for more detailed advice, especially if you actually do need a recursive value."
+                                    ]
+                            }
+
+                        _ ->
+                            { before = RD.reflow "I do not allow cyclic values in `let` expressions."
+                            , after =
+                                RD.stack
+                                    [ RD.reflow
+                                        ("The `" ++ name ++ "` value depends on itself through the following chain of definitions:")
+                                    , RD.cycle 4 name names
+                                    , RD.link
+                                        "Hint"
+                                        "The root problem is often a typo in some variable name, but I recommend reading"
+                                        "bad-recursion"
+                                        "for more detailed advice, especially if you actually do want mutually recursive values."
+                                    ]
+                            }
+                    )
+            }
+
+        E.Shadowing { name = name, region = r1, region2 = r2 } ->
+            let
+                advice =
+                    RD.stack
+                        [ RD.reflow "Think of a more helpful name for one of them and you should be all set!"
+                        , RD.link
+                            "Note"
+                            "Linters advise against shadowing, so Geng makes “best practices” the default. Read"
+                            "shadowing"
+                            "for more details on this choice."
+                        ]
+            in
+            { title = "SHADOWING"
+            , region = r2
+            , message =
+                Code.toPair
+                    source
+                    r1
+                    r2
+                    { oneStart = D.text "These variables cannot have the same name:"
+                    , oneEnd = advice
+                    }
+                    { twoStart = RD.reflow ("The name `" ++ name ++ "` is first defined here:")
+                    , twoMiddle = D.text "But then it is defined AGAIN over here:"
+                    , twoEnd = advice
+                    }
+            }
+
+        E.TypeVarsUnboundInUnion { region = unionRegion, name = typeName2, names = allVars, binding = unbound, bindings = unbounds } ->
+            unboundTypeVars source unionRegion [ D.text "type" ] typeName2 allVars unbound unbounds
+
+        E.TypeVarsMessedUpInAlias { region = aliasRegion, name = typeName2, names = allVars, bindings = unusedVars, bindings2 = unboundVars } ->
+            when { first = Array.popFirst unusedVars, second = Array.popFirst unboundVars } is
+                { first = Just { first = unused, rest = unuseds }, second = Nothing } ->
+                    let
+                        backQuote name =
+                            D.append (D.text "`") (D.append (RD.fromChars name) (D.text "`"))
+
+                        allUnusedNames =
+                            Array.map (\x1_ -> x1_.name) unusedVars
+
+                        { first = title, second = subRegion, third = overview, fourth = stuff } =
+                            when Array.popFirst unuseds is
+                                Nothing ->
+                                    { first = "UNUSED TYPE VARIABLE"
+                                    , second = Just unused.region
+                                    , third =
+                                        [ D.text "Type"
+                                        , D.text "alias"
+                                        , backQuote typeName2
+                                        , D.text "does"
+                                        , D.text "not"
+                                        , D.text "use"
+                                        , D.text "the"
+                                        , backQuote unused.name
+                                        , D.text "type"
+                                        , D.text "variable."
+                                        ]
+                                    , fourth = [ D.dullyellow (backQuote unused.name) ]
+                                    }
+
+                                Just _ ->
+                                    { first = "UNUSED TYPE VARIABLES"
+                                    , second = Nothing
+                                    , third =
+                                        [ D.text "Type", D.text "variables" ]
+                                            ++ RD.commaSep (D.text "and") identity (Array.map RD.fromChars allUnusedNames)
+                                            ++ [ D.text "are"
+                                               , D.text "unused"
+                                               , D.text "in"
+                                               , D.text "the"
+                                               , backQuote typeName2
+                                               , D.text "definition."
+                                               ]
+                                    , fourth = RD.commaSep (D.text "and") D.dullyellow (Array.map RD.fromChars allUnusedNames)
+                                    }
+                    in
+                    { title = title
+                    , region = aliasRegion
+                    , message =
+                        Code.toSnippet
+                            source
+                            aliasRegion
+                            subRegion
+                            { before = D.fillSep overview
+                            , after =
+                                RD.stack
+                                    [ D.fillSep
+                                        ([ D.text "I", D.text "recommend", D.text "removing" ]
+                                            ++ stuff
+                                            ++ [ D.text "from", D.text "the", D.text "declaration,", D.text "like", D.text "this:" ]
+                                        )
+                                    , D.indent
+                                        4
+                                        (D.hsep
+                                            ([ D.text "type", D.text "alias", D.green (RD.fromChars typeName2) ]
+                                                ++ Array.map RD.fromChars (Array.keepIf (\x1_ -> not (Array.member x1_ allUnusedNames)) allVars)
+                                                ++ [ D.text "=", D.text "..." ]
+                                            )
+                                        )
+                                    , RD.reflow
+                                        "Why? Well, if I allowed `type alias Height a = Float` I would need to answer some weird questions. Is `Height Bool` the same as `Float`? Is `Height Bool` the same as `Height Int`? My solution is to not need to ask them!"
+                                    ]
+                            }
+                    }
+
+                { first = Nothing, second = Just { first = unbound, rest = unbounds } } ->
+                    unboundTypeVars
+                        source
+                        aliasRegion
+                        [ D.text "type", D.text "alias" ]
+                        typeName2
+                        allVars
+                        unbound
+                        unbounds
+
+                _ ->
+                    let
+                        unused =
+                            Array.map (\x1_ -> x1_.name) unusedVars
+
+                        unbound =
+                            Array.map (\x1_ -> x1_.name) unboundVars
+
+                        theseAreUsed =
+                            when unbound is
+                                [ x ] ->
+                                    [ D.text "Type"
+                                    , D.text "variable"
+                                    , D.dullyellow (D.append (D.text "`") (D.append (RD.fromChars x) (D.text "`")))
+                                    , D.text "appears"
+                                    , D.text "in"
+                                    , D.text "the"
+                                    , D.text "definition,"
+                                    , D.text "but"
+                                    , D.text "I"
+                                    , D.text "do"
+                                    , D.text "not"
+                                    , D.text "see"
+                                    , D.text "it"
+                                    , D.text "declared."
+                                    ]
+
+                                _ ->
+                                    [ D.text "Type", D.text "variables" ]
+                                        ++ RD.commaSep (D.text "and") D.dullyellow (Array.map RD.fromChars unbound)
+                                        ++ [ D.text "are"
+                                           , D.text "used"
+                                           , D.text "in"
+                                           , D.text "the"
+                                           , D.text "definition,"
+                                           , D.text "but"
+                                           , D.text "I"
+                                           , D.text "do"
+                                           , D.text "not"
+                                           , D.text "see"
+                                           , D.text "them"
+                                           , D.text "declared."
+                                           ]
+
+                        butTheseAreUnused =
+                            when unused is
+                                [ x ] ->
+                                    [ D.text "Likewise,"
+                                    , D.text "type"
+                                    , D.text "variable"
+                                    , D.dullyellow (D.append (D.text "`") (D.append (RD.fromChars x) (D.text "`")))
+                                    , D.text "is"
+                                    , D.text "delared,"
+                                    , D.text "but"
+                                    , D.text "not"
+                                    , D.text "used."
+                                    ]
+
+                                _ ->
+                                    [ D.text "Likewise,", D.text "type", D.text "variables" ]
+                                        ++ RD.commaSep (D.text "and") D.dullyellow (Array.map RD.fromChars unused)
+                                        ++ [ D.text "are", D.text "delared,", D.text "but", D.text "not", D.text "used." ]
+                    in
+                    { title = "TYPE VARIABLE PROBLEMS"
+                    , region = aliasRegion
+                    , message =
+                        Code.toSnippet
+                            source
+                            aliasRegion
+                            Nothing
+                            { before = RD.reflow ("Type alias `" ++ typeName2 ++ "` has some type variable problems.")
+                            , after =
+                                RD.stack
+                                    [ D.fillSep (theseAreUsed ++ butTheseAreUnused)
+                                    , RD.reflow "My guess is that a definition like this will work better:"
+                                    , D.indent
+                                        4
+                                        (D.hsep
+                                            ([ D.text "type", D.text "alias", RD.fromChars typeName2 ]
+                                                ++ Array.map RD.fromChars (Array.keepIf (\x1_ -> not (Array.member x1_ unused)) allVars)
+                                                ++ Array.map (D.green << RD.fromChars) unbound
+                                                ++ [ D.text "=", D.text "..." ]
+                                            )
+                                        )
+                                    ]
+                            }
+                    }
+
+
+unboundTypeVars : Code.Source -> Region -> Array Doc -> String -> Array String -> { name : String, region : Region } -> Array { name : String, region : Region } -> Report
+unboundTypeVars source declRegion tipe typeName2 allVars { name = unboundVar, region = varRegion } unboundVars =
+    let
+        backQuote name =
+            D.append (D.text "`") (D.append (RD.fromChars name) (D.text "`"))
+
+        { first = title, second = subRegion, third = overview } =
+            when Array.map (\x1_ -> x1_.name) unboundVars is
+                [] ->
+                    { first = "UNBOUND TYPE VARIABLE"
+                    , second = Just varRegion
+                    , third =
+                        [ D.text "The", backQuote typeName2 ]
+                            ++ tipe
+                            ++ [ D.text "uses"
+                               , D.text "an"
+                               , D.text "unbound"
+                               , D.text "type"
+                               , D.text "variable"
+                               , D.dullyellow (backQuote unboundVar)
+                               , D.text "in"
+                               , D.text "its"
+                               , D.text "definition:"
+                               ]
+                    }
+
+                vars ->
+                    { first = "UNBOUND TYPE VARIABLES"
+                    , second = Nothing
+                    , third =
+                        [ D.text "Type", D.text "variables" ]
+                            ++ RD.commaSep
+                                (D.text "and")
+                                D.dullyellow
+                                (Array.pushFirst (RD.fromChars unboundVar) (Array.map RD.fromChars vars))
+                            ++ [ D.text "are", D.text "unbound", D.text "in", D.text "the", backQuote typeName2 ]
+                            ++ tipe
+                            ++ [ D.text "definition:" ]
+                    }
+    in
+    { title = title
+    , region = declRegion
+    , message =
+        Code.toSnippet
+            source
+            declRegion
+            subRegion
+            { before = D.fillSep overview
+            , after =
+                RD.stack
+                    [ RD.reflow "You probably need to change the declaration to something like this:"
+                    , D.indent
+                        4
+                        (D.hsep
+                            (tipe
+                                ++ [ RD.fromChars typeName2 ]
+                                ++ Array.map RD.fromChars allVars
+                                ++ Array.map
+                                    (D.green << RD.fromChars)
+                                    (Array.pushFirst unboundVar (Array.map (\x1_ -> x1_.name) unboundVars))
+                                ++ [ D.text "=", D.text "..." ]
+                            )
+                        )
+                    , RD.reflow
+                        ("Why? Well, imagine one `"
+                            ++ typeName2
+                            ++ "` where `"
+                            ++ unboundVar
+                            ++ "` is an Int and another where it is a Bool. When we explicitly list the type variables, the type checker can see that they are actually different types."
+                        )
+                    ]
+            }
+    }
+
+
+nameClash : Code.Source -> Region -> Region -> String -> Report
+nameClash source r1 r2 messageThatEndsWithPunctuation =
+    { title = "NAME CLASH"
+    , region = r2
+    , message =
+        Code.toPair
+            source
+            r1
+            r2
+            { oneStart = RD.reflow messageThatEndsWithPunctuation
+            , oneEnd = D.text "How can I know which one you want? Rename one of them!"
+            }
+            { twoStart = RD.reflow (messageThatEndsWithPunctuation ++ " One here:")
+            , twoMiddle = D.text "And another one here:"
+            , twoEnd = D.text "How can I know which one you want? Rename one of them!"
+            }
+    }
+
+
+ambiguousName : Code.Source -> Region -> Maybe String -> String -> Can.ModuleName -> OneOrMore Can.ModuleName -> String -> Report
+ambiguousName source region maybePrefix name h hs thing =
+    let
+        possibleHomes =
+            Array.sort (Array.pushFirst h (destruct (\x1_ x2_ -> Array.pushFirst x1_ x2_) hs))
+    in
+    { title = "AMBIGUOUS NAME"
+    , region = region
+    , message =
+        Code.toSnippet
+            source
+            region
+            Nothing
+            (when maybePrefix is
+                Nothing ->
+                    let
+                        homeToYellowDoc arg1_ =
+                            when arg1_ is
+                                { module_ = home } ->
+                                    D.dullyellow (D.append (RD.fromChars home) (D.append (D.text ".") (RD.fromChars name)))
+                    in
+                    { before = RD.reflow ("This usage of `" ++ name ++ "` is ambiguous:")
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                ("This name is exposed by "
+                                    ++ String.fromInt (Array.length possibleHomes)
+                                    ++ " of your imports, so I am not sure which one to use:"
+                                )
+                            , D.indent 4 (D.vcat (Array.map homeToYellowDoc possibleHomes))
+                            , RD.reflow
+                                "I recommend using qualified names for imported values. I also recommend having at most one `exposing (..)` per file to make name clashes like this less common in the long run."
+                            , RD.link "Note" "Check out" "imports" "for more info on the import syntax."
+                            ]
+                    }
+
+                Just prefix ->
+                    let
+                        homeToYellowDoc arg1_ =
+                            when arg1_ is
+                                { module_ = home } ->
+                                    if prefix == home then
+                                        D.spaceAppend (D.cyan (D.text "import")) (RD.fromChars home)
+
+                                    else
+                                        D.spaceAppend
+                                            (D.cyan (D.text "import"))
+                                            (D.spaceAppend (RD.fromChars home) (D.spaceAppend (D.cyan (D.text "as")) (RD.fromChars prefix)))
+
+                        eitherOrAny =
+                            if Array.length possibleHomes == 2 then
+                                "either"
+
+                            else
+                                "any"
+                    in
+                    { before = RD.reflow ("This usage of `" ++ toQualString prefix name ++ "` is ambiguous.")
+                    , after =
+                        RD.stack
+                            [ RD.reflow ("It could refer to a " ++ thing ++ " from " ++ eitherOrAny ++ " of these imports:")
+                            , D.indent 4 (D.vcat (Array.map homeToYellowDoc possibleHomes))
+                            , RD.reflowLink "Read" "imports" "to learn how to clarify which one you want."
+                            ]
+                    }
+            )
+    }
+
+
+notFound : Code.Source -> Region -> Maybe String -> String -> String -> E.PossibleNames -> Report
+notFound arg1_ arg2_ arg3_ arg4_ arg5_ arg6_ =
+    when arg6_ is
+        { locals = locals, quals = quals } ->
+            let
+                givenName =
+                    (Maybe.withDefault identity (Maybe.map toQualString arg3_)) arg4_
+
+                possibleNames =
+                    let
+                        addQuals prefix localSet allNames =
+                            Array.foldr (\x xs -> Array.pushFirst (toQualString prefix x) xs) allNames localSet
+                    in
+                    Array.foldr (\e acc -> addQuals e.key e.value acc) locals quals
+
+                nearbyNames =
+                    Array.takeFirst 4 (Suggest.sort givenName identity possibleNames)
+
+                toDetails noSuggestionDetails yesSuggestionDetails =
+                    when nearbyNames is
+                        [] ->
+                            RD.stack
+                                [ RD.reflow noSuggestionDetails
+                                , RD.link "Hint" "Read" "imports" "to see how `import` declarations work in Geng."
+                                ]
+
+                        suggestions ->
+                            RD.stack
+                                [ RD.reflow yesSuggestionDetails
+                                , D.indent 4 (D.vcat (Array.map D.dullyellow (Array.map RD.fromChars suggestions)))
+                                , RD.link "Hint" "Read" "imports" "to see how `import` declarations work in Geng."
+                                ]
+            in
+            { title = "NAMING ERROR"
+            , region = arg2_
+            , message =
+                Code.toSnippet
+                    arg1_
+                    arg2_
+                    Nothing
+                    { before = RD.reflow ("I cannot find a `" ++ givenName ++ "` " ++ arg5_ ++ ":")
+                    , after =
+                        when arg3_ is
+                            Nothing ->
+                                toDetails "Is there an `import` or `exposing` missing up top?" "These names seem close though:"
+
+                            Just prefix ->
+                                when lookup prefix quals is
+                                    Nothing ->
+                                        toDetails
+                                            ("I cannot find a `" ++ prefix ++ "` module. Is there an `import` for it?")
+                                            ("I cannot find a `" ++ prefix ++ "` import. These names seem close though:")
+
+                                    Just _ ->
+                                        toDetails
+                                            ("The `" ++ prefix ++ "` module does not expose a `" ++ arg4_ ++ "` " ++ arg5_ ++ ".")
+                                            ("The `"
+                                                ++ prefix
+                                                ++ "` module does not expose a `"
+                                                ++ arg4_
+                                                ++ "` "
+                                                ++ arg5_
+                                                ++ ". These names seem close though:"
+                                            )
+                    }
+            }
+
+
+toQualString : String -> String -> String
+toQualString prefix name =
+    prefix ++ "." ++ name
+
+
+aliasRecursionReport : Code.Source -> Region -> String -> Array String -> Src.Type -> Array String -> Report
+aliasRecursionReport source region name args tipe others =
+    when others is
+        [] ->
+            { title = "ALIAS PROBLEM"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = D.text "This type alias is recursive, forming an infinite type!"
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                "When I expand a recursive type alias, it just keeps getting bigger and bigger. So dealiasing results in an infinitely large type! Try this instead:"
+                            , D.indent 4 (aliasToUnionDoc name args tipe)
+                            , RD.link
+                                "Hint"
+                                "This is kind of a subtle distinction. I suggested the naive fix, but I recommend reading"
+                                "recursive-alias"
+                                "for ideas on how to do better."
+                            ]
+                    }
+            }
+
+        _ ->
+            { title = "ALIAS PROBLEM"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = D.text "This type alias is part of a mutually recursive set of type aliases."
+                    , after =
+                        RD.stack
+                            [ D.text "It is part of this cycle of type aliases:"
+                            , RD.cycle 4 name others
+                            , RD.reflow "You need to convert at least one of these type aliases into a `type`."
+                            , RD.link
+                                "Note"
+                                "Read"
+                                "recursive-alias"
+                                "to learn why this `type` vs `type alias` distinction matters. It is subtle but important!"
+                            ]
+                    }
+            }
+
+
+aliasToUnionDoc : String -> Array String -> Src.Type -> Doc
+aliasToUnionDoc name args tipe =
+    D.vcat
+        [ D.dullyellow
+            (D.spaceAppend
+                (D.text "type")
+                (D.spaceAppend
+                    (RD.fromChars name)
+                    (Array.foldr D.spaceAppend (D.text "=") (Array.map RD.fromChars args))
+                )
+            )
+        , D.green (D.indent 4 (RD.fromChars name))
+        , D.dullyellow (D.indent 8 (RT.srcToDoc RT.App tipe))
+        ]
+
+
+externProblem : Extern.Problem -> Array Doc
+externProblem problem =
+    when problem is
+        Extern.DoesNotCross tipe ->
+            [ D.indent 4 (coreType tipe)
+            , RD.reflow
+                "Only JavaScript's own values cross an extern: the number types, `Bool`, `Char`, `String`, `Bytes`, an `Array` of those, an `Extern.Handle`, a type variable, and a function passed in. A record or a custom type is built on the Geng side, by a function the extern is handed and calls."
+            ]
+
+        Extern.UnitArgument ->
+            [ RD.reflow
+                "It takes a `{}`, which an implementation has nothing to do with. A Task is already run only when it is performed, so leave the argument out."
+            ]
+
+        Extern.FunctionPosition tipe ->
+            [ D.indent 4 (coreType tipe)
+            , RD.reflow
+                "A function crosses only as an argument, and its own arguments and result have to cross as values. An extern cannot return a function, and a function passed in cannot return a Task."
+            ]
+
+        Extern.NeverPosition ->
+            [ RD.reflow "`Never` can only be a Task's error type, where it says the implementation never fails." ]
+
+
+placeText : E.RefinementPlace -> String
+placeText place =
+    when place is
+        E.InAlias ->
+            "it is in a type alias"
+
+        E.InConstructor ->
+            "it is a variant's argument"
+
+        E.InMethod ->
+            "it is in a class method's signature"
+
+        E.InInstance ->
+            "it is in an instance's head"
+
+        E.InAnnotation ->
+            "it is in an expression's annotation"
+
+        E.InExtern ->
+            "it is in an extern's signature"
+
+        E.InTypeArgument ->
+            "it is an argument of a type"
+
+        E.InRecordField ->
+            "it is a record's field"
+
+
+placeHint : E.RefinementPlace -> String
+placeHint place =
+    when place is
+        E.InAlias ->
+            "and a type alias is refined only as the whole of its body, `type alias Nat = (n : Int where 0 <= n)`."
+
+        E.InRecordField ->
+            "and a record's field is refined by a predicate after its type, `index : Int where 0 <= index`."
+
+        E.InAnnotation ->
+            "and a refined expression annotation waits until programs show it is wanted."
+
+        E.InTypeArgument ->
+            "where it names a value the function takes or gives; an argument of a type is no such value, but for an `Array`'s, an `Array.Builder`'s or a `Set`'s element, a `Maybe`'s payload, a `Result`'s `Ok` or a `Dict`'s key or value at a signature's argument or result, `Array (c : Int where 0 <= c)`, or at a field of a record alias with no parameters."
+
+        _ ->
+            "and this is not one."
+
+
+commaList : Array String -> String
+commaList items =
+    when Array.popFirst (Array.reverse items) is
+        Nothing ->
+            ""
+
+        Just { first = one, rest = [] } ->
+            one
+
+        Just { first = final, rest = rest } ->
+            String.join ", " (Array.reverse rest) ++ " and " ++ final
+
+
+measureProblem : E.MeasureRule -> String
+measureProblem rule =
+    when rule is
+        E.MeasureArgument ->
+            "it does not take one argument by name:"
+
+        E.MeasureNotOwnType ->
+            "the type it measures is not declared in this module:"
+
+        E.MeasureAnswer ->
+            "it does not answer an `Int` or a `Bool`:"
+
+        E.MeasureTerm ->
+            "this is not something a refinement can say:"
+
+        E.MeasureRecursion ->
+            "it calls itself here:"
+
+
+measureRuleText : E.MeasureRule -> String
+measureRuleText rule =
+    when rule is
+        E.MeasureArgument ->
+            "A measure takes one argument, named in its definition, `size tree = ...`, so that the checker can read its body with that argument's value."
+
+        E.MeasureNotOwnType ->
+            "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched."
+
+        E.MeasureAnswer ->
+            "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition."
+
+        E.MeasureTerm ->
+            "A measure's body is one `when` over its argument whose every branch is a refinement's term, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
+
+        E.MeasureRecursion ->
+            "A measure may not call itself yet: a recursive measure, a tree's size, is a later step."
+
+
+listed : Array String -> Array String
+listed names =
+    when Array.popFirst names is
+        Nothing ->
+            [ "()" ]
+
+        Just { first = only, rest = [] } ->
+            [ "(" ++ only ++ ")" ]
+
+        Just { first = first, rest = rest } ->
+            Array.pushFirst
+                ("(" ++ first ++ ",")
+                (Array.map (\x1_ -> x1_ ++ ",") (Array.dropLast 1 rest) ++ [ last rest ++ ")" ])
+
+
+-- WHAT THE HASKELL'S LIBRARIES GAVE
+
+
+{-| `Core.Pretty.typeToBuilder` of the type, `asWritten`: `Task.Internal`'s
+types written as `Task`'s, since that is the module a program imports.
+`asWritten` rebuilds every record with `Core.TRecord`, which names no alias,
+so no record is written with the alias it was written as. -}
+coreType : Extern.Type -> D.Doc
+coreType tipe =
+    D.text (corePretty tipe)
+
+
+corePretty : Extern.Type -> String
+corePretty tipe =
+    when tipe is
+        Extern.TVar name ->
+            name
+
+        Extern.TCon c ->
+            if Array.isEmpty c.args then
+                coreQual c.home c.name
+
+            else
+                coreQual c.home c.name ++ String.join "" (Array.map (\a -> " " ++ coreAtomic a) c.args)
+
+        Extern.TFun f ->
+            "(" ++ String.join ", " (Array.map corePretty f.args) ++ " -> " ++ corePretty f.result ++ ")"
+
+        Extern.TRecord r ->
+            "{ "
+                ++ Maybe.withDefault "" (Maybe.map (\row -> row ++ " | ") r.row)
+                ++ String.join ", " (Array.map (\f -> f.name ++ " : " ++ corePretty f.type_) r.fields)
+                ++ " }"
+
+
+coreAtomic : Extern.Type -> String
+coreAtomic tipe =
+    when tipe is
+        Extern.TVar _ ->
+            corePretty tipe
+
+        Extern.TCon c ->
+            if Array.isEmpty c.args then
+                corePretty tipe
+
+            else
+                "(" ++ corePretty tipe ++ ")"
+
+        Extern.TRecord _ ->
+            corePretty tipe
+
+        Extern.TFun _ ->
+            "(" ++ corePretty tipe ++ ")"
+
+
+coreQual : Can.ModuleName -> String -> String
+coreQual home name =
+    if home == { package = "core", module_ = "Task.Internal" } then
+        "Task." ++ name
+
+    else
+        home.module_ ++ "." ++ name
+
+
+{-| `OneOrMore.destruct`: the first and the rest, in order. -}
+destruct : (a -> Array a -> b) -> OneOrMore a -> b
+destruct f oneOrMore =
+    when oneOrMore is
+        One a ->
+            f a []
+
+        More m ->
+            destruct (\first rest -> f first (rest ++ toArray m.right)) m.left
+
+
+toArray : OneOrMore a -> Array a
+toArray oneOrMore =
+    destruct Array.pushFirst oneOrMore
+
+
+{-| `Map.lookup`, on a map as its entries in order. -}
+lookup : Eq k => k -> Array { key : k, value : v } -> Maybe v
+lookup k entries =
+    Array.findFirst (\e -> e.key == k) entries |> Maybe.map (\found -> found.value.value)
+
+
+{-| `words`: the runs of what `isSpace` is not. -}
+words : String -> Array String
+words s =
+    String.words s
+
+
+{-| `last` of an array the report knows is not empty. -}
+last : Array String -> String
+last items =
+    Array.last items |> Maybe.withDefault ""
