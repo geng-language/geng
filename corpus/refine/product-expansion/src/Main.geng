@@ -1,0 +1,89 @@
+module Main exposing (expand, fixed, fixedProduct, gauss, gaussWrong, main, restated, sumTo, zeroSquare)
+
+{-| Products of sums multiplied out, and a product of a value known to be
+one number (`docs/m4-lemmas.md` §LM25): Gauss's formula proved by
+induction, its hypothesis's `(n - 1) * (n - 1)` the sum code computed
+multiplied out and its base case's `n * n` 0, a wrong formula refused with
+its counterexample, and a product in code of a sum and a value.
+-}
+
+import Task exposing (Task)
+
+
+@measure
+sumTo : Int -> Int
+sumTo n =
+    if n <= 0 then
+        0
+
+    else
+        n + sumTo (n - 1)
+
+
+{-| Proved: a predicate's product of sums is multiplied out. -}
+expand : (n : Int where 0 <= n && n <= 1000) -> (r : {} where (n - 1) * (n + 2) == n * n + n - 2)
+expand _ =
+    {}
+
+
+{-| Proved: after `n == 0`, `n * n` is 0. -}
+zeroSquare : (n : Int where n == 0) -> (r : {} where n * n == 0)
+zeroSquare _ =
+    {}
+
+
+{-| Proved: after `n == 3`, `n * m` is `3 * m`, and `n * n` is 9. -}
+fixed : (n : Int where n == 3) -> (m : Int where m <= 5) -> (r : {} where n * m <= 15 && n * n == 9)
+fixed _ _ =
+    {}
+
+
+{-| Proved: the result of `gauss` at `n - 1`, a sum code computed, is
+about its square multiplied out. -}
+restated : (n : Int where 0 < n && n <= 1000) -> (r : {} where (n - 1) * (n - 1) + (n - 1) == 2 * sumTo (n - 1))
+restated n =
+    let
+        _ =
+            gauss (n - 1)
+    in
+    {}
+
+
+{-| Proved by induction, both cases. -}
+gauss : (n : Int where 0 <= n && n <= 1000) -> (r : {} where 2 * sumTo n == n * (n + 1))
+gauss n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                gauss (n - 1)
+        in
+        {}
+
+
+{-| Refused at `n = 1`, where `2 * sumTo 1` is 2. -}
+gaussWrong : (n : Int where 0 <= n && n <= 1000) -> (r : {} where 2 * sumTo n == n * n)
+gaussWrong n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                gaussWrong (n - 1)
+        in
+        {}
+
+
+{-| Proved: a product in code whose factor is a sum, `(k + 1) * k`, owes it
+stays in `Int`, and its result is the product of the parts. -}
+fixedProduct : (k : Int where 0 <= k && k <= 100) -> (r : Int where r == k * k + k)
+fixedProduct k =
+    (k + 1) * k
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

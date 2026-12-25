@@ -33,7 +33,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (bigIntBitLemmas, callLemmas, callOperands, callParts, decodeLin, intArgument, isBool, isMembersOf, isPow, isProduct, isRemainder, isSum, isTag, memberParts, powLemmas, productFactors, remainderLemmas, remainderParts)
 import Geng.Refine.Blast as Blast
-import Geng.Refine.Check.Arith exposing (productLemmas)
+import Geng.Refine.Check.Arith exposing (multiply, productLemmas)
 import Geng.Refine.Check.Cases exposing (distinct)
 import Geng.Refine.Check.Facts exposing (atomSet, factOf, factorSet, intMembership, isCore, isJust, isNothing, isTruth, newGoal, notChecked, visible, withFactors)
 import Geng.Refine.Check.Invariants exposing (unfoldMeasures)
@@ -1084,6 +1084,35 @@ gatherFrom index { sums, defined, readers } goal =
         opens a =
             isSum a || isProduct a || isRemainder a || isJust (callParts a) || Dict.member a defined
 
+        -- A product one of whose factors is a sum with an exact value is
+        -- that value multiplied out (`m4-lemmas.md` §LM25): `(n - 1) * (n -
+        -- 1)` the code computed, `s * s` with `s == n - 1`, is `n * n - 2 *
+        -- n + 1`, so a fact about it meets one about `n * n`. It holds
+        -- wherever the sum's definition does, which the cone keeps beside
+        -- it, and `multiply` refuses a product of more than two values.
+        expansionOf key =
+            when productFactors key is
+                Just { left, right } ->
+                    let
+                        exactOf a =
+                            Dict.get a sums |> Maybe.andThen .exact
+
+                        leftExact =
+                            exactOf left
+
+                        rightExact =
+                            exactOf right
+                    in
+                    if leftExact == Nothing && rightExact == Nothing then
+                        Nothing
+
+                    else
+                        multiply (Maybe.withDefault (Lin.variable left) leftExact) (Maybe.withDefault (Lin.variable right) rightExact)
+                            |> Maybe.map (\l -> F.eq (Lin.variable key) l)
+
+                Nothing ->
+                    Nothing
+
         -- the atoms a definition reads: a merged `if`'s are `State.readers`'s,
         -- kept when it was defined, since its formula can be deep and the
         -- cone of every question reaching it would walk it again (Dnene66)
@@ -1093,7 +1122,10 @@ gatherFrom index { sums, defined, readers } goal =
                     kept
 
                 _ ->
-                    definitionOf a |> Maybe.map atomSet |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a))
+                    definitionOf a
+                        |> Maybe.map atomSet
+                        |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a))
+                        |> Dict.union (expansionOf a |> Maybe.map atomSet |> Maybe.withDefault Dict.empty)
 
         scope =
             index.scope
@@ -1230,6 +1262,7 @@ gatherFrom index { sums, defined, readers } goal =
         Array.map .formula chosen
             ++ Array.mapAndKeepJust definitionOf reachedSums
             ++ Array.mapAndKeepJust definitionOf reachedDefined
+            ++ Array.mapAndKeepJust expansionOf atoms
             ++ productLemmas atoms
             ++ remainderLemmas atoms
             ++ callLemmas atoms
@@ -1294,18 +1327,49 @@ solve kind definitionName problem goal state =
                     else
                         { bounds = [], asked = [] }
 
-        hypotheses =
+        withBounds =
             first ++ productBounded.bounds
 
         secondTry =
-            if Array.length hypotheses == Array.length first then
+            if Array.length withBounds == Array.length first then
                 { verdict = firstVerdict, tests = 0 }
 
             else
-                F.validCounted hypotheses goal
+                F.validCounted withBounds goal
+
+        -- a product one of whose factors the hypotheses fix to one value is
+        -- that value times the other (`m4-lemmas.md` §LM25): after `n == 0`,
+        -- `n * n` is 0. Asked only of a model whose products are not their
+        -- factors', and of its values
+        fixed =
+            when secondTry.verdict is
+                F.Refuted model ->
+                    if productsHold model problem.atoms then
+                        { verdict = secondTry.verdict, tests = 0, hypotheses = withBounds }
+
+                    else
+                        let
+                            found =
+                                fixedFactors withBounds model problem.atoms
+                        in
+                        if Array.isEmpty found.facts then
+                            { verdict = secondTry.verdict, tests = found.tests, hypotheses = withBounds }
+
+                        else
+                            let
+                                again =
+                                    F.validCounted (withBounds ++ found.facts) goal
+                            in
+                            { verdict = again.verdict, tests = found.tests + again.tests, hypotheses = withBounds ++ found.facts }
+
+                _ ->
+                    { verdict = secondTry.verdict, tests = 0, hypotheses = withBounds }
+
+        hypotheses =
+            fixed.hypotheses
 
         verdict =
-            secondTry.verdict
+            fixed.verdict
 
         -- values whose products are not their factors' products are asked
         -- again with each factor held to its value and each product to
@@ -1496,7 +1560,7 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = (state.queries ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "bound", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) productBounded.asked) |> Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } }
+            { state | queries = (state.queries ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "bound", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) productBounded.asked) |> Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + fixed.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } }
 
         else
             state
@@ -1931,6 +1995,54 @@ productReason atoms =
 
     else
         "it is about a product of two values, and what I know of products does not settle it: two values at least 0 multiply to one at least 0, a row's cells end before the next row's begin, and a product stays inside `Int` when one value is at most 2^j and the other at most 2^k, with j + k at most 30, as when both are at most 32,768. A tighter bound on one of them, or a test just before it, can settle it"
+
+
+{-| For each product in `atoms`, each factor that is not a product itself
+and that `hypotheses` prove is its value in `model`, the product as that
+value times the other factor: exact, and linear (`m4-lemmas.md` §LM25). The
+solver's tests for the questions it asked, one for each such factor.
+-}
+fixedFactors : Array Formula -> Lin.Model -> Array String -> { facts : Array Formula, tests : Int }
+fixedFactors hypotheses model atoms =
+    let
+        at a =
+            Dict.get a model |> Maybe.withDefault BigInt.zero
+
+        fix product factor other acc =
+            if isProduct factor then
+                acc
+
+            else
+                let
+                    tried =
+                        F.validCounted hypotheses (F.eq (Lin.variable factor) (Lin.constant (at factor)))
+                in
+                when tried.verdict is
+                    F.Proved ->
+                        { facts = Array.pushLast (F.eq (Lin.variable product) (Lin.scale (at factor) (Lin.variable other))) acc.facts, tests = acc.tests + tried.tests }
+
+                    _ ->
+                        { acc | tests = acc.tests + tried.tests }
+    in
+    Array.foldl
+        (\a acc ->
+            when productFactors a is
+                Just f ->
+                    let
+                        withLeft =
+                            fix a f.left f.right acc
+                    in
+                    if Array.length withLeft.facts > Array.length acc.facts || f.left == f.right then
+                        withLeft
+
+                    else
+                        fix a f.right f.left withLeft
+
+                Nothing ->
+                    acc
+        )
+        { facts = [], tests = 0 }
+        atoms
 
 
 {-| For each product in `atoms`, its factors held to their values in `model`

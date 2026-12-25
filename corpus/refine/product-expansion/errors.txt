@@ -1,0 +1,33 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`gaussWrong` promises this of its result:
+
+    2 * sumTo n == n * n
+
+and I cannot show it here:
+
+77|         {}
+            ^^
+
+Here, with this value for its result, that is:
+
+    n * n == 2 * sumTo n
+
+What I know here:
+
+    0 <= n && n <= 1000    from the refinement on `n`
+    n /= 0                 from the test on line 69
+    (n - 1) * (n - 1) == 2 * sumTo (n - 1)
+        from the result refinement of `gaussWrong`
+    (n - 1 <= 0 && sumTo (n - 1) == 0)
+        || (0 < n - 1 && sumTo ((n - 1) - 1) + (n - 1) == sumTo (n - 1))
+        from the measure `sumTo`
+    (n <= 0 && sumTo n == 0) || (0 < n && sumTo (n - 1) + n == sumTo n)
+        from the measure `sumTo`
+
+With `n = 1`, `sumTo ((n - 1) - 1) = 0`, `sumTo (n - 1) = 0`, `sumTo (n - 1) =
+0` and `sumTo n = 1`, it is False.
+
+These values give `sumTo ((n - 1) - 1)`, `sumTo (n - 1)`, `sumTo n` results I do
+not check the calls can answer, so they may be values the program cannot have.
+

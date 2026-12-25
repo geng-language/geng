@@ -1,68 +1,3 @@
--- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
-
-`sumToFormula` promises this of its result:
-
-    2 * sumTo n == n * (n + 1)
-
-and I could not decide whether it holds here:
-
-64|         {}
-            ^^
-
-Here, with this value for its result, that is:
-
-    n * n + n == 2 * sumTo n
-
-What I know here:
-
-    0 <= n && n <= 1000    from the refinement on `n`
-    n == 0                 from the test on line 63
-    (n <= 0 && sumTo n == 0) || (0 < n && sumTo (n - 1) + n == sumTo n)
-        from the measure `sumTo`
-
-I cannot decide it: it is about a product of two values, and what I know of
-products does not settle it: two values at least 0 multiply to one at least 0, a
-row's cells end before the next row's begin, and a product stays inside `Int`
-when one value is at most 2^j and the other at most 2^k, with j + k at most 30,
-as when both are at most 32,768. A tighter bound on one of them, or a test just
-before it, can settle it.
-
-
--- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
-
-`sumToFormula` promises this of its result:
-
-    2 * sumTo n == n * (n + 1)
-
-and I could not decide whether it holds here:
-
-71|         {}
-            ^^
-
-Here, with this value for its result, that is:
-
-    n * n + n == 2 * sumTo n
-
-What I know here:
-
-    0 <= n && n <= 1000    from the refinement on `n`
-    n /= 0                 from the test on line 63
-    (n - 1) * (n - 1) + (n - 1) == 2 * sumTo (n - 1)
-        from the result refinement of `sumToFormula`
-    (n - 1 <= 0 && sumTo (n - 1) == 0)
-        || (0 < n - 1 && sumTo ((n - 1) - 1) + (n - 1) == sumTo (n - 1))
-        from the measure `sumTo`
-    (n <= 0 && sumTo n == 0) || (0 < n && sumTo (n - 1) + n == sumTo n)
-        from the measure `sumTo`
-
-I cannot decide it: it is about a product of two values, and what I know of
-products does not settle it: two values at least 0 multiply to one at least 0, a
-row's cells end before the next row's begin, and a product stays inside `Int`
-when one value is at most 2^j and the other at most 2^k, with j + k at most 30,
-as when both are at most 32,768. A tighter bound on one of them, or a test just
-before it, can settle it.
-
-
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
 `twiceWrong` promises this of its result:
@@ -92,10 +27,10 @@ can answer, so they may be values the program cannot have.
 This call relies on what `forever` promises of its result, inside a recursion
 through it that I cannot show ends:
 
-93|     1 + forever n
+94|     1 + forever n
             ^^^^^^^^^
 
-The reason: nothing is shown to go down on the way round through forever 93:9.
+The reason: nothing is shown to go down on the way round through forever 94:9.
 
 A recursion that never answers could promise anything, and a promise about an
 argument would hold after the call whether or not it answered. Make something go

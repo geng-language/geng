@@ -11873,12 +11873,20 @@ the way to build the first Geng-written compiler from source.
 - [x] **The standard library's axioms** (`m4-lemmas.md` §LM20, Dbee18):
       `Set.memberCounts` and `Dict.memberCounts` as `@lemma @trusted`.
       Closed on `proofs` by §LM21.
-- [ ] **A product of sums is not expanded** (`m4-lemmas.md` §LM19):
+- [x] **A product of sums is not expanded** (`m4-lemmas.md` §LM19):
       `sumToFormula`, `2 * sumTo n == n * (n + 1)`, is undecided in
       `corpus/refine/recursive-measures`, since its hypothesis holds
       `(n - 1) * (n - 1)` and the checker cannot relate that to `n * n`.
       Expanding a product whose factors are sums into products of atoms is
-      what it needs.
+      what it needs. Closed on `proofs` by §LM25: a code sum's product, and
+      a product with a factor the hypotheses fix (Dbee21).
+- [ ] **A product of three values is not multiplied out** (`m4-lemmas.md`
+      §LM25): a sum of cubes needs `n * n * n`.
+- [ ] **A counterexample shows two atoms with the same text**
+      (`m4-lemmas.md` §LM25): `sumTo (n - 1) = 0` twice, for the sum code
+      computed and the predicate's `n - 1`.
+- [ ] **The oracle gate was not run on §LM25** (`m4-lemmas.md` §LM25):
+      Beelink1's devbox has no `z3`; `fixedFactors` adds solver questions.
 - [x] **A recursive measure of a custom type, or answering a `Bool`**
       (`m4-lemmas.md` §LM19, Dbee16): only a measure of one `Int` answering
       an `Int` could call itself. Closed on `proofs` by §LM23.

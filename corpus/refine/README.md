@@ -55,6 +55,11 @@ by that call.
 in predicates and in code, lemmas and results proved with them, a wrong
 constant refused, and a call on a list the program wrote read to its end.
 
+`product-expansion/` holds products of sums multiplied out (`docs/m4-lemmas.md`
+§LM25): of a predicate's sums and of the sums code computed, and a product
+with a factor the hypotheses fix, so that Gauss's formula is proved by
+induction and a wrong one refused.
+
 `recursive-measures/` holds a measure of an `Int` that calls itself and
 lemmas about it proved by induction (`docs/m4-lemmas.md` §LM19): two
 proved, one refused at its base case, one undecided for want of expanding a

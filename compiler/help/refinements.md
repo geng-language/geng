@@ -264,6 +264,12 @@ twiceIsDouble n =
         {}
 ```
 
+A product in the fact is multiplied out where it meets the hypothesis: for
+`2 * sumTo n == n * (n + 1)`, with `sumTo` adding `n` to `sumTo (n - 1)`,
+the hypothesis at `n - 1` is about `(n - 1) * (n - 1)`, which is
+`n * n - 2 * n + 1`, and the base case's `n == 0` makes `n * n` 0, so both
+are proved.
+
 Over a custom type the induction follows the value's shape, a hypothesis
 for each part:
 
@@ -1012,7 +1018,11 @@ product: two values at least 0 multiply to one at least 0; a row's cells
 end before the next row's begin, `y < rows` giving
 `y * cols + cols <= rows * cols`; and two products of equal values are
 equal, in either order, so that a record a helper gives back with the same
-`rows` and `cols` keeps its cells' length `rows * cols`. That is what a
+`rows` and `cols` keeps its cells' length `rows * cols`. A product of sums
+is multiplied out, `(n - 1) * (n + 2)` being `n * n + n - 2`, in a
+predicate and of the sums code computed; and a product one of whose values
+is known to be one number is that number times the other, `n * m` being
+`3 * m` after `n == 3`. A product of three values is not multiplied out. That is what a
 grid kept in one flat array needs:
 
 ```geng

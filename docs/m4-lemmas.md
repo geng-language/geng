@@ -5,7 +5,7 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee20. Section numbers are `LM`. Built since: the
+Decisions are Dbee1 to Dbee21. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
@@ -15,7 +15,8 @@ itself, and lemmas about it proved by induction. §LM20 builds `@lemma`
 itself, with its answer written `({} where P)`. §LM21 writes the standard
 library's first axioms. §LM22 shows a measure's arithmetic at the call
 that owes it. §LM23 lets a measure of a custom type call
-itself. §LM24 lets a measure take several arguments.
+itself. §LM24 lets a measure take several arguments. §LM25 multiplies a product
+of sums out, so that Gauss's formula is proved by induction.
 
 ## LM1 · The answer
 
@@ -1102,7 +1103,8 @@ shown. A product's factors that are sums are now in parentheses, `(n - 1) *
 - `sumToFormula` (`2 * sumTo n == n * (n + 1)`) is undecided. The
   hypothesis holds `(n - 1) * (n - 1)`, and the checker does not expand a
   product of sums, so it cannot relate that to `n * n`. That is in the
-  register. It is the checker's arithmetic, not the unfolding;
+  register. It is the checker's arithmetic, not the unfolding. §LM25
+  proves it, and finds the cause was elsewhere;
 - `forever` is refused.
 
 **Not yet:**
@@ -1456,6 +1458,68 @@ sumFrom lo hi =
 - Several arguments to another module's measure.
 - Names such as `the constructor at 89:64.Cons.0.head` in the lines of a
   call read through a value the program wrote.
+
+## LM25 · A product of sums, multiplied out
+
+§LM19 left `2 * sumTo n == n * (n + 1)` undecided, in both of its cases.
+The register blamed a missing expansion. That was half right:
+- a predicate's product of sums was already multiplied out
+  (`Arith.multiply`). `(n - 1) * (n - 1) == n * n - 2 * n + 1` was
+  proved, and so was the step case written as a parameter's refinement;
+- the hypothesis came from the recursive call `sumToFormula (n - 1)`,
+  where `n - 1` is a sum the code computed, an atom `s` of its own with
+  `s == n - 1` its exact value. The result refinement read at that call is
+  about `s * s`, which nothing related to `n * n`;
+- the base case is a different gap. `n == 0` says nothing of `n * n`,
+  which is a value of its own.
+
+**What changed** (`Check/Goals.geng`):
+- **A product whose factor is a sum with an exact value is that value
+  multiplied out** (`expansionOf`). When a question's cone reaches
+  `s * s`, it also holds `s * s == n * n - 2 * n + 1`, and reaches the
+  atoms that fact names. It holds wherever the sum's definition does, and
+  the cone keeps that definition beside it. A product of more than two
+  values is still not multiplied out: `multiply` refuses it, and a
+  predicate's `a * b * c` is refused before (`NONLINEAR REFINEMENT`).
+- **A product one of whose factors the hypotheses fix is that value times
+  the other** (`fixedFactors`, Dbee21). A goal refuted by a model whose
+  products are not its factors' products asks, of each factor, whether
+  the hypotheses prove it is its value in that model. Each one that is
+  proved gives `p == c * other`, which is exact and linear, and the goal is
+  asked again with them.
+
+- **Dbee21 · A factor the hypotheses fix proves a product's value, and is
+  asked only of a model that breaks a product.** Claude's, for Gilbert to
+  see. Before, a model whose products were wrong was only pinned
+  (TO19.4, §WR65), which looks for a real counterexample and never proves.
+  The new question is one solver call for each factor of each product,
+  asked only after a goal is refuted by such a model. A goal proved
+  without products, or refuted by a model whose products hold, asks
+  nothing new. The fact it adds holds of the integers. No other recording
+  moved (`refine` gate).
+
+**What it measured** (`corpus/refine/product-expansion`, and
+`corpus/refine/recursive-measures` again):
+- `sumToFormula`, here `gauss`, is proved by induction, both cases;
+- `gaussWrong` (`2 * sumTo n == n * n`) is refused at `n = 1`;
+- `expand` (`(n - 1) * (n + 2) == n * n + n - 2`), `zeroSquare` (after
+  `n == 0`, `n * n == 0`) and `fixed` (after `n == 3`, `n * m <= 15` for
+  `m <= 5`, and `n * n == 9`) are proved;
+- `restated`, the result of `gauss (n - 1)` restated, is proved, where it
+  was undecided;
+- `fixedProduct` (`(k + 1) * k` in code is `k * k + k`) is proved;
+- of the refine gate's 146 cases before it, only `recursive-measures`
+  moved, as above.
+
+The oracle gate, which holds the solver to Z3, could not run on Beelink1:
+there is no `z3` in its devbox here (D803). It has not been run on this
+change.
+
+**Not yet:**
+- A product of three values, `n * n * n`, as a sum of cubes would need.
+- A counterexample shows `sumTo (n - 1) = 0` twice: once for the sum code
+  computed and once for the predicate's `n - 1`, two atoms with the same
+  text.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
