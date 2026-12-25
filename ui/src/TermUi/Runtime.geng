@@ -54,7 +54,17 @@ type alias State msg =
     , widgets : Dict String Kept
     , order : Array String
     , frame : Frame msg
+    , grab : Maybe Grab
     }
+
+
+{-| What a left press started, which the moves that follow go to wherever
+the pointer is, until the button is let go: a selection in an input, from
+where it was pressed, or a scrollbar's thumb, pressed at a row when the
+content's top was at `top`. -}
+type Grab
+    = Selecting { id : String, anchor : Int }
+    | Dragging { id : String, row : Int, top : Int }
 
 
 type alias Kept =
@@ -64,7 +74,7 @@ type alias Kept =
 type Widget
     = Offset Int
     | Highlight { highlight : Int, top : Int }
-    | Caret { caret : Int, anchor : Int, value : String }
+    | Caret { caret : Int, anchor : Int, value : String, start : Int }
 
 
 {-| What the last frame drew, for `handle`. -}
@@ -88,21 +98,32 @@ type alias Focusable msg =
 
 type Builtin msg
     = Plain
-    | ListKeys { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int }
+    | ListKeys { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int, top : Int }
     | ScrollKeys { content : Int, view : Int, top : Int }
     | InputKeys (InputState msg)
 
 
 type alias InputState msg =
-    { config : Internal.InputConfig msg, caret : Int, anchor : Int }
+    { config : Internal.InputConfig msg, caret : Int, anchor : Int, start : Int }
 
 
 type alias Click msg =
     { rect : Rect
     , msg : Maybe msg
     , focus : Maybe String
-    , item : Maybe { index : Int, focusable : Focusable msg }
+    , part : Part msg
     }
+
+
+{-| What a press on a click's place does besides focusing and its message:
+nothing more; select or activate a list's row; put an input's cursor at the
+character pressed, `start` being the first character the input shows from
+column `x`; or page or grab a scrollbar whose first row is `row`. -}
+type Part msg
+    = Whole
+    | Row { index : Int, focusable : Focusable msg }
+    | Chars { focusable : Focusable msg, x : Int, width : Int, start : Int }
+    | Bar { focusable : Focusable msg, row : Int, bar : { content : Int, view : Int, top : Int } }
 
 
 {-| Where the wheel goes: the last drawn under the pointer takes it, and a
@@ -125,6 +146,7 @@ init =
         , widgets = Dict.empty
         , order = []
         , frame = emptyFrame
+        , grab = Nothing
         }
 
 
@@ -257,6 +279,24 @@ draw size screen (Runtime state) =
                 , controlled = screen.focus /= Nothing
                 , focused = nowFocused
                 }
+            , grab =
+                when state.grab is
+                    Just (Selecting g) ->
+                        if Dict.member g.id placed.seen then
+                            state.grab
+
+                        else
+                            Nothing
+
+                    Just (Dragging g) ->
+                        if Dict.member g.id placed.seen then
+                            state.grab
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
             }
     , buffer = buffer
     , cursor = Maybe.andThen (\id -> Dict.get id placed.carets) nowFocused
@@ -408,7 +448,7 @@ place state context rect node acc =
                                             Rect.intersect context.clip (occupied rect entry.value)
                                     in
                                     { inner
-                                        | clicks = Array.pushLast { rect = over, msg = Nothing, focus = Nothing, item = Nothing } inner.clicks
+                                        | clicks = Array.pushLast { rect = over, msg = Nothing, focus = Nothing, part = Whole } inner.clicks
                                         , wheels = Array.pushLast { rect = over, target = WheelCovered } inner.wheels
                                     }
                         in
@@ -664,7 +704,7 @@ placeHandled state context rect h acc =
                     next =
                         withFocus.acc
                 in
-                { next | clicks = Array.pushLast { rect = visible, msg = h.onClick, focus = withFocus.focus, item = Nothing } next.clicks }
+                { next | clicks = Array.pushLast { rect = visible, msg = h.onClick, focus = withFocus.focus, part = Whole } next.clicks }
 
             else
                 withFocus.acc
@@ -739,7 +779,7 @@ placeList state context rect l acc =
             Rect.intersect context.clip rect
 
         focusable =
-            { id = l.id, chain = context.chain, builtin = ListKeys { config = l, count = count, view = view, highlight = highlight } }
+            { id = l.id, chain = context.chain, builtin = ListKeys { config = l, count = count, view = view, highlight = highlight, top = top } }
 
         drawn =
             Array.foldl
@@ -766,7 +806,7 @@ placeList state context rect l acc =
 
                                 withClick =
                                     if claimed.first then
-                                        { filled | clicks = Array.pushLast { rect = Rect.intersect context.clip rowRect, msg = Nothing, focus = Just l.id, item = Just { index = index, focusable = focusable } } filled.clicks }
+                                        { filled | clicks = Array.pushLast { rect = Rect.intersect context.clip rowRect, msg = Nothing, focus = Just l.id, part = Row { index = index, focusable = focusable } } filled.clicks }
 
                                     else
                                         filled
@@ -802,7 +842,7 @@ placeList state context rect l acc =
 
         withBar =
             if barred then
-                scrollbarOps context { column = Rect.right rect - 1, row = rect.y } { content = count, view = view, top = top } drawn
+                barClick context claimed.first focusable { column = Rect.right rect - 1, row = rect.y } { content = count, view = view, top = top } (scrollbarOps context { column = Rect.right rect - 1, row = rect.y } { content = count, view = view, top = top } drawn)
 
             else
                 drawn
@@ -826,27 +866,14 @@ scrollbarOps context at s acc =
         plain =
             Style.plain
 
+        placed =
+            thumbOf s
+
         thumb =
-            clamp 1 s.view ((s.view * s.view) // max 1 s.content)
-
-        travel =
-            s.view - thumb
-
-        most =
-            max 1 (s.content - s.view)
-
-        rounded =
-            (s.top * travel + most // 2) // most
+            placed.height
 
         thumbTop =
-            if s.top <= 0 then
-                0
-
-            else if s.top >= most then
-                travel
-
-            else
-                clamp (min 1 travel) (max 0 (travel - 1)) rounded
+            placed.top
     in
     Array.foldl
         (\r inner ->
@@ -868,6 +895,57 @@ scrollbarOps context at s acc =
         )
         acc
         (Array.range 0 (s.view - 1))
+
+
+{-| Where a scrollbar's thumb is, in rows from the bar's first, and how
+tall: as tall as the part shown and as far down, at an end only when the
+content is scrolled to it. -}
+thumbOf : { content : Int, view : Int, top : Int } -> { top : Int, height : Int }
+thumbOf s =
+    let
+        thumb =
+            clamp 1 s.view ((s.view * s.view) // max 1 s.content)
+
+        travel =
+            s.view - thumb
+
+        most =
+            max 1 (s.content - s.view)
+
+        rounded =
+            (s.top * travel + most // 2) // most
+    in
+    { top =
+        if s.top <= 0 then
+            0
+
+        else if s.top >= most then
+            travel
+
+        else
+            clamp (min 1 travel) (max 0 (travel - 1)) rounded
+    , height = thumb
+    }
+
+
+{-| A scrollbar's column as a click of its own, over its node's, so that a
+press on it pages or grabs the thumb. -}
+barClick : Context msg -> Bool -> Focusable msg -> { column : Int, row : Int } -> { content : Int, view : Int, top : Int } -> Acc msg -> Acc msg
+barClick context first focusable at bar acc =
+    if first then
+        { acc
+            | clicks =
+                Array.pushLast
+                    { rect = Rect.intersect context.clip { x = at.column, y = at.row, width = 1, height = bar.view }
+                    , msg = Nothing
+                    , focus = Just focusable.id
+                    , part = Bar { focusable = focusable, row = at.row, bar = bar }
+                    }
+                    acc.clicks
+        }
+
+    else
+        acc
 
 
 placeScroll : State msg -> Context msg -> Rect -> { id : String, keep : Bool, scrollbar : Bool, child : Node msg } -> Acc msg -> Acc msg
@@ -937,7 +1015,7 @@ placeScroll state context rect s acc =
 
         withBar =
             if barred then
-                scrollbarOps context { column = Rect.right rect - 1, row = rect.y } { content = content, view = rect.height, top = top } drawn
+                barClick context claimed.first focusable { column = Rect.right rect - 1, row = rect.y } { content = content, view = rect.height, top = top } (scrollbarOps context { column = Rect.right rect - 1, row = rect.y } { content = content, view = rect.height, top = top } drawn)
 
             else
                 drawn
@@ -945,7 +1023,7 @@ placeScroll state context rect s acc =
     if claimed.first then
         { withBar
             | focusables = Array.pushLast focusable withBar.focusables
-            , clicks = Array.pushFirst { rect = visible, msg = Nothing, focus = Just s.id, item = Nothing } withBar.clicks
+            , clicks = Array.pushFirst { rect = visible, msg = Nothing, focus = Just s.id, part = Whole } withBar.clicks
             , widgets = Dict.set s.id { widget = Offset top, keep = s.keep } withBar.widgets
         }
 
@@ -963,17 +1041,17 @@ placeInput state context rect i acc =
             String.toArray i.value
 
         atEnd =
-            { caret = Array.length chars, anchor = Array.length chars }
+            { caret = Array.length chars, anchor = Array.length chars, start = 0 }
 
         old =
             if claimed.first then
                 when oldWidget state i.id is
                     Just (Caret c) ->
                         if c.value == i.value then
-                            { caret = c.caret, anchor = c.anchor }
+                            { caret = c.caret, anchor = c.anchor, start = c.start }
 
                         else
-                            { caret = c.caret, anchor = c.caret }
+                            { caret = c.caret, anchor = c.caret, start = c.start }
 
                     _ ->
                         atEnd
@@ -997,7 +1075,7 @@ placeInput state context rect i acc =
             rect.width
 
         start =
-            firstShown width chars caret
+            shownFrom width chars caret old.start
 
         shown =
             String.fromArray (Array.slice start (Array.length chars) chars)
@@ -1033,13 +1111,13 @@ placeInput state context rect i acc =
                 typed
 
         focusable =
-            { id = i.id, chain = context.chain, builtin = InputKeys { config = i, caret = caret, anchor = anchor } }
+            { id = i.id, chain = context.chain, builtin = InputKeys { config = i, caret = caret, anchor = anchor, start = start } }
     in
     if claimed.first then
         { written
             | focusables = Array.pushLast focusable written.focusables
-            , clicks = Array.pushLast { rect = { visible | height = min 1 visible.height }, msg = Nothing, focus = Just i.id, item = Nothing } written.clicks
-            , widgets = Dict.set i.id { widget = Caret { caret = caret, anchor = anchor, value = i.value }, keep = i.keep } written.widgets
+            , clicks = Array.pushLast { rect = { visible | height = min 1 visible.height }, msg = Nothing, focus = Just i.id, part = Chars { focusable = focusable, x = rect.x, width = width, start = start } } written.clicks
+            , widgets = Dict.set i.id { widget = Caret { caret = caret, anchor = anchor, value = i.value, start = start }, keep = i.keep } written.widgets
             , carets =
                 if Rect.contains { column = caretColumn, row = rect.y } context.clip || caretColumn == Rect.right rect then
                     Dict.set i.id { column = min caretColumn (Rect.right rect - 1), row = rect.y, shape = AnsiCursor.Bar { blinking = True } } written.carets
@@ -1052,15 +1130,22 @@ placeInput state context rect i acc =
         written
 
 
-{-| The first character shown, so that the caret is inside the width with
-room for itself. -}
-firstShown : Int -> Array Char -> Int -> Int
-firstShown width chars caret =
-    if Buffer.measure (String.fromArray (Array.slice 0 caret chars)) < width then
-        0
+{-| The first character shown: where it was, so that the text stays put
+under a caret moved or a pointer pressed, unless the caret has gone left of
+it, or so far right that it and room for itself are not inside the width,
+when it moves just far enough; and never so far right that the width has
+room left after the text's end. -}
+shownFrom : Int -> Array Char -> Int -> Int -> Int
+shownFrom width chars caret was =
+    let
+        from =
+            clamp 0 caret (min was (firstShownFrom width chars (Array.length chars) 0))
+    in
+    if Buffer.measure (String.fromArray (Array.slice from caret chars)) < width then
+        from
 
     else
-        firstShownFrom width chars caret 0
+        firstShownFrom width chars caret from
 
 
 firstShownFrom : Int -> Array Char -> Int -> Int -> Int
@@ -1481,6 +1566,7 @@ builtinKey key entry state =
                                             else
                                                 to
                                         , value = i.config.value
+                                        , start = i.start
                                         }
                                     )
                                     state
@@ -1579,7 +1665,7 @@ replaceSelection typed i =
 
 edit : String -> InputState msg -> { value : String, caret : Int } -> State msg -> Handled msg
 edit id i next state =
-    { runtime = Runtime (setWidget id (Caret { caret = next.caret, anchor = next.caret, value = next.value }) state)
+    { runtime = Runtime (setWidget id (Caret { caret = next.caret, anchor = next.caret, value = next.value, start = i.start }) state)
     , messages =
         if next.value /= i.config.value then
             [ i.config.onInput next.value ]
@@ -1590,7 +1676,7 @@ edit id i next state =
     }
 
 
-select : String -> { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int } -> Int -> State msg -> Handled msg
+select : String -> { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int, top : Int } -> Int -> State msg -> Handled msg
 select id l n state =
     let
         told =
@@ -1626,10 +1712,13 @@ scrollTo id s n state =
 
 
 handleMouse : Ansi.Event.MouseEvent -> State msg -> Handled msg
-handleMouse mouse state =
+handleMouse mouse held =
     let
         at =
             { column = mouse.x, row = mouse.y }
+
+        state =
+            { held | grab = Nothing }
 
         nothing =
             { runtime = Runtime state, messages = [], unhandled = Nothing }
@@ -1640,7 +1729,7 @@ handleMouse mouse state =
                 LeftButton ->
                     when Array.findLast (\c -> Rect.contains at c.rect) state.frame.clicks is
                         Just found ->
-                            click found.value state
+                            press found.value at state
 
                         Nothing ->
                             nothing
@@ -1654,12 +1743,22 @@ handleMouse mouse state =
                 _ ->
                     nothing
 
-        _ ->
+        MouseMoved ->
+            when held.grab is
+                Just grab ->
+                    drag grab at held
+
+                Nothing ->
+                    { runtime = Runtime held, messages = [], unhandled = Nothing }
+
+        MouseReleased ->
             nothing
 
 
-click : Click msg -> State msg -> Handled msg
-click c state =
+{-| A left press: focus what it is on, then what its part does, then its
+message. -}
+press : Click msg -> { column : Int, row : Int } -> State msg -> Handled msg
+press c at state =
     let
         focusing =
             when c.focus is
@@ -1672,9 +1771,12 @@ click c state =
         (Runtime afterFocus) =
             focusing.runtime
 
+        unchanged =
+            { runtime = Runtime afterFocus, messages = [], unhandled = Nothing }
+
         picked =
-            when c.item is
-                Just item ->
+            when c.part is
+                Row item ->
                     when item.focusable.builtin is
                         ListKeys l ->
                             if item.index == l.highlight then
@@ -1693,10 +1795,50 @@ click c state =
                                 select item.focusable.id l item.index afterFocus
 
                         _ ->
-                            { runtime = Runtime afterFocus, messages = [], unhandled = Nothing }
+                            unchanged
 
-                Nothing ->
-                    { runtime = Runtime afterFocus, messages = [], unhandled = Nothing }
+                Chars field ->
+                    when field.focusable.builtin is
+                        InputKeys i ->
+                            let
+                                caret =
+                                    charAt field (String.toArray i.config.value) at.column
+                            in
+                            { runtime =
+                                Runtime
+                                    (setWidget field.focusable.id
+                                        (Caret { caret = caret, anchor = caret, value = i.config.value, start = field.start })
+                                        { afterFocus | grab = Just (Selecting { id = field.focusable.id, anchor = caret }) }
+                                    )
+                            , messages = []
+                            , unhandled = Nothing
+                            }
+
+                        _ ->
+                            unchanged
+
+                Bar b ->
+                    let
+                        thumb =
+                            thumbOf b.bar
+
+                        row =
+                            at.row - b.row
+                    in
+                    if row < thumb.top then
+                        pageTrack b.focusable -1 afterFocus
+
+                    else if row >= thumb.top + thumb.height then
+                        pageTrack b.focusable 1 afterFocus
+
+                    else
+                        { runtime = Runtime { afterFocus | grab = Just (Dragging { id = b.focusable.id, row = at.row, top = b.bar.top }) }
+                        , messages = []
+                        , unhandled = Nothing
+                        }
+
+                Whole ->
+                    unchanged
     in
     { runtime = picked.runtime
     , messages =
@@ -1709,6 +1851,165 @@ click c state =
                     Nothing ->
                         []
                )
+    , unhandled = Nothing
+    }
+
+
+{-| The character a column is on in an input, counted in cells from the
+first shown: the caret goes before it, and at the end past the value's end.
+A column left of the input is its first character shown, and one right of
+it the character in its last column, so a drag out of it does not scroll
+it. -}
+charAt : { focusable : Focusable msg, x : Int, width : Int, start : Int } -> Array Char -> Int -> Int
+charAt field chars column =
+    charFrom chars (clamp 0 (max 0 (field.width - 1)) (column - field.x)) field.start 0
+
+
+charFrom : Array Char -> Int -> Int -> Int -> Int
+charFrom chars offset index used =
+    when Array.get index chars is
+        Just c ->
+            let
+                cells =
+                    Buffer.measure (String.fromChar c)
+            in
+            if offset < used + cells then
+                index
+
+            else
+                charFrom chars offset (index + 1) (used + cells)
+
+        Nothing ->
+            index
+
+
+{-| A scrollbar's track pressed above or below its thumb: Page Up or Page
+Down, as the keys are on its node. -}
+pageTrack : Focusable msg -> Int -> State msg -> Handled msg
+pageTrack focusable direction state =
+    when focusable.builtin is
+        ListKeys l ->
+            select focusable.id l (clamp 0 (max 0 (l.count - 1)) (l.highlight + direction * max 1 (l.view - 1))) state
+
+        ScrollKeys s ->
+            scrollTo focusable.id s (s.top + direction * max 1 (s.view - 1)) state
+
+        _ ->
+            { runtime = Runtime state, messages = [], unhandled = Nothing }
+
+
+{-| A move while a press is held: to the grab, wherever the pointer is,
+read against the frame drawn last. A grab whose node that frame did not
+draw is let go. -}
+drag : Grab -> { column : Int, row : Int } -> State msg -> Handled msg
+drag grab at state =
+    let
+        dropped =
+            { runtime = Runtime { state | grab = Nothing }, messages = [], unhandled = Nothing }
+    in
+    when grab is
+        Selecting g ->
+            when Array.findLast (\c -> isCharsOf g.id c.part) state.frame.clicks is
+                Just found ->
+                    when found.value.part is
+                        Chars field ->
+                            when field.focusable.builtin is
+                                InputKeys i ->
+                                    { runtime =
+                                        Runtime
+                                            (setWidget g.id
+                                                (Caret { caret = charAt field (String.toArray i.config.value) at.column, anchor = g.anchor, value = i.config.value, start = field.start })
+                                                state
+                                            )
+                                    , messages = []
+                                    , unhandled = Nothing
+                                    }
+
+                                _ ->
+                                    dropped
+
+                        _ ->
+                            dropped
+
+                Nothing ->
+                    dropped
+
+        Dragging g ->
+            when Array.findLast (\c -> isBarOf g.id c.part) state.frame.clicks is
+                Just found ->
+                    when found.value.part is
+                        Bar b ->
+                            let
+                                moved =
+                                    (at.row - g.row) * b.bar.content
+
+                                rows =
+                                    if moved >= 0 then
+                                        (moved + b.bar.view // 2) // max 1 b.bar.view
+
+                                    else
+                                        -((-moved + b.bar.view // 2) // max 1 b.bar.view)
+                            in
+                            when b.focusable.builtin is
+                                ListKeys l ->
+                                    listTo g.id l (g.top + rows) state
+
+                                ScrollKeys s ->
+                                    scrollTo g.id s (g.top + rows) state
+
+                                _ ->
+                                    dropped
+
+                        _ ->
+                            dropped
+
+                Nothing ->
+                    dropped
+
+
+isCharsOf : String -> Part msg -> Bool
+isCharsOf id part =
+    when part is
+        Chars field ->
+            field.focusable.id == id
+
+        _ ->
+            False
+
+
+isBarOf : String -> Part msg -> Bool
+isBarOf id part =
+    when part is
+        Bar b ->
+            b.focusable.id == id
+
+        _ ->
+            False
+
+
+{-| A list scrolled to a top by its thumb: the highlight moves as far as
+the top does, so it stays on its row. -}
+listTo : String -> { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int, top : Int } -> Int -> State msg -> Handled msg
+listTo id l wanted state =
+    let
+        top =
+            clamp 0 (max 0 (l.count - l.view)) wanted
+
+        highlight =
+            clamp 0 (max 0 (l.count - 1)) (l.highlight + top - l.top)
+    in
+    { runtime = Runtime (setWidget id (Highlight { highlight = highlight, top = top }) state)
+    , messages =
+        when l.config.onSelect is
+            Just toMsg ->
+                if highlight /= l.highlight then
+                    [ toMsg highlight ]
+
+                else
+                    []
+
+            Nothing ->
+                []
     , unhandled = Nothing
     }
 

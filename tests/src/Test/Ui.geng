@@ -80,6 +80,16 @@ clickAt x y =
     Mouse { action = MousePressed, button = LeftButton, mods = noMods, x = x, y = y }
 
 
+moveTo : Int -> Int -> Event
+moveTo x y =
+    Mouse { action = MouseMoved, button = LeftButton, mods = noMods, x = x, y = y }
+
+
+releaseAt : Int -> Int -> Event
+releaseAt x y =
+    Mouse { action = MouseReleased, button = LeftButton, mods = noMods, x = x, y = y }
+
+
 wheelAt : MouseButton -> Int -> Int -> Event
 wheelAt button x y =
     Mouse { action = MousePressed, button = button, mods = noMods, x = x, y = y }
@@ -757,6 +767,186 @@ mouseTests =
         Expect.equal [ "select 1", "select 2", "select 1" ]
             (simulate size10x3 ignore (listView Nothing False) {} [ wheelAt WheelDown 1 1, wheelAt WheelDown 1 1, wheelAt WheelUp 1 1 ]).messages
     ]
+        ++ inputMouseTests
+        ++ barMouseTests
+
+
+{-| What an input holds after these events and then typing X. -}
+typedAfter : String -> Array Event -> String
+typedAfter value events =
+    (simulate size10x3 inputUpdate inputView value (events ++ [ typed 'X' ])).model
+
+
+inputMouseTests : Array (Test {})
+inputMouseTests =
+    [ pure "a press in an input puts its cursor before the character pressed, and at the end past the value's end" <| \_ ->
+        Expect.equal { first = "Xhello", middle = "heXllo", last = "hellXo", past = "helloX" }
+            { first = typedAfter "hello" [ clickAt 0 0 ]
+            , middle = typedAfter "hello" [ clickAt 2 0 ]
+            , last = typedAfter "hello" [ clickAt 4 0 ]
+            , past = typedAfter "hello" [ clickAt 8 0 ]
+            }
+    , pure "a press on either half of a wide character puts the cursor before it" <| \_ ->
+        Expect.equal { left = "aX中b", right = "aX中b", after = "a中Xb" }
+            { left = typedAfter "a中b" [ clickAt 1 0 ]
+            , right = typedAfter "a中b" [ clickAt 2 0 ]
+            , after = typedAfter "a中b" [ clickAt 3 0 ]
+            }
+    , pure "a press in a scrolled input counts from the first character shown, and the text stays where it is" <| \_ ->
+        let
+            pressed =
+                simulate size10x3 inputUpdate inputView "abcdefghijklmno" [ clickAt 0 0 ]
+        in
+        Expect.equal { before = "ghijklmno ", after = "ghijklmno ", typed = "abcdefXghijklmno" }
+            { before = Maybe.withDefault "" (Array.first (shown size10x3 inputView (simulate size10x3 inputUpdate inputView "abcdefghijklmno" [])))
+            , after = Maybe.withDefault "" (Array.first (shown size10x3 inputView pressed))
+            , typed = typedAfter "abcdefghijklmno" [ clickAt 0 0 ]
+            }
+    , pure "Left and Right move an input's cursor without moving its text, until the cursor passes an edge" <| \_ ->
+        let
+            row events =
+                Maybe.withDefault "" (Array.first (shown size10x3 inputView (simulate size10x3 inputUpdate inputView "abcdefghijklmno" events)))
+        in
+        Expect.equal { left = "ghijklmno ", pastLeft = "fghijklmno", backAtEnd = "ghijklmno " }
+            { left = row [ press Left, press Left, press Left ]
+            , pastLeft = row (Array.repeat 10 (press Left))
+            , backAtEnd = row [ press Home, press End ]
+            }
+    , pure "Backspace at the end of a scrolled input brings in the text before it" <| \_ ->
+        Expect.equal "fghijklmn "
+            (Maybe.withDefault "" (Array.first (shown size10x3 inputView (simulate size10x3 inputUpdate inputView "abcdefghijklmno" [ press Backspace ]))))
+    , pure "a drag in an input selects from where it was pressed, either way" <| \_ ->
+        Expect.equal { right = "hXlo", left = "hXo", back = "hXllo" }
+            { right = typedAfter "hello" [ clickAt 1 0, moveTo 3 0 ]
+            , left = typedAfter "hello" [ clickAt 4 0, moveTo 1 0 ]
+            , back = typedAfter "hello" [ clickAt 1 0, moveTo 4 0, moveTo 2 0 ]
+            }
+    , pure "a drag past an input's edges stops at the first and last characters shown" <| \_ ->
+        Expect.equal { pastRight = "X", pastLeft = "Xo", scrolledRight = "abcdefghiX", scrolledLeft = "abcdefXo", longerRight = "abcXjklmno" }
+            { pastRight = typedAfter "hello" [ clickAt 0 0, moveTo 30 0 ]
+            , pastLeft = typedAfter "hello" [ clickAt 4 0, moveTo -3 2 ]
+            , scrolledRight = typedAfter "abcdefghijklmno" [ clickAt 3 0, moveTo 30 0 ]
+            , scrolledLeft = typedAfter "abcdefghijklmno" [ clickAt 8 0, moveTo 0 0 ]
+            , longerRight = typedAfter "abcdefghijklmno" [ press Home, clickAt 3 0, moveTo 30 0 ]
+            }
+    , pure "a release ends a drag, and a move after it selects nothing" <| \_ ->
+        Expect.equal "Xello" (typedAfter "hello" [ clickAt 0 0, moveTo 1 0, releaseAt 1 0, moveTo 4 0 ])
+    , pure "a press while a drag is held starts again from it" <| \_ ->
+        Expect.equal { pressed = "hellXo", moved = "hXo" }
+            { pressed = typedAfter "hello" [ clickAt 0 0, moveTo 2 0, clickAt 4 0 ]
+            , moved = typedAfter "hello" [ clickAt 0 0, moveTo 2 0, clickAt 4 0, moveTo 1 0 ]
+            }
+    , pure "a drag whose input a frame did not draw is let go, though the input comes back" <| \_ ->
+        let
+            view shown_ =
+                TermUi.screen
+                    (if shown_ then
+                        TermUi.keep (TermUi.input "i" { value = "hello", placeholder = "", onInput = \v -> "input " ++ v, onSubmit = Nothing, style = Style.plain })
+
+                     else
+                        TermUi.text "gone"
+                    )
+
+            step event runtime =
+                (Runtime.handle event runtime).runtime
+
+            drawn shown_ runtime =
+                (Runtime.draw size10x3 (view shown_) runtime).runtime
+
+            final =
+                Runtime.init
+                    |> drawn True
+                    |> step (clickAt 1 0)
+                    |> drawn True
+                    |> drawn False
+                    |> drawn True
+                    |> step (moveTo 4 0)
+                    |> drawn True
+        in
+        Expect.equal [ "input hXello" ] (Runtime.handle (typed 'X') final).messages
+    , pure "a drag in an input sends no message, since the value is the same" <| \_ ->
+        Expect.equal [] (simulate size10x3 inputUpdate inputView "hello" [ clickAt 0 0, moveTo 3 0, releaseAt 3 0 ]).messages
+    ]
+
+
+barredScroll : {} -> Screen String
+barredScroll _ =
+    TermUi.screen (TermUi.scrollbar (TermUi.scroll "s" (TermUi.text (String.join "\n" (Array.map (\i -> "line " ++ String.fromInt i) (Array.range 0 9))))))
+
+
+barredList : {} -> Screen String
+barredList _ =
+    TermUi.screen
+        (TermUi.scrollbar
+            (TermUi.list "l"
+                { items = items 5
+                , selected = Nothing
+                , onSelect = Just (\i -> "select " ++ String.fromInt i)
+                , onActivate = Just (\i -> "activate " ++ String.fromInt i)
+                , highlight = inverse
+                }
+            )
+        )
+
+
+firstRow : (model -> Screen String) -> Sim model -> String
+firstRow view sim =
+    Maybe.withDefault "" (Array.first (shown size10x3 view sim))
+
+
+barMouseTests : Array (Test {})
+barMouseTests =
+    [ pure "a press on a scroll's track below its thumb pages down, and above it pages up" <| \_ ->
+        Expect.equal { down = "line 2   ", twice = "line 4   ", up = "line 2   " }
+            { down = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 2 ]))
+            , twice = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 2, clickAt 9 2 ]))
+            , up = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 2, clickAt 9 2, clickAt 9 0 ]))
+            }
+    , pure "dragging a scroll's thumb scrolls as far as the content passes for the rows dragged, and no further than its ends" <| \_ ->
+        let
+            after events =
+                String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} events))
+        in
+        Expect.equal { one = "line 3   ", two = "line 7   ", past = "line 7   ", back = "line 0   ", above = "line 0   " }
+            { one = after [ clickAt 9 0, moveTo 9 1 ]
+            , two = after [ clickAt 9 0, moveTo 9 2 ]
+            , past = after [ clickAt 9 0, moveTo 9 20 ]
+            , back = after [ clickAt 9 0, moveTo 9 2, moveTo 9 0 ]
+            , above = after [ clickAt 9 0, moveTo 9 -5 ]
+            }
+    , pure "a thumb's drag goes on wherever the pointer is, until it is let go" <| \_ ->
+        Expect.equal { held = "line 3   ", released = "line 0   " }
+            { held = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 0, moveTo 2 1 ]))
+            , released = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 0, releaseAt 9 0, moveTo 9 1 ]))
+            }
+    , pure "a press on a scrollbar gives its node focus" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.row 0
+                        [ TermUi.length 2 (TermUi.focusable "first" (TermUi.text "f"))
+                        , TermUi.fill 1 (TermUi.scrollbar (TermUi.scroll "s" (TermUi.text (String.join "\n" (Array.map String.fromInt (Array.range 0 9))))))
+                        ]
+                    )
+        in
+        Expect.equal (Just "s") (Runtime.focused (simulate size10x3 ignore view {} [ clickAt 9 0 ]).runtime)
+    , pure "dragging a list's thumb scrolls it, and its highlight moves as far" <| \_ ->
+        let
+            sim =
+                simulate size10x3 ignore barredList {} [ clickAt 9 0, moveTo 9 1 ]
+        in
+        Expect.equal { messages = [ "select 2" ], rows = [ "item2    │", "item3    │", "item4    █" ], lit = True }
+            { messages = sim.messages
+            , rows = shown size10x3 barredList sim
+            , lit = (styleAt 0 0 (Runtime.draw size10x3 (barredList {}) sim.runtime).buffer).inverse
+            }
+    , pure "a list's thumb dragged back keeps the highlight on its row" <| \_ ->
+        Expect.equal [ "select 1", "select 3", "select 1" ]
+            (simulate size10x3 ignore barredList {} [ press Down, clickAt 9 0, moveTo 9 1, moveTo 9 0 ]).messages
+    , pure "a press on a list's track pages its highlight" <| \_ ->
+        Expect.equal [ "select 2", "select 4", "select 2" ]
+            (simulate size10x3 ignore barredList {} [ clickAt 9 2, clickAt 9 2, clickAt 9 0 ]).messages
+    ]
 
 
 -- THE LOOP ON A FAKE DEVICE
@@ -1134,13 +1324,13 @@ loopTests =
             |> Task.map
                 (\r ->
                     Expect.equal { set = True, restoreUndoes = True }
-                        { set = String.contains "\u{001B}[?1000;1006h" (written r.outs)
+                        { set = String.contains "\u{001B}[?1000;1002;1006h" (written r.outs)
                         , restoreUndoes =
                             Array.any
                                 (\o ->
                                     when o is
                                         RestoreBytes b ->
-                                            String.contains "\u{001B}[?1000;1006l" b
+                                            String.contains "\u{001B}[?1000;1002;1006l" b
 
                                         _ ->
                                             False

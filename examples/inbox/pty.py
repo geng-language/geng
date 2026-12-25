@@ -1,6 +1,7 @@
 """The inbox on a pseudo-terminal, in a tmux of its own (geng-lang
 docs/m4-terminal.md §TU26): both placements, Ctrl-C, Ctrl-Z and `fg`, a
-resize, a paste, a click and a selection typed over, on each runner (§TU27).
+resize, a paste, a click and a selection typed over, on each runner (§TU27),
+and a drag across the search and one of the list's thumb (§TU29).
 
     python3 pty.py BUILT [node] [os] [beam]
 
@@ -119,6 +120,33 @@ def click(k):
         assert 'the release notes (3)' in s, s
         keys('Escape'); wait_for('status 0')
     return f
+def drag_input(k):
+    def f():
+        start(k); wait_for('of 40')
+        keys('z','z','l','u','n','c','h'); wait_for(' 0 of 40')
+        # the search starts at column 9 of row 1 (SGR counts from 1): a press on
+        # the first z, a move with the button held (32 added) to the l, a release
+        tm('send-keys','-t','t','-l','\x1b[<0;9;1M\x1b[<32;10;1M\x1b[<32;11;1M\x1b[<0;11;1m'); time.sleep(0.8)
+        keys('BSpace')                   # the selection, zz, is removed
+        s=wait_for('6 of 40')
+        assert 'zz' not in s and 'lunch' in s, s
+        keys('Escape'); wait_for('status 0')
+    return f
+def drag_thumb(k):
+    def f():
+        start(k); s=wait_for('of 40')
+        lines=s.splitlines()
+        column=lines[2].index('\u2588')+1  # the thumb, at the top of the list's last column
+        # pressed on the thumb and dragged down five rows: 26 rows show 40
+        # messages, so the list scrolls by 5 * 40 / 26, 8, and its highlight with it
+        tm('send-keys','-t','t','-l','\x1b[<0;%d;3M\x1b[<32;%d;5M\x1b[<32;%d;8M\x1b[<0;%d;8m'%(column,column,column,column)); time.sleep(0.8)
+        s=screen()
+        assert '(9)' in s.splitlines()[2], s
+        assert '\u2588' not in s.splitlines()[2][column-1:column], s
+        keys('Enter')                    # the list has focus from the press, its highlight on (9)
+        s=wait_for('status 0')
+        assert 'opened: ' in s and '(9)' in s.split('opened: ')[1].splitlines()[0], s
+    return f
 ks=sys.argv[2:] or ['node','os','beam']
 for k in ks:
     case(k+' alternate', flow(k, []))
@@ -129,6 +157,8 @@ for k in ks:
     case(k+' paste', paste(k))
     case(k+' click', click(k))
     case(k+' select', select(k))
+    case(k+' drag input', drag_input(k))
+    case(k+' drag thumb', drag_thumb(k))
 for r in results:
     print(r[0],'|',r[1])
     if r[2]: print(r[2])

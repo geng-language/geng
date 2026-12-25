@@ -111,8 +111,9 @@ it when the program ends.
 - `body`: the tree.
 - `placement`: the whole alternate screen, or some rows of the main
   screen, below where the cursor was.
-- `mouse`: clicks and the wheel reported, which also stops the terminal
-  selecting text with the mouse.
+- `mouse`: clicks, drags and the wheel reported, which also stops the
+  terminal selecting text with the mouse; most terminals still select
+  their own way with Shift held.
 - `title`: the window's title.
 - `printed`: lines to write once above an inline frame, where they stay
   and scroll away. Each line is written once, on the frame that first
@@ -443,6 +444,11 @@ and the selection is drawn inverse. Typing or a paste replaces what is
 selected, Backspace and Delete remove it, and Left or Right without shift
 puts the cursor at its start or end. A terminal has no clipboard to give a
 program, so the selection is for replacing text, not copying it.
+
+With the mouse, a press puts the cursor before the character pressed, or at
+the end past the value's end, and a drag from it selects, also past the
+input's edges, where it stops at the first or last character shown. The
+text stays where it is under the cursor until the cursor goes past an edge.
 -}
 input :
     Id
@@ -491,6 +497,10 @@ keep (Ui node) =
 it holds is taller than the room it has: a track of `│` with a thumb of
 `█` as tall, and as far down, as the part shown. The content is laid out
 one column narrower then. On any other node it does nothing.
+
+A press on the track above the thumb is Page Up, and below it Page Down.
+Dragging the thumb scrolls as far as the content moves past for the rows
+dragged; a list's highlight moves as far, so it stays on its row.
 -}
 scrollbar : Ui msg -> Ui msg
 scrollbar (Ui node) =
