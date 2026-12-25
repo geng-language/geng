@@ -23,7 +23,8 @@ arm be an `if`. §LM29 lets another module's measure take several arguments. §L
 known `Int` beside a written list to the end. §LM31 names a measure's body
 by the call that unfolds it. §LM32 leaves out the arms a written value
 cannot take. §LM33 shows a pattern's part by the name the pattern gives it. §LM34 shows
-a constructor the program wrote as it wrote it.
+a constructor the program wrote as it wrote it, and §LM35 `onError`'s
+callback's answer by its place.
 
 ## LM1 · The answer
 
@@ -1961,6 +1962,27 @@ No help page or `corpus/docs` case quotes such a name.
 
 **Still:** the longest lists keep their place, and §LM31's `belowKnownWrong`
 shows the outer one as `the constructor at 146:18`.
+
+## LM35 · What `onError`'s callback answers, by its place
+
+§LM16 left the value `Result.onError`'s callback answers shown by the
+checker's own key: `member (an element 10) v6#recovered`.
+
+**What changed** (`Walk.Effects`, `Table.Recovered`): that value is shown
+as the callback's answer at the callback's place, `member (an element 10)
+the callback's answer at 121:48`. This is in the style of `the call at
+121:10`.
+
+`member`'s container is left without parentheses, as a measure's argument
+is (`countBelow 3 the constructor at 101:18`).
+
+**Measured:** `element-rows` moved in that name alone, its places and
+outcomes compared unchanged.
+
+The gates:
+- refine: the other 149 cases pass unchanged;
+- the oracle 134/134, with 16,199 questions, as before;
+- the refine suite 318/0.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

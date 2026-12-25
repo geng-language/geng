@@ -21,7 +21,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom exposing (measureKey)
 import Geng.Refine.Check.Arith exposing (remainder, retypeLin, truncatedQuotient)
 import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, asLambda, callbacksAt, handedCallback, handedKeys, handedOf, justTag, knowPayload, knowWithin, madeOf, madeOfRecords, payloadKnown, resultTail)
-import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere)
+import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere, spanText)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Kind(..), Operation(..), State, Value(..), evalWith)
 import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, elementTypeOf, elementsAs, intKeyFor, keysOf, knowElements, nameTag, recordElementsAs, recordFormula)
@@ -714,8 +714,23 @@ elementTable ctx env e exprs args result state =
                         recovered =
                             c.key ++ "#recovered"
 
+                        -- shown by what it is, the callback's answer at its
+                        -- place, where the checker's key named it
+                        -- (`m4-lemmas.md` §LM35)
+                        shown =
+                            when Array.get r.callback exprs is
+                                Just given ->
+                                    let
+                                        st =
+                                            m.state
+                                    in
+                                    { st | display = Dict.set recovered ("the callback's answer at " ++ spanText given.span) st.display }
+
+                                Nothing ->
+                                    m.state
+
                         first =
-                            elementAtom m.state
+                            elementAtom shown
 
                         withCallback =
                             knowElements recovered

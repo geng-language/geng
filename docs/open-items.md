@@ -11932,10 +11932,11 @@ the way to build the first Geng-written compiler from source.
       (`m4-lemmas.md` §LM24): `countBelow k the constructor at 146:67`,
       where the program wrote `Nil`. Closed on `proofs` by §LM34: shown as
       written, `(Cons { head = 5, rest = Nil })`, up to 48 characters.
-- [ ] **A `Result`'s recovered value is shown by the checker's own name**
+- [x] **A `Result`'s recovered value is shown by the checker's own name**
       (`m4-lemmas.md` §LM16): `member x v6#recovered` in
       `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before
-      §LM16.
+      §LM16. Closed on `proofs` by §LM35: `the callback's answer at
+      121:48`.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300
