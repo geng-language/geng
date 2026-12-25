@@ -448,6 +448,11 @@ class Target:
         """
         return None
 
+    def miscompiled(self, built: "Compile", case: "Case") -> str | None:
+        """What is wrong with a build that succeeded, when its target can
+        tell: None for every target but `geng-beam`."""
+        return None
+
     def unbuilt(self, built: "Compile") -> str | None:
         """A compile failure that is this target being unfinished rather than
         the program being wrong, as the reason to skip the case.
@@ -1332,6 +1337,17 @@ def build_c_backend(target: Target, project: Path) -> Path:
     return project / "app"
 
 
+def erlc_warnings(text: str) -> list[str]:
+    """The warnings `erlc` gave, each without its place: the message after
+    `Warning: `, and a line it names (`a previous clause at line 14`) left out,
+    so that a record does not move with the code around it."""
+    return [
+        re.sub(r" at line \d+", "", line.split("Warning: ", 1)[1].strip())
+        for line in text.splitlines()
+        if "Warning: " in line
+    ]
+
+
 class GengBeam(GengHaskell):
     """The fork's front end and passes, and a Geng backend that writes Erlang.
 
@@ -1427,6 +1443,24 @@ class GengBeam(GengHaskell):
         # threads (670 MB before D569), so the bound is held at 16, the
         # machine the bounds were set on (`m4-puritty.md` §VA12).
         return {"ERL_FLAGS": "+S 16"}
+
+    def miscompiled(self, built: "Compile", case: "Case") -> str | None:
+        # `erlc` compiles the emitted Erlang with every warning on that the
+        # emitter does not turn off (`Geng.Beam.Emit.preamble`), so one it
+        # still gives is a defect in what Geng emits, as `suites.py` holds
+        # the suites' BEAM builds to. A case may record the warnings it is
+        # known to give (`erlc-warnings`): one it gives that is not recorded
+        # fails it, and so does one recorded that it no longer gives, so that
+        # the record comes down with the fix (`releasing.md` RL23).
+        found = sorted(set(erlc_warnings(built.proc.stdout + built.proc.stderr)))
+        recorded = sorted(set(case.meta.get("erlc-warnings", [])))
+        if found == recorded:
+            return None
+        new = [w for w in found if w not in recorded]
+        if new:
+            return f"erlc warns about the emitted code: {new[0]}"
+        gone = [w for w in recorded if w not in found]
+        return f"erlc no longer warns {gone[0]!r}: take it out of the case's erlc-warnings"
 
     def run_cmd(self, output: str) -> list[str]:
         # The escript, by its shebang, which is how a user runs it: `escript`
@@ -2315,6 +2349,10 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
             f"did not compile{built.where}",
             normalize(proc.stderr + "\n" + proc.stdout) + "\n",
         )
+
+    miscompiled = ws.target.miscompiled(built, case)
+    if miscompiled is not None:
+        return Result(case, ws.target.name, FAIL, miscompiled, normalize(proc.stderr + "\n" + proc.stdout) + "\n")
 
     unrun = ws.target.unrun()
     if unrun is not None:

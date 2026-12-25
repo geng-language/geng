@@ -1,0 +1,90 @@
+module Main
+
+-- exports
+  Main.main
+
+-- aliases
+  Main.Entry = { decbkm : String.String, mods : Basics.Int, sequence : String.String }
+
+-- files
+  0 Main
+
+-- typed
+  plainEntry
+  entries
+  show
+  main
+
+main task
+
+
+plainEntry : (String.String -> { decbkm : String.String, mods : Basics.Int, sequence : String.String } as Main.Entry)
+plainEntry =
+  \sequence ->
+    record
+      .decbkm =
+        ""
+      .mods =
+        0i32
+      .sequence =
+        sequence
+
+entries : Array.Array ({ decbkm : String.String, mods : Basics.Int, sequence : String.String } as Main.Entry)
+entries =
+  array
+    app
+      Main.plainEntry
+      "a"
+    update
+      app
+        Main.plainEntry
+        "b"
+      .mods =
+        2i32
+    update
+      app
+        Main.plainEntry
+        "c"
+      .decbkm =
+        "d"
+      .mods =
+        3i32
+
+show : ({ decbkm : String.String, mods : Basics.Int, sequence : String.String } as Main.Entry -> String.String)
+show =
+  \e ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .mods
+          e
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          access .sequence
+            e
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              access .decbkm
+                e
+              "
+"
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Console.write
+    app
+      String.join
+      ""
+      app
+        Array.map
+        Main.show
+        Main.entries
+

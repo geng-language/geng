@@ -5565,3 +5565,47 @@ diverges; `optimize` 963, 769 pass, 190 skip and the 4 known diverges;
 `core-golden` 275, with the new case's Core recorded; `fmt` changes no
 Core; `cache` 277; `embed` 201 pass and 8 skip. `wire`'s reports count one
 more distinct module on each side, this case's.
+
+## SW51 · `erlc`'s warning about an update of a literal, on `main`, 2026-12-25
+
+0.1_fixes fixed this in 9a070b0cb (`releasing.md` RL23 item 4 there). The
+`terminal` branch fixed it first (`m4-terminal.md` §TU20.3 there), when
+puritty's `vt` was first built for the BEAM. The same fix is made here.
+
+A record updated from what a small function answers,
+`{ (plainEntry s) | mods = ctrl }`, becomes
+`(#{mods => 0, …})#{mods := 2}` in the Erlang once Core's passes inline
+`plainEntry`. That is right, and `erlc` warns "expression updates a
+literal", which `suites.py` fails a BEAM build for. The emitter's preamble
+now turns that warning off as well (`nowarn_update_literal`). `run.py`'s
+`geng-beam` now fails a build that `erlc` warns about. A case lists the
+warnings it is known to give in `case.json`'s `erlc-warnings`, each without
+its line, and `geng-beam` fails one not listed and one listed that no longer
+comes (`harness/README.md`). `accept/let-signature-beside-inferred` and
+`accept/case-of-known-constructor-field` list the "this clause cannot match"
+warnings that `erlc` gives on them. Both are right code that `erlc` sees
+through, and OTP 27 has no switch for them. The branch's account of both
+says why.
+
+**OTP 28.** `main` and 0.1_fixes have OTP 27, and `terminal` has OTP 28.
+On `terminal`, OTP 28's `erlc` still gives the warning: the new case's
+`app@Main.erl`, with `nowarn_update_literal` taken out, warns "expression
+updates a literal" twice at `Main.geng:24`, and with it gives none. The two
+recorded cases pass on `terminal`'s `geng-beam`, which fails one whose
+warnings differ from the list, so OTP 28 gives just those warnings too.
+
+The emitter is in the front end's bundle, so `compiler/app` is built again
+(`build_front_end.sh`). The new case, `accept/record-update-of-an-inlined-literal`,
+fails on `geng-beam` with the bundle from before the fix, "erlc warns about
+the emitted code: expression updates a literal", and passes with it. So do
+the two recorded cases.
+
+**Gates.** Suites pass 54 of 54. Cache checks 278 cases where it checked 277,
+and core-golden checks 276 items where it checked 275: one more for the new
+case. Optimize runs 966 cases where it ran 963, with 772 passing, three more:
+the new case on its three targets. Run runs 11431 where it ran 11408, with
+9714 passing and 1656 skipped, 22 and one more: the new case on each target.
+The 61 diverges and optimize's 4 are the same. Wire covers 392 pre-pass and
+1002 post-pass modules where it covered 391 and 1001: the new case's `Main`,
+and its counts move with it. Embed (201 pass, 8 skip), beam, fmt and resolve
+(36) are the same.

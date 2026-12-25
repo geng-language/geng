@@ -1490,6 +1490,10 @@ auto-import and not only the colliding ones, which is why every BIF below is
 written `erlang:…`. The `nowarn_*` set is what lets the gate compile with
 `+warnings_as_errors` and have that mean something: a warning `erlc` still
 gives about generated code is then a defect in this module.
+`nowarn_update_literal` is there because a record updated from what a small
+function answers, `{ (entry s) | mods = 2 }`, is an update of a literal map
+once Core's passes have inlined the function, `(#{mods => 0, …})#{mods := 2}`,
+which is right and is not a mistake anyone made (`m3-sweep.md` §SW51).
 
 `{error_location, line}` is there for the `-file` attributes (§BM21): they give
 a diagnostic the Geng file's name and line, but `erlc` would add the column in
@@ -1510,7 +1514,7 @@ preamble name exports declared =
         ++ name
         ++ ").\n"
         ++ "-compile([no_auto_import]).\n"
-        ++ "-compile([nowarn_unused_vars, nowarn_shadow_vars, nowarn_unused_function, {error_location, line}]).\n"
+        ++ "-compile([nowarn_unused_vars, nowarn_shadow_vars, nowarn_unused_function, nowarn_update_literal, {error_location, line}]).\n"
         ++ "-export(["
         ++ String.join ", " exports
         ++ "]).\n"
