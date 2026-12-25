@@ -74,6 +74,12 @@ answering what a refinement says of it.
 with a factor the hypotheses fix, so that Gauss's formula is proved by
 induction and a wrong one refused.
 
+`product-degrees/` holds products of three and four values
+(`docs/m4-lemmas.md` §LM37): one atom however grouped, a cube multiplied
+out and in code within `Int`, Nicomachus's theorem proved by induction, a
+wrong formula and a wrong cube refused, and a square past `Int` refused
+with its cube undecided.
+
 `recursive-measures/` holds a measure of an `Int` that calls itself and
 lemmas about it proved by induction (`docs/m4-lemmas.md` §LM19): two
 proved, one refused at its base case, one undecided for want of expanding a

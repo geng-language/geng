@@ -11900,11 +11900,17 @@ the way to build the first Geng-written compiler from source.
       `hello-native` hold `std/core`'s sources as `proofs` had them before
       §LM12. `hello` and `refused` are recorded again (§LM38); these need
       `erlc`, `escript` and `clang`, a machine with devbox's toolchain.
-- [ ] **A product of three values is not multiplied out** (`m4-lemmas.md`
-      §LM25): a sum of cubes needs `n * n * n`.
-- [ ] **A counterexample shows two atoms with the same text**
+- [x] **A product of three values is not multiplied out** (`m4-lemmas.md`
+      §LM25): a sum of cubes needs `n * n * n`. Closed on `proofs` by
+      §LM37: up to four values, one atom however grouped, Nicomachus's
+      theorem proved in `refine/product-degrees`.
+- [x] **A counterexample shows two atoms with the same text**
       (`m4-lemmas.md` §LM25): `sumTo (n - 1) = 0` twice, for the sum code
-      computed and the predicate's `n - 1`.
+      computed and the predicate's `n - 1`. Closed on `proofs` by §LM36:
+      equal by `callLemmas`, shown once.
+- [ ] **A function with no result refinement owes no sum's range**
+      (`m4-lemmas.md` §LM37): `n * n` with `n` up to 100000 in a function
+      answering a plain `Int` gives no line.
 - [x] **The oracle gate was not run on §LM25** (`m4-lemmas.md` §LM25):
       Beelink1's devbox has no `z3`; `fixedFactors` adds solver questions.
       Closed: run with Z3 5.5.0 from the `z3-solver` wheel, 131/131, after

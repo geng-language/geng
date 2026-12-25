@@ -870,9 +870,9 @@ toReport source err =
           region
           Nothing
           ( D.reflow $
-              "This refinement multiplies more than two values:",
+              "This refinement multiplies more than four values:",
             D.reflow $
-              "A refinement may multiply two values, as in `rows * cols`, which the checker reads as a value of its own; a product of three, `a * b * c`, it cannot reason about. State what you need of it another way, with a product of two."
+              "A refinement may multiply up to four values, as in `rows * cols` or `n * n * (n + 1) * (n + 1)`, each product a value of its own to the checker; a product of five it cannot reason about. State what you need of it another way, with fewer."
           )
     RefinementExponent region problem ->
       Report.Report "EXPONENT IN A REFINEMENT" region [] $

@@ -1,0 +1,93 @@
+module Main exposing (cube, cubeCode, cubeOverflow, cubeWrong, cubes, cubesWrong, expandCube, grouped, main, sumCubes)
+
+{-| Products of three and four values (`docs/m4-lemmas.md` §LM37): a product
+is one atom however it is grouped, a cube multiplied out, a cube in code
+within `Int`, and Nicomachus's theorem, `1³ + … + n³` is `(n(n + 1)/2)²`,
+proved by induction, its step's `(n - 1) * (n - 1) * n * n` multiplied out.
+A wrong formula is refused at `n = 1`, with `sumCubes (n - 1)` shown once
+(§LM36).
+-}
+
+import Task exposing (Task)
+
+
+@measure
+sumCubes : Int -> Int
+sumCubes n =
+    if n <= 0 then
+        0
+
+    else
+        n * n * n + sumCubes (n - 1)
+
+
+{-| Proved: after `n == 2`, `n * n * n` is 8. -}
+cube : (n : Int where n == 2) -> (r : {} where n * n * n == 8)
+cube _ =
+    {}
+
+
+{-| Proved: a cube of a sum multiplied out. -}
+expandCube : (n : Int where 0 <= n && n <= 1000) -> (r : {} where (n + 1) * (n + 1) * (n + 1) == n * n * n + 3 * n * n + 3 * n + 1)
+expandCube _ =
+    {}
+
+
+{-| Proved: a cube code computed, within `Int`. -}
+cubeCode : (n : Int where 0 <= n && n <= 1000) -> (r : Int where r == n * n * n)
+cubeCode n =
+    n * n * n
+
+
+{-| Proved by induction: Nicomachus's theorem. -}
+cubes : (n : Int where 0 <= n && n <= 1000) -> (r : {} where 4 * sumCubes n == n * n * (n + 1) * (n + 1))
+cubes n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                cubes (n - 1)
+        in
+        {}
+
+
+{-| Refused at `n = 1`. -}
+cubesWrong : (n : Int where 0 <= n && n <= 1000) -> (r : {} where 4 * sumCubes n == n * n * n * n)
+cubesWrong n =
+    if n == 0 then
+        {}
+
+    else
+        let
+            _ =
+                cubesWrong (n - 1)
+        in
+        {}
+
+
+{-| Refused: after `n == 2`, `n * n * n` is not 9. -}
+cubeWrong : (n : Int where n == 2) -> (r : {} where n * n * n == 9)
+cubeWrong _ =
+    {}
+
+
+{-| Proved: a product is one value however it is grouped. -}
+grouped : (n : Int) -> (m : Int) -> (r : {} where (n * m) * n == n * (n * m) && m * n * n == n * m * n)
+grouped _ _ =
+    {}
+
+
+{-| Refused: `n * n` past `Int` for `n` up to 100000, shown at `n =
+46341`; the cube of it undecided, since no values of the integers make
+`n * n` and `n` both that large and `n * n` their product's factor in range.
+-}
+cubeOverflow : (n : Int where 0 <= n && n <= 100000) -> (r : Int where 0 <= r)
+cubeOverflow n =
+    n * n * n
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

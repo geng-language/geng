@@ -1,6 +1,7 @@
 module Geng.Refine.Check.Arith exposing
     ( constantQuotient
     , divide
+    , factorsOf
     , inWidth
     , integral
     , multiply
@@ -26,7 +27,7 @@ whose modules are layered in this order, each importing only those before it:
 import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom as Atom exposing (isProduct, isSum, productFactors, productKey, remainderKey)
+import Geng.Refine.Atom as Atom exposing (escapeAtom, isProduct, isSum, productFactors, productKey, remainderKey)
 import Geng.Refine.Check.Facts exposing (addReaders, isNothing, know)
 import Geng.Refine.Check.Show exposing (isAtom, operand)
 import Geng.Refine.Check.Types exposing (Env, Identity(..), Integral(..), Kind(..), Operation(..), State, Sum, SumUse(..), Value(..), Walked)
@@ -102,10 +103,12 @@ noteParts a b walked =
             walked
 
 
-{-| `a * b` as a linear form over atoms and products of two atoms: a constant
-side scales the other, and two forms multiply out term by term, each product
-of two atoms an atom of its own, `productKey`. `Nothing` for a product with
-more than two values in it, which stays not linear.
+{-| `a * b` as a linear form over atoms and their products: a constant side
+scales the other, and two forms multiply out term by term, each product an
+atom of its own. A product of several values, `n * n * n`, is one atom
+however it was grouped, `monomialKey` of its factors in order, so that `(n *
+n) * n` and `n * (n * n)` are one (`m4-lemmas.md` §LM37). `Nothing` past
+`maxDegree` factors, which stays not linear.
 -}
 multiply : Lin -> Lin -> Maybe Lin
 multiply a b =
@@ -115,32 +118,84 @@ multiply a b =
     else if Lin.isConstant b then
         Just (Lin.scale b.const a)
 
-    else if Array.any isProduct (Lin.variables a ++ Lin.variables b) then
-        Nothing
-
     else
         let
             -- (A + c)(B + d) = AB + dA + cB + cd
             bare l =
                 { l | const = BigInt.zero }
 
+            degree x =
+                Array.length (factorsOf x)
+
+            tooHigh =
+                Dict.any (\x _ -> Dict.any (\y _ -> degree x + degree y > maxDegree) b.coeffs) a.coeffs
+
             cross =
                 Dict.foldl
                     (\x cx acc ->
                         Dict.foldl
-                            (\y cy inner -> Lin.add inner (Lin.scale (BigInt.mul cx cy) (Lin.variable (productKey x y))))
+                            (\y cy inner -> Lin.add inner (Lin.scale (BigInt.mul cx cy) (Lin.variable (monomialKey (factorsOf x ++ factorsOf y)))))
                             acc
                             b.coeffs
                     )
                     (Lin.constant BigInt.zero)
                     a.coeffs
         in
-        Just
-            (cross
-                |> Lin.add (Lin.scale b.const (bare a))
-                |> Lin.add (Lin.scale a.const (bare b))
-                |> Lin.add (Lin.constant (BigInt.mul a.const b.const))
-            )
+        if tooHigh then
+            Nothing
+
+        else
+            Just
+                (cross
+                    |> Lin.add (Lin.scale b.const (bare a))
+                    |> Lin.add (Lin.scale a.const (bare b))
+                    |> Lin.add (Lin.constant (BigInt.mul a.const b.const))
+                )
+
+
+{-| The most values one product atom multiplies: a sum of cubes' step,
+`n * n * (n + 1) * (n + 1)`, has four. -}
+maxDegree : Int
+maxDegree =
+    4
+
+
+{-| The values a product atom multiplies, a product's factors flattened, or
+the atom itself. -}
+factorsOf : String -> Array String
+factorsOf atom =
+    when productFactors atom is
+        Just f ->
+            factorsOf f.left ++ factorsOf f.right
+
+        Nothing ->
+            [ atom ]
+
+
+{-| The atom of a product of `factors`, two or more: sorted, and nested to
+the right, `p[a*p[b*c]]`, so that each product has two factors as before and
+one of two is `productKey`'s. -}
+monomialKey : Array String -> String
+monomialKey factors =
+    let
+        nest fs =
+            when fs is
+                [ x, y ] ->
+                    productKey x y
+
+                _ ->
+                    when Array.popFirst fs is
+                        Just { first, rest } ->
+                            if Array.isEmpty rest then
+                                first
+
+                            else
+                                "p[" ++ escapeAtom first ++ "*" ++ escapeAtom (nest rest) ++ "]"
+
+                        Nothing ->
+                            ""
+    in
+    nest (Array.sort factors)
 
 
 {-| What every product of two values keeps, for the products a problem

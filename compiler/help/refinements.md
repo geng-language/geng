@@ -103,8 +103,9 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - a measure of your own, a function declared `@measure`, applied to a name
   or a field of the type it measures: `isEmpty s`, `Shape.corners s`
   (below);
-- `+`, `-`, unary `-`, and `*` of two values at most, `2 * n` or
-  `rows * cols` but not `a * b * c` (below);
+- `+`, `-`, unary `-`, and `*` of four values at most, `2 * n`,
+  `rows * cols` or `n * n * (n + 1) * (n + 1)`, but not a product of five
+  (below);
 - `^` between two literals, `a < 2 ^ 128`, read as the number it makes,
   and of a literal base and an `Int` exponent a value names, `a < 2 ^ k`
   (below);
@@ -136,7 +137,7 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 
 Nothing else: no call of a function of your own that is not a measure
 (`NOT A MEASURE`), no record built in a predicate and no floats (`BAD
-REFINEMENT`), no product of three values (`NONLINEAR REFINEMENT`), and no
+REFINEMENT`), no product of five values (`NONLINEAR REFINEMENT`), and no
 `^` but those above (`EXPONENT IN A REFINEMENT`). The compiler refuses
 anything outside the list where it stands.
 
@@ -1012,7 +1013,7 @@ indexes a table of 33 slots, and not one of 32. A predicate may name it of
 one operand, `Bitwise.popCount flags <= 1` for at most one flag set, read
 bit by bit as `Bitwise` between values is.
 
-### Products of two values
+### Products
 
 `rows * cols` may be written in a refinement and in code, and the checker
 reads it as a value of its own, with three things it knows of every
@@ -1024,8 +1025,11 @@ equal, in either order, so that a record a helper gives back with the same
 is multiplied out, `(n - 1) * (n + 2)` being `n * n + n - 2`, in a
 predicate and of the sums code computed; and a product one of whose values
 is known to be one number is that number times the other, `n * m` being
-`3 * m` after `n == 3`. A product of three values is not multiplied out. That is what a
-grid kept in one flat array needs:
+`3 * m` after `n == 3`. A product of three or four values is one value
+however it is grouped, `(n * m) * n` being `n * (n * m)`, and is multiplied
+out too, so that `4 * sumCubes n == n * n * (n + 1) * (n + 1)` can be
+proved by induction. A product of two is what a grid kept in one flat array
+needs:
 
 ```geng
 cell :

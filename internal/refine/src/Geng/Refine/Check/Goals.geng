@@ -33,7 +33,7 @@ import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (bigIntBitLemmas, callLemmas, callOperands, callParts, decodeLin, intArgument, isBool, isMembersOf, isPow, isProduct, isRemainder, isSum, isTag, memberParts, powLemmas, productFactors, remainderLemmas, remainderParts)
 import Geng.Refine.Blast as Blast
-import Geng.Refine.Check.Arith exposing (multiply, productLemmas)
+import Geng.Refine.Check.Arith exposing (factorsOf, multiply, productLemmas)
 import Geng.Refine.Check.Cases exposing (distinct, isUnfoldedCase)
 import Geng.Refine.Check.Facts exposing (atomSet, factOf, factorSet, intMembership, isCore, isJust, isNothing, isTruth, newGoal, notChecked, visible, withFactors)
 import Geng.Refine.Check.Invariants exposing (unfoldMeasures)
@@ -1084,6 +1084,9 @@ gatherFrom index { sums, defined, readers } goal =
         opens a =
             isSum a || isProduct a || isRemainder a || isJust (callParts a) || Dict.member a defined
 
+        highGoal =
+            Array.any (\a -> Array.length (factorsOf a) > 2) (F.atoms goal)
+
         -- A product one of whose factors is a sum with an exact value is
         -- that value multiplied out (`m4-lemmas.md` §LM25): `(n - 1) * (n -
         -- 1)` the code computed, `s * s` with `s == n - 1`, is `n * n - 2 *
@@ -1108,7 +1111,18 @@ gatherFrom index { sums, defined, readers } goal =
 
                     else
                         multiply (Maybe.withDefault (Lin.variable left) leftExact) (Maybe.withDefault (Lin.variable right) rightExact)
-                            |> Maybe.map (\l -> F.eq (Lin.variable key) l)
+                            |> Maybe.andThen
+                                (\l ->
+                                    -- past two values only for a goal that
+                                    -- holds such a product, `r == n * n *
+                                    -- n`: the atoms it brings in grow every
+                                    -- other problem (`m4-lemmas.md` §LM37)
+                                    if highGoal || Basics.not (Array.any (\v -> Array.length (factorsOf v) > 2) (Lin.variables l)) then
+                                        Just (F.eq (Lin.variable key) l)
+
+                                    else
+                                        Nothing
+                                )
 
                 Nothing ->
                     Nothing
@@ -1499,10 +1513,27 @@ solve kind definitionName problem goal state =
         -- (review-2026-11-21 R22). Values that fail are a solver's fault,
         -- and the goal is undecided, which refuses, rather than refuted
         -- with values that do not break it
+        --
+        -- A model whose products are not its factors' products is first
+        -- given values that are, each product its factors' (`m4-lemmas.md`
+        -- §LM37): when those still break the goal they are the
+        -- counterexample, so that a product of three values the expansions
+        -- bring in, of which the solver knows only linear facts, does not
+        -- leave a goal with values that do break it undecided
+        breaks m =
+            Array.all (F.holdsAt m) powPinned.hypotheses && Basics.not (F.holdsAt m goal)
+
         settled =
             when nearest.verdict is
                 F.Refuted model ->
-                    if Array.all (F.holdsAt model) powPinned.hypotheses && Basics.not (F.holdsAt model goal) then
+                    let
+                        repaired =
+                            repairProducts state.sums model problem.atoms
+                    in
+                    if Basics.not (productsHold model problem.atoms) && productsHold repaired problem.atoms && breaks repaired then
+                        F.Refuted repaired
+
+                    else if breaks model then
                         nearest.verdict
 
                     else
@@ -1545,6 +1576,19 @@ solve kind definitionName problem goal state =
                                     }
                                 )
                             |> Array.sortBy .name
+                            -- two atoms shown alike with one value are one
+                            -- line: a measure's call at a sum code computed
+                            -- and at the predicate's same term, equal by
+                            -- `callLemmas` (`m4-lemmas.md` §LM36)
+                            |> Array.foldl
+                                (\entry acc ->
+                                    if Array.last acc == Just entry then
+                                        acc
+
+                                    else
+                                        Array.pushLast entry acc
+                                )
+                                []
                             |> Refuted
 
                 F.Undecided cause ->
@@ -2125,6 +2169,56 @@ linearProducts model atoms =
         atoms
 
 
+{-| `model` with each product atom of `atoms` its factors' product, and each
+sum code computed its exact value of them, over a few rounds, since a sum
+may be a product's factor and a product a sum's term (`m4-lemmas.md`
+§LM37): `s = n * n` and `n * s`. The other atoms keep the solver's values.
+-}
+repairProducts : Dict String Sum -> Lin.Model -> Array String -> Lin.Model
+repairProducts sums model atoms =
+    let
+        round current =
+            let
+                valueOf a =
+                    when productFactors a is
+                        Just f ->
+                            BigInt.mul (valueOf f.left) (valueOf f.right)
+
+                        Nothing ->
+                            Dict.get a current |> Maybe.withDefault BigInt.zero
+            in
+            Array.foldl
+                (\a acc ->
+                    if isProduct a then
+                        Dict.set a (valueOf a) acc
+
+                    else
+                        when Dict.get a sums |> Maybe.andThen .exact is
+                            Just l ->
+                                Dict.set a (Lin.valueIn current l) acc
+
+                            Nothing ->
+                                acc
+                )
+                current
+                everyAtom
+
+        -- a product's inner products too, which the problem need not reach
+        -- and `productsHold` reads
+        inner a =
+            when productFactors a is
+                Just f ->
+                    [ a ] ++ inner f.left ++ inner f.right
+
+                Nothing ->
+                    [ a ]
+
+        everyAtom =
+            Array.mapAndFlatten inner atoms
+    in
+    model |> round |> round |> round |> round
+
+
 {-| Whether a model's product atoms are their factors' products, so that it
 is a counterexample of the integers and not only of the linear problem. A
 product whose name does not read as two factors cannot be shown to be one,
@@ -2619,21 +2713,78 @@ overflowOf state problem l =
                         at model a =
                             Dict.get a model |> Maybe.withDefault BigInt.zero
 
+                        -- the atoms a factor is made of, through the exact
+                        -- values of the sums code computed and the factors of
+                        -- products
+                        madeOf depth a =
+                            if depth > 8 then
+                                [ a ]
+
+                            else
+                                when { product = productFactors a, exact = Dict.get a state.sums |> Maybe.andThen .exact } is
+                                    { product = Just pf } ->
+                                        madeOf (depth + 1) pf.left ++ madeOf (depth + 1) pf.right
+
+                                    { exact = Just value } ->
+                                        Array.pushFirst a (Array.mapAndFlatten (madeOf (depth + 1)) (Lin.variables value))
+
+                                    _ ->
+                                        [ a ]
+
+                        apart =
+                            let
+                                lefts =
+                                    madeOf 0 f.left
+                            in
+                            f.left /= f.right && Basics.not (Array.any (\a -> Array.member a lefts) (madeOf 0 f.right))
+
                         wraps box =
                             when F.valid hypotheses (F.not (F.all box)) is
                                 F.Refuted model ->
                                     let
                                         full =
                                             Dict.set only (BigInt.mul (at model f.left) (at model f.right)) model
+
+                                        repaired =
+                                            repairProducts state.sums full (Array.pushLast only problem.atoms)
+
+                                        shownModel =
+                                            if Array.all (F.holdsAt repaired) hypotheses && F.holdsAt repaired (F.all box) then
+                                                repaired
+
+                                            else
+                                                full
                                     in
-                                    Just
-                                        { values =
-                                            [ { name = displayOf state f.left, value = BigInt.toString (at model f.left) }
-                                            , { name = displayOf state f.right, value = BigInt.toString (at model f.right) }
-                                            ]
-                                                |> Array.sortBy .name
-                                        , model = full
-                                        }
+                                    -- values of the integers: each product
+                                    -- its factors' product, the facts and
+                                    -- the box still holding there; or two
+                                    -- factors made of no atom in common,
+                                    -- each free to be its value as before.
+                                    -- Not `(n * n) * n`, whose `n * n` is
+                                    -- not 46341 beside `n = 46341`
+                                    -- (`m4-lemmas.md` §LM37). A square's one
+                                    -- factor is shown once.
+                                    if (Array.all (F.holdsAt repaired) hypotheses && F.holdsAt repaired (F.all box)) || apart then
+                                        Just
+                                            { values =
+                                                [ { name = displayOf state f.left, value = BigInt.toString (at shownModel f.left) }
+                                                , { name = displayOf state f.right, value = BigInt.toString (at shownModel f.right) }
+                                                ]
+                                                    |> Array.sortBy .name
+                                                    |> Array.foldl
+                                                        (\entry acc ->
+                                                            if Array.last acc == Just entry then
+                                                                acc
+
+                                                            else
+                                                                Array.pushLast entry acc
+                                                        )
+                                                        []
+                                            , model = shownModel
+                                            }
+
+                                    else
+                                        Nothing
 
                                 _ ->
                                     Nothing

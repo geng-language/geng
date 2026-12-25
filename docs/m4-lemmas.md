@@ -24,8 +24,9 @@ known `Int` beside a written list to the end. §LM31 names a measure's body
 by the call that unfolds it. §LM32 leaves out the arms a written value
 cannot take. §LM33 shows a pattern's part by the name the pattern gives it. §LM34 shows
 a constructor the program wrote as it wrote it, and §LM35 `onError`'s
-callback's answer by its place. §LM38 records the simulation gate's JS
-builds again.
+callback's answer by its place. §LM36 shows one value once,
+§LM37 multiplies out products of three and four values, and §LM38 records
+the simulation gate's JS builds again.
 
 ## LM1 · The answer
 
@@ -1984,6 +1985,90 @@ The gates:
 - refine: the other 149 cases pass unchanged;
 - the oracle 134/134, with 16,199 questions, as before;
 - the refine suite 318/0.
+
+## LM36 · One value shown once
+
+§LM25's `gaussWrong` showed `sumTo (n - 1) = 0` twice. Its two atoms are
+two calls of `sumTo`:
+- one at the sum code computed for `gaussWrong (n - 1)`;
+- one at the predicate's `n - 1`, from unfolding `sumTo n`.
+
+`callLemmas` (Ackermann's reduction) already makes them equal, since the
+sum's definition is `s == n - 1`. So they were one value under one text,
+listed twice.
+
+**What changed** (`Goals.goalOutcome`, `overflowOf`): a counterexample's
+entries with the same text and value are one line. This covers a goal's
+counterexample and a product's wrap witness, where a square `n * n`
+listed `n = 46341` twice.
+
+Two atoms with the same text and different values still show both. None of
+the recordings has one.
+
+## LM37 · Products of three and four values
+
+§LM25 left a product of three values not multiplied out. A sum of cubes'
+step needs four: `4 * sumCubes n == n * n * (n + 1) * (n + 1)`, whose
+hypothesis holds `(n - 1) * (n - 1) * n * n`.
+
+**What changed:**
+- **The compiler** (`Canonicalize.Type.checkShape`) refuses a product of
+  more than four values, where it refused more than two. `NONLINEAR
+  REFINEMENT` says so, and `corpus/reject/refinement-content` now refuses
+  `n * m * n * m * n`. `geng help refinements` says so too, and its
+  "Products of two values" section is now "Products".
+- **The checker** (`Arith.multiply`) multiplies forms whose atoms are
+  themselves products. A product's atom is `monomialKey` of its factors,
+  flattened and sorted, nested to the right: `p[n*p[n*n]]`. So `(n * m) *
+  n` and `n * (n * m)` are one atom. Each product still has two factors,
+  and a product of two has the key `productKey` gave it. `Nothing` past
+  four factors (`maxDegree`).
+- **A product code computed** whose factor is a sum with an exact value
+  (§LM25's `expansionOf`) is multiplied out past two values only for a goal
+  that holds such a product, `r == n * n * n`. Everywhere else it grows the
+  problem. `checks/products-in-context`'s `bpl * f.mcusY * c.v` expanded to
+  three values ran its questions past the budget: three goals that had
+  counterexamples, among them a default that can run, became "could not
+  decide".
+- **A wrap witness** (`overflowOf`), two factors past √2³¹, now needs
+  values of the integers. Either it holds once each product and each code
+  sum is its factors' value (`repairProducts`, four rounds, inner products
+  too), or the two factors share no atom, each then free to take its value
+  as before (`bpl = 46341, f.mcusY = 46341`). `(n * n) * n` with `n` up to
+  100000 found `n = 46341` and `n * n = 46341`, which no integers give. It
+  is now undecided, and the program is still refused at the inner `n * n`.
+- **A goal's counterexample** whose products the solver left unequal to
+  their factors' products is repaired the same way. It is shown when the
+  repaired values still break the goal, and otherwise it stays undecided
+  as before.
+
+**Measured** (`corpus/refine/product-degrees`):
+- proved:
+  - `n * n * n == 8` after `n == 2`;
+  - `(n + 1) * (n + 1) * (n + 1)` multiplied out;
+  - a cube in code, within `Int` for `n` up to 1000;
+  - both regroupings;
+  - Nicomachus's theorem by induction, both cases;
+- refuted:
+  - `n * n * n == 9`;
+  - `4 * sumCubes n == n * n * n * n` at `n = 1`;
+  - a square past `Int`.
+
+The gates:
+- refine 151/151: `product-expansion` moved by that line alone, its places
+  and outcomes compared unchanged; `checks/products-in-context` is as
+  before;
+- reject 170 pass, 7 skip, with the 2 that fail without `erlc`, as before;
+- cabal 571/0;
+- the oracle 135/135, with 16,312 questions, 113 of them the new case's;
+- the refine suite 318/0, on its second and third runs (the first stopped after 12 s,
+  and its output was not kept);
+- docs 64/64 and fmt. The fmt run also formatted `Cases.geng` (§LM31) and
+  `Show.geng`'s exports (§LM34), which went in unformatted.
+
+**Seen, not changed:** a function with no result refinement owes no sum's
+range. `n * n` with `n` up to 100000 in `squareOverflow : (n : Int where …)
+-> Int` gives no line, before this as after.
 
 ## LM38 · The simulation gate's JS recordings, recorded again
 

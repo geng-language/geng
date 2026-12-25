@@ -2022,9 +2022,10 @@ remainders =
   Predicate.remainders
 
 -- | What §RF13.4's layers said that a chain does not: a @*@ multiplies at
--- most two values, @size * stride@ but not @a * b * c@, which the checker
--- reads as an atom of its own (geng-lang @m4-refine-t1.md@ TO19, Dnene21;
--- until then one side was a literal, D808), and a comparison compares
+-- most four values, @size * stride@ or @n * n * (n + 1) * (n + 1)@, each
+-- product an atom of its own to the checker (geng-lang @m4-refine-t1.md@
+-- TO19, Dnene21, two values; @m4-lemmas.md@ §LM37, four; until then one
+-- side was a literal, D808), and a comparison compares
 -- two sums, never two conditions, but that @==@ and @/=@ may compare two
 -- conditions, as @Maybe.isJust r == (Array.length a > 0)@ does (Dnene17).
 checkShape :: (Can.Expr -> Bool) -> Can.Expr -> Result i w ()
@@ -2034,7 +2035,7 @@ checkShape boolAt (Can.Expr _ region expr) =
       do
         checkShape boolAt left
         checkShape boolAt right
-        if Name.toChars op == "*" && degree left + degree right > 2
+        if Name.toChars op == "*" && degree left + degree right > 4
           then Result.throw (Error.RefinementNonlinear region)
           else Result.ok ()
         if Name.toChars op `elem` comparisons && not (equatesConditions boolAt op left right)
