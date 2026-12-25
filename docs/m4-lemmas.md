@@ -24,7 +24,8 @@ known `Int` beside a written list to the end. §LM31 names a measure's body
 by the call that unfolds it. §LM32 leaves out the arms a written value
 cannot take. §LM33 shows a pattern's part by the name the pattern gives it. §LM34 shows
 a constructor the program wrote as it wrote it, and §LM35 `onError`'s
-callback's answer by its place.
+callback's answer by its place. §LM38 records the simulation gate's JS
+builds again.
 
 ## LM1 · The answer
 
@@ -1983,6 +1984,36 @@ The gates:
 - refine: the other 149 cases pass unchanged;
 - the oracle 134/134, with 16,199 questions, as before;
 - the refine suite 318/0.
+
+## LM38 · The simulation gate's JS recordings, recorded again
+
+§LM12 and §LM13 left the `simulation` gate's recordings
+(`harness/simulation/backend/recordings/`) stale. Each holds the command
+the front end gave the backend, and that command holds `std/core`'s
+sources. `proofs` changed those:
+- §LM12's `String.split`;
+- §LM21's `memberCounts` and `emptyHasNoMember`;
+- the `@trusted` contracts of `Dict` and `Set`.
+
+**What changed:** `hello` and `refused`, the two JS builds, are recorded
+again on Beelink1 in WSL, with `harness/simulation/backend/record.sh`.
+They differ from the old ones only in what `core` changed:
+- the command;
+- `core.String`'s, `core.Dict`'s and `core.Set`'s staged Core;
+- the ownership manifest;
+- the build's cache file.
+
+**Measured:** `harness/simulation/check.sh` in WSL passes all but five of
+its checks. Those include the two JS recordings, both their replays ("geng
+make builds a program", "geng make refuses a call it cannot show"), and "a
+recording of another project is refused". The five that fail are
+`hello-beam`, `refused-beam` and `hello-native`, and their two front-end
+replays. Their recordings are stale for the same reason, and recording
+them needs `erlc`, `escript` and `clang`, which this WSL has not got. The
+run stopped there (`record.sh`'s `run1/stdout`: no `erlc` ran).
+
+**Still:** the three BEAM and native recordings, to be recorded again on a
+machine with devbox's toolchain.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

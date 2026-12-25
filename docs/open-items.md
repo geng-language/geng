@@ -11895,6 +11895,11 @@ the way to build the first Geng-written compiler from source.
       Expanding a product whose factors are sums into products of atoms is
       what it needs. Closed on `proofs` by §LM25: a code sum's product, and
       a product with a factor the hypotheses fix (Dbee21).
+- [ ] **The simulation gate's BEAM and native recordings are stale**
+      (`m4-lemmas.md` §LM12, §LM38): `hello-beam`, `refused-beam` and
+      `hello-native` hold `std/core`'s sources as `proofs` had them before
+      §LM12. `hello` and `refused` are recorded again (§LM38); these need
+      `erlc`, `escript` and `clang`, a machine with devbox's toolchain.
 - [ ] **A product of three values is not multiplied out** (`m4-lemmas.md`
       §LM25): a sum of cubes needs `n * n * n`.
 - [ ] **A counterexample shows two atoms with the same text**
