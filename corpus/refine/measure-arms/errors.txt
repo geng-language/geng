@@ -11,7 +11,7 @@ and I cannot show it here:
 
 Here, with this value for its result, that is:
 
-    countBelow $0 the constructor at 104:5 == countBelow $0 xs + 1
+    countBelow $0 (Cons { head = x, rest = xs }) == countBelow $0 xs + 1
 
 What I know here:
 
@@ -21,18 +21,19 @@ What I know here:
         || (xs is Cons && xs is not Nil && $0 <= xs.Cons.0.head && countBelow $0
             xs.Cons.0.rest == countBelow $0 xs)
         from the measure `countBelow`
-    (x < $0 && countBelow $0 the constructor at 104:5 == countBelow $0 xs + 1)
-        || ($0 <= x && countBelow $0 xs == countBelow $0 the constructor at
-            104:5)
+    (x < $0 && countBelow $0 (Cons { head = x, rest = xs }) == countBelow $0 xs
+        + 1)
+        || ($0 <= x && countBelow $0 xs == countBelow $0 (Cons { head = x, rest
+            = xs }))
         from the measure `countBelow`
 
-With `$0 = 0`, `countBelow $0 the constructor at 104:5 = 0`, `countBelow $0 xs =
-0`, `countBelow $0 xs.Cons.0.rest = 0`, `x = 0` and `xs.Cons.0.head = 0`, it is
-False.
+With `$0 = 0`, `countBelow $0 (Cons { head = x, rest = xs }) = 0`, `countBelow
+$0 xs = 0`, `countBelow $0 xs.Cons.0.rest = 0`, `x = 0` and `xs.Cons.0.head =
+0`, it is False.
 
 These values give `countBelow $0 xs.Cons.0.rest`, `countBelow $0 xs`,
-`countBelow $0 the constructor at 104:5` results I do not check the calls can
-answer, so they may be values the program cannot have.
+`countBelow $0 (Cons { head = x, rest = xs })` results I do not check the calls
+can answer, so they may be values the program cannot have.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
@@ -52,33 +53,31 @@ Here, with this value for its result, that is:
 
 What I know here:
 
-    k == 3    from the refinement on `k`
-    countBelow k the constructor at 154:67 == 0
-        from the definition of `countBelow`
-    the case on line 39 in countBelow k the constructor at 154:43 unfolded ==
-        countBelow k the constructor at 154:43
+    k == 3                   from the refinement on `k`
+    countBelow k Nil == 0    from the definition of `countBelow`
+    the case on line 39 in countBelow k (Cons { head = 5, rest = Nil }) unfolded
+        == countBelow k (Cons { head = 5, rest = Nil })
         from the definition of `countBelow`
     the case on line 39 in countBelow k the constructor at 154:18 unfolded ==
         countBelow k the constructor at 154:18
         from the definition of `countBelow`
-    (6 <= k && 1 + countBelow k the constructor at 154:67 == the case on line 39
-        in countBelow k the constructor at 154:43 unfolded)
-        || (k <= 5 && countBelow k the constructor at 154:67 == the case on line
-            39 in countBelow k the constructor at 154:43 unfolded)
+    (6 <= k && 1 + countBelow k Nil == the case on line 39 in countBelow k (Cons
+        { head = 5, rest = Nil }) unfolded)
+        || (k <= 5 && countBelow k Nil == the case on line 39 in countBelow k
+            (Cons { head = 5, rest = Nil }) unfolded)
         from the definition of `countBelow`
-    (2 <= k && 1 + countBelow k the constructor at 154:43 == the case on line 39
-        in countBelow k the constructor at 154:18 unfolded)
-        || (k <= 1 && countBelow k the constructor at 154:43 == the case on line
-            39 in countBelow k the constructor at 154:18 unfolded)
+    (2 <= k && 1 + countBelow k (Cons { head = 5, rest = Nil }) == the case on
+        line 39 in countBelow k the constructor at 154:18 unfolded)
+        || (k <= 1 && countBelow k (Cons { head = 5, rest = Nil }) == the case
+            on line 39 in countBelow k the constructor at 154:18 unfolded)
         from the definition of `countBelow`
 
-With `countBelow k the constructor at 154:18 = 1`, `countBelow k the constructor
-at 154:43 = 0`, `countBelow k the constructor at 154:67 = 0` and `k = 3`, it is
-False.
+With `countBelow k (Cons { head = 5, rest = Nil }) = 0`, `countBelow k Nil = 0`,
+`countBelow k the constructor at 154:18 = 1` and `k = 3`, it is False.
 
-These values give `countBelow k the constructor at 154:18`, `countBelow k the
-constructor at 154:67`, `countBelow k the constructor at 154:43` results I do
-not check the calls can answer, so they may be values the program cannot have.
+These values give `countBelow k the constructor at 154:18`, `countBelow k Nil`,
+`countBelow k (Cons { head = 5, rest = Nil })` results I do not check the calls
+can answer, so they may be values the program cannot have.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng

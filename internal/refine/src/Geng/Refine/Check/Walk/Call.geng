@@ -28,7 +28,7 @@ import Geng.Refine.Check.Invariants exposing (aliasKey, elementsFromNamed, unfol
 import Geng.Refine.Check.Ops exposing (operation)
 import Geng.Refine.Check.Recursion exposing (indirectKey, promisesResult, recordCall)
 import Geng.Refine.Check.Results exposing (requires)
-import Geng.Refine.Check.Show exposing (callArgShown, displayOf)
+import Geng.Refine.Check.Show exposing (callArgShown, displayOf, writtenShown)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, Env, Integral(..), MeasureDef, Operation(..), State, Value(..), Walked, evalWith)
 import Geng.Refine.Check.Values exposing (elementTypeOf, freshIntKey, freshKey, keysOf, payloadOfCtor)
@@ -180,8 +180,42 @@ leaf ctx env e state =
                     walked =
                         evalAll ctx env args state
 
+                    -- as the program wrote it, when that is short and no
+                    -- other value is shown so, or by its place
+                    -- (`m4-lemmas.md` §LM34)
+                    written =
+                        writtenShown walked.state name.name walked.values
+                            |> Maybe.andThen
+                                (\w ->
+                                    when Dict.get w walked.state.partNames is
+                                        Nothing ->
+                                            Just w
+
+                                        Just owner ->
+                                            if owner == place then
+                                                Just w
+
+                                            else
+                                                Nothing
+                                )
+
+                    place =
+                        "the constructor at " ++ spanText e.span
+
                     made =
-                        freshKey ("the constructor at " ++ spanText e.span) walked.state
+                        when written is
+                            Just w ->
+                                let
+                                    m =
+                                        freshKey w walked.state
+
+                                    st =
+                                        m.state
+                                in
+                                { m | state = { st | partNames = Dict.set w place st.partNames } }
+
+                            Nothing ->
+                                freshKey place walked.state
 
                     known =
                         Array.indexedMap (\i v -> { at = name.name ++ "." ++ String.fromInt i, value = v }) walked.values

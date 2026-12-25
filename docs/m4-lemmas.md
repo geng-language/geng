@@ -22,7 +22,8 @@ laws hold of every instance a program can use. §LM28 lets a measure's
 arm be an `if`. §LM29 lets another module's measure take several arguments. §LM30 reads a
 known `Int` beside a written list to the end. §LM31 names a measure's body
 by the call that unfolds it. §LM32 leaves out the arms a written value
-cannot take. §LM33 shows a pattern's part by the name the pattern gives it.
+cannot take. §LM33 shows a pattern's part by the name the pattern gives it. §LM34 shows
+a constructor the program wrote as it wrote it.
 
 ## LM1 · The answer
 
@@ -1919,6 +1920,47 @@ No help page or `corpus/docs` case quotes such a path.
 binder: `m is not Just || x <= 0`, where it said `m.Just.0`. `x` is what the
 program called the `Just`'s payload, so it reads, but it is not in scope
 there.
+
+## LM34 · A constructor the program wrote, as it wrote it
+
+§LM24 left a value the program wrote shown by its place: `countBelow k the
+constructor at 146:67`, where the program wrote `Nil`.
+
+**What changed** (`Show.writtenShown`, `Walk.Call`'s `ECtor`): a
+constructor's value is shown as the program wrote it, from what its parts
+are shown as:
+- `Nil`;
+- `(Cons { head = 5, rest = Nil })`;
+- `(Cons { head = x, rest = xs })`;
+- `(Ok (-5))`, a negative constant in parentheses.
+
+It is in parentheses when it has a space, so that it reads as a call's
+argument. It is shown by its place, as before, in three cases:
+- a part has no name to show, a value nothing is known of;
+- it is longer than 48 characters (`writtenWidth`). `Cons { head = 1,
+  rest = Cons { head = 5, rest = Nil } }` is 55;
+- another value of the same definition is shown so (`partNames`, which
+  now keeps what owns each name).
+
+A constructor walked twice, as a measure's argument is for the call and for
+its unfolding, owns its text at its place, so both walks show it so.
+
+**Measured:** six recordings moved, and each line's place and outcome are
+as before, compared by script:
+- `custom-measures`, `element-rows` and `foreign-measures`;
+- `measure-arms`, `multi-measures` and `payload-merge-written`.
+
+For example, `countBelow k Nil = 0`, `length (Cons { head = x, rest = xs })
+= 1`, and `member (an element 10) (Ok (-5))`.
+
+The gates:
+- refine 150/150;
+- the oracle 134/134, with 16,199 questions, as before;
+- the refine suite 318/0.
+No help page or `corpus/docs` case quotes such a name.
+
+**Still:** the longest lists keep their place, and §LM31's `belowKnownWrong`
+shows the outer one as `the constructor at 146:18`.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

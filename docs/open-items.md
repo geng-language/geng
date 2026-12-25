@@ -11928,6 +11928,10 @@ the way to build the first Geng-written compiler from source.
       pattern's `rest` would read better. Closed on `proofs` by §LM33: a
       part a program's pattern binds is shown by the binder's name. A
       predicate's unfolding binds none, so its parts keep their paths.
+- [x] **A value the program wrote is shown by its place**
+      (`m4-lemmas.md` §LM24): `countBelow k the constructor at 146:67`,
+      where the program wrote `Nil`. Closed on `proofs` by §LM34: shown as
+      written, `(Cons { head = 5, rest = Nil })`, up to 48 characters.
 - [ ] **A `Result`'s recovered value is shown by the checker's own name**
       (`m4-lemmas.md` §LM16): `member x v6#recovered` in
       `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before

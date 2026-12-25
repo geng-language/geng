@@ -1,6 +1,7 @@
 module Geng.Refine.Check.Show exposing
     ( atomIndex
     , callArgShown
+    , writtenShown
     , callShown
     , displayOf
     , explainGoal
@@ -63,6 +64,88 @@ callArgShown state v =
 
         _ ->
             "_"
+
+
+{-| A constructor the program wrote, as it wrote it, from what its parts are
+shown as (`m4-lemmas.md` §LM34): `Nil`, `(Cons { head = 5, rest = Nil })`,
+in parentheses when it has a space, so that it reads as a call's argument,
+`countBelow k (Cons { head = 5, rest = Nil })`. Nothing when a part has no
+name to show, or past `writtenWidth`, where its place names it instead.
+-}
+writtenShown : State -> String -> Array Value -> Maybe String
+writtenShown state ctor values =
+    let
+        bare shown =
+            if String.startsWith "(" shown && String.endsWith ")" shown then
+                String.dropFirst 1 (String.dropLast 1 shown)
+
+            else
+                shown
+
+        part v =
+            when v is
+                VInt _ ->
+                    let
+                        shown =
+                            callArgShown state v
+                    in
+                    -- a negative constant in parentheses, `Ok (-5)`
+                    if String.startsWith "-" shown then
+                        Just ("(" ++ shown ++ ")")
+
+                    else
+                        Just shown
+
+                VBool (F.Truth True) ->
+                    Just "True"
+
+                VBool (F.Truth False) ->
+                    Just "False"
+
+                VCustom c ->
+                    Dict.get c.key state.display
+
+                VContainer k ->
+                    Dict.get k state.display
+
+                VRecord r ->
+                    let
+                        fields =
+                            Dict.foldl (\field value acc -> Array.pushLast { field = field, shown = part value |> Maybe.map bare } acc) [] r.known
+                    in
+                    if Array.isEmpty fields || Array.any (\f -> f.shown == Nothing) fields then
+                        Nothing
+
+                    else
+                        Just ("{ " ++ String.join ", " (Array.map (\f -> f.field ++ " = " ++ Maybe.withDefault "" f.shown) fields) ++ " }")
+
+                _ ->
+                    Nothing
+
+        parts =
+            Array.map part values
+
+        written =
+            Array.pushFirst ctor (Array.mapAndKeepJust identity parts) |> String.join " "
+    in
+    if Array.any (\p -> p == Nothing) parts then
+        Nothing
+
+    else if Array.isEmpty values then
+        Just ctor
+
+    else if String.count written > writtenWidth then
+        Nothing
+
+    else
+        Just ("(" ++ written ++ ")")
+
+
+{-| The longest constructor shown as written; a longer one is named by its
+place. -}
+writtenWidth : Int
+writtenWidth =
+    48
 
 
 {-| A call of `name` as the program writes it, each argument an operand, a
