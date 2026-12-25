@@ -177,13 +177,30 @@ set_restore_bytes(Bytes, Succeed, _Fail) ->
 %% Writes the restore bytes and puts the modes back. Safe to call more than
 %% once, and from any process.
 restore_now() ->
-    case lookup(restore, <<>>) of
-        <<>> -> ok;
-        Bytes -> _ = (catch io:put_chars(standard_io, Bytes)), ok
-    end,
-    case lookup(raw, false) of
-        true -> modes_back();
-        false -> ok
+    case still_there() of
+        true ->
+            case lookup(restore, <<>>) of
+                <<>> -> ok;
+                Bytes -> _ = (catch io:put_chars(standard_io, Bytes)), ok
+            end,
+            case lookup(raw, false) of
+                true -> modes_back();
+                false -> ok
+            end;
+        false ->
+            ok
+    end.
+
+%% Whether the terminal is still there to be written to. After a hangup, a
+%% closed window or a dropped connection, it is not, and the bytes or the
+%% modes sent through `prim_tty` then fail its writer, which stops `kernel`
+%% and halts the VM with a crash dump in the working directory (§TU32). `stty`
+%% fails on a terminal that has hung up. Where `/proc/<pid>/fd/0` is missing,
+%% as on macOS, it cannot be asked, and is taken to be there.
+still_there() ->
+    case device() of
+        none -> true;
+        Device -> os:cmd("stty -F " ++ Device ++ " -g >/dev/null 2>&1 && echo there") =:= "there\n"
     end.
 
 %% Restore, stop the whole process as `SIGTSTP`'s default would, and when it

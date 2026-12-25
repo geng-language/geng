@@ -24,7 +24,9 @@ raw terminal's modes are put back as [`makeRaw`](#makeRaw) found them, when
 `SIGTERM`, which then ends the program as it always does. While the terminal
 is raw, `SIGHUP` and `SIGQUIT` do the same, and then end it by the signal, as
 their defaults would. The modes are put back by the BEAM itself at every other ending,
-`SIGKILL` included, but the restore bytes are not written then.
+`SIGKILL` included, but the restore bytes are not written then. When the
+terminal has gone, closed or its connection dropped, nothing is written to it,
+and the `SIGHUP` that comes with it ends the program.
 
 `SIGINT` is the BEAM's own: on a terminal that is not raw, Ctrl-C ends an
 escript and opens `erl`'s `BREAK` menu, and nothing here changes that.

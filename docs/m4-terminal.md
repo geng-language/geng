@@ -3443,3 +3443,44 @@ And Q28's double- and triple-clicks.
   runtime that drops moves, the suite fails, 24 passed and 6 failed: the
   two drags on each runner.
 
+## TU32 · A BEAM program whose terminal hangs up, 2026-12-25
+
+Found by §TU31's suite: a run whose drag cases failed left the BEAM inbox
+running when `pty.py` stopped its tmux, and the inbox's directory then held an
+`erl_crash.dump`, 2.5 MB, its slogan `Kernel pid terminated
+(application_controller) ("{application_terminated,kernel,shutdown}")`.
+
+**What it was.** A closed window or a dropped connection hangs the terminal
+up: the program is sent `SIGHUP` and its terminal is gone. `Beam.Terminal`'s
+handler, while raw, wrote the restore bytes and put the modes back, both
+through OTP's `prim_tty`, before raising `SIGHUP` again at its default. On a
+terminal that has hung up the write fails `prim_tty`'s writer, which stops
+`kernel`, and the VM halts with a crash dump in the working directory and
+status 1. Measured with an escript of a few lines, raw by
+`shell:start_interactive({noshell, raw})`: `SIGHUP` at its default ends it by
+the signal, and handled it gets `eof`, both with no dump; handled, with one
+`io:put_chars` before the signal is raised again, it writes the dump. The
+corpus row for `SIGHUP` sends the signal with the terminal still there, so it
+never met this. Node's and the native runtime's inboxes, hung up the same
+way, end by `SIGHUP` at once, three times in three; this was the BEAM's alone.
+
+**The fix.** `restore_now` asks first whether the terminal is still there,
+by `stty -F /proc/<pid>/fd/0 -g`, which fails on one that has hung up, and
+writes nothing and leaves the modes when it is not. It is asked at every
+ending, one `stty` more; where `/proc/<pid>/fd/0` is missing, as on macOS, the
+terminal is taken to be there, as before.
+
+**Tested.** `accept/beam-terminal` gains a row: the driver closes its side of
+the terminal once the child is ready, and prints the status and whether a
+crash dump was left. It reads `status 129, crash dump: no`; with the module
+from before, `status 1, crash dump: yes`. The case passes three times in
+three. The BEAM inbox, its tmux stopped ten times, left ten crash dumps before
+and none after, and no program running either time. `Beam.Terminal`'s
+documentation and the release notes say what a hangup does.
+
+
+**Gates.** Every gate run on it passes, with the counts of the merge before
+it, since the hangup is a row of one case that was already there: suites 58
+of 58, run 11523 case-runs (9734 pass, 1727 skip, 62 diverges), optimize 978
+(773 pass, 201 skip, 4 diverges), cache 279, core-golden 277, docs 64, embed
+201 with 8 skipped, and beam, fmt and wire.
