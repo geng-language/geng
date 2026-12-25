@@ -162,11 +162,11 @@ def parse(text: str) -> list[Query]:
     return queries
 
 
-def env(work: Path, program: Program) -> dict[str, str]:
+def env(work: Path, program: Program, std: Path = REPO / "std") -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
-    e["GENG_STD"] = str(REPO / "std")
+    e["GENG_STD"] = str(std)
     e["GENG_HOME"] = str(WORK / "home")
     e["NO_COLOR"] = "1"
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
@@ -219,6 +219,10 @@ def build(program: Program) -> tuple[str | None, str, float]:
         return "".join(f.read_text() for f in parts), "", seconds
     src = os.path.relpath(program.src, work)
     (work / "geng.toml").write_text(MANIFEST.format(src=src))
+    # a case with a `std` of its own is built with it beside the
+    # repository's, as the refine gate builds it: only a standard package
+    # may write `@trusted` (corpus/refine/trusted, m4-lemmas.md §LM13)
+    std = refine_gate.standard_library(program.src.parent, work)
     started = time.monotonic()
     proc = subprocess.run(
         [
@@ -226,7 +230,7 @@ def build(program: Program) -> tuple[str | None, str, float]:
             str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", program.root, "--output=/dev/null",
         ],
         cwd=work,
-        env=env(work, program),
+        env=env(work, program, std),
         capture_output=True,
         timeout=900,
     )

@@ -1511,9 +1511,21 @@ The register blamed a missing expansion. That was half right:
 - of the refine gate's 146 cases before it, only `recursive-measures`
   moved, as above.
 
-The oracle gate, which holds the solver to Z3, could not run on Beelink1:
-there is no `z3` in its devbox here (D803). It has not been run on this
-change.
+**The oracle gate**, which holds the solver to Z3, passes: 131 programs
+and 16,141 questions, `product-expansion`'s 56 among them.
+- `fixedFactors`' own questions, whether the hypotheses fix a factor, are
+  written as `fixed` queries, as `productBounds`' are written as `bound`
+  ones. So Z3 holds the fact a fixed factor adds, not only the goal asked
+  with it: 34 across the gate, 6 proved and 28 refuted.
+- Beelink1's devbox has no `z3` (D803). It is Z3 5.5.0 from the
+  `z3-solver` wheel, installed into the venv `~/geng-env`, which the
+  gates' `PATH` already holds.
+- Its first run found a fault from §LM13, not §LM25: `refine/trusted`
+  did not build. The oracle built every case with the repository's `std`,
+  and that case's `@trusted` is in a `std` of its own.
+- `oracle.py` now builds a case with its own `std` as the refine gate
+  does, through `refine.standard_library`, and Z3 agrees on its 10
+  questions.
 
 **Not yet:**
 - A product of three values, `n * n * n`, as a sum of cubes would need.

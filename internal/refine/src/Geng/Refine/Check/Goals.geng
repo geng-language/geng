@@ -1345,7 +1345,7 @@ solve kind definitionName problem goal state =
             when secondTry.verdict is
                 F.Refuted model ->
                     if productsHold model problem.atoms then
-                        { verdict = secondTry.verdict, tests = 0, hypotheses = withBounds }
+                        { verdict = secondTry.verdict, tests = 0, hypotheses = withBounds, asked = [] }
 
                     else
                         let
@@ -1353,17 +1353,17 @@ solve kind definitionName problem goal state =
                                 fixedFactors withBounds model problem.atoms
                         in
                         if Array.isEmpty found.facts then
-                            { verdict = secondTry.verdict, tests = found.tests, hypotheses = withBounds }
+                            { verdict = secondTry.verdict, tests = found.tests, hypotheses = withBounds, asked = found.asked }
 
                         else
                             let
                                 again =
                                     F.validCounted (withBounds ++ found.facts) goal
                             in
-                            { verdict = again.verdict, tests = found.tests + again.tests, hypotheses = withBounds ++ found.facts }
+                            { verdict = again.verdict, tests = found.tests + again.tests, hypotheses = withBounds ++ found.facts, asked = found.asked }
 
                 _ ->
-                    { verdict = secondTry.verdict, tests = 0, hypotheses = withBounds }
+                    { verdict = secondTry.verdict, tests = 0, hypotheses = withBounds, asked = [] }
 
         hypotheses =
             fixed.hypotheses
@@ -1560,7 +1560,7 @@ solve kind definitionName problem goal state =
                 Nothing
     , state =
         if state.recording then
-            { state | queries = (state.queries ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "bound", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) productBounded.asked) |> Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + fixed.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } }
+            { state | queries = (state.queries ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "bound", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) productBounded.asked ++ Array.map (\q -> { module_ = "", definition = definitionName, kind = "fixed", hypotheses = q.hypotheses, goal = q.goal, verdict = q.verdict, tests = q.tests, clauses = 0, conflicts = 0 }) fixed.asked) |> Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = powPinned.hypotheses, goal = goal, verdict = settled, tests = firstTry.tests + secondTry.tests + fixed.tests + powPinned.tests + nearest.tests, clauses = Maybe.withDefault 0 (Maybe.map .clauses blasted), conflicts = Maybe.withDefault 0 (Maybe.map .conflicts blasted) } }
 
         else
             state
@@ -2000,9 +2000,11 @@ productReason atoms =
 {-| For each product in `atoms`, each factor that is not a product itself
 and that `hypotheses` prove is its value in `model`, the product as that
 value times the other factor: exact, and linear (`m4-lemmas.md` §LM25). The
-solver's tests for the questions it asked, one for each such factor.
+solver's tests for the questions it asked, one for each such factor, and
+the questions, which a recording state keeps as `fixed` queries for the
+oracle to hold.
 -}
-fixedFactors : Array Formula -> Lin.Model -> Array String -> { facts : Array Formula, tests : Int }
+fixedFactors : Array Formula -> Lin.Model -> Array String -> { facts : Array Formula, tests : Int, asked : Array { hypotheses : Array Formula, goal : Formula, verdict : F.Verdict, tests : Int } }
 fixedFactors hypotheses model atoms =
     let
         at a =
@@ -2014,15 +2016,21 @@ fixedFactors hypotheses model atoms =
 
             else
                 let
+                    question =
+                        F.eq (Lin.variable factor) (Lin.constant (at factor))
+
                     tried =
-                        F.validCounted hypotheses (F.eq (Lin.variable factor) (Lin.constant (at factor)))
+                        F.validCounted hypotheses question
+
+                    asked =
+                        Array.pushLast { hypotheses = hypotheses, goal = question, verdict = tried.verdict, tests = tried.tests } acc.asked
                 in
                 when tried.verdict is
                     F.Proved ->
-                        { facts = Array.pushLast (F.eq (Lin.variable product) (Lin.scale (at factor) (Lin.variable other))) acc.facts, tests = acc.tests + tried.tests }
+                        { facts = Array.pushLast (F.eq (Lin.variable product) (Lin.scale (at factor) (Lin.variable other))) acc.facts, tests = acc.tests + tried.tests, asked = asked }
 
                     _ ->
-                        { acc | tests = acc.tests + tried.tests }
+                        { acc | tests = acc.tests + tried.tests, asked = asked }
     in
     Array.foldl
         (\a acc ->
@@ -2041,7 +2049,7 @@ fixedFactors hypotheses model atoms =
                 Nothing ->
                     acc
         )
-        { facts = [], tests = 0 }
+        { facts = [], tests = 0, asked = [] }
         atoms
 
 

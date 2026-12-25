@@ -11885,8 +11885,10 @@ the way to build the first Geng-written compiler from source.
 - [ ] **A counterexample shows two atoms with the same text**
       (`m4-lemmas.md` §LM25): `sumTo (n - 1) = 0` twice, for the sum code
       computed and the predicate's `n - 1`.
-- [ ] **The oracle gate was not run on §LM25** (`m4-lemmas.md` §LM25):
+- [x] **The oracle gate was not run on §LM25** (`m4-lemmas.md` §LM25):
       Beelink1's devbox has no `z3`; `fixedFactors` adds solver questions.
+      Closed: run with Z3 5.5.0 from the `z3-solver` wheel, 131/131, after
+      `oracle.py` built `refine/trusted` with its own `std`.
 - [x] **A recursive measure of a custom type, or answering a `Bool`**
       (`m4-lemmas.md` §LM19, Dbee16): only a measure of one `Int` answering
       an `Int` could call itself. Closed on `proofs` by §LM23.

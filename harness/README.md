@@ -562,7 +562,11 @@ name it, written from `core`'s `Bitwise` with Z3's own operators and answered
 by Z3's bit-blasting tactic, so that a refutation's values must be ones the
 program can have. The questions the checker asks to find a product's bound
 before it puts an obligation again (`productBounds`, §WR65) are written too,
-of kind `bound` (`m4-refine-wrap.md` §WR80, review-2026-11-21 §8.7). Z3 is `devbox.json`'s, from nixpkgs, a development
+of kind `bound` (`m4-refine-wrap.md` §WR80, review-2026-11-21 §8.7), and
+those that ask whether the hypotheses fix a product's factor to one value
+(`fixedFactors`) of kind `fixed` (`m4-lemmas.md` §LM25). A case with a `std`
+of its own, `refine/trusted`, is built with it beside the repository's, as
+the refine gate builds it. Z3 is `devbox.json`'s, from nixpkgs, a development
 dependency only. `-f` picks programs, `-v` prints every disagreement and each kind's count, and
 `--keep` leaves `.harness-work/oracle/<program>/queries.smt2` and the Z3
 script.
