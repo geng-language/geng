@@ -41,9 +41,9 @@ import Data.IntMap.Strict qualified as IntMap
 import Data.List qualified as List
 import Data.Map qualified as Map
 import Data.Name (Name)
+import Data.StableName (hashStableName, makeStableName)
 import Gren.ModuleName qualified as ModuleName
 import System.IO.Unsafe (unsafePerformIO)
-import System.Mem.StableName (hashStableName, makeStableName)
 import Type.Class qualified as Class
 
 lowerType :: Can.Type -> Core.Type

@@ -44,6 +44,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe qualified as Maybe
 import Data.Name qualified as Name
 import Data.NonEmptyList qualified as NE
+import Data.StableName (StableName, hashStableName, makeStableName)
 import Data.Word (Word32, Word64)
 import Environment qualified
 import GHC.Clock (getMonotonicTimeNSec)
@@ -55,7 +56,6 @@ import Reporting.Error.Type qualified as E
 import System.Directory qualified as Dir
 import System.FilePath ((</>), (<.>))
 import System.IO.Unsafe (unsafePerformIO)
-import System.Mem.StableName (StableName, hashStableName, makeStableName)
 import Type.Class qualified as Class
 import Type.Error qualified as T
 import Type.Solve qualified as Solve
