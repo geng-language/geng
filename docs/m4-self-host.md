@@ -4807,12 +4807,18 @@ text and colored text.
 |---|---:|---:|---:|
 | seed 1, the default | 19,620 | 19,620 | 96% (475/490) |
 | seed 2 | 19,620 | 19,620 | |
-| seed 3, natively, 10 values each | 3,270 | 3,270 | |
+| seed 3, natively, 10 values each | 3,270 | 3,270 | 91% (446/490) |
 
 Natively the default size did not build. clang at `-O2` spent 37
 minutes of CPU on the values module alone: its Core is 8.2 MB, one array
 of 19,620 nested literals. That run was stopped, and the native run made
-with 10 values per constructor.
+with 10 values per constructor. With fewer values than starting tokens,
+the tokens are spread over the list, each constructor's from a different
+place in it. A first native run took the first ten tokens instead, all
+of them keywords, so it never put an operator, a bracket, a name or a
+symbol at an error's position. Its 3,270 of 3,270 held only the keyword
+branches of the reports that read the source, and it is not counted
+here.
 
 **The alternatives not reached.**
 

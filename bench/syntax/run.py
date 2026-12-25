@@ -313,11 +313,15 @@ def main():
     rng = random.Random(args.seed)
     vals = Values(rng)
     cases, wanted = [], []
-    for c in sorted(vals.ctors.values(), key=lambda c: c.geng):
+    for ci, c in enumerate(sorted(vals.ctors.values(), key=lambda c: c.geng)):
         if c.type not in vals.paths:
             continue
         for k in range(args.each):
-            cases.append(vals.case(c, STARTS[k % len(STARTS)]))
+            # with fewer values than starting tokens, they are spread over
+            # the list, each constructor from a different place in it, so
+            # that every kind is seen
+            spread = k if args.each >= len(STARTS) else k * len(STARTS) // args.each + ci
+            cases.append(vals.case(c, STARTS[spread % len(STARTS)]))
             wanted.append(c)
     unreached = sorted(c.geng for c in vals.ctors.values() if c.type not in vals.paths)
     WORK.mkdir(parents=True, exist_ok=True)
