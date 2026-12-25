@@ -2420,7 +2420,7 @@ measureRuleText rule =
     MeasureAnswer ->
       "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition."
     MeasureTerm ->
-      "A measure's body is one `when` over its argument whose every branch is a refinement's term, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
+      "A measure's body is one `when` over its argument whose every branch is a refinement's term or an `if` of them, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
     MeasureRecursion ->
       "A measure may call itself, and the checker asks that its recursion end. One of an `Int` may call itself on any term, `twice (n - 1)`, and one of a custom type on a name its pattern binds, `size rest`, not on anything else."
 

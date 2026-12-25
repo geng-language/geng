@@ -208,8 +208,9 @@ MEASURE`:
 - its body is one `when` over one of its arguments, each branch a
   predicate's term over what the pattern binds and the other arguments, or
   such a term over the arguments themselves, an accessor such as `b.used` or
-  `Array.length b.items`; a measure with an `Int` argument may use `if` as
-  well;
+  `Array.length b.items`; a branch may be an `if` of such terms,
+  `if head < k then 1 + countBelow k rest else countBelow k rest`, and a
+  measure with an `Int` argument may be one `if`, `else if` and all;
 - it may call itself (below): a measure of an `Int` on any term,
   `twice (n - 1)`, and one of a custom type on a name its pattern binds,
   `size left`.

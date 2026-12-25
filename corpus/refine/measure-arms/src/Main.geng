@@ -1,0 +1,148 @@
+module Main exposing (Ints(..), allPositive, below, belowAtMostLength, belowCons, belowConsWrong, belowNil, clamp, clampWithin, countBelow, length, main, positives, sign, signOf, signWrong)
+
+{-| A measure's arm may be an `if` of terms (`docs/m4-lemmas.md` §LM28):
+`countBelow`, recursive, with one in its `Cons` arm; `allPositive`, a `Bool`;
+`sign`, an `Int`'s `else if`; and `clamp`, not recursive. Results proved with
+them and two refuted, an induction over `countBelow`, and a code call on a
+list the program wrote read through to its end.
+-}
+
+import Task exposing (Task)
+
+
+type Ints
+    = Nil
+    | Cons { head : Int, rest : Ints }
+
+
+@measure
+length : Ints -> Int
+length xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { rest } ->
+            1 + length rest
+
+
+-- an `if` inside the `Cons` arm
+@measure
+countBelow : Int -> Ints -> Int
+countBelow k xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { head, rest } ->
+            if head < k then
+                1 + countBelow k rest
+
+            else
+                countBelow k rest
+
+
+-- a Bool measure whose arm is an `if`
+@measure
+allPositive : Ints -> Bool
+allPositive xs =
+    when xs is
+        Nil ->
+            True
+
+        Cons { head, rest } ->
+            if head > 0 then
+                allPositive rest
+
+            else
+                False
+
+
+-- an Int measure whose `if` has an `else if`
+@measure
+sign : Int -> Int
+sign n =
+    if n < 0 then
+        -1
+
+    else if n == 0 then
+        0
+
+    else
+        1
+
+
+-- a non-recursive measure with an `if` in its arm
+@measure
+clamp : Int -> Ints -> Int
+clamp hi xs =
+    when xs is
+        Nil ->
+            0
+
+        Cons { head } ->
+            if head > hi then
+                hi
+
+            else
+                head
+
+
+belowNil : (k : Int) -> (r : Ints where countBelow k r == 0)
+belowNil _ =
+    Nil
+
+
+belowCons : (k : Int) -> (x : Int where x < k) -> (xs : Ints) -> (r : Ints where countBelow k r == 1 + countBelow k xs)
+belowCons _ x xs =
+    Cons { head = x, rest = xs }
+
+
+belowConsWrong : (k : Int) -> Int -> (xs : Ints) -> (r : Ints where countBelow k r == 1 + countBelow k xs)
+belowConsWrong _ x xs =
+    Cons { head = x, rest = xs }
+
+
+below : Int -> (r : Int where r == 1)
+below _ =
+    countBelow 3 (Cons { head = 1, rest = Cons { head = 5, rest = Nil } })
+
+
+@lemma
+belowAtMostLength : (k : Int) -> (xs : Ints) -> ({} where countBelow k xs <= length xs)
+belowAtMostLength k xs =
+    when xs is
+        Nil ->
+            {}
+
+        Cons { rest } ->
+            let
+                _ =
+                    belowAtMostLength k rest
+            in
+            {}
+
+
+signOf : (n : Int where n > 3) -> (r : Int where r == sign n)
+signOf _ =
+    1
+
+
+signWrong : (n : Int where n >= 0) -> (r : Int where r == sign n)
+signWrong _ =
+    1
+
+
+clampWithin : (hi : Int) -> Int -> (r : Ints where clamp hi r <= hi)
+clampWithin _ x =
+    Cons { head = x, rest = Nil }
+
+
+positives : (x : Int where x > 0) -> (xs : Ints where allPositive xs) -> (r : Ints where allPositive r)
+positives x xs =
+    Cons { head = x, rest = xs }
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

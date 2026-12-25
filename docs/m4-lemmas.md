@@ -18,7 +18,8 @@ that owes it. §LM23 lets a measure of a custom type call
 itself. §LM24 lets a measure take several arguments. §LM25 multiplies a product
 of sums out, so that Gauss's formula is proved by induction. §LM26 writes
 the axiom that an empty container has no member. §LM27 finds the order
-laws hold of every instance a program can use.
+laws hold of every instance a program can use. §LM28 lets a measure's
+arm be an `if`.
 
 ## LM1 · The answer
 
@@ -1646,6 +1647,58 @@ So the contracts are sound for every program today, and nothing is built.
   - It was written and reverted: no program can reach it, so it could not
     be tested (`corpus/reject/instance-third-party` refuses the probe's
     instance).
+
+## LM28 · An `if` inside a measure's arm
+
+§LM24 left a measure such as `countBelow k xs`, which tests its head in its
+`Cons` arm, refused as `NOT A MEASURE`: an arm had to be one term, and only a
+measure of an `Int` could be an `if`, and then only one.
+
+**What the canonicalizer allows** (`Canonicalize/Measure.hs`, `armTerm`):
+- a `when` arm may be an `if` whose conditions are terms and whose answers
+  are terms or `if`s again;
+- an `Int` measure's `if` may have an `else if`, `sign n`.
+
+The rule's text says "a refinement's term or an `if` of them".
+`corpus/reject/measure-term` refused an `if` in an arm, so it now refuses a
+call of `Basics.max`, with the new text.
+
+**What the checker does** (`Invariants.measureValue`, `armCases`):
+- an arm whose body is a `when` over a condition, which is what Core makes
+  of an `if`, is that arm's cases;
+- each case is under the arm's condition, its own branch's, and the
+  negation of every earlier branch's;
+- the condition's measure calls are unfolded as the arm's are.
+- A measure called in code walks its body as code, so its `if` was already
+  read there.
+
+**Measured**, in `corpus/refine/measure-arms`:
+- `countBelow` (recursive, an `if` in its `Cons` arm), `allPositive` (a
+  `Bool`), `sign` (an `else if`) and `clamp` (not recursive) are each
+  accepted.
+- Proved:
+  - `belowNil`;
+  - `belowCons` (a head below `k` adds one);
+  - `clampWithin`;
+  - `positives`;
+  - `signOf`;
+  - the induction `countBelow k xs <= length xs`;
+  - `countBelow 3` of the list `[1, 5]` in code, read to its end, equal
+    to 1.
+- Refuted: `belowConsWrong` (any head adds one) at `x = 0, k = 0`, and
+  `signWrong` at `n = 0`.
+- The termination report proves both of `countBelow`'s recursive calls,
+  one in each branch.
+- No other refine case moved: refine 149/149. The oracle passes 133/133,
+  with 16,183 questions, `measure-arms`' 17 among them, and Z3 agrees.
+- `corpus/reject/measure-*` 6/6, the compiler's own tests 571/0, the
+  refine suite 318/0, docs 64/64, and fmt changed no case.
+
+**Seen, not new:**
+- a code call reads a measure's recursion through only when every argument
+  is a constant or a constructor the program wrote. `countBelow k` with
+  `k == 3` known stops after one level (`Walk.Call.reentered`).
+- A parameter the definition writes `_` is shown as `$0`.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

@@ -1,0 +1,61 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`belowConsWrong` promises this of its result:
+
+    countBelow k r == 1 + countBelow k xs
+
+and I cannot show it here:
+
+103|     Cons { head = x, rest = xs }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    countBelow $0 the constructor at 103:5 == countBelow $0 xs + 1
+
+What I know here:
+
+    (xs is Nil && countBelow $0 xs == 0)
+        || (xs is Cons && xs is not Nil && xs.Cons.0.head < $0 && countBelow $0
+            xs == countBelow $0 xs.Cons.0.rest + 1)
+        || (xs is Cons && xs is not Nil && $0 <= xs.Cons.0.head && countBelow $0
+            xs.Cons.0.rest == countBelow $0 xs)
+        from the measure `countBelow`
+    (x < $0 && countBelow $0 the constructor at 103:5 == countBelow $0 xs + 1)
+        || ($0 <= x && countBelow $0 xs == countBelow $0 the constructor at
+            103:5)
+        from the measure `countBelow`
+
+With `$0 = 0`, `countBelow $0 the constructor at 103:5 = 0`, `countBelow $0 xs =
+0`, `countBelow $0 xs.Cons.0.rest = 0`, `x = 0` and `xs.Cons.0.head = 0`, it is
+False.
+
+These values give `countBelow $0 xs.Cons.0.rest`, `countBelow $0 xs`,
+`countBelow $0 the constructor at 103:5` results I do not check the calls can
+answer, so they may be values the program cannot have.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`signWrong` promises this of its result:
+
+    r == sign n
+
+and I cannot show it here:
+
+133|     1
+         ^
+
+Here, with this value for its result, that is:
+
+    sign n == 1
+
+What I know here:
+
+    0 <= $0    from the refinement on `n`
+    ($0 < 0 && sign n + 1 == 0) || (0 <= $0 && $0 == 0 && sign n == 0)
+        || (0 <= $0 && $0 /= 0 && sign n == 1)
+        from the measure `sign`
+
+With `$0 = 0` and `sign n = 0`, it is False.
+

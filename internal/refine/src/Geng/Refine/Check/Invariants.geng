@@ -500,6 +500,59 @@ measureValue defs visiting q def values type_ shown defined atomKey =
             else
                 term r.acc.names r.expr |> Maybe.map (\l -> { bool = Nothing, int = Just l, defined = r.acc.defined })
 
+        -- an arm's cases: one, or an `if`'s, each under its condition and
+        -- the negation of every earlier one's (`m4-lemmas.md` §LM28)
+        armCases armNames body armDefined =
+            let
+                single =
+                    armValue armNames body armDefined
+                        |> Maybe.map (\a -> { cases = [ { condition = F.Truth True, bool = a.bool, int = a.int } ], defined = a.defined })
+            in
+            when body.node is
+                ECase { scrutinee, alts, fallback } ->
+                    let
+                        tested =
+                            rewriteMeasures defs visiting { names = armNames, defined = armDefined, count = 2000 } scrutinee
+                    in
+                    when predicate tested.acc.names tested.expr is
+                        Just f ->
+                            let
+                                under condition prior inner =
+                                    Array.map (\c -> { c | condition = F.all [ condition, F.not (F.any prior), c.condition ] }) inner
+
+                                caseStep alt st =
+                                    st
+                                        |> Maybe.andThen
+                                            (\s ->
+                                                patternMatch (VBool f) alt.pattern
+                                                    |> Maybe.andThen
+                                                        (\m ->
+                                                            armCases (Dict.union m.bindings armNames) alt.body s.defined
+                                                                |> Maybe.map (\inner -> { prior = Array.pushLast m.condition s.prior, cases = s.cases ++ under m.condition s.prior inner.cases, defined = inner.defined })
+                                                        )
+                                            )
+
+                                walkedCases =
+                                    Array.foldl caseStep (Just { prior = [], cases = [], defined = tested.acc.defined }) alts
+                                        |> Maybe.andThen
+                                            (\w ->
+                                                when fallback is
+                                                    Just other ->
+                                                        armCases armNames other w.defined
+                                                            |> Maybe.map (\inner -> { cases = w.cases ++ under (F.Truth True) w.prior inner.cases, defined = inner.defined })
+
+                                                    Nothing ->
+                                                        Just { cases = w.cases, defined = w.defined }
+                                            )
+                            in
+                            walkedCases
+
+                        Nothing ->
+                            single
+
+                _ ->
+                    single
+
         -- the `when`'s subject: the parameter, or a condition, which is
         -- what an `if` is (`m4-lemmas.md` §LM19)
         arms =
@@ -597,7 +650,7 @@ measureValue defs visiting q def values type_ shown defined atomKey =
                             Nothing
 
                 armStep s m alt =
-                    armValue (Dict.union m.bindings names) alt.body s.defined
+                    armCases (Dict.union m.bindings names) alt.body s.defined
                         |> Maybe.map
                             (\a ->
                                 let
@@ -606,20 +659,31 @@ measureValue defs visiting q def values type_ shown defined atomKey =
                                     -- other by their tags alone.
                                     plain =
                                         s.plain && isPlainCtor alt.pattern
+
+                                    condition =
+                                        if plain then
+                                            m.condition
+
+                                        else
+                                            F.all [ m.condition, F.not (F.any s.prior) ]
                                 in
                                 { prior = Array.pushLast m.condition s.prior
                                 , arms =
-                                    Array.pushLast
-                                        { condition =
-                                            if plain then
-                                                m.condition
+                                    s.arms
+                                        ++ Array.map
+                                            (\c ->
+                                                { condition =
+                                                    when c.condition is
+                                                        F.Truth True ->
+                                                            condition
 
-                                            else
-                                                F.all [ m.condition, F.not (F.any s.prior) ]
-                                        , bool = a.bool
-                                        , int = a.int
-                                        }
-                                        s.arms
+                                                        _ ->
+                                                            F.all [ condition, c.condition ]
+                                                , bool = c.bool
+                                                , int = c.int
+                                                }
+                                            )
+                                            a.cases
                                 , defined = a.defined ++ Array.map tagShown m.tags
                                 , plain = plain
                                 }
@@ -631,8 +695,8 @@ measureValue defs visiting q def values type_ shown defined atomKey =
                             (\w ->
                                 when fallback is
                                     Just body ->
-                                        armValue names body w.defined
-                                            |> Maybe.map (\a -> { w | arms = Array.pushLast { condition = F.not (F.any w.prior), bool = a.bool, int = a.int } w.arms, defined = a.defined })
+                                        armCases names body w.defined
+                                            |> Maybe.map (\a -> { w | arms = w.arms ++ Array.map (\c -> { condition = F.all [ F.not (F.any w.prior), c.condition ], bool = c.bool, int = c.int }) a.cases, defined = a.defined })
 
                                     Nothing ->
                                         Just w

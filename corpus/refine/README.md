@@ -55,6 +55,11 @@ by that call.
 in predicates and in code, lemmas and results proved with them, a wrong
 constant refused, and a call on a list the program wrote read to its end.
 
+`measure-arms/` holds measures whose arm is an `if` (`docs/m4-lemmas.md`
+§LM28): a recursive one over a list, a `Bool`, an `Int`'s `else if` and one
+not recursive, results proved and refuted with them, an induction, and a
+code call read to its end.
+
 `empty-members/` holds that an empty container has no member
 (`docs/m4-lemmas.md` §LM26): the axioms `Set.emptyHasNoMember` and
 `Dict.emptyHasNoMember`, `isEmpty`'s contract, and a code call of `member`

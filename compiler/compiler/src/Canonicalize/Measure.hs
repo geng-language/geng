@@ -67,21 +67,36 @@ checkDef home known operators def =
         _ -> Nothing
 
 -- | The body: one @when@ over an argument, each arm a term over what its
--- pattern binds and the other arguments, or a term over the arguments.
+-- pattern binds and the other arguments, or a term over the arguments. An
+-- arm, and an @Int@ measure's one @if@, may be an @if@ whose condition and
+-- answers are terms, or @if@s again (geng-lang @m4-lemmas.md@ §LM28).
 checkBody :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Bool -> [Name.Name] -> Can.Expr -> Result i w ()
 checkBody home known operators self ofInt params body =
   case body of
     Can.Expr _ _ (Can.Case (Can.Expr _ _ (Can.VarLocal subject)) branches)
       | subject `elem` params ->
-          mapM_ (\(Can.CaseBranch pattern arm) -> term home known operators self (Set.fromList (bound pattern ++ filter (/= subject) params)) arm) branches
-    Can.Expr _ _ (Can.If [(condition, answer)] elseAnswer)
+          mapM_ (\(Can.CaseBranch pattern arm) -> armTerm home known operators self (Set.fromList (bound pattern ++ filter (/= subject) params)) arm) branches
+    Can.Expr _ _ (Can.If _ _)
       | ofInt ->
           -- A measure of an `Int` may be one `if`, its condition and both
           -- answers terms (geng-lang @m4-lemmas.md@ §LM19, Dbee16), which
           -- the checker reads as a `when` over the condition.
-          mapM_ (term home known operators self (Set.fromList params)) [condition, answer, elseAnswer]
+          -- Its answers may be `if`s again, an `else if` (§LM28).
+          armTerm home known operators self (Set.fromList params) body
     _ ->
       term home known operators self (Set.fromList params) body
+
+-- | An arm: a term, or an @if@ whose conditions are terms and whose answers
+-- are arms (geng-lang @m4-lemmas.md@ §LM28), which the checker reads as the
+-- arm's cases, each under its condition.
+armTerm :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Set.Set Name.Name -> Can.Expr -> Result i w ()
+armTerm home known operators self locals expr =
+  case expr of
+    Can.Expr _ _ (Can.If branches elseAnswer) ->
+      mapM_ (\(condition, answer) -> term home known operators self locals condition >> armTerm home known operators self locals answer) branches
+        >> armTerm home known operators self locals elseAnswer
+    _ ->
+      term home known operators self locals expr
 
 -- | A term of D808's predicate grammar: an `Int`, `True` or `False`, a bound
 -- name or its field, a measure applied to one, `not`, and the predicate
