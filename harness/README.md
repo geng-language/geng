@@ -1466,7 +1466,7 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `debug` | accept only: `true` when the case calls `Debug.todo` on purpose, as the one crash every backend has. `--optimize` refuses any `Debug` use, on every target since D346, so `run.py --optimize` skips such a case with that reason. |
 | `parses` | reject only: `false` when the case is refused by the **parser**, so `fmt.py` expects its source not to parse. |
 | `generated-by` | the script that writes this case's `src/` and `expected.txt`, for a case generated from a specification file rather than written. `accept/graphemes` is the only one: `scripts/unicode-tables.py` reads the pinned `GraphemeBreakTest.txt` and writes both halves, so the case is the conformance suite rather than a reading of it (`docs/m1b-str.md` §T19.2). It is not a D68 exception — nothing is captured from a run — and `--check` on that script is what says the case still matches the file. |
-| `erlc-warnings` | The warnings `erlc` is known to give on the case's BEAM build, each without its place. `geng-beam` fails a build that gives one not listed, and one listed that it no longer gives, so the list comes down with a fix (`m4-terminal.md` §TU20.3). `accept/let-signature-beside-inferred` and `accept/case-of-known-constructor-field` have them. |
+| `erlc-warnings` | The warnings `erlc` is known to give on the case's BEAM build, each without its place. `geng-beam` fails a build that gives one not listed, and one listed that it no longer gives, so the list comes down with a fix (`m4-terminal.md` §TU20.3, `m3-sweep.md` §SW51). `accept/let-signature-beside-inferred` and `accept/case-of-known-constructor-field` have them. |
 
 ### `requires` and the feature vocabulary
 

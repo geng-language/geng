@@ -1,0 +1,355 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Run = { items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String }
+
+-- files
+  0 Case
+
+-- typed
+  computed
+  partial
+  madeHere
+  heldOnce
+  split
+  tagged
+  overContext
+  results
+
+signature heldOnce at 59:1 : (Basics.Int, { items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run -> { items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run)
+  arg 1 taken run : { items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run
+
+signature split at 68:1 : (Basics.Int, Array.Transient.Transient Basics.Int -> { items : Array.Transient.Transient Basics.Int, n : Basics.Int, s : String.String })
+  arg 1 taken b : Array.Transient.Transient Basics.Int
+
+
+computed : String.String
+computed =
+  let
+    pair =
+      record
+        .n =
+          app
+            String.count
+            "four"
+        .none =
+          Maybe.Nothing#1
+  in
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Maybe.withDefault
+          access .n
+            pair
+          access .none
+            pair
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          Maybe.withDefault
+          "and a string"
+          access .none
+            pair
+
+heldOnce : (Basics.Int, { items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run -> { items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } as Case.Run)
+heldOnce =
+  \value, run ->
+    let
+      next =
+        record
+          .items =
+            app
+              Array.Builder.pushLast
+              value
+              access .items
+                run
+          .wrong =
+            Maybe.Nothing#1
+    in
+      update
+        next
+        .wrong =
+          Maybe.Just#0
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                app
+                  Array.Builder.length
+                  access .items
+                    next
+              " items"
+
+madeHere : String.String
+madeHere =
+  let
+    fresh =
+      record
+        .items =
+          app
+            Array.Builder.pushLast
+            1i32
+            app
+              Array.Builder.empty
+              4i32
+        .none =
+          Maybe.Nothing#1
+  in
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Basics.$i$Num$Int$add
+          app
+            Array.Builder.length
+            access .items
+              fresh
+          app
+            Maybe.withDefault
+            0i32
+            access .none
+              fresh
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          Maybe.withDefault
+          "item"
+          access .none
+            fresh
+
+partial : String.String
+partial =
+  let
+    wrap =
+      app
+        Array.map
+        \$0 ->
+          Maybe.Just#0
+            $0
+  in
+    let
+      wrapped =
+        let
+          $fnone =
+            Maybe.Nothing#1
+        in
+          let
+            $fitems =
+              app
+                wrap
+                array
+                  1i32
+                  2i32
+                  3i32
+          in
+            record
+              .items =
+                $fitems
+              .none =
+                $fnone
+    in
+      app
+        String.$i$Appendable$String$append
+        app
+          String.fromInt
+          app
+            Basics.$i$Num$Int$add
+            app
+              Array.length
+              access .items
+                wrapped
+            app
+              Maybe.withDefault
+              0i32
+              access .none
+                wrapped
+        app
+          String.$i$Appendable$String$append
+          " and "
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                Array.length
+                app
+                  wrap
+                  array
+                    "a"
+            app
+              Maybe.withDefault
+              ""
+              access .none
+                wrapped
+
+split : (Basics.Int, Array.Transient.Transient Basics.Int -> { items : Array.Transient.Transient Basics.Int, n : Basics.Int, s : String.String })
+split =
+  \value, b ->
+    let
+      items =
+        app
+          Array.Builder.pushLast
+          value
+          b
+    in
+      let
+        none =
+          Maybe.Nothing#1
+      in
+        record
+          .items =
+            items
+          .n =
+            app
+              Maybe.withDefault
+              0i32
+              none
+          .s =
+            app
+              Maybe.withDefault
+              "pushed"
+              none
+
+tagged : ({ label : (String.String -> String.String) }, a -> { label : String.String, value : a })
+tagged =
+  \context, value ->
+    record
+      .label =
+        app
+          access .label
+            context
+          "tag"
+      .value =
+        value
+
+overContext : ({ label : (String.String -> String.String) } -> String.String)
+overContext =
+  \context ->
+    let
+      tag =
+        app
+          Case.tagged
+          context
+    in
+      app
+        String.$i$Appendable$String$append
+        access .label
+          app
+            tag
+            2i32
+        app
+          String.$i$Appendable$String$append
+          " "
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              access .value
+                app
+                  tag
+                  2i32
+            app
+              String.$i$Appendable$String$append
+              " "
+              access .value
+                app
+                  tag
+                  "and a string"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a computed value at two types"
+      .value =
+        Case.computed
+    record
+      .name =
+        "a partial application at two types"
+      .value =
+        Case.partial
+    record
+      .name =
+        "a write of a builder made here, at two types"
+      .value =
+        Case.madeHere
+    record
+      .name =
+        "a held value at one type"
+      .value =
+        app
+          Maybe.withDefault
+          "none"
+          access .wrong
+            app
+              Array.foldl
+              Case.heldOnce
+              record
+                .items =
+                  app
+                    Array.Builder.empty
+                    4i32
+                .wrong =
+                  Maybe.Nothing#1
+              array
+                1i32
+                2i32
+                3i32
+    record
+      .name =
+        "a write split from the polymorphic part"
+      .value =
+        let
+          done =
+            app
+              Case.split
+              5i32
+              app
+                Array.Builder.empty
+                4i32
+        in
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                Array.Builder.length
+                access .items
+                  done
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                access .s
+                  done
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.fromInt
+                    access .n
+                      done
+    record
+      .name =
+        "a partial application over closures, at two types"
+      .value =
+        app
+          Case.overContext
+          record
+            .label =
+              \s ->
+                app
+                  String.$i$Appendable$String$append
+                  s
+                  "!"
+

@@ -259,6 +259,9 @@ what each operation costs.
 - An `exposing` list names what it exposes or brings in. `exposing (..)` is
   refused, with the list to write instead (`geng help hint imports`).
 - Arguments, fields and array elements are evaluated left to right.
+- A `let` without arguments whose right side may write in place or call
+  `Debug.log` has one type, even where `Nothing` in it would let it have
+  many, so what it does happens once (`geng help hint effect-restriction`).
 - There is no REPL.
 
 ## Finding your way

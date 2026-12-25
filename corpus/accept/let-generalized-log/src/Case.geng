@@ -1,14 +1,11 @@
 module Case exposing (results)
 
-{-| `none` has no annotation and no constraint, so it generalizes to
-`Maybe a` and is used at `Int` and at `String`; what it logs is an `Int`, since
-`Debug.log` needs an `Inspect` at a known type. Core's `let` is strict and a
-value is evaluated once, so `Debug.log` writes one line (D640).
-
-Natively `Core.Pass.Mono` copies the binding for each shape it is used at
-(§NA19), and each copy evaluates it, so the line is written twice; that is
-recorded in `divergence.txt`. Only `Debug` can see it, and `--optimize`
-refuses `Debug` (D346).
+{-| `none`'s right side logs, so it has one type (the effect restriction,
+`m3-sweep.md` §SW48, Dgmk124), and both uses are at `Int`. Core's `let` is
+strict and a value is evaluated once, so `Debug.log` writes one line on every
+target (D640). Before the restriction `none` generalized to `Maybe a` and was
+used at `Int` and at `String`, and natively each of `Core.Pass.Mono`'s copies
+logged; that program is refused now, as `reject/effect-restriction-debug-log`.
 -}
 
 
@@ -23,5 +20,5 @@ results =
                 Nothing
     in
     [ { name = "at Int", value = String.fromInt (Maybe.withDefault 1 none) }
-    , { name = "at String", value = Maybe.withDefault "two" none }
+    , { name = "at Int again", value = String.fromInt (Maybe.withDefault 2 none) }
     ]

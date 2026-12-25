@@ -1037,7 +1037,9 @@ and the C backend is the first reader it has. *Accepted by Gilbert as written,
   *It was not only time: a right side that writes in place, a `Builder` or
   puritty's terminal, writes once for each copy, and a use that only reads a
   field asked for a copy at `{}` of its own. Since Dgmk123 (`m3-sweep.md`
-  §SW47) that use takes a copy another use asked for.*
+  §SW47) that use takes a copy another use asked for. Since Dgmk124
+  (§SW48) a value that may write or log is not generalized at all, so it has
+  one copy.*
 - **A library's generic exports have no copies.** The pass is not told the
   roots and copies only what a closed binding reaches, which is a program's
   whole world and not an embedded library's. That is §NA11's survey's.

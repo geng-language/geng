@@ -808,6 +808,10 @@ class GengHaskell(GrenJsTarget):
                 # D894: `Time.monotonic`, P1's monotonic clock (m4-puritty.md
                 # §VA4). Stock's `Time` has no monotonic clock.
                 "time-monotonic",
+                # Dgmk124: the effect restriction (m3-sweep.md §SW48). A `let`
+                # whose right side may write in place or log has one type.
+                # Stock generalizes it, and compiles a use at two types.
+                "effect-restriction",
             },
         )
         self.root = REPO / "compiler"
@@ -1455,7 +1459,8 @@ class GengBeam(GengHaskell):
         # the suites' BEAM builds to. A case may record the warnings it is
         # known to give (`erlc-warnings`): one it gives that is not recorded
         # fails it, and so does one recorded that it no longer gives, so that
-        # the record comes down with the fix (`m4-terminal.md` §TU20.3).
+        # the record comes down with the fix (`m4-terminal.md` §TU20.3,
+        # `m3-sweep.md` §SW51).
         found = sorted(set(erlc_warnings(built.proc.stdout + built.proc.stderr)))
         recorded = sorted(set(case.meta.get("erlc-warnings", [])))
         if found == recorded:
