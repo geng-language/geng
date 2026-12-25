@@ -124,7 +124,7 @@ openImportError pkg ifaces modul (Src.Import (A.At region name) maybeAlias _ _ _
     -- @pushLast@ test turned around). So those methods are hidden as well, and
     -- a use falls through to "not found". Every other clash is ambiguous, so
     -- this is the only name that could change its meaning quietly.
-    settle iface@(I.Interface _ defs _ _ _ _ _ _ _) needs rounds =
+    settle iface@(I.Interface _ defs _ _ _ _ _ _ _ _) needs rounds =
       let closed = modul {Src._imports = map (close needs) (Src._imports modul)}
           found =
             case snd (Result.run (canonicalizeBody (Map.keysSet defs) pkg ifaces closed)) of

@@ -6359,7 +6359,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Built 2026-09-27 as D502 (§NA21): an apply per call signature, and a
       function makes its own partial applications; `harness/native/apply-arity`
       holds it.*
-- [ ] **A generalizing `let` of a value is built once per copy** (§NA19).
+- [x] **A generalizing `let` of a value is built once per copy** (§NA19).
       Pure, so only a cost, and `Debug.log` inside one prints once per copy.
       Not measured; revisit if a program shows it.
       *Recorded 2026-10-17 (`m3-closeout.md` §CL10): `accept/let-generalized-log`,
@@ -6374,6 +6374,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       open, is still built for each. The census in
       §SW47 found three such values in the corpus, all pure, and none in a
       standard module. Open.*
+      *Closed 2026-12-24 by Dgmk124 (`m3-sweep.md` §SW48): a value whose
+      right side may write in place or call `Debug.log` has one type, so it
+      has one copy and runs once. A value that only computes may still be
+      built once per copy, which is a cost and nothing a program can see.
+      `let-generalized-log`'s divergence is gone.*
 - [x] **`Mono.shapeOf` and `Low`'s layout are one rule in two places**
       (D498). `Mono.provided` makes `String`, `Task`, `Source`, `Process.Id`
       and the transients pointers; if the native runtime makes `Process.Id` an

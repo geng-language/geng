@@ -52,7 +52,7 @@ data Position
   = Position
       {-# UNPACK #-} !Word16
       {-# UNPACK #-} !Word16
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 at :: Position -> Position -> a -> Located a
 at start end a =
@@ -61,7 +61,7 @@ at start end a =
 -- REGION
 
 data Region = Region Position Position
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 toRegion :: Located a -> Region
 toRegion (At region _) =

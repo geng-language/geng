@@ -12,6 +12,9 @@ Each release's notes, with what it adds and what it breaks, are in
 - Fixed: natively, a `let` whose value writes in place, such as a record
   with a field of `Nothing` beside a `Builder.pushLast`, is built once and
   no longer writes twice.
+- A `let` without arguments whose right side may write in place or call
+  `Debug.log` has one type, so it runs once on every target (the effect
+  restriction). A program that used such a value at two types is refused.
 
 ## 0.1.0
 

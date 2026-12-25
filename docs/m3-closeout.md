@@ -129,6 +129,8 @@ nursery may follow.
   that leaves the variable open a copy another use asked for, which was that
   program's shape. A value used at two determined shapes is still built
   once for each, which is this item's case, and stays open.*
+  *Closed by Dgmk124 (`m3-sweep.md` §SW48): a value that may write or log
+  has one type, so one copy; a pure one built twice is only a cost.*
 
 ### CL3.2 · What nothing runs natively
 

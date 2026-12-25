@@ -797,6 +797,10 @@ class GengHaskell(GrenJsTarget):
                 # D894: `Time.monotonic`, P1's monotonic clock (m4-puritty.md
                 # §VA4). Stock's `Time` has no monotonic clock.
                 "time-monotonic",
+                # Dgmk124: the effect restriction (m3-sweep.md §SW48). A `let`
+                # whose right side may write in place or log has one type.
+                # Stock generalizes it, and compiles a use at two types.
+                "effect-restriction",
             },
         )
         self.root = REPO / "compiler"

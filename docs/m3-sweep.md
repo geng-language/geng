@@ -5323,3 +5323,180 @@ the old recordings hold only `stage/ownership/`. No commit since
 `9a6e683dd` touches the backend's staging or the front end's `Terminal`
 modules, so where the second change comes from is not yet known. The
 recordings are not re-made here, since that would hide it.
+
+## SW48 · The effect restriction: a value that writes or logs has one type, 2026-12-24
+
+§SW47 left one case open: a value used at two determined shapes is built
+natively once for each, so a write in place or a `Debug.log` in its right
+side happens twice. `accept/let-generalized-log` was that case, recorded as
+a divergence on the five native targets since §CL10. JavaScript and the BEAM
+have no copies and build it once.
+
+**Where this comes from.** ML's let-polymorphism with side effects is
+unsound for references, and SML's answer is the value restriction: only a
+syntactic value (a variable, a constructor, a lambda) generalizes. OCaml
+relaxed it (Garrigue's relaxed value restriction) to generalize variables
+that appear only covariantly. Both answer whether a polymorphic value is
+sound. OCaml builds a polymorphic value once and shares it, so a log in it
+prints once whatever its uses. MLton is the closer comparison: it
+monomorphizes, as `Core.Pass.Mono` does, and relies on SML's strict
+restriction so that a copy of a non-value is never made. Geng's problem is
+MLton's, since a native build copies by type.
+
+**A strict value restriction was tried first, and rejected by Gilbert on the
+measurements.** A prototype held every argument-less definition that was not
+a variable, constructor, lambda or record of them to one type. It broke
+`Test.Tree` (`within = withDeadline ctx.deadline`, 48 suites) and
+`argparse`'s `testApp`. Counting partial applications as values, as Gilbert
+first chose, still refused more than ten definitions in `core` and the
+standard packages: `work : Task x Int64 = Task.map ...`,
+`spaces : Parser c x {} = chompWhile ...`, and the like. A call that builds a
+task or a parser does nothing a second build could repeat, so refusing it
+costs a program its polymorphism for nothing.
+
+**Dgmk124 · A definition without arguments has one type when its right side
+may write in place a value from outside it, or call `Debug.log`.**
+Gilbert chose the effect-based rule over the strict one. "May" is anywhere in
+the right side, lambdas included, and through what it calls:
+
+- `Debug.log` is an effect of its own. `Debug.todo` is not, since it stops
+  the program and so cannot happen twice.
+- A write is a value bound outside the right side handed to a position its
+  function's signature marks `taken`. The ownership checker already holds a
+  function to writing only those (`ownership.md`), so the taken positions
+  are the written ones, and nothing is inferred.
+- A call of a function the compiler cannot see, a parameter or a closure read
+  from a record, may do either, and is held.
+- A primitive, an extern and a method call only their arguments of function
+  type, as the annotation gives them. A kernel value calls every argument.
+
+The rule is computed by `Type.Effect`, beside the constraint generator. Each
+top-level definition gets a summary: whether a call of it has an effect of
+its own, which of its parameters it writes, which it calls, and whether it
+answers a function that writes what it is handed, and how many arguments it
+takes before it runs. Summaries are found to a
+fixed point within a module and published in the module's interface, every
+top-level definition's, exposed or not, since an operator's target, `<|`'s
+`apL`, need not be exposed. A `let`'s functions get summaries the same way,
+and so does a name bound to a partial call of a known function, past the
+arguments it was given. A partial call runs nothing, so it is charged only
+the writes of what it captured at a written position; what the function
+will call of what it captured is the partial call's own effect when it is
+called, or handed on. A call of a name a `when` branch, a `let` or a
+destructuring bound is a call of what its scrutinee or right side holds.
+
+`Type.Solve` takes the set of held definitions by the region of the name a
+`let` header gives them. A held definition keeps every variable, as D157
+already keeps a class-constrained one in an argument-less definition. Its
+errors say why:
+
+- a type mismatch beside a held definition gets a hint naming it;
+- an annotation that claims a variable a held definition cannot have is
+  reported as `ANNOTATION TOO GENERAL`, with the reason;
+- an exposed top-level value that is held, and whose annotation leaves a
+  variable free, is `UNDECIDED TYPE`, since an importer would read it as
+  polymorphic.
+
+Each points at `geng help hint effect-restriction`, a new page. The site's
+reference has the same rule under types, and `ownership.md` and
+`language.md` in `geng help` name it.
+
+**Measured on the standard library.** With the rule, no definition in `core`
+is held, and its Core is unchanged: `core-golden`'s two dependency manifests
+keep every hash and gain only the new case's name. The front end, compiled
+by the new compiler, is the same bytes as `app`. Getting there took six
+corrections to the first build, each found by a module it refused:
+
+- `Array.map` was effectful because a call of `T.push acc ...` mentioned
+  `unsafeGet` and the other functions it was handed. A call of a known
+  function answers what it was handed at its taken positions, and nothing of
+  the callee itself;
+- `Bytes.toStringLossy` wrote the bytes it was handed, for the same reason:
+  `pushLast (slice bytes ...) found` answered `bytes` too;
+- a name from another module with no summary, a kernel's, was a writer;
+- `Debug.todo` in `Test`'s helpers counted as a log;
+- `HttpClient.send` called its `permission`, because a call of `url`, bound
+  by a `when` branch, was a call of something unknown, and so a call of
+  every parameter;
+- the front end's `endWithErrorReport = endWithErrorReportIn context` was
+  charged the call of `context.pathToString` that only its later calls
+  make. The full gate run found it, in `simulation`, the one gate that
+  compiles the front end from source.
+
+**The cases.**
+- `accept/let-generalized-log` is rewritten to the shape that is still
+  polymorphic, a pure `none` used at `Int` twice, and its `divergence.txt` is
+  gone.
+- `accept/effect-restriction` holds what is not held: a computed record at
+  two types, a partial application and a record of a call of it, a builder
+  made in the right side, the split fix the hint page gives, and a partial
+  application over a record of closures at two types. It also has a held
+  value used at one type, which pushes once.
+- `reject/effect-restriction-two-types`, `-annotation`, `-exposed` and
+  `-debug-log` hold the three reports. `-indirect` holds the write through a
+  lambda handed to a fold, through a partial call of a function of the
+  module, through a named partial `Builder.pushLast 1`, through a call that
+  completes a partial call over closures it was handed, and the log through
+  a function.
+
+Five mutations each fail a case:
+- holding nothing: five rejects compile or change;
+- counting `Debug.todo` as a log: the `test` suite;
+- giving a named partial call no summary: `-indirect`;
+- charging a partial call as a full one: `accept/effect-restriction`;
+- forgetting what a partial call captured: `-indirect`.
+
+**What the scaling gate found.** Run alone, `scaling` timed out two series
+at their largest sizes: `source/local-functions` on `front` at 32 and
+`source/nesting KIND=lambda` on `native-bin` at 64. The pass walked a
+nested shape twice or more at each level, so its time doubled per level.
+At `local-functions` depths 18, 20 and 22 the front end took 1.49 s,
+3.62 s and 12.29 s, where HEAD's took 2.67 s at 20. There were two
+causes:
+- a `let`'s definition was walked by the fixed point among its functions,
+  twice when its summary was not the starting one, and once more for what
+  evaluating it does;
+- a call asked whether each lambda it was handed writes a parameter by a
+  walk of the lambda's body, besides the walk of the argument itself, and so
+  did an operator for its operands.
+
+Now a `Can.Let`, which is never recursive (a recursive one is a
+`Can.LetRec`), is walked once, outside its own scope. A `LetRec` keeps
+the walks of the step that found its fixed point. The writer flag comes
+from the same walk as the effect (`walkExpr`). After the change,
+`local-functions` at 32 takes 0.79 s, and `nesting KIND=lambda` takes
+0.76 s at 64 and 0.81 s at 256, against HEAD's 2.63 s and 2.68 s.
+
+A side effect of the one walk: a `let` body's writer flag is now read
+with the `let`'s own functions known. Before, it was read without them,
+so a body that answered a local writer was not counted as one. One more
+mutation fails a case: a lambda that never counts as a writer fails one
+of the five rejects.
+
+**The gates.** Every gate but `fmt-fuzz` (the syntax is unchanged) was run
+on the final build, with `suites` and `scaling` each run alone:
+- `suites` 54/54;
+- `run` 11385 case-runs: 9670 pass, 1654 skip and 61 diverges, all known.
+  That is §SW47's 66 less `let-generalized-log`'s five native targets, which
+  now agree;
+- `optimize` 960 case-runs: 766 pass, 190 skip and the 4 known diverges;
+- `core-golden` 274 items. The new case's Core is recorded, the rewritten
+  case's is re-recorded, and `generalized-let-written-in-place`'s Mono Core
+  names its one copy `next` and `next$kU`, where it had `next$kP` and
+  `next$kUI4`;
+- `fmt` changes no Core; `docs` 64, with `help-hint-list` re-recorded for
+  the new hint page;
+- `native` 12/12, `browser` 280, `cache` 276, `own` 35, `oracle` 121/121,
+  `refine` 137/137, `resolve` 36, `quad` 12/12, `proto` 32, `embed` 201
+  pass and 8 skip, `beam` and `wire` hold;
+- `wire`'s reports count two more distinct modules (390 pre-pass, 1000
+  post-pass), from the corpus's new and rewritten cases;
+- `refine` rewrote `compiler/core-proved`. Its fingerprint is of `core`'s
+  sources, and the one recorded predated Dgmk122's move of `Command` into
+  `core`, which did not re-record it;
+- `scaling` 1036 series with no failures, after the fix above;
+- `simulation`, run alone, fails the same ten as at HEAD, its stale
+  recordings (§SW47). Run alongside the other gates it failed an eleventh
+  too: "each way a run ends" fell back from every path to a bounded search
+  and seeds. Alone it passes. Before partial calls ran nothing, it also
+  failed "a recording of another project is refused".

@@ -16,6 +16,7 @@ import Data.IntMap.Strict qualified as IntMap
 import Data.Map.Strict qualified as Map
 import Data.Maybe qualified as Maybe
 import Data.Name qualified as Name
+import Data.Set qualified as Set
 import Data.NonEmptyList qualified as NE
 import Data.Vector qualified as Vector
 import Data.Vector.Mutable qualified as MVector
@@ -30,14 +31,16 @@ import Type.UnionFind qualified as UF
 
 -- RUN SOLVER
 
-run :: Constraint -> IO (Either (NE.List Error.Error) Solved)
-run constraint =
+-- | The regions are "Type.Effect"'s: the definitions the effect
+-- restriction holds to one type (geng-lang @m3-sweep.md@ §SW48, Dgmk124).
+run :: Set.Set A.Region -> Constraint -> IO (Either (NE.List Error.Error) Solved)
+run held constraint =
   do
     pools <- MVector.replicate 8 []
     closed <- newIORef Map.empty
 
-    (State env mark errors regionedNodes literals _) <-
-      solve Map.empty outermostRank pools (emptyState closed) constraint
+    (State env mark errors regionedNodes literals _ _) <-
+      solve Map.empty outermostRank pools (emptyState held closed) constraint
     let nodes = Map.map snd regionedNodes
 
     -- A cycle the lets' occurs checks did not see, before anything below
@@ -146,9 +149,9 @@ resolveWidth (site, region, value, tipe) =
     name <- Type.numericName tipe
     return (site, region, value, name)
 
-emptyState :: Closed -> State
-emptyState closed =
-  State Map.empty (nextMark noMark) [] Map.empty [] closed
+emptyState :: Set.Set A.Region -> Closed -> State
+emptyState held closed =
+  State Map.empty (nextMark noMark) [] Map.empty [] closed held
 
 -- SOLVER
 
@@ -170,7 +173,10 @@ data State = State
     -- errors come out in source order.
     _literals :: [(LiteralSite, A.Region, Integer, Type)],
     -- | The module's closed aliases, one variable each (§CR7).
-    _closed :: Closed
+    _closed :: Closed,
+    -- | The definitions the effect restriction holds to one type, by the
+    -- region of the name a @let@'s header gives them ("Type.Effect").
+    _held :: Set.Set A.Region
   }
 
 atom :: (ModuleName.Canonical, Name.Name) -> Can.Type
@@ -304,7 +310,7 @@ solveLet restricted env rank pools state rigids flexs header headerCon subCon =
 
         -- run solver in next pool
         locals <- traverse (A.traverse (typeToVariable (_closed state) nextRank nextPools)) header
-        (State savedEnv mark errors nodes literals closed) <-
+        (State savedEnv mark errors nodes literals closed held) <-
           solve env nextRank nextPools state headerCon
 
         let youngMark = mark
@@ -313,7 +319,15 @@ solveLet restricted env rank pools state rigids flexs header headerCon subCon =
         let finalMark = nextMark headerMark
 
         -- pop pool
-        generalized <- generalize restricted youngMark visitMark nextRank nextPools
+        -- The effect restriction (Dgmk124): a definition whose right side
+        -- may write in place or log keeps every variable, as D157 keeps a
+        -- constrained one.
+        let holds = [(name, region) | (name, A.At region _) <- Map.toList header, Set.member region held]
+        let mode
+              | not (null holds) = KeepAll
+              | restricted = KeepConstrained
+              | otherwise = KeepNone
+        (generalized, kept) <- generalize mode youngMark visitMark nextRank nextPools
         MVector.write nextPools nextRank []
 
         -- close the ambiguous constrained variables (`classes.md` §0)
@@ -325,14 +339,34 @@ solveLet restricted env rank pools state rigids flexs header headerCon subCon =
         -- mistake, and it was an `error` here that ended the compiler's
         -- thread (compiler#105, #187; geng-lang gren-open-issues.md §GI3).
         tooGeneral <- notGeneric rigids
-        reported <- traverse (tooGeneralError header) tooGeneral
+        reported <- traverse (tooGeneralError (not (null holds)) header) tooGeneral
         let errors1 = reverse (Maybe.catMaybes reported) ++ errors
 
         let newEnv = Map.union env (Map.map A.toValue locals)
-        let tempState = State savedEnv finalMark errors1 nodes literals closed
+        let tempState = State savedEnv finalMark errors1 nodes literals closed held
         newState <- solve newEnv rank nextPools tempState subCon
 
-        foldM occurs newState (Map.toList locals)
+        -- An error in the body of a definition the restriction kept from
+        -- generalizing may be the restriction's: say so beside it.
+        let before = length errors1
+        let fresh = length (_errors newState) - before
+        let explained =
+              case holds of
+                (name, region) : _
+                  | kept && fresh > 0 ->
+                      let (new, old) = splitAt fresh (_errors newState)
+                       in newState {_errors = map (explain name region) new ++ old}
+                _ -> newState
+
+        foldM occurs explained (Map.toList locals)
+
+-- | A type mismatch beside the definition the effect restriction kept to one
+-- type, whose cause it may be.
+explain :: Name.Name -> A.Region -> Error.Error -> Error.Error
+explain name region err =
+  case err of
+    Error.BadExpr {} -> Error.Held name region err
+    _ -> err
 
 -- | The annotation's variables that did not generalize (rank /= noRank), each
 -- once, with its name, and made 'Error' so that nothing after reports them
@@ -355,12 +389,15 @@ notGeneric rigids =
 
 -- | The report for one such variable, at the let's annotated definition: the
 -- header's one name, as a typed definition's let has.
-tooGeneralError :: Map.Map Name.Name (A.Located Type) -> Name.Name -> IO (Maybe Error.Error)
-tooGeneralError header variable =
+tooGeneralError :: Bool -> Map.Map Name.Name (A.Located Type) -> Name.Name -> IO (Maybe Error.Error)
+tooGeneralError computed header variable =
   return $
     case Map.toList header of
-      (name, A.At region _) : _ ->
-        Just (Error.AnnotationTooGeneral region name variable)
+      (name, A.At region _) : _
+        | computed ->
+            Just (Error.ComputedTooGeneral region name variable)
+        | otherwise ->
+            Just (Error.AnnotationTooGeneral region name variable)
       [] ->
         error
           "You ran into a compiler bug: an annotation's type variable did not\
@@ -392,8 +429,8 @@ patternExpectationToVariable closed rank pools expectation =
 -- ERROR HELPERS
 
 addError :: State -> Error.Error -> State
-addError (State savedEnv rank errors nodes literals closed) err =
-  State savedEnv rank (err : errors) nodes literals closed
+addError (State savedEnv rank errors nodes literals closed held) err =
+  State savedEnv rank (err : errors) nodes literals closed held
 
 -- OCCURS CHECK
 
@@ -418,8 +455,14 @@ occurs state (name, A.At region variable) =
 -- needs and the only reason this is not @IO ()@. They are the candidates and
 -- not the answer: a generalized variable is ambiguous only if the header does
 -- not mention it, which is a question this function has no way to ask.
-generalize :: Bool -> Mark -> Mark -> Int -> Pools -> IO [Variable]
-generalize restricted youngMark visitMark youngRank pools =
+-- | Which of the young variables a 'CLet' keeps from generalizing: none, the
+-- class-constrained ones of a definition without arguments (D157), or all of
+-- them, for a definition the effect restriction holds (Dgmk124).
+data Keep = KeepNone | KeepConstrained | KeepAll
+  deriving (Eq)
+
+generalize :: Keep -> Mark -> Mark -> Int -> Pools -> IO ([Variable], Bool)
+generalize mode youngMark visitMark youngRank pools =
   do
     youngVars <- MVector.read pools youngRank
     rankTable <- poolToRankTable youngMark youngRank youngVars
@@ -446,20 +489,20 @@ generalize restricted youngMark visitMark youngRank pools =
     -- For variables with rank youngRank
     --   If rank < youngRank: register in oldPool
     --   otherwise generalize
-    fmap Maybe.catMaybes $
+    results <-
       forM (Vector.unsafeLast rankTable) $ \var ->
         do
           isRedundant <- UF.redundant var
           if isRedundant
-            then return Nothing
+            then return (Nothing, False)
             else do
               (Descriptor content rank mark copy) <- UF.get var
               if rank < youngRank
                 then do
                   MVector.modify pools (var :) rank
-                  return Nothing
+                  return (Nothing, False)
                 else
-                  if restricted && isConstrained content
+                  if mode == KeepAll || (mode == KeepConstrained && isConstrained content)
                     then do
                       -- D157 (`classes.md` §0.3): what monomorphic is in this
                       -- solver's vocabulary. The variable goes where a variable
@@ -468,10 +511,22 @@ generalize restricted youngMark visitMark youngRank pools =
                       -- next and a use site can pin it.
                       UF.set var $ Descriptor content (youngRank - 1) mark copy
                       MVector.modify pools (var :) (youngRank - 1)
-                      return Nothing
+                      return (Nothing, mode == KeepAll && isOpen content)
                     else do
                       UF.set var $ Descriptor content noRank mark copy
-                      return (Just var)
+                      return (Just var, False)
+    return (Maybe.mapMaybe fst results, any snd results)
+
+-- | A variable that, generalized, would have let a use choose its type: a
+-- flexible one, constrained or not, or an annotation's.
+isOpen :: Content -> Bool
+isOpen content =
+  case content of
+    FlexVar _ -> True
+    FlexSuper _ _ -> True
+    RigidVar _ -> True
+    RigidSuper _ _ -> True
+    _ -> False
 
 -- | A variable a class constraint qualifies. Only the closed classes reach the
 -- unifier (D130); an open one is 'Type.Resolve'\'s half of the same rule (D137).

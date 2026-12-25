@@ -111,7 +111,7 @@ isNormal (Src.Import (A.At _ name) maybeAlias _ _ _) =
 
 addImport :: Map.Map ModuleName.Raw I.Interface -> State -> Src.Import -> Result i w State
 addImport ifaces (State vs ts cs bs cls ms qvs qts qcs qcls qms) (Src.Import (A.At _ name) maybeAlias exposing _ _) =
-  let (I.Interface pkg defs unions aliases binops iClasses _ _ _) = ifaces ! name
+  let (I.Interface pkg defs unions aliases binops iClasses _ _ _ _) = ifaces ! name
       !prefix = maybe name id (fmap fst maybeAlias)
       !home = ModuleName.Canonical pkg name
 
@@ -325,7 +325,7 @@ data Lookup = LookVar | LookType | LookVariant | LookClass | LookBinop
 -- | The 'Need' that makes the interface's @name@ visible to a lookup of this
 -- kind, or 'Nothing' when the interface does not expose such a name.
 needFor :: I.Interface -> Lookup -> Name.Name -> Maybe Need
-needFor (I.Interface _ defs unions aliases binops iClasses _ _ _) look name =
+needFor (I.Interface _ defs unions aliases binops iClasses _ _ _ _) look name =
   let publicUnions = Map.mapMaybe I.toPublicUnion unions
       publicAliases = Map.mapMaybe I.toPublicAlias aliases
       classes = Map.mapMaybe I.toPublicClass iClasses
