@@ -115,25 +115,23 @@ run io dir file out action =
 
 {-| The reports of a build that refused modules, as the front renders
 them (`Reports`): `report.plain.txt`, `report.ansi.txt` and
-`report.json.txt`, or `report.unported.txt`, the kinds of errors not yet
-ported, a line each. Nothing for a build that refused none. -}
+`report.json.txt`. Nothing for a build that refused none. -}
 writeReports : Io -> String -> Command -> Build.Outcome -> Task String {}
 writeReports io to c outcome =
     if Array.isEmpty outcome.errors then
         Task.succeed {}
 
     else
-        when Reports.render c.projectPath c.sources outcome.errors is
-            Reports.Rendered r ->
-                Task.sequence
-                    [ io.write (to ++ "/report.plain.txt") (Bytes.fromString r.plain)
-                    , io.write (to ++ "/report.ansi.txt") (Bytes.fromString r.ansi)
-                    , io.write (to ++ "/report.json.txt") (Bytes.fromString r.json)
-                    ]
-                    |> Task.map (\_ -> {})
-
-            Reports.Unported kinds ->
-                io.write (to ++ "/report.unported.txt") (Bytes.fromString (String.join "" (Array.map (\k -> k ++ "\n") kinds)))
+        let
+            r =
+                Reports.render c.projectPath c.sources outcome.errors
+        in
+        Task.sequence
+            [ io.write (to ++ "/report.plain.txt") (Bytes.fromString r.plain)
+            , io.write (to ++ "/report.ansi.txt") (Bytes.fromString r.ansi)
+            , io.write (to ++ "/report.json.txt") (Bytes.fromString r.json)
+            ]
+            |> Task.map (\_ -> {})
 
 
 {-| What is written for the run to compare, after the build and not

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Generate internal/front's reports from the Haskell's
-(docs/m4-self-host.md §SH59, §SH60).
+(docs/m4-self-host.md §SH59 to §SH62).
 
     scripts/front-reports.py FAMILY OUTPUT
 
 FAMILY is one of the families below: `syntax` writes
-`Geng.Front.Report.Syntax` from `Reporting/Error/Syntax.hs`, and
-`canonicalize` writes `Geng.Front.Report.Canonicalize` from
-`Reporting/Error/Canonicalize.hs`. Format OUTPUT afterwards, as every
+`Geng.Front.Report.Syntax` from `Reporting/Error/Syntax.hs`,
+`canonicalize`, `instance`, `pattern`, `literal`, `main` and `capability`
+the module of their name from the Haskell's, and `type` writes
+`Geng.Front.Report.Solve` from `Reporting/Error/Type.hs`. Format OUTPUT afterwards, as every
 module of the tree is formatted.
 
 The reports are written in a part of Haskell, and the script reads that
@@ -247,8 +248,8 @@ class Parser:
         self.ctx.append(col)
         self.semi = self.i
         items = [item()]
-        while self.is_("vsemi"):
-            self.take("vsemi")
+        while self.is_("vsemi") or self.is_("special", ";"):
+            self.take()
             items.append(item())
         self.ctx.pop()
         return items
@@ -770,7 +771,7 @@ TYPE_NAMES = {
     "CoreType": "CoreType", "ExternProblem": "ExternProblem", "RTContext": "RTContext", "Localizer": "Localizer",
     "Index.ZeroBased": "Int", "Set": "Set", "Map": "Map", "OneOrMore": "OneOrMore",
 }
-STRINGS = {"Name.Name", "ModuleName.Raw", "String", "[Char]", "Name", "Pkg.Name"}
+STRINGS = {"Name.Name", "ES.String", "ModuleName.Raw", "String", "[Char]", "Name", "Pkg.Name"}
 
 
 def parse_type(toks, env, aliases, line):
@@ -987,6 +988,11 @@ def paren_if_op(o):
         return o.arg()
     s = o.lines[0]
     return o.arg() if re.search(r" (\|\||&&|==|/=|<|>|<=|>=|\+|-|\*|\+\+|<<) ", s) or s.startswith(("modBy ", "\\")) else o
+
+
+def binop_all(conds):
+    """Guards that must all hold."""
+    return flat(" && ".join(paren_if_op(c).lines[0] for c in conds))
 
 
 def ifthen(c, a, b):
@@ -1379,9 +1385,10 @@ class Family:
         self.types = types or {}
 
 
-def haskell_data(path, start=None, end=None):
+def haskell_data(path, start=None, end=None, only=None):
     """The `data` declarations of a Haskell module, between two markers:
-    each read alone, so that nothing else of the module need be read."""
+    each read alone, so that nothing else of the module need be read, or
+    the one named `only`."""
     src = path.read_text()
     a = src.index(start) if start else 0
     b = src.index(end) if end else len(src)
@@ -1389,6 +1396,8 @@ def haskell_data(path, start=None, end=None):
     out = []
     for m in re.finditer(r"^data [^\n]*\n(?:(?:[ \t]+[^\n]*|)\n)*", src[a:b], re.M):
         text = m.group().rstrip()
+        if only and not re.match(rf"data {only}\b", text):
+            continue
         line0 = src[: a + m.start()].count("\n") + 1
         decls = Parser(lex(text, line0)).decls()
         out += [d for d in decls if d[0] == "data"]
@@ -1863,6 +1872,33 @@ toHuman i =
 '''
 
 
+# The numeric types' names, `Data/Name.hs`'s.
+NUMBER_NAMES = {
+    "Name.int": ("Name.Name", '"Int"'),
+    "Name.float": ("Name.Name", '"Float"'),
+    "Name.int64": ("Name.Name", '"Int64"'),
+    "Name.uint32": ("Name.Name", '"UInt32"'),
+    "Name.uint64": ("Name.Name", '"UInt64"'),
+    "Name.bigInt": ("Name.Name", '"BigInt"'),
+    "Name.float32": ("Name.Name", '"Float32"'),
+    "Name.int8": ("Name.Name", '"Int8"'),
+    "Name.uint8": ("Name.Name", '"UInt8"'),
+    "Name.int16": ("Name.Name", '"Int16"'),
+    "Name.uint16": ("Name.Name", '"UInt16"'),
+}
+
+PATTERN_HELP = '''
+
+-- WHAT IS PORTED BY HAND
+
+
+{-| `Map.toList`. -}
+toList : Dict k v -> Array { first : k, second : v }
+toList d =
+    Dict.foldr (\\k v acc -> Array.pushFirst { first = k, second = v } acc) [] d
+'''
+
+
 FAMILIES = {
     "syntax": Family(
         name="syntax",
@@ -1992,17 +2028,7 @@ edited by hand, but for what its end says is ported by hand.""",
             "Index.toHuman": ("Int -> Int", "Help.toHuman"),
             "Index.first": ("Int", "0"),
             "ModuleName.basics": ("ModuleName.Canonical", "S.basics"),
-            "Name.int": ("Name.Name", '"Int"'),
-            "Name.float": ("Name.Name", '"Float"'),
-            "Name.int64": ("Name.Name", '"Int64"'),
-            "Name.uint32": ("Name.Name", '"UInt32"'),
-            "Name.uint64": ("Name.Name", '"UInt64"'),
-            "Name.bigInt": ("Name.Name", '"BigInt"'),
-            "Name.float32": ("Name.Name", '"Float32"'),
-            "Name.int8": ("Name.Name", '"Int8"'),
-            "Name.uint8": ("Name.Name", '"UInt8"'),
-            "Name.int16": ("Name.Name", '"Int16"'),
-            "Name.uint16": ("Name.Name", '"UInt16"'),
+            **NUMBER_NAMES,
             "RT.vrecord": ("[R'name'type_ Doc Doc] -> Maybe Doc -> Doc", "RT.vrecord"),
             "RT.vrecordSnippet": ("R'name'type_ Doc Doc -> [R'name'type_ Doc Doc] -> Doc", "RT.vrecordSnippet"),
             "RT.None": ("RTContext", "RT.None"),
@@ -2011,6 +2037,119 @@ edited by hand, but for what its end says is ported by hand.""",
         },
     ),
 }
+
+
+# The checks after canonicalize: each a short module of its own, whose
+# error the front has in the module that finds it.
+
+def solved_types():
+    """The Haskell's `Can.Type`, which the front has as the solver's."""
+    return {"Can.Type": ("SolvedType", "S.CanType")}
+
+
+def check_family(name, title, source, imports, **more):
+    module = "Geng.Front.Report." + title
+    return Family(
+        name=name,
+        source=HS / "Reporting/Error" / source,
+        roots=["toReport"],
+        module=module,
+        doc=f"""The reports of {more.pop("what")},
+`Reporting/Error/{source}`'s `toReport` and everything under it (geng-lang `m4-self-host.md` §SH62).
+Generated from the Haskell by `scripts/front-reports.py {name}`, and not
+edited by hand.""",
+        imports=sorted(imports + ["Geng.Front.Report exposing (Report)", "Geng.Front.Report.Code as Code",
+                                  "Geng.Front.Report.Doc as RD"]),
+        prefix="E.",
+        help_text=more.pop("help_text", ""),
+        root_doc=more.pop("root_doc"),
+        map_as_dict=True,
+        **more)
+
+
+FAMILIES["instance"] = check_family(
+    "instance", "Instance", "Instance.hs",
+    ["Geng.Front.Canonical as Can", "Geng.Front.Doc as D exposing (Doc)", "Geng.Front.Report.Type as RT",
+     "Geng.Front.Resolve as E", "Geng.Solve.Type as S"],
+    what="the constraints no instance discharges",
+    root_doc="The report of a constraint without an instance.",
+    start="-- TO REPORT",
+    error_sources=[(HS / "Reporting/Error/Instance.hs", "-- ERROR", "-- TO REPORT")],
+    geng_errors=FRONT / "Resolve.geng",
+    geng_aliases={"Can.Class": "{ home : Can.ModuleName, name : String }",
+                  "Array Because": "Array { class : { home : Can.ModuleName, name : String }, tipe : CanType }",
+                  "Array CanArg": "Array { name : String, tipe : CanType }"},
+    # with the names `Can.Type`'s own declaration has
+    types={**solved_types(), "Type": ("SolvedType", "S.CanType"), "FieldType": ("SolvedField", "S.CanField"),
+           "AliasType": ("SolvedAlias", "S.AliasType"), "Can.Class": ("Class", "Can.Class")},
+    records=[("Can.Class", ["ModuleName.Canonical", "Name.Name"], ["home", "name"])],
+    foreign=[(HS / "AST/Canonical.hs", "Type", "Can.", SOLVE / "Type.geng", "S.", "SolvedType")],
+    library={
+        "Type.iteratedDealias": ("Can.Type -> Can.Type", "S.iteratedDealiasCan"),
+        "RT.canToDoc": ("Localizer -> RTContext -> Can.Type -> Doc", "RT.solvedToDoc"),
+        "RT.None": ("RTContext", "RT.None"),
+        "RT.App": ("RTContext", "RT.App"),
+    },
+)
+FAMILIES["pattern"] = check_family(
+    "pattern", "Pattern", "Pattern.hs",
+    ["Dict exposing (Dict)", "Geng.Front.Doc as D exposing (Doc)", "Geng.Front.Nitpick.PatternMatches as P"],
+    what="the patterns that leave a value out or that no value reaches",
+    root_doc="The report of a pattern that is redundant or incomplete.",
+    start="-- TO REPORT",
+    error_sources=[],
+    geng_errors=[],
+    types={"P.Error": ("PError", "P.Error"), "P.Pattern": ("PPattern", "P.Pattern"), "Pattern": ("PPattern", "P.Pattern"),
+           "P.Context": ("PContext", "P.Context"), "Context": ("PContext", "P.Context"),
+           "Literal": ("PLiteral", "P.Literal"), "Can.Union": ("Union", "Can.Union")},
+    foreign=[(HS / "Nitpick/PatternMatches.hs", d, "P.", FRONT / "Nitpick/PatternMatches.geng", "P.", "P" + d)
+             for d in ("Error", "Context", "Pattern", "Literal")],
+    library={
+        "ES.toChars": ("String -> String", identity),
+        "Map.size": ("Map.Map k v -> Int", "Dict.count"),
+        "Map.toList": ("Map.Map k v -> [(k, v)]", "Help.toList"),
+        "List.intersperse": ("a -> [a] -> [a]", "Array.intersperse"),
+    },
+    help_text=PATTERN_HELP,
+)
+FAMILIES["literal"] = check_family(
+    "literal", "Literal", "Literal.hs",
+    ["Geng.Front.Nitpick as E"],
+    what="the numbers that do not fit the type they have",
+    root_doc="The report of a number outside its type's range, or of a number pattern at a type it cannot match.",
+    start="toReport ::",
+    error_sources=[(HS / "Reporting/Error/Literal.hs", "data Error", "regionOf ::")],
+    geng_errors=FRONT / "Nitpick.geng",
+    library=NUMBER_NAMES,
+)
+FAMILIES["main"] = check_family(
+    "main", "Main", "Main.hs",
+    ["Geng.Front.Doc as D exposing (Doc)", "Geng.Front.Nitpick.Main as E", "Geng.Front.Report.Type as RT"],
+    what="a `main` its platform cannot run",
+    root_doc="The report of a `main` its platform cannot run.",
+    start="-- TO REPORT",
+    error_sources=[(HS / "Reporting/Error/Main.hs", "-- ERROR", "-- TO REPORT")],
+    geng_errors=FRONT / "Nitpick/Main.geng",
+    types=solved_types(),
+    library={
+        "RT.canToDoc": ("Localizer -> RTContext -> Can.Type -> Doc", "RT.solvedToDoc"),
+        "RT.None": ("RTContext", "RT.None"),
+    },
+)
+FAMILIES["capability"] = check_family(
+    "capability", "Capability", "Capability.hs",
+    ["Geng.Front.Nitpick as E"],
+    what="the capabilities a dependency mints",
+    root_doc="The report of a capability a dependency mints.",
+    start="toReport ::",
+    error_sources=[],
+    geng_errors=[],
+    types={"C.Error": ("CapabilityError", "E.CapabilityError"),
+           "C.MintedByDependency": ("CapabilityError", "E.CapabilityError")},
+    records=[("C.MintedByDependency", ["A.Region", "ModuleName.Canonical", "Name.Name", "Pkg.Name"],
+              ["region", "home", "name", "package"])],
+    library={"Pkg.toChars": ("Pkg.Name -> String", identity)},
+)
 
 
 # GENERATING
@@ -2463,14 +2602,18 @@ class Gen:
         _, line, body, quals = e
         gens = [q for q in quals if q[0] == "gen"]
         guards = [q for q in quals if q[0] == "guard"]
+        if not gens:
+            # `[x | c]`: the one item, or none
+            cond = binop_all([one_line(self.emit(g[1], sc), line) for g in guards])
+            return ifthen(cond, list_out([self.emit(body, sc)]), flat("[]"))
         if len(gens) != 1:
-            fail(line, "a comprehension of other than one generator")
+            fail(line, "a comprehension of more than one generator")
         _, p, src = gens[0]
         q, sc2 = self.pattern(p, sc)
         xs = self.emit(src, sc)
         out = self.emit(body, sc2)
         if guards:
-            cond = " && ".join(paren_if_op(one_line(self.emit(g[1], sc2), line)).lines[0] for g in guards)
+            cond = binop_all([one_line(self.emit(g[1], sc2), line) for g in guards]).lines[0]
             fn = Out([f"\\{pat_arg(q)} -> if {cond} then Just ({' '.join(out.lines)}) else Nothing"], False, True)
             return apply(flat("Array.mapAndKeepJust"), [fn, xs])
         fn = Out([f"\\{pat_arg(q)} -> {out.lines[0]}"] + out.lines[1:], False, True)
@@ -2542,7 +2685,7 @@ class Gen:
                 covered.add(p[2])
             pat, sc2 = self.pattern(p, sc, ts)
             if body[0] == "guarded":
-                o = self.guards(body[2], alts[idx + 1:], s, ts, sc2, aline, body_emit)
+                o = self.guards(body[2], alts[idx + 1:], s, ts, sc2, aline, body_emit, p)
             else:
                 o = body_emit(body, sc2)
             branches.append((pat, o))
@@ -2570,7 +2713,7 @@ class Gen:
             new.append(("alt", a[1], to_pop(a[2], a[1]), a[3]))
         return self.alternatives(apply(flat(pop), [s]), T("Maybe", [popped(ts)]), new, sc, line, body_emit)
 
-    def guards(self, guards, rest, s, ts, sc, line, body_emit=None):
+    def guards(self, guards, rest, s, ts, sc, line, body_emit=None, own=None):
         body_emit = body_emit or self.emit
         g, body = guards[0]
         if g[0] == "var" and g[2] == "otherwise":
@@ -2578,9 +2721,15 @@ class Gen:
         c = one_line(self.emit(g, sc), line)
         a = body_emit(body, sc)
         if len(guards) > 1:
-            b = self.guards(guards[1:], rest, s, ts, sc, line, body_emit)
+            b = self.guards(guards[1:], rest, s, ts, sc, line, body_emit, own)
         elif rest and rest[0][2][0] == "pwild" and rest[0][3][0] != "guarded":
             b = body_emit(rest[0][3], sc)
+        elif rest and rest[0][3][0] != "guarded" and same_fields(own, rest[0][2]):
+            # the next alternative is the same constructor's: its variables
+            # are the ones this pattern bound
+            names = dict(sc.names)
+            names.update({q[2]: sc.names[a[2]] for a, q in zip(own[3], rest[0][2][3]) if q[0] == "pvar"})
+            b = body_emit(rest[0][3], Scope(names, sc.taken))
         elif rest:
             b = self.alternatives(s, ts, rest, sc, line, body_emit)
         else:
@@ -2754,6 +2903,14 @@ def irrefutable(p):
     return p[0] in ("pvar", "pwild") or (p[0] == "ptuple" and all(irrefutable(x) for x in p[2])) or p[0] == "punit"
 
 
+def same_fields(p, q):
+    """Whether two patterns are of one constructor, with a variable of the
+    first for each the second binds, so that where the first matched the
+    second does too."""
+    return (p is not None and p[0] == q[0] == "pcon" and p[2] == q[2] and len(p[3]) == len(q[3])
+            and all(b[0] == "pwild" or (a[0] == b[0] == "pvar") for a, b in zip(p[3], q[3])))
+
+
 def group_binds(binds):
     """Bindings in order, a function's equations together: (name,
     equations), or (None, [binding]) for a pattern's."""
@@ -2876,6 +3033,8 @@ def build(fam):
     for rname, ftexts, names in fam.records:
         fts = [field_type_fn(lex(t, 0)[:-1], data_names, fam, 0) for t in ftexts]
         gen.ctors[rname] = Ctor(rname, None, (lambda n=data_names[rname]: (lambda env: T(n)))(), fts, names)
+    # the names there are before the reports' module declares its own
+    foreign_names = dict(data_names)
     for hs_path, dname, hq, geng_path, gq, tname, *more in fam.foreign:
         # a constructor the Geng names with a prefix, and a newtype, which
         # the Geng has as its one field
@@ -2884,11 +3043,11 @@ def build(fam):
             gen.ctors[hq + dname] = Ctor(hq + dname, "", (lambda n=tname: (lambda env: T(n)))(), [lambda env: V()], [""])
             continue
         fgeng = geng_ctors(geng_path)
-        for d in haskell_data(hs_path):
+        for d in haskell_data(hs_path, only=dname):
             if d[2] != dname:
                 continue
             for ctor, fields in d[4]:
-                fts = [field_type_fn(toks, data_names, fam, d[1]) for toks in fields]
+                fts = [field_type_fn(toks, foreign_names, fam, d[1]) for toks in fields]
                 _, names, gtypes = fgeng[cprefix + ctor]
                 gtypes = [fam.geng_aliases.get(g, g) for g in gtypes]
                 if len(gtypes) == len(fts):

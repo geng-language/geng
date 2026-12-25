@@ -1,0 +1,180 @@
+module Geng.Front.Report.Pattern exposing (toReport)
+
+{-| The reports of the patterns that leave a value out or that no value reaches,
+`Reporting/Error/Pattern.hs`'s `toReport` and everything under it (geng-lang `m4-self-host.md` §SH62).
+Generated from the Haskell by `scripts/front-reports.py pattern`, and not
+edited by hand.
+
+@docs toReport
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Nitpick.PatternMatches as P
+import Geng.Front.Report exposing (Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+
+
+type Context
+    = Arg
+    | Unambiguous
+
+
+{-| The report of a pattern that is redundant or incomplete. -}
+toReport : Code.Source -> P.Error -> Report
+toReport source err =
+    when err is
+        P.Redundant { region = caseRegion, pattern = patternRegion, index = index } ->
+            { title = "REDUNDANT PATTERN"
+            , region = patternRegion
+            , message =
+                Code.toSnippet
+                    source
+                    caseRegion
+                    (Just patternRegion)
+                    { before = RD.reflow ("The " ++ RD.intToOrdinal index ++ " pattern is redundant:")
+                    , after =
+                        RD.reflow
+                            "Any value with this shape will be handled by a previous pattern, so it should be removed."
+                    }
+            }
+
+        P.Incomplete { region = region, context = context, unhandled = unhandled } ->
+            when context is
+                P.BadArg ->
+                    { title = "UNSAFE PATTERN"
+                    , region = region
+                    , message =
+                        Code.toSnippet
+                            source
+                            region
+                            Nothing
+                            { before = D.text "This pattern does not cover all possibilities:"
+                            , after =
+                                RD.stack
+                                    [ D.text "Other possibilities include:"
+                                    , unhandledPatternsToDocBlock unhandled
+                                    , RD.reflow
+                                        "I would have to crash if I saw one of those! So rather than pattern matching in function arguments, put a `when` in the function body to account for all possibilities."
+                                    ]
+                            }
+                    }
+
+                P.BadDestruct ->
+                    { title = "UNSAFE PATTERN"
+                    , region = region
+                    , message =
+                        Code.toSnippet
+                            source
+                            region
+                            Nothing
+                            { before = D.text "This pattern does not cover all possible values:"
+                            , after =
+                                RD.stack
+                                    [ D.text "Other possibilities include:"
+                                    , unhandledPatternsToDocBlock unhandled
+                                    , RD.reflow
+                                        "I would have to crash if I saw one of those! You can use `let` to deconstruct values only if there is ONE possibility. Switch to a `when` expression to account for all possibilities."
+                                    , RD.toSimpleHint
+                                        "Are you calling a function that definitely returns values with a very specific shape? Try making the return type of that function more specific!"
+                                    ]
+                            }
+                    }
+
+                P.BadCase ->
+                    { title = "MISSING PATTERNS"
+                    , region = region
+                    , message =
+                        Code.toSnippet
+                            source
+                            region
+                            Nothing
+                            { before = D.text "This `when` does not have branches for all possibilities:"
+                            , after =
+                                RD.stack
+                                    [ D.text "Missing possibilities include:"
+                                    , unhandledPatternsToDocBlock unhandled
+                                    , RD.reflow "I would have to crash if I saw one of those. Add branches for them!"
+                                    , RD.link
+                                        "Hint"
+                                        "If you want to write the code for each branch later, use `Debug.todo` as a placeholder. Read"
+                                        "missing-patterns"
+                                        "for more guidance on this workflow."
+                                    ]
+                            }
+                    }
+
+
+unhandledPatternsToDocBlock : Array P.Pattern -> Doc
+unhandledPatternsToDocBlock unhandledPatterns =
+    D.indent 4 (D.dullyellow (D.vcat (Array.map (patternToDoc Unambiguous) unhandledPatterns)))
+
+
+patternToDoc : Context -> P.Pattern -> Doc
+patternToDoc context pattern =
+    when pattern is
+        P.Anything ->
+            D.text "_"
+
+        P.Literal literal ->
+            when literal is
+                P.Chr chr ->
+                    D.append (D.text "'") (D.append (RD.fromChars chr) (D.text "'"))
+
+                P.Str str ->
+                    D.append (D.text "\"") (D.append (RD.fromChars str) (D.text "\""))
+
+                P.Int int ->
+                    RD.fromChars int
+
+        P.Ctor { name = name, args = args } ->
+            let
+                ctorDoc =
+                    D.hsep (Array.pushFirst (RD.fromChars name) (Array.map (patternToDoc Arg) args))
+            in
+            if (context == Arg) && (Array.length args > 0) then
+                D.append (D.text "(") (D.append ctorDoc (D.text ")"))
+
+            else
+                ctorDoc
+
+        P.Array [] ->
+            D.text "[]"
+
+        P.Array entries ->
+            let
+                entryDocs =
+                    Array.map (patternToDoc Unambiguous) entries
+            in
+            D.append
+                (D.text "[ ")
+                (D.append (D.hcat (Array.intersperse (D.text ", ") entryDocs)) (D.text " ]"))
+
+        P.Record fields ->
+            if Dict.count fields == 0 then
+                D.text "{}"
+
+            else
+                let
+                    fieldDocs =
+                        Array.map recordFieldToDoc (toList fields)
+                in
+                D.append
+                    (D.text "{ ")
+                    (D.append (D.hcat (Array.intersperse (D.text ", ") fieldDocs)) (D.text " }"))
+
+
+recordFieldToDoc : { first : String, second : P.Pattern } -> Doc
+recordFieldToDoc { first = name, second = pattern } =
+    D.append (RD.fromChars name) (D.append (D.text " = ") (patternToDoc Unambiguous pattern))
+
+
+-- WHAT IS PORTED BY HAND
+
+
+{-| `Map.toList`. -}
+toList : Dict k v -> Array { first : k, second : v }
+toList d =
+    Dict.foldr (\k v acc -> Array.pushFirst { first = k, second = v } acc) [] d

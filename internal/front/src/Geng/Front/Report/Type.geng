@@ -8,6 +8,7 @@ module Geng.Front.Report.Type exposing
     , lambda
     , localize
     , record
+    , solvedToDoc
     , srcToDoc
     , vrecord
     , vrecordSnippet
@@ -24,7 +25,7 @@ module exposes it, and qualified by the module's alias or name where it
 does not.
 
 @docs Context, lambda, apply, record, vrecordSnippet, vrecord
-@docs srcToDoc, canToDoc
+@docs srcToDoc, canToDoc, solvedToDoc
 @docs Localizer, emptyLocalizer, fromModule, localize
 
 -}
@@ -32,7 +33,9 @@ does not.
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
 import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Interface as I
 import Geng.Front.Src as Src
+import Geng.Solve.Type as T
 
 
 -- TO DOC
@@ -257,6 +260,12 @@ canToDoc localizer context tipe =
 
         Can.TAlias a ->
             apply context (D.text (localize localizer a.home a.name)) (Array.map (\arg -> canToDoc localizer App arg.type_) a.args)
+
+
+{-| `canToDoc` of a type the solver made. -}
+solvedToDoc : Localizer -> Context -> T.CanType -> Doc
+solvedToDoc localizer context tipe =
+    canToDoc localizer context (I.typeOf tipe)
 
 
 collectArgs : Can.Type -> { first : Can.Type, rest : Array Can.Type }

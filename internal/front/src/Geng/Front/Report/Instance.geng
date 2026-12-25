@@ -1,0 +1,274 @@
+module Geng.Front.Report.Instance exposing (toReport)
+
+{-| The reports of the constraints no instance discharges,
+`Reporting/Error/Instance.hs`'s `toReport` and everything under it (geng-lang `m4-self-host.md` §SH62).
+Generated from the Haskell by `scripts/front-reports.py instance`, and not
+edited by hand.
+
+@docs toReport
+
+-}
+
+import Geng.Front.Canonical as Can
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Report exposing (Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Type as RT
+import Geng.Front.Resolve as E
+import Geng.Solve.Type as S
+
+
+noInstance : String -> E.Wanted -> S.CanType -> String
+noInstance className wanted tipe =
+    let
+        use =
+            when wanted is
+                E.ForMethod _ ->
+                    "call to use."
+
+                E.ForValue _ ->
+                    "to use."
+    in
+    when S.iteratedDealiasCan tipe is
+        S.TLambda _ ->
+            let
+                opening =
+                    when className is
+                        "Eq" ->
+                            "A function has no structure to compare, and no `instance Eq` can give it one"
+
+                        "Ord" ->
+                            "A function has no structure to compare, and no `instance Ord` can give it one"
+
+                        "Inspect" ->
+                            "A function has no structure to show, and no `instance Inspect` can give it one"
+
+                        other ->
+                            "There is no `instance " ++ other ++ "` for a function, and there cannot be one"
+            in
+            opening
+                ++ ": an instance is declared for a type constructor, and a function is not one. So there is no definition for this "
+                ++ use
+
+        _ ->
+            "There is no `instance " ++ className ++ "` for it, so there is no definition for this " ++ use
+
+
+{-| The report of a constraint without an instance. -}
+toReport : RT.Localizer -> Code.Source -> E.Error -> Report
+toReport localizer source err =
+    when err is
+        E.NoInstance { region = region, wanted = wanted, class = { name = className }, tipe = tipe, because = because } ->
+            { title = "NO INSTANCE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = introduction wanted className
+                    , after =
+                        RD.stack
+                            (chain localizer className tipe because ++ [ RD.reflow (noInstance className wanted tipe) ])
+                    }
+            }
+
+        E.NotConstrained { region = region, wanted = wanted, class = { name = className }, var = var, because = because } ->
+            { title = "UNCONSTRAINED TYPE VARIABLE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        when because is
+                            [] ->
+                                atVariable wanted className var
+
+                            _ ->
+                                introduction wanted className
+                    , after =
+                        RD.stack
+                            ((when because is
+                                [] ->
+                                    []
+
+                                _ ->
+                                    chain localizer className (S.TVar var) because
+                             )
+                                ++ [ RD.reflow
+                                        ("I pick an instance from the type, and `"
+                                            ++ var
+                                            ++ "` does not say which one. Writing `"
+                                            ++ className
+                                            ++ " "
+                                            ++ var
+                                            ++ " =>` in the signature of the definition this is in says that the caller supplies it."
+                                        )
+                                   ]
+                            )
+                    }
+            }
+
+        E.Ambiguous { region = region, wanted = wanted, class = { name = className }, var = var, because = because } ->
+            { title = "AMBIGUOUS TYPE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        when because is
+                            [] ->
+                                atVariable wanted className var
+
+                            _ ->
+                                introduction wanted className
+                    , after =
+                        RD.stack
+                            ((when because is
+                                [] ->
+                                    []
+
+                                _ ->
+                                    chain localizer className (S.TVar var) because
+                             )
+                                ++ [ RD.reflow
+                                        ("Nothing in the program says what type `"
+                                            ++ var
+                                            ++ "` is, and an `instance "
+                                            ++ className
+                                            ++ "` is picked by its type, so there is no way to choose one. Only a numeric variable takes a default type, and nothing makes `"
+                                            ++ var
+                                            ++ "` numeric."
+                                        )
+                                   , RD.reflow
+                                        "Giving the value a type says which: a signature on the definition, or on a `let` that holds the value."
+                                   ]
+                            )
+                    }
+            }
+
+        E.ValueContext { region = region, wanted = wanted, class = { name = className }, var = var, value = value, because = because } ->
+            { title = "VALUE WITH A CONTEXT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        when because is
+                            [] ->
+                                atVariable wanted className var
+
+                            _ ->
+                                introduction wanted className
+                    , after =
+                        RD.stack
+                            ((when because is
+                                [] ->
+                                    []
+
+                                _ ->
+                                    chain localizer className (S.TVar var) because
+                             )
+                                ++ [ RD.reflow
+                                        ("`"
+                                            ++ var
+                                            ++ "` is a type variable of `"
+                                            ++ value
+                                            ++ "`, which is defined without arguments. A value like that gets no `"
+                                            ++ className
+                                            ++ " "
+                                            ++ var
+                                            ++ " =>` worked out for it, so the instance has nowhere to come from, wherever `"
+                                            ++ value
+                                            ++ "` is used."
+                                        )
+                                   , RD.reflow
+                                        ("Writing its arguments on the left of the `=` makes it a function, which does get one. A signature that says `"
+                                            ++ className
+                                            ++ " "
+                                            ++ var
+                                            ++ " =>` works too."
+                                        )
+                                   ]
+                            )
+                    }
+            }
+
+        E.MethodContext { region = region, method = methodName, class = { name = className }, other = { name = other } } ->
+            { title = "UNSUPPORTED METHOD SIGNATURE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("`"
+                                ++ methodName
+                                ++ "` is a method of the `"
+                                ++ className
+                                ++ "` class, and its signature is constrained by `"
+                                ++ other
+                                ++ "` as well:"
+                            )
+                    , after =
+                        RD.reflow
+                            "I pass one instance to a method — the one its own class picks — and I cannot pass a second yet. Declaring the method without that constraint, or in a class that already has it, is the way around it in this version."
+                    }
+            }
+
+
+atVariable : E.Wanted -> String -> String -> Doc
+atVariable wanted className var =
+    RD.reflow
+        ((when wanted is
+            E.ForMethod methodName ->
+                "`" ++ methodName ++ "` is a method of the `" ++ className ++ "` class, and here it is used"
+
+            E.ForValue valueName ->
+                "`" ++ valueName ++ "` needs an `instance " ++ className ++ "`, and here it is used"
+         )
+            ++ " at the type variable `"
+            ++ var
+            ++ "`:"
+        )
+
+
+introduction : E.Wanted -> String -> Doc
+introduction wanted className =
+    when wanted is
+        E.ForMethod methodName ->
+            RD.reflow
+                ("`"
+                    ++ methodName
+                    ++ "` is a method of the `"
+                    ++ className
+                    ++ "` class, and here it is used at this type:"
+                )
+
+        E.ForValue valueName ->
+            RD.reflow
+                ("`" ++ valueName ++ "` needs an `instance " ++ className ++ "`, and here it is used at this type:")
+
+
+chain : RT.Localizer -> String -> S.CanType -> Array { class : Can.Class, tipe : S.CanType } -> Array Doc
+chain localizer className tipe because =
+    when Array.popFirst because is
+        Nothing ->
+            [ D.indent 4 (D.dullyellow (RT.solvedToDoc localizer RT.None tipe)) ]
+
+        Just { first = { class = { name = outerName }, tipe = outer } } ->
+            [ D.indent 4 (D.dullyellow (RT.solvedToDoc localizer RT.None outer))
+            , RD.reflow ("There is an `instance " ++ outerName ++ "` for that, and using it means also having:")
+            , D.indent
+                4
+                (D.dullyellow (D.append (RD.fromChars (className ++ " ")) (RT.solvedToDoc localizer RT.App tipe)))
+            ]

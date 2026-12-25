@@ -1,10 +1,10 @@
-module Geng.Front.Nitpick.PatternMatches exposing (Context(..), Error(..), Pattern(..), check)
+module Geng.Front.Nitpick.PatternMatches exposing (Context(..), Error(..), Literal(..), Pattern(..), check)
 
 {-| `Nitpick/PatternMatches.hs`: a `when` that leaves a value out, an argument
 or a `let` whose pattern does not cover its type, and a branch no value
 reaches (geng-lang `m4-self-host.md` §SH44, D694).
 
-@docs check, Error, Context, Pattern
+@docs check, Error, Context, Pattern, Literal
 
 -}
 
@@ -17,15 +17,22 @@ import Set exposing (Set)
 -- PATTERNS
 
 
-{-| A pattern with what the check does not read taken out. A literal is a
-key: its kind and the text it spells, decoded, or its number.
--}
+{-| A pattern with what the check does not read taken out. -}
 type Pattern
     = Anything
-    | Literal String
+    | Literal Literal
     | Array (Array Pattern)
     | Record (Dict String Pattern)
     | Ctor { union : Can.Union, name : String, args : Array Pattern }
+
+
+{-| A character or a string as it is spelled, which an error shows, or a
+number.
+-}
+type Literal
+    = Chr String
+    | Str String
+    | Int String
 
 
 simplify : Can.Pattern -> Pattern
@@ -50,13 +57,13 @@ simplify p =
             simplify x.pattern
 
         Can.PInt n ->
-            Literal ("i" ++ n)
+            Literal (Int n)
 
         Can.PStr s ->
-            Literal ("s" ++ codes s)
+            Literal (Str s)
 
         Can.PChr c ->
-            Literal ("c" ++ codes c)
+            Literal (Chr c)
 
         Can.PBool x ->
             Ctor
@@ -69,6 +76,22 @@ simplify p =
                         "False"
                 , args = []
                 }
+
+
+{-| What two literals are compared by: the kind and the text it spells,
+decoded, or its number. `"\\u{0041}"` after `"A"` is redundant.
+-}
+literalKey : Literal -> String
+literalKey literal =
+    when literal is
+        Int n ->
+            "i" ++ n
+
+        Str s ->
+            "s" ++ codes s
+
+        Chr c ->
+            "c" ++ codes c
 
 
 codes : String -> String
@@ -425,8 +448,8 @@ ctorHead p =
 litHead : Pattern -> Maybe { key : String, children : Array Pattern }
 litHead p =
     when p is
-        Literal key ->
-            Just { key = key, children = [] }
+        Literal literal ->
+            Just { key = literalKey literal, children = [] }
 
         _ ->
             Nothing

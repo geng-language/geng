@@ -263,10 +263,6 @@ def compare_reports(dirs: list[Path]) -> tuple[collections.Counter, list[str]]:
         if not (where / "binary.plain.txt").exists():
             continue
         label = where.relative_to(CAPTURES)
-        unported = where / "geng" / "report.unported.txt"
-        if unported.exists():
-            counts["not ported: " + " and ".join(unported.read_text().split())] += 1
-            continue
         if not (where / "geng" / "report.plain.txt").exists():
             # The binary refused the build after its modules compiled (an
             # extern, a host export, a refinement, a `meant`): checks the

@@ -1,0 +1,119 @@
+module Geng.Front.Report.Main exposing (toReport)
+
+{-| The reports of a `main` its platform cannot run,
+`Reporting/Error/Main.hs`'s `toReport` and everything under it (geng-lang `m4-self-host.md` §SH62).
+Generated from the Haskell by `scripts/front-reports.py main`, and not
+edited by hand.
+
+@docs toReport
+
+-}
+
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Nitpick.Main as E
+import Geng.Front.Report exposing (Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Type as RT
+
+
+{-| The report of a `main` its platform cannot run. -}
+toReport : RT.Localizer -> Code.Source -> E.Error -> Report
+toReport localizer source err =
+    when err is
+        E.BadType { region = region, tipe = tipe, allowed = allowed } ->
+            { title = "BAD MAIN TYPE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = D.text "I cannot handle this type of `main` value:"
+                    , after =
+                        RD.stack
+                            [ D.text "The type of `main` value I am seeing is:"
+                            , D.indent 4 (D.dullyellow (RT.solvedToDoc localizer RT.None tipe))
+                            , RD.reflow ("But I only know how to handle these types: " ++ String.join ", " allowed)
+                            ]
+                    }
+            }
+
+        E.BadCycle { region = region, name = name, others = names } ->
+            { title = "BAD MAIN"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = D.text "A `main` definition cannot be defined in terms of itself."
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                "It should be a boring value with no recursion. But instead it is involved in this cycle of definitions:"
+                            , RD.cycle 4 name names
+                            ]
+                    }
+            }
+
+        E.BadTask { region = region, tipe = tipe, badErr = badErr, badAnswer = badAnswer } ->
+            { title = "BAD MAIN TYPE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = D.text "A `main` task must be a `Task Never {}`, and this one is not:"
+                    , after =
+                        RD.stack
+                            ([ D.indent 4 (D.dullyellow (RT.solvedToDoc localizer RT.None tipe)) ]
+                                ++ (if badErr then
+                                        [ RD.reflow
+                                            "Its error type is not `Never`, so it can fail, and a failure would have nowhere to go: `main` is the end of the program. Handle the error before it gets there, with `Task.onError`:"
+                                        ]
+
+                                    else
+                                        []
+                                   )
+                                ++ (if badErr then
+                                        [ D.indent
+                                            4
+                                            (D.vcat
+                                                [ D.text "main ="
+                                                , D.text "    run"
+                                                , D.text "        |> Task.onError (\\error -> Console.writeErr (inspect error ++ \"\\n\"))"
+                                                ]
+                                            )
+                                        ]
+
+                                    else
+                                        []
+                                   )
+                                ++ (if badAnswer then
+                                        [ RD.reflow
+                                            "Its answer is not `{}`. Nothing receives what `main` completes with, so say that it is thrown away, with `Task.map (\\_ -> {})`."
+                                        ]
+
+                                    else
+                                        []
+                                   )
+                            )
+                    }
+            }
+
+        E.MainOnHost region ->
+            { title = "MAIN IN A LIBRARY"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = D.text "This application is a library, since its runtime is host, and has no `main`:"
+                    , after =
+                        RD.reflow
+                            "A C, Go or Python program loads it and calls the values this module exposes, each by its name, and nothing runs a `main`. Expose the functions to call and remove `main`, or build a program with runtime = \"os\"."
+                    }
+            }

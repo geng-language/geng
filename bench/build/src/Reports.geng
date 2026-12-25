@@ -1,10 +1,8 @@
-module Reports exposing (Rendered(..), render)
+module Reports exposing (Rendered, render)
 
 {-| What a build that refused modules prints, as the front makes it
-(geng-lang `m4-self-host.md` §SH58 to §SH60, Dnene215): the reports in the binary's
+(geng-lang `m4-self-host.md` §SH58 to §SH62, Dnene215): the reports in the binary's
 frame, plain, colored as on a terminal, and as `--report=json` writes them.
-A build with a module whose errors are of a kind not ported yet is listed
-with those kinds instead.
 -}
 
 import Dict exposing (Dict)
@@ -12,17 +10,21 @@ import Geng.Front.Build as Build
 import Geng.Front.Compile as Compile
 import Geng.Front.Report as Report
 import Geng.Front.Report.Canonicalize as Canonicalize
+import Geng.Front.Report.Capability as Capability
 import Geng.Front.Report.Code as Code
 import Geng.Front.Report.Import as Import
+import Geng.Front.Report.Instance as Instance
+import Geng.Front.Report.Literal as Literal
+import Geng.Front.Report.Main as Main
+import Geng.Front.Report.Pattern as Pattern
 import Geng.Front.Report.Solve as Solve
 import Geng.Front.Report.Syntax as Syntax
 import Geng.Front.Report.TypeError as TypeError
 
 
 {-| -}
-type Rendered
-    = Rendered { plain : String, ansi : String, json : String }
-    | Unported (Array String)
+type alias Rendered =
+    { plain : String, ansi : String, json : String }
 
 
 {-| The project's root, its sources by module name, and the build's
@@ -30,70 +32,52 @@ modules that failed. -}
 render : String -> Dict String { path : String, source : String } -> Array Build.ModuleError -> Rendered
 render root sources errors =
     let
-        each =
+        modules =
             Array.map
                 (\e ->
                     let
                         source =
                             Dict.get e.name sources |> Maybe.map .source |> Maybe.withDefault "" |> Code.toSource
                     in
-                    when reports source e.error is
-                        Ok rs ->
-                            Ok { name = e.name, absolutePath = e.path, reports = rs }
-
-                        Err kind ->
-                            Err kind
+                    { name = e.name, absolutePath = e.path, reports = reports source e.error }
                 )
                 (Array.sortBy .name errors)
 
-        unported =
-            Array.foldl
-                (\r acc ->
-                    when r is
-                        Err kind ->
-                            if Array.member kind acc then
-                                acc
-
-                            else
-                                Array.pushLast kind acc
-
-                        Ok _ ->
-                            acc
-                )
-                []
-                each
-
-        modules =
-            Array.mapAndKeepJust Result.toMaybe each
+        doc =
+            Report.compileErrorsToDoc root modules
     in
-    if Array.isEmpty unported then
-        let
-            doc =
-                Report.compileErrorsToDoc root modules
-        in
-        Rendered { plain = Report.toPlain doc, ansi = Report.toAnsi doc, json = Report.compileErrorsJson modules }
-
-    else
-        Unported unported
+    { plain = Report.toPlain doc, ansi = Report.toAnsi doc, json = Report.compileErrorsJson modules }
 
 
-reports : Code.Source -> Build.ErrorKind -> Result String (Array Report.Report)
+reports : Code.Source -> Build.ErrorKind -> Array Report.Report
 reports source kind =
     when kind is
         Build.BadImports errors ->
-            Ok (Array.map (\e -> Import.toReport source { region = e.region, name = e.name, unimported = e.unimported, problem = problem e.problem }) errors)
+            Array.map (\e -> Import.toReport source { region = e.region, name = e.name, unimported = e.unimported, problem = problem e.problem }) errors
 
         Build.BadSyntax error ->
-            Ok [ Syntax.toReport source error ]
+            [ Syntax.toReport source error ]
 
         Build.BadCompile (Compile.Names errors) ->
-            Ok (Array.map (Canonicalize.toReport source) errors)
+            Array.map (Canonicalize.toReport source) errors
 
         Build.BadCompile (Compile.Types t) ->
-            Ok (Array.map (\e -> Solve.toReport source t.localizer t.nominals (TypeError.fromSolve e)) t.errors)
+            Array.map (\e -> Solve.toReport source t.localizer t.nominals (TypeError.fromSolve e)) t.errors
 
-        Build.BadCompile _ ->
-            Err "compile"
+        Build.BadCompile (Compile.Instances i) ->
+            Array.map (Instance.toReport i.localizer source) i.errors
+
+        Build.BadCompile (Compile.Main m) ->
+            [ Main.toReport m.localizer source m.error ]
+
+        Build.BadCompile (Compile.Capabilities errors) ->
+            Array.map (Capability.toReport source) errors
+
+        Build.BadCompile (Compile.Patterns errors) ->
+            Array.map (Pattern.toReport source) errors
+
+        Build.BadCompile (Compile.Literals errors) ->
+            Array.map (Literal.toReport source) errors
 
 
 problem : Build.Problem -> Import.Problem

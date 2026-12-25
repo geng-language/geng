@@ -1,0 +1,50 @@
+module Geng.Front.Report.Capability exposing (toReport)
+
+{-| The reports of the capabilities a dependency mints,
+`Reporting/Error/Capability.hs`'s `toReport` and everything under it (geng-lang `m4-self-host.md` §SH62).
+Generated from the Haskell by `scripts/front-reports.py capability`, and not
+edited by hand.
+
+@docs toReport
+
+-}
+
+import Geng.Front.Nitpick as E
+import Geng.Front.Report exposing (Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+
+
+{-| The report of a capability a dependency mints. -}
+toReport : Code.Source -> E.CapabilityError -> Report
+toReport source err =
+    when err is
+        { region = region, home = { package = declaring, module_ = home }, name = name, package = pkg } ->
+            { title = "CAPABILITY IN A DEPENDENCY"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This is `"
+                                ++ home
+                                ++ "."
+                                ++ name
+                                ++ "`, which mints a capability, and `"
+                                ++ pkg
+                                ++ "` is a package, not the application:"
+                            )
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                ("Only the application, and `"
+                                    ++ declaring
+                                    ++ "` itself, may use it. A capability is the application's to hand out, so that what a dependency can reach is written in the types of the functions it exposes."
+                                )
+                            , RD.reflow "Take the capability as an argument instead, and let the application pass it in."
+                            ]
+                    }
+            }

@@ -342,10 +342,20 @@ pattern p =
         P.Anything ->
             S.text "Anything"
 
-        P.Literal key ->
+        P.Literal spelled ->
             -- Never among a missing pattern's: what is missing is a
             -- constructor, a record, or anything.
-            S.constructor "Literal" [ S.utf8 key ]
+            S.constructor "Literal"
+                [ when spelled is
+                    P.Chr c ->
+                        S.constructor "Chr" [ S.utf8 c ]
+
+                    P.Str s ->
+                        S.constructor "Str" [ S.utf8 s ]
+
+                    P.Int n ->
+                        S.constructor "Int" [ CanShow.integer n ]
+                ]
 
         P.Array items ->
             S.constructor "Array" [ S.list (Array.map pattern items) ]

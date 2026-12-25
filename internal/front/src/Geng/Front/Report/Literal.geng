@@ -1,0 +1,123 @@
+module Geng.Front.Report.Literal exposing (toReport)
+
+{-| The reports of the numbers that do not fit the type they have,
+`Reporting/Error/Literal.hs`'s `toReport` and everything under it (geng-lang `m4-self-host.md` §SH62).
+Generated from the Haskell by `scripts/front-reports.py literal`, and not
+edited by hand.
+
+@docs toReport
+
+-}
+
+import Geng.Front.Nitpick as E
+import Geng.Front.Report exposing (Report)
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+
+
+{-| The report of a number outside its type's range, or of a number pattern at a type it cannot match. -}
+toReport : Code.Source -> E.LiteralError -> Report
+toReport source err =
+    when err is
+        E.OutOfRange { region = region, value = value, type_ = tipe, low = low, high = high } ->
+            { title = "NUMBER OUT OF RANGE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before = RD.reflow "This number does not fit in the type it has here:"
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                ("It is "
+                                    ++ value
+                                    ++ ", and "
+                                    ++ article tipe
+                                    ++ " `"
+                                    ++ tipe
+                                    ++ "` holds the numbers from "
+                                    ++ low
+                                    ++ " to "
+                                    ++ high
+                                    ++ "."
+                                )
+                            , RD.toSimpleNote
+                                (if isNarrow tipe then
+                                    "Arithmetic wraps at a type's width and a literal does not: writing a number that cannot be one is a mistake, and wrapping it silently would hide which mistake it was. If you meant a bit pattern, write the value it has at this width: (255 : UInt8) is the byte 0xFF, and (-1 : Int8) is the same eight bits read as signed. If you meant the number, an `Int` holds it."
+
+                                 else
+                                    "Arithmetic wraps at a type's width and a literal does not: writing a number that cannot be one is a mistake, and wrapping it silently would hide which mistake it was. If you meant the number, one of the wider types will hold it -- `Int64`, `UInt32` and `UInt64` are there for that, and a literal can say so with an annotation: (42 : Int64), (42 : UInt32), (42 : UInt64)."
+                                )
+                            ]
+                    }
+            }
+
+        E.PatternAtVariable { region = region, value = value } ->
+            { title = "NUMBER PATTERN AT A TYPE VARIABLE"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            "This pattern is a number, and the value it is matched against can be more than one numeric type:"
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                ("A pattern is compared with the value exactly, and `"
+                                    ++ value
+                                    ++ "` is a different value at an `Int` than at an `Int64` or a `Float`, so which one this pattern means would depend on who calls it."
+                                )
+                            , RD.toSimpleNote
+                                "Compare with `==` instead, which works at every numeric type once the annotation says the type has `Eq`. Or give the value a specific type, and the pattern will have that one."
+                            ]
+                    }
+            }
+
+        E.PatternAtFloat { region = region, value = value, type_ = tipe } ->
+            { title = "NUMBER PATTERN AT A FLOAT"
+            , region = region
+            , message =
+                Code.toSnippet
+                    source
+                    region
+                    Nothing
+                    { before =
+                        RD.reflow
+                            ("This pattern is a number, and the value it is matched against is "
+                                ++ article tipe
+                                ++ " `"
+                                ++ tipe
+                                ++ "`:"
+                            )
+                    , after =
+                        RD.stack
+                            [ RD.reflow
+                                ("Only the integer types can be matched against a number. A float is rarely exactly anything, and `-0.0` and `NaN` each break half of what `"
+                                    ++ value
+                                    ++ " ->` would promise."
+                                )
+                            , RD.toSimpleNote
+                                "Compare with `==` if an exact value is what you mean, or use `round` or `truncate` first if you meant a whole number."
+                            ]
+                    }
+            }
+
+
+article : String -> String
+article name =
+    when String.popFirst name is
+        Just { first = 'I' } ->
+            "an"
+
+        _ ->
+            "a"
+
+
+isNarrow : String -> Bool
+isNarrow tipe =
+    Array.member tipe [ "Int8", "UInt8", "Int16", "UInt16" ]
