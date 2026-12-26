@@ -5814,5 +5814,29 @@ What is on the branch, in order:
    `makeStableName` (GHC 9.10.3, `-N8`). On gmktec7, 6 at a time, 51 of
    2,000 runs died of SIGSEGV without the lock, and none of 2,000 with it.
    Gates: `core-golden`, 271 items, unchanged.
+8. **Dgmk133, `geng package diff` called a lost instance a PATCH.** nene
+   found it on the `compiler` branch (§SH68 and §SH69, Dnene221 there, its
+   commit `3944ca374`). With `@derive(Eq, Ord)` taken off a published type,
+   every user with it as a `Dict` key no longer builds, and `diff` said "No
+   API changes detected, so this is a PATCH change", `bump` wrote 1.0.1 and
+   `validate` passed. `packaging.md` K4 says these commands compare a type's
+   instances; `diffModule` in `Deps/Diff.hs` never did, nor a package's
+   classes.
+
+   A version's instances are now compared by class and type constructor,
+   whichever module each is in. One lost, or asking more of its type's
+   variables, is MAJOR; one gained, or asking less, MINOR; a class removed
+   or changed is MAJOR, added MINOR; and a type with another number of
+   parameters is MAJOR. Four smaller faults in the same code went with it:
+   `Tag a` to `Tag a b` was a PATCH when no exposed value named the type; a
+   class method's own constraint was not in `docs.json`, so neither `geng
+   doc` nor the comparison had it; a control character in a doc comment
+   made `docs.json` invalid JSON; and `diff` printed `type Thing ` with a
+   space at the end. The patch came from nene, not built there on this
+   branch; its comments and corpus texts that named §SH69 and Dnene221 name
+   this item and Dgmk133. It brings 24 cases, under `corpus/docs/` and
+   `corpus/refine/semver/`, and moves three recorded outputs by that space.
+   Gates: `docs.py` 81 passed, `refine.py -f semver` 17 of 17, `own.py -f
+   semver` 4 of 4.
 
 The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.

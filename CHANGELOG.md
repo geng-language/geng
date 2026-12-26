@@ -16,6 +16,11 @@ Each release's notes, with what it adds and what it breaks, are in
   writes twice.
 - All targets: a build no longer stops, rarely, with no message, when the
   compiler's backend crashed of a fault in the Haskell runtime.
+- Packages: `geng package diff`, `bump` and `validate` compare a type's
+  instances and a package's classes, so taking `@derive(Eq)` off a type is
+  a MAJOR change, not a PATCH, and a type given another parameter is MAJOR.
+- Packages: `docs.json` keeps a class method's own constraint, and stays
+  valid JSON when a doc comment has a control character.
 
 ## 0.1.0
 

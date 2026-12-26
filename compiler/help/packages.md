@@ -184,3 +184,18 @@ nothing and checks the rest: the manifest, the README and license, the tag,
 that nothing changed in the package's directory since the tag, and that the
 package builds. `geng package bump` works out the next version from the API's
 changes, and `geng package diff` shows them.
+
+A change is the largest of these:
+
+| the change                                                  |       |
+|-------------------------------------------------------------|-------|
+| a module, type, alias, class or value removed or changed    | MAJOR |
+| a type loses an instance: without `Eq` it is no `Dict` key  | MAJOR |
+| an instance, or a signature, asks more of a type variable   | MAJOR |
+| a module builds for fewer targets                           | MAJOR |
+| any of these added, a type's constructors exposed, an       |       |
+| instance gained or one that asks less, more targets         | MINOR |
+| anything else                                               | PATCH |
+
+A refinement or an ownership fact that changed is weighed by what it asks of
+a caller: see `geng help refinements` and `geng help ownership`.
