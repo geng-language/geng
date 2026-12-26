@@ -1,0 +1,725 @@
+module Terminal.FrontPackage exposing (ask, decoder, run)
+
+{-| The commands about packages, answered by the front end in this program
+(geng-lang `m4-self-host.md` §SH74): `geng generate docs`, what `geng doc`
+reads, and `geng package diff`, `bump` and `validate`. What each says is
+`Geng.Front.Package`'s; here are their builds, their checks and their order.
+
+The compiler binary ran each of these twice, stopping the first run for the
+checkers and reading what they found in the second. Here the checkers are
+asked between the build and the answer, in one request. What is printed is
+the same: `docs` still says how many modules it compiled only once nothing
+has refused them, since the binary's first run was silent.
+
+[run](#run) is the worker's part. `bump` ends it with a question, which
+[ask](#ask) asks on the main thread, where standard input is.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Front.Build as Build
+import Geng.Front.Command as Command exposing (Command)
+import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Doc as Doc exposing (Doc)
+import Geng.Front.Docs as Docs
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Make as Make
+import Geng.Front.Package as Package
+import Geng.Front.Progress as Progress
+import Geng.Front.Report as FrontReport
+import Geng.Front.Report.Exit as Exit
+import Geng.Front.Semver as Semver
+import Json.Decode as Decode
+import Task exposing (Task)
+import Terminal.FrontCache as FrontCache
+import Terminal.FrontWork as FrontWork exposing (Answer(..), Module, Work)
+import Terminal.Refine as Refine
+import WebStream
+import WebStream.Log
+
+
+-- THE REQUEST
+
+
+{-| A version of a package, or the project `docs` is asked in: what is built,
+and what `geng doc` says of it and of each dependency. -}
+type alias Version =
+    { command : Command
+    , about : About
+    , dependencies : Dict String About
+    }
+
+
+type alias About =
+    { version : String, summary : String }
+
+
+type Asked
+    = Documentation { output : Output, version : Version }
+    | Diff { new : Version, old : Version }
+    | Bump { new : Version, old : Version, known : Array Semver.Version, stated : Semver.Version }
+    | Validate { new : Version, old : Maybe Version, known : Array Semver.Version, stated : Maybe Semver.Version }
+
+
+{-| Where `docs` writes: `Lookup` is the file `geng doc` reads. -}
+type Output
+    = File String
+    | Stdout
+    | Nowhere
+    | Lookup String
+
+
+{-| A command of this kind; nothing when it is none of these. -}
+decoder : String -> Maybe (Decode.Decoder { command : Command, asked : Asked })
+decoder kind =
+    let
+        of_ v asked =
+            { command = v.command, asked = asked }
+
+        known =
+            Decode.field "known-versions" (Decode.array semver)
+
+        statedAt at =
+            Decode.at [ at, "project-outline", "version" ] semver
+
+        version at =
+            Decode.map2 (\root v -> rooted root v)
+                (Decode.field "project-path" Decode.string)
+                (Decode.field at (versionAs "docs"))
+
+        rooted root v =
+            let
+                c =
+                    v.command
+            in
+            { v | command = { c | projectPath = root } }
+    in
+    when kind is
+        "docs" ->
+            Just (Decode.map2 (\output v -> of_ v (Documentation { output = output, version = v })) docsOutput (versionAs "docs"))
+
+        "packageDiff" ->
+            Just (Decode.map2 (\new old -> of_ new (Diff { new = new, old = old })) (version "first-package") (version "second-package"))
+
+        "packageBump" ->
+            Just
+                (Decode.map4 (\new old versions stated -> of_ new (Bump { new = new, old = old, known = versions, stated = stated }))
+                    (version "current-version")
+                    (version "published-version")
+                    known
+                    (statedAt "current-version")
+                )
+
+        "packageValidate" ->
+            Just
+                (Decode.map4 (\new old versions stated -> of_ new (Validate { new = new, old = old, known = versions, stated = stated }))
+                    (version "current-version")
+                    (Decode.map2 (\root previous -> Maybe.map (rooted root) previous)
+                        (Decode.field "project-path" Decode.string)
+                        (Decode.field "previous-version" (Decode.nullable (versionAs "docs")))
+                    )
+                    known
+                    -- an application has none, and is refused
+                    (Decode.oneOf [ statedAt "current-version" |> Decode.map Just, Decode.succeed Nothing ])
+                )
+
+        _ ->
+            Nothing
+
+
+docsOutput : Decode.Decoder Output
+docsOutput =
+    Decode.map2
+        (\kind path ->
+            when kind is
+                "stdout" ->
+                    Stdout
+
+                "null" ->
+                    Nowhere
+
+                "lookup" ->
+                    Lookup path
+
+                "json" ->
+                    File path
+
+                _ ->
+                    File "docs.json"
+        )
+        (Decode.oneOf [ Decode.at [ "output", "type" ] Decode.string, Decode.succeed "" ])
+        (Decode.oneOf [ Decode.at [ "output", "path" ] Decode.string, Decode.succeed "docs.json" ])
+
+
+semver : Decode.Decoder Semver.Version
+semver =
+    Decode.string
+        |> Decode.andThen
+            (\text ->
+                when Semver.versionFromString text is
+                    Just version ->
+                        Decode.succeed version
+
+                    Nothing ->
+                        Decode.fail ("not a version: " ++ text)
+            )
+
+
+versionAs : String -> Decode.Decoder Version
+versionAs kind =
+    let
+        about =
+            Decode.map2 (\version summary -> { version = version, summary = summary })
+                (Decode.oneOf [ Decode.field "version" Decode.string, Decode.succeed "" ])
+                (Decode.oneOf [ Decode.field "summary" Decode.string, Decode.succeed "" ])
+    in
+    Decode.map3 (\c own dependencies -> { command = c, about = own, dependencies = dependencies })
+        (Command.commandAs kind)
+        (Decode.field "project-outline" about)
+        (Decode.field "dependencies" (Decode.dict (Decode.field "outline" about)))
+
+
+-- THE COMMANDS
+
+
+{-| -}
+run : Work -> Asked -> Task Answer Answer
+run work asked =
+    when asked is
+        Documentation { output = Lookup path, version } ->
+            lookup work path version
+
+        Documentation { output, version } ->
+            docs work output version
+
+        Diff { new, old } ->
+            Task.await (required work Package.diffProblem (build work Build.DocsNeeded new)) <| \n ->
+            Task.await (required work Package.diffProblem (build work Build.DocsNeeded old)) <| \o ->
+            Task.await (ownershipOf work n) <| \newLines ->
+            Task.await (changes work o { ready = n, lines = newLines }) <| \changed ->
+                says work (Doc.append (Semver.toDoc changed) (Doc.text "\n"))
+
+        Bump { new, old, known, stated } ->
+            Task.await (FrontWork.refuseIf work (Package.bumpFrom { stated = stated, known = known })) <| \_ ->
+            Task.await (required work Package.bumpProblem (build work Build.DocsNeeded new)) <| \n ->
+            Task.await (FrontWork.refuseIf work (Package.bumpDebug n.built)) <| \_ ->
+            Task.await (required work Package.bumpProblem (build work Build.DocsNeeded old)) <| \o ->
+            Task.await (ownershipOf work n) <| \newLines ->
+            Task.await (changes work o { ready = n, lines = newLines }) <| \changed ->
+                when Package.bump { stated = stated, known = known } changed is
+                    Err report ->
+                        FrontWork.refuse work report
+
+                    Ok { next, question } ->
+                        Task.succeed (Asks { question = rendered work question, next = Semver.versionToString next })
+
+        Validate { new, old, known, stated } ->
+            when stated is
+                Just version ->
+                    if new.command.outline.application then
+                        FrontWork.refuse work (Exit.validateToReport Exit.ValidateApplication)
+
+                    else
+                        validate work { new = new, old = old, known = known, stated = version }
+
+                Nothing ->
+                    FrontWork.refuse work (Exit.validateToReport Exit.ValidateApplication)
+
+
+{-| The version to be published is refused for what its own modules owe the
+checkers, as a build of it would be, and only then compared. The one before it
+is out, and is not checked. -}
+validate : Work -> { new : Version, old : Maybe Version, known : Array Semver.Version, stated : Semver.Version } -> Task Answer Answer
+validate work { new, old, known, stated } =
+    Task.await (required work Package.validateProblem (build work Build.DocsNeeded new)) <| \n ->
+    Task.await (FrontWork.refuseIf work (Package.validateDebug n.built)) <| \_ ->
+    Task.await
+        (when old is
+            Just previous ->
+                required work Package.validateProblem (build work Build.DocsNeeded previous) |> Task.map Just
+
+            Nothing ->
+                Task.succeed Nothing
+        ) <|
+        \before ->
+            Task.await (dependencyCores work n) <| \others ->
+            Task.await (FrontWork.ownership work n.prints n.own (sorted n others)) <| \lines ->
+            Task.await (FrontWork.judge work n.prints (sorted n others) lines) <| \goesOn ->
+                if not goesOn then
+                    Task.succeed (Ended 1)
+
+                else
+                    Task.await
+                        (when before is
+                            Just o ->
+                                changes work o { ready = n, lines = lines }
+                                    |> Task.andThen (\changed -> FrontWork.refuseIf work (Package.validate { stated = stated, known = known } changed))
+
+                            Nothing ->
+                                Task.succeed {}
+                        ) <|
+                        \_ -> says work (Doc.text Package.valid)
+
+
+{-| What was printed on standard output, and the command done. -}
+says : Work -> Doc -> Task Answer Answer
+says work doc =
+    FrontWork.say work "out" (rendered work doc) |> Task.map (\_ -> Ended 0)
+
+
+rendered : Work -> Doc -> String
+rendered work doc =
+    if work.color then
+        FrontReport.toAnsi doc
+
+    else
+        FrontReport.toPlain doc
+
+
+required : Work -> (Package.Problem -> FrontReport.Exit) -> Task Answer (Result Package.Problem Ready) -> Task Answer Ready
+required work report result =
+    Task.await result <| \built ->
+        when built is
+            Ok ready ->
+                Task.succeed ready
+
+            Err problem ->
+                FrontWork.refuse work (report problem)
+
+
+-- A VERSION BUILT
+
+
+{-| `own` is its modules, with their Core, and `count` how many of them were
+compiled. -}
+type alias Ready =
+    { built : Package.Built
+    , dependencies : FrontWork.Dependencies_
+    , prints : Dict String FP.Fingerprint
+    , own : Array Module
+    , count : Int
+    }
+
+
+{-| A version built, its dependencies first. Its modules' Core is read before
+this answers: the two versions of a comparison have one project cache. -}
+build : Work -> Build.DocsNeed -> Version -> Task Answer (Result Package.Problem Ready)
+build work need version =
+    let
+        c =
+            version.command
+
+        prints =
+            printsOf c
+
+        io =
+            ioOf work
+    in
+    Task.await (dependenciesOf work c prints) <| \dependencies ->
+        when problemIn work c dependencies is
+            Just details ->
+                Task.succeed (Err (Package.BadDetails details))
+
+            Nothing ->
+                if Array.isEmpty c.outline.exposed then
+                    Task.succeed (Err Package.NoExposed)
+
+                else
+                    let
+                        plain =
+                            Command.project { cache = work.cache.project } c (Dependencies.exposedInterfaces c.outline.direct dependencies)
+
+                        project =
+                            { plain | docs = need }
+                    in
+                    Task.await (Build.build io project |> FrontWork.files) <| \outcome ->
+                    Task.await (FrontWork.dumpErrors work project.package outcome.errors) <| \_ ->
+                    Task.await (FrontWork.dumpCompiled work [ { package = project.package, modules = FrontWork.freshModules outcome } ]) <| \_ ->
+                    Task.await (FrontWork.ownModules io project outcome) <| \own ->
+                        Package.built { root = c.projectPath, rule = c.outline.targets, cores = Array.map .core own } project outcome
+                            |> Result.map (\built -> { built = built, dependencies = dependencies, prints = prints, own = own, count = FrontWork.compiledIn outcome })
+                            |> Task.succeed
+
+
+printsOf : Command -> Dict String FP.Fingerprint
+printsOf c =
+    FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies)
+
+
+{-| The builder's files, with no line for each module compiled. -}
+ioOf : Work -> Build.Io
+ioOf work =
+    FrontCache.io work.fs work.fromString (\_ -> Task.succeed {})
+
+
+dependenciesOf : Work -> Command -> Dict String FP.Fingerprint -> Task Answer FrontWork.Dependencies_
+dependenciesOf work c prints =
+    Task.await (Dependencies.build (ioOf work) work.cache.artifacts (Command.packages c) prints |> FrontWork.files) <| \built ->
+    Task.await (FrontWork.dumpDependencyErrors work built) <| \_ ->
+        FrontWork.dumpCompiled work (FrontWork.freshDependencies built) |> Task.map (\_ -> built)
+
+
+problemIn : Work -> Command -> FrontWork.Dependencies_ -> Maybe Exit.Details
+problemIn work c dependencies =
+    Make.dependencies { cache = work.home, directories = work.own } (Command.packages c) dependencies
+
+
+-- THE CHECKERS
+
+
+dependencyCores : Work -> Ready -> Task Answer (Array Module)
+dependencyCores work ready =
+    FrontWork.dependencyModules (ioOf work) ready.dependencies
+
+
+sorted : Ready -> Array Module -> Array Module
+sorted ready others =
+    Array.sortBy .file (ready.own ++ others)
+
+
+{-| What the ownership checker says of a version, which nothing is refused
+for here. -}
+ownershipOf : Work -> Ready -> Task Answer (Array String)
+ownershipOf work ready =
+    Task.await (dependencyCores work ready) <| \others ->
+        FrontWork.ownership work ready.prints ready.own (sorted ready others)
+
+
+documentation : Ready -> Array String -> Docs.Documentation
+documentation ready lines =
+    Package.documentation
+        { reaches = Dependencies.reaches ready.dependencies
+        , facts = Array.keepIf (String.startsWith "I\t") lines
+        }
+        ready.built
+
+
+{-| How the new version differs from the old one, with each value the types
+cannot decide decided by the refinement checker. -}
+changes : Work -> Ready -> { ready : Ready, lines : Array String } -> Task Answer Semver.PackageChanges
+changes work old new =
+    Task.await (ownershipOf work old) <| \oldLines ->
+        let
+            values =
+                Semver.candidates old.built.docs new.ready.built.docs
+                    |> Array.map (\v -> { home = v.home, value = v.name })
+
+            decided =
+                Refine.decideValues values old.built.cores new.ready.built.cores
+
+            compared =
+                Semver.diff (Semver.verdicts decided.verdicts) (documentation old oldLines) (documentation new.ready new.lines)
+        in
+        when Dict.get "GENG_REFINE_QUERIES" work.env is
+            Just path ->
+                if Array.isEmpty values then
+                    Task.succeed compared
+
+                else
+                    FileSystem.writeFile work.fs (Bytes.fromString (decided.queries {})) (work.fromString path)
+                        |> Task.mapError (FrontWork.cannot "I cannot write the refinement queries")
+                        |> Task.map (\_ -> compared)
+
+            Nothing ->
+                Task.succeed compared
+
+
+-- THE DOCUMENTATION
+
+
+{-| `geng generate docs`. -}
+docs : Work -> Output -> Version -> Task Answer Answer
+docs work output version =
+    let
+        report problem =
+            Exit.docsToReport (docsProblem problem)
+
+        c =
+            version.command
+    in
+    if c.outline.application then
+        Task.await (dependenciesOf work c (printsOf c)) <| \dependencies ->
+            FrontWork.refuse work
+                (Exit.docsToReport
+                    (when problemIn work c dependencies is
+                        Just details ->
+                            Exit.DocsBadDetails details
+
+                        Nothing ->
+                            Exit.DocsApplication
+                    )
+                )
+
+    else
+        Task.await (required work report (build work Build.DocsNeeded version)) <| \ready ->
+        Task.await
+            (if output == Nowhere then
+                Task.succeed ""
+
+             else
+                ownershipOf work ready |> Task.map (\lines -> Docs.encode (documentation ready lines))
+            ) <|
+            \text ->
+                Task.await (progressOf work ready.count) <| \_ ->
+                    when output is
+                        Stdout ->
+                            FrontWork.say work "out" text |> Task.map (\_ -> Ended 0)
+
+                        File path ->
+                            written work path text
+
+                        Lookup path ->
+                            written work path text
+
+                        Nowhere ->
+                            Task.succeed (Ended 0)
+
+
+docsProblem : Package.Problem -> Exit.Docs
+docsProblem problem =
+    when problem is
+        Package.BadDetails details ->
+            Exit.DocsBadDetails details
+
+        Package.NoExposed ->
+            Exit.DocsNoExposed
+
+        Package.BadBuild why ->
+            Exit.DocsBadBuild why
+
+
+{-| A build's progress, all of it at once. -}
+progressOf : Work -> Int -> Task Answer {}
+progressOf work count =
+    FrontWork.progress work
+        (Progress.start
+            ++ String.join "" (Array.range 1 count |> Array.map Progress.compiled)
+            ++ Progress.finish { held = False } count Progress.Succeeded
+        )
+
+
+written : Work -> String -> String -> Task Answer Answer
+written work path text =
+    FileSystem.writeFile work.fs (Bytes.fromString text) (work.fromString path)
+        |> Task.mapError (FrontWork.cannot "I cannot write the documentation")
+        |> Task.map (\_ -> Ended 0)
+
+
+{-| The file `geng doc` reads: the project's documentation, if it is a
+package, and every dependency's, as it is kept beside its artifacts. -}
+lookup : Work -> String -> Version -> Task Answer Answer
+lookup work path version =
+    let
+        c =
+            version.command
+
+        listed own dependencies =
+            Task.await (keptDocs work version dependencies) <| \kept ->
+                written work path (Package.lookup { project = own, packages = kept })
+    in
+    if c.outline.application || Array.isEmpty c.outline.exposed then
+        Task.await (dependenciesOf work c (printsOf c)) <| \dependencies ->
+        Task.await (FrontWork.refuseIf work (problemIn work c dependencies |> Maybe.map (Exit.DocsBadDetails >> Exit.docsToReport))) <| \_ ->
+            listed Nothing dependencies
+
+    else
+        Task.await (required work (docsProblem >> Exit.docsToReport) (build work Build.DocsRead version)) <| \ready ->
+            listed
+                (Just
+                    { name = c.outline.name
+                    , version = version.about.version
+                    , summary = version.about.summary
+                    , docs = Ok (documentation ready [])
+                    }
+                )
+                ready.dependencies
+
+
+{-| Each dependency's documentation from its directory of the cache. Its
+record says nothing of whether `docs.json` is still there and whole, so a
+package whose is not is compiled again, as one with no record is, and read
+once more. The binary's artifacts held the documentation as well, and it
+wrote the file again from those. -}
+keptDocs : Work -> Version -> FrontWork.Dependencies_ -> Task Answer (Array Package.Listed)
+keptDocs work version dependencies =
+    let
+        io =
+            ioOf work
+
+        c =
+            version.command
+
+        directories =
+            Dict.foldl
+                (\name _ acc ->
+                    when Dict.get name dependencies is
+                        Just (Ok artifacts) ->
+                            Array.pushLast { name = name, directory = artifacts.directory } acc
+
+                        _ ->
+                            acc
+                )
+                []
+                version.dependencies
+
+        read { name, directory } =
+            io.read (directory ++ "/docs.json")
+                |> Task.map
+                    (\bytes ->
+                        { name = name
+                        , directory = directory
+                        , docs =
+                            bytes
+                                |> Maybe.andThen Bytes.toString
+                                |> Maybe.withDefault ""
+                                |> Package.cached
+                        }
+                    )
+
+        readAll =
+            Task.sequence (Array.map read directories) |> FrontWork.files
+
+        lost found =
+            Array.keepIf (\d -> Result.toMaybe d.docs == Nothing) found
+                |> Array.map (\d -> d.directory ++ "/package.pb")
+
+        again records =
+            Dependencies.build
+                { io
+                    | read =
+                        \file ->
+                            if Array.member file records then
+                                Task.succeed Nothing
+
+                            else
+                                io.read file
+                }
+                work.cache.artifacts
+                (Command.packages c)
+                (printsOf c)
+                |> FrontWork.files
+                |> Task.andThen (\_ -> readAll)
+
+        shown d =
+            Dict.get d.name version.dependencies
+                |> Maybe.map
+                    (\about ->
+                        { name = d.name
+                        , version = about.version
+                        , summary = about.summary
+                        , docs = Result.map (Docs.withTargets d.name (Dependencies.reaches dependencies)) d.docs
+                        }
+                    )
+    in
+    Task.await readAll <| \first ->
+    Task.await
+        (when lost first is
+            [] ->
+                Task.succeed first
+
+            records ->
+                again records
+        ) <|
+        \found ->
+            Task.succeed (Array.mapAndKeepJust shown found)
+
+
+-- THE QUESTION
+
+
+{-| `bump`'s question asked, unless nobody is there to answer, and `geng.toml`
+written if the answer is yes. An input that ends before it answers is a no, as
+it is for every other question of the command line's. -}
+ask :
+    { fs : FileSystem.Permission
+    , stdout : WebStream.Writable Bytes
+    , stdin : WebStream.Readable Bytes
+    , useColor : Bool
+    , interactive : Bool
+    , manifest : Path
+    }
+    -> { question : String, next : String }
+    -> Task FileSystem.Error Int
+ask config { question, next } =
+    let
+        put text =
+            WebStream.Log.string config.stdout text
+
+        show doc =
+            put
+                (if config.useColor then
+                    FrontReport.toAnsi doc
+
+                 else
+                    FrontReport.toPlain doc
+                )
+    in
+    Task.await
+        (if config.interactive then
+            put question |> Task.andThen (\_ -> answered config.stdin put "")
+
+         else
+            Task.succeed True
+        ) <|
+        \yes ->
+            when { yes = yes, version = Semver.versionFromString next } is
+                { yes = True, version = Just version } ->
+                    Task.await (FileSystem.readFile config.fs config.manifest) <| \bytes ->
+                        when Package.setVersion version (Bytes.toString bytes |> Maybe.withDefault "") is
+                            Just toml ->
+                                FileSystem.writeFile config.fs (Bytes.fromString toml) config.manifest
+                                    |> Task.andThen (\_ -> show (Package.changed version))
+                                    |> Task.map (\_ -> 0)
+
+                            Nothing ->
+                                show (Package.unwritten version) |> Task.map (\_ -> 0)
+
+                _ ->
+                    put Package.unchanged |> Task.map (\_ -> 0)
+
+
+{-| The first line that is an answer; `held` is what was read past the last
+one. -}
+answered : WebStream.Readable Bytes -> (String -> Task x {}) -> String -> Task x Bool
+answered stdin put held =
+    let
+        judged line rest =
+            when Package.answer line is
+                Just yes ->
+                    Task.succeed yes
+
+                Nothing ->
+                    put Package.askAgain |> Task.andThen (\_ -> answered stdin put rest)
+    in
+    when String.split "\n" held is
+        [] ->
+            Task.succeed False
+
+        [ part ] ->
+            WebStream.readBytesAsString stdin
+                |> Task.map Just
+                |> Task.onError (\_ -> Task.succeed Nothing)
+                |> Task.andThen
+                    (\read ->
+                        when read is
+                            Just more ->
+                                answered stdin put (part ++ more)
+
+                            Nothing ->
+                                if part == "" then
+                                    Task.succeed False
+
+                                else
+                                    -- a last line with no end is one
+                                    Package.answer part |> Maybe.withDefault False |> Task.succeed
+                    )
+
+        parts ->
+            when Array.popFirst parts is
+                Just { first, rest } ->
+                    judged first (String.join "\n" rest)
+
+                Nothing ->
+                    Task.succeed False

@@ -39,6 +39,7 @@ import Terminal.Ending as Ending
 import Terminal.Environment
 import Terminal.Format
 import Terminal.Front
+import Terminal.FrontPackage
 import Terminal.Guide
 import Terminal.Help
 import Terminal.Init
@@ -952,46 +953,54 @@ to be published, and one with a goal not proved is refused whatever the
 switch says, as an ownership violation always is (D977). -}
 versionsBackendIn : Context -> Path -> Bool -> Terminal.Refine.Sources -> Compiler.Backend.Command -> Task Report Int
 versionsBackendIn context compilerPath refuseOwnership sources backendCommand =
-    Terminal.Refine.compareVersions { refuseOwnership = refuseOwnership }
-        { fs = context.fsPermission
-        , envVars = Dict.remove "GENG_UNCHECKED_REFINEMENTS" context.envVars
-        , sources = sources
-        , toString = context.pathToString
-        , fromString = context.pathFromString
-        , script = context.script
-        , run =
-            \extra ->
-                startBackend context compilerPath (Dict.set "GENG_UNCHECKED_REFINEMENTS" "" extra)
-                    |> Task.andThen
-                        (talkWith context
-                            { headless = False
-                            , encodedCommand = encodeForIn context backendCommand
-                            , readInput = Basics.not (Dict.member "GENG_REFINE_STAGE" extra)
-                            }
-                        )
-        }
+    if frontInGeng context then
+        frontPackage { context | envVars = Dict.remove "GENG_UNCHECKED_REFINEMENTS" context.envVars } sources backendCommand
+
+    else
+        Terminal.Refine.compareVersions { refuseOwnership = refuseOwnership }
+            { fs = context.fsPermission
+            , envVars = Dict.remove "GENG_UNCHECKED_REFINEMENTS" context.envVars
+            , sources = sources
+            , toString = context.pathToString
+            , fromString = context.pathFromString
+            , script = context.script
+            , run =
+                \extra ->
+                    startBackend context compilerPath (Dict.set "GENG_UNCHECKED_REFINEMENTS" "" extra)
+                        |> Task.andThen
+                            (talkWith context
+                                { headless = False
+                                , encodedCommand = encodeForIn context backendCommand
+                                , readInput = Basics.not (Dict.member "GENG_REFINE_STAGE" extra)
+                                }
+                            )
+            }
 
 
 {-| `geng generate docs`'s two runs of the binary, each exposed function's ownership
 facts found between them (geng-lang `m4-own.md` §OW33, D972). -}
 docsBackendIn : Context -> Path -> Compiler.Backend.Command -> Task Report Int
 docsBackendIn context compilerPath backendCommand =
-    Terminal.Own.docs
-        { fs = context.fsPermission
-        , envVars = context.envVars
-        , toString = context.pathToString
-        , script = context.script
-        , run =
-            \extra ->
-                startBackend context compilerPath extra
-                    |> Task.andThen
-                        (talkWith context
-                            { headless = False
-                            , encodedCommand = encodeForIn context backendCommand
-                            , readInput = Basics.not (Dict.member "GENG_OWN_STAGE" extra)
-                            }
-                        )
-        }
+    if frontInGeng context then
+        frontPackage context noSources backendCommand
+
+    else
+        Terminal.Own.docs
+            { fs = context.fsPermission
+            , envVars = context.envVars
+            , toString = context.pathToString
+            , script = context.script
+            , run =
+                \extra ->
+                    startBackend context compilerPath extra
+                        |> Task.andThen
+                            (talkWith context
+                                { headless = False
+                                , encodedCommand = encodeForIn context backendCommand
+                                , readInput = Basics.not (Dict.member "GENG_OWN_STAGE" extra)
+                                }
+                            )
+            }
 
 
 {-| A build with no sources, for a command that reads none. -}
@@ -1003,13 +1012,17 @@ noSources =
 {-| Every other command's run of the binary. -}
 backendIn : Context -> Path -> Compiler.Backend.Command -> Task Report Int
 backendIn context compilerPath backendCommand =
-    startBackend context compilerPath Dict.empty
-        |> Task.andThen
-            (talkToBackend context
-                { headless = False
-                , encodedCommand = encodeForIn context backendCommand
-                }
-            )
+    if frontInGeng context then
+        frontPackage context noSources backendCommand
+
+    else
+        startBackend context compilerPath Dict.empty
+            |> Task.andThen
+                (talkToBackend context
+                    { headless = False
+                    , encodedCommand = encodeForIn context backendCommand
+                    }
+                )
 
 
 {-| `geng make`, as `parseUserArgs` dispatches it. -}
@@ -2336,28 +2349,36 @@ commandPackagePreview context compilerPath flags =
 output is read and dropped. -}
 captureBackend : Context -> Path -> Compiler.Backend.Command -> Task Report Terminal.Preview.Captured
 captureBackend context compilerPath backendCommand =
-    startBackend context compilerPath Dict.empty
-        |> Task.andThen
-            (\child ->
-                let
-                    exited =
-                        ChildProcess.waitForExit child |> Task.map Ending.status
-                in
-                when ChildProcess.streams child is
-                    Nothing ->
-                        exited |> Task.map (\status -> { status = status, errors = "" })
+    if frontInGeng context then
+        let
+            asked =
+                frontRequest context Dict.empty { ask = Terminal.Refine.askOf context.envVars, stopAtChecks = False }
+        in
+        Terminal.Front.captured (frontConfig context { headless = True }) asked (encodeForIn context backendCommand)
 
-                    Just streams ->
-                        Task.map2 (\_ errorChunks -> errorChunks)
-                            (Task.concurrent
-                                [ Task.race (WebStream.write (encodeForIn context backendCommand) streams.input |> Task.andThen (\_ -> Task.map (\_ -> {}) exited)) [ Task.map (\_ -> {}) exited ]
-                                , collect streams.output [] |> Task.map (\_ -> {})
-                                ]
-                            )
-                            (collect streams.error [])
-                            |> Task.andThen (\errorChunks -> exited |> Task.map (\status -> { status = status, errors = Bytes.flatten errorChunks |> Bytes.toString |> Maybe.withDefault "" }))
-                            |> Task.mapError (\e -> Report.create "CANNOT TALK TO THE COMPILER BACKEND" Nothing (PP.words (WebStream.errorToString e)))
-            )
+    else
+        startBackend context compilerPath Dict.empty
+            |> Task.andThen
+                (\child ->
+                    let
+                        exited =
+                            ChildProcess.waitForExit child |> Task.map Ending.status
+                    in
+                    when ChildProcess.streams child is
+                        Nothing ->
+                            exited |> Task.map (\status -> { status = status, errors = "" })
+
+                        Just streams ->
+                            Task.map2 (\_ errorChunks -> errorChunks)
+                                (Task.concurrent
+                                    [ Task.race (WebStream.write (encodeForIn context backendCommand) streams.input |> Task.andThen (\_ -> Task.map (\_ -> {}) exited)) [ Task.map (\_ -> {}) exited ]
+                                    , collect streams.output [] |> Task.map (\_ -> {})
+                                    ]
+                                )
+                                (collect streams.error [])
+                                |> Task.andThen (\errorChunks -> exited |> Task.map (\status -> { status = status, errors = Bytes.flatten errorChunks |> Bytes.toString |> Maybe.withDefault "" }))
+                                |> Task.mapError (\e -> Report.create "CANNOT TALK TO THE COMPILER BACKEND" Nothing (PP.words (WebStream.errorToString e)))
+                )
 
 
 {-| `geng package diff`, as `parseUserArgs` dispatches it. -}
@@ -3110,20 +3131,57 @@ frontBuild :
     -> ({ lines : Array String, goals : Terminal.Refine.Checked } -> Task Report {})
     -> Task Report Int
 frontBuild context environment asked talk judge =
-    Terminal.Front.build
-        { stdout = context.stdout
-        , stderr = context.stderr
-        , useColor = context.useColor
-        , shown = Basics.not talk.headless
-        }
-        { home = context.pathToString (Compiler.Paths.cacheHome context.cacheRoot)
-        , script = context.script
-        , env = environment
-        , ask = asked.ask
-        , stopAtChecks = asked.stopAtChecks
-        }
+    Terminal.Front.build (frontConfig context { headless = talk.headless })
+        (frontRequest context environment asked)
         talk.encodedCommand
         judge
+
+
+frontConfig : Context -> { headless : Bool } -> Terminal.Front.Config
+frontConfig context { headless } =
+    { stdout = context.stdout
+    , stderr = context.stderr
+    , useColor = context.useColor
+    , shown = Basics.not headless
+    }
+
+
+frontRequest : Context -> Dict String String -> { ask : Terminal.Refine.Ask, stopAtChecks : Bool } -> Terminal.Front.Request
+frontRequest context environment asked =
+    { home = context.pathToString (Compiler.Paths.cacheHome context.cacheRoot)
+    , script = context.script
+    , env = environment
+    , ask = asked.ask
+    , stopAtChecks = asked.stopAtChecks
+    }
+
+
+{-| A command about a package, answered by the front end in this program
+(geng-lang `m4-self-host.md` §SH74). -}
+frontPackage : Context -> Terminal.Refine.Sources -> Compiler.Backend.Command -> Task Report Int
+frontPackage context sources backendCommand =
+    Terminal.Front.packageCommand (frontConfig context { headless = False })
+        (frontRequest context Dict.empty { ask = Terminal.Refine.askOf context.envVars, stopAtChecks = False })
+        (encodeForIn context backendCommand)
+        { judge = Terminal.Refine.judged (refineConfig context sources)
+        , ask =
+            \asked ->
+                when backendCommand is
+                    Compiler.Backend.PackageBump { projectPath } ->
+                        Terminal.FrontPackage.ask
+                            { fs = context.fsPermission
+                            , stdout = context.stdout
+                            , stdin = context.stdin
+                            , useColor = context.useColor
+                            , interactive = context.interactive
+                            , manifest = Path.append (Path.fromPosixString "geng.toml") projectPath
+                            }
+                            asked
+                            |> Task.mapError (\e -> Report.create "I CANNOT CHANGE geng.toml" Nothing (PP.words (FileSystem.errorToString e)))
+
+                    _ ->
+                        Task.succeed 1
+        }
 
 
 {-| The refinement checker's configuration for what is found in this program,

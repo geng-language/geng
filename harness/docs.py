@@ -783,7 +783,8 @@ def doc_side() -> list[str]:
     writes a `.docs` beside each `.dat`; the second answers the same with
     every `.dat` made unreadable, which it would compile again if it read
     them; with the `.docs` gone or damaged the lookup loads the artifacts as
-    a build does, writes them again, and answers the same."""
+    a build does, writes them again, and answers the same. The front end in
+    Geng's files are named otherwise and held to the same."""
     import tempfile
 
     problems = []
@@ -817,27 +818,34 @@ def doc_side() -> list[str]:
         first = answers()
         if not all(a.startswith("exit 0") for a in first) or "Lib" not in first[0]:
             problems.append(f"the first lookup: {[a[:200] for a in first]}")
-        dats, sides = files(".dat"), files(".docs")
-        dats = [d for d in dats if d.with_suffix(".docs") in sides]
-        if len(sides) < 2 or len(dats) != len(sides):
-            problems.append(f"not a .docs beside each dependency's .dat: {len(dats)} .dat, {len(sides)} .docs")
+        # the binary's cache has a `.docs` beside each `.dat`; the front end's
+        # has a directory a package, `docs.json` beside its modules' Core
+        # (m4-self-host.md §SH51)
+        sides = files(".docs")
+        if sides:
+            name, dats = ".docs", [s.with_suffix(".dat") for s in sides]
+        else:
+            name, sides = "docs.json", files("docs.json")
+            dats = [d for s in sides for d in sorted(s.parent.glob("*.core.pb"))]
+        if len(sides) < 2 or not all(d.exists() for d in dats) or {d.parent for d in dats} != {s.parent for s in sides}:
+            problems.append(f"not a {name} beside each dependency's artifacts: {len(dats)} artifacts, {len(sides)} {name}")
             return problems
         kept = {d: d.read_bytes() for d in dats}
         for d in dats:
             d.write_bytes(b"not an artifact")
         if answers() != first:
-            problems.append("the lookup from the .docs answers differently")
+            problems.append(f"the lookup from the {name} answers differently")
         if any(d.read_bytes() != b"not an artifact" for d in dats):
-            problems.append("the lookup read a .dat when the .docs were there")
+            problems.append(f"the lookup read a dependency's artifacts when the {name} were there")
         for d, b in kept.items():
             d.write_bytes(b)
         for side in sides[1:]:
             side.unlink()
         sides[0].write_bytes(b"damaged")
         if answers() != first:
-            problems.append("the lookup without the .docs answers differently")
-        if len(files(".docs")) != len(sides) or sides[0].read_bytes() == b"damaged":
-            problems.append("the lookup without the .docs did not write them again")
+            problems.append(f"the lookup without the {name} answers differently")
+        if len(files(name)) != len(sides) or sides[0].read_bytes() == b"damaged":
+            problems.append(f"the lookup without the {name} did not write them again")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return problems

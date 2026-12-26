@@ -1,4 +1,4 @@
-module Terminal.Refine exposing (Ask, Checked, Config, Sources, askDecoder, askJson, askOf, build, checkCores, checkedDecoder, checks, compareVersions, goalsOf, judged, locate, proofs, proofsAsk, serve, shorter, sourcesOf)
+module Terminal.Refine exposing (Ask, Checked, Config, Sources, askDecoder, askJson, askOf, build, checkCores, checkedDecoder, checks, compareVersions, decideValues, goalsOf, judged, locate, proofs, proofsAsk, serve, shorter, sourcesOf)
 
 {-| A build checked by the refinement checker (geng-lang `m4-refine.md`
 §RF24, D833).
@@ -320,11 +320,28 @@ compareVersions { refuseOwnership } config =
 {-| `validate`'s refusal of a version the ownership checker refuses
 (geng-lang `m4-own.md` §OW27.7, §OW36): the new version staged under `new`
 for its facts is checked as a build is, and its violations are the errors a
-build of it would be refused with. Nothing, when the binary staged none.
+build of it would be refused with. A first version has nothing to be compared
+with, so nothing is under `new`, and what `validate` staged of it is under
+`own`, beside its goals (`m4-self-host.md` §SH74, Dnene230). Nothing, when the
+binary staged neither.
 -}
 refuseNewVersion : Config -> Path -> Task Report {}
 refuseNewVersion config dir =
-    refuseStaged config (Path.append (Path.fromPosixString "new") dir)
+    let
+        new =
+            Path.append (Path.fromPosixString "new") dir
+    in
+    ownershipStaged config new
+        |> Task.andThen
+            (\compared ->
+                refuseStaged config
+                    (if compared then
+                        new
+
+                     else
+                        Path.append (Path.fromPosixString "own") dir
+                    )
+            )
 
 
 {-| The ownership violations of a version staged in `staged`, refused as a
@@ -479,8 +496,22 @@ serveVersions fs dir text askQueries =
             else
                 readModules fs (Path.append (Path.fromPosixString sub) dir)
     in
-    Task.map2
-        (\old new ->
+    Task.map2 (decideValues values) (modulesIn "old") (modulesIn "new")
+        |> Task.map
+            (\{ verdicts, queries } ->
+                Encode.object
+                    [ { key = "verdicts", value = Encode.string verdicts }
+                    , { key = "queries", value = orNull askQueries queries }
+                    ]
+            )
+
+
+{-| Each value decided between the old version's Core and the new one's, as
+the text of the verdicts, and the questions asked. -}
+decideValues : Array { home : String, value : String } -> Array Core.Module -> Array Core.Module -> { verdicts : String, queries : {} -> String }
+decideValues values old new =
+    let
+        found =
             Array.map
                 (\v ->
                     { home = v.home
@@ -489,28 +520,19 @@ serveVersions fs dir text askQueries =
                     }
                 )
                 values
-        )
-        (modulesIn "old")
-        (modulesIn "new")
-        |> Task.map
-            (\decided ->
-                let
-                    verdictsText =
-                        decided
-                            |> Array.map
-                                (\d ->
-                                    Array.map (\reason -> "  " ++ reason) d.verdict.reasons
-                                        |> Array.pushFirst (d.home ++ " " ++ d.value ++ " " ++ Semver.magnitudeText d.verdict.magnitude)
-                                        |> String.join "\n"
-                                )
-                            |> Array.map (\block -> block ++ "\n")
-                            |> String.join ""
-                in
-                Encode.object
-                    [ { key = "verdicts", value = Encode.string verdictsText }
-                    , { key = "queries", value = orNull askQueries (\_ -> Check.renderQueries (Array.mapAndFlatten (\d -> d.verdict.queries) decided)) }
-                    ]
-            )
+    in
+    { verdicts =
+        found
+            |> Array.map
+                (\d ->
+                    Array.map (\reason -> "  " ++ reason) d.verdict.reasons
+                        |> Array.pushFirst (d.home ++ " " ++ d.value ++ " " ++ Semver.magnitudeText d.verdict.magnitude)
+                        |> String.join "\n"
+                )
+            |> Array.map (\block -> block ++ "\n")
+            |> String.join ""
+    , queries = \_ -> Check.renderQueries (Array.mapAndFlatten (\d -> d.verdict.queries) found)
+    }
 
 
 {-| The names a value's signature gives in the version whose modules are
