@@ -11908,9 +11908,12 @@ the way to build the first Geng-written compiler from source.
       (`m4-lemmas.md` §LM25): `sumTo (n - 1) = 0` twice, for the sum code
       computed and the predicate's `n - 1`. Closed on `proofs` by §LM36:
       equal by `callLemmas`, shown once.
-- [ ] **A function with no result refinement owes no sum's range**
+- [x] **A function with no result refinement owes no sum's range**
       (`m4-lemmas.md` §LM37): `n * n` with `n` up to 100000 in a function
-      answering a plain `Int` gives no line.
+      answering a plain `Int` gives no line. Not a defect: D800, an
+      obligation is raised only where a refinement depends on the value,
+      and `geng help refinements` says so ("Arithmetic that feeds no
+      refinement wraps").
 - [x] **The oracle gate was not run on §LM25** (`m4-lemmas.md` §LM25):
       Beelink1's devbox has no `z3`; `fixedFactors` adds solver questions.
       Closed: run with Z3 5.5.0 from the `z3-solver` wheel, 131/131, after

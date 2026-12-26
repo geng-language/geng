@@ -2068,7 +2068,9 @@ The gates:
 
 **Seen, not changed:** a function with no result refinement owes no sum's
 range. `n * n` with `n` up to 100000 in `squareOverflow : (n : Int where …)
--> Int` gives no line, before this as after.
+-> Int` gives no line, before this as after. That is D800: an obligation is
+raised only where a refinement depends on the value, and arithmetic that
+feeds none wraps as it always has, which `geng help refinements` says.
 
 ## LM38 · The simulation gate's JS recordings, recorded again
 
