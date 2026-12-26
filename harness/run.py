@@ -1120,6 +1120,18 @@ class GengStaged(GengHaskell):
 
     def prepare(self) -> None:
         self.pass_app = build_core_pass(self)
+        # A compiler that ignores GENG_STAGE_READ builds every case from its
+        # source and passes them all with nothing staged, as the front end in
+        # Geng did at first (docs/m4-self-host.md §SH75).
+        ignored = subprocess.run(
+            self.compile_cmd("Main", "ignored"),
+            cwd=self.pass_app.parent,
+            env={**self.env(), "GENG_STAGE_READ": "front:no-such-stage"},
+            capture_output=True,
+            timeout=900,
+        )
+        if ignored.returncode == 0:
+            raise SystemExit("geng-hs-staged: a build told to read a stage that is not there succeeded, so GENG_STAGE_READ is not read and this target would test nothing")
 
     def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
         cmd = self.compile_cmd(root_module, output)
@@ -2206,8 +2218,7 @@ def dump_prim_js(root: Path) -> Path | str:
     ws.stage(cases[0])
     dumped = ws.dir / "prim-js.tsv"
     dumped.unlink(missing_ok=True)
-    # the dump is the binary's (docs/m4-self-host.md §SH73)
-    built = ws.sh(target.compile_cmd(cases[0].entry_module, "app"), 900, {"GENG_DUMP_PRIM_JS": str(dumped), "GENG_FRONT": "binary"})
+    built = ws.sh(target.compile_cmd(cases[0].entry_module, "app"), 900, {"GENG_DUMP_PRIM_JS": str(dumped)})
     if built.returncode != 0 or not dumped.exists():
         return "accept/prim-coverage did not build, or wrote no GENG_DUMP_PRIM_JS:\n" + built.stdout + built.stderr
     return dumped

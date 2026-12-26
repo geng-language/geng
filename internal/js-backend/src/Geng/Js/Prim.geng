@@ -9,6 +9,7 @@ module Geng.Js.Prim exposing
     , isTask
     , known
     , prim
+    , table
     )
 
 {-| Each primitive's JavaScript, as `Generate/CoreJS/Prim.hs` writes it
@@ -25,6 +26,7 @@ never taken.
 
 import Geng.Core.Prim as CorePrim
 import Geng.Js.Builder as JS exposing (Expr(..), InfixOp(..), PrefixOp(..))
+import Geng.Js.Text as Text
 
 
 {-| Whether a primitive is applied inline at a saturated call of a binding
@@ -873,6 +875,38 @@ isBits : String -> Bool
 isBits name =
     String.endsWith "_popcnt" name
         || Array.member name [ "f64_bits", "f64_from_bits", "f32_bits", "f32_from_bits", "f64_high_word", "f64_low_word", "f64_from_words" ]
+
+
+-- THE TABLE
+
+
+{-| `GENG_DUMP_PRIM_JS`: each numeric primitive's JavaScript, its arguments
+named `a0` and `a1`, a line each as name, arity and expression with a tab
+between them; then `== helpers` and the only helpers they call.
+`harness/beam-prim-diff/gen.js` evaluates these, so what the BEAM and C
+backends are held to is what this module writes and not a copy of it. -}
+table : String
+table =
+    let
+        other =
+            [ "str_", "bytes_", "bt_", "bo_", "arr_", "tr_", "dict_", "task_", "source_", "debug_" ]
+
+        line name =
+            if CorePrim.typed name && not (Array.any (\group -> String.startsWith group name) other) then
+                arity name
+                    |> Maybe.map
+                        (\n ->
+                            let
+                                args =
+                                    Array.range 0 (n - 1) |> Array.map (\k -> Ref ("a" ++ String.fromInt k))
+                            in
+                            name ++ "\t" ++ String.fromInt n ++ "\t" ++ JS.code (JS.expr (prim name args) (JS.empty 0)) ++ "\n"
+                        )
+
+            else
+                Nothing
+    in
+    String.join "" (Array.mapAndKeepJust line CorePrim.names) ++ "== helpers\n" ++ Text.bitsHelpers
 
 
 -- ARITY

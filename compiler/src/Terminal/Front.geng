@@ -38,6 +38,7 @@ import Geng.Front.Report.Exit as Exit
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Node
+import Set
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Environment as Environment
@@ -476,7 +477,8 @@ compiled work prints project count own modules =
             }
     in
     Task.await
-        (if work.stopAtChecks || project.exposed then
+        -- a build resumed at a stage did not make the program's Core
+        (if work.stopAtChecks || project.exposed || Dict.member "GENG_STAGE_READ" work.env then
             Task.succeed {}
 
          else
@@ -517,7 +519,8 @@ compiled work prints project count own modules =
 
 
 {-| The program made: the stage `GENG_STAGE_WRITE` names, or the JavaScript.
--}
+`GENG_STAGE_READ` names a stage to take the Core from in place of this
+build's: what each stage answers is then what crossed the files. -}
 generate : Work -> Make.Program -> Array Module -> Task Answer Answer
 generate work program modules =
     let
@@ -527,30 +530,109 @@ generate work program modules =
         whole =
             Make.whole { optimize = c.optimize } program
 
-        front =
+        own =
             { program = whole, modules = Array.map (\m -> { file = m.file, core = m.core }) modules }
 
-        passed =
-            Passes.passedCore work.fs work.env front
-                |> Task.mapError BadBackend
+        asked variable =
+            when Dict.get variable work.env |> Maybe.map (stageOf variable) is
+                Just (Ok stage) ->
+                    Task.succeed (Just stage)
+
+                Just (Err why) ->
+                    Task.fail (Broke { what = "I cannot cut the build at a stage", why = why })
+
+                Nothing ->
+                    Task.succeed Nothing
+
+        passedFrom decoded =
+            Passes.passedCore work.fs work.env decoded |> Task.mapError BadBackend
+
+        finish passed write =
+            when write is
+                Just { stage = Passed, directory } ->
+                    writeStage work directory whole (Array.map (\core -> { file = stageName core.name.package core.name.module_, bytes = Wire.write core }) passed.modules)
+
+                _ ->
+                    if program.target == Core.TargetJs then
+                        javaScript work program passed
+
+                    else
+                        refuse work (Exit.makeToReport (Exit.MakeBadGenerate (Exit.GenerateNoBackend program.target)))
     in
-    when Dict.get "GENG_STAGE_WRITE" work.env |> Maybe.map stageOf is
-        Just (Ok { stage = Front, directory }) ->
-            writeStage work directory whole (Array.map (\m -> { file = m.file, bytes = Ok m.bytes }) modules)
+    Task.await (asked "GENG_STAGE_READ") <| \read ->
+    Task.await (asked "GENG_STAGE_WRITE") <| \write ->
+        when read is
+            Nothing ->
+                when write is
+                    Just { stage = Front, directory } ->
+                        writeStage work directory whole (Array.map (\m -> { file = m.file, bytes = Ok m.bytes }) modules)
 
-        Just (Ok { stage = Passed, directory }) ->
-            Task.await passed <| \p ->
-                writeStage work directory whole (Array.map (\core -> { file = stageName core.name.package core.name.module_, bytes = Wire.write core }) p.modules)
+                    _ ->
+                        Task.await (passedFrom own) <| \passed -> finish passed write
 
-        Just (Err why) ->
-            Task.fail (Broke { what = "I cannot stop the build at a stage", why = why })
+            Just from ->
+                if Maybe.map (\to -> to.stage == Front || from.stage == Passed) write |> Maybe.withDefault False then
+                    Task.fail
+                        (Broke
+                            { what = "I cannot cut the build at a stage"
+                            , why = "GENG_STAGE_READ and GENG_STAGE_WRITE: a build cannot stop at a stage it started at or before"
+                            }
+                        )
 
-        Nothing ->
-            if program.target == Core.TargetJs then
-                Task.await passed (javaScript work program)
+                else
+                    Task.await (readStage work from.directory whole) <| \decoded ->
+                        when from.stage is
+                            Front ->
+                                Task.await (passedFrom decoded) <| \passed -> finish passed write
 
-            else
-                refuse work (Exit.makeToReport (Exit.MakeBadGenerate (Exit.GenerateNoBackend program.target)))
+                            Passed ->
+                                let
+                                    cores =
+                                        Array.map .core decoded.modules
+                                in
+                                finish { program = decoded.program, modules = cores, front = cores, env = work.env } write
+
+
+{-| A stage read back, held to be this build's: its program is checked and
+not obeyed, since the directory may be another build's (`Generate.resumed`).
+-}
+readStage : Work -> String -> Core.Program -> Task Answer Passes.Decoded
+readStage work directory whole =
+    let
+        broke why =
+            Broke { what = "I cannot read the stage GENG_STAGE_READ names", why = directory ++ ": " ++ why }
+
+        problem =
+            Task.mapError (FileSystem.errorToString >> broke)
+
+        at name =
+            work.fromString (directory ++ "/" ++ name)
+
+        names decoded =
+            Array.map (\m -> moduleKey m.core.name) decoded.modules
+    in
+    Task.await (FileSystem.listDirectory work.fs (work.fromString directory) |> problem) <| \entries ->
+    Task.await
+        (entries
+            |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+            |> Array.keepIf (String.endsWith ".corepb")
+            |> Array.map (\name -> FileSystem.readFile work.fs (at name) |> problem |> Task.map (\data -> { name = name, data = data }))
+            |> Task.sequence
+        ) <|
+        \files_ ->
+            when Passes.decode files_ is
+                Err why ->
+                    Task.fail (broke why)
+
+                Ok decoded ->
+                    if decoded.program /= whole then
+                        Task.fail (broke "it holds a program this build is not: the roots, the target, the mode or the runtime differ")
+
+                    else if Set.count (Set.fromArray (names decoded)) /= Array.length decoded.modules then
+                        Task.fail (broke "it holds two files for one module")
+
+                    else
+                        Task.succeed decoded
 
 
 type Stage
@@ -558,8 +640,8 @@ type Stage
     | Passed
 
 
-stageOf : String -> Result String { stage : Stage, directory : String }
-stageOf text =
+stageOf : String -> String -> Result String { stage : Stage, directory : String }
+stageOf variable text =
     let
         after prefix stage =
             { stage = stage, directory = String.dropFirst (String.count prefix) text }
@@ -571,7 +653,7 @@ stageOf text =
         Ok (after "passed:" Passed)
 
     else
-        Err ("GENG_STAGE_WRITE=" ++ text ++ ": expected <stage>:<directory>, where <stage> is front or passed")
+        Err (variable ++ "=" ++ text ++ ": expected <stage>:<directory>, where <stage> is front or passed")
 
 
 {-| `Core.Stage.write`: the directory's old Core removed, then the program and

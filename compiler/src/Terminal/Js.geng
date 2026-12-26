@@ -38,6 +38,7 @@ import Geng.Core as Core
 import Geng.Core.Link as Link
 import Geng.Js.Build as Build
 import Geng.Js.Externs as Externs
+import Geng.Js.Prim as Prim
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Task exposing (Task)
@@ -278,6 +279,7 @@ files chosen out of every `Ext.*` source of the program's packages, `externs`
 (`Geng.Js.Build.emit`). -}
 emitCore : FileSystem.Permission -> { request : Array String, bodies : Bool, externs : Dict String String, sources : Maybe (Dict String String) } -> Passes.Passed -> Task Trouble (Result Externs.Refusal String)
 emitCore fs asked p =
+    Task.await (dumpPrims fs p.env) <| \_ ->
     Task.await (Passes.linked fs { language = Core.ExternJs, bodies = asked.bodies } p) <| \program ->
         when Externs.choose { simulate = Array.get 2 asked.request == Just "simulate" } asked.externs program is
             Err e ->
@@ -295,6 +297,19 @@ emitCore fs asked p =
 
                     Ok text ->
                         Task.succeed (Ok text)
+
+
+{-| `GENG_DUMP_PRIM_JS`, which reads no program (`Geng.Js.Prim.table`). -}
+dumpPrims : FileSystem.Permission -> Dict String String -> Task Trouble {}
+dumpPrims fs env =
+    when Dict.get "GENG_DUMP_PRIM_JS" env is
+        Just path ->
+            FileSystem.writeFile fs (Bytes.fromString Prim.table) (Path.fromPosixString path)
+                |> Task.mapError (\e -> { what = "I cannot write GENG_DUMP_PRIM_JS", why = FileSystem.errorToString e })
+                |> Task.map (\_ -> {})
+
+        Nothing ->
+            Task.succeed {}
 
 
 {-| The file written at `path`, its directory made first, with the mode a new
