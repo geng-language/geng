@@ -2195,7 +2195,9 @@ repairProducts sums model atoms =
                     else
                         when Dict.get a sums |> Maybe.andThen .exact is
                             Just l ->
-                                Dict.set a (Lin.valueIn current l) acc
+                                -- each term a product's value of its
+                                -- factors, which need be in no list
+                                Dict.set a (Dict.foldl (\name c total -> BigInt.add total (BigInt.mul c (valueOf name))) l.const l.coeffs) acc
 
                             Nothing ->
                                 acc
@@ -2788,18 +2790,145 @@ overflowOf state problem l =
 
                                 _ ->
                                     Nothing
-                    in
-                    Array.foldl
-                        (\box found ->
-                            when found is
-                                Just _ ->
-                                    found
 
-                                Nothing ->
-                                    wraps box
+                        -- A product made of one value, `(n * n) * n` being
+                        -- `n * n * n` through the sums code computed: the
+                        -- nearest values past `Int` either side of 0, each
+                        -- found by doubling and halving, and the first the
+                        -- facts allow, its products and sums its own, is the
+                        -- witness, `n = 1291` (`m4-lemmas.md` §LM39). The two
+                        -- factors need not both be past the square root.
+                        parts =
+                            Array.pushLast only (madeOf 0 only)
+
+                        leaves =
+                            parts
+                                |> Array.keepIf (\a -> Basics.not (isProduct a) && (Dict.get a state.sums |> Maybe.andThen .exact) == Nothing)
+                                |> Array.foldl
+                                    (\a acc ->
+                                        if Array.member a acc then
+                                            acc
+
+                                        else
+                                            Array.pushLast a acc
+                                    )
+                                    []
+
+                        hi =
+                            BigInt.fromInt Width.intHi
+
+                        lo =
+                            BigInt.fromInt Width.intLo
+
+                        outside v =
+                            BigInt.compare v hi == GT || BigInt.compare v lo == LT
+
+                        alone leaf v =
+                            at (repairProducts state.sums (Dict.singleton leaf v) parts) only
+
+                        -- the first `v` past `Int`, its sign `sign`, by
+                        -- doubling to one past and halving back to the
+                        -- first; `Nothing` within 32 doublings
+                        firstPast leaf sign =
+                            let
+                                at_ k =
+                                    BigInt.mul sign k
+
+                                doubling k steps =
+                                    if steps > 32 then
+                                        Nothing
+
+                                    else if outside (alone leaf (at_ k)) then
+                                        Just k
+
+                                    else
+                                        doubling (BigInt.mul (BigInt.fromInt 2) k) (steps + 1)
+
+                                -- the least past in (under, over]: `under`
+                                -- not past, `over` past
+                                halving under over steps =
+                                    if steps > 40 || BigInt.compare (BigInt.add under BigInt.one) over /= LT then
+                                        over
+
+                                    else
+                                        let
+                                            mid =
+                                                BigInt.shiftRightBy 1 (BigInt.add under over)
+                                        in
+                                        if outside (alone leaf (at_ mid)) then
+                                            halving under mid (steps + 1)
+
+                                        else
+                                            halving mid over (steps + 1)
+                            in
+                            doubling BigInt.one 0
+                                |> Maybe.map (\k -> at_ (halving (BigInt.shiftRightBy 1 k) k 0))
+                                |> Maybe.andThen
+                                    (\v ->
+                                        if outside (alone leaf v) then
+                                            Just v
+
+                                        else
+                                            Nothing
+                                    )
+
+                        allowed leaf v =
+                            when F.valid hypotheses (F.not (F.eq (Lin.variable leaf) (Lin.constant v))) is
+                                F.Refuted model ->
+                                    let
+                                        repaired =
+                                            repairProducts state.sums (Dict.set leaf v model) (problem.atoms ++ parts)
+                                    in
+                                    if Array.all (F.holdsAt repaired) hypotheses && outside (at repaired only) then
+                                        Just
+                                            { values = [ { name = displayOf state leaf, value = BigInt.toString v } ]
+                                            , model = repaired
+                                            }
+
+                                    else
+                                        Nothing
+
+                                _ ->
+                                    Nothing
+
+                        ofOne =
+                            when leaves is
+                                [ leaf ] ->
+                                    [ BigInt.one, BigInt.negate BigInt.one ]
+                                        |> Array.mapAndKeepJust (firstPast leaf)
+                                        |> Array.foldl
+                                            (\v found ->
+                                                when found is
+                                                    Just _ ->
+                                                        found
+
+                                                    Nothing ->
+                                                        allowed leaf v
+                                            )
+                                            Nothing
+
+                                _ ->
+                                    Nothing
+                    in
+                    when
+                        (Array.foldl
+                            (\box found ->
+                                when found is
+                                    Just _ ->
+                                        found
+
+                                    Nothing ->
+                                        wraps box
+                            )
+                            Nothing
+                            boxes
                         )
-                        Nothing
-                        boxes
+                    is
+                        Just found ->
+                            Just found
+
+                        Nothing ->
+                            ofOne
 
                 Nothing ->
                     Nothing

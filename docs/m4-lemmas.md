@@ -25,8 +25,9 @@ by the call that unfolds it. §LM32 leaves out the arms a written value
 cannot take. §LM33 shows a pattern's part by the name the pattern gives it. §LM34 shows
 a constructor the program wrote as it wrote it, and §LM35 `onError`'s
 callback's answer by its place. §LM36 shows one value once,
-§LM37 multiplies out products of three and four values, and §LM38 records
-the simulation gate's JS builds again.
+§LM37 multiplies out products of three and four values, §LM38 records
+the simulation gate's JS builds again, and §LM39 finds the least value a
+product of one value wraps at.
 
 ## LM1 · The answer
 
@@ -2101,6 +2102,42 @@ run stopped there (`record.sh`'s `run1/stdout`: no `erlc` ran).
 
 **Still:** the three BEAM and native recordings, to be recorded again on a
 machine with devbox's toolchain.
+
+## LM39 · A product of one value past `Int`, by its least value
+
+§LM37 left `(n * n) * n` past `Int` undecided. Its two factors, `n` and the
+`n * n` code computed, cannot both pass √2³¹ with values of the integers,
+so the wrap witness (`overflowOf`) found none.
+
+**What changed** (`Goals.overflowOf`): when neither box gives a witness and
+the product is made of one value, a witness is searched for directly.
+`(n * n) * n` is `n` three times, once the sums code computed are followed.
+- Either side of 0, the nearest value whose product is past `Int` is found
+  by doubling and then halving, with each product and sum its factors'
+  value.
+- The solver is asked whether the facts allow that value.
+- The values it gives, repaired (§LM37), must still hold the facts and put
+  the product past `Int`.
+
+`repairProducts` now reads a code sum's product terms from their factors,
+where it read them from the model. `p[n*n]` is in no list, and was read as
+0.
+
+**Measured** (`corpus/refine/product-degrees`): `cubeOverflow`'s cube is
+refuted at `n = 1291`, the least: 1291³ is 2,151,685,171 and 1290³ is
+2,146,689,000. A new function, `cubeBelow`, has its cube refuted at `n =
+-1291` for `n` from −2000 to 0, its square proved within `Int`. Its result,
+`r <= 0`, is undecided: the checker knows that two values at least 0
+multiply to one at least 0, but nothing of a negative cube's sign.
+
+The gates:
+- refine: the other 150 cases pass unchanged;
+- the oracle 135/135, with 16,357 questions;
+- the refine suite 318/0;
+- fmt.
+
+**The refine suite's failure (§LM37)** did not happen again. Five runs in a
+row, their logs kept in WSL's `~/suite-runs/`, each pass 318/0 in 30 s.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

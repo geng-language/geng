@@ -78,7 +78,7 @@ induction and a wrong one refused.
 (`docs/m4-lemmas.md` §LM37): one atom however grouped, a cube multiplied
 out and in code within `Int`, Nicomachus's theorem proved by induction, a
 wrong formula and a wrong cube refused, and a square past `Int` refused
-with its cube undecided.
+at `n = 46341` and a cube at `n = 1291` and `n = -1291` (§LM39).
 
 `recursive-measures/` holds a measure of an `Int` that calls itself and
 lemmas about it proved by induction (`docs/m4-lemmas.md` §LM19): two
