@@ -4017,3 +4017,25 @@ terminal branch.
 - **Documents:** `CLAUDE.md`'s paragraph on old paths names the new ones;
   the release notes list the packages; `std/termui/README.md` speaks for
   the six from its new place.
+
+## TU39 · Docs.Markdown read once, written as HTML or drawn, 2026-12-25
+
+The first of §TU37's pieces for the reader: `compiler/src/Docs/Markdown.geng`
+read markdown straight into HTML, so the terminal could not draw what it read
+without a second reader. It now has two halves.
+
+- **`parse : String -> Array Block`** and **`parseInline`**, the same reading
+  as before, into `Block` (`Paragraph`, `Heading`, `Code`, `Quote`, `List`,
+  `Table`) and `Inline` (`Text`, `LineBreak`, `CodeSpan`, `Link`, `Url`,
+  `Emphasis`, `Strong`). References are resolved as it reads; a heading
+  keeps its text as written, for its anchor; a tight list's item keeps its
+  first paragraph apart as `lead`, since HTML writes it without `<p>`;
+  adjacent text is one `Text`.
+- **`toHtml` and `inlineToHtml`** write the tree. What was the reader's
+  business and is the page's stays on this side: a heading one level down,
+  its anchor, `Options.link` on an address, `Options.codeLink` on a code
+  span, and no code link inside a link's text.
+- **Measured:** the site the docs gate builds, 216 pages over the standard
+  packages, is byte for byte the same before and after (`diff -r`). A
+  mutation, code spans linked inside a link's text, changes 91 of them, so
+  the comparison sees what it should.
