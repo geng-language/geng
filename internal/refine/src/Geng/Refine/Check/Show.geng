@@ -53,17 +53,64 @@ callArgShown state v =
                 written
 
         VContainer key ->
-            displayOf state key
+            asArgument (displayOf state key)
 
         VRecord r ->
-            displayOf state r.key
+            asArgument (displayOf state r.key)
 
         -- a custom type's value by its key's name (`m4-lemmas.md` §LM23)
         VCustom c ->
-            keyDisplay state c.key
+            asArgument (keyDisplay state c.key)
 
         _ ->
             "_"
+
+
+{-| A value's name as a call's argument: in parentheses when it has a space,
+`countBelow 3 (the constructor at 101:18)`, as code writes an argument, but
+not when it is one parenthesized group already, `(Cons { head = 5, rest =
+Nil })` (`m4-lemmas.md` §LM41).
+-}
+asArgument : String -> String
+asArgument shown =
+    if String.contains " " shown && Basics.not (isOneGroup shown) then
+        "(" ++ shown ++ ")"
+
+    else
+        shown
+
+
+{-| Whether `shown` is one group in parentheses: its first `(` closes at its
+last character. -}
+isOneGroup : String -> Bool
+isOneGroup shown =
+    let
+        step c acc =
+            if acc.closedEarly then
+                acc
+
+            else
+                let
+                    depth =
+                        if c == '(' then
+                            acc.depth + 1
+
+                        else if c == ')' then
+                            acc.depth - 1
+
+                        else
+                            acc.depth
+                in
+                { depth = depth, seen = acc.seen + 1, closedEarly = depth == 0 && acc.seen + 1 < length }
+
+        length =
+            String.foldl (\_ n -> n + 1) 0 shown
+    in
+    if String.startsWith "(" shown && String.endsWith ")" shown then
+        Basics.not (String.foldl step { depth = 0, seen = 0, closedEarly = False } shown).closedEarly
+
+    else
+        False
 
 
 {-| A constructor the program wrote, as it wrote it, from what its parts are
@@ -172,7 +219,7 @@ callShown state name values =
                 -- a value known by its key, by that key's name, `length
                 -- rest` (`m4-lemmas.md` §LM23)
                 VContainer key ->
-                    keyDisplay state key
+                    asArgument (keyDisplay state key)
 
                 _ ->
                     "_"
@@ -424,10 +471,10 @@ displayOfAtom state atom =
             -- of the dictionary, as the predicate wrote it (`m4-lemmas.md`
             -- §LM16)
             if String.endsWith "#keys" m.container then
-                "Dict.member " ++ memberValueDisplay state m.id ++ " " ++ keyDisplay state (String.dropLast 5 m.container)
+                "Dict.member " ++ memberValueDisplay state m.id ++ " " ++ asArgument (keyDisplay state (String.dropLast 5 m.container))
 
             else
-                "member " ++ memberValueDisplay state m.id ++ " " ++ keyDisplay state m.container
+                "member " ++ memberValueDisplay state m.id ++ " " ++ asArgument (keyDisplay state m.container)
 
         Nothing ->
             displayOfAtomBy state atom
@@ -456,7 +503,7 @@ displayOfAtomBy : State -> String -> String
 displayOfAtomBy state atom =
     when String.split " " atom is
         [ measure, key ] ->
-            measureShown state measure ++ " " ++ keyDisplay state key
+            measureShown state measure ++ " " ++ asArgument (keyDisplay state key)
 
         _ ->
             keyDisplay state atom

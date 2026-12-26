@@ -27,8 +27,9 @@ a constructor the program wrote as it wrote it, and §LM35 `onError`'s
 callback's answer by its place. §LM36 shows one value once,
 §LM37 multiplies out products of three and four values, §LM38 records
 the simulation gate's JS builds again, §LM39 finds the least value a
-product of one value wraps at, and §LM40 records the BEAM and native builds
-with devbox's toolchain in WSL.
+product of one value wraps at, §LM40 records the BEAM and native builds
+with devbox's toolchain in WSL, and §LM41 puts a call's spaced argument in
+parentheses.
 
 ## LM1 · The answer
 
@@ -2167,6 +2168,35 @@ them needs `erlc`, `escript` and `clang`, which Beelink1's WSL had not got.
 - `reject/extern-erlang-*`, all 6, pass with `erlc` on the `PATH`. Two of
   them, `not-found` and `shadows-otp`, failed in WSL at every gate run
   since §LM29 for want of it.
+
+## LM41 · A call's argument in parentheses, as code writes it
+
+§LM35 left a measure's argument shown bare when its name has spaces:
+`countBelow 3 the constructor at 101:18`, `Array.length range's result at
+46:5`, `member (an element 10) the callback's answer at 121:48`.
+
+**What changed** (`Show.asArgument`): an argument whose name has a space is
+in parentheses, as code writes an argument, unless it is one parenthesized
+group already (`isOneGroup`), `(Cons { head = 5, rest = Nil })`. It applies
+in four places:
+- a measure's atom, `Array.length (range's result at 46:5)`;
+- a call's container argument (`callShown`);
+- the name a code unfolding gives its call (`callArgShown`),
+  `countBelow 3 (the constructor at 109:18)`;
+- `member`'s and `Dict.member`'s container, `member (an element 10) (the
+  callback's answer at 121:48)`.
+
+A "with" list is sorted by name, and `(` sorts before a letter, so some
+lines also changed places in their list.
+
+**Measured:**
+- refine: 29 cases moved, `core` among them, and `ring-buffer`'s
+  `report.json` too. Each was recorded again. A script compared every
+  goal's place and outcome with the last commit's: none moved;
+- `compiler/help/proofs.md` quotes two of `checks/fallbacks`' lines and
+  shows the new form;
+- docs 64/64; the oracle 135/135, with 16,357 questions; the refine suite
+  318/0; fmt.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
