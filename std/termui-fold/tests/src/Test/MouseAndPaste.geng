@@ -1,0 +1,197 @@
+module Test.MouseAndPaste exposing (suites)
+
+{-| The mouse reports and pastes puritty's terminal core sends, read back
+(geng-lang `docs/m4-terminal.md` §TU20): `Vt.Mouse.encode` and
+`Vt.Paste.encode` make the bytes, `Ansi.Decode` reads them, and what it
+gives must make the same bytes again.
+
+The mouse's presses, releases and moves are of every button vt numbers, with
+each set of shift, ctrl and alt, at four places, in each of the five report
+formats. Cells are one pixel, so a cell and a pixel are the same number.
+-}
+
+import Ansi.Decode as Decode exposing (MouseFormat(..))
+import Ansi.Event exposing (Event(..), MouseAction(..), MouseButton(..), MouseEvent)
+import Bytes exposing (Bytes)
+import Expect
+import Test exposing (Test, pure)
+import UInt8
+import Vt.Mouse as Mouse
+import Vt.Paste as Paste
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Ansi.Decode reads back vt's mouse and pastes"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            Array.map formatTest formats
+                ++ [ pure "a paste of every byte, through vt's encoder, comes back as vt made it" <| \_ ->
+                        let
+                            content =
+                                Bytes.fromUInt8s (Array.map UInt8.fromIntWrap (Array.range 0 255 ++ Array.range 0 255))
+                        in
+                        Expect.equal [ Paste (Paste.piece True content) ] (decode Decode.defaultOptions (Paste.encode True content))
+                   ]
+        }
+    ]
+
+
+type alias Format =
+    { name : String, vt : Int, ansi : MouseFormat }
+
+
+formats : Array Format
+formats =
+    [ { name = "X10", vt = 0, ansi = MouseX10 }
+    , { name = "UTF-8 (1005)", vt = 1, ansi = MouseUtf8 }
+    , { name = "SGR (1006)", vt = 2, ansi = MouseSgr }
+    , { name = "urxvt (1015)", vt = 3, ansi = MouseUrxvt }
+    , { name = "SGR pixels (1016)", vt = 4, ansi = MouseSgrPixels }
+    ]
+
+
+formatTest : Format -> Test {}
+formatTest format =
+    pure ("mouse reports, " ++ format.name) <| \_ ->
+        let
+            results =
+                Array.map (check format) events
+        in
+        Expect.equal { failed = [], checked = expectedChecked format.vt }
+            { failed = Array.takeFirst 8 (Array.mapAndKeepJust identity (Array.map .failure results))
+            , checked = Array.length (Array.keepIf .sent results)
+            }
+
+
+{-| How many of the 960 events each format reports: all of them, but in
+X10's bytes, which cannot say a place past 222, so not those at 300,100. -}
+expectedChecked : Int -> Int
+expectedChecked format =
+    if format == 0 then
+        720
+
+    else
+        960
+
+
+events : Array Mouse.Event
+events =
+    let
+        places =
+            [ { x = 0, y = 0 }, { x = 5, y = 3 }, { x = 150, y = 40 }, { x = 300, y = 100 } ]
+    in
+    Array.range 0 2
+        |> Array.mapAndFlatten (\action -> Array.mapAndFlatten (\button -> Array.mapAndFlatten (\mods -> Array.map (\p -> { action = action, button = button, mods = mods, x = p.x, y = p.y }) places) (Array.range 0 7)) (Array.range 0 9))
+
+
+options : Int -> Mouse.Options
+options format =
+    { tracking = Mouse.any
+    , format = format
+    , size = { screenWidth = 2000, screenHeight = 2000, cellWidth = 1, cellHeight = 1, padTop = 0, padBottom = 0, padRight = 0, padLeft = 0 }
+    , anyButtonPressed = True
+    , track = False
+    , last = Nothing
+    }
+
+
+check : Format -> Mouse.Event -> { sent : Bool, failure : Maybe String }
+check format e =
+    let
+        sent =
+            (Mouse.encode (options format.vt) e).bytes
+
+        what =
+            "action " ++ String.fromInt e.action ++ " button " ++ String.fromInt e.button ++ " mods " ++ String.fromInt e.mods ++ " at " ++ String.fromInt e.x ++ "," ++ String.fromInt e.y
+    in
+    if Bytes.isEmpty sent then
+        { sent = False, failure = Nothing }
+
+    else
+        when decode { defaultOptions | mouse = format.ansi } sent is
+            [ Mouse m ] ->
+                let
+                    again =
+                        (Mouse.encode (options format.vt) (backToVt m)).bytes
+                in
+                if again == sent then
+                    { sent = True, failure = Nothing }
+
+                else
+                    { sent = True, failure = Just (what ++ ": read back, it sends other bytes") }
+
+            other ->
+                { sent = True, failure = Just (what ++ ": read as " ++ String.fromInt (Array.length other) ++ " events, not one report") }
+
+
+defaultOptions : Decode.Options
+defaultOptions =
+    Decode.defaultOptions
+
+
+backToVt : MouseEvent -> Mouse.Event
+backToVt m =
+    let
+        bit on b =
+            if on then
+                b
+
+            else
+                0
+    in
+    { action =
+        when m.action is
+            MousePressed ->
+                0
+
+            MouseReleased ->
+                1
+
+            MouseMoved ->
+                2
+    , button =
+        when m.button is
+            NoButton ->
+                0
+
+            LeftButton ->
+                1
+
+            RightButton ->
+                2
+
+            MiddleButton ->
+                3
+
+            WheelUp ->
+                4
+
+            WheelDown ->
+                5
+
+            WheelLeft ->
+                6
+
+            WheelRight ->
+                7
+
+            OtherButton n ->
+                n
+    , mods = bit m.mods.shift 1 + bit m.mods.ctrl 2 + bit m.mods.alt 4
+    , x = m.x
+    , y = m.y
+    }
+
+
+decode : Decode.Options -> Bytes -> Array Event
+decode o bytes =
+    let
+        fed =
+            Decode.feed bytes (Decode.new o)
+    in
+    fed.events ++ (Decode.flush fed.decoder).events

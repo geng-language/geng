@@ -1,0 +1,360 @@
+module Test.Probe exposing (suites)
+
+{-| `Ansi.Probe` against puritty's terminal core, and against tmux 3.4's
+replies as geng-lang's `docs/m4-terminal.md` §TU5.3 recorded them (§TU22).
+
+The probe's queries are fed to `vt`, `vt`'s replies to `Ansi.Decode`, and
+the events to `Ansi.Probe.read`. What the probe then says is held to what
+`vt` was set to, by the writer, before it was asked.
+-}
+
+import Ansi.Decode as Decode
+import Ansi.Event as Event exposing (Event(..), Key(..), Reply(..), Scheme(..), Slot(..))
+import Ansi.Mode as Mode exposing (Mode(..))
+import Ansi.Osc as Osc
+import Ansi.Probe as Probe exposing (Answer(..), Query(..))
+import Bytes exposing (Bytes)
+import Expect
+import Test exposing (Test, pure)
+import Vt
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Ansi.Probe, against vt and tmux"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = tests
+        }
+    ]
+
+
+term : {} -> Vt.Term
+term _ =
+    Vt.new
+        { cols = 80
+        , rows = 24
+        , scrollbackBytes = Vt.scrollbackBytesFor { cols = 80, rows = 100 }
+        , pageRows = Vt.defaultPageRows
+        , checksums = False
+        , cellWidth = 9
+        , cellHeight = 18
+        }
+
+
+everything : Array Query
+everything =
+    [ AskSecondaryAttributes
+    , AskVersion
+    , AskKittyKeyboard
+    , AskMode SynchronizedOutput
+    , AskMode BracketedPaste
+    , AskMode Autowrap
+    , AskMode GraphemeClusters
+    , AskScheme
+    , AskColor ForegroundSlot
+    , AskColor BackgroundSlot
+    , AskColor (PaletteSlot 1)
+    , AskTextAreaPixels
+    , AskCellPixels
+    , AskTextAreaCells
+    ]
+
+
+{-| The probe's queries fed to a terminal that was first fed `before`, its
+replies decoded, and the probe given every event: the probe, and the
+events it did not take. -}
+probeVt : String -> Array Query -> { probe : Probe.Probe, others : Array Event }
+probeVt before queries =
+    let
+        started =
+            Probe.start queries
+
+        answered =
+            Vt.takeReplies (Vt.feed (Bytes.fromString (before ++ started.send)) (term {}))
+    in
+    readAll started.probe (Array.map identity answered.replies)
+
+
+readAll : Probe.Probe -> Array Bytes -> { probe : Probe.Probe, others : Array Event }
+readAll probe pieces =
+    let
+        decoded =
+            Array.foldl
+                (\piece acc ->
+                    let
+                        fed =
+                            Decode.feed piece acc.decoder
+                    in
+                    { decoder = fed.decoder, events = acc.events ++ fed.events }
+                )
+                { decoder = Decode.new Decode.defaultOptions, events = [] }
+                pieces
+
+        flushed =
+            decoded.events ++ (Decode.flush decoded.decoder).events
+    in
+    Array.foldl
+        (\event acc ->
+            let
+                r =
+                    Probe.read event acc.probe
+            in
+            if r.taken then
+                { acc | probe = r.probe }
+
+            else
+                { probe = r.probe, others = Array.pushLast event acc.others }
+        )
+        { probe = probe, others = [] }
+        flushed
+
+
+{-| What the probe says of each thing `everything` asks. -}
+type alias Said =
+    { finished : Bool
+    , attributes : Answer (Array Int)
+    , secondary : Answer (Array Int)
+    , version : Answer String
+    , kitty : Answer Int
+    , sync : Answer { set : Bool }
+    , paste : Answer { set : Bool }
+    , wrap : Answer { set : Bool }
+    , clusters : Answer { set : Bool }
+    , scheme : Answer Scheme
+    , foreground : Answer Event.Rgb
+    , background : Answer Event.Rgb
+    , red : Answer Event.Rgb
+    , pixels : Answer { height : Int, width : Int }
+    , cell : Answer { height : Int, width : Int }
+    , cells : Answer { rows : Int, columns : Int }
+    }
+
+
+said : Probe.Probe -> Said
+said p =
+    { finished = Probe.finished p
+    , attributes = Probe.attributes p
+    , secondary = Probe.secondaryAttributes p
+    , version = Probe.version p
+    , kitty = Probe.kittyKeyboard p
+    , sync = Probe.mode SynchronizedOutput p
+    , paste = Probe.mode BracketedPaste p
+    , wrap = Probe.mode Autowrap p
+    , clusters = Probe.mode GraphemeClusters p
+    , scheme = Probe.scheme p
+    , foreground = Probe.color ForegroundSlot p
+    , background = Probe.color BackgroundSlot p
+    , red = Probe.color (PaletteSlot 1) p
+    , pixels = Probe.textAreaPixels p
+    , cell = Probe.cellPixels p
+    , cells = Probe.textAreaCells p
+    }
+
+
+{-| Nothing known: what a probe says before DA1, or after giving up. -}
+nothing : Bool -> Said
+nothing done =
+    { finished = done
+    , attributes = Unknown
+    , secondary = Unknown
+    , version = Unknown
+    , kitty = Unknown
+    , sync = Unknown
+    , paste = Unknown
+    , wrap = Unknown
+    , clusters = Unknown
+    , scheme = Unknown
+    , foreground = Unknown
+    , background = Unknown
+    , red = Unknown
+    , pixels = Unknown
+    , cell = Unknown
+    , cells = Unknown
+    }
+
+
+tests : Array (Test {})
+tests =
+    [ pure "a new vt: what it answers, and Unknown for the colours it has not been given" <| \_ ->
+        let
+            r =
+                probeVt "" everything
+        in
+        Expect.equal
+            { said =
+                { finished = True
+                , attributes = Yes [ 62, 22 ]
+                , secondary = Yes [ 1, 0, 0 ]
+                , version = Yes "puritty"
+                , kitty = Yes 0
+                , sync = Yes { set = False }
+                , paste = Yes { set = False }
+                , wrap = Yes { set = True }
+                , clusters = Yes { set = False }
+                , scheme = Unknown
+                , foreground = Unknown
+                , background = Unknown
+                , red = Yes { red = 0xCC, green = 0x66, blue = 0x66 }
+                , pixels = Yes { height = 432, width = 720 }
+                , cell = Yes { height = 18, width = 9 }
+                , cells = Yes { rows = 24, columns = 80 }
+                }
+            , others = []
+            }
+            { said = said r.probe, others = r.others }
+    , pure "what the writer set, the probe reads back" <| \_ ->
+        let
+            before =
+                Mode.pushKitty { disambiguate = True, reportEvents = True, reportAlternates = True, reportAllKeys = True, reportText = False }
+                    ++ Mode.set [ BracketedPaste, SynchronizedOutput ]
+                    ++ Mode.reset [ Autowrap ]
+                    ++ Osc.setColor ForegroundSlot { red = 0x12, green = 0x34, blue = 0x78 }
+                    ++ Osc.setColor BackgroundSlot { red = 0xFA, green = 0xF0, blue = 0xE6 }
+                    ++ Osc.setColor (PaletteSlot 1) { red = 1, green = 2, blue = 3 }
+
+            s =
+                said (probeVt before everything).probe
+        in
+        Expect.equal
+            { kitty = Yes 15
+            , sync = Yes { set = True }
+            , paste = Yes { set = True }
+            , wrap = Yes { set = False }
+            , foreground = Yes { red = 0x12, green = 0x34, blue = 0x78 }
+            , background = Yes { red = 0xFA, green = 0xF0, blue = 0xE6 }
+            , red = Yes { red = 1, green = 2, blue = 3 }
+            , scheme = Yes Light
+            }
+            { kitty = s.kitty, sync = s.sync, paste = s.paste, wrap = s.wrap, foreground = s.foreground, background = s.background, red = s.red, scheme = s.scheme }
+    , pure "a dark background is the dark scheme, and a colour reset is no longer answered" <| \_ ->
+        let
+            dark =
+                Osc.setColor BackgroundSlot { red = 0x10, green = 0x10, blue = 0x18 }
+
+            s =
+                said (probeVt dark everything).probe
+
+            reset =
+                said (probeVt (dark ++ Osc.resetColor BackgroundSlot ++ Osc.resetColor (PaletteSlot 1)) everything).probe
+        in
+        Expect.equal
+            { scheme = Yes Dark, background = Yes { red = 0x10, green = 0x10, blue = 0x18 }, resetBackground = Unknown, resetRed = Yes { red = 0xCC, green = 0x66, blue = 0x66 } }
+            { scheme = s.scheme, background = s.background, resetBackground = reset.background, resetRed = reset.red }
+    , pure "tmux 3.4's replies: no DECRQM and no colours, so Unknown; no kitty, so No" <| \_ ->
+        let
+            started =
+                Probe.start everything
+
+            tmux =
+                "\u{001B}[>84;0;0c\u{001B}P>|tmux 3.4\u{001B}\\\u{001B}[4;960;1600t\u{001B}[6;32;16t\u{001B}[8;30;100t\u{001B}[?1;2;4c"
+        in
+        Expect.equal
+            { finished = True
+            , attributes = Yes [ 1, 2, 4 ]
+            , secondary = Yes [ 84, 0, 0 ]
+            , version = Yes "tmux 3.4"
+            , kitty = No
+            , sync = Unknown
+            , paste = Unknown
+            , wrap = Unknown
+            , clusters = Unknown
+            , scheme = Unknown
+            , foreground = Unknown
+            , background = Unknown
+            , red = Unknown
+            , pixels = Yes { height = 960, width = 1600 }
+            , cell = Yes { height = 32, width = 16 }
+            , cells = Yes { rows = 30, columns = 100 }
+            }
+            (said (readAll started.probe [ Bytes.fromString tmux ]).probe)
+    , pure "before DA1 nothing is known, and after giving up nothing is, kitty's silence too" <| \_ ->
+        let
+            started =
+                Probe.start everything
+
+            part =
+                (readAll started.probe [ Bytes.fromString "\u{001B}[?15u\u{001B}[?2026;2$y" ]).probe
+
+            waiting =
+                nothing False
+
+            gaveUp =
+                nothing True
+        in
+        Expect.equal
+            { before = { waiting | kitty = Yes 15, sync = Yes { set = False } }
+            , gaveUp = { gaveUp | kitty = Yes 15, sync = Yes { set = False } }
+            , silent = nothing True
+            }
+            { before = said part, gaveUp = said (Probe.giveUp part), silent = said (Probe.giveUp started.probe) }
+    , pure "a key typed while the probe waits is the program's, in order, and the replies around it are the probe's" <| \_ ->
+        let
+            started =
+                Probe.start [ AskKittyKeyboard ]
+
+            r =
+                readAll started.probe [ Bytes.fromString "\u{001B}[?0u", Bytes.fromString "q", Bytes.fromString "x\u{001B}[?62;22c" ]
+        in
+        Expect.equal
+            { keys = [ Character 'q', Character 'x' ], kitty = Yes 0, finished = True }
+            { keys =
+                Array.mapAndKeepJust
+                    (\e ->
+                        when e is
+                            Key k ->
+                                Just k.key
+
+                            _ ->
+                                Nothing
+                    )
+                    r.others
+            , kitty = Probe.kittyKeyboard r.probe
+            , finished = Probe.finished r.probe
+            }
+    , pure "DECRQM's states: 1 and 3 set, 2 reset, 0 and 4 No" <| \_ ->
+        let
+            started =
+                Probe.start [ AskMode BracketedPaste ]
+
+            stateOf s =
+                Probe.mode BracketedPaste (readAll started.probe [ Bytes.fromString ("\u{001B}[?2004;" ++ String.fromInt s ++ "$y\u{001B}[?1c") ]).probe
+        in
+        Expect.equal [ No, Yes { set = True }, Yes { set = False }, Yes { set = True }, No ] (Array.map stateOf [ 0, 1, 2, 3, 4 ])
+    , pure "a reply that comes twice is read as the later one" <| \_ ->
+        let
+            started =
+                Probe.start [ AskKittyKeyboard, AskMode BracketedPaste ]
+
+            r =
+                readAll started.probe [ Bytes.fromString "\u{001B}[?1u\u{001B}[?2004;2$y\u{001B}[?15u\u{001B}[?2004;1$y\u{001B}[?1c" ]
+        in
+        Expect.equal { kitty = Yes 15, paste = Yes { set = True } } { kitty = Probe.kittyKeyboard r.probe, paste = Probe.mode BracketedPaste r.probe }
+    , pure "a query not asked is Unknown even after DA1, kitty's too" <| \_ ->
+        let
+            r =
+                readAll (Probe.start []).probe [ Bytes.fromString "\u{001B}[?1c" ]
+        in
+        Expect.equal { kitty = Unknown, finished = True, sent = "\u{001B}[c" } { kitty = Probe.kittyKeyboard r.probe, finished = Probe.finished r.probe, sent = (Probe.start []).send }
+    , pure "the queries are sent before DA1, in the order asked" <| \_ ->
+        Expect.equal
+            "\u{001B}[>0q\u{001B}[?u\u{001B}[?2026$p\u{001B}]11;?\u{001B}\\\u{001B}]4;7;?\u{001B}\\\u{001B}[18t\u{001B}[c"
+            (Probe.start [ AskVersion, AskKittyKeyboard, AskMode SynchronizedOutput, AskColor BackgroundSlot, AskColor (PaletteSlot 7), AskTextAreaCells ]).send
+    , pure "the position, asked with positionQuery and read with expectPosition" <| \_ ->
+        let
+            replies =
+                (Vt.takeReplies (Vt.feed (Bytes.fromString ("\u{001B}[1;7H" ++ Probe.positionQuery)) (term {}))).replies
+
+            fed =
+                Decode.feed (Bytes.flatten replies) (Decode.new { defaultOptions | expectPosition = True })
+        in
+        Expect.equal [ Reply (Position { row = 0, column = 6 }) ] fed.events
+    ]
+
+
+defaultOptions : Decode.Options
+defaultOptions =
+    Decode.defaultOptions

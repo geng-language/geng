@@ -1,0 +1,1461 @@
+module Test.Ui exposing (suites)
+
+{-| `TermUi`, layer 4 (geng-lang `m4-terminal.md` §TU26).
+
+The runtime is tested with no terminal: a view is drawn, keys and clicks
+are handled against it, and the messages, the focus and the cells are
+read. The loop is tested on a fake device, which plays a script of what
+the terminal sends and keeps what the loop writes, and what it writes is
+read back through puritty's `vt`.
+-}
+
+import Ansi.Event as Event exposing (Event(..), Key(..), KeyEvent, MouseAction(..), MouseButton(..), noMods)
+import Ansi.Style as Style exposing (Style)
+import Bytes exposing (Bytes)
+import Command
+import Expect
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import TermUi exposing (Screen, Ui)
+import TermUi.Loop as Loop
+import TermUi.Runtime as Runtime exposing (Runtime)
+import TermUi.Screen.Buffer as Buffer exposing (Buffer)
+import Test exposing (Test, pure)
+import Vt
+
+
+suites : Array Test.Suite
+suites =
+    [ suite "TermUi, drawing" drawingTests
+    , suite "TermUi, focus and keys" focusTests
+    , suite "TermUi, widgets" widgetTests
+    , suite "TermUi, the mouse" mouseTests
+    , suite "TermUi, copying an input's selection" copyTests
+    , suite "TermUi.Loop, on a fake device" loopTests
+    ]
+
+
+suite : String -> Array (Test {}) -> Test.Suite
+suite name tests =
+    Test.suite
+        { name = name
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = tests
+        }
+
+
+-- HELPERS
+
+
+press : Key -> Event
+press k =
+    Key { key = k, mods = noMods, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
+typed : Char -> Event
+typed c =
+    Key { key = Character c, mods = noMods, action = Event.Pressed, text = String.fromChar c, shifted = Nothing, baseLayout = Nothing }
+
+
+withShift : Key -> Event
+withShift k =
+    Key { key = k, mods = { noMods | shift = True }, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
+shiftTab : Event
+shiftTab =
+    Key { key = Tab, mods = { noMods | shift = True }, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
+ctrl : Char -> Event
+ctrl c =
+    Key { key = Character c, mods = { noMods | ctrl = True }, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
+clickAt : Int -> Int -> Event
+clickAt x y =
+    Mouse { action = MousePressed, button = LeftButton, mods = noMods, x = x, y = y }
+
+
+moveTo : Int -> Int -> Event
+moveTo x y =
+    Mouse { action = MouseMoved, button = LeftButton, mods = noMods, x = x, y = y }
+
+
+releaseAt : Int -> Int -> Event
+releaseAt x y =
+    Mouse { action = MouseReleased, button = LeftButton, mods = noMods, x = x, y = y }
+
+
+wheelAt : MouseButton -> Int -> Int -> Event
+wheelAt button x y =
+    Mouse { action = MousePressed, button = button, mods = noMods, x = x, y = y }
+
+
+rowsOf : Buffer -> Array String
+rowsOf buffer =
+    let
+        size =
+            Buffer.size buffer
+
+        cells =
+            Buffer.cells buffer
+    in
+    Array.map (\r -> String.join "" (Array.map .text (Array.slice (r * size.columns) ((r + 1) * size.columns) cells))) (Array.range 0 (size.rows - 1))
+
+
+styleAt : Int -> Int -> Buffer -> Style
+styleAt column row buffer =
+    (Buffer.cell { column = column, row = row } buffer).style
+
+
+size10x3 : { columns : Int, rows : Int }
+size10x3 =
+    { columns = 10, rows = 3 }
+
+
+{-| A program's view and update, run against the runtime as the loop does:
+the view drawn before each event, each message updated, and the frame
+answered after the last. -}
+type alias Sim model =
+    { model : model, runtime : Runtime String, messages : Array String, unhandled : Array KeyEvent, copied : Array String, problems : Array String }
+
+
+simulate : { columns : Int, rows : Int } -> (String -> model -> model) -> (model -> Screen String) -> model -> Array Event -> Sim model
+simulate size update view model events =
+    let
+        first =
+            Runtime.draw size (view model) Runtime.init
+    in
+    Array.foldl
+        (\event sim ->
+            let
+                handled =
+                    Runtime.handle event sim.runtime
+
+                next =
+                    Array.foldl update sim.model handled.messages
+
+                redrawn =
+                    Runtime.draw size (view next) handled.runtime
+            in
+            { model = next
+            , runtime = redrawn.runtime
+            , messages = sim.messages ++ handled.messages
+            , unhandled = sim.unhandled ++ (Maybe.withDefault [] (Maybe.map (\k -> [ k ]) handled.unhandled))
+            , copied = sim.copied ++ (Maybe.withDefault [] (Maybe.map (\t -> [ t ]) handled.copied))
+            , problems = sim.problems ++ redrawn.problems
+            }
+        )
+        { model = model, runtime = first.runtime, messages = [], unhandled = [], copied = [], problems = first.problems }
+        events
+
+
+{-| The rows a simulated program's view shows at the end. -}
+shown : { columns : Int, rows : Int } -> (model -> Screen String) -> Sim model -> Array String
+shown size view sim =
+    rowsOf (Runtime.draw size (view sim.model) sim.runtime).buffer
+
+
+ignore : String -> model -> model
+ignore _ model =
+    model
+
+
+keep : String -> Array String -> Array String
+keep msg model =
+    Array.pushLast msg model
+
+
+-- DRAWING
+
+
+drawingTests : Array (Test {})
+drawingTests =
+    [ pure "text, columns and rows are drawn where the layout puts them" <| \_ ->
+        let
+            body =
+                TermUi.column 0
+                    [ TermUi.length 1 (TermUi.text "top")
+                    , TermUi.fill 1 (TermUi.row 1 [ TermUi.length 3 (TermUi.text "abcdef"), TermUi.fill 1 (TermUi.text "rest") ])
+                    ]
+        in
+        Expect.equal [ "top       ", "abc rest  ", "          " ] (rowsOf (Runtime.draw size10x3 (TermUi.screen body) Runtime.init).buffer)
+    , pure "a block draws its border and title, and its child inside" <| \_ ->
+        let
+            body =
+                TermUi.block { title = Just "T", border = True, padding = 0, style = Style.plain } (TermUi.text "hi")
+        in
+        Expect.equal [ "┌ T ───┐", "│hi    │", "└──────┘" ] (rowsOf (Runtime.draw { columns = 8, rows = 3 } (TermUi.screen body) Runtime.init).buffer)
+    , pure "a paragraph wraps at spaces, and breaks a word wider than the room" <| \_ ->
+        let
+            body =
+                TermUi.paragraph [ TermUi.span Style.plain "one two three abcdefghij" ]
+        in
+        Expect.equal [ "one two", "three  ", "abcdefg", "hij    " ] (rowsOf (Runtime.draw { columns = 7, rows = 4 } (TermUi.screen body) Runtime.init).buffer)
+    , pure "a paragraph drops the spaces it wraps at, and keeps those after a new line" <| \_ ->
+        let
+            body =
+                TermUi.paragraph [ TermUi.span Style.plain "one two   three\n  four" ]
+        in
+        Expect.equal [ "one two", "three  ", "  four " ] (rowsOf (Runtime.draw { columns = 7, rows = 3 } (TermUi.screen body) Runtime.init).buffer)
+    , pure "a background fills the room, and text keeps its own style over it" <| \_ ->
+        let
+            p =
+                Style.plain
+
+            blue =
+                { p | background = Style.blue }
+
+            buffer =
+                (Runtime.draw { columns = 4, rows = 1 } (TermUi.screen (TermUi.background blue (TermUi.styled { p | bold = True } "a"))) Runtime.init).buffer
+        in
+        Expect.equal { text = { p | bold = True }, rest = blue } { text = styleAt 0 0 buffer, rest = styleAt 3 0 buffer }
+    , pure "a centered node is drawn in the middle, over what is under it" <| \_ ->
+        let
+            body =
+                TermUi.layers [ TermUi.text "xxxxxxxxxx\nxxxxxxxxxx\nxxxxxxxxxx", TermUi.centered { width = 4, height = 1 } (TermUi.text "pop!") ]
+        in
+        Expect.equal [ "xxxxxxxxxx", "xxxpop!xxx", "xxxxxxxxxx" ] (rowsOf (Runtime.draw size10x3 (TermUi.screen body) Runtime.init).buffer)
+    , pure "a frame that draws one id twice is told, and draws the second with no state of its own" <| \_ ->
+        let
+            twice =
+                TermUi.column 0 [ TermUi.length 1 (TermUi.focusable "a" (TermUi.text "1")), TermUi.length 1 (TermUi.focusable "a" (TermUi.text "2")) ]
+
+            drawn =
+                Runtime.draw size10x3 (TermUi.screen twice) Runtime.init
+        in
+        Expect.equal { problems = 1, mentions = True, focused = Just "a" }
+            { problems = Array.length drawn.problems
+            , mentions = Array.all (String.contains "\"a\" is drawn twice") drawn.problems
+            , focused = Runtime.focused drawn.runtime
+            }
+    ]
+
+
+-- FOCUS AND KEYS
+
+
+threeFocusable : Bool -> Screen String
+threeFocusable withB =
+    TermUi.screen
+        (TermUi.column 0
+            (Array.keepIf (\_ -> True)
+                ([ TermUi.length 1 (TermUi.focusable "a" (TermUi.text "a")) ]
+                    ++ (if withB then
+                            [ TermUi.length 1 (TermUi.focusable "b" (TermUi.text "b")) ]
+
+                        else
+                            []
+                       )
+                    ++ [ TermUi.length 1 (TermUi.focusable "c" (TermUi.text "c")) ]
+                )
+            )
+        )
+
+
+focusTests : Array (Test {})
+focusTests =
+    [ pure "the first focusable node has focus, and Tab and Shift-Tab move along the view's order, round" <| \_ ->
+        let
+            after events =
+                Runtime.focused (simulate size10x3 ignore (\_ -> threeFocusable True) {} events).runtime
+        in
+        Expect.equal [ Just "a", Just "b", Just "c", Just "a", Just "c" ]
+            [ after [], after [ press Tab ], after [ press Tab, press Tab ], after [ press Tab, press Tab, press Tab ], after [ shiftTab ] ]
+    , pure "when the node with focus is not drawn, focus goes to the one drawn before it" <| \_ ->
+        let
+            sim =
+                simulate size10x3 (\msg _ -> msg == "show") (\showB -> threeFocusable showB) True [ press Tab ]
+
+            hidden =
+                Runtime.draw size10x3 (threeFocusable False) sim.runtime
+        in
+        Expect.equal { before = Just "b", after = Just "a" } { before = Runtime.focused sim.runtime, after = Runtime.focused hidden.runtime }
+    , pure "focus goes to the one drawn before, not to the first" <| \_ ->
+        let
+            view ids =
+                TermUi.screen (TermUi.column 0 (Array.map (\id -> TermUi.length 1 (TermUi.focusable id (TermUi.text id))) ids))
+
+            sim =
+                simulate size10x3 ignore (\_ -> view [ "a", "b", "c" ]) {} [ press Tab, press Tab ]
+        in
+        Expect.equal { before = Just "c", after = Just "b" }
+            { before = Runtime.focused sim.runtime, after = Runtime.focused (Runtime.draw size10x3 (view [ "a", "b" ]) sim.runtime).runtime }
+    , pure "a key goes to the focused node, then outwards, then to the screen, and is answered unhandled after" <| \_ ->
+        let
+            taking c answer key =
+                if key.key == Character c then
+                    Just answer
+
+                else
+                    Nothing
+
+            view _ =
+                let
+                    s =
+                        TermUi.screen
+                            (TermUi.onKey (\key -> Maybe.withDefault (taking 'y' "outer y" key) (Maybe.map Just (taking 'x' "outer x" key)))
+                                (TermUi.column 0 [ TermUi.length 1 (TermUi.onKey (taking 'y' "inner y") (TermUi.focusable "a" (TermUi.text "a"))) ])
+                            )
+                in
+                { s | onKey = taking 'z' "screen z" }
+
+            sim =
+                simulate size10x3 keep view [] [ typed 'y', typed 'x', typed 'z', typed 'q' ]
+        in
+        Expect.equal { messages = [ "inner y", "outer x", "screen z" ], unhandled = [ Character 'q' ] }
+            { messages = sim.messages, unhandled = Array.map .key sim.unhandled }
+    , pure "Ctrl-C and Ctrl-Z that nothing takes are answered unhandled, for the loop" <| \_ ->
+        let
+            sim =
+                simulate size10x3 keep (\_ -> threeFocusable True) [] [ ctrl 'c', ctrl 'z' ]
+        in
+        Expect.equal [ Character 'c', Character 'z' ] (Array.map .key sim.unhandled)
+    , pure "when the view decides focus, Tab only tells onFocus" <| \_ ->
+        let
+            view model =
+                let
+                    s =
+                        threeFocusable True
+                in
+                { s | focus = Just model, onFocus = Just (\id -> "focus " ++ Maybe.withDefault "none" id) }
+
+            sim =
+                simulate size10x3 (\_ model -> model) view "a" [ press Tab ]
+        in
+        Expect.equal { messages = [ "focus b" ], focused = Just "a" } { messages = sim.messages, focused = Runtime.focused sim.runtime }
+    , pure "when the view decides focus, a Tab before the next draw is still from the view's" <| \_ ->
+        let
+            view =
+                let
+                    s =
+                        threeFocusable True
+                in
+                { s | focus = Just "a", onFocus = Just (\id -> "focus " ++ Maybe.withDefault "none" id) }
+
+            first =
+                Runtime.handle (press Tab) (Runtime.draw size10x3 view Runtime.init).runtime
+
+            second =
+                Runtime.handle (press Tab) first.runtime
+        in
+        Expect.equal [ "focus b", "focus b" ] (first.messages ++ second.messages)
+    , pure "a focus the view decides moves when the model does" <| \_ ->
+        let
+            view model =
+                let
+                    s =
+                        threeFocusable True
+                in
+                { s | focus = Just model, onFocus = Just (\id -> Maybe.withDefault "none" id) }
+
+            sim =
+                simulate size10x3 (\msg _ -> msg) view "a" [ press Tab, press Tab ]
+        in
+        Expect.equal { messages = [ "b", "c" ], focused = Just "c" } { messages = sim.messages, focused = Runtime.focused sim.runtime }
+    ]
+
+
+-- WIDGETS
+
+
+items : Int -> Array (Ui String)
+items count =
+    Array.map (\i -> TermUi.text ("item" ++ String.fromInt i)) (Array.range 0 (count - 1))
+
+
+inverse : Style
+inverse =
+    let
+        p =
+            Style.plain
+    in
+    { p | inverse = True }
+
+
+listView : Maybe Int -> Bool -> {} -> Screen String
+listView selected keepIt _ =
+    let
+        l =
+            TermUi.list "l"
+                { items = items 5
+                , selected = selected
+                , onSelect = Just (\i -> "select " ++ String.fromInt i)
+                , onActivate = Just (\i -> "activate " ++ String.fromInt i)
+                , highlight = inverse
+                }
+    in
+    TermUi.screen
+        (if keepIt then
+            TermUi.keep l
+
+         else
+            l
+        )
+
+
+inputView : String -> Screen String
+inputView value =
+    TermUi.screen
+        (TermUi.input "i"
+            { value = value
+            , placeholder = "type"
+            , onInput = \v -> "input " ++ v
+            , onSubmit = Just "submit"
+            , style = Style.plain
+            }
+        )
+
+
+inputUpdate : String -> String -> String
+inputUpdate msg value =
+    if String.startsWith "input " msg then
+        String.dropFirst 6 msg
+
+    else if msg == "clear" then
+        ""
+
+    else
+        value
+
+
+scrollView : {} -> Screen String
+scrollView _ =
+    TermUi.screen (TermUi.scroll "s" (TermUi.text (String.join "\n" (Array.map (\i -> "line " ++ String.fromInt i) (Array.range 0 9)))))
+
+
+widgetTests : Array (Test {})
+widgetTests =
+    [ pure "a list's keys move its highlight, it scrolls to keep it shown, and Enter activates it" <| \_ ->
+        let
+            sim =
+                simulate size10x3 ignore (listView Nothing False) {} [ press Down, press Down, press Down, press Enter ]
+
+            buffer =
+                (Runtime.draw size10x3 (listView Nothing False {}) sim.runtime).buffer
+        in
+        Expect.equal
+            { messages = [ "select 1", "select 2", "select 3", "activate 3" ]
+            , rows = [ "item1     ", "item2     ", "item3     " ]
+            , lit = { row2 = inverse, row1 = Style.plain }
+            }
+            { messages = sim.messages
+            , rows = rowsOf buffer
+            , lit = { row2 = styleAt 0 2 buffer, row1 = styleAt 0 1 buffer }
+            }
+    , pure "a list whose view decides the highlight only tells onSelect" <| \_ ->
+        let
+            sim =
+                simulate size10x3 ignore (listView (Just 0) False) {} [ press Down, press End ]
+
+            buffer =
+                (Runtime.draw size10x3 (listView (Just 0) False {}) sim.runtime).buffer
+        in
+        Expect.equal { messages = [ "select 1", "select 4" ], lit = inverse } { messages = sim.messages, lit = styleAt 0 0 buffer }
+    , pure "a list whose view decides the highlight takes a key before the next draw from the view's" <| \_ ->
+        let
+            first =
+                Runtime.handle (press Down) (Runtime.draw size10x3 (listView (Just 0) False {}) Runtime.init).runtime
+
+            second =
+                Runtime.handle (press Down) first.runtime
+        in
+        Expect.equal [ "select 1", "select 1" ] (first.messages ++ second.messages)
+    , pure "a list the view stops deciding the highlight of keeps the one the view last drew" <| \_ ->
+        let
+            moved =
+                Runtime.handle (press Down) (Runtime.draw size10x3 (listView (Just 0) False {}) Runtime.init).runtime
+
+            buffer =
+                (Runtime.draw size10x3 (listView Nothing False {}) moved.runtime).buffer
+        in
+        Expect.equal { messages = [ "select 1" ], lit = inverse } { messages = moved.messages, lit = styleAt 0 0 buffer }
+    , pure "a list's state is dropped when it is not drawn, and kept with keep" <| \_ ->
+        let
+            moved keepIt =
+                simulate size10x3 ignore (listView Nothing keepIt) {} [ press Down, press Down ]
+
+            afterGap keepIt =
+                let
+                    gone =
+                        Runtime.draw size10x3 (TermUi.screen (TermUi.text "elsewhere")) (moved keepIt).runtime
+
+                    back =
+                        Runtime.draw size10x3 (listView Nothing keepIt {}) gone.runtime
+                in
+                Runtime.handle (press Down) back.runtime |> .messages
+        in
+        Expect.equal { dropped = [ "select 1" ], kept = [ "select 3" ] } { dropped = afterGap False, kept = afterGap True }
+    , pure "an input types at its cursor, edits, takes a paste, and submits; its value is the program's" <| \_ ->
+        let
+            sim =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', press Left, press Left, typed 'X', press Backspace, press Home, press Delete, Paste (Bytes.fromString "1\n2"), press Enter ]
+        in
+        Expect.equal { value = "1 2bc", last = "submit" } { value = sim.model, last = Maybe.withDefault "" (Array.last sim.messages) }
+    , pure "an input types where its cursor is" <| \_ ->
+        Expect.equal "aXb" (simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', press Left, typed 'X' ]).model
+    , pure "an input's cursor is where the next character goes, and is put back inside a value the program shortened" <| \_ ->
+        let
+            typedAbc =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', press Left ]
+
+            caret =
+                (Runtime.draw size10x3 (inputView typedAbc.model) typedAbc.runtime).cursor
+
+            cleared =
+                Runtime.draw size10x3 (inputView "") typedAbc.runtime
+
+            again =
+                Runtime.handle (typed 'z') cleared.runtime
+        in
+        Expect.equal { caret = Just { column = 2, row = 0 }, cleared = Just { column = 0, row = 0 }, after = [ "input z" ] }
+            { caret = Maybe.map (\c -> { column = c.column, row = c.row }) caret
+            , cleared = Maybe.map (\c -> { column = c.column, row = c.row }) cleared.cursor
+            , after = again.messages
+            }
+    , pure "after the program shortens an input's value, Left moves from its end" <| \_ ->
+        let
+            typedAbcd =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', typed 'd' ]
+
+            shortened =
+                Runtime.draw size10x3 (inputView "ab") typedAbcd.runtime
+
+            left =
+                Runtime.handle (press Left) shortened.runtime
+
+            again =
+                Runtime.handle (typed 'X') (Runtime.draw size10x3 (inputView "ab") left.runtime).runtime
+        in
+        Expect.equal [ "input aXb" ] again.messages
+    , pure "a paste's new lines are spaces, written as a terminal sends them, CR, LF or both" <| \_ ->
+        Expect.equal "1 2 3 4" (simulate size10x3 inputUpdate inputView "" [ Paste (Bytes.fromString "1\r2\n3\r\n4") ]).model
+    , pure "after the program shortens an input's value, typing goes on from its end" <| \_ ->
+        let
+            step : { value : String, runtime : Runtime.Runtime String } -> Event -> { value : String, runtime : Runtime.Runtime String }
+            step state event =
+                let
+                    handled =
+                        Runtime.handle event (Runtime.draw size10x3 (inputView state.value) state.runtime).runtime
+                in
+                { value = Array.foldl inputUpdate state.value handled.messages, runtime = handled.runtime }
+
+            typedAbc =
+                Array.foldl (\e s -> step s e) { value = "", runtime = Runtime.init } [ typed 'a', typed 'b', typed 'c' ]
+
+            after =
+                Array.foldl (\e s -> step s e) { typedAbc | value = "" } [ typed 'z', typed 'w', press Left, typed 'q' ]
+        in
+        Expect.equal "zqw" after.value
+    , pure "an empty input shows its placeholder" <| \_ ->
+        Expect.equal "type      " (Maybe.withDefault "" (Array.first (rowsOf (Runtime.draw size10x3 (inputView "") Runtime.init).buffer)))
+    , pure "shift selects in an input from where the cursor was, drawn inverse, and typing replaces it" <| \_ ->
+        let
+            sim =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', typed 'd', withShift Left, withShift Left ]
+
+            buffer =
+                (Runtime.draw size10x3 (inputView sim.model) sim.runtime).buffer
+
+            replaced =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', typed 'd', withShift Left, withShift Left, typed 'X' ]
+        in
+        Expect.equal { styles = [ Style.plain, inverse, inverse ], value = "abX" }
+            { styles = [ styleAt 1 0 buffer, styleAt 2 0 buffer, styleAt 3 0 buffer ], value = replaced.model }
+    , pure "Backspace and Delete remove a selection, and a paste replaces it" <| \_ ->
+        let
+            run events =
+                (simulate size10x3 inputUpdate inputView "" ([ typed 'a', typed 'b', typed 'c', typed 'd' ] ++ events)).model
+        in
+        Expect.equal [ "", "cd", "z" ]
+            [ run [ withShift Home, press Backspace ]
+            , run [ press Home, withShift Right, withShift Right, press Delete ]
+            , run [ withShift Home, Paste (Bytes.fromString "z") ]
+            ]
+    , pure "Left or Right without shift puts the cursor at a selection's start or end" <| \_ ->
+        let
+            run events =
+                (simulate size10x3 inputUpdate inputView "" ([ typed 'a', typed 'b', typed 'c', typed 'd', withShift Left, withShift Left ] ++ events)).model
+        in
+        Expect.equal [ "abXcd", "abcdX" ] [ run [ press Left, typed 'X' ], run [ press Right, typed 'X' ] ]
+    , pure "a selection is dropped when the program changes the value" <| \_ ->
+        let
+            selected =
+                simulate size10x3 inputUpdate inputView "" [ typed 'a', typed 'b', typed 'c', typed 'd', withShift Left, withShift Left ]
+
+            changed =
+                Runtime.draw size10x3 (inputView "wxyz") selected.runtime
+
+            typedQ =
+                Runtime.handle (typed 'Q') changed.runtime
+        in
+        Expect.equal { messages = [ "input wxQyz" ], inverse = Style.plain } { messages = typedQ.messages, inverse = styleAt 3 0 changed.buffer }
+    , pure "a list's scrollbar shows the part in view, its thumb at an end only when the list is" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.scrollbar
+                        (TermUi.list "l" { items = items 10, selected = Nothing, onSelect = Nothing, onActivate = Nothing, highlight = inverse })
+                    )
+
+            rows events =
+                shown size10x3 view (simulate size10x3 ignore view {} events)
+        in
+        Expect.equal
+            [ [ "item0    █", "item1    │", "item2    │" ]
+            , [ "item1    │", "item2    █", "item3    │" ]
+            , [ "item2    │", "item3    █", "item4    │" ]
+            , [ "item7    │", "item8    │", "item9    █" ]
+            ]
+            [ rows [], rows [ press Down, press Down, press Down ], rows [ press Down, press Down, press Down, press Down ], rows [ press End ] ]
+    , pure "a list with a scrollbar lays its items out a column narrower" <| \_ ->
+        let
+            view =
+                TermUi.screen
+                    (TermUi.scrollbar
+                        (TermUi.list "l"
+                            { items = Array.map (\_ -> TermUi.row 0 [ TermUi.fill 1 (TermUi.text "a"), TermUi.length 1 (TermUi.text "Z") ]) (Array.range 0 9)
+                            , selected = Nothing
+                            , onSelect = Nothing
+                            , onActivate = Nothing
+                            , highlight = Style.plain
+                            }
+                        )
+                    )
+        in
+        Expect.equal "a       Z█" (Maybe.withDefault "" (Array.first (rowsOf (Runtime.draw size10x3 view Runtime.init).buffer)))
+    , pure "a list that fits has no scrollbar" <| \_ ->
+        let
+            view =
+                TermUi.screen
+                    (TermUi.scrollbar
+                        (TermUi.list "l" { items = items 3, selected = Nothing, onSelect = Nothing, onActivate = Nothing, highlight = Style.plain })
+                    )
+        in
+        Expect.equal [ "item0     ", "item1     ", "item2     " ] (rowsOf (Runtime.draw size10x3 view Runtime.init).buffer)
+    , pure "a scroll's scrollbar takes its last column, and its content is laid out in the rest" <| \_ ->
+        let
+            view _ =
+                TermUi.screen (TermUi.scrollbar (TermUi.scroll "s" (TermUi.paragraph [ TermUi.span Style.plain "aaaaa bbbb ccccc dddd eeeee ffff ggggg" ])))
+        in
+        Expect.equal
+            [ [ "aaaaa    █", "bbbb     │", "ccccc    │" ], [ "eeeee    │", "ffff     │", "ggggg    █" ] ]
+            [ shown size10x3 view (simulate size10x3 ignore view {} []), shown size10x3 view (simulate size10x3 ignore view {} [ press End ]) ]
+    , pure "a scroll whose content grows shorter shows its end" <| \_ ->
+        let
+            atEnd =
+                simulate size10x3 ignore scrollView {} [ press End ]
+
+            shorter =
+                TermUi.screen (TermUi.scroll "s" (TermUi.text (String.join "\n" (Array.map (\i -> "line " ++ String.fromInt i) (Array.range 0 4)))))
+        in
+        Expect.equal [ "line 2    ", "line 3    ", "line 4    " ] (rowsOf (Runtime.draw size10x3 shorter atEnd.runtime).buffer)
+    , pure "a scroll moves by its keys and the wheel, and stops at its ends" <| \_ ->
+        let
+            rows events =
+                shown size10x3 scrollView (simulate size10x3 ignore scrollView {} events)
+        in
+        Expect.equal
+            [ [ "line 1    ", "line 2    ", "line 3    " ]
+            , [ "line 7    ", "line 8    ", "line 9    " ]
+            , [ "line 4    ", "line 5    ", "line 6    " ]
+            , [ "line 0    ", "line 1    ", "line 2    " ]
+            ]
+            [ rows [ press Down ], rows [ press End ], rows [ press End, wheelAt WheelUp 1 1 ], rows [ press PageDown, press Home, press Up ] ]
+    ]
+
+
+-- THE MOUSE
+
+
+mouseTests : Array (Test {})
+mouseTests =
+    [ pure "a click reaches the top node under it, and not one it covers" <| \_ ->
+        let
+            body popupClicks =
+                TermUi.layers
+                    [ TermUi.onClick "under" (TermUi.text "xxxxxxxxxx\nxxxxxxxxxx\nxxxxxxxxxx")
+                    , TermUi.centered { width = 4, height = 1 }
+                        (if popupClicks then
+                            TermUi.onClick "over" (TermUi.text "pop!")
+
+                         else
+                            TermUi.text "pop!"
+                        )
+                    ]
+
+            clicks popupClicks events =
+                (simulate size10x3 keep (\_ -> TermUi.screen (body popupClicks)) [] events).messages
+        in
+        Expect.equal { over = [ "over" ], under = [ "under" ], covered = [] }
+            { over = clicks True [ clickAt 4 1 ], under = clicks True [ clickAt 0 0 ], covered = clicks False [ clickAt 4 1 ] }
+    , pure "a click on a list's item selects it, and a second activates it, and gives the list focus" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.column 0
+                        [ TermUi.length 1 (TermUi.focusable "first" (TermUi.text "first"))
+                        , TermUi.fill 1
+                            (TermUi.list "l"
+                                { items = items 5
+                                , selected = Nothing
+                                , onSelect = Just (\i -> "select " ++ String.fromInt i)
+                                , onActivate = Just (\i -> "activate " ++ String.fromInt i)
+                                , highlight = inverse
+                                }
+                            )
+                        ]
+                    )
+
+            sim =
+                simulate size10x3 ignore view {} [ clickAt 2 2, clickAt 2 2 ]
+        in
+        Expect.equal { messages = [ "select 1", "activate 1" ], focused = Just "l" } { messages = sim.messages, focused = Runtime.focused sim.runtime }
+    , pure "a click gives an input focus, and then keys type into it" <| \_ ->
+        let
+            view value =
+                TermUi.screen
+                    (TermUi.column 0
+                        [ TermUi.length 1 (TermUi.focusable "first" (TermUi.text "first"))
+                        , TermUi.length 1
+                            (TermUi.input "i" { value = value, placeholder = "", onInput = \v -> "input " ++ v, onSubmit = Nothing, style = Style.plain })
+                        ]
+                    )
+
+            sim =
+                simulate size10x3 inputUpdate view "" [ typed 'a', clickAt 0 1, typed 'b' ]
+        in
+        Expect.equal { value = "b", focused = Just "i" } { value = sim.model, focused = Runtime.focused sim.runtime }
+    , pure "onScroll is told the wheel's notches, and a list inside it takes the wheel first" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.onScroll (\n -> "scroll " ++ String.fromInt n)
+                        (TermUi.column 0
+                            [ TermUi.length 1 (TermUi.text "header")
+                            , TermUi.fill 1 (TermUi.list "l" { items = items 5, selected = Nothing, onSelect = Just (\i -> "select " ++ String.fromInt i), onActivate = Nothing, highlight = inverse })
+                            ]
+                        )
+                    )
+        in
+        Expect.equal [ "scroll 1", "scroll -1", "select 1" ]
+            (simulate size10x3 ignore view {} [ wheelAt WheelDown 0 0, wheelAt WheelUp 0 0, wheelAt WheelDown 0 2 ]).messages
+    , pure "the wheel over a list inside a scroll moves the list" <| \_ ->
+        let
+            view _ =
+                TermUi.screen (TermUi.scroll "s" (TermUi.list "l" { items = items 5, selected = Nothing, onSelect = Just (\i -> "select " ++ String.fromInt i), onActivate = Nothing, highlight = inverse }))
+        in
+        Expect.equal [ "select 1" ] (simulate size10x3 ignore view {} [ wheelAt WheelDown 1 1 ]).messages
+    , pure "a layer over a scroll keeps the wheel from it" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.layers
+                        [ TermUi.scroll "s" (TermUi.text (String.join "\n" (Array.map (\i -> "line " ++ String.fromInt i) (Array.range 0 9))))
+                        , TermUi.centered { width = 4, height = 1 } (TermUi.text "pop!")
+                        ]
+                    )
+        in
+        Expect.equal { covered = "line 0    ", beside = "line 3    " }
+            { covered = Maybe.withDefault "" (Array.first (shown size10x3 view (simulate size10x3 ignore view {} [ wheelAt WheelDown 4 1 ])))
+            , beside = Maybe.withDefault "" (Array.first (shown size10x3 view (simulate size10x3 ignore view {} [ wheelAt WheelDown 0 0 ])))
+            }
+    , pure "the wheel over a list moves its highlight" <| \_ ->
+        Expect.equal [ "select 1", "select 2", "select 1" ]
+            (simulate size10x3 ignore (listView Nothing False) {} [ wheelAt WheelDown 1 1, wheelAt WheelDown 1 1, wheelAt WheelUp 1 1 ]).messages
+    ]
+        ++ inputMouseTests
+        ++ barMouseTests
+
+
+{-| What an input holds after these events and then typing X. -}
+typedAfter : String -> Array Event -> String
+typedAfter value events =
+    (simulate size10x3 inputUpdate inputView value (events ++ [ typed 'X' ])).model
+
+
+copyTests : Array (Test {})
+copyTests =
+    let
+        abcd =
+            [ typed 'a', typed 'b', typed 'c', typed 'd' ]
+
+        run value events =
+            simulate size10x3 inputUpdate inputView value events
+
+        keys sim =
+            Array.map .key sim.unhandled
+    in
+    [ pure "Ctrl-C in an input copies its selection, keeps the value, and drops the selection, so a second Ctrl-C is the loop's" <| \_ ->
+        let
+            once =
+                run "" (abcd ++ [ withShift Left, withShift Left, ctrl 'c' ])
+
+            twice =
+                run "" (abcd ++ [ withShift Left, withShift Left, ctrl 'c', ctrl 'c' ])
+
+            buffer =
+                (Runtime.draw size10x3 (inputView once.model) once.runtime).buffer
+        in
+        Expect.equal
+            { copied = [ "cd" ], value = "abcd", unhandled = [], styled = Style.plain, twice = { copied = [ "cd" ], unhandled = [ Character 'c' ] } }
+            { copied = once.copied, value = once.model, unhandled = keys once, styled = styleAt 3 0 buffer, twice = { copied = twice.copied, unhandled = keys twice } }
+    , pure "after a copy, typing goes in at the cursor and replaces nothing" <| \_ ->
+        Expect.equal "abXcd" (run "" (abcd ++ [ withShift Left, withShift Left, ctrl 'c', typed 'X' ])).model
+    , pure "Ctrl-X in an input copies its selection and takes it out" <| \_ ->
+        let
+            cut =
+                run "" (abcd ++ [ press Home, withShift Right, ctrl 'x' ])
+        in
+        Expect.equal { copied = [ "a" ], value = "bcd", unhandled = [], last = Just "input bcd" }
+            { copied = cut.copied, value = cut.model, unhandled = keys cut, last = Array.last cut.messages }
+    , pure "Ctrl-C and Ctrl-X with nothing selected copy nothing and are the loop's" <| \_ ->
+        let
+            none =
+                run "" (abcd ++ [ ctrl 'c', ctrl 'x' ])
+
+            empty =
+                run "" [ ctrl 'c' ]
+        in
+        Expect.equal { copied = [], value = "abcd", unhandled = [ Character 'c', Character 'x' ], empty = [ Character 'c' ] }
+            { copied = none.copied ++ empty.copied, value = none.model, unhandled = keys none, empty = keys empty }
+    , pure "a selection made by a drag is copied, wide and multi-byte characters whole" <| \_ ->
+        Expect.equal { dragged = [ "ell" ], wide = [ "a中é" ] }
+            { dragged = (run "hello" [ clickAt 1 0, moveTo 4 0, releaseAt 4 0, ctrl 'c' ]).copied
+            , wide = (run "a中é" [ withShift Home, ctrl 'c' ]).copied
+            }
+    , pure "Ctrl-C with Alt or Super held copies nothing, and the selection stays" <| \_ ->
+        let
+            held mods =
+                Key { key = Character 'c', mods = mods, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+            alt =
+                run "" (abcd ++ [ withShift Left, held { noMods | ctrl = True, alt = True }, typed 'X' ])
+
+            super =
+                run "" (abcd ++ [ withShift Left, held { noMods | ctrl = True, super = True }, typed 'X' ])
+        in
+        Expect.equal { copied = [], values = [ "abcX", "abcX" ] } { copied = alt.copied ++ super.copied, values = [ alt.model, super.model ] }
+    , pure "a selection scrolled out of view is copied whole" <| \_ ->
+        Expect.equal [ "abcdefghijklmno" ] (run "abcdefghijklmno" [ withShift Home, ctrl 'c' ]).copied
+    ]
+
+
+inputMouseTests : Array (Test {})
+inputMouseTests =
+    [ pure "a press in an input puts its cursor before the character pressed, and at the end past the value's end" <| \_ ->
+        Expect.equal { first = "Xhello", middle = "heXllo", last = "hellXo", past = "helloX" }
+            { first = typedAfter "hello" [ clickAt 0 0 ]
+            , middle = typedAfter "hello" [ clickAt 2 0 ]
+            , last = typedAfter "hello" [ clickAt 4 0 ]
+            , past = typedAfter "hello" [ clickAt 8 0 ]
+            }
+    , pure "a press on either half of a wide character puts the cursor before it" <| \_ ->
+        Expect.equal { left = "aX中b", right = "aX中b", after = "a中Xb" }
+            { left = typedAfter "a中b" [ clickAt 1 0 ]
+            , right = typedAfter "a中b" [ clickAt 2 0 ]
+            , after = typedAfter "a中b" [ clickAt 3 0 ]
+            }
+    , pure "a press in a scrolled input counts from the first character shown, and the text stays where it is" <| \_ ->
+        let
+            pressed =
+                simulate size10x3 inputUpdate inputView "abcdefghijklmno" [ clickAt 0 0 ]
+        in
+        Expect.equal { before = "ghijklmno ", after = "ghijklmno ", typed = "abcdefXghijklmno" }
+            { before = Maybe.withDefault "" (Array.first (shown size10x3 inputView (simulate size10x3 inputUpdate inputView "abcdefghijklmno" [])))
+            , after = Maybe.withDefault "" (Array.first (shown size10x3 inputView pressed))
+            , typed = typedAfter "abcdefghijklmno" [ clickAt 0 0 ]
+            }
+    , pure "Left and Right move an input's cursor without moving its text, until the cursor passes an edge" <| \_ ->
+        let
+            row events =
+                Maybe.withDefault "" (Array.first (shown size10x3 inputView (simulate size10x3 inputUpdate inputView "abcdefghijklmno" events)))
+        in
+        Expect.equal { left = "ghijklmno ", pastLeft = "fghijklmno", backAtEnd = "ghijklmno " }
+            { left = row [ press Left, press Left, press Left ]
+            , pastLeft = row (Array.repeat 10 (press Left))
+            , backAtEnd = row [ press Home, press End ]
+            }
+    , pure "Backspace at the end of a scrolled input brings in the text before it" <| \_ ->
+        Expect.equal "fghijklmn "
+            (Maybe.withDefault "" (Array.first (shown size10x3 inputView (simulate size10x3 inputUpdate inputView "abcdefghijklmno" [ press Backspace ]))))
+    , pure "a drag in an input selects from where it was pressed, either way" <| \_ ->
+        Expect.equal { right = "hXlo", left = "hXo", back = "hXllo" }
+            { right = typedAfter "hello" [ clickAt 1 0, moveTo 3 0 ]
+            , left = typedAfter "hello" [ clickAt 4 0, moveTo 1 0 ]
+            , back = typedAfter "hello" [ clickAt 1 0, moveTo 4 0, moveTo 2 0 ]
+            }
+    , pure "a drag past an input's edges stops at the first and last characters shown" <| \_ ->
+        Expect.equal { pastRight = "X", pastLeft = "Xo", scrolledRight = "abcdefghiX", scrolledLeft = "abcdefXo", longerRight = "abcXjklmno" }
+            { pastRight = typedAfter "hello" [ clickAt 0 0, moveTo 30 0 ]
+            , pastLeft = typedAfter "hello" [ clickAt 4 0, moveTo -3 2 ]
+            , scrolledRight = typedAfter "abcdefghijklmno" [ clickAt 3 0, moveTo 30 0 ]
+            , scrolledLeft = typedAfter "abcdefghijklmno" [ clickAt 8 0, moveTo 0 0 ]
+            , longerRight = typedAfter "abcdefghijklmno" [ press Home, clickAt 3 0, moveTo 30 0 ]
+            }
+    , pure "a release ends a drag, and a move after it selects nothing" <| \_ ->
+        Expect.equal "Xello" (typedAfter "hello" [ clickAt 0 0, moveTo 1 0, releaseAt 1 0, moveTo 4 0 ])
+    , pure "a press while a drag is held starts again from it" <| \_ ->
+        Expect.equal { pressed = "hellXo", moved = "hXo" }
+            { pressed = typedAfter "hello" [ clickAt 0 0, moveTo 2 0, clickAt 4 0 ]
+            , moved = typedAfter "hello" [ clickAt 0 0, moveTo 2 0, clickAt 4 0, moveTo 1 0 ]
+            }
+    , pure "a drag whose input a frame did not draw is let go, though the input comes back" <| \_ ->
+        let
+            view shown_ =
+                TermUi.screen
+                    (if shown_ then
+                        TermUi.keep (TermUi.input "i" { value = "hello", placeholder = "", onInput = \v -> "input " ++ v, onSubmit = Nothing, style = Style.plain })
+
+                     else
+                        TermUi.text "gone"
+                    )
+
+            step event runtime =
+                (Runtime.handle event runtime).runtime
+
+            drawn shown_ runtime =
+                (Runtime.draw size10x3 (view shown_) runtime).runtime
+
+            final =
+                Runtime.init
+                    |> drawn True
+                    |> step (clickAt 1 0)
+                    |> drawn True
+                    |> drawn False
+                    |> drawn True
+                    |> step (moveTo 4 0)
+                    |> drawn True
+        in
+        Expect.equal [ "input hXello" ] (Runtime.handle (typed 'X') final).messages
+    , pure "a drag in an input sends no message, since the value is the same" <| \_ ->
+        Expect.equal [] (simulate size10x3 inputUpdate inputView "hello" [ clickAt 0 0, moveTo 3 0, releaseAt 3 0 ]).messages
+    ]
+
+
+barredScroll : {} -> Screen String
+barredScroll _ =
+    TermUi.screen (TermUi.scrollbar (TermUi.scroll "s" (TermUi.text (String.join "\n" (Array.map (\i -> "line " ++ String.fromInt i) (Array.range 0 9))))))
+
+
+barredList : {} -> Screen String
+barredList _ =
+    TermUi.screen
+        (TermUi.scrollbar
+            (TermUi.list "l"
+                { items = items 5
+                , selected = Nothing
+                , onSelect = Just (\i -> "select " ++ String.fromInt i)
+                , onActivate = Just (\i -> "activate " ++ String.fromInt i)
+                , highlight = inverse
+                }
+            )
+        )
+
+
+firstRow : (model -> Screen String) -> Sim model -> String
+firstRow view sim =
+    Maybe.withDefault "" (Array.first (shown size10x3 view sim))
+
+
+barMouseTests : Array (Test {})
+barMouseTests =
+    [ pure "a press on a scroll's track below its thumb pages down, and above it pages up" <| \_ ->
+        Expect.equal { down = "line 2   ", twice = "line 4   ", up = "line 2   " }
+            { down = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 2 ]))
+            , twice = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 2, clickAt 9 2 ]))
+            , up = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 2, clickAt 9 2, clickAt 9 0 ]))
+            }
+    , pure "dragging a scroll's thumb scrolls as far as the content passes for the rows dragged, and no further than its ends" <| \_ ->
+        let
+            after events =
+                String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} events))
+        in
+        Expect.equal { one = "line 3   ", two = "line 7   ", past = "line 7   ", back = "line 0   ", above = "line 0   " }
+            { one = after [ clickAt 9 0, moveTo 9 1 ]
+            , two = after [ clickAt 9 0, moveTo 9 2 ]
+            , past = after [ clickAt 9 0, moveTo 9 20 ]
+            , back = after [ clickAt 9 0, moveTo 9 2, moveTo 9 0 ]
+            , above = after [ clickAt 9 0, moveTo 9 -5 ]
+            }
+    , pure "a thumb's drag goes on wherever the pointer is, until it is let go" <| \_ ->
+        Expect.equal { held = "line 3   ", released = "line 0   " }
+            { held = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 0, moveTo 2 1 ]))
+            , released = String.slice 0 9 (firstRow barredScroll (simulate size10x3 ignore barredScroll {} [ clickAt 9 0, releaseAt 9 0, moveTo 9 1 ]))
+            }
+    , pure "a press on a scrollbar gives its node focus" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.row 0
+                        [ TermUi.length 2 (TermUi.focusable "first" (TermUi.text "f"))
+                        , TermUi.fill 1 (TermUi.scrollbar (TermUi.scroll "s" (TermUi.text (String.join "\n" (Array.map String.fromInt (Array.range 0 9))))))
+                        ]
+                    )
+        in
+        Expect.equal (Just "s") (Runtime.focused (simulate size10x3 ignore view {} [ clickAt 9 0 ]).runtime)
+    , pure "dragging a list's thumb scrolls it, and its highlight moves as far" <| \_ ->
+        let
+            sim =
+                simulate size10x3 ignore barredList {} [ clickAt 9 0, moveTo 9 1 ]
+        in
+        Expect.equal { messages = [ "select 2" ], rows = [ "item2    │", "item3    │", "item4    █" ], lit = True }
+            { messages = sim.messages
+            , rows = shown size10x3 barredList sim
+            , lit = (styleAt 0 0 (Runtime.draw size10x3 (barredList {}) sim.runtime).buffer).inverse
+            }
+    , pure "a list's thumb dragged back keeps the highlight on its row" <| \_ ->
+        Expect.equal [ "select 1", "select 3", "select 1" ]
+            (simulate size10x3 ignore barredList {} [ press Down, clickAt 9 0, moveTo 9 1, moveTo 9 0 ]).messages
+    , pure "a press on a list's track pages its highlight" <| \_ ->
+        Expect.equal [ "select 2", "select 4", "select 2" ]
+            (simulate size10x3 ignore barredList {} [ clickAt 9 2, clickAt 9 2, clickAt 9 0 ]).messages
+    ]
+
+
+-- THE LOOP ON A FAKE DEVICE
+
+
+type Out
+    = Wrote String
+    | RestoreBytes String
+    | Raw
+    | Unraw
+    | Suspended
+    | Exited Int
+
+
+type Script
+    = Typed String
+    | Burst (Array String)
+    | NewSize { columns : Int, rows : Int }
+
+
+fakeDevice : { columns : Int, rows : Int } -> Array Script -> Source Out -> Loop.Device e
+fakeDevice size script out =
+    { makeRaw = Source.emit out Raw
+    , restore = Source.emit out Unraw
+    , setRestoreBytes = \bytes -> Source.emit out (RestoreBytes bytes)
+    , size = Task.succeed size
+    , listen = \source toInput toResized -> Process.spawn (play script source toInput toResized) |> Task.map (\_ -> {})
+    , write = \text -> Source.emit out (Wrote text)
+    , suspend = Source.emit out Suspended
+    , exit = \code -> Source.emit out (Exited code) |> Task.andThen (\_ -> forever {})
+    , underTmux = Task.succeed False
+    }
+
+
+forever : {} -> Task Never Never
+forever _ =
+    Process.sleep 100000 |> Task.andThen (\_ -> forever {})
+
+
+{-| The script, each step 20 ms after the one before, so that each is a
+batch of its own. -}
+play : Array Script -> Source e -> (Bytes -> e) -> ({ columns : Int, rows : Int } -> e) -> Task Never {}
+play script source toInput toResized =
+    Array.foldl
+        (\step task ->
+            task
+                |> Task.andThen (\_ -> Process.sleep 20)
+                |> Task.andThen
+                    (\_ ->
+                        when step is
+                            Typed text ->
+                                Source.emit source (toInput (Bytes.fromString text))
+
+                            Burst texts ->
+                                Array.foldl (\text t -> t |> Task.andThen (\_ -> Source.emit source (toInput (Bytes.fromString text)))) (Task.succeed {}) texts
+
+                            NewSize s ->
+                                Source.emit source (toResized s)
+                    )
+        )
+        (Task.succeed {})
+        script
+
+
+{-| Everything in the source now. -}
+drainOut : Source Out -> Array Out -> Task Never (Array Out)
+drainOut out taken =
+    Task.race (Source.next out |> Task.map Ok) [ Process.sleep 30 |> Task.map (\_ -> Err {}) ]
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Ok (Just o) ->
+                        drainOut out (Array.pushLast o taken)
+
+                    _ ->
+                        Task.succeed taken
+            )
+
+
+{-| Until the fake device's `exit`. -}
+untilExit : Source Out -> Array Out -> Task Never (Array Out)
+untilExit out taken =
+    Source.next out
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just (Exited code) ->
+                        Task.succeed (Array.pushLast (Exited code) taken)
+
+                    Just o ->
+                        untilExit out (Array.pushLast o taken)
+
+                    Nothing ->
+                        Task.succeed taken
+            )
+
+
+type alias Counter =
+    { count : Int, quit : Bool }
+
+
+counter : { placement : TermUi.Placement, mouseAfter : Int, takeCtrlC : Bool } -> TermUi.Program Counter String Int
+counter options =
+    { init = { model = { count = 0, quit = False }, command = Command.none }
+    , update =
+        \msg model ->
+            { model =
+                if msg == "add" then
+                    { model | count = model.count + 1 }
+
+                else if msg == "quit" then
+                    { model | quit = True }
+
+                else
+                    model
+            , command = Command.none
+            }
+    , view =
+        \model ->
+            let
+                s =
+                    TermUi.screen (TermUi.text ("count " ++ String.fromInt model.count))
+            in
+            { s
+                | placement = options.placement
+                , mouse = model.count >= options.mouseAfter
+                , printed =
+                    when options.placement is
+                        TermUi.Inline _ ->
+                            Array.map (\i -> "added " ++ String.fromInt i) (Array.range 1 model.count)
+
+                        TermUi.Alternate ->
+                            []
+                , onKey =
+                    \key ->
+                        if key.key == Character 'a' then
+                            Just "add"
+
+                        else if key.key == Character 'q' then
+                            Just "quit"
+
+                        else if key.key == Character 'c' && key.mods.ctrl && options.takeCtrlC then
+                            Just "add"
+
+                        else
+                            Nothing
+            }
+    , done =
+        \model ->
+            if model.quit then
+                Just model.count
+
+            else
+                Nothing
+    }
+
+
+{-| A list whose highlight is the model's, ending with the item activated. -}
+picker : TermUi.Program { selected : Int, chosen : Maybe Int } Int Int
+picker =
+    { init = { model = { selected = 0, chosen = Nothing }, command = Command.none }
+    , update =
+        \msg model ->
+            { model =
+                if msg >= 100 then
+                    { model | chosen = Just (msg - 100) }
+
+                else
+                    { model | selected = msg }
+            , command = Command.none
+            }
+    , view =
+        \model ->
+            TermUi.screen
+                (TermUi.list "l"
+                    { items = Array.map (\i -> TermUi.text (String.fromInt i)) (Array.range 0 3)
+                    , selected = Just model.selected
+                    , onSelect = Just identity
+                    , onActivate = Just (\i -> 100 + i)
+                    , highlight = inverse
+                    }
+                )
+    , done = .chosen
+    }
+
+
+written : Array Out -> String
+written outs =
+    String.join ""
+        (Array.mapAndKeepJust
+            (\o ->
+                when o is
+                    Wrote text ->
+                        Just text
+
+                    _ ->
+                        Nothing
+            )
+            outs
+        )
+
+
+frames : Array Out -> Int
+frames outs =
+    Array.length
+        (Array.keepIf
+            (\o ->
+                when o is
+                    Wrote text ->
+                        String.contains "\u{001B}[?2026h" text
+
+                    _ ->
+                        False
+            )
+            outs
+        )
+
+
+feedTerm : { columns : Int, rows : Int } -> String -> Vt.Term
+feedTerm size bytes =
+    Vt.feed (Bytes.fromString bytes)
+        (Vt.new
+            { cols = size.columns
+            , rows = size.rows
+            , scrollbackBytes = Vt.scrollbackBytesFor { cols = size.columns, rows = size.rows * 4 }
+            , pageRows = Vt.defaultPageRows
+            , checksums = False
+            , cellWidth = 9
+            , cellHeight = 18
+            }
+        )
+
+
+screenRows : { columns : Int, rows : Int } -> String -> Array String
+screenRows size bytes =
+    let
+        t =
+            feedTerm size bytes
+    in
+    (Vt.rowTexts (Vt.rowsPushed t) size.rows t).texts
+
+
+runToEnd : { columns : Int, rows : Int } -> Array Script -> TermUi.Program Counter String Int -> Task String { answer : Int, outs : Array Out }
+runToEnd size script program =
+    Source.new
+        |> Task.andThen
+            (\out ->
+                Loop.run (fakeDevice size script out) program
+                    |> Task.andThen (\answer -> drainOut out [] |> Task.map (\outs -> { answer = answer, outs = outs }))
+            )
+        |> Task.mapError never
+
+
+runToExit : { columns : Int, rows : Int } -> Array Script -> TermUi.Program Counter String Int -> Task String (Array Out)
+runToExit size script program =
+    Source.new
+        |> Task.andThen
+            (\out ->
+                Process.spawn (Loop.run (fakeDevice size script out) program)
+                    |> Task.andThen (\_ -> untilExit out [])
+            )
+        |> Task.mapError never
+
+
+{-| A program of one input, done when its value ends with a full stop: "ab"
+typed, Shift-Left, Ctrl-C, End, and "." typed. -}
+copyRun : Bool -> Task String { answer : String, outs : Array Out }
+copyRun tmux =
+    let
+        program =
+            { init = { model = "", command = Command.none }
+            , update = \msg value -> { model = inputUpdate msg value, command = Command.none }
+            , view = inputView
+            , done =
+                \value ->
+                    if String.endsWith "." value then
+                        Just value
+
+                    else
+                        Nothing
+            }
+    in
+    Source.new
+        |> Task.andThen
+            (\out ->
+                let
+                    device =
+                        fakeDevice size20x4 [ Typed "ab", Typed "\u{001B}[1;2D", Typed "\u{0003}", Typed "\u{001B}[F", Typed "." ] out
+                in
+                Loop.run { device | underTmux = Task.succeed tmux } program
+                    |> Task.andThen (\answer -> drainOut out [] |> Task.map (\outs -> { answer = answer, outs = outs }))
+            )
+        |> Task.mapError never
+
+
+size20x4 : { columns : Int, rows : Int }
+size20x4 =
+    { columns = 20, rows = 4 }
+
+
+loopTests : Array (Test {})
+loopTests =
+    [ Test.test "an input's copy sets the clipboard by OSC 52, plain outside tmux" <| \_ ->
+        copyRun False
+            |> Task.map
+                (\r ->
+                    Expect.equal { answer = "ab.", set = True, wrapped = False }
+                        { answer = r.answer
+                        , set = String.contains "\u{001B}]52;c;Yg==\u{001B}\\" (written r.outs)
+                        , wrapped = String.contains "\u{001B}Ptmux;" (written r.outs)
+                        }
+                )
+    , Test.test "under tmux, an input's copy sets the clipboard plain and wrapped for its passthrough" <| \_ ->
+        copyRun True
+            |> Task.map
+                (\r ->
+                    Expect.equal { answer = "ab.", both = True }
+                        { answer = r.answer
+                        , both = String.contains "\u{001B}]52;c;Yg==\u{001B}\\\u{001B}Ptmux;\u{001B}\u{001B}]52;c;Yg==\u{001B}\u{001B}\\\u{001B}\\" (written r.outs)
+                        }
+                )
+    , Test.test "an inline program is drawn below the cursor, keys read together are one frame, a key that changes nothing writes nothing, and done answers with the terminal put back" <| \_ ->
+        runToEnd size20x4 [ Typed "\u{001B}[2;1R", Typed "aa", Typed "q" ] (counter { placement = TermUi.Inline 1, mouseAfter = 99, takeCtrlC = False })
+            |> Task.map
+                (\r ->
+                    let
+                        bytes =
+                            "\u{001B}[2;1H" ++ written r.outs
+                    in
+                    Expect.equal
+                        { answer = 2, frames = 2, rows = [ "added 1", "added 2", "count 2", "" ], cursorRow = 3, lastOut = Just Unraw, endsRestored = True }
+                        { answer = r.answer
+                        , frames = frames r.outs
+                        , rows = Array.map String.trimRight (screenRows size20x4 bytes)
+                        , cursorRow = (Vt.cursorOf (feedTerm size20x4 bytes)).y
+                        , lastOut = Array.last r.outs
+                        , endsRestored = String.endsWith "\u{001B}[?2004l\u{001B}[0m\u{001B}[?25h" (written r.outs)
+                        }
+                )
+    , Test.test "an inline program starts at the row the terminal answers it is on, below what is there" <| \_ ->
+        runToEnd { columns = 20, rows = 8 } [ Typed "\u{001B}[2;1R", Typed "aa", Typed "q" ] (counter { placement = TermUi.Inline 1, mouseAfter = 99, takeCtrlC = False })
+            |> Task.map
+                (\r ->
+                    let
+                        bytes =
+                            "$ run\r\n" ++ written r.outs
+                    in
+                    Expect.equal
+                        { rows = [ "$ run", "added 1", "added 2", "count 2", "", "", "", "" ], cursorRow = 4 }
+                        { rows = Array.map String.trimRight (screenRows { columns = 20, rows = 8 } bytes)
+                        , cursorRow = (Vt.cursorOf (feedTerm { columns = 20, rows = 8 } bytes)).y
+                        }
+                )
+    , Test.test "reads already waiting are taken together, and drawn as one frame" <| \_ ->
+        runToEnd size20x4 [ Burst [ "a", "a", "a" ], Typed "q" ] (counter { placement = TermUi.Alternate, mouseAfter = 99, takeCtrlC = False })
+            |> Task.map (\r -> Expect.equal { answer = 3, frames = 2 } { answer = r.answer, frames = frames r.outs })
+    , Test.test "each key in a read is handled against the view the one before it left" <| \_ ->
+        Source.new
+            |> Task.andThen
+                (\out ->
+                    Loop.run (fakeDevice size20x4 [ Typed "\u{001B}[B\u{000D}" ] out) picker
+                        |> Task.map (\answer -> Expect.equal 1 answer)
+                )
+            |> Task.mapError never
+    , Test.test "the alternate screen is entered, drawn, and left at the end" <| \_ ->
+        runToEnd size20x4 [ Typed "a", Typed "q" ] (counter { placement = TermUi.Alternate, mouseAfter = 99, takeCtrlC = False })
+            |> Task.map
+                (\r ->
+                    let
+                        bytes =
+                            written r.outs
+                    in
+                    Expect.equal { enters = True, leaves = True, answer = 1 }
+                        { enters = String.contains "\u{001B}[?1049h" bytes, leaves = String.endsWith "\u{001B}[?1049l" bytes, answer = r.answer }
+                )
+    , Test.test "Ctrl-C that nothing takes puts the terminal back and exits with 130" <| \_ ->
+        runToExit size20x4 [ Typed "a", Typed "\u{0003}" ] (counter { placement = TermUi.Alternate, mouseAfter = 99, takeCtrlC = False })
+            |> Task.map
+                (\outs ->
+                    Expect.equal { exit = Just (Exited 130), unraw = True, restored = True }
+                        { exit = Array.last outs
+                        , unraw = Array.member Unraw outs
+                        , restored = String.endsWith "\u{001B}[?1049l" (written outs)
+                        }
+                )
+    , Test.test "Ctrl-C the program takes is its own" <| \_ ->
+        runToEnd size20x4 [ Typed "\u{0003}", Typed "q" ] (counter { placement = TermUi.Alternate, mouseAfter = 99, takeCtrlC = True })
+            |> Task.map (\r -> Expect.equal 1 r.answer)
+    , Test.test "Ctrl-Z suspends, and the screen is drawn again from nothing after" <| \_ ->
+        runToEnd size20x4 [ Typed "\u{001A}", Typed "q" ] (counter { placement = TermUi.Alternate, mouseAfter = 99, takeCtrlC = False })
+            |> Task.map
+                (\r ->
+                    let
+                        afterSuspend =
+                            Array.foldl
+                                (\o acc ->
+                                    if o == Suspended then
+                                        { seen = True, text = "" }
+
+                                    else if acc.seen then
+                                        { acc | text = acc.text ++ written [ o ] }
+
+                                    else
+                                        acc
+                                )
+                                { seen = False, text = "" }
+                                r.outs
+                    in
+                    Expect.equal { suspended = True, entersAgain = True, clears = True }
+                        { suspended = afterSuspend.seen
+                        , entersAgain = String.contains "\u{001B}[?1049h" afterSuspend.text
+                        , clears = String.contains "\u{001B}[J" afterSuspend.text
+                        }
+                )
+    , Test.test "a resize draws the frame again from nothing, at the new size" <| \_ ->
+        runToEnd size20x4 [ Typed "a", NewSize { columns = 12, rows = 2 }, Typed "q" ] (counter { placement = TermUi.Alternate, mouseAfter = 99, takeCtrlC = False })
+            |> Task.map
+                (\r ->
+                    Expect.equal { rows = [ "count 1", "" ], resizedFrameWrites = True }
+                        { rows = screenRows { columns = 12, rows = 2 } (String.join "" (Array.dropLast 1 (String.split "\u{001B}[?1049l" (written r.outs))))
+                        , resizedFrameWrites = String.contains "count 1" (Maybe.withDefault "" (Array.get 3 (String.split "\u{001B}[?2026h" (written r.outs))))
+                        }
+                )
+    , Test.test "the view's mouse mode is set when it changes, and the restore bytes follow it" <| \_ ->
+        runToEnd size20x4 [ Typed "a", Typed "q" ] (counter { placement = TermUi.Alternate, mouseAfter = 1, takeCtrlC = False })
+            |> Task.map
+                (\r ->
+                    Expect.equal { set = True, restoreUndoes = True }
+                        { set = String.contains "\u{001B}[?1000;1002;1006h" (written r.outs)
+                        , restoreUndoes =
+                            Array.any
+                                (\o ->
+                                    when o is
+                                        RestoreBytes b ->
+                                            String.contains "\u{001B}[?1000;1002;1006l" b
+
+                                        _ ->
+                                            False
+                                )
+                                r.outs
+                        }
+                )
+    ]

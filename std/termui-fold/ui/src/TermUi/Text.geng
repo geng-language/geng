@@ -1,0 +1,188 @@
+module TermUi.Text exposing (rowsOf)
+
+{-| Text broken into rows: at each new line, and, when wrapping, at spaces
+so that no row is wider than the room. Not exposed.
+-}
+
+import Ansi.Style
+import TermUi.Internal exposing (Span)
+import TermUi.Screen.Buffer as Buffer
+
+
+type Token
+    = Word Span
+    | Space Span
+    | Break
+
+
+{-| The rows of these spans. With a width, words are wrapped at spaces, a
+word wider than the width is broken where it must be, and the spaces a
+row is wrapped at are dropped, so no wrapped row starts with one; spaces
+after a new line, or at the start, are kept. Without one, only a new line starts a
+row. Each row is its spans, in order. -}
+rowsOf : Maybe Int -> Array Span -> Array (Array Span)
+rowsOf wrapWidth spans =
+    let
+        tokens =
+            Array.flatten (Array.map tokensOf spans)
+    in
+    when wrapWidth is
+        Nothing ->
+            let
+                done =
+                    Array.foldl
+                        (\token acc ->
+                            when token is
+                                Break ->
+                                    { rows = Array.pushLast acc.current acc.rows, current = [] }
+
+                                Word s ->
+                                    { acc | current = Array.pushLast s acc.current }
+
+                                Space s ->
+                                    { acc | current = Array.pushLast s acc.current }
+                        )
+                        { rows = [], current = [] }
+                        tokens
+            in
+            Array.pushLast done.current done.rows
+
+        Just width ->
+            let
+                room =
+                    max 1 width
+
+                done =
+                    Array.foldl (wrapToken room) { rows = [], current = [], used = 0 } tokens
+            in
+            Array.pushLast done.current done.rows
+
+
+type alias Wrapping =
+    { rows : Array (Array Span), current : Array Span, used : Int }
+
+
+wrapToken : Int -> Token -> Wrapping -> Wrapping
+wrapToken room token acc =
+    when token is
+        Break ->
+            { rows = Array.pushLast acc.current acc.rows, current = [], used = 0 }
+
+        Space s ->
+            let
+                w =
+                    Buffer.measure s.text
+            in
+            if acc.used + w > room then
+                { rows = Array.pushLast acc.current acc.rows, current = [], used = 0 }
+
+            else
+                { acc | current = Array.pushLast s acc.current, used = acc.used + w }
+
+        Word s ->
+            let
+                w =
+                    Buffer.measure s.text
+            in
+            if acc.used + w <= room then
+                { acc | current = Array.pushLast s acc.current, used = acc.used + w }
+
+            else if acc.used > 0 then
+                wrapToken room token { rows = Array.pushLast acc.current acc.rows, current = [], used = 0 }
+
+            else
+                breakWord room s acc
+
+
+{-| A word wider than the room, on a row of its own, broken into pieces as
+wide as the room allows. -}
+breakWord : Int -> Span -> Wrapping -> Wrapping
+breakWord room s acc =
+    Array.foldl
+        (\c state ->
+            let
+                piece =
+                    String.fromChar c
+
+                w =
+                    Buffer.measure piece
+            in
+            if state.used + w > room && state.used > 0 then
+                { rows = Array.pushLast state.current state.rows, current = [ { text = piece, style = s.style } ], used = w }
+
+            else
+                { state | current = appendText s.style piece state.current, used = state.used + w }
+        )
+        acc
+        (String.toArray s.text)
+
+
+{-| Text added to a row, joined to its last span when that has the same
+style. -}
+appendText : Ansi.Style.Style -> String -> Array Span -> Array Span
+appendText style piece current =
+    when Array.last current is
+        Just lastSpan ->
+            if lastSpan.style == style then
+                Array.pushLast { text = lastSpan.text ++ piece, style = style } (Array.dropLast 1 current)
+
+            else
+                Array.pushLast { text = piece, style = style } current
+
+        Nothing ->
+            [ { text = piece, style = style } ]
+
+
+{-| A span's words, its runs of spaces, and a break for each new line. -}
+tokensOf : Span -> Array Token
+tokensOf s =
+    let
+        segments =
+            String.split "\n" s.text
+    in
+    Array.flatten
+        (Array.indexedMap
+            (\i segment ->
+                if i == 0 then
+                    wordsOf s.style segment
+
+                else
+                    Array.pushFirst Break (wordsOf s.style segment)
+            )
+            segments
+        )
+
+
+wordsOf : Ansi.Style.Style -> String -> Array Token
+wordsOf style segment =
+    let
+        done =
+            Array.foldl
+                (\c acc ->
+                    let
+                        isSpace =
+                            c == ' '
+                    in
+                    if acc.run /= "" && isSpace /= acc.spaces then
+                        { tokens = Array.pushLast (tokenOf style acc.spaces acc.run) acc.tokens, run = String.fromChar c, spaces = isSpace }
+
+                    else
+                        { acc | run = acc.run ++ String.fromChar c, spaces = isSpace }
+                )
+                { tokens = [], run = "", spaces = False }
+                (String.toArray segment)
+    in
+    if done.run == "" then
+        done.tokens
+
+    else
+        Array.pushLast (tokenOf style done.spaces done.run) done.tokens
+
+
+tokenOf : Ansi.Style.Style -> Bool -> String -> Token
+tokenOf style spaces run =
+    if spaces then
+        Space { text = run, style = style }
+
+    else
+        Word { text = run, style = style }

@@ -1,0 +1,93 @@
+module TermUi.Internal exposing
+    ( Block
+    , Box
+    , Handlers
+    , InputConfig
+    , ListConfig
+    , Node(..)
+    , Span
+    , Ui(..)
+    )
+
+{-| What a view is made of, which `TermUi.Runtime` lays out and draws. Not
+exposed: a program builds a view with `TermUi`'s functions.
+-}
+
+import Ansi.Event exposing (KeyEvent)
+import Ansi.Style exposing (Style)
+import TermUi.Screen.Layout exposing (Constraint, Direction, Flex)
+
+
+type Ui msg
+    = Ui (Node msg)
+
+
+{-| Text in one style. -}
+type alias Span =
+    { text : String, style : Style }
+
+
+type Node msg
+    = Empty
+    | Text { spans : Array Span, wrap : Bool }
+    | Container (Box msg)
+    | Framed (Block msg)
+    | Layers (Array (Node msg))
+    | Centered { width : Int, height : Int, child : Node msg }
+    | Background { style : Style, child : Node msg }
+    | Handled (Handlers msg)
+    | ListOf (ListConfig msg)
+    | Scrolled { id : String, keep : Bool, scrollbar : Bool, child : Node msg }
+    | Field (InputConfig msg)
+
+
+type alias Box msg =
+    { direction : Direction
+    , parts : Array { constraint : Constraint, node : Node msg }
+    , spacing : Int
+    , flex : Flex
+    }
+
+
+type alias Block msg =
+    { title : Maybe String
+    , border : Bool
+    , padding : Int
+    , style : Style
+    , child : Node msg
+    }
+
+
+{-| A node's handlers: what a key does when it or something inside it has
+focus, what a click on it does, what the wheel over it does, and the id
+that lets it have focus. -}
+type alias Handlers msg =
+    { focusable : Maybe String
+    , onKey : Maybe (KeyEvent -> Maybe msg)
+    , onClick : Maybe msg
+    , onScroll : Maybe (Int -> msg)
+    , child : Node msg
+    }
+
+
+type alias ListConfig msg =
+    { id : String
+    , keep : Bool
+    , items : Array (Node msg)
+    , selected : Maybe Int
+    , onSelect : Maybe (Int -> msg)
+    , onActivate : Maybe (Int -> msg)
+    , highlight : Style
+    , scrollbar : Bool
+    }
+
+
+type alias InputConfig msg =
+    { id : String
+    , keep : Bool
+    , value : String
+    , placeholder : String
+    , onInput : String -> msg
+    , onSubmit : Maybe msg
+    , style : Style
+    }

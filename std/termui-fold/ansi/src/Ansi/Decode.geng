@@ -1,0 +1,1735 @@
+module Ansi.Decode exposing
+    ( Decoder
+    , MouseFormat(..)
+    , Options
+    , Wait(..)
+    , defaultOptions
+    , feed
+    , flush
+    , new
+    , options
+    , pending
+    , setOptions
+    , waitMilliseconds
+    )
+
+{-| Read what a terminal sends a program: bytes in, `Ansi.Event`s out.
+
+A read from a terminal can end in the middle of a sequence, so the decoder
+keeps what it has not finished and puts it in front of the next bytes it is
+fed. It has no clock. When it holds something, `pending` says how long the
+program should wait for more before calling `flush`, which decodes what is
+held as best it can.
+
+The waiting is the loop's (geng-lang's `docs/m4-terminal.md` §TU19).
+
+## Which key, where two send the same bytes
+
+The older encodings send the same bytes for some keys. The decoder gives:
+
+- `0D`: Enter, never ctrl+M or the keypad's Enter;
+- `09`: Tab, never ctrl+I;
+- a lone `1B`: Escape, never ctrl+[ or ctrl+3;
+- `00`: ctrl+Space, never ctrl+2 or ctrl+@;
+- `ESC ESC`: alt+Escape, and `ESC 7F` alt+Backspace; with
+  `modifyOtherKeys`, ctrl+alt+3 and ctrl+alt+8;
+- `7F`: Backspace, and `08` ctrl+H; with DECBKM set (`backarrow`), `08` is
+  Backspace and `7F` ctrl+Backspace;
+- `1C` to `1F`: ctrl with `\`, `]`, `6` and `/`;
+- the cursor keys and the keypad's with num lock off: the cursor keys;
+- `CSI 28 ~` and `CSI 29 ~`: F15 and F16, never Help and Menu.
+
+Every key the decoder gives sends the bytes it was decoded from, so a program
+that asks "which key sends these bytes" gets a true answer. Only kitty's
+keyboard protocol with "report all keys as escape codes" (flag 8) tells
+every key apart.
+
+## Replies
+
+The answers to `Ansi.Probe`'s queries come out as `Reply`s. Any other OSC,
+DCS, APC, PM or SOS string comes out whole as `NotDecoded` with `NotKnown`,
+so that none of its bytes is taken for a key.
+
+`CSI r ; c R` is the cursor's position, except `CSI 1 ; m R`, which xterm
+also sends for F3 with a modifier. That is read as a position only while
+the options' `expectPosition` is set, which a program sets when it has
+asked for one, and as F3 otherwise.
+
+@docs Decoder, new, Options, defaultOptions, MouseFormat, options, setOptions
+
+## Decoding
+@docs feed, flush, pending, Wait, waitMilliseconds
+
+-}
+
+import Ansi.Event exposing (Action(..), Event(..), Key(..), KeyEvent, KeypadKey(..), MediaKey(..), ModifierKey(..), Mods, MouseAction(..), MouseButton(..), MouseEvent, Reply(..), Rgb, Scheme(..), Slot(..), Why(..), noMods)
+import Bitwise
+import Bytes exposing (Bytes)
+import UInt8
+
+
+{-| What has been read and not yet decoded, and the modes it is read in. -}
+type Decoder
+    = Decoder State
+
+
+type alias State =
+    { options : Options
+    , held : Bytes
+    , paste : Maybe (Array Bytes)
+    }
+
+
+{-| The terminal's modes that change what its bytes mean. The program set
+them, so it knows them.
+
+- `backarrow`: DECBKM (mode 67), which swaps what Backspace and
+  ctrl+Backspace send.
+- `modifyOtherKeys`: xterm's `modifyOtherKeys` at 2 (`CSI > 4 ; 2 m`).
+  alt with Escape or Backspace then sends `CSI 27 ; … ~`, so `ESC ESC`
+  and `ESC 7F` are ctrl+alt+3 and ctrl+alt+8.
+- `kittyFlags`: the flags of kitty's keyboard protocol the program pushed,
+  0 when it pushed none. With any set, a lone ESC is never the Escape key,
+  so the decoder waits for the rest of a sequence the long time.
+- `mouse`: the format mouse reports come in: X10's bytes when the program
+  set none of 1005, 1006, 1015 and 1016.
+- `expectPosition`: the program asked for the cursor's position (CPR) and
+  has not had it yet, so `CSI 1 ; c R` is a position and not F3.
+
+-}
+type alias Options =
+    { backarrow : Bool
+    , modifyOtherKeys : Bool
+    , kittyFlags : Int
+    , mouse : MouseFormat
+    , expectPosition : Bool
+    }
+
+
+{-| The mouse reports' format: X10's bytes, X10's in UTF-8 (1005), SGR
+(1006), urxvt's (1015), or SGR in pixels (1016). -}
+type MouseFormat
+    = MouseX10
+    | MouseUtf8
+    | MouseSgr
+    | MouseUrxvt
+    | MouseSgrPixels
+
+
+{-| A terminal as it starts: no DECBKM, no `modifyOtherKeys`, no kitty
+flags, SGR mouse reports, no position asked for. -}
+defaultOptions : Options
+defaultOptions =
+    { backarrow = False
+    , modifyOtherKeys = False
+    , kittyFlags = 0
+    , mouse = MouseSgr
+    , expectPosition = False
+    }
+
+
+{-| A decoder holding nothing. -}
+new : Options -> Decoder
+new opts =
+    Decoder { options = opts, held = Bytes.empty, paste = Nothing }
+
+
+{-| The modes a decoder reads in. -}
+options : Decoder -> Options
+options (Decoder s) =
+    s.options
+
+
+{-| Read in other modes from now on, as when the program has just set them. -}
+setOptions : Options -> Decoder -> Decoder
+setOptions opts (Decoder s) =
+    Decoder { s | options = opts }
+
+
+{-| How long to wait for more bytes before calling `flush`.
+
+- `Short`: the decoder holds a lone ESC, or ESC and the byte that begins a
+  sequence. If nothing more comes soon, it was a key: Escape, or alt and a
+  key.
+- `Long`: the decoder holds a sequence that has begun, a paste, or part of
+  a character. The rest comes within a round trip of the link even when
+  ssh splits it (§TU19.3), so it is not given up soon.
+
+-}
+type Wait
+    = Short
+    | Long
+
+
+{-| The waits, in milliseconds: 50 and 1000 (geng-lang Dgmk120). A program
+may wait other times. -}
+waitMilliseconds : Wait -> Int
+waitMilliseconds wait =
+    when wait is
+        Short ->
+            50
+
+        Long ->
+            1000
+
+
+{-| Decode bytes the terminal sent, after what the decoder held. -}
+feed : Bytes -> Decoder -> { decoder : Decoder, events : Array Event }
+feed bytes (Decoder s) =
+    let
+        buf =
+            if Bytes.isEmpty s.held then
+                bytes
+
+            else
+                Bytes.flatten [ s.held, bytes ]
+    in
+    when s.paste is
+        Just pieces ->
+            inPaste s.options buf 0 pieces []
+
+        Nothing ->
+            run s.options buf 0 []
+
+
+{-| Decode what the decoder holds, now that no more is coming for it. -}
+flush : Decoder -> { decoder : Decoder, events : Array Event }
+flush (Decoder s) =
+    let
+        events =
+            when s.paste is
+                Just pieces ->
+                    [ NotDecoded { bytes = Bytes.flatten ([ pasteStart ] ++ pieces ++ [ s.held ]), why = Unfinished } ]
+
+                Nothing ->
+                    if Bytes.isEmpty s.held then
+                        []
+
+                    else
+                        flushHeld s.options s.held
+    in
+    { decoder = Decoder { options = s.options, held = Bytes.empty, paste = Nothing }, events = events }
+
+
+{-| Whether the decoder holds anything, and if so, how long to wait for the
+rest before calling `flush`. -}
+pending : Decoder -> Maybe Wait
+pending (Decoder s) =
+    when s.paste is
+        Just _ ->
+            Just Long
+
+        Nothing ->
+            if Bytes.isEmpty s.held then
+                Nothing
+
+            else if s.options.kittyFlags == 0 && waitsShort s.held then
+                Just Short
+
+            else
+                Just Long
+
+
+waitsShort : Bytes -> Bool
+waitsShort held =
+    let
+        n =
+            Bytes.length held
+
+        b1 =
+            at held 1
+    in
+    at held 0 == esc && (n == 1 || (n == 2 && isIntroducer b1) || b1 >= 0x80)
+
+
+isIntroducer : Int -> Bool
+isIntroducer b =
+    b == 0x5B || b == 0x4F || isStringIntroducer b
+
+
+{-| DCS, OSC, APC, SOS and PM. -}
+isStringIntroducer : Int -> Bool
+isStringIntroducer b =
+    b == 0x50 || b == 0x5D || b == 0x5F || b == 0x58 || b == 0x5E
+
+
+flushHeld : Options -> Bytes -> Array Event
+flushHeld opts held =
+    let
+        n =
+            Bytes.length held
+
+        b1 =
+            at held 1
+    in
+    if at held 0 /= esc then
+        [ NotDecoded { bytes = held, why = Unfinished } ]
+
+    else if n == 1 then
+        [ Key (keyEvent Escape noMods) ]
+
+    else if n == 2 && b1 >= 0x20 && b1 < 0x7F then
+        [ Key (printable b1 altMods) ]
+
+    else if b1 >= 0x80 then
+        [ Key (keyEvent Escape noMods), NotDecoded { bytes = Bytes.slice 1 n held, why = Unfinished } ]
+
+    else
+        [ NotDecoded { bytes = held, why = Unfinished } ]
+
+
+-- THE LOOP
+
+
+type Step
+    = Took { next : Int, event : Event }
+    | NeedMore
+    | BeginPaste Int
+
+
+run : Options -> Bytes -> Int -> Array Event -> { decoder : Decoder, events : Array Event }
+run opts buf i events =
+    let
+        len =
+            Bytes.length buf
+    in
+    if i >= len then
+        done opts Bytes.empty Nothing events
+
+    else
+        when one opts buf i is
+            Took t ->
+                run opts buf t.next (push t.event events)
+
+            NeedMore ->
+                done opts (Bytes.slice i len buf) Nothing events
+
+            BeginPaste next ->
+                inPaste opts buf next [] events
+
+
+done : Options -> Bytes -> Maybe (Array Bytes) -> Array Event -> { decoder : Decoder, events : Array Event }
+done opts held paste events =
+    { decoder = Decoder { options = opts, held = held, paste = paste }, events = events }
+
+
+{-| An event after the others; bytes that are not UTF-8 are joined to any
+just before them, so that a run of them is one event. -}
+push : Event -> Array Event -> Array Event
+push event events =
+    when event is
+        NotDecoded new_ ->
+            if new_.why == NotUtf8 then
+                when Array.last events is
+                    Just (NotDecoded old) ->
+                        if old.why == NotUtf8 then
+                            Array.set (Array.length events - 1) (NotDecoded { bytes = Bytes.flatten [ old.bytes, new_.bytes ], why = NotUtf8 }) events
+
+                        else
+                            Array.pushLast event events
+
+                    _ ->
+                        Array.pushLast event events
+
+            else
+                Array.pushLast event events
+
+        _ ->
+            Array.pushLast event events
+
+
+one : Options -> Bytes -> Int -> Step
+one opts buf i =
+    let
+        b =
+            at buf i
+    in
+    if b == esc then
+        escape opts buf i
+
+    else if b < 0x20 || b == 0x7F then
+        Took { next = i + 1, event = Key (control opts b) }
+
+    else if b < 0x80 then
+        Took { next = i + 1, event = Key (printable b noMods) }
+
+    else
+        when utf8 buf i is
+            Complete c ->
+                Took { next = i + c.length, event = Key (printable c.code noMods) }
+
+            Partial ->
+                NeedMore
+
+            Invalid ->
+                Took { next = i + 1, event = NotDecoded { bytes = Bytes.slice i (i + 1) buf, why = NotUtf8 } }
+
+
+-- PASTE
+
+
+pasteStart : Bytes
+pasteStart =
+    Bytes.fromString "\u{001B}[200~"
+
+
+pasteEnd : Array Int
+pasteEnd =
+    [ 0x1B, 0x5B, 0x32, 0x30, 0x31, 0x7E ]
+
+
+{-| Inside a paste, from `start`: look for its end, and keep any bytes at the
+end of `buf` that could be the start of it. -}
+inPaste : Options -> Bytes -> Int -> Array Bytes -> Array Event -> { decoder : Decoder, events : Array Event }
+inPaste opts buf start pieces events =
+    let
+        len =
+            Bytes.length buf
+    in
+    when findPasteEnd buf start len is
+        Just k ->
+            run opts buf (k + 6) (push (Paste (Bytes.flatten (Array.pushLast (Bytes.slice start k buf) pieces))) events)
+
+        Nothing ->
+            let
+                keep =
+                    partialEnd buf len 5
+            in
+            done opts (Bytes.slice (len - keep) len buf) (Just (Array.pushLast (Bytes.slice start (len - keep) buf) pieces)) events
+
+
+findPasteEnd : Bytes -> Int -> Int -> Maybe Int
+findPasteEnd buf i len =
+    let
+        -- the next byte that could be an ESC: everything from 0x1C up is not
+        j =
+            Bytes.spanWithin 0x1C 0xFF i len buf
+    in
+    if j + 6 > len then
+        Nothing
+
+    else if matchesAt buf j pasteEnd 0 then
+        Just j
+
+    else
+        findPasteEnd buf (j + 1) len
+
+
+matchesAt : Bytes -> Int -> Array Int -> Int -> Bool
+matchesAt buf i want k =
+    when Array.get k want is
+        Nothing ->
+            True
+
+        Just w ->
+            at buf (i + k) == w && matchesAt buf i want (k + 1)
+
+
+{-| How many bytes at the end of `buf`, at most `k`, are the start of the
+paste's end. -}
+partialEnd : Bytes -> Int -> Int -> Int
+partialEnd buf len k =
+    if k <= 0 then
+        0
+
+    else if len >= k && matchesAt (Bytes.slice (len - k) len buf) 0 (Array.takeFirst k pasteEnd) 0 then
+        k
+
+    else
+        partialEnd buf len (k - 1)
+
+
+-- ESC
+
+
+escape : Options -> Bytes -> Int -> Step
+escape opts buf i =
+    let
+        len =
+            Bytes.length buf
+
+        c =
+            at buf (i + 1)
+    in
+    if i + 1 >= len then
+        NeedMore
+
+    else if c == 0x5B then
+        csi opts buf i
+
+    else if c == 0x4F then
+        ss3 buf i
+
+    else if isStringIntroducer c then
+        stringSequence buf i
+
+    else if c == esc then
+        if opts.modifyOtherKeys then
+            Took { next = i + 2, event = Key (keyEvent (Character '3') ctrlAltMods) }
+
+        else
+            Took { next = i + 2, event = Key (keyEvent Escape altMods) }
+
+    else if c == 0x7F && opts.modifyOtherKeys then
+        Took { next = i + 2, event = Key (keyEvent (Character '8') ctrlAltMods) }
+
+    else if c < 0x20 || c == 0x7F then
+        -- DECBKM swaps Backspace's own two forms only; with alt, `ESC 7F`
+        -- is alt+Backspace and `ESC 08` alt+ctrl+H either way
+        Took { next = i + 2, event = Key (withAlt (control { opts | backarrow = False } c)) }
+
+    else if c < 0x80 then
+        Took { next = i + 2, event = Key (printable c altMods) }
+
+    else
+        when utf8 buf (i + 1) is
+            Complete ch ->
+                Took { next = i + 1 + ch.length, event = Key (printable ch.code altMods) }
+
+            Partial ->
+                NeedMore
+
+            Invalid ->
+                Took { next = i + 1, event = Key (keyEvent Escape noMods) }
+
+
+{-| An OSC, DCS, APC, SOS or PM string, to BEL or ST. When the buffer ends
+just after its introducer, it may instead be alt and a key (`ESC P` is
+alt+P), and the short wait decides. -}
+stringSequence : Bytes -> Int -> Step
+stringSequence buf i =
+    let
+        len =
+            Bytes.length buf
+    in
+    if i + 2 >= len then
+        NeedMore
+
+    else
+        stringEnd buf i (i + 2) len
+
+
+stringEnd : Bytes -> Int -> Int -> Int -> Step
+stringEnd buf i j len =
+    let
+        k =
+            Bytes.spanWithin 0x1C 0xFF j len buf
+
+        b =
+            at buf k
+    in
+    if k >= len then
+        NeedMore
+
+    else if b == 0x07 then
+        Took { next = k + 1, event = stringEvent buf i k (k + 1) }
+
+    else if b == esc then
+        if k + 1 >= len then
+            NeedMore
+
+        else if at buf (k + 1) == 0x5C then
+            Took { next = k + 2, event = stringEvent buf i k (k + 2) }
+
+        else
+            Took { next = k, event = NotDecoded { bytes = Bytes.slice i k buf, why = Malformed } }
+
+    else
+        stringEnd buf i (k + 1) len
+
+
+{-| A whole string, from its ESC at `i` to its terminator at `k`, ending
+before `next`: a reply where it is one, or the bytes as they came. -}
+stringEvent : Bytes -> Int -> Int -> Int -> Event
+stringEvent buf i k next =
+    let
+        content =
+            Bytes.slice (i + 2) k buf
+
+        reply =
+            when at buf (i + 1) is
+                0x5D ->
+                    Maybe.andThen oscReply (Bytes.toString content)
+
+                0x50 ->
+                    Maybe.andThen dcsReply (Bytes.toString content)
+
+                _ ->
+                    Nothing
+    in
+    when reply is
+        Just r ->
+            Reply r
+
+        Nothing ->
+            NotDecoded { bytes = Bytes.slice i next buf, why = NotKnown }
+
+
+{-| OSC 10, 11 and 12's answers, `10;rgb:…`, and OSC 4's, `4;n;rgb:…`. -}
+oscReply : String -> Maybe Reply
+oscReply text =
+    let
+        colorOf slot spec =
+            Maybe.map (\c -> ColorIs { slot = slot, color = c }) (rgbOf spec)
+    in
+    when String.split ";" text is
+        [ "10", spec ] ->
+            colorOf ForegroundSlot spec
+
+        [ "11", spec ] ->
+            colorOf BackgroundSlot spec
+
+        [ "12", spec ] ->
+            colorOf CursorSlot spec
+
+        [ "4", n, spec ] ->
+            when String.toInt n is
+                Just index ->
+                    if index >= 0 && index <= 255 then
+                        colorOf (PaletteSlot index) spec
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| `rgb:R/G/B`, each 1 to 4 hex digits, scaled to 8 bits. -}
+rgbOf : String -> Maybe Rgb
+rgbOf spec =
+    if String.startsWith "rgb:" spec then
+        when Array.map channel (String.split "/" (String.dropFirst 4 spec)) is
+            [ Just r, Just g, Just b ] ->
+                Just { red = r, green = g, blue = b }
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| One channel's 1 to 4 hex digits, scaled to 0–255 and rounded. -}
+channel : String -> Maybe Int
+channel hex =
+    let
+        n =
+            String.count hex
+
+        most =
+            Bitwise.shiftLeftBy (4 * n) 1 - 1
+
+        value =
+            Array.foldl (\c acc -> Maybe.map2 (\a d -> a * 16 + d) acc (hexValue c)) (Just 0) (String.toArray hex)
+    in
+    if n < 1 || n > 4 then
+        Nothing
+
+    else
+        Maybe.map (\v -> (v * 255 + most // 2) // most) value
+
+
+hexValue : Char -> Maybe Int
+hexValue c =
+    let
+        n =
+            Char.toCode c
+    in
+    if n >= 0x30 && n <= 0x39 then
+        Just (n - 0x30)
+
+    else if n >= 0x41 && n <= 0x46 then
+        Just (n - 0x37)
+
+    else if n >= 0x61 && n <= 0x66 then
+        Just (n - 0x57)
+
+    else
+        Nothing
+
+
+{-| XTVERSION's answer, `>|name and version`. -}
+dcsReply : String -> Maybe Reply
+dcsReply text =
+    if String.startsWith ">|" text then
+        Just (Version (String.dropFirst 2 text))
+
+    else
+        Nothing
+
+
+-- CSI
+
+
+csi : Options -> Bytes -> Int -> Step
+csi opts buf i =
+    let
+        len =
+            Bytes.length buf
+
+        j =
+            i + 2
+    in
+    if j >= len then
+        NeedMore
+
+    else if at buf j == 0x4D && (opts.mouse == MouseX10 || opts.mouse == MouseUtf8) then
+        x10Mouse opts buf i (j + 1)
+
+    else
+        let
+            p =
+                Bytes.spanWithin 0x30 0x3F j len buf
+
+            q =
+                Bytes.spanWithin 0x20 0x2F p len buf
+
+            final =
+                at buf q
+        in
+        if q - i > 256 then
+            Took { next = q, event = NotDecoded { bytes = Bytes.slice i q buf, why = TooLong } }
+
+        else if q >= len then
+            NeedMore
+
+        else if final < 0x40 || final > 0x7E then
+            if q == j then
+                Took { next = j, event = Key (printable 0x5B altMods) }
+
+            else
+                Took { next = q, event = NotDecoded { bytes = Bytes.slice i q buf, why = Malformed } }
+
+        else
+            let
+                whole =
+                    Bytes.slice i (q + 1) buf
+
+                notKnown =
+                    Took { next = q + 1, event = NotDecoded { bytes = whole, why = NotKnown } }
+            in
+            if q == p + 1 && at buf p == 0x24 && final == 0x79 then
+                -- DECRQM's answer, `CSI ? n ; s $ y`
+                when parseParams buf j p is
+                    Just parsed ->
+                        if Array.length parsed.params == 2 && (parsed.private == 0 || parsed.private == 0x3F) then
+                            Took { next = q + 1, event = Reply (ModeState { mode = param 0 parsed.params, private = parsed.private == 0x3F, state = param 1 parsed.params }) }
+
+                        else
+                            notKnown
+
+                    Nothing ->
+                        notKnown
+
+            else if q /= p then
+                notKnown
+
+            else
+                when parseParams buf j p is
+                    Nothing ->
+                        notKnown
+
+                    Just parsed ->
+                        if parsed.private == 0 && final == 0x7E && param 0 parsed.params == 200 && Array.length parsed.params == 1 then
+                            BeginPaste (q + 1)
+
+                        else
+                            when csiEvent opts parsed.private parsed.params final is
+                                Just event ->
+                                    Took { next = q + 1, event = event }
+
+                                Nothing ->
+                                    notKnown
+
+
+csiEvent : Options -> Int -> Array (Array Int) -> Int -> Maybe Event
+csiEvent opts private params final =
+    let
+        count =
+            Array.length params
+
+        p0 =
+            param 0 params
+
+        modsAt1 =
+            modsOf (param 1 params)
+
+        actionAt1 =
+            actionOf (sub 1 1 params)
+
+        -- `CSI A` or `CSI 1 ; m A`, with kitty's `: event` on m
+        letterKey key =
+            if count == 0 || (count <= 2 && (p0 == 1 || p0 == -1)) then
+                Just (Key (withAction actionAt1 (keyEvent key modsAt1)))
+
+            else
+                Nothing
+    in
+    if private == 0x3C then
+        if (final == 0x4D || final == 0x6D) && count == 3 then
+            sgrMouse opts p0 (param 1 params) (param 2 params) (final == 0x6D)
+
+        else
+            Nothing
+
+    else if private == 0x3F then
+        when final is
+            0x63 ->
+                Just (Reply (PrimaryAttributes (Array.map (\ps -> Maybe.withDefault -1 (Array.first ps)) params)))
+
+            0x75 ->
+                if count == 1 && p0 >= 0 then
+                    Just (Reply (KittyFlags p0))
+
+                else
+                    Nothing
+
+            0x6E ->
+                if count == 2 && p0 == 997 && param 1 params == 1 then
+                    Just (Reply (ColorScheme Dark))
+
+                else if count == 2 && p0 == 997 && param 1 params == 2 then
+                    Just (Reply (ColorScheme Light))
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+    else if private == 0x3E then
+        if final == 0x63 then
+            Just (Reply (SecondaryAttributes (Array.map (\ps -> Maybe.withDefault -1 (Array.first ps)) params)))
+
+        else
+            Nothing
+
+    else if private /= 0 then
+        Nothing
+
+    else
+        when final is
+            0x7E ->
+                if p0 == 27 && count == 3 then
+                    Maybe.map (\key -> Key key) (codeKey (param 2 params) modsAt1 Pressed [])
+
+                else
+                    Maybe.map (\key -> Key (withAction actionAt1 (keyEvent key modsAt1))) (tildeKey p0)
+
+            0x75 ->
+                kittyKey params
+
+            0x41 ->
+                letterKey Up
+
+            0x42 ->
+                letterKey Down
+
+            0x43 ->
+                letterKey Right
+
+            0x44 ->
+                letterKey Left
+
+            0x45 ->
+                letterKey (Keypad KpBegin)
+
+            0x46 ->
+                letterKey End
+
+            0x48 ->
+                letterKey Home
+
+            0x50 ->
+                letterKey (F 1)
+
+            0x51 ->
+                letterKey (F 2)
+
+            0x53 ->
+                letterKey (F 4)
+
+            0x52 ->
+                -- CPR, `CSI r ; c R`, or xterm's F3 with a modifier,
+                -- `CSI 1 ; m R`, which only `expectPosition` tells apart
+                if count == 2 && p0 >= 1 && param 1 params >= 1 && (p0 /= 1 || opts.expectPosition) then
+                    Just (Reply (Position { row = p0 - 1, column = param 1 params - 1 }))
+
+                else
+                    letterKey (F 3)
+
+            0x74 ->
+                if count == 3 && p0 == 4 then
+                    Just (Reply (TextAreaPixels { height = param 1 params, width = param 2 params }))
+
+                else if count == 3 && p0 == 6 then
+                    Just (Reply (CellPixels { height = param 1 params, width = param 2 params }))
+
+                else if count == 3 && p0 == 8 then
+                    Just (Reply (TextAreaCells { rows = param 1 params, columns = param 2 params }))
+
+                else
+                    Nothing
+
+            0x5A ->
+                if count == 0 || (count <= 2 && (p0 == 1 || p0 == -1)) then
+                    let
+                        m =
+                            modsAt1
+                    in
+                    Just (Key (withAction actionAt1 (keyEvent Tab { m | shift = True })))
+
+                else
+                    Nothing
+
+            0x49 ->
+                if count == 0 then
+                    Just FocusIn
+
+                else
+                    Nothing
+
+            0x4F ->
+                if count == 0 then
+                    Just FocusOut
+
+                else
+                    Nothing
+
+            0x4D ->
+                if opts.mouse == MouseUrxvt && count == 3 then
+                    mouseEvent (p0 - 32) (param 1 params - 1) (param 2 params - 1) False True
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+
+{-| The keys `CSI n ~` names. -}
+tildeKey : Int -> Maybe Key
+tildeKey n =
+    when n is
+        1 ->
+            Just Home
+
+        2 ->
+            Just Insert
+
+        3 ->
+            Just Delete
+
+        4 ->
+            Just End
+
+        5 ->
+            Just PageUp
+
+        6 ->
+            Just PageDown
+
+        7 ->
+            Just Home
+
+        8 ->
+            Just End
+
+        11 ->
+            Just (F 1)
+
+        12 ->
+            Just (F 2)
+
+        13 ->
+            Just (F 3)
+
+        14 ->
+            Just (F 4)
+
+        15 ->
+            Just (F 5)
+
+        17 ->
+            Just (F 6)
+
+        18 ->
+            Just (F 7)
+
+        19 ->
+            Just (F 8)
+
+        20 ->
+            Just (F 9)
+
+        21 ->
+            Just (F 10)
+
+        23 ->
+            Just (F 11)
+
+        24 ->
+            Just (F 12)
+
+        25 ->
+            Just (F 13)
+
+        26 ->
+            Just (F 14)
+
+        28 ->
+            Just (F 15)
+
+        29 ->
+            Just (F 16)
+
+        31 ->
+            Just (F 17)
+
+        32 ->
+            Just (F 18)
+
+        33 ->
+            Just (F 19)
+
+        34 ->
+            Just (F 20)
+
+        42 ->
+            Just (F 21)
+
+        43 ->
+            Just (F 22)
+
+        44 ->
+            Just (F 23)
+
+        45 ->
+            Just (F 24)
+
+        46 ->
+            Just (F 25)
+
+        _ ->
+            Nothing
+
+
+{-| Kitty's `CSI code : shifted : base ; mods : event ; text u`, and
+fixterms' `CSI code ; mods u`, which is the same with fewer fields. -}
+kittyKey : Array (Array Int) -> Maybe Event
+kittyKey params =
+    let
+        code =
+            param 0 params
+
+        textCodes =
+            Maybe.withDefault [] (Array.get 2 params)
+                |> Array.keepIf (\c -> c >= 0)
+    in
+    codeKey code (modsOf (param 1 params)) (actionOf (sub 1 1 params)) textCodes
+        |> Maybe.map
+            (\k ->
+                Key
+                    { k
+                        | shifted = charOf (sub 0 1 params)
+                        , baseLayout = charOf (sub 0 2 params)
+                    }
+            )
+
+
+{-| The key a kitty or `modifyOtherKeys` code names, with its text. -}
+codeKey : Int -> Mods -> Action -> Array Int -> Maybe KeyEvent
+codeKey code mods action textCodes =
+    let
+        text =
+            String.fromArray (Array.mapAndKeepJust Char.fromCode textCodes)
+
+        named key =
+            Just { key = key, mods = mods, action = action, text = text, shifted = Nothing, baseLayout = Nothing }
+    in
+    when code is
+        9 ->
+            named Tab
+
+        13 ->
+            named Enter
+
+        27 ->
+            named Escape
+
+        127 ->
+            named Backspace
+
+        _ ->
+            if code >= 57344 && code <= 63743 then
+                Maybe.andThen named (functionalKey code)
+
+            else
+                Maybe.andThen (\c -> named (Character c)) (charOf code)
+
+
+{-| Kitty's numbers for the keys that are not characters, in the private
+use area. -}
+functionalKey : Int -> Maybe Key
+functionalKey code =
+    if code >= 57376 && code <= 57398 then
+        Just (F (code - 57376 + 13))
+
+    else
+        when code is
+            57358 ->
+                Just CapsLock
+
+            57359 ->
+                Just ScrollLock
+
+            57360 ->
+                Just NumLock
+
+            57361 ->
+                Just PrintScreen
+
+            57362 ->
+                Just Pause
+
+            57363 ->
+                Just Menu
+
+            _ ->
+                if code >= 57399 && code <= 57427 then
+                    Maybe.map Keypad (Array.get (code - 57399) keypadKeys)
+
+                else if code >= 57428 && code <= 57440 then
+                    Maybe.map Media (Array.get (code - 57428) mediaKeys)
+
+                else if code >= 57441 && code <= 57454 then
+                    Maybe.map Modifier (Array.get (code - 57441) modifierKeys)
+
+                else
+                    Nothing
+
+
+keypadKeys : Array KeypadKey
+keypadKeys =
+    [ Kp0, Kp1, Kp2, Kp3, Kp4, Kp5, Kp6, Kp7, Kp8, Kp9, KpDecimal, KpDivide, KpMultiply, KpSubtract, KpAdd, KpEnter, KpEqual, KpSeparator, KpLeft, KpRight, KpUp, KpDown, KpPageUp, KpPageDown, KpHome, KpEnd, KpInsert, KpDelete, KpBegin ]
+
+
+mediaKeys : Array MediaKey
+mediaKeys =
+    [ MediaPlay, MediaPause, MediaPlayPause, MediaReverse, MediaStop, MediaFastForward, MediaRewind, MediaTrackNext, MediaTrackPrevious, MediaRecord, VolumeDown, VolumeUp, VolumeMute ]
+
+
+modifierKeys : Array ModifierKey
+modifierKeys =
+    [ LeftShift, LeftControl, LeftAlt, LeftSuper, LeftHyper, LeftMeta, RightShift, RightControl, RightAlt, RightSuper, RightHyper, RightMeta, IsoLevel3Shift, IsoLevel5Shift ]
+
+
+-- SS3
+
+
+{-| `ESC O`, with a modifier's number before the final byte when there is
+one: the cursor keys in application mode, F1 to F4, and the keypad in
+application mode. -}
+ss3 : Bytes -> Int -> Step
+ss3 buf i =
+    let
+        len =
+            Bytes.length buf
+
+        j =
+            i + 2
+
+        d =
+            Bytes.spanWithin 0x30 0x39 j len buf
+
+        final =
+            at buf d
+    in
+    if d >= len then
+        NeedMore
+
+    else if final < 0x40 || final > 0x7E then
+        if d == j then
+            Took { next = j, event = Key (printable 0x4F altMods) }
+
+        else
+            Took { next = d, event = NotDecoded { bytes = Bytes.slice i d buf, why = Malformed } }
+
+    else
+        let
+            mods =
+                if d == j then
+                    noMods
+
+                else
+                    modsOf (digits buf j d 0)
+        in
+        when ss3Key final is
+            Just key ->
+                Took { next = d + 1, event = Key (keyEvent key mods) }
+
+            Nothing ->
+                Took { next = d + 1, event = NotDecoded { bytes = Bytes.slice i (d + 1) buf, why = NotKnown } }
+
+
+ss3Key : Int -> Maybe Key
+ss3Key final =
+    when final is
+        0x41 ->
+            Just Up
+
+        0x42 ->
+            Just Down
+
+        0x43 ->
+            Just Right
+
+        0x44 ->
+            Just Left
+
+        0x45 ->
+            Just (Keypad KpBegin)
+
+        0x46 ->
+            Just End
+
+        0x48 ->
+            Just Home
+
+        0x50 ->
+            Just (F 1)
+
+        0x51 ->
+            Just (F 2)
+
+        0x52 ->
+            Just (F 3)
+
+        0x53 ->
+            Just (F 4)
+
+        0x4D ->
+            Just (Keypad KpEnter)
+
+        0x58 ->
+            Just (Keypad KpEqual)
+
+        0x6A ->
+            Just (Keypad KpMultiply)
+
+        0x6B ->
+            Just (Keypad KpAdd)
+
+        0x6C ->
+            Just (Keypad KpSeparator)
+
+        0x6D ->
+            Just (Keypad KpSubtract)
+
+        0x6E ->
+            Just (Keypad KpDecimal)
+
+        0x6F ->
+            Just (Keypad KpDivide)
+
+        _ ->
+            if final >= 0x70 && final <= 0x79 then
+                Maybe.map Keypad (Array.get (final - 0x70) keypadKeys)
+
+            else
+                Nothing
+
+
+-- THE MOUSE
+
+
+{-| `CSI M` and three more: X10's bytes, each 32 more than the number, or
+in mode 1005 three characters of UTF-8. -}
+x10Mouse : Options -> Bytes -> Int -> Int -> Step
+x10Mouse opts buf i j =
+    let
+        len =
+            Bytes.length buf
+    in
+    if opts.mouse == MouseX10 then
+        if j + 2 >= len then
+            NeedMore
+
+        else
+            reported buf i (j + 3) (mouseEvent (at buf j - 32) (at buf (j + 1) - 33) (at buf (j + 2) - 33) False True)
+
+    else
+        when utf8 buf j is
+            Partial ->
+                NeedMore
+
+            Invalid ->
+                Took { next = j, event = NotDecoded { bytes = Bytes.slice i j buf, why = Malformed } }
+
+            Complete b ->
+                when utf8 buf (j + b.length) is
+                    Partial ->
+                        NeedMore
+
+                    Invalid ->
+                        Took { next = j + b.length, event = NotDecoded { bytes = Bytes.slice i (j + b.length) buf, why = Malformed } }
+
+                    Complete x ->
+                        when utf8 buf (j + b.length + x.length) is
+                            Partial ->
+                                NeedMore
+
+                            Invalid ->
+                                Took { next = j + b.length + x.length, event = NotDecoded { bytes = Bytes.slice i (j + b.length + x.length) buf, why = Malformed } }
+
+                            Complete y ->
+                                reported buf i (j + b.length + x.length + y.length) (mouseEvent (b.code - 32) (x.code - 33) (y.code - 33) False True)
+
+
+reported : Bytes -> Int -> Int -> Maybe Event -> Step
+reported buf i next event =
+    Took { next = next, event = Maybe.withDefault (NotDecoded { bytes = Bytes.slice i next buf, why = NotKnown }) event }
+
+
+sgrMouse : Options -> Int -> Int -> Int -> Bool -> Maybe Event
+sgrMouse opts code x y released =
+    if opts.mouse == MouseSgrPixels then
+        mouseEvent code x y released False
+
+    else
+        mouseEvent code (x - 1) (y - 1) released False
+
+
+{-| A report's button code: the button in bits 0, 1, 6 and 7, shift 4, alt
+8, ctrl 16, motion 32. In the older formats a release is button 3, which
+does not say which button. -}
+mouseEvent : Int -> Int -> Int -> Bool -> Bool -> Maybe Event
+mouseEvent code x y released legacy =
+    let
+        base =
+            Bitwise.and code 0xC3
+
+        moved =
+            Bitwise.and code 32 /= 0
+
+        mods =
+            { noMods
+                | shift = Bitwise.and code 4 /= 0
+                , alt = Bitwise.and code 8 /= 0
+                , ctrl = Bitwise.and code 16 /= 0
+            }
+
+        button =
+            when base is
+                0 ->
+                    Just LeftButton
+
+                1 ->
+                    Just MiddleButton
+
+                2 ->
+                    Just RightButton
+
+                3 ->
+                    Just NoButton
+
+                64 ->
+                    Just WheelUp
+
+                65 ->
+                    Just WheelDown
+
+                66 ->
+                    Just WheelLeft
+
+                67 ->
+                    Just WheelRight
+
+                _ ->
+                    if base >= 128 && base <= 131 then
+                        Just (OtherButton (base - 128 + 8))
+
+                    else
+                        Nothing
+
+        action =
+            if released then
+                MouseReleased
+
+            else if moved then
+                MouseMoved
+
+            else if legacy && base == 3 then
+                MouseReleased
+
+            else
+                MousePressed
+    in
+    if code < 0 || x < 0 || y < 0 then
+        Nothing
+
+    else
+        Maybe.map (\b -> Mouse { action = action, button = b, mods = mods, x = x, y = y }) button
+
+
+-- KEYS
+
+
+keyEvent : Key -> Mods -> KeyEvent
+keyEvent key mods =
+    { key = key, mods = mods, action = Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
+withAction : Action -> KeyEvent -> KeyEvent
+withAction action k =
+    { k | action = action }
+
+
+altMods : Mods
+altMods =
+    { noMods | alt = True }
+
+
+ctrlAltMods : Mods
+ctrlAltMods =
+    { noMods | alt = True, ctrl = True }
+
+
+withAlt : KeyEvent -> KeyEvent
+withAlt k =
+    let
+        m =
+            k.mods
+    in
+    { k | mods = { m | alt = True }, text = "" }
+
+
+{-| A character typed: an uppercase ASCII letter is its key with shift. No
+text with alt, ctrl or super, which kitty's protocol says keep a key from
+typing. -}
+printable : Int -> Mods -> KeyEvent
+printable code mods0 =
+    let
+        upper =
+            code >= 0x41 && code <= 0x5A
+
+        mods =
+            if upper then
+                { mods0 | shift = True }
+
+            else
+                mods0
+
+        key =
+            Character
+                (charOrReplacement
+                    (if upper then
+                        code + 0x20
+
+                     else
+                        code
+                    )
+                )
+    in
+    { key = key
+    , mods = mods
+    , action = Pressed
+    , text =
+        if mods.alt || mods.ctrl || mods.super then
+            ""
+
+        else
+            String.fromChar (charOrReplacement code)
+    , shifted = Nothing
+    , baseLayout = Nothing
+    }
+
+
+{-| A C0 control byte, or DEL, as the key that sent it. -}
+control : Options -> Int -> KeyEvent
+control opts b =
+    let
+        ctrlMods =
+            { noMods | ctrl = True }
+
+        ctrlChar c =
+            keyEvent (Character (charOrReplacement c)) ctrlMods
+    in
+    when b is
+        0x00 ->
+            ctrlChar 0x20
+
+        0x08 ->
+            if opts.backarrow then
+                keyEvent Backspace noMods
+
+            else
+                ctrlChar 0x68
+
+        0x09 ->
+            keyEvent Tab noMods
+
+        0x0D ->
+            keyEvent Enter noMods
+
+        0x1B ->
+            keyEvent Escape noMods
+
+        0x1C ->
+            ctrlChar 0x5C
+
+        0x1D ->
+            ctrlChar 0x5D
+
+        0x1E ->
+            ctrlChar 0x36
+
+        0x1F ->
+            ctrlChar 0x2F
+
+        0x7F ->
+            if opts.backarrow then
+                keyEvent Backspace ctrlMods
+
+            else
+                keyEvent Backspace noMods
+
+        _ ->
+            ctrlChar (b + 0x60)
+
+
+-- PARAMETERS
+
+
+{-| A CSI's parameters: an optional private marker (`<`, `=`, `>` or `?`),
+then numbers split by `;`, each with parts split by `:`. A part left empty
+is -1. -}
+parseParams : Bytes -> Int -> Int -> Maybe { private : Int, params : Array (Array Int) }
+parseParams buf from to =
+    let
+        first =
+            at buf from
+
+        private =
+            if from < to && first >= 0x3C && first <= 0x3F then
+                first
+
+            else
+                0
+
+        start =
+            if private == 0 then
+                from
+
+            else
+                from + 1
+    in
+    if start >= to then
+        Just { private = private, params = [] }
+
+    else
+        Maybe.map (\ps -> { private = private, params = ps }) (paramsFrom buf start to -1 [] [])
+
+
+paramsFrom : Bytes -> Int -> Int -> Int -> Array Int -> Array (Array Int) -> Maybe (Array (Array Int))
+paramsFrom buf i to number parts params =
+    if i >= to then
+        Just (Array.pushLast (Array.pushLast number parts) params)
+
+    else
+        let
+            b =
+                at buf i
+        in
+        if b >= 0x30 && b <= 0x39 then
+            let
+                n =
+                    if number < 0 then
+                        b - 0x30
+
+                    else
+                        number * 10 + (b - 0x30)
+            in
+            if n > 1000000000 then
+                Nothing
+
+            else
+                paramsFrom buf (i + 1) to n parts params
+
+        else if b == 0x3A then
+            paramsFrom buf (i + 1) to -1 (Array.pushLast number parts) params
+
+        else if b == 0x3B then
+            paramsFrom buf (i + 1) to -1 [] (Array.pushLast (Array.pushLast number parts) params)
+
+        else
+            Nothing
+
+
+param : Int -> Array (Array Int) -> Int
+param n params =
+    sub n 0 params
+
+
+sub : Int -> Int -> Array (Array Int) -> Int
+sub n k params =
+    Array.get n params
+        |> Maybe.andThen (Array.get k)
+        |> Maybe.withDefault -1
+
+
+digits : Bytes -> Int -> Int -> Int -> Int
+digits buf i to n =
+    if i >= to || n > 100000 then
+        n
+
+    else
+        digits buf (i + 1) to (n * 10 + (at buf i - 0x30))
+
+
+{-| xterm's and kitty's modifier number: 1 more than the bits shift 1, alt
+2, ctrl 4, super 8, hyper 16, meta 32, caps lock 64 and num lock 128. -}
+modsOf : Int -> Mods
+modsOf m =
+    if m < 2 then
+        noMods
+
+    else
+        let
+            bits =
+                m - 1
+
+            has bit =
+                Bitwise.and bits bit /= 0
+        in
+        { shift = has 1
+        , alt = has 2
+        , ctrl = has 4
+        , super = has 8
+        , hyper = has 16
+        , meta = has 32
+        , capsLock = has 64
+        , numLock = has 128
+        }
+
+
+actionOf : Int -> Action
+actionOf n =
+    when n is
+        2 ->
+            Repeated
+
+        3 ->
+            Released
+
+        _ ->
+            Pressed
+
+
+-- BYTES
+
+
+esc : Int
+esc =
+    0x1B
+
+
+{-| The byte at `i`, or -1 past either end. -}
+at : Bytes -> Int -> Int
+at buf i =
+    when Bytes.get i buf is
+        Just b ->
+            UInt8.toInt b
+
+        Nothing ->
+            -1
+
+
+charOf : Int -> Maybe Char
+charOf code =
+    if code <= 0 then
+        Nothing
+
+    else
+        Char.fromCode code
+
+
+charOrReplacement : Int -> Char
+charOrReplacement code =
+    Maybe.withDefault Char.replacementChar (Char.fromCode code)
+
+
+type Utf8
+    = Complete { code : Int, length : Int }
+    | Partial
+    | Invalid
+
+
+{-| The character of UTF-8 at `i`: whole, cut off by the end of the
+buffer, or not UTF-8 (an overlong form, a surrogate, past U+10FFFF, or a
+continuation byte where a character should begin). -}
+utf8 : Bytes -> Int -> Utf8
+utf8 buf i =
+    let
+        b0 =
+            at buf i
+    in
+    if b0 < 0 then
+        Partial
+
+    else if b0 < 0x80 then
+        Complete { code = b0, length = 1 }
+
+    else if b0 >= 0xC2 && b0 <= 0xDF then
+        continued buf i 2 0x80 0xBF (Bitwise.and b0 0x1F)
+
+    else if b0 == 0xE0 then
+        continued buf i 3 0xA0 0xBF 0
+
+    else if b0 == 0xED then
+        continued buf i 3 0x80 0x9F 0x0D
+
+    else if b0 >= 0xE1 && b0 <= 0xEF then
+        continued buf i 3 0x80 0xBF (Bitwise.and b0 0x0F)
+
+    else if b0 == 0xF0 then
+        continued buf i 4 0x90 0xBF 0
+
+    else if b0 >= 0xF1 && b0 <= 0xF3 then
+        continued buf i 4 0x80 0xBF (Bitwise.and b0 0x07)
+
+    else if b0 == 0xF4 then
+        continued buf i 4 0x80 0x8F 4
+
+    else
+        Invalid
+
+
+{-| The rest of a character of `n` bytes, the second in `lo` to `hi`. -}
+continued : Bytes -> Int -> Int -> Int -> Int -> Int -> Utf8
+continued buf i n lo hi lead =
+    continuedFrom buf i n 1 lo hi lead
+
+
+continuedFrom : Bytes -> Int -> Int -> Int -> Int -> Int -> Int -> Utf8
+continuedFrom buf i n k lo hi code =
+    if k >= n then
+        Complete { code = code, length = n }
+
+    else
+        let
+            b =
+                at buf (i + k)
+        in
+        if b < 0 then
+            Partial
+
+        else if b < lo || b > hi then
+            Invalid
+
+        else
+            continuedFrom buf i n (k + 1) 0x80 0xBF (code * 64 + Bitwise.and b 0x3F)

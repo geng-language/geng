@@ -1,0 +1,495 @@
+module TermUi.Screen.Render exposing
+    ( Cursor
+    , Frame
+    , Terminal
+    , makeRoom
+    , render
+    , synchronizes
+    )
+
+{-| The bytes that turn the frame on the screen into the next.
+
+`render` compares two frames' cells and writes only what changed, with the
+cheapest cursor moves and the smallest change of style, and puts the cursor
+where the next frame wants it (geng-lang `m4-terminal.md` §TU23, §TU24).
+Given no frame before, it erases the frame's rows and draws all of it, as
+after a resize or when the screen is not known.
+
+## Where a frame is
+
+A frame's row 0 is the terminal's row `top`. On the alternate screen that
+is 0. Inline, under a shell's prompt, it is the row the frame starts at,
+which `makeRoom` finds from the cursor's row (CPR,
+`Ansi.Probe.positionQuery`).
+
+## What it assumes
+
+  - **Autowrap is on**, as a terminal starts. The frame's bottom-right cell
+    is written with autowrap turned off around it, so that no terminal
+    scrolls, and on again after.
+  - **No background-colour erase.** EL and ECH clear only cells in the
+    terminal's own colours, which every terminal erases to. A coloured
+    blank is written as spaces, so a terminal that erases to its default
+    colour, and not to the pen's, draws the same.
+  - **Nothing else writes between frames**, or the program says so by
+    giving no frame before.
+
+## Synchronized output
+
+A frame is wrapped in synchronized output (2026) unless the terminal said
+it does not have it (Dgmk121); `synchronizes` reads that from a probe.
+Without it, a frame that moves a shown cursor hides it while drawing.
+
+@docs Terminal, Cursor, Frame, render, synchronizes, makeRoom
+
+-}
+
+import Ansi.Cursor as AnsiCursor
+import Ansi.Edit as Edit exposing (Erase(..))
+import Ansi.Mode as Mode exposing (Mode(..))
+import Ansi.Osc as Osc
+import Ansi.Probe as Probe exposing (Answer(..))
+import Ansi.Style as Style exposing (Style)
+import TermUi.Screen.Buffer as Buffer exposing (Buffer, Cell, Link)
+
+
+{-| What `render` is told of the terminal: whether to wrap a frame in
+synchronized output, and the terminal row a frame's row 0 is. -}
+type alias Terminal =
+    { synchronized : Bool, top : Int }
+
+
+{-| Where a frame shows the cursor, and how. -}
+type alias Cursor =
+    { column : Int, row : Int, shape : AnsiCursor.Shape }
+
+
+{-| A buffer to show, and the cursor, or `Nothing` for none shown. -}
+type alias Frame =
+    { buffer : Buffer, cursor : Maybe Cursor }
+
+
+{-| Whether to wrap frames in synchronized output, from the probe's answer
+for mode 2026: yes unless the terminal said it does not have it. -}
+synchronizes : Probe.Probe -> Bool
+synchronizes probe =
+    when Probe.mode SynchronizedOutput probe is
+        No ->
+            False
+
+        _ ->
+            True
+
+
+{-| Rows for an inline frame of `rows` rows, from where the cursor is:
+the bytes that make them, and the terminal row the frame starts at. When
+the frame fits below the cursor, it starts on the cursor's row. Otherwise
+the screen is scrolled up, with line feeds at its last row, until it fits,
+and a frame taller than the screen starts at its top. Written between
+frames, when the pen is plain, so the new rows are blank. -}
+makeRoom : { rows : Int, cursorRow : Int, screenRows : Int } -> { send : String, top : Int }
+makeRoom want =
+    let
+        rows =
+            min (max 0 want.rows) (max 0 want.screenRows)
+
+        cursorRow =
+            clamp 0 (max 0 (want.screenRows - 1)) want.cursorRow
+    in
+    if cursorRow + rows <= want.screenRows then
+        { send = "\u{000D}", top = cursorRow }
+
+    else
+        { send = AnsiCursor.moveTo { row = want.screenRows - 1, column = 0 } ++ String.repeat (cursorRow + rows - want.screenRows) "\n"
+        , top = want.screenRows - rows
+        }
+
+
+-- RENDER
+
+
+{-| Where the terminal's cursor is, as far as is known. `column` is the
+number of columns when the last column was just written, and the cursor
+waits there for a wrap that no move here lets happen. -}
+type alias Position =
+    { column : Int, row : Int }
+
+
+type alias Out =
+    { text : String
+    , at : Maybe Position
+    , pen : Style
+    , link : Maybe Link
+    }
+
+
+{-| The bytes that turn `before`, the frame on the screen, into `after`.
+`Nothing` before, or a frame of another size, erases the frame's rows
+first and draws everything. Nothing is written when nothing changed. -}
+render : Terminal -> Maybe Frame -> Frame -> String
+render terminal before after =
+    let
+        size =
+            Buffer.size after.buffer
+
+        grid =
+            { columns = size.columns, rows = size.rows, cells = Buffer.cells after.buffer }
+
+        prior =
+            when before is
+                Just frame ->
+                    if Buffer.size frame.buffer == size then
+                        Just { cells = Buffer.cells frame.buffer, cursor = frame.cursor }
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        oldCursor =
+            Maybe.andThen .cursor prior
+
+        oldGrid =
+            when prior is
+                Just p ->
+                    { columns = size.columns, rows = size.rows, cells = p.cells }
+
+                Nothing ->
+                    { columns = size.columns, rows = size.rows, cells = [] }
+
+        start =
+            when prior is
+                Just _ ->
+                    -- the last frame left the cursor where it showed it
+                    { text = "", at = Maybe.map (\c -> placed size c) oldCursor, pen = Style.plain, link = Nothing }
+
+                Nothing ->
+                    { text = AnsiCursor.moveTo { row = terminal.top, column = 0 } ++ Edit.eraseScreen ToEnd
+                    , at = Just { column = 0, row = 0 }
+                    , pen = Style.plain
+                    , link = Nothing
+                    }
+
+        ended =
+            Array.foldl (\row out -> drawRow terminal row oldGrid grid 0 out) start (Array.range 0 (size.rows - 1))
+                |> plainPen
+
+        body =
+            ended.text
+
+        -- whether the cursor is shown before the cursor's own moves: Nothing
+        -- when that is not known
+        shownBefore =
+            when prior is
+                Just _ ->
+                    Just (oldCursor /= Nothing)
+
+                Nothing ->
+                    Nothing
+
+        -- a shown cursor would be seen jumping about while drawing
+        hiding =
+            not terminal.synchronized && body /= "" && shownBefore == Just True
+
+        shownWhileMoving =
+            if hiding then
+                Just False
+
+            else
+                shownBefore
+
+        cursorText =
+            when after.cursor is
+                Just c ->
+                    let
+                        target =
+                            placed size c
+
+                        moved =
+                            if ended.at == Just target then
+                                ""
+
+                            else
+                                cheapestMove terminal grid Nothing ended.at target
+
+                        shaped =
+                            when oldCursor is
+                                Just o ->
+                                    if o.shape == c.shape then
+                                        ""
+
+                                    else
+                                        AnsiCursor.shape c.shape
+
+                                Nothing ->
+                                    AnsiCursor.shape c.shape
+                    in
+                    moved
+                        ++ shaped
+                        ++ (if shownWhileMoving == Just True then
+                                ""
+
+                            else
+                                AnsiCursor.show
+                           )
+
+                Nothing ->
+                    if shownWhileMoving == Just False then
+                        ""
+
+                    else
+                        AnsiCursor.hide
+
+        text =
+            (if hiding then
+                AnsiCursor.hide
+
+             else
+                ""
+            )
+                ++ body
+                ++ cursorText
+    in
+    if text == "" then
+        ""
+
+    else if terminal.synchronized then
+        Mode.synchronized text
+
+    else
+        text
+
+
+{-| A cursor's place inside a frame of a size. -}
+placed : { columns : Int, rows : Int } -> Cursor -> Position
+placed size c =
+    { column = clamp 0 (max 0 (size.columns - 1)) c.column, row = clamp 0 (max 0 (size.rows - 1)) c.row }
+
+
+{-| A frame's cells, row after row. A cell past the end is `blank`, which is
+what a frame with no cells is: an erased screen. -}
+type alias Grid =
+    { columns : Int, rows : Int, cells : Array Cell }
+
+
+cellOf : Grid -> Int -> Int -> Cell
+cellOf grid row column =
+    if column < 0 || column >= grid.columns then
+        Buffer.blank
+
+    else
+        Maybe.withDefault Buffer.blank (Array.get (row * grid.columns + column) grid.cells)
+
+
+{-| A row's changed cells, from a column on. -}
+drawRow : Terminal -> Int -> Grid -> Grid -> Int -> Out -> Out
+drawRow terminal row old grid column out =
+    if column >= grid.columns then
+        out
+
+    else
+        let
+            new_ =
+                cellOf grid row column
+
+            -- a wide cell's placeholder holds its style and link, so the
+            -- cell alone says whether the pair changed
+            changed =
+                new_ /= cellOf old row column
+
+            here =
+                { column = column, row = row }
+        in
+        if new_.width == 0 || not changed then
+            drawRow terminal row old grid (column + 1) out
+
+        else
+            let
+                run =
+                    plainBlanks grid row column
+            in
+            if column + run == grid.columns && run >= 4 then
+                -- the rest of the row is blank: EL
+                moveTo terminal grid here (plainPen out)
+                    |> emit (Edit.eraseLine ToEnd)
+
+            else if run > String.count (Edit.eraseCharacters run) + String.count (AnsiCursor.forward run) then
+                -- a run of blanks: ECH, which leaves the cursor where it is
+                drawRow terminal row old grid (column + run) (emit (Edit.eraseCharacters run) (moveTo terminal grid here (plainPen out)))
+
+            else
+                drawRow terminal row old grid (column + new_.width) (drawCell grid here new_ (moveTo terminal grid here out))
+
+
+{-| How many cells from a column on are blanks in the terminal's own
+colours, with no link. -}
+plainBlanks : Grid -> Int -> Int -> Int
+plainBlanks grid row column =
+    if column < grid.columns && cellOf grid row column == Buffer.blank then
+        1 + plainBlanks grid row (column + 1)
+
+    else
+        0
+
+
+drawCell : Grid -> Position -> Cell -> Out -> Out
+drawCell size here c out =
+    let
+        linked =
+            if c.link == out.link then
+                ""
+
+            else
+                when c.link is
+                    Just l ->
+                        Osc.linkStart l
+
+                    Nothing ->
+                        Osc.linkEnd
+
+        styled =
+            Style.change out.pen c.style
+
+        ends =
+            here.column + c.width >= size.columns
+
+        corner =
+            ends && here.row == size.rows - 1
+
+        text =
+            if corner then
+                Mode.reset [ Autowrap ] ++ c.text ++ Mode.set [ Autowrap ]
+
+            else
+                c.text
+    in
+    { text = out.text ++ linked ++ styled ++ text
+    , at = Just { column = here.column + c.width, row = here.row }
+    , pen = c.style
+    , link = c.link
+    }
+
+
+emit : String -> Out -> Out
+emit text out =
+    { out | text = out.text ++ text }
+
+
+{-| The pen back to the terminal's own colours and no link. -}
+plainPen : Out -> Out
+plainPen out =
+    { out
+        | text =
+            out.text
+                ++ (if out.link /= Nothing then
+                        Osc.linkEnd
+
+                    else
+                        ""
+                   )
+                ++ Style.change out.pen Style.plain
+        , pen = Style.plain
+        , link = Nothing
+    }
+
+
+moveTo : Terminal -> Grid -> Position -> Out -> Out
+moveTo terminal grid target out =
+    { out | text = out.text ++ cheapestMove terminal grid (Just { pen = out.pen, link = out.link }) out.at target, at = Just target }
+
+
+{-| The shortest way from where the cursor is to a cell: CUP, CHA, CUF,
+CUB, CR, CR LF, or writing again the cells in between when they are
+narrow and in the pen's style. -}
+cheapestMove : Terminal -> Grid -> Maybe { pen : Style, link : Maybe Link } -> Maybe Position -> Position -> String
+cheapestMove terminal grid drawing from target =
+    let
+        columns =
+            grid.columns
+
+        absolute =
+            AnsiCursor.moveTo { row = terminal.top + target.row, column = target.column }
+
+        relative =
+            when from is
+                Nothing ->
+                    []
+
+                Just f ->
+                    if f.row == target.row then
+                        if f.column == target.column then
+                            [ "" ]
+
+                        else if f.column >= columns then
+                            -- waiting to wrap: only a move to a column is safe
+                            [ AnsiCursor.column target.column ]
+                                ++ (if target.column == 0 then
+                                        [ "\u{000D}" ]
+
+                                    else
+                                        []
+                                   )
+
+                        else
+                            [ AnsiCursor.column target.column ]
+                                ++ (if target.column == 0 then
+                                        [ "\u{000D}" ]
+
+                                    else
+                                        []
+                                   )
+                                ++ (if target.column > f.column then
+                                        Array.pushFirst (AnsiCursor.forward (target.column - f.column)) (overwrite grid drawing f target)
+
+                                    else
+                                        [ AnsiCursor.back (f.column - target.column) ]
+                                   )
+
+                    else if f.row + 1 == target.row && target.column == 0 && plainNow drawing then
+                        [ "\u{000D}\n" ]
+
+                    else
+                        []
+    in
+    Array.foldl
+        (\candidate best ->
+            if String.count candidate < String.count best then
+                candidate
+
+            else
+                best
+        )
+        absolute
+        relative
+
+
+plainNow : Maybe { pen : Style, link : Maybe Link } -> Bool
+plainNow drawing =
+    when drawing is
+        Just d ->
+            d.pen == Style.plain && d.link == Nothing
+
+        Nothing ->
+            True
+
+
+{-| The cells between the cursor and the target written again, when each is
+one column in the pen's style and link: they are on the screen already, so
+writing them moves the cursor and changes nothing. -}
+overwrite : Grid -> Maybe { pen : Style, link : Maybe Link } -> Position -> Position -> Array String
+overwrite grid drawing from target =
+    when drawing is
+        Just d ->
+            let
+                cells =
+                    Array.map (\column -> cellOf grid from.row column) (Array.range from.column (target.column - 1))
+            in
+            if Array.all (\c -> c.width == 1 && c.style == d.pen && c.link == d.link) cells then
+                [ String.join "" (Array.map .text cells) ]
+
+            else
+                []
+
+        Nothing ->
+            []

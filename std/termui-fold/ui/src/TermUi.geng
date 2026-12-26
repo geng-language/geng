@@ -1,0 +1,523 @@
+module TermUi exposing
+    ( Id
+    , Placement(..)
+    , Program
+    , Screen
+    , Span
+    , Ui
+    , background
+    , block
+    , centered
+    , column
+    , empty
+    , fill
+    , focusable
+    , input
+    , keep
+    , layers
+    , length
+    , list
+    , map
+    , onClick
+    , onKey
+    , onScroll
+    , paragraph
+    , part
+    , percentage
+    , row
+    , screen
+    , scroll
+    , scrollbar
+    , span
+    , styled
+    , text
+    )
+
+{-| Terminal programs in `Browser.element`'s shape: a model, an `update`
+that answers the next model and a `Command`, and a `view` of the model.
+
+The view is a tree, not a string. The runtime lays it out, draws it, and
+redraws only the cells that changed (`TermUi.Screen.Render`). It knows
+where every node was drawn, so a click reaches the node it landed on, and
+it keeps which node has the keyboard's focus. It keeps too what only
+drawing needs, under ids the view gives: how far a scroll or a list has
+scrolled, and where an input's cursor is.
+
+A program runs with its platform's `element`: `TermUi.Node.element`,
+`TermUi.Os.element` or `TermUi.Beam.element`.
+
+    main : Task Never {}
+    main =
+        TermUi.Node.element
+            { init = { model = 0, command = Command.none }
+            , update = \msg count -> { model = count + 1, command = Command.none }
+            , view = \count -> TermUi.screen (TermUi.text (String.fromInt count))
+            , done = \count -> if count >= 3 then Just {} else Nothing
+            }
+
+`docs/m4-terminal.md` §TU25 is the design (Dgmk122).
+
+@docs Program, Screen, Placement, screen
+
+
+## Content
+
+@docs Ui, empty, text, styled, Span, span, paragraph
+
+
+## Layout
+
+@docs column, row, part, length, fill, percentage, block, layers, centered, background
+
+
+## Handlers and focus
+
+@docs Id, focusable, onKey, onClick, onScroll, map
+
+
+## Widgets with state
+
+@docs list, scroll, input, keep, scrollbar
+
+-}
+
+import Ansi.Event exposing (KeyEvent)
+import Ansi.Style as Style exposing (Style)
+import Command exposing (Command)
+import TermUi.Internal as Internal exposing (Node(..), Ui(..))
+import TermUi.Screen.Layout as Layout exposing (Constraint)
+
+
+{-| A program: what its platform's `element` runs.
+
+After every `update`, `done` is asked of the model. When it answers `Just`,
+the loop ends, the terminal is put back as it was, and `element`'s task
+answers what `done` gave, so a picker can hand its choice to the rest of
+`main`.
+
+-}
+type alias Program model msg answer =
+    { init : { model : model, command : Command msg }
+    , update : msg -> model -> { model : model, command : Command msg }
+    , view : model -> Screen msg
+    , done : model -> Maybe answer
+    }
+
+
+{-| What `view` gives: the tree, and how the terminal is to be set while it
+is shown. The runtime sets what changes between frames and undoes all of
+it when the program ends.
+
+- `body`: the tree.
+- `placement`: the whole alternate screen, or some rows of the main
+  screen, below where the cursor was.
+- `mouse`: clicks, drags and the wheel reported, which also stops the
+  terminal selecting text with the mouse; most terminals still select
+  their own way with Shift held.
+- `title`: the window's title.
+- `printed`: lines to write once above an inline frame, where they stay
+  and scroll away. Each line is written once, on the frame that first
+  gives it; lines printed are counted, so give them all, the old first,
+  and the runtime writes those it has not.
+- `focus`: when `Just`, the id that has focus, which the view then
+  decides; `onFocus` is told when Tab or a click asks to move it. When
+  `Nothing`, focus is the runtime's.
+- `onFocus`: a message for each move of focus, with the id it moved to.
+- `onKey`: what a key does when nothing with focus took it.
+- `onProblem`: a message for a frame that drew one id twice.
+
+-}
+type alias Screen msg =
+    { body : Ui msg
+    , placement : Placement
+    , mouse : Bool
+    , title : Maybe String
+    , printed : Array String
+    , focus : Maybe Id
+    , onFocus : Maybe (Maybe Id -> msg)
+    , onKey : KeyEvent -> Maybe msg
+    , onProblem : String -> Maybe msg
+    }
+
+
+{-| Where a program is drawn.
+
+- `Alternate`: the alternate screen, the whole of it. What the main screen
+  showed comes back when the program ends.
+- `Inline`: this many rows of the main screen, from the row the cursor was
+  on, scrolled up if they do not fit below it. The last frame stays on the
+  screen when the program ends, with the cursor below it.
+
+-}
+type Placement
+    = Alternate
+    | Inline Int
+
+
+{-| A screen with this body and nothing else: the alternate screen, no
+mouse, no title. -}
+screen : Ui msg -> Screen msg
+screen body =
+    { body = body
+    , placement = Alternate
+    , mouse = False
+    , title = Nothing
+    , printed = []
+    , focus = Nothing
+    , onFocus = Nothing
+    , onKey = \_ -> Nothing
+    , onProblem = \_ -> Nothing
+    }
+
+
+{-| A view, or a part of one, whose handlers make `msg`s. -}
+type alias Ui msg =
+    Internal.Ui msg
+
+
+{-| Text in one style. -}
+type alias Span =
+    Internal.Span
+
+
+{-| An id for a node with state: one that can have focus, a list, a scroll
+or an input. Two nodes drawn in one frame may not share one. -}
+type alias Id =
+    String
+
+
+{-| Nothing, taking no room. -}
+empty : Ui msg
+empty =
+    Ui Empty
+
+
+{-| Text, plain. A new line in it starts a new row, and what does not fit
+the width is cut off. -}
+text : String -> Ui msg
+text string =
+    Ui (Text { spans = [ span Style.plain string ], wrap = False })
+
+
+{-| Text in a style. -}
+styled : Style -> String -> Ui msg
+styled style string =
+    Ui (Text { spans = [ span style string ], wrap = False })
+
+
+{-| A piece of text in a style, for `paragraph`. -}
+span : Style -> String -> Span
+span style string =
+    { text = string, style = style }
+
+
+{-| Spans, wrapped at spaces to the width they are given. -}
+paragraph : Array Span -> Ui msg
+paragraph spans =
+    Ui (Text { spans = spans, wrap = True })
+
+
+{-| A part of a `column` or a `row`: how much room it asks for, and what is
+drawn there. -}
+part : Constraint -> Ui msg -> { constraint : Constraint, node : Node msg }
+part constraint (Ui node) =
+    { constraint = constraint, node = node }
+
+
+{-| A part this many cells long. -}
+length : Int -> Ui msg -> { constraint : Constraint, node : Node msg }
+length n ui =
+    part (Layout.Length n) ui
+
+
+{-| A part that takes what is left, shared with the other `fill`s by
+weight. -}
+fill : Int -> Ui msg -> { constraint : Constraint, node : Node msg }
+fill weight ui =
+    part (Layout.Fill weight) ui
+
+
+{-| A part this percentage of the room. -}
+percentage : Int -> Ui msg -> { constraint : Constraint, node : Node msg }
+percentage n ui =
+    part (Layout.Percentage n) ui
+
+
+{-| Parts one above another, with this many rows between them, split by
+`TermUi.Screen.Layout`. -}
+column : Int -> Array { constraint : Constraint, node : Node msg } -> Ui msg
+column spacing parts =
+    Ui (Container { direction = Layout.Vertical, parts = parts, spacing = spacing, flex = Layout.Start })
+
+
+{-| Parts side by side, with this many columns between them. -}
+row : Int -> Array { constraint : Constraint, node : Node msg } -> Ui msg
+row spacing parts =
+    Ui (Container { direction = Layout.Horizontal, parts = parts, spacing = spacing, flex = Layout.Start })
+
+
+{-| A border, a title in it, and padding, around a node. -}
+block : { title : Maybe String, border : Bool, padding : Int, style : Style } -> Ui msg -> Ui msg
+block config (Ui child) =
+    Ui (Framed { title = config.title, border = config.border, padding = config.padding, style = config.style, child = child })
+
+
+{-| Nodes drawn over each other in the same room, the last on top. A click
+reaches the top one under it. -}
+layers : Array (Ui msg) -> Ui msg
+layers uis =
+    Ui (Layers (Array.map (\(Ui node) -> node) uis))
+
+
+{-| A node this size, in the middle of the room, as a popup is. -}
+centered : { width : Int, height : Int } -> Ui msg -> Ui msg
+centered size (Ui child) =
+    Ui (Centered { width = size.width, height = size.height, child = child })
+
+
+{-| The node's room filled in a style first, so what it does not draw over
+has that background. -}
+background : Style -> Ui msg -> Ui msg
+background style (Ui child) =
+    Ui (Background { style = style, child = child })
+
+
+{-| A node that can have focus, under this id. Tab and Shift-Tab move focus
+through such nodes in the order the view gives them, and a click on one
+gives it focus. -}
+focusable : Id -> Ui msg -> Ui msg
+focusable id (Ui child) =
+    Ui (Handled { focusable = Just id, onKey = Nothing, onClick = Nothing, onScroll = Nothing, child = child })
+
+
+{-| What a key does while this node, or a node inside it, has focus. A key
+goes first to the node with focus, then to each node around it, outwards,
+then to the screen's `onKey`, and stops at the first that answers `Just`.
+-}
+onKey : (KeyEvent -> Maybe msg) -> Ui msg -> Ui msg
+onKey handler (Ui child) =
+    Ui (Handled { focusable = Nothing, onKey = Just handler, onClick = Nothing, onScroll = Nothing, child = child })
+
+
+{-| What a click does on this node, when nothing drawn over it, or inside
+it, takes the click. -}
+onClick : msg -> Ui msg -> Ui msg
+onClick msg (Ui child) =
+    Ui (Handled { focusable = Nothing, onKey = Nothing, onClick = Just msg, onScroll = Nothing, child = child })
+
+
+{-| What a notch of the mouse wheel does over this node: the function is
+given 1 for a notch down and -1 for one up. As with a click, a list, a
+scroll or an `onScroll` inside the node takes the wheel first, and a layer
+drawn over it keeps the wheel from it.
+-}
+onScroll : (Int -> msg) -> Ui msg -> Ui msg
+onScroll toMsg (Ui child) =
+    Ui (Handled { focusable = Nothing, onKey = Nothing, onClick = Nothing, onScroll = Just toMsg, child = child })
+
+
+{-| Turn a view's messages into another type, so that a part of a program
+can have a view of its own, as `Command.map` lets it have commands. -}
+map : (a -> b) -> Ui a -> Ui b
+map f (Ui node) =
+    Ui (mapNode f node)
+
+
+mapNode : (a -> b) -> Node a -> Node b
+mapNode f node =
+    when node is
+        Empty ->
+            Empty
+
+        Text t ->
+            Text t
+
+        Container box ->
+            Container
+                { direction = box.direction
+                , parts = Array.map (\p -> { constraint = p.constraint, node = mapNode f p.node }) box.parts
+                , spacing = box.spacing
+                , flex = box.flex
+                }
+
+        Framed b ->
+            Framed { title = b.title, border = b.border, padding = b.padding, style = b.style, child = mapNode f b.child }
+
+        Layers nodes ->
+            Layers (Array.map (mapNode f) nodes)
+
+        Centered c ->
+            Centered { width = c.width, height = c.height, child = mapNode f c.child }
+
+        Background b ->
+            Background { style = b.style, child = mapNode f b.child }
+
+        Handled h ->
+            Handled
+                { focusable = h.focusable
+                , onKey = Maybe.map (\handler -> \key -> Maybe.map f (handler key)) h.onKey
+                , onClick = Maybe.map f h.onClick
+                , onScroll = Maybe.map (\g -> \n -> f (g n)) h.onScroll
+                , child = mapNode f h.child
+                }
+
+        ListOf l ->
+            ListOf
+                { id = l.id
+                , keep = l.keep
+                , items = Array.map (mapNode f) l.items
+                , selected = l.selected
+                , onSelect = Maybe.map (\g -> \i -> f (g i)) l.onSelect
+                , onActivate = Maybe.map (\g -> \i -> f (g i)) l.onActivate
+                , highlight = l.highlight
+                , scrollbar = l.scrollbar
+                }
+
+        Scrolled s ->
+            Scrolled { id = s.id, keep = s.keep, scrollbar = s.scrollbar, child = mapNode f s.child }
+
+        Field i ->
+            Field
+                { id = i.id
+                , keep = i.keep
+                , value = i.value
+                , placeholder = i.placeholder
+                , onInput = \value -> f (i.onInput value)
+                , onSubmit = Maybe.map f i.onSubmit
+                , style = i.style
+                }
+
+
+{-| A list of items, one row each, under an id. It can have focus. Up,
+Down, Page Up, Page Down, Home and End move its highlight, the wheel
+scrolls it, and it scrolls to keep the highlight in view. Enter, or a
+click on an item, activates it.
+
+`selected` decides the highlight when it is `Just`, and `onSelect` is told
+when a key or a click asks to move it. When it is `Nothing`, the highlight
+is the runtime's, and `onSelect` is told where it went.
+
+-}
+list :
+    Id
+    ->
+        { items : Array (Ui msg)
+        , selected : Maybe Int
+        , onSelect : Maybe (Int -> msg)
+        , onActivate : Maybe (Int -> msg)
+        , highlight : Style
+        }
+    -> Ui msg
+list id config =
+    Ui
+        (ListOf
+            { id = id
+            , keep = False
+            , items = Array.map (\(Ui node) -> node) config.items
+            , selected = config.selected
+            , onSelect = config.onSelect
+            , onActivate = config.onActivate
+            , highlight = config.highlight
+            , scrollbar = False
+            }
+        )
+
+
+{-| A node as tall as it needs, seen through the room it is given, under
+an id. It can have focus. Up, Down, Page Up, Page Down, Home, End and the
+wheel scroll it. -}
+scroll : Id -> Ui msg -> Ui msg
+scroll id (Ui child) =
+    Ui (Scrolled { id = id, keep = False, scrollbar = False, child = child })
+
+
+{-| A one-row text input, under an id. Its value is the program's: the view
+gives it, and `onInput` is told each edit with the value after it. The
+cursor and the selection are the runtime's. The cursor is put back inside
+the value when the program changes the value, and the selection is
+dropped. It has focus by a click or Tab; with focus it takes the keys that
+type, and Left, Right, Home, End, Backspace and Delete. Enter sends
+`onSubmit`.
+
+Shift with Left, Right, Home or End selects, from where the cursor was,
+and the selection is drawn inverse. Typing or a paste replaces what is
+selected, Backspace and Delete remove it, and Left or Right without shift
+puts the cursor at its start or end.
+
+Ctrl-C copies what is selected to the clipboard and drops the selection,
+so a second Ctrl-C ends the program as it always does; with nothing
+selected, Ctrl-C is the program's or the loop's. Ctrl-X copies what is
+selected and takes it out. The copy is OSC 52, which most terminals take
+and none answers, so a program cannot tell that it landed. Under tmux it is
+written for tmux too, which keeps it only when its `set-clipboard` is `on`
+or its `allow-passthrough` is; tmux's defaults take neither. A terminal
+has no clipboard to give a program, so pasting is the terminal's own.
+
+With the mouse, a press puts the cursor before the character pressed, or at
+the end past the value's end, and a drag from it selects, also past the
+input's edges, where it stops at the first or last character shown. The
+text stays where it is under the cursor until the cursor goes past an edge.
+-}
+input :
+    Id
+    ->
+        { value : String
+        , placeholder : String
+        , onInput : String -> msg
+        , onSubmit : Maybe msg
+        , style : Style
+        }
+    -> Ui msg
+input id config =
+    Ui
+        (Field
+            { id = id
+            , keep = False
+            , value = config.value
+            , placeholder = config.placeholder
+            , onInput = config.onInput
+            , onSubmit = config.onSubmit
+            , style = config.style
+            }
+        )
+
+
+{-| Keep a list's, a scroll's or an input's state while the view does not
+draw it, as a tab that is not shown keeps its place. Without `keep`, the
+state of an id that a frame did not draw is dropped. -}
+keep : Ui msg -> Ui msg
+keep (Ui node) =
+    when node is
+        ListOf l ->
+            Ui (ListOf { l | keep = True })
+
+        Scrolled s ->
+            Ui (Scrolled { s | keep = True })
+
+        Field i ->
+            Ui (Field { i | keep = True })
+
+        _ ->
+            Ui node
+
+
+{-| Draw a scrollbar in the last column of a list or a scroll, while what
+it holds is taller than the room it has: a track of `│` with a thumb of
+`█` as tall, and as far down, as the part shown. The content is laid out
+one column narrower then. On any other node it does nothing.
+
+A press on the track above the thumb is Page Up, and below it Page Down.
+Dragging the thumb scrolls as far as the content moves past for the rows
+dragged; a list's highlight moves as far, so it stays on its row.
+-}
+scrollbar : Ui msg -> Ui msg
+scrollbar (Ui node) =
+    when node is
+        ListOf l ->
+            Ui (ListOf { l | scrollbar = True })
+
+        Scrolled s ->
+            Ui (Scrolled { s | scrollbar = True })
+
+        _ ->
+            Ui node
