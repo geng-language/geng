@@ -1,0 +1,253 @@
+module Main exposing (main)
+
+{-| The inbox replayed by the simulator (geng-lang `docs/m4-terminal.md`
+§TU35, Dgmk127). Run with `geng simulate Main`.
+
+Each simulation runs `TermUi.Loop` on the inbox with a scripted device: what
+the terminal sends is a script of reads, each after so many milliseconds,
+and what the program writes is kept. Under `geng simulate` every timer, the
+script's and the loop's, may fire late, and the search tries the orders that
+gives, so a simulation holds only when its check passes on every run tried.
+The checks read the inbox's answer and its screen, by puritty's `vt`, as it
+was when the program ended.
+
+Two scripts are sessions recorded with `script` (`Recorded`, written by
+`record.py`); the rest are written here. Three put Down's ESC and `[B` in
+two reads, either side of the decoder's 50 ms wait for a lone ESC: 40 ms
+apart it is always Down, 60 ms apart always Escape, which closes the inbox,
+and 49 ms apart either, as the search finds. Reads given at no interval
+are sent at once, as a terminal's burst is, and one simulation holds that
+three of them are drawn as one frame.
+-}
+
+import Bytes
+import Inbox
+import Process
+import Recorded exposing (Recording)
+import Simulation
+import Source exposing (Source)
+import Task exposing (Task)
+import TermUi
+import TermUi.Loop as Loop
+import Vt
+
+
+type alias Reads =
+    Array { after : Float, bytes : String }
+
+
+type Out
+    = Wrote String
+    | Other
+
+
+device : Recording -> Source Out -> Loop.Device e
+device script out =
+    { makeRaw = Source.emit out Other
+    , restore = Source.emit out Other
+    , setRestoreBytes = \_ -> Source.emit out Other
+    , size = Task.succeed script.size
+    , listen =
+        \source toInput _ ->
+            Process.spawn
+                (Array.foldl
+                    (\read task ->
+                        task
+                            |> Task.andThen
+                                (\_ ->
+                                    if read.after == 0 then
+                                        Task.succeed {}
+
+                                    else
+                                        Process.sleep read.after
+                                )
+                            |> Task.andThen (\_ -> Source.emit source (toInput (Bytes.fromString read.bytes)))
+                    )
+                    (Task.succeed {})
+                    script.reads
+                )
+                |> Task.map (\_ -> {})
+    , write = \text -> Source.emit out (Wrote text)
+    , suspend = Source.emit out Other
+    , exit = \_ -> forever {}
+    , underTmux = Task.succeed False
+    }
+
+
+forever : {} -> Task Never Never
+forever _ =
+    Process.sleep 100000 |> Task.andThen (\_ -> forever {})
+
+
+{-| What was written until the device fell quiet. -}
+written : Source Out -> String -> Task Never String
+written out taken =
+    Task.race (Source.next out |> Task.map Ok) [ Process.sleep 30 |> Task.map (\_ -> Err {}) ]
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Ok (Just (Wrote text)) ->
+                        written out (taken ++ text)
+
+                    Ok (Just Other) ->
+                        written out taken
+
+                    _ ->
+                        Task.succeed taken
+            )
+
+
+type alias Ended =
+    { answer : Maybe String, screen : Array String, frames : Int }
+
+
+{-| The inbox run on a script: its answer, the screen's rows when it
+ended, and how many frames were drawn, each begun by synchronized output. For the alternate screen that is the screen before it was left,
+since leaving it shows the main screen again. -}
+replay : TermUi.Placement -> Recording -> Task String Ended
+replay placement script =
+    Source.new
+        |> Task.andThen
+            (\out ->
+                Loop.run (device script out) (Inbox.program placement)
+                    |> Task.andThen (\answer -> written out "" |> Task.map (\bytes -> { answer = answer, bytes = bytes }))
+            )
+        |> Task.map
+            (\run ->
+                { answer = run.answer
+                , screen = screenOf script.size (beforeLeaving run.bytes)
+                , frames = Array.length (String.split "\u{001B}[?2026h" run.bytes) - 1
+                }
+            )
+        |> Task.mapError never
+
+
+beforeLeaving : String -> String
+beforeLeaving bytes =
+    when String.lastIndexOf "\u{001B}[?1049l" bytes is
+        Just at ->
+            String.slice 0 at bytes
+
+        Nothing ->
+            bytes
+
+
+screenOf : { columns : Int, rows : Int } -> String -> Array String
+screenOf size bytes =
+    let
+        term =
+            Vt.feed (Bytes.fromString bytes)
+                (Vt.new
+                    { cols = size.columns
+                    , rows = size.rows
+                    , scrollbackBytes = Vt.scrollbackBytesFor { cols = size.columns, rows = size.rows * 4 }
+                    , pageRows = Vt.defaultPageRows
+                    , checksums = False
+                    , cellWidth = 9
+                    , cellHeight = 18
+                    }
+                )
+    in
+    (Vt.rowTexts (Vt.rowsPushed term) size.rows term).texts
+
+
+{-| The answer is one of these, and the screen shows each of the texts. -}
+expect : Array (Maybe String -> Bool) -> Array String -> Ended -> Task String {}
+expect answers texts ended =
+    let
+        shown =
+            String.join "\n" ended.screen
+
+        missing =
+            Array.keepIf (\t -> not (String.contains t shown)) texts
+    in
+    if not (Array.any (\ok -> ok ended.answer) answers) then
+        Task.fail ("answered " ++ Maybe.withDefault "Nothing" ended.answer ++ ", with the screen:\n" ++ shown)
+
+    else if missing /= [] then
+        Task.fail ("the screen does not show " ++ String.join ", " missing ++ ":\n" ++ shown)
+
+    else
+        Task.succeed {}
+
+
+opensLunch : Maybe String -> Bool
+opensLunch answer =
+    Maybe.map (String.startsWith "lunch on Friday") answer == Just True
+
+
+opensNothing : Maybe String -> Bool
+opensNothing answer =
+    answer == Nothing
+
+
+size80x24 : { columns : Int, rows : Int }
+size80x24 =
+    { columns = 80, rows = 24 }
+
+
+{-| `pty.py`'s flow: "lunch" typed into the search, Tab to the list, Down,
+d and y to delete the message, Enter to open the next. -}
+lunch : Reads
+lunch =
+    [ { after = 300, bytes = "l" }
+    , { after = 120, bytes = "u" }
+    , { after = 110, bytes = "n" }
+    , { after = 90, bytes = "c" }
+    , { after = 130, bytes = "h" }
+    , { after = 600, bytes = "\t" }
+    , { after = 400, bytes = "\u{001B}[B" }
+    , { after = 500, bytes = "d" }
+    , { after = 700, bytes = "y" }
+    , { after = 800, bytes = "\u{000D}" }
+    ]
+
+
+{-| "lunch", Tab, and Down's ESC and `[B` this many milliseconds apart,
+then Enter. -}
+split : Float -> Reads
+split gap =
+    [ { after = 300, bytes = "lunch" }
+    , { after = 100, bytes = "\t" }
+    , { after = 100, bytes = "\u{001B}" }
+    , { after = gap, bytes = "[B" }
+    , { after = 100, bytes = "\u{000D}" }
+    ]
+
+
+on : Reads -> Recording
+on reads =
+    { size = size80x24, reads = reads }
+
+
+main : Task Never {}
+main =
+    Simulation.run
+        [ Simulation.task "the flow, typed: a message deleted and the next opened"
+            (replay TermUi.Alternate (on lunch) |> Task.andThen (expect [ opensLunch ] [ "5 of 39" ]))
+        , Simulation.task "the flow inline, the cursor's row answered at once"
+            (replay (TermUi.Inline 14) (on ([ { after = 5, bytes = "\u{001B}[3;1R" } ] ++ lunch)) |> Task.andThen (expect [ opensLunch ] [ "5 of 39" ]))
+        , Simulation.task "the flow with every read 1 ms after the last"
+            (replay TermUi.Alternate (on (Array.map (\read -> { read | after = 1 }) lunch)) |> Task.andThen (expect [ opensLunch ] [ "5 of 39" ]))
+        , Simulation.task "Down's ESC and [B 40 ms apart are Down"
+            (replay TermUi.Alternate (on (split 40)) |> Task.andThen (expect [ opensLunch ] []))
+        , Simulation.task "Down's ESC and [B 49 ms apart are Down or Escape"
+            (replay TermUi.Alternate (on (split 49)) |> Task.andThen (expect [ opensLunch, opensNothing ] []))
+        , Simulation.task "Down's ESC and [B 60 ms apart are Escape, which closes the inbox"
+            (replay TermUi.Alternate (on (split 60)) |> Task.andThen (expect [ opensNothing ] []))
+        , Simulation.task "three reads waiting together are drawn as one frame"
+            (replay TermUi.Alternate (on [ { after = 300, bytes = "l" }, { after = 0, bytes = "u" }, { after = 0, bytes = "n" }, { after = 300, bytes = "\u{001B}" } ])
+                |> Task.andThen
+                    (\ended ->
+                        if ended.frames == 2 then
+                            expect [ opensNothing ] [ "lun" ] ended
+
+                        else
+                            Task.fail ("drew " ++ String.fromInt ended.frames ++ " frames, not 2: the first, and one for the three reads")
+                    )
+            )
+        , Simulation.task "the flow, recorded"
+            (replay TermUi.Alternate Recorded.flow |> Task.andThen (expect [ opensLunch ] [ "5 of 39" ]))
+        , Simulation.task "a paste, recorded, is the search's text, and Escape closes the inbox"
+            (replay TermUi.Alternate Recorded.paste |> Task.andThen (expect [ opensNothing ] [ "qui ck", "0 of 40" ]))
+        ]
