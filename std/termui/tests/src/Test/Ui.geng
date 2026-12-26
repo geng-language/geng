@@ -32,6 +32,7 @@ suites =
     , suite "TermUi, widgets" widgetTests
     , suite "TermUi, the mouse" mouseTests
     , suite "TermUi, copying an input's selection" copyTests
+    , suite "TermUi, links, hanging rows and lines" linkTests
     , suite "TermUi.Loop, on a fake device" loopTests
     ]
 
@@ -667,6 +668,356 @@ widgetTests =
             , [ "line 0    ", "line 1    ", "line 2    " ]
             ]
             [ rows [ press Down ], rows [ press End ], rows [ press End, wheelAt WheelUp 1 1 ], rows [ press PageDown, press Home, press Up ] ]
+    ]
+
+
+-- LINKS
+
+
+size20x3 : { columns : Int, rows : Int }
+size20x3 =
+    { columns = 20, rows = 3 }
+
+
+{-| A focusable node, a paragraph with two links in it, and another
+focusable node. -}
+linkView : {} -> Screen String
+linkView _ =
+    TermUi.screen
+        (TermUi.column 0
+            [ TermUi.length 1 (TermUi.focusable "a" (TermUi.text "a"))
+            , TermUi.length 1
+                (TermUi.paragraph
+                    [ TermUi.span Style.plain "see "
+                    , TermUi.link "one" { url = Just "https://example.com/1", onActivate = Just "one" } Style.plain "one"
+                    , TermUi.span Style.plain " and "
+                    , TermUi.link "two" { url = Nothing, onActivate = Just "two" } Style.plain "two"
+                    ]
+                )
+            , TermUi.length 1 (TermUi.focusable "z" (TermUi.text "z"))
+            ]
+        )
+
+
+{-| A link on the first row of a scroll's content and one on row `far`. -}
+farLinks : Int -> Maybe String -> {} -> Screen String
+farLinks far focus _ =
+    let
+        plain =
+            TermUi.screen
+                (TermUi.scroll "s"
+                    (TermUi.paragraph
+                        [ TermUi.link "near" { url = Nothing, onActivate = Just "near" } Style.plain "near"
+                        , TermUi.span Style.plain (String.repeat far "\n")
+                        , TermUi.link "far" { url = Nothing, onActivate = Just "far" } Style.plain "far"
+                        ]
+                    )
+                )
+    in
+    { plain | focus = focus, onFocus = Just (\_ -> "moved") }
+
+
+{-| A cell of a buffer's cells, `columns` wide. -}
+cellIn : Int -> Array Buffer.Cell -> Int -> Int -> Buffer.Cell
+cellIn columns cells column row =
+    Array.get (row * columns + column) cells |> Maybe.withDefault Buffer.blank
+
+
+linkTests : Array (Test {})
+linkTests =
+    [ pure "Tab and Shift-Tab reach a paragraph's links in the view's order, among the other focusable nodes" <| \_ ->
+        let
+            after events =
+                Runtime.focused (simulate size20x3 ignore linkView {} events).runtime
+        in
+        Expect.equal [ Just "a", Just "one", Just "two", Just "z", Just "two" ]
+            [ after [], after [ press Tab ], after [ press Tab, press Tab ], after [ press Tab, press Tab, press Tab ], after [ shiftTab, shiftTab ] ]
+    , pure "Enter on a link sends its message, and a click on it focuses it and sends it" <| \_ ->
+        let
+            messages events =
+                (simulate size20x3 ignore linkView {} events).messages
+
+            clicked =
+                simulate size20x3 ignore linkView {} [ clickAt 13 1 ]
+        in
+        Expect.equal { one = [ "one" ], two = [ "two" ], click = [ "two" ], focus = Just "two", beside = [] }
+            { one = messages [ press Tab, press Enter ]
+            , two = messages [ press Tab, press Tab, press Enter ]
+            , click = clicked.messages
+            , focus = Runtime.focused clicked.runtime
+            , beside = messages [ clickAt 11 1 ]
+            }
+    , pure "the link with focus is drawn inverse, and only its cells" <| \_ ->
+        let
+            sim =
+                simulate size20x3 ignore linkView {} [ press Tab ]
+
+            cells =
+                Buffer.cells (Runtime.draw size20x3 (linkView {}) sim.runtime).buffer
+        in
+        Expect.equal [ False, True, True, True, False, False ]
+            (Array.map (\column -> (cellIn 20 cells column 1).style.inverse) [ 3, 4, 5, 6, 7, 12 ])
+    , pure "a link that has focus in the first frame is drawn inverse in it" <| \_ ->
+        let
+            view =
+                TermUi.screen (TermUi.paragraph [ TermUi.link "only" { url = Nothing, onActivate = Nothing } Style.plain "only" ])
+        in
+        Expect.equal True (styleAt 0 0 (Runtime.draw size10x3 view Runtime.init).buffer).inverse
+    , pure "a link's address is written as an OSC 8 link on its cells, with its id, and a link without one has none" <| \_ ->
+        let
+            cells =
+                Buffer.cells (Runtime.draw size20x3 (linkView {}) Runtime.init).buffer
+
+            linkAt column =
+                (cellIn 20 cells column 1).link
+        in
+        Expect.equal [ Nothing, Just { url = "https://example.com/1", id = Just "one" }, Just { url = "https://example.com/1", id = Just "one" }, Nothing, Nothing ]
+            (Array.map linkAt [ 3, 4, 6, 7, 12 ])
+    , pure "a link wrapped over two rows is one link: each row's part takes a click, shares its OSC 8 id, and is drawn inverse with focus" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.paragraph
+                        [ TermUi.span Style.plain "go to "
+                        , TermUi.link "far" { url = Just "u", onActivate = Just "far" } Style.plain "the far end"
+                        ]
+                    )
+
+            first =
+                Runtime.draw size10x3 (view {}) Runtime.init
+
+            focused =
+                simulate size10x3 ignore view {} [ clickAt 1 1 ]
+
+            cells =
+                Buffer.cells (Runtime.draw size10x3 (view {}) focused.runtime).buffer
+
+            firstCells =
+                Buffer.cells first.buffer
+        in
+        Expect.equal
+            { rows = [ "go to the ", "far end   ", "          " ]
+            , clicks = [ [ "far" ], [ "far" ] ]
+            , links = [ Just { url = "u", id = Just "far" }, Just { url = "u", id = Just "far" } ]
+            , inverse = [ True, True, False ]
+            , order = 1
+            }
+            { rows = rowsOf first.buffer
+            , clicks = [ (simulate size10x3 ignore view {} [ clickAt 7 0 ]).messages, focused.messages ]
+            , links = [ (cellIn 10 firstCells 6 0).link, (cellIn 10 firstCells 6 1).link ]
+            , inverse = Array.map (\at -> (cellIn 10 cells at.column at.row).style.inverse) [ { column = 6, row = 0 }, { column = 0, row = 1 }, { column = 0, row = 0 } ]
+            , order = Array.length (simulate size10x3 ignore view {} [ press Tab, press Tab ]).problems + 1
+            }
+    , pure "Enter on a link without a message goes on to the screen's onKey" <| \_ ->
+        let
+            view _ =
+                let
+                    plain =
+                        TermUi.screen (TermUi.paragraph [ TermUi.link "l" { url = Nothing, onActivate = Nothing } Style.plain "link" ])
+                in
+                { plain | onKey = \_ -> Just "screen" }
+        in
+        Expect.equal [ "screen" ] (simulate size10x3 ignore view {} [ press Enter ]).messages
+    , pure "a link id drawn twice is a problem, and the second is not focusable" <| \_ ->
+        let
+            twice =
+                TermUi.link "l" { url = Nothing, onActivate = Just "l" } Style.plain "l"
+
+            view _ =
+                TermUi.screen
+                    (TermUi.column 0
+                        [ TermUi.length 1 (TermUi.paragraph [ twice ])
+                        , TermUi.length 1 (TermUi.paragraph [ twice ])
+                        , TermUi.length 1 (TermUi.focusable "z" (TermUi.text "z"))
+                        ]
+                    )
+
+            sim =
+                simulate size10x3 ignore view {} [ press Tab ]
+        in
+        Expect.equal { problems = 1, focus = Just "z", click = [] }
+            { problems = Array.length (Runtime.draw size10x3 (view {}) Runtime.init).problems
+            , focus = Runtime.focused sim.runtime
+            , click = (simulate size10x3 ignore view {} [ clickAt 0 1 ]).messages
+            }
+    , pure "TermUi.map turns a link's message too" <| \_ ->
+        let
+            view _ =
+                TermUi.screen (TermUi.map (\m -> m ++ "!") (TermUi.paragraph [ TermUi.link "l" { url = Nothing, onActivate = Just "go" } Style.plain "link" ]))
+        in
+        Expect.equal [ "go!" ] (simulate size10x3 ignore view {} [ press Enter ]).messages
+    , pure "a hanging paragraph indents its later rows and wraps them in the narrower room" <| \_ ->
+        let
+            text =
+                [ TermUi.span Style.plain "- aaaa bbbbbbb cc" ]
+        in
+        Expect.equal
+            [ [ "- aaaa    ", "  bbbbbbb ", "  cc      " ], [ "- aaaa    ", "bbbbbbb cc", "          " ] ]
+            [ rowsOf (Runtime.draw size10x3 (TermUi.screen (TermUi.hanging 2 (TermUi.paragraph text))) Runtime.init).buffer
+            , rowsOf (Runtime.draw size10x3 (TermUi.screen (TermUi.paragraph text)) Runtime.init).buffer
+            ]
+    , pure "a scroll measures a hanging paragraph by the narrower room" <| \_ ->
+        let
+            view _ =
+                TermUi.screen (TermUi.scroll "s" (TermUi.hanging 2 (TermUi.paragraph [ TermUi.span Style.plain "- aaaa bbbbbbb cc" ])))
+
+            size =
+                { columns = 10, rows = 2 }
+        in
+        Expect.equal [ "  bbbbbbb ", "  cc      " ] (shown size view (simulate size ignore view {} [ press End ]))
+    , pure "hanging does nothing to a node that is not a paragraph" <| \_ ->
+        Expect.equal [ "abc       ", "          ", "          " ]
+            (rowsOf (Runtime.draw size10x3 (TermUi.screen (TermUi.hanging 2 (TermUi.focusable "f" (TermUi.text "abc")))) Runtime.init).buffer)
+    , pure "lines are spans that are never wrapped: a new line starts a row and the rest is cut off" <| \_ ->
+        let
+            bold =
+                let
+                    plain =
+                        Style.plain
+                in
+                { plain | bold = True }
+
+            buffer =
+                (Runtime.draw { columns = 6, rows = 3 } (TermUi.screen (TermUi.lines [ TermUi.span Style.plain "abc ", TermUi.span bold "defghijkl\nxy" ])) Runtime.init).buffer
+        in
+        Expect.equal { rows = [ "abc de", "xy    ", "      " ], bold = [ False, True, True ] }
+            { rows = rowsOf buffer, bold = [ (styleAt 2 0 buffer).bold, (styleAt 5 0 buffer).bold, (styleAt 0 1 buffer).bold ] }
+    , pure "focus that comes to a link below a scroll's view moves the scroll as little as it must, and back up" <| \_ ->
+        let
+            view =
+                farLinks 3 Nothing
+
+            rows events =
+                shown size10x3 view (simulate size10x3 ignore view {} events)
+        in
+        Expect.equal
+            [ [ "near      ", "          ", "          " ], [ "          ", "          ", "far       " ], [ "near      ", "          ", "          " ] ]
+            [ rows [], rows [ press Tab ], rows [ press Tab, shiftTab ] ]
+    , pure "focus that comes to a link more than a view away puts it at the top of the view, or as near as the end allows" <| \_ ->
+        let
+            view =
+                farLinks 8 Nothing
+
+            rows events =
+                shown size10x3 view (simulate size10x3 ignore view {} events)
+        in
+        Expect.equal [ [ "          ", "          ", "far       " ], [ "near      ", "          ", "          " ] ]
+            [ rows [ press Tab ], rows [ press Tab, shiftTab ] ]
+    , pure "focus that comes to a link just below the view moves the scroll as little as it must, though there is more below" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.scroll "s"
+                        (TermUi.paragraph
+                            [ TermUi.link "near" { url = Nothing, onActivate = Nothing } Style.plain "near"
+                            , TermUi.span Style.plain "\n\n\n"
+                            , TermUi.link "far" { url = Nothing, onActivate = Nothing } Style.plain "far"
+                            , TermUi.span Style.plain "\n\n\n\n\nend"
+                            ]
+                        )
+                    )
+        in
+        Expect.equal [ "          ", "          ", "far       " ] (shown size10x3 view (simulate size10x3 ignore view {} [ press Tab ]))
+    , pure "a word too wide for its row, after a piece of another link with no width, is its own link" <| \_ ->
+        let
+            view =
+                TermUi.screen
+                    (TermUi.paragraph
+                        [ TermUi.link "a" { url = Just "a", onActivate = Nothing } Style.plain "\u{0301}"
+                        , TermUi.link "b" { url = Just "b", onActivate = Nothing } Style.plain "abcdefghijkl"
+                        ]
+                    )
+
+            cells =
+                Buffer.cells (Runtime.draw size10x3 view Runtime.init).buffer
+        in
+        Expect.equal [ Just "b", Just "b" ] (Array.map (\column -> Maybe.andThen .id (cellIn 10 cells column 0).link) [ 0, 9 ])
+    , pure "the view's focus on a link out of sight moves the scroll in the first frame" <| \_ ->
+        Expect.equal [ "          ", "          ", "far       " ]
+            (rowsOf (Runtime.draw size10x3 (farLinks 8 (Just "far") {}) Runtime.init).buffer)
+    , pure "keys a link does not take go to the scroll around it, and focus stays on the link" <| \_ ->
+        let
+            view =
+                farLinks 3 Nothing
+
+            sim =
+                simulate size10x3 ignore view {} [ press Down ]
+        in
+        -- the scroll does not move back to the link: it was in view when it took focus
+        Expect.equal { rows = [ "          ", "          ", "far       " ], focus = Just "near", near = [ "near" ] }
+            { rows = shown size10x3 view sim
+            , focus = Runtime.focused sim.runtime
+            , near = (simulate size10x3 ignore view {} [ press Down, press Enter ]).messages
+            }
+    , pure "a scroll moved away from the link with focus stays where it was moved" <| \_ ->
+        let
+            view =
+                farLinks 3 Nothing
+        in
+        Expect.equal { rows = [ "near      ", "          ", "          " ], focus = Just "far" }
+            (let
+                sim =
+                    simulate size10x3 ignore view {} [ press Tab, press Up ]
+             in
+             { rows = shown size10x3 view sim, focus = Runtime.focused sim.runtime }
+            )
+    , pure "a link scrolled up out of sight takes no click on the node drawn where it would be" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.column 0
+                        [ TermUi.length 1 (TermUi.onClick "above" (TermUi.text "above"))
+                        , TermUi.length 2
+                            (TermUi.scroll "s"
+                                (TermUi.paragraph
+                                    [ TermUi.span Style.plain "x\ny\n"
+                                    , TermUi.link "hidden" { url = Nothing, onActivate = Just "hidden" } Style.plain "hidden"
+                                    , TermUi.span Style.plain "\na\nlast"
+                                    ]
+                                )
+                            )
+                        ]
+                    )
+
+            sim =
+                simulate size10x3 ignore view {} [ wheelAt WheelDown 1 1, clickAt 0 0 ]
+        in
+        -- a notch is three rows, so the link's row, 2, is one above the scroll's top, on "above"
+        Expect.equal { messages = [ "above" ], rows = [ "above     ", "a         ", "last      " ] } { messages = sim.messages, rows = shown size10x3 view sim }
+    , pure "a link scrolled out of sight takes no click" <| \_ ->
+        let
+            view =
+                farLinks 8 Nothing
+        in
+        Expect.equal { hidden = [ "moved" ], seen = [ "near" ] }
+            -- the click focuses the scroll, which the view's onFocus is told
+            { hidden = (simulate size10x3 ignore view {} [ clickAt 0 2 ]).messages
+            , seen = (simulate size10x3 ignore view {} [ clickAt 1 0 ]).messages
+            }
+    , pure "fit parts of a column are as tall as their nodes, so a scroll holds them as a page" <| \_ ->
+        let
+            view _ =
+                TermUi.screen
+                    (TermUi.scroll "s"
+                        (TermUi.column 1
+                            [ TermUi.fit (TermUi.paragraph [ TermUi.span Style.plain "aaa bbb ccc" ])
+                            , TermUi.fit (TermUi.text "x")
+                            , TermUi.fit (TermUi.column 0 [ TermUi.fit (TermUi.text "y"), TermUi.fit (TermUi.hanging 1 (TermUi.paragraph [ TermUi.span Style.plain "zz zz" ])) ])
+                            ]
+                        )
+                    )
+
+            size =
+                { columns = 4, rows = 3 }
+        in
+        Expect.equal [ [ "aaa ", "bbb ", "ccc " ], [ "y   ", "zz  ", " zz " ] ]
+            [ shown size view (simulate size ignore view {} []), shown size view (simulate size ignore view {} [ press End ]) ]
+    , pure "a fit part in a row takes a share as fill 1 does" <| \_ ->
+        let
+            view =
+                TermUi.screen (TermUi.row 0 [ TermUi.fit (TermUi.text "aaaaaaaaaa"), TermUi.fill 1 (TermUi.text "bbbbbbbbbb") ])
+        in
+        Expect.equal [ "aaaaabbbbb", "          ", "          " ] (rowsOf (Runtime.draw size10x3 view Runtime.init).buffer)
     ]
 
 

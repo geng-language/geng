@@ -4039,3 +4039,122 @@ without a second reader. It now has two halves.
   packages, is byte for byte the same before and after (`diff -r`). A
   mutation, code spans linked inside a link's text, changes 91 of them, so
   the comparison sees what it should.
+
+## TU40 · `geng doc --browse`, and what `TermUi` gained for it, 2026-12-26
+
+The rest of §TU37.3, built together and gated once: the four `TermUi`
+changes of §TU37.3.5, a fifth the pages needed, and the browser, in the
+compiler as Dgmk128 put it.
+
+### TU40.1 · `TermUi`
+
+- **Links in a paragraph.** `TermUi.link id { url, onActivate } style text`
+  is a span (`Span msg` now carries `link : Maybe (Link msg)`). Each link
+  of a paragraph is a focusable of its own, in reading order among the
+  view's others, so Tab and Shift-Tab move through them; the one with focus
+  is drawn inverse; Enter and a click send `onActivate`; its cells carry
+  the address and the id to layer 2, which writes OSC 8 with `id=`, so a
+  link wrapped over two rows is one link to the terminal. A link id is
+  claimed once per paragraph: the pieces of a wrapped link share it, and
+  a click lands only on the cells a scroll shows.
+- **`hanging n`** indents a paragraph's rows after its first by `n`, for a
+  bullet's text under its words, never more than the row less one.
+- **`lines`** is spans never wrapped: each `\n` a row, cut at the room's
+  edge, for code.
+- **`fit`** (new, not in §TU37.3.5) is a column part as tall as its node at
+  the column's width. `TermUi.Screen.Layout`'s constraints are all sized
+  from the room, so a page of paragraphs of different heights in a
+  `scroll` had no way to say so; `heightFor`, which measures a scroll's
+  content, already summed such parts. In a `row`, where nothing measures a
+  node's width, `fit` is `fill 1`, and the documentation says so. The part
+  type is now an alias, `TermUi.Part msg`.
+- **Focus moves the scroll.** A node that takes focus, by Tab, by the view's
+  controlled `focus`, or by a link followed, is shown: a node above the view
+  goes to its top, one just below it moves the scroll as little as it must,
+  and any other goes to the top. The runtime keeps which node it last
+  showed, so a scroll moved by the wheel or the keys afterwards is left
+  where it is. Drawing is now two passes when it has to be: one with the
+  focus as it was, and one more when the focus or a scroll moved. Keys a
+  link does not take go on to the scroll around it, so arrows and Page Down
+  still scroll a page whose focus is a link.
+
+### TU40.2 · The browser
+
+- **`geng doc --browse [NAME]`** (`compiler/src/Terminal/DocBrowse.geng`)
+  runs `withLookup`'s one lookup, then the program on `termui-node`. With no
+  terminal on standard input and output, it says so and exits 1.
+  `Terminal.Doc.readPackages` is the decoder `geng doc` already had, now
+  exposed; `moduleSections` is a module's comment cut at its `@docs` lines
+  into prose and entries, which `geng doc`'s own text is now written from,
+  so the two cannot order a module differently.
+- **The index** is every module the project reaches, with its package, and a
+  search narrowed as it is typed: a module named exactly first, then by
+  prefix, then containing it, then by package. Enter opens the selected
+  one; Escape clears the search, then ends the program.
+- **A module's page** is its targets, its comment, and each entry in `@docs`
+  order with its signature (focusable, each line wrapped with its later rows
+  four columns in from its own indent) and its comment under it; entries
+  not in `@docs` come last, as `geng doc` lists them. Markdown is drawn from
+  `Docs.Markdown.parse` (§TU39): paragraphs wrapped, bullets and numbered
+  items hanging, code as `lines` indented four, quotes behind a bar, a
+  table's rows as text, bold and italic as styles.
+- **Links:** a Markdown link to a module, `#name`, or `Module#name`; a code
+  span naming a module, an entry of this module, or `Module.entry`. Enter
+  goes there, focused on the entry. A web link is OSC 8, and Enter on it
+  says that the terminal opens it. A link to something not reached is plain
+  text. Backspace goes back to the page and focus it left; `/` goes to the
+  index; `q` quits. In the index, a click selects a module and a click on
+  the selected one opens it, as `TermUi.list` does.
+- **The lookup copies no input.** The front end copies its standard input
+  to the backend it runs, for a command that asks; `talkWith` says that a
+  copy which outlives the run leaves the input locked. The lookup's did, and
+  took the first key the browser was sent, so the program stopped at it with
+  "main cannot complete": five of `pty.py`'s six cases on a terminal failed so,
+  and node's stdin was paused with the browser's reader never given it. The
+  lookup asks nothing, so it now runs by
+  `inputlessBackendIn`, which copies none; `geng doc` without `--browse` is
+  unchanged.
+- **No simulation**, though §TU37.4 planned one: that was for a lookup per
+  page, and Dgmk128 read it once before the program starts, so the program
+  is a pure model over the lookup and has no I/O to simulate.
+
+### TU40.3 · Tests, measured
+
+- `std/termui/tests`: 229, from 205, `Test.Ui`'s "links, hanging rows and
+  lines" and `fit` cases and `UiTree`'s generated paragraphs with links and
+  hanging rows and `Lines`. Mutations of the new code: of 22, five were
+  missed at first. One was a branch of the reveal that gave what the
+  default gives (a node just above the view went to the top either way), and
+  it is gone; for the other four (a click on link cells a scroll hides,
+  focus just below the view scrolled to the top, the shown node not kept, a
+  piece of a link merged into the next link's) a case was added or made
+  sharp, and with three of `fit` all 24 are caught.
+- `compiler/browse-tests`, a new suite `browse`: 25 cases
+  over a lookup the tests write, run against `TermUi`'s runtime as `Test.Ui`
+  runs views. Of 19 mutations of the browser, 12 were caught at first; the
+  seven missed asked for the cases on the search's ranks, a quote, the
+  entries not in `@docs`, a type's cases at their indent, code's cut, and
+  the focus the model asks for after Back (the runtime came back to the
+  same link by itself, so that one is held on the model). All 19 are caught
+  now; two of them, a table's rows and an entry's notes dropped, only by
+  `browse/words` (4 and 109 modules).
+- `compiler/browse-tests/pty.py`, a new suite `browse-pty`: the front end in
+  a tmux on its own socket, outside a project, so on the standard library:
+  the index and Escape; a search, Enter, a web link's notice and its OSC 8
+  bytes in the pane's output; a code span followed and back twice;
+  `Array.map` opened at its entry; a click on a module; Ctrl-C's 130; and
+  no terminal's exit 1. 7 passing.
+- `docs.py`'s new `browse/words` draws each standard module's page with
+  room for all of it and holds every word of its comments, signatures and
+  notes to be on the screen in order. Measured here: 146 modules and
+  153,525 words in about 3 s. Its first run named 43 modules. Most were the
+  check's own (a reference link's label, and a code span or a link with
+  letters after it, counted apart); ten were signatures cut at the room's
+  edge, a long record's last fields among them, which is why signatures now
+  wrap; and one was `std/core`'s `Random`, whose comment had lost three
+  opening backticks (`` a\nLeaf` containing ``), so that a code span ran
+  from `Leaf`'s to `Node`'s and the site showed it so too: fixed in the
+  source.
+- A quote's bar is on its first row only: `TermUi` has no node that fills
+  the height of its room, nor a border on one side. Quotes are rare in the
+  standard library (§TU37.1); a later `TermUi` piece if they are not.

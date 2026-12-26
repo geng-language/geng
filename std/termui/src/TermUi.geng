@@ -1,5 +1,6 @@
 module TermUi exposing
     ( Id
+    , Part
     , Placement(..)
     , Program
     , Screen
@@ -11,11 +12,15 @@ module TermUi exposing
     , column
     , empty
     , fill
+    , fit
     , focusable
+    , hanging
     , input
     , keep
     , layers
     , length
+    , lines
+    , link
     , list
     , map
     , onClick
@@ -62,12 +67,12 @@ A program runs with its platform's `element`: `TermUi.Node.element`,
 
 ## Content
 
-@docs Ui, empty, text, styled, Span, span, paragraph
+@docs Ui, empty, text, styled, Span, span, paragraph, link, hanging, lines
 
 
 ## Layout
 
-@docs column, row, part, length, fill, percentage, block, layers, centered, background
+@docs column, row, Part, part, length, fill, percentage, fit, block, layers, centered, background
 
 
 ## Handlers and focus
@@ -175,9 +180,9 @@ type alias Ui msg =
     Internal.Ui msg
 
 
-{-| Text in one style. -}
-type alias Span =
-    Internal.Span
+{-| Text in one style, which may be a link. -}
+type alias Span msg =
+    Internal.Span msg
 
 
 {-| An id for a node with state: one that can have focus, a list, a scroll
@@ -196,62 +201,117 @@ empty =
 the width is cut off. -}
 text : String -> Ui msg
 text string =
-    Ui (Text { spans = [ span Style.plain string ], wrap = False })
+    Ui (Text { spans = [ span Style.plain string ], wrap = False, hanging = 0 })
 
 
 {-| Text in a style. -}
 styled : Style -> String -> Ui msg
 styled style string =
-    Ui (Text { spans = [ span style string ], wrap = False })
+    Ui (Text { spans = [ span style string ], wrap = False, hanging = 0 })
 
 
-{-| A piece of text in a style, for `paragraph`. -}
-span : Style -> String -> Span
+{-| A piece of text in a style, for `paragraph` and `lines`. -}
+span : Style -> String -> Span msg
 span style string =
-    { text = string, style = style }
+    { text = string, style = style, link = Nothing }
+
+
+{-| A piece of text that is a link, under an id. It can have focus, as a
+`focusable` node can, and Tab and Shift-Tab reach it in the order the view
+gives it, among the rest; while it has focus it is drawn inverse. Enter, or
+a click on any of its cells, sends `onActivate`.
+
+`url`, when there is one, is written with the text as an OSC 8 link, which
+a terminal that has them lets its user open, usually by a click with a
+modifier held while the program reports the mouse. A link broken over two
+rows is one link: its cells share an OSC 8 id.
+
+-}
+link : Id -> { url : Maybe String, onActivate : Maybe msg } -> Style -> String -> Span msg
+link id config style string =
+    { text = string, style = style, link = Just { id = id, url = config.url, onActivate = config.onActivate } }
 
 
 {-| Spans, wrapped at spaces to the width they are given. -}
-paragraph : Array Span -> Ui msg
+paragraph : Array (Span msg) -> Ui msg
 paragraph spans =
-    Ui (Text { spans = spans, wrap = True })
+    Ui (Text { spans = spans, wrap = True, hanging = 0 })
+
+
+{-| Spans as rows, never wrapped: a new line starts a row, and what does not
+fit the width is cut off, as code is shown. -}
+lines : Array (Span msg) -> Ui msg
+lines spans =
+    Ui (Text { spans = spans, wrap = False, hanging = 0 })
+
+
+{-| Indent every row of a `paragraph` after its first by this many
+columns, as a list's item is when its first row starts with a bullet. On
+any other node it does nothing.
+
+    TermUi.hanging 2 (TermUi.paragraph [ TermUi.span Style.plain "- an item that wraps" ])
+
+-}
+hanging : Int -> Ui msg -> Ui msg
+hanging n (Ui node) =
+    when node is
+        Text t ->
+            Ui (Text { t | hanging = max 0 n })
+
+        _ ->
+            Ui node
 
 
 {-| A part of a `column` or a `row`: how much room it asks for, and what is
 drawn there. -}
-part : Constraint -> Ui msg -> { constraint : Constraint, node : Node msg }
+type alias Part msg =
+    Internal.Part msg
+
+
+{-| A part that asks for room by a constraint. -}
+part : Constraint -> Ui msg -> Part msg
 part constraint (Ui node) =
-    { constraint = constraint, node = node }
+    { constraint = constraint, fit = False, node = node }
 
 
 {-| A part this many cells long. -}
-length : Int -> Ui msg -> { constraint : Constraint, node : Node msg }
+length : Int -> Ui msg -> Part msg
 length n ui =
     part (Layout.Length n) ui
 
 
 {-| A part that takes what is left, shared with the other `fill`s by
 weight. -}
-fill : Int -> Ui msg -> { constraint : Constraint, node : Node msg }
+fill : Int -> Ui msg -> Part msg
 fill weight ui =
     part (Layout.Fill weight) ui
 
 
 {-| A part this percentage of the room. -}
-percentage : Int -> Ui msg -> { constraint : Constraint, node : Node msg }
+percentage : Int -> Ui msg -> Part msg
 percentage n ui =
     part (Layout.Percentage n) ui
 
 
+{-| A part of a `column` as tall as its node is at the column's width: a
+paragraph as many rows as it wraps to, a column as tall as its parts. Parts
+of different heights stacked this way in a `scroll` are a page, as a
+document is. In a `row`, where nothing measures a node's width, it takes a
+share of what is left as `fill 1` does. -}
+fit : Ui msg -> Part msg
+fit (Ui node) =
+    { constraint = Layout.Length 0, fit = True, node = node }
+
+
 {-| Parts one above another, with this many rows between them, split by
 `TermUi.Screen.Layout`. -}
-column : Int -> Array { constraint : Constraint, node : Node msg } -> Ui msg
+column : Int -> Array (Part msg) -> Ui msg
 column spacing parts =
     Ui (Container { direction = Layout.Vertical, parts = parts, spacing = spacing, flex = Layout.Start })
 
 
 {-| Parts side by side, with this many columns between them. -}
-row : Int -> Array { constraint : Constraint, node : Node msg } -> Ui msg
+row : Int -> Array (Part msg) -> Ui msg
 row spacing parts =
     Ui (Container { direction = Layout.Horizontal, parts = parts, spacing = spacing, flex = Layout.Start })
 
@@ -330,12 +390,24 @@ mapNode f node =
             Empty
 
         Text t ->
-            Text t
+            Text
+                { spans =
+                    Array.map
+                        (\s ->
+                            { text = s.text
+                            , style = s.style
+                            , link = Maybe.map (\l -> { id = l.id, url = l.url, onActivate = Maybe.map f l.onActivate }) s.link
+                            }
+                        )
+                        t.spans
+                , wrap = t.wrap
+                , hanging = t.hanging
+                }
 
         Container box ->
             Container
                 { direction = box.direction
-                , parts = Array.map (\p -> { constraint = p.constraint, node = mapNode f p.node }) box.parts
+                , parts = Array.map (\p -> { constraint = p.constraint, fit = p.fit, node = mapNode f p.node }) box.parts
                 , spacing = box.spacing
                 , flex = box.flex
                 }
@@ -390,8 +462,9 @@ mapNode f node =
 
 {-| A list of items, one row each, under an id. It can have focus. Up,
 Down, Page Up, Page Down, Home and End move its highlight, the wheel
-scrolls it, and it scrolls to keep the highlight in view. Enter, or a
-click on an item, activates it.
+scrolls it, and it scrolls to keep the highlight in view. Enter activates
+the highlighted item; a click highlights an item, and a click on the
+highlighted one activates it.
 
 `selected` decides the highlight when it is `Just`, and `onSelect` is told
 when a key or a click asks to move it. When it is `Nothing`, the highlight

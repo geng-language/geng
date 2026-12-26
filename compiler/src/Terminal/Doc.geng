@@ -3,13 +3,21 @@ module Terminal.Doc exposing
     , Entry
     , Kind(..)
     , Module
+    , Package
+    , Place(..)
     , Request
+    , Section(..)
     , Style(..)
     , answer
     , docsModules
+    , entryNotes
     , firstSentence
     , moduleMarkdown
+    , moduleSections
     , noProject
+    , placeName
+    , readPackages
+    , targetsLine
     , unqualify
     )
 
@@ -647,15 +655,11 @@ project's direct dependencies by name, and `inProject` whether there is a
 project at all. -}
 answer : Style -> { direct : Array String, inProject : Bool } -> Request -> String -> Answer
 answer style scope request text =
-    when Decode.decodeString (decodePackages scope.direct) text is
+    when readPackages scope text is
         Err e ->
-            { output = "I could not read the documentation the compiler wrote: " ++ Decode.errorToString e ++ "\n", status = 1 }
+            { output = e ++ "\n", status = 1 }
 
-        Ok packages ->
-            let
-                sorted =
-                    Array.sortBy (\p -> String.fromInt (placeRank p.place) ++ p.name) packages
-            in
+        Ok sorted ->
             when request.search is
                 Just word ->
                     search style sorted word
@@ -683,6 +687,19 @@ answer style scope request text =
 
                         _ ->
                             { output = "geng doc takes a name, or a package and a name.\n", status = 1 }
+
+
+{-| The lookup's packages, the project's own first, then its direct
+dependencies, the standard library and the rest, each by name; or why the
+JSON could not be read. -}
+readPackages : { direct : Array String, inProject : Bool } -> String -> Result String (Array Package)
+readPackages scope text =
+    when Decode.decodeString (decodePackages scope.direct) text is
+        Err e ->
+            Err ("I could not read the documentation the compiler wrote: " ++ Decode.errorToString e)
+
+        Ok packages ->
+            Ok (Array.sortBy (\p -> String.fromInt (placeRank p.place) ++ p.name) packages)
 
 
 placeRank : Place -> Int
@@ -931,7 +948,22 @@ entryBlocks m e =
     let
         comment =
             String.trim e.comment
+    in
+    [ Code e.signature ]
+        ++ (if comment == "" then
+                [ Text "(no comment)" ]
 
+            else
+                [ Text comment ]
+           )
+        ++ Array.map Item (entryNotes m e)
+
+
+{-| What is listed under an entry: its notes, and a type's or a class's
+instances. -}
+entryNotes : Module -> Entry -> Array String
+entryNotes m e =
+    let
         instanceLines =
             when e.kind is
                 Type ->
@@ -946,14 +978,7 @@ entryBlocks m e =
                 _ ->
                     []
     in
-    [ Code e.signature ]
-        ++ (if comment == "" then
-                [ Text "(no comment)" ]
-
-            else
-                [ Text comment ]
-           )
-        ++ Array.map Item (e.notes ++ instanceLines)
+    e.notes ++ instanceLines
 
 
 typeHead : String -> String
@@ -1086,6 +1111,32 @@ names, in its order, as the package site shows a module, and the entries no
 `@docs` line names after them. -}
 moduleBlocks : Module -> Array Block
 moduleBlocks m =
+    Array.mapAndFlatten
+        (\section ->
+            when section is
+                Prose text ->
+                    [ Text text ]
+
+                Documented e ->
+                    entryBlocks m e
+
+                Unlisted ->
+                    [ Heading "Not in the module's @docs" ]
+        )
+        (moduleSections m)
+
+
+{-| A module's page in order: its comment's prose, cut at each `@docs` line,
+which the entries it names follow; then, after `Unlisted`, the entries no
+`@docs` line names. -}
+type Section
+    = Prose String
+    | Documented Entry
+    | Unlisted
+
+
+moduleSections : Module -> Array Section
+moduleSections m =
     let
         byName =
             Array.foldl (\e d -> Dict.set e.name e d) Dict.empty m.entries
@@ -1093,7 +1144,7 @@ moduleBlocks m =
         named n =
             when Dict.get n byName is
                 Just e ->
-                    entryBlocks m e
+                    [ Documented e ]
 
                 Nothing ->
                     []
@@ -1110,10 +1161,10 @@ moduleBlocks m =
                     names =
                         docsNames line
                 in
-                { blocks =
-                    acc.blocks
-                        ++ textBlock acc.text
-                        ++ Array.mapAndFlatten (named) names
+                { sections =
+                    acc.sections
+                        ++ prose acc.text
+                        ++ Array.mapAndFlatten named names
                 , text = []
                 , seen = acc.seen ++ names
                 }
@@ -1121,7 +1172,7 @@ moduleBlocks m =
             else
                 { acc | text = Array.pushLast line acc.text }
 
-        textBlock lines =
+        prose lines =
             let
                 t =
                     String.trim (String.join "\n" lines)
@@ -1130,21 +1181,21 @@ moduleBlocks m =
                 []
 
             else
-                [ Text t ]
+                [ Prose t ]
 
         walked =
-            Array.foldl step { blocks = [], text = [], seen = [] } (String.lines m.comment)
+            Array.foldl step { sections = [], text = [], seen = [] } (String.lines m.comment)
 
         unlisted =
             Array.keepIf (\e -> not (Array.member e.name walked.seen)) m.entries
     in
-    walked.blocks
-        ++ textBlock walked.text
+    walked.sections
+        ++ prose walked.text
         ++ (if Array.isEmpty unlisted then
                 []
 
             else
-                Array.pushFirst (Heading "Not in the module's @docs") (Array.mapAndFlatten (entryBlocks m) unlisted)
+                Array.pushFirst Unlisted (Array.map Documented unlisted)
            )
 
 

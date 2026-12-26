@@ -1,0 +1,402 @@
+module Test.Browse exposing (suites)
+
+{-| `geng doc --browse` (geng-lang `m4-terminal.md` §TU40): the program run
+against `TermUi`'s runtime with no terminal, over a lookup written here, as
+`Test.Ui` runs its views. Each case draws the view, handles keys and clicks
+against the frame, updates the model with the messages, and reads the rows
+and cells drawn last.
+-}
+
+import Ansi.Event as Event exposing (Event(..), Key(..), MouseAction(..), MouseButton(..), noMods)
+import Expect
+import Json.Encode as Encode
+import TermUi.Runtime as Runtime exposing (Runtime)
+import TermUi.Screen.Buffer as Buffer exposing (Buffer)
+import Terminal.Doc as Doc
+import Terminal.DocBrowse as Browse
+import Test exposing (Test, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "geng doc --browse"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = tests
+        }
+    ]
+
+
+-- THE LOOKUP
+
+
+value : String -> String -> String -> Encode.Value
+value name tipe comment =
+    Encode.object [ { key = "name", value = Encode.string name }, { key = "type", value = Encode.string tipe }, { key = "comment", value = Encode.string comment } ]
+
+
+moduleOf : String -> String -> Array Encode.Value -> { key : String, value : Encode.Value }
+moduleOf name comment values =
+    withUnions name comment [] values
+
+
+withUnions : String -> String -> Array Encode.Value -> Array Encode.Value -> { key : String, value : Encode.Value }
+withUnions name comment unions values =
+    { key = name
+    , value =
+        Encode.object
+            [ { key = "name", value = Encode.string name }
+            , { key = "comment", value = Encode.string comment }
+            , { key = "unions", value = Encode.array identity unions }
+            , { key = "values", value = Encode.array identity values }
+            ]
+    }
+
+
+union : String -> Array { name : String, args : Array String } -> String -> Encode.Value
+union name cases comment =
+    Encode.object
+        [ { key = "name", value = Encode.string name }
+        , { key = "args", value = Encode.array Encode.string [] }
+        , { key = "cases", value = Encode.array (\c -> Encode.array identity [ Encode.string c.name, Encode.array Encode.string c.args ]) cases }
+        , { key = "comment", value = Encode.string comment }
+        ]
+
+
+packageOf : String -> String -> Array { key : String, value : Encode.Value } -> Encode.Value
+packageOf name version modules =
+    Encode.object
+        [ { key = "name", value = Encode.string name }
+        , { key = "version", value = Encode.string version }
+        , { key = "summary", value = Encode.string name }
+        , { key = "modules", value = Encode.object modules }
+        ]
+
+
+lookup : String
+lookup =
+    Encode.encode 0
+        (Encode.object
+            [ { key = "project", value = Encode.null }
+            , { key = "packages"
+              , value =
+                    Encode.array identity
+                        [ packageOf "alpha"
+                            "0.1.0"
+                            [ moduleOf "Alpha"
+                                " The alpha module: see [the beta module](Beta) and `Beta.two`, or [the web](https://example.com/a), or [nowhere](Nowhere).\n\n@docs one, two\n"
+                                [ value "one" "Int" " One. See [two](#two)."
+                                , value "two" "Int" " Two.\n\n- a bullet item that is long enough to wrap onto a second row\n- another\n"
+                                ]
+                            , withUnions "Beta"
+                                " Beta's own.\n\n@docs two, wide, Shape\n"
+                                [ union "Shape" [ { name = "Circle", args = [ "Int" ] }, { name = "Square", args = [ "Int" ] } ] " A shape." ]
+                                [ value "two" "String" " Beta's two.\n\n    code line one, which is longer than the room\n    code line two\n"
+                                , value "wide" "{ alpha : Int, beta : Int, gamma : Int, delta : Int, epsilon : Int }" " Wide."
+                                , value "hidden" "Int" " Not listed."
+                                ]
+                            ]
+                        , packageOf "gamma"
+                            "1.2.3"
+                            [ moduleOf "Gamma.Long" " A gamma module.\n\n> quoted words that are long enough to wrap onto another row\n" []
+                            , moduleOf "Phase" " Phases." []
+                            ]
+                        ]
+              }
+            ]
+        )
+
+
+packages : Array Doc.Package
+packages =
+    when Doc.readPackages { direct = [], inProject = False } lookup is
+        Ok read ->
+            read
+
+        Err _ ->
+            []
+
+
+-- RUNNING IT
+
+
+type alias Run =
+    { model : Browse.Model, runtime : Runtime Browse.Msg, buffer : Buffer }
+
+
+size : { columns : Int, rows : Int }
+size =
+    { columns = 50, rows = 16 }
+
+
+{-| The program opened at a name, given these events, as the loop runs it:
+each event handled against the frame drawn before it, the model updated by
+the messages, the view drawn again. -}
+run : Maybe String -> Array Event -> Run
+run name events =
+    let
+        model =
+            Browse.init packages name
+
+        first =
+            Runtime.draw size (Browse.view model) Runtime.init
+    in
+    Array.foldl
+        (\event sim ->
+            let
+                handled =
+                    Runtime.handle event sim.runtime
+
+                next =
+                    Array.foldl Browse.update sim.model handled.messages
+
+                drawn =
+                    Runtime.draw size (Browse.view next) handled.runtime
+            in
+            { model = next, runtime = drawn.runtime, buffer = drawn.buffer }
+        )
+        { model = model, runtime = first.runtime, buffer = first.buffer }
+        events
+
+
+rows : Run -> Array String
+rows sim =
+    let
+        cells =
+            Buffer.cells sim.buffer
+    in
+    Array.map (\r -> String.trimRight (String.join "" (Array.map .text (Array.slice (r * size.columns) ((r + 1) * size.columns) cells)))) (Array.range 0 (size.rows - 1))
+
+
+shows : String -> Run -> Bool
+shows text sim =
+    Array.any (String.contains text) (rows sim)
+
+
+title : Run -> String
+title sim =
+    Maybe.withDefault "" (Array.first (rows sim))
+
+
+press : Key -> Event
+press k =
+    Key { key = k, mods = noMods, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
+typed : String -> Array Event
+typed text =
+    Array.map (\c -> Key { key = Character c, mods = noMods, action = Event.Pressed, text = String.fromChar c, shifted = Nothing, baseLayout = Nothing }) (String.toArray text)
+
+
+clickAt : Int -> Int -> Event
+clickAt x y =
+    Mouse { action = MousePressed, button = LeftButton, mods = noMods, x = x, y = y }
+
+
+tests : Array (Test {})
+tests =
+    [ pure "the lookup is read" <| \_ ->
+        Expect.equal [ "alpha", "gamma" ] (Array.map .name packages)
+    , pure "the index lists every module with its package, the search first" <| \_ ->
+        let
+            sim =
+                run Nothing []
+        in
+        Expect.equal { title = True, search = True, modules = [ True, True, True ], focus = Just "search" }
+            { title = String.contains "Geng documentation · 4 modules" (title sim)
+            , search = shows "Search:" sim
+            , modules = [ shows "Alpha" sim, shows "Beta" sim, shows "Gamma.Long  gamma" sim ]
+            , focus = Runtime.focused sim.runtime
+            }
+    , pure "a search narrows the index as it is typed, by module and by package" <| \_ ->
+        Expect.equal [ [ False, True, False ], [ False, False, True ], [ False, False, False ] ]
+            (Array.map
+                (\word ->
+                    let
+                        sim =
+                            run Nothing (typed word)
+                    in
+                    [ shows "Alpha " sim, shows "Beta " sim, shows "Gamma.Long" sim ]
+                )
+                [ "bet", "gam", "zz" ]
+            )
+    , pure "a search that matches nothing says so" <| \_ ->
+        Expect.equal True (shows "No module matches." (run Nothing (typed "zz")))
+    , pure "Enter in the search opens the first match, and Down the next" <| \_ ->
+        Expect.equal [ "Alpha · alpha 0.1.0", "Beta · alpha 0.1.0" ]
+            [ titleOf (run Nothing (typed "a" ++ [ press Enter ]))
+            , titleOf (run Nothing [ press Down, press Enter ])
+            ]
+    , pure "a search ranks a module named by it, then one starting with it, then one holding it, then its package's" <| \_ ->
+        let
+            order word =
+                rows (run Nothing (typed word))
+                    |> Array.mapAndKeepJust (\r -> Array.findFirst (\m -> String.startsWith ("│" ++ m ++ " ") r) [ "Alpha", "Beta", "Gamma.Long", "Phase" ] |> Maybe.map .value)
+        in
+        -- Beta's package, alpha, holds "pha" and "alp"
+        Expect.equal [ [ "Phase", "Alpha", "Beta" ], [ "Alpha", "Beta" ], [ "Beta" ] ] [ order "pha", order "alp", order "beta" ]
+    , pure "a quote is drawn behind a bar, its rows wrapped beside it" <| \_ ->
+        -- the bar marks the first row: no node fills the height of its room
+        Expect.equal [ "││ quoted words that are long enough to wrap onto│", "│  another row                                   │" ]
+            (rows (run (Just "Gamma.Long") []) |> Array.keepIf (\r -> String.contains "quoted" r || String.contains "another row" r))
+    , pure "entries not in @docs come last, under a heading that says so" <| \_ ->
+        Expect.equal True (before "Not in the module's @docs" "hidden : Int" (run (Just "Beta.hidden") [ press End ]))
+    , pure "a type's cases are drawn under it, each at its own indent" <| \_ ->
+        let
+            texts =
+                rows (run (Just "Beta.Shape") [])
+        in
+        Expect.equal [ True, True, True ]
+            (Array.map (\line -> Array.any (String.startsWith line) texts) [ "│type Shape", "│    = Circle Int", "│    | Square Int" ])
+    , pure "a click on a module in the index selects it, and a second opens it" <| \_ ->
+        -- the border is row 0, the search row 1, a gap, so the second module is row 4
+        Expect.equal [ "Geng documentation · 4 modules", "Beta · alpha 0.1.0" ]
+            [ titleOf (run Nothing [ clickAt 3 4 ]), titleOf (run Nothing [ clickAt 3 4, clickAt 3 4 ]) ]
+    , pure "opened by name, a module's page shows its comment, then its entries in @docs order" <| \_ ->
+        let
+            sim =
+                run (Just "Alpha") []
+        in
+        Expect.equal { title = "Alpha · alpha 0.1.0", order = True }
+            { title = titleOf sim, order = before "The alpha module" "one : Int" sim && before "one : Int" "two : Int" sim }
+    , pure "opened at an entry, the entry has focus" <| \_ ->
+        Expect.equal { title = "Alpha · alpha 0.1.0", focus = Just "entry:two" }
+            (let
+                sim =
+                    run (Just "Alpha.two") []
+             in
+             { title = titleOf sim, focus = Runtime.focused sim.runtime }
+            )
+    , pure "a name that is not a module or an entry is searched for in the index" <| \_ ->
+        let
+            sim =
+                run (Just "gam") []
+        in
+        Expect.equal { index = True, gamma = True, alpha = False } { index = String.contains "Geng documentation" (title sim), gamma = shows "Gamma.Long" sim, alpha = shows "Alpha " sim }
+    , pure "a comment's first link has focus, and Enter follows it to its module" <| \_ ->
+        Expect.equal "Beta · alpha 0.1.0" (titleOf (run (Just "Alpha") [ press Enter ]))
+    , pure "a code span that names an entry is a link to it" <| \_ ->
+        let
+            sim =
+                run (Just "Alpha") [ press Tab, press Enter ]
+        in
+        Expect.equal { title = "Beta · alpha 0.1.0", focus = Just "entry:two" } { title = titleOf sim, focus = Runtime.focused sim.runtime }
+    , pure "Enter on a web link says where it goes, and its cells are an OSC 8 link" <| \_ ->
+        let
+            sim =
+                run (Just "Alpha") [ press Tab, press Tab, press Enter ]
+
+            linked =
+                Array.any (\c -> Maybe.map .url c.link == Just "https://example.com/a") (Buffer.cells sim.buffer)
+        in
+        Expect.equal { notice = True, linked = True } { notice = shows "A web page, https://example.com/a" sim, linked = linked }
+    , pure "a link to a module that is not there is plain text, not a link" <| \_ ->
+        let
+            sim =
+                run (Just "Alpha") [ press Tab, press Tab, press Tab ]
+        in
+        -- after the web link comes the first entry, not "nowhere"
+        Expect.equal (Just "entry:one") (Runtime.focused sim.runtime)
+    , pure "a link to an entry of the same module moves focus to it" <| \_ ->
+        let
+            -- one's comment links to two; Tab reaches the entry, then its link
+            sim =
+                run (Just "Alpha") [ press Tab, press Tab, press Tab, press Tab, press Enter ]
+        in
+        Expect.equal { title = "Alpha · alpha 0.1.0", focus = Just "entry:two" } { title = titleOf sim, focus = Runtime.focused sim.runtime }
+    , pure "Backspace goes back, to the page and the focus it left, then to the index" <| \_ ->
+        let
+            once =
+                run (Just "Alpha") [ press Tab, press Enter, press Backspace ]
+
+            twice =
+                run (Just "Alpha") [ press Tab, press Enter, press Backspace, press Backspace ]
+
+            -- focus that moved on the page followed is not what comes back
+            moved =
+                run (Just "Alpha") [ press Tab, press Enter, press Tab, press Backspace ]
+        in
+        Expect.equal { once = "Alpha · alpha 0.1.0", focus = Just "link:1", twice = True, moved = Just "link:1", asked = Just "link:1" }
+            { once = titleOf once, focus = Runtime.focused once.runtime, twice = String.contains "Geng documentation" (title twice), moved = Runtime.focused moved.runtime, asked = moved.model.focus }
+    , pure "/ goes to the index's search, and Backspace there edits the search" <| \_ ->
+        let
+            sim =
+                run (Just "Alpha") ([ press (Character '/') ] ++ typed "gx" ++ [ press Backspace ])
+        in
+        Expect.equal { index = True, search = "g", focus = Just "search" }
+            { index = String.contains "Geng documentation" (title sim), search = sim.model |> searchOf, focus = Runtime.focused sim.runtime }
+    , pure "q on a page ends the program, and in the search it is typed" <| \_ ->
+        Expect.equal [ Just {}, Nothing ]
+            [ Browse.done (run (Just "Alpha") [ press (Character 'q') ]).model
+            , Browse.done (run Nothing (typed "q")).model
+            ]
+    , pure "Escape in the index clears the search, then ends the program" <| \_ ->
+        Expect.equal [ Nothing, Just {} ]
+            [ Browse.done (run Nothing (typed "ab" ++ [ press Escape ])).model
+            , Browse.done (run Nothing (typed "ab" ++ [ press Escape, press Escape ])).model
+            ]
+    , pure "a bullet's wrapped rows hang under its text" <| \_ ->
+        let
+            sim =
+                run (Just "Alpha.two") [ press End ]
+
+            texts =
+                rows sim
+        in
+        Expect.equal True
+            (Array.any (\r -> String.contains "│    - a bullet item that is long enough to wrap" r) texts
+                && Array.any (\r -> String.contains "│      onto a second row" r) texts
+            )
+    , pure "a signature too long for the room wraps, its later rows four columns in" <| \_ ->
+        let
+            texts =
+                rows (run (Just "Beta.wide") [])
+        in
+        Expect.equal [ "│wide : { alpha : Int, beta : Int, gamma : Int,", "│    delta : Int, epsilon : Int }" ]
+            (Array.keepIf (\r -> String.startsWith "│" r && (String.contains "alpha :" r || String.contains "epsilon" r)) texts |> Array.map (\r -> String.trimRight (String.dropLast 2 r)))
+    , pure "code is shown unwrapped, indented, and cut at the room's edge" <| \_ ->
+        let
+            sim =
+                run (Just "Beta.two") []
+        in
+        Expect.equal { first = True, second = True, cut = False }
+            { first = shows "│        code line one, which is longer than" sim
+            , second = shows "│        code line two" sim
+            , cut = shows "room" sim
+            }
+    ]
+
+
+titleOf : Run -> String
+titleOf sim =
+    let
+        top =
+            title sim
+    in
+    -- the border's title: between its corner and the rule after it
+    top
+        |> String.dropFirst 2
+        |> String.split " ─"
+        |> Array.first
+        |> Maybe.withDefault top
+        |> String.trim
+
+
+before : String -> String -> Run -> Bool
+before first second sim =
+    let
+        texts =
+            rows sim
+
+        at text =
+            Array.findIndex (String.contains text) texts
+    in
+    at first >= 0 && at second > at first
+
+
+searchOf : Browse.Model -> String
+searchOf model =
+    model.search

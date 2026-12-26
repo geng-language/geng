@@ -3,8 +3,10 @@ module TermUi.Internal exposing
     , Box
     , Handlers
     , InputConfig
+    , Link
     , ListConfig
     , Node(..)
+    , Part
     , Span
     , Ui(..)
     )
@@ -22,14 +24,20 @@ type Ui msg
     = Ui (Node msg)
 
 
-{-| Text in one style. -}
-type alias Span =
-    { text : String, style : Style }
+{-| Text in one style, and the link it is part of. -}
+type alias Span msg =
+    { text : String, style : Style, link : Maybe (Link msg) }
+
+
+{-| A link in a paragraph: an id that can have focus, a message for Enter
+and a click, and an address for the terminal (OSC 8). -}
+type alias Link msg =
+    { id : String, url : Maybe String, onActivate : Maybe msg }
 
 
 type Node msg
     = Empty
-    | Text { spans : Array Span, wrap : Bool }
+    | Text { spans : Array (Span msg), wrap : Bool, hanging : Int }
     | Container (Box msg)
     | Framed (Block msg)
     | Layers (Array (Node msg))
@@ -43,10 +51,16 @@ type Node msg
 
 type alias Box msg =
     { direction : Direction
-    , parts : Array { constraint : Constraint, node : Node msg }
+    , parts : Array (Part msg)
     , spacing : Int
     , flex : Flex
     }
+
+
+{-| A part of a column or a row: its constraint, unless it is as tall as
+its node (`TermUi.fit`). -}
+type alias Part msg =
+    { constraint : Constraint, fit : Bool, node : Node msg }
 
 
 type alias Block msg =

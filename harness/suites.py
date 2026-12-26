@@ -361,8 +361,9 @@ SUITES = [
     # layer 4's `TermUi`, its runtime without a terminal and its loop on a fake
     # device, read back in `vt` (§TU26, §TU27), and random views drawn into
     # `vt` (§TU28). Its tests reach `vt` by a path, so puritty is checked out
-    # beside this tree.
-    Suite("terminal-ansi", "std/termui/tests", [Run("Main", {"passed": 205, "failed": 0})], beam=True, native=True),
+    # beside this tree. 229 since §TU40: a paragraph's links, its hanging
+    # rows, `lines`, `fit`, and focus that moves a scroll to show it.
+    Suite("terminal-ansi", "std/termui/tests", [Run("Main", {"passed": 229, "failed": 0})], beam=True, native=True),
     # The inbox replayed by the simulator (m4-terminal.md §TU35, Dgmk127):
     # nine simulations of a scripted terminal, two of them sessions recorded
     # with `script`, whose module `record.py --check` holds to the logs; each
@@ -388,6 +389,12 @@ SUITES = [
             for runner in ("node", "os", "beam")
         ],
     ),
+    # `geng doc --browse` (m4-terminal.md §TU40, Dgmk128): the program run
+    # against TermUi's runtime over a lookup the tests write, and the front end
+    # itself in a tmux on a socket of its own, outside a project, where it
+    # shows the standard library.
+    Suite("browse", "compiler/browse-tests", [Run("BrowseTests", {"passed": 25, "failed": 0})]),
+    Suite("browse-pty", "compiler/browse-tests", [Run("pty.py", {"passed": 7, "failed": 0})], kind="pty"),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

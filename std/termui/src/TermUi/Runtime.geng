@@ -23,6 +23,14 @@ draw is dropped, unless the node was marked `TermUi.keep`. When the node
 with focus is not drawn, focus goes to the focusable node drawn before it
 last time, and to the first one when there is none.
 
+**Focus in a scroll.** When focus comes to a node inside a scroll, by Tab, a
+click or the view's `focus`, and the node is not all in the scroll's view,
+the scroll moves to show it: a node above the view to the view's top, one
+below it as little as it must when it is within a view's height of what is
+shown, and any other to the top. A key
+the node with focus does not take goes next to the scroll around it, so Up,
+Down and the pages scroll while a link or a button inside has focus.
+
 `docs/m4-terminal.md` §TU25 and §TU26 are the design.
 
 @docs Runtime, init, draw, Drawn, handle, Handled, focused
@@ -55,6 +63,9 @@ type alias State msg =
     , order : Array String
     , frame : Frame msg
     , grab : Maybe Grab
+    -- the id whose node the scroll around it was last moved to show, or
+    -- that was found in view
+    , revealed : Maybe String
     }
 
 
@@ -93,7 +104,15 @@ type alias Focusable msg =
     { id : String
     , chain : Array (KeyEvent -> Maybe msg)
     , builtin : Builtin msg
+    , within : Maybe Within
     }
+
+
+{-| Where a focusable node is in the innermost scroll around it: the
+scroll's id, and the rows of the scroll's content it is drawn on, `from`
+up to `to`. -}
+type alias Within =
+    { scroll : String, from : Int, to : Int }
 
 
 type Builtin msg
@@ -101,6 +120,7 @@ type Builtin msg
     | ListKeys { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int, top : Int }
     | ScrollKeys { content : Int, view : Int, top : Int }
     | InputKeys (InputState msg)
+    | LinkKeys (Maybe msg)
 
 
 type alias InputState msg =
@@ -147,6 +167,7 @@ init =
         , order = []
         , frame = emptyFrame
         , grab = Nothing
+        , revealed = Nothing
         }
 
 
@@ -176,7 +197,7 @@ type alias Drawn msg =
 
 
 type Op
-    = Write { rect : Rect, style : Style, text : String }
+    = Write { rect : Rect, style : Style, text : String, link : Maybe Buffer.Link }
     | Fill { rect : Rect, style : Style }
 
 
@@ -185,6 +206,11 @@ type alias Context msg =
     , chain : Array (KeyEvent -> Maybe msg)
     , path : String
     , overlay : Maybe Style
+    -- the id that will have focus, for what is drawn differently with it
+    , focus : Maybe String
+    -- the innermost scroll around, and the row its content's first row is
+    -- drawn on
+    , scroller : Maybe { id : String, origin : Int }
     }
 
 
@@ -205,6 +231,39 @@ type alias Acc msg =
 draw : { columns : Int, rows : Int } -> Screen msg -> Runtime msg -> Drawn msg
 draw size screen (Runtime state) =
     let
+        guess =
+            when screen.focus is
+                Just _ ->
+                    screen.focus
+
+                Nothing ->
+                    state.focus
+
+        first =
+            drawOnce size screen state guess
+
+        -- a second pass when the first drew with focus elsewhere than where
+        -- it went, or when a scroll moves to show what has focus
+        revealing =
+            reveal first.nowFocused first.placed state
+
+        again =
+            first.nowFocused /= guess || revealing.moved
+    in
+    if again then
+        finish size screen revealing.state (drawOnce size screen revealing.state first.nowFocused)
+
+    else
+        finish size screen revealing.state first
+
+
+type alias Pass msg =
+    { placed : Acc msg, order : Array String, nowFocused : Maybe String }
+
+
+drawOnce : { columns : Int, rows : Int } -> Screen msg -> State msg -> Maybe String -> Pass msg
+drawOnce size screen state focus =
+    let
         whole =
             { x = 0, y = 0, width = size.columns, height = size.rows }
 
@@ -212,7 +271,7 @@ draw size screen (Runtime state) =
             screen.body
 
         context =
-            { clip = whole, chain = [], path = "body", overlay = Nothing }
+            { clip = whole, chain = [], path = "body", overlay = Nothing, focus = focus, scroller = Nothing }
 
         placed =
             place state
@@ -232,18 +291,6 @@ draw size screen (Runtime state) =
         order =
             Array.map .id placed.focusables
 
-        kept =
-            Dict.foldl
-                (\id entry acc ->
-                    if entry.keep && not (Dict.member id acc) then
-                        Dict.set id entry acc
-
-                    else
-                        acc
-                )
-                placed.widgets
-                state.widgets
-
         nowFocused =
             when screen.focus is
                 Just id ->
@@ -255,6 +302,91 @@ draw size screen (Runtime state) =
 
                 Nothing ->
                     resolveFocus state.focus state.order order
+    in
+    { placed = placed, order = order, nowFocused = nowFocused }
+
+
+{-| When focus has come to a node in a scroll that does not show all of it,
+the scroll moved to show it; `revealed` says which focus was dealt with,
+so a scroll moved away from it afterwards stays where it was moved. -}
+reveal : Maybe String -> Acc msg -> State msg -> { state : State msg, moved : Bool }
+reveal nowFocused placed state =
+    let
+        unmoved =
+            { state = { state | revealed = nowFocused }, moved = False }
+
+        entry =
+            Maybe.andThen (\id -> Array.findFirst (\f -> f.id == id) placed.focusables) nowFocused
+                |> Maybe.map .value
+    in
+    if nowFocused == state.revealed then
+        unmoved
+
+    else
+        when Maybe.andThen .within entry is
+            Nothing ->
+                unmoved
+
+            Just w ->
+                let
+                    scrollBar =
+                        Array.findFirst (\f -> f.id == w.scroll) placed.focusables
+                            |> Maybe.map .value
+                in
+                when Maybe.map .builtin scrollBar is
+                    Just (ScrollKeys sk) ->
+                        let
+                            bottom =
+                                sk.top + sk.view
+
+                            wanted =
+                                if w.from >= sk.top && w.to <= bottom then
+                                    sk.top
+
+                                else if w.from >= bottom && w.to <= bottom + sk.view && w.to - w.from <= sk.view then
+                                    w.to - sk.view
+
+                                else
+                                    w.from
+
+                            top =
+                                clamp 0 (max 0 (sk.content - sk.view)) wanted
+                        in
+                        if top == sk.top then
+                            unmoved
+
+                        else
+                            { state = setWidget w.scroll (Offset top) { state | revealed = nowFocused }
+                            , moved = True
+                            }
+
+                    _ ->
+                        unmoved
+
+
+finish : { columns : Int, rows : Int } -> Screen msg -> State msg -> Pass msg -> Drawn msg
+finish size screen state pass =
+    let
+        placed =
+            pass.placed
+
+        order =
+            pass.order
+
+        nowFocused =
+            pass.nowFocused
+
+        kept =
+            Dict.foldl
+                (\id entry acc ->
+                    if entry.keep && not (Dict.member id acc) then
+                        Dict.set id entry acc
+
+                    else
+                        acc
+                )
+                placed.widgets
+                state.widgets
 
         buffer =
             Array.foldl applyOp (Buffer.new size) placed.ops
@@ -297,6 +429,7 @@ draw size screen (Runtime state) =
 
                     Nothing ->
                         Nothing
+            , revealed = state.revealed
             }
     , buffer = buffer
     , cursor = Maybe.andThen (\id -> Dict.get id placed.carets) nowFocused
@@ -340,7 +473,7 @@ applyOp : Op -> (taken buffer : Buffer) -> Buffer
 applyOp op buffer =
     when op is
         Write w ->
-            Buffer.write w.rect (Buffer.pen w.style) w.text buffer
+            Buffer.write w.rect { style = w.style, link = w.link } w.text buffer
 
         Fill f ->
             Buffer.fill f.rect f.style buffer
@@ -352,6 +485,12 @@ text's start in the trees `place` draws, since only scrolling clips, and it
 clips rows. -}
 writeOp : Context msg -> { column : Int, row : Int, right : Int } -> Style -> String -> Acc msg -> Acc msg
 writeOp context at style string acc =
+    writeLinkOp context at style Nothing string acc
+
+
+{-| A row of text as `writeOp` writes it, part of an OSC 8 link. -}
+writeLinkOp : Context msg -> { column : Int, row : Int, right : Int } -> Style -> Maybe Buffer.Link -> String -> Acc msg -> Acc msg
+writeLinkOp context at style link string acc =
     let
         right =
             min at.right (Rect.right context.clip)
@@ -360,7 +499,7 @@ writeOp context at style string acc =
         acc
 
     else
-        { acc | ops = Array.pushLast (Write { rect = { x = at.column, y = at.row, width = right - at.column, height = 1 }, style = style, text = string }) acc.ops }
+        { acc | ops = Array.pushLast (Write { rect = { x = at.column, y = at.row, width = right - at.column, height = 1 }, style = style, text = string, link = link }) acc.ops }
 
 
 fillOp : Context msg -> Rect -> Style -> Acc msg -> Acc msg
@@ -413,7 +552,7 @@ place state context rect node acc =
                     rects =
                         Layout.split
                             { direction = box.direction
-                            , constraints = Array.map .constraint box.parts
+                            , constraints = Array.map (constraintOf box.direction rect.width) box.parts
                             , spacing = box.spacing
                             , flex = box.flex
                             }
@@ -500,39 +639,115 @@ centeredIn rect c =
     { x = rect.x + (rect.width - width) // 2, y = rect.y + (rect.height - height) // 2, width = width, height = height }
 
 
-placeText : Context msg -> Rect -> { spans : Array Span, wrap : Bool } -> Acc msg -> Acc msg
+placeText : Context msg -> Rect -> { spans : Array (Span msg), wrap : Bool, hanging : Int } -> Acc msg -> Acc msg
 placeText context rect t acc =
     let
         rows =
             Text.rowsOf
-                (if t.wrap then
-                    Just rect.width
+                { width =
+                    if t.wrap then
+                        Just rect.width
 
-                 else
-                    Nothing
-                )
+                    else
+                        Nothing
+                , hanging = t.hanging
+                }
                 t.spans
+
+        shown =
+            Array.takeFirst rect.height rows
+
+        indentOf index =
+            if index == 0 then
+                0
+
+            else
+                min t.hanging (max 0 (rect.width - 1))
+
+        linked =
+            placeLinks context rect indentOf shown acc
     in
     Array.foldl
         (\entry inner ->
-            if entry.index >= rect.height then
-                inner
+            placeRow context { column = rect.x + indentOf entry.index, row = rect.y + entry.index, right = Rect.right rect } entry.value inner
+        )
+        linked
+        (Array.indexedMap (\i r -> { index = i, value = r }) shown)
+
+
+{-| A text's links, each once, in the order they come: focusable, with the
+rows of the scroll around them that they are on. -}
+placeLinks : Context msg -> Rect -> (Int -> Int) -> Array (Array (Span msg)) -> Acc msg -> Acc msg
+placeLinks context rect indentOf rows acc =
+    let
+        found =
+            Array.foldl
+                (\entry links ->
+                    Array.foldl
+                        (\s inner ->
+                            when s.link is
+                                Just l ->
+                                    let
+                                        i =
+                                            Array.findIndex (\other -> other.link.id == l.id) inner
+                                    in
+                                    if i < 0 then
+                                        Array.pushLast { link = l, from = entry.index, to = entry.index + 1 } inner
+
+                                    else
+                                        Array.update i (\other -> { other | to = entry.index + 1 }) inner
+
+                                Nothing ->
+                                    inner
+                        )
+                        links
+                        entry.value
+                )
+                []
+                (Array.indexedMap (\i r -> { index = i, value = r }) rows)
+    in
+    Array.foldl
+        (\f inner ->
+            let
+                claimed =
+                    claim context f.link.id inner
+
+                next =
+                    claimed.acc
+            in
+            if claimed.first then
+                { next
+                    | focusables =
+                        Array.pushLast
+                            { id = f.link.id
+                            , chain = context.chain
+                            , builtin = LinkKeys f.link.onActivate
+                            , within = withinOf context { rect | y = rect.y + f.from, height = f.to - f.from }
+                            }
+                            next.focusables
+                }
 
             else
-                placeRow context { column = rect.x, row = rect.y + entry.index, right = Rect.right rect } entry.value inner
+                next
         )
         acc
-        (Array.indexedMap (\i r -> { index = i, value = r }) rows)
+        found
 
 
-placeRow : Context msg -> { column : Int, row : Int, right : Int } -> Array Span -> Acc msg -> Acc msg
+{-| Where a node drawn at this rectangle is in the scroll around it. -}
+withinOf : Context msg -> Rect -> Maybe Within
+withinOf context rect =
+    Maybe.map (\sc -> { scroll = sc.id, from = rect.y - sc.origin, to = rect.y - sc.origin + rect.height }) context.scroller
+
+
+placeRow : Context msg -> { column : Int, row : Int, right : Int } -> Array (Span msg) -> Acc msg -> Acc msg
 placeRow context at spans acc =
     let
         done =
             Array.foldl
                 (\s inner ->
                     let
-                        style =
+                        base =
                             when context.overlay is
                                 Just over ->
                                     if s.style == Style.plain then
@@ -543,10 +758,47 @@ placeRow context at spans acc =
 
                                 Nothing ->
                                     s.style
+
+                        width =
+                            Buffer.measure s.text
+
+                        right =
+                            min at.right (inner.column + width)
                     in
-                    { column = inner.column + Buffer.measure s.text
-                    , acc = writeOp context { column = inner.column, row = at.row, right = at.right } style s.text inner.acc
-                    }
+                    when s.link is
+                        Nothing ->
+                            { column = inner.column + width
+                            , acc = writeOp context { column = inner.column, row = at.row, right = at.right } base s.text inner.acc
+                            }
+
+                        Just l ->
+                            let
+                                style =
+                                    if context.focus == Just l.id then
+                                        { base | inverse = not base.inverse }
+
+                                    else
+                                        base
+
+                                written =
+                                    writeLinkOp context
+                                        { column = inner.column, row = at.row, right = at.right }
+                                        style
+                                        (Maybe.map (\url -> { url = url, id = Just l.id }) l.url)
+                                        s.text
+                                        inner.acc
+
+                                cells =
+                                    Rect.intersect context.clip { x = inner.column, y = at.row, width = max 0 (right - inner.column), height = 1 }
+                            in
+                            { column = inner.column + width
+                            , acc =
+                                if Rect.isEmpty cells || not (Dict.get l.id written.seen == Just context.path) then
+                                    written
+
+                                else
+                                    { written | clicks = Array.pushLast { rect = cells, msg = l.onActivate, focus = Just l.id, part = Whole } written.clicks }
+                            }
                 )
                 { column = at.column, acc = acc }
                 spans
@@ -690,7 +942,7 @@ placeHandled state context rect h acc =
                             next =
                                 claimed.acc
                         in
-                        { focus = Just id, acc = { next | focusables = Array.pushLast { id = id, chain = chain, builtin = Plain } next.focusables } }
+                        { focus = Just id, acc = { next | focusables = Array.pushLast { id = id, chain = chain, builtin = Plain, within = withinOf context rect } next.focusables } }
 
                     else
                         { focus = Nothing, acc = claimed.acc }
@@ -779,7 +1031,7 @@ placeList state context rect l acc =
             Rect.intersect context.clip rect
 
         focusable =
-            { id = l.id, chain = context.chain, builtin = ListKeys { config = l, count = count, view = view, highlight = highlight, top = top } }
+            { id = l.id, chain = context.chain, builtin = ListKeys { config = l, count = count, view = view, highlight = highlight, top = top }, within = withinOf context rect }
 
         drawn =
             Array.foldl
@@ -993,7 +1245,7 @@ placeScroll state context rect s acc =
             Rect.intersect context.clip rect
 
         focusable =
-            { id = s.id, chain = context.chain, builtin = ScrollKeys { content = content, view = rect.height, top = top } }
+            { id = s.id, chain = context.chain, builtin = ScrollKeys { content = content, view = rect.height, top = top }, within = withinOf context rect }
 
         before =
             if claimed.first then
@@ -1008,7 +1260,16 @@ placeScroll state context rect s acc =
 
         drawn =
             place state
-                { context | clip = visible, path = context.path ++ " > scroll" }
+                { context
+                    | clip = visible
+                    , path = context.path ++ " > scroll"
+                    , scroller =
+                        if claimed.first then
+                            Just { id = s.id, origin = rect.y - top }
+
+                        else
+                            context.scroller
+                }
                 { x = rect.x, y = rect.y - top, width = childWidth, height = content }
                 s.child
                 before
@@ -1111,7 +1372,7 @@ placeInput state context rect i acc =
                 typed
 
         focusable =
-            { id = i.id, chain = context.chain, builtin = InputKeys { config = i, caret = caret, anchor = anchor, start = start } }
+            { id = i.id, chain = context.chain, builtin = InputKeys { config = i, caret = caret, anchor = anchor, start = start }, within = withinOf context { rect | height = 1 } }
     in
     if claimed.first then
         { written
@@ -1157,6 +1418,22 @@ firstShownFrom width chars caret start =
         firstShownFrom width chars caret (start + 1)
 
 
+{-| A part's constraint, with a `fit` part's worked out: as tall as its node
+at this width in a column, a share as `fill 1` takes in a row. -}
+constraintOf : Layout.Direction -> Int -> Internal.Part msg -> Layout.Constraint
+constraintOf direction width p =
+    if p.fit then
+        when direction is
+            Layout.Vertical ->
+                Layout.Length (heightFor width p.node)
+
+            Layout.Horizontal ->
+                Layout.Fill 1
+
+    else
+        p.constraint
+
+
 {-| How many rows a node takes at this width, when nothing limits it: what
 a scroll's content is measured by. -}
 heightFor : Int -> Node msg -> Int
@@ -1168,12 +1445,14 @@ heightFor width node =
         Text t ->
             Array.length
                 (Text.rowsOf
-                    (if t.wrap then
-                        Just width
+                    { width =
+                        if t.wrap then
+                            Just width
 
-                     else
-                        Nothing
-                    )
+                        else
+                            Nothing
+                    , hanging = t.hanging
+                    }
                     t.spans
                 )
 
@@ -1183,7 +1462,7 @@ heightFor width node =
                     Array.foldl
                         (\p sum ->
                             sum
-                                + (when p.constraint is
+                                + (when constraintOf Layout.Vertical width p is
                                     Layout.Length n ->
                                         n
 
@@ -1199,7 +1478,7 @@ heightFor width node =
                         rects =
                             Layout.split
                                 { direction = Layout.Horizontal
-                                , constraints = Array.map .constraint box.parts
+                                , constraints = Array.map (constraintOf Layout.Horizontal width) box.parts
                                 , spacing = box.spacing
                                 , flex = box.flex
                                 }
@@ -1316,8 +1595,20 @@ handleKey key state =
         entry =
             focusedEntry state
 
+        -- the scroll around the node with focus, which has the keys the
+        -- node does not take
+        around =
+            Maybe.andThen .within entry
+                |> Maybe.andThen (\w -> Array.findFirst (\f -> f.id == w.scroll) state.frame.focusables)
+                |> Maybe.map .value
+
         builtin =
-            Maybe.andThen (\e -> builtinKey key e state) entry
+            when Maybe.andThen (\e -> builtinKey key e state) entry is
+                Just answer ->
+                    Just answer
+
+                Nothing ->
+                    Maybe.andThen (\scroller -> builtinKey key scroller state) around
 
         chain =
             Maybe.withDefault [] (Maybe.map .chain entry)
@@ -1445,6 +1736,13 @@ builtinKey key entry state =
     when entry.builtin is
         Plain ->
             Nothing
+
+        LinkKeys onActivate ->
+            if key.key == Enter && not (hasMods key) then
+                Maybe.map (\msg -> { runtime = Runtime state, messages = [ msg ], unhandled = Nothing, copied = Nothing }) onActivate
+
+            else
+                Nothing
 
         ListKeys l ->
             let

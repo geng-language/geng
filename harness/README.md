@@ -690,6 +690,11 @@ every module's and package's one-line summary in those and in a project on
 line, not ending in a colon, with no Markdown link and no decision or
 document section (`geng-doc.md` §DC23). A
 `corpus/doc/cases/` case with `command = "help"` runs `geng help`.
+`browse/words` draws every standard module as `geng doc --browse` shows it,
+with room for all of it, from the `docs.json` the standard checks wrote, and
+holds each word of its comments, signatures and notes to be on the screen in
+order, so that no Markdown is lost on the way to the terminal
+(`m4-terminal.md` §TU40).
 
 It holds the documentation site too (§DC24, Dnene155). `site` runs `geng
 generate docs --html` on the sixteen packages and `toml` and `civil-time`,
@@ -795,6 +800,9 @@ BEAM and runs `examples/inbox/pty.py`, which drives each in a tmux on a socket
 of its own, never the one the gate may be running in, held to 36 passing
 (`docs/m4-terminal.md` §TU31, §TU34). tmux is the system's, as `terminal-ansi`'s
 probe tests' is, and the gate fails, saying so, when it is not on the PATH.
+`browse-pty` builds nothing first: `compiler/browse-tests/pty.py` runs the
+front end's `geng doc --browse` in such a tmux, outside a project, held to 7
+passing (§TU40); `browse` is the same program's unit tests.
 The `simulate` kind runs `geng simulate` on a module and counts its report's
 `NAME: passed, ...` and `-- SIMULATION FAILED: NAME` lines, after
 `record.py --check` holds the module of recorded sessions to their logs:

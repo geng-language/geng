@@ -1177,6 +1177,25 @@ def ast_standard() -> list[str]:
     return problems
 
 
+def browse_words() -> list[str]:
+    """`geng doc --browse`'s pages hold every word of the standard library's
+    comments, signatures and notes, in order (m4-terminal.md §TU40):
+    `compiler/browse-tests`' `Words` program, over the `docs.json` the
+    standard checks above wrote."""
+    files = sorted(str(f) for f in (WORK / "standard").glob("*/docs.json"))
+    if not files:
+        return ["no standard docs.json to read: run the gate without a filter first"]
+    out = WORK / "browse-words"
+    p = subprocess.run(["node", str(FORK / "app"), "make", "Words", f"--output={out}"],
+                       cwd=REPO / "compiler" / "browse-tests", env=env(), capture_output=True, text=True, timeout=1800)
+    if p.returncode != 0:
+        return [f"geng make Words failed:\n{ANSI.sub('', p.stdout + p.stderr)[-3000:]}"]
+    p = subprocess.run(["node", str(out), *files], env=env(), capture_output=True, text=True, timeout=1800)
+    if p.returncode != 0:
+        return [(p.stdout + p.stderr)[-3000:]]
+    return []
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("-f", "--filter", default="")
@@ -1232,6 +1251,17 @@ def main() -> None:
             else:
                 passed += 1
                 print(f"ok   standard/{name}")
+
+    if not a.no_standard and (not a.filter or "browse" in a.filter):
+        problems = browse_words()
+        if problems:
+            failed += 1
+            print("FAIL browse/words")
+            for prob in problems:
+                print("     " + prob.replace("\n", "\n     "))
+        else:
+            passed += 1
+            print("ok   browse/words")
 
     for case in sorted(CORPUS.glob("*/*")):
         if a.filter not in case.name:

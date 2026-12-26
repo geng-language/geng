@@ -53,7 +53,8 @@ again with the program's values. -}
 type Tree
     = Empty
     | Text { text : String, style : Int }
-    | Paragraph { text : String, style : Int }
+    | Paragraph { text : String, style : Int, hanging : Int, link : Maybe { id : String, url : Bool, words : Int } }
+    | Lines { text : String, style : Int, rest : String }
     | Box { vertical : Bool, spacing : Int, parts : Array Part }
     | Block { title : Maybe String, border : Bool, padding : Int, style : Int, child : Tree }
     | Layers { under : Tree, over : Tree, width : Int, height : Int }
@@ -111,7 +112,39 @@ view values tree =
             TermUi.styled (styleOf t.style) t.text
 
         Paragraph p ->
-            TermUi.paragraph [ TermUi.span (styleOf p.style) p.text ]
+            let
+                spans =
+                    when p.link is
+                        Nothing ->
+                            [ TermUi.span (styleOf p.style) p.text ]
+
+                        Just l ->
+                            -- the link is the paragraph's words from `words` on
+                            let
+                                words =
+                                    String.split " " p.text
+
+                                cut =
+                                    min l.words (Array.length words)
+                            in
+                            [ TermUi.span (styleOf p.style) (String.join " " (Array.takeFirst cut words) ++ " ")
+                            , TermUi.link l.id
+                                { url =
+                                    if l.url then
+                                        Just ("https://example.com/" ++ l.id)
+
+                                    else
+                                        Nothing
+                                , onActivate = Just { input = Nothing }
+                                }
+                                (styleOf 2)
+                                (String.join " " (Array.dropFirst cut words))
+                            ]
+            in
+            TermUi.hanging p.hanging (TermUi.paragraph spans)
+
+        Lines t ->
+            TermUi.lines [ TermUi.span (styleOf t.style) t.text, TermUi.span (styleOf 1) t.rest ]
 
         Box b ->
             let
@@ -256,10 +289,47 @@ nodeGenerator depth kind =
     in
     when kind is
         0 ->
-            Random.map2 (\text style -> Text { text = text, style = style }) textGenerator (Random.int 0 4)
+            Random.map3
+                (\text style rest ->
+                    if rest == "" then
+                        Text { text = text, style = style }
+
+                    else
+                        Lines { text = text, style = style, rest = rest }
+                )
+                textGenerator
+                (Random.int 0 4)
+                (Random.map2
+                    (\lined more ->
+                        if lined then
+                            more
+
+                        else
+                            ""
+                    )
+                    bool
+                    textGenerator
+                )
 
         1 ->
-            Random.map2 (\text style -> Paragraph { text = text, style = style }) (Random.map (\words -> String.join " " words) (Random.array 6 textGenerator)) (Random.int 0 4)
+            Random.map3 (\text style shape -> Paragraph { text = text, style = style, hanging = shape.hanging, link = shape.link })
+                (Random.map (\words -> String.join " " words) (Random.array 6 textGenerator))
+                (Random.int 0 4)
+                (Random.map3
+                    (\hanging id flags ->
+                        { hanging = hanging
+                        , link =
+                            if flags.first == 0 then
+                                Nothing
+
+                            else
+                                Just { id = id, url = flags.first == 2, words = flags.second }
+                        }
+                    )
+                    (Random.int 0 3)
+                    (pick ids "a")
+                    (Random.pair (Random.int 0 2) (Random.int 0 5))
+                )
 
         2 ->
             Random.map3 (\id items bar -> ListOf { id = id, items = items, bar = bar.first, kept = bar.second })
