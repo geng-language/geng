@@ -5,7 +5,7 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee27. Section numbers are `LM`. Built since: the
+Decisions are Dbee1 to Dbee29. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
@@ -30,7 +30,8 @@ the simulation gate's JS builds again, §LM39 finds the least value a
 product of one value wraps at, §LM40 records the BEAM and native builds
 with devbox's toolchain in WSL, §LM41 puts a call's spaced argument in
 parentheses, §LM42 proves a fold's invariant by induction over its
-turns, and §LM43 lets a measure fold an array.
+turns, §LM43 lets a measure fold an array, and §LM44 plans facts about
+what an array holds.
 
 ## LM1 · The answer
 
@@ -2516,6 +2517,146 @@ element, which a sum does not say.
 - puritty: `make` with the checker in 10 s, 867 report lines, 809
   proved, `runsOf` and `sendBytesPlain` among them, no errors; its tmux
   tests 171/171 in 50 s.
+
+## LM44 · Content: what an array or bytes hold, element by element
+
+A plan, 2026-12-26, and its first step's solver layer (below, **Built
+first**). §LM42 and §LM43 count: how many
+elements, and a sum over them. TK3.4 asks what they are, in order.
+`deliver27 (sendBytesPlain b) == b` is a fact about every byte tmux
+writes, and a count says nothing about which.
+
+**Asked:** Gilbert chose the checker's own reasoning over calling Z3
+(Dbee28): "we have to keep it internal to Geng".
+
+**Where the checker stands.** A predicate holds integers and conditions
+(`help/refinements.md` "What a predicate may hold"). An array or `Bytes`
+is read only through a measure: its length, `Array.member`, a fold of
+§LM43. No predicate says `r == b` of two arrays, or what `r` holds at an
+index. The solver is Omega's (§RF9) over linear forms of integer atoms,
+with `or` split as the model asks (`Formula.valid`).
+
+**The idea** (Dbee28): sequence facts are reduced to integer ones before
+Omega sees them, by instantiating the few index terms a question reaches.
+This is Bradley, Manna and Sipma's array property fragment ("What's
+decidable about arrays", 2006) read for arrays with a length, in the
+checker's own terms:
+- **A read is an atom.** `at(s, t)`, sequence `s`'s element at the linear
+  term `t`, is an integer atom, named as fold atoms are (§LM43), with `t`
+  printed canonically.
+- **Reads agree.** Of two reads of one sequence a question reaches,
+  `t1 /= t2 || at(s, t1) == at(s, t2)` is a lemma, as the empty array's
+  fold value is (§LM43): Ackermann's reduction of the read function.
+- **Equality as a goal is proved at a fresh index.** `r == b` is owed as
+  `Array.length r == Array.length b` and `at(r, w) == at(b, w)` for a `w`
+  of its own with `0 <= w < Array.length r`. Proved for that `w`, it holds
+  for every index, with no quantifier given to Omega.
+- **Equality as a fact holds at every index read.** `a == b` known gives
+  `at(a, t) == at(b, t)` for each `t` read of either, and their lengths.
+- **What builds a sequence defines its reads**, recorded where the walk
+  sees it, as `foldPushed` records a fold measure's:
+  - `pushLast x a`: its length is one more, its read at `t` is `a`'s
+    below `Array.length a` and `x` at it;
+  - `append a b`: its read at `t` is `a`'s below `Array.length a`, else
+    `b`'s at `t - Array.length a`, the `or` split as any is;
+  - `slice lo hi a`, a prefix among them: `a`'s at `t + lo`;
+  - `Bytes.fromUInt8s`, and `Bytes.toUInt8s`'s if it has one: the same
+    reads;
+  - `Bytes.get i b` and `Array.get i a` answering `Just v`: `v` is
+    `at(b, i)`.
+  A read of the built sequence asks reads of what it was built from; a
+  read of a part is lifted to the whole as well, so that `a == b` read at
+  `w` reaches the pieces either side was made of. The reads a question
+  can reach are bounded, by depth, as the cone is (`Formula.cone`), and a
+  question past it is undecided, not refuted.
+- **Not decided, and why that is safe.** Sequence equations whose
+  unknowns are sequences (word equations with lengths) are not known to
+  be decidable at all. The checker never solves for a sequence. It reads
+  the ones it has at finitely many indices, so a proof is sound. A
+  refutation is reported only when every read was reached, since a model
+  of fewer reads need not be one of sequences, and what instantiation
+  misses is undecided.
+
+**The predicate's side** (Dbee29, proposed, for Gilbert to see):
+- `==` and `/=` between two arrays of integers, or two `Bytes`, of the
+  names a predicate may hold already;
+- `Bytes.append`, `Array.append`, `Array.pushLast`, `Bytes.slice` and
+  `Array.slice` applied to such names, as terms of a sequence;
+- `Array.getProven i a` and `Bytes.getProven i b` as integer terms, with
+  `i` in range owed as code owes it;
+- a measure that folds to a sequence, §LM43's with an append for a step:
+  `runText runs = Array.foldl (\r acc -> Bytes.append acc r.bytes)
+  Bytes.empty runs`.
+
+**For a fold** (§LM42): the element at turn `t` of a fold over `xs` is
+`at(xs, t)`, and of a fold over `Array.range lo hi` is `lo + t`, so that
+an invariant can say `acc == Array.slice 0 (the turns) xs`. Houdini's
+candidates gain those equalities, of each sequence parameter against a
+prefix of what is folded.
+
+**The steps, in order**, each a checkpoint with its corpus case:
+1. Reads, their congruence and equality by a fresh index, in the solver's
+   layer, with `pushLast`, `append`, `slice`, `fromUInt8s` and `get`:
+   `refine/sequence-content`, small functions proved and refuted
+   (`pushLast x a`'s last element is `x`; an append's halves).
+2. The predicate's side (Dbee29), in the canonicalizer and the checker,
+   with reject cases for what stays refused.
+3. A fold's element by its turn, and the prefix candidates: a copy by a
+   fold proved equal to its input.
+4. Measures that fold to a sequence.
+5. puritty: `runsOf` keeps the bytes in order, `runText r == bytes`. The
+   control run keeps its byte for this.
+6. Then `deliver27` of a run against its bytes, which is a parser's
+   model over a quoted text: the hardest, and the last.
+
+The oracle checks every step's questions against Z3 as it does now, with
+reads as Z3's own arrays, so that the reduction is held to a solver that
+does not share it.
+
+**Built first: step 1's solver layer** (`Geng.Refine.Sequence`, not yet
+called by the checker):
+- `Def`: `Pushed`, `Appended`, `Sliced`, `Same` and `ReadAs`, each naming
+  the sequence it made by its key; `readAtom` names a read,
+  `at:<key>@<index>`, the index as `Lin.toString` prints it.
+- `lemmas length defs asked`: from the reads asked, breadth first, every
+  read reached down a definition and up to what a sequence is part of,
+  each once by its atom; their lengths, their values, and each two reads
+  of one sequence agreeing. `complete` is false when the reads ran past
+  `readDepth` (6 definitions) or `readBudget` (96 reads), and a refutation
+  then is undecided.
+- `equal`: the goal, `length a == length b && (w < 0 || w >= length a ||
+  at(a, w) == at(b, w))` for a `w` no fact names. No fact bounds `w`,
+  since one would make the goal true of an empty `a` whatever `b` is.
+  `differ`: the fact that two differ, at a `w` it asks to exist.
+- What instantiation does not close: two appends in crossed orders,
+  `a ++ b` against `b ++ a`. A read of each half lifts to both wholes at
+  new indices, `w + length b - length a` and on, without end, so the
+  question stops at the bounds, undecided.
+
+**Measured** (the refine suite, `Test.Sequence`, 16 tests in 84 ms):
+- proved: `pushLast x a` holds `x` at `a`'s length and `a`'s elements
+  below; `Bytes.get`'s `Just` is the read through `fromUInt8s`; two appends
+  of the same halves are equal; `append` is associative; an append's first
+  half is a prefix of it; equal sequences pushed the same value stay
+  equal; a prefix one longer is the prefix pushed its next element, the
+  step a copying fold will need;
+- refuted, every read reached: no element past the end; a different value
+  pushed; a sequence against itself pushed; known to differ, one length,
+  then differing with one thing appended to each;
+- a model found where one exists: known to differ, but equal with
+  different things appended;
+- undecided: `append` commuted;
+- the bounds: a chain of 6 pushes is reached whole, one of 8 is not;
+- the suite 335/335 (319 before), on geng-hs, BEAM and native (below).
+
+- **Dbee28 · Content is the checker's own reasoning, reduced to Omega.**
+  Gilbert's, 2026-12-26. Z3 checks it in the oracle gate and is never
+  called by the checker. Reads are atoms, instantiated at the index terms
+  a question reaches; a goal's equality is proved at a fresh index.
+- **Dbee29 · What a predicate may say of content.** Claude's, proposed,
+  for Gilbert to see: sequence `==` and `/=`, the appends, `pushLast`,
+  the slices and `getProven` in predicates, and measures that fold to a
+  sequence. Nothing of it is built before step 2.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

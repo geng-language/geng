@@ -343,8 +343,9 @@ SUITES = [
     # and `productsHold`, eight (R19b-d). 318 since 2026-12-03: `str_length`
     # is read as `String.count` (stdlib-refinements.md §SR12). 319 on
     # `proofs` since §LM42: a binder named as a fold's turns is the checker's
-    # (m4-lemmas.md).
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 319, "failed": 0})], beam=True, native=True),
+    # (m4-lemmas.md). 335 since §LM44: `Test.Sequence`, 16, what a sequence
+    # holds reduced to Omega.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 335, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

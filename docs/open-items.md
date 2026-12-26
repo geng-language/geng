@@ -11442,7 +11442,12 @@ the way to build the first Geng-written compiler from source.
       puritty's `runsOf` is proved to send exactly the bytes there are,
       `runBytes r == Bytes.length bytes`. Still to do: what `deliver27`
       gives of them in order, a fact about each element, which needs a
-      theory of sequences.
+      theory of sequences. **The third, begun** (§LM44, Dbee28): the
+      checker's own, not Z3's (Gilbert: "we have to keep it internal to
+      Geng"), reads instantiated and reduced to Omega, planned in six
+      steps; the solver layer of the first, `Geng.Refine.Sequence`, is
+      built and tested, not yet called by the checker. The predicate's
+      side (Dbee29) is proposed, for Gilbert to see.
 - [ ] **A model checker for pure state machines** (puritty
       `docs/tmux-checks.md` TK4): `TmuxMode` is `event -> State -> {
       state, commands }`, and an explicit-state explorer of the real code

@@ -1,0 +1,303 @@
+module Test.Sequence exposing (suites)
+
+{-| What a sequence holds, reduced to Omega (geng-lang `m4-lemmas.md`
+§LM44, Dbee28): reads by their definitions, reads agreeing, and equality
+proved at a free index, on cases whose answers are known.
+-}
+
+import BigInt
+import Dict
+import Expect
+import Geng.Refine.Formula as F exposing (Formula, Verdict(..))
+import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Sequence as S exposing (Def(..), Read)
+import Test exposing (Test, group, pure)
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Geng.Refine.Sequence"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "reads by their definitions"
+                [ proves "pushLast x a holds x at a's length"
+                    [ Pushed { made = "c", onto = "a", value = v "x" } ]
+                    [ "a", "c" ]
+                    (readGoal "c" (len "a") (v "x"))
+                , proves "pushLast x a holds a's elements below it"
+                    [ Pushed { made = "c", onto = "a", value = v "x" } ]
+                    [ "a", "c" ]
+                    (readGoal "c" (v "i") (S.readAtom "a" (v "i") |> Lin.variable)
+                        |> withRange "i" "a"
+                    )
+                , proves "Bytes.get's Just is the read, through fromUInt8s"
+                    [ ReadAs { seq = "b", index = v "i", value = v "u" }, Same { made = "s", from = "b" } ]
+                    [ "b", "s" ]
+                    (readGoal "s" (v "i") (v "u") |> withRange "i" "b")
+                , refutes "pushLast x a holds no element at a's length plus one"
+                    [ Pushed { made = "c", onto = "a", value = v "x" } ]
+                    [ "a", "c" ]
+                    (readGoal "c" (Lin.add (len "a") (n 1)) (v "x"))
+                ]
+            , group "equality at a free index"
+                [ proves "two appends of the same halves are equal"
+                    [ Appended { made = "c", left = "a", right = "b" }
+                    , Appended { made = "d", left = "a", right = "b" }
+                    ]
+                    [ "a", "b", "c", "d" ]
+                    (eq "c" "d")
+                , proves "append is associative"
+                    [ Appended { made = "ab", left = "a", right = "b" }
+                    , Appended { made = "l", left = "ab", right = "c" }
+                    , Appended { made = "bc", left = "b", right = "c" }
+                    , Appended { made = "r", left = "a", right = "bc" }
+                    ]
+                    [ "a", "b", "c", "ab", "bc", "l", "r" ]
+                    (eq "l" "r")
+                , proves "an append's first half is a prefix of it"
+                    [ Appended { made = "c", left = "a", right = "b" }
+                    , Sliced { made = "p", from = "c", lo = n 0, hi = len "a" }
+                    ]
+                    [ "a", "b", "c", "p" ]
+                    (eq "p" "a")
+                , proves "equal sequences pushed the same value stay equal"
+                    [ Same { made = "a", from = "b" }
+                    , Pushed { made = "c", onto = "a", value = v "x" }
+                    , Pushed { made = "d", onto = "b", value = v "x" }
+                    ]
+                    [ "a", "b", "c", "d" ]
+                    (eq "c" "d")
+                , proves "a prefix one longer is the prefix pushed the next element"
+                    [ Sliced { made = "p", from = "xs", lo = n 0, hi = v "k" }
+                    , ReadAs { seq = "xs", index = v "k", value = v "e" }
+                    , Pushed { made = "q", onto = "p", value = v "e" }
+                    , Sliced { made = "p1", from = "xs", lo = n 0, hi = Lin.add (v "k") (n 1) }
+                    ]
+                    [ "xs", "p", "q", "p1" ]
+                    (eqWithin "q" "p1" [ F.le (n 0) (v "k"), F.lt (v "k") (len "xs") ])
+                , refutes "a pushed value other than the old one is a different sequence"
+                    [ Pushed { made = "c", onto = "a", value = v "x" }
+                    , Pushed { made = "d", onto = "a", value = v "y" }
+                    ]
+                    [ "a", "c", "d" ]
+                    (eq "c" "d")
+                , refutes "a sequence and itself pushed are not equal"
+                    [ Pushed { made = "c", onto = "a", value = v "x" } ]
+                    [ "a", "c" ]
+                    (eq "a" "c")
+                , unproved "append is not commutative, undecided: the two orders' reads never close"
+                    [ Appended { made = "c", left = "a", right = "b" }
+                    , Appended { made = "d", left = "b", right = "a" }
+                    ]
+                    [ "a", "b", "c", "d" ]
+                    (eq "c" "d")
+                ]
+            , group "inequality as a fact"
+                [ inconsistent "sequences known to differ, of one length, differ with one thing appended"
+                    [ Appended { made = "c", left = "a", right = "e" }
+                    , Appended { made = "f", left = "b", right = "e" }
+                    , Same { made = "c", from = "f" }
+                    ]
+                    [ F.eq (len "a") (len "b") ]
+                , consistent "sequences known to differ may be equal with different things appended"
+                    [ Appended { made = "c", left = "a", right = "e" }
+                    , Appended { made = "f", left = "b", right = "g" }
+                    , Same { made = "c", from = "f" }
+                    ]
+                    []
+                ]
+            , group "the reads' bounds"
+                [ pure "a chain within readDepth is reached whole" <| \_ ->
+                    Expect.equal True (S.lemmas len (chain S.readDepth) [ { seq = "s0", index = v "i" } ]).complete
+                , pure "a chain past readDepth is not" <| \_ ->
+                    Expect.equal False (S.lemmas len (chain (S.readDepth + 2)) [ { seq = "s0", index = v "i" } ]).complete
+                ]
+            ]
+        }
+    ]
+
+
+type Goal
+    = Eq { a : String, b : String, within : Array Formula }
+    | ReadIs { seq : String, index : Lin, value : Lin, range : Array Formula }
+
+
+readGoal : String -> Lin -> Lin -> Goal
+readGoal seq index value =
+    ReadIs { seq = seq, index = index, value = value, range = [] }
+
+
+withRange : String -> String -> Goal -> Goal
+withRange i seq goal =
+    when goal is
+        ReadIs r ->
+            ReadIs { r | range = [ F.le (n 0) (v i), F.lt (v i) (len seq) ] }
+
+        other ->
+            other
+
+
+eq : String -> String -> Goal
+eq a b =
+    Eq { a = a, b = b, within = [] }
+
+
+eqWithin : String -> String -> Array Formula -> Goal
+eqWithin a b within =
+    Eq { a = a, b = b, within = within }
+
+
+verdictOf : Array Def -> Array String -> Goal -> { verdict : Verdict, complete : Bool }
+verdictOf defs seqs goal =
+    let
+        base =
+            nonNegative seqs
+    in
+    when goal is
+        Eq q ->
+            let
+                e =
+                    S.equal len q.a q.b "w"
+
+                l =
+                    S.lemmas len defs e.reads
+            in
+            { verdict = F.valid (base ++ q.within ++ l.lemmas) e.goal, complete = l.complete }
+
+        ReadIs r ->
+            let
+                l =
+                    S.lemmas len defs [ { seq = r.seq, index = r.index } ]
+            in
+            { verdict =
+                F.valid
+                    (base ++ r.range ++ l.lemmas)
+                    (F.eq (Lin.variable (S.readAtom r.seq r.index)) r.value)
+            , complete = l.complete
+            }
+
+
+proves : String -> Array Def -> Array String -> Goal -> Test {}
+proves name defs seqs goal =
+    pure name <| \_ ->
+        when (verdictOf defs seqs goal).verdict is
+            Proved ->
+                Expect.pass
+
+            other ->
+                Expect.fail (verdictText other)
+
+
+{-| Refuted, with every read reached, so that the model is one of
+sequences. -}
+refutes : String -> Array Def -> Array String -> Goal -> Test {}
+refutes name defs seqs goal =
+    pure name <| \_ ->
+        when verdictOf defs seqs goal is
+            { verdict = Refuted _, complete = True } ->
+                Expect.pass
+
+            { verdict = Refuted _, complete = False } ->
+                Expect.fail "refuted, past the reads' bounds"
+
+            other ->
+                Expect.fail (verdictText other.verdict)
+
+
+{-| Not proved, and with its reads past the bounds: what the checker
+reports as undecided. -}
+unproved : String -> Array Def -> Array String -> Goal -> Test {}
+unproved name defs seqs goal =
+    pure name <| \_ ->
+        when verdictOf defs seqs goal is
+            { verdict = Proved } ->
+                Expect.fail "proved"
+
+            { complete = True } ->
+                Expect.fail "every read reached"
+
+            _ ->
+                Expect.pass
+
+
+{-| A chain of pushes longer than `readDepth` reaches past it: what it
+leaves is reported. -}
+chain : Int -> Array Def
+chain k =
+    Array.range 1 k
+        |> Array.map (\i -> Pushed { made = "s" ++ String.fromInt i, onto = "s" ++ String.fromInt (i - 1), value = v "x" })
+
+
+{-| With `a` and `b` known to differ, `defs` and `facts` are contradictory:
+false follows. -}
+inconsistent : String -> Array Def -> Array Formula -> Test {}
+inconsistent name defs facts =
+    pure name <| \_ ->
+        when F.valid (differing defs facts) (F.Truth False) is
+            Proved ->
+                Expect.pass
+
+            other ->
+                Expect.fail (verdictText other)
+
+
+{-| With `a` and `b` known to differ, `defs` and `facts` have a model. -}
+consistent : String -> Array Def -> Array Formula -> Test {}
+consistent name defs facts =
+    pure name <| \_ ->
+        when F.valid (differing defs facts) (F.Truth False) is
+            Refuted _ ->
+                Expect.pass
+
+            other ->
+                Expect.fail (verdictText other)
+
+
+differing : Array Def -> Array Formula -> Array Formula
+differing defs facts =
+    let
+        d =
+            S.differ len "a" "b" "w"
+    in
+    nonNegative [ "a", "b", "c", "e", "f", "g" ]
+        ++ facts
+        ++ [ d.fact ]
+        ++ (S.lemmas len defs d.reads).lemmas
+
+
+nonNegative : Array String -> Array Formula
+nonNegative =
+    Array.map (\s -> F.ge (len s) (n 0))
+
+
+len : String -> Lin
+len s =
+    v ("len:" ++ s)
+
+
+v : String -> Lin
+v =
+    Lin.variable
+
+
+n : Int -> Lin
+n =
+    Lin.fromInt
+
+
+verdictText : Verdict -> String
+verdictText verdict =
+    when verdict is
+        Proved ->
+            "proved"
+
+        Refuted model ->
+            "refuted: "
+                ++ (Dict.foldl (\k x acc -> acc ++ k ++ " = " ++ BigInt.toString x ++ "; ") "" model)
+
+        Undecided _ ->
+            "undecided"
