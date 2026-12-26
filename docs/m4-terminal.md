@@ -3824,3 +3824,196 @@ logs; and a `simulate` kind in `suites.py` holds it (Dgmk127).
 The terminal list's last item is puritty's settings (Q24), which waits for
 Gilbert. And from §TU33.3: the primary selection when a drag ends, with
 double- and triple-clicks.
+
+## TU37 · A documentation browser: survey, 2026-12-25
+
+Gilbert, 2026-12-25: the second sample program for `TermUi` is a browser for
+the documentation `geng doc` shows; puritty's settings (Q24's "later") and a
+viewer for `geng simulate`'s traces are not to be built.
+
+### TU37.1 · What there is
+
+- **`geng doc --json`** answers everything a browser shows (`geng-doc.md`
+  §DC15, §DC16): with no name, the index of every package and module the
+  project reaches; a module, with its comment, unions, aliases, values,
+  operators, instances and targets; one name; and `--search=WORD`. Measured
+  here, warm, outside a project: the index in 0.60 s (26,479 bytes), `Array`
+  in 0.56 s (34,468), `Array.map` in 0.56 s (542), `--search=map` in 0.57 s
+  (11,154). Each lookup is a run of the front end and the backend, so a page
+  costs about half a second, the first time.
+- **The comments are markdown.** Read from the standard library's 20
+  `docs.json` (`.harness-work/docs/standard`, 1.18 MB in all), 128 modules
+  and 2,464 comments, 759,941 characters, the longest 11,499:
+
+  | in the comments | count |
+  |---|---|
+  | indented code blocks | 1,461 |
+  | fenced code lines | 26 |
+  | headings | 418 |
+  | bullets, numbered items | 372, 8 |
+  | inline code | 5,791 |
+  | links | 1,196: about 866 to a name in the same module (`#slice`), about 300 to another module (`FileSystem.Path#Path`), 35 to the web |
+  | bold, italic | 209, 39 |
+  | `@docs` lines | 725 |
+  | tables | 1 |
+  | characters past ASCII, of them wide | 498, 28 |
+
+- **What `TermUi` has for it:** `paragraph` of styled spans, wrapped;
+  `scroll`, with a scrollbar; `input` for the search; `list`; `block`. Layer
+  2's buffer already keeps an OSC 8 link per cell (`TermUi.Screen.Buffer`'s
+  `Link`).
+- **What it lacks:**
+  - a span cannot carry a link, so OSC 8 cannot be reached from a view, and
+    a span cannot be clicked: `onClick` is a node's;
+  - no hanging indent, for a bullet's wrapped lines;
+  - nothing that keeps a code block's lines unwrapped and clips them;
+  - no way to move focus between the links inside a paragraph.
+- **Running `geng` from the program:** node's `ChildProcess` and
+  `Os.Process.run` can; nothing was found in `Beam` that runs a program.
+
+### TU37.2 · How it could look
+
+The index, and a search typed into it:
+
+    ┌ Geng documentation ─────────────────────────────── 20 packages ┐
+    │ Search: par▏                                                   │
+    ├────────────────────────────────────────────────────────────────┤
+    │▌String.Parser          core     Parse strings into values      │
+    │ String.Parser.Advanced core     Parsers that say where and why │
+    │ Argparse.Parser        argparse Command-line arguments, parsed │
+    │ Url.Parser             url      Turn URLs into data            │
+    └────────────────────────────────────────────────────────────────┘
+     Enter open   Tab list   Esc quit
+
+A module, scrolled to a value, with its links shown underlined and the one
+under focus inverse:
+
+    ┌ Array · core 0.1.0 · js beam native ──────────── ◀ Index ──────┐
+    │ slice : Int -> Int -> Array a -> Array a                      █│
+    │                                                               │ │
+    │ Get a sub-section of an array: (slice start end array). The   │ │
+    │ start is a zero-based index where we will start our slice.    │ │
+    │ The end is a zero-based index that indicates the end of the   │ │
+    │ slice. The slice extracts up to but not including end.        │ │
+    │                                                               │ │
+    │     slice 0 3 [ 0, 1, 2, 3, 4 ] == [ 0, 1, 2 ]                │ │
+    │                                                               │ │
+    │   - a negative index counts from the end, as `dropLast` does  │ │
+    │     with its count                                            │ │
+    │                                                               │ │
+    │ See also [takeFirst] and [dropFirst].                         │ │
+    └────────────────────────────────────────────────────────────────┘
+     Tab next link   Enter follow   Backspace back   / search   q quit
+
+(The index's summaries and the comment shown for `slice` are invented for
+the picture; the layout is the point.)
+
+### TU37.3 · Proposed
+
+1. **Where it lives.** `examples/docs` in the terminal package, beside the
+   inbox: a sample program, as the inbox is. A `geng doc --browse` in the
+   compiler is a later question, once 0.2.0 carries `TermUi`.
+2. **Its data.** It runs `geng doc --json` for each page, in the directory
+   it was started in, so it shows what that project reaches, and keeps each
+   page it has read. While a lookup runs, the page says so.
+3. **Its pages:** the index, filtered as the search is typed; a module,
+   its comment and then each entry in `@docs` order; Enter on a link goes
+   there, to the entry in the same module or another module's page, and a
+   web link is written as OSC 8, for the terminal to open; Backspace goes
+   back.
+4. **Markdown**, the subset §TU37.1 counts: paragraphs, headings, bullets
+   and numbered items with hanging indents, indented and fenced code
+   unwrapped and clipped, inline code, bold, italic and links. The one table
+   is shown as its text.
+5. **What `TermUi` gains**, each with tests as the earlier widgets have:
+   - a span with a link: a message for Enter and a click, and an OSC 8
+     address, written by layer 2;
+   - Tab and Shift-Tab moving among a paragraph's links, as among
+     focusable nodes;
+   - `paragraph`'s hanging indent;
+   - a block of lines that is clipped, not wrapped.
+6. **Runners:** node and os, which can run `geng`. The BEAM when it can run
+   a program.
+
+### TU37.4 · How it would be tested
+
+- The markdown reader against the standard library's comments: every one
+  read, and its words, in order, are the comment's, so nothing is lost.
+- `Test.Ui` cases for each widget change, and mutations.
+- A `pty.py` for the browser: the index, a search, a module, a link
+  followed, back, and a web link's OSC 8 bytes in `capture-pane -e`.
+- A simulation as the inbox's (§TU36), with `geng doc` as a stand-in
+  (`Simulation.program`) answering recorded JSON.
+
+### TU37.5 · Questions
+
+- **Q36.** `examples/docs` in the terminal package (§TU37.3.1), or straight
+  into the compiler as `geng doc --browse`? Proposed: the example first.
+- **Q37.** Run `geng doc --json` per page (§TU37.3.2), about half a second
+  each the first time, and always what the project reaches; or read
+  `docs.json` files, which only the standard library has ready? Proposed:
+  `geng doc --json`.
+- **Q38.** Links as spans `TermUi` knows (§TU37.3.5), or links drawn by the
+  program as their own focusable nodes, one row each, with no change to
+  `TermUi`? Proposed: spans, since text with links in it is what a
+  terminal program usually wants, and the second cannot put a link inside a
+  sentence.
+- **Q39.** node and os only (§TU37.3.6)? Proposed: yes.
+
+### TU37.6 · Decided
+
+**Dgmk128** (Gilbert, 2026-12-25). The browser goes straight into the
+compiler, as `geng doc --browse [NAME]`, not as an example; `geng doc`
+without the flag is unchanged, since tools and agents read what it prints.
+Q37 to Q39 as proposed, and Q37's premise is spent by the move: in the front
+end, `geng doc`'s one lookup (`withLookup`) already reads every reachable
+package's documentation, so the browser reads it once when it starts and
+moves between pages with no further run. The terminal packages are folded
+into the tree as standard packages, as argparse was (`releasing.md`
+§RL22.22, Dgmk97), which ends Dgmk115's "hosted until it settles" for them,
+so that the compiler and a release build from the tree alone. The work is on
+the terminal branch, which has what `TermUi` needs, and reaches `main` with
+it.
+
+## TU38 · The terminal packages folded into the standard library, 2026-12-25
+
+Dgmk128's fold, done as argparse's was (`releasing.md` §RL22.22), on the
+terminal branch.
+
+- **`git subtree add`** of the terminal repository's `main` at 6dba354,
+  unsquashed, as `std/termui-fold` (258fb3d41), then moved: `ansi/` to
+  `std/ansi`, `screen/` to `std/termui-screen`, `ui/` to `std/termui`,
+  `ui-node/`, `ui-os/` and `ui-beam/` to `std/termui-node`, `std/termui-os`
+  and `std/termui-beam`, and `tests/`, `examples/`, `README.md` and
+  `LICENSE` under `std/termui`. Each package has the license beside its
+  manifest, as argparse's runners do.
+- **The manifests** take the standard names, which Gilbert chose
+  (2026-12-25): `ansi`, `termui-screen`, `termui`, `termui-node`,
+  `termui-os` and `termui-beam`, and list no standard package. The tests' and
+  the inbox's manifests list only puritty's `vt`, by a path one level
+  shorter than before; their locks are written again and name only that.
+  The four bench programs in `bench/terminal-layer2` and `terminal-layer4`
+  drop their paths into `vendor/`.
+- **`ansi` is documented as a standard package must be.** Six of its eight
+  modules (`Cursor`, `Edit`, `Mode`, `Osc`, `Probe`, `Style`) had no
+  `@docs` lines, which `geng generate docs` refuses; each now has one,
+  listing what it exposes in the order it exposes it. The other five
+  packages needed nothing.
+- **`std/termui/src/TermUi/Runtime.geng`** is formatted: §TU34 put
+  `unhandled` and `copied` on one line in ten records, which `fmt`, now
+  that it reaches these sources, would not leave so.
+- **The harness:** `suites.py`'s three terminal suites build from
+  `std/termui`; `docs.py` has the six in `STANDARD`, the four any node
+  program can use in `NODE_STANDARD`, and the three runners in `RUNTIME`;
+  `fmt.py` checks the six packages' sources. `vendor-pins.tsv` loses the
+  terminal row; the checkout stays in `vendor/` until terminal reaches
+  `main`, since both worktrees share `vendor/`, and its four commits since
+  its last push are in the fold.
+- **Recorded output that moves:** `corpus/reject/bare-name-not-standard`'s
+  list of standard packages gains the six; `corpus/doc`'s `index` lists the
+  four whose runtime a node project has (`ansi`, `termui`, `termui-node`,
+  `termui-screen`), 226 lines. `Help.Standard`, which the build makes from
+  the manifests, lists the six.
+- **Documents:** `CLAUDE.md`'s paragraph on old paths names the new ones;
+  the release notes list the packages; `std/termui/README.md` speaks for
+  the six from its new place.

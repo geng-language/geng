@@ -1,0 +1,260 @@
+module Ansi.Mode exposing
+    ( KittyFlags
+    , Mode(..)
+    , ModifyOtherKeys(..)
+    , applicationKeypad
+    , code
+    , kittyBits
+    , modifyOtherKeys
+    , noKittyFlags
+    , popKitty
+    , pushKitty
+    , reset
+    , set
+    , synchronized
+    )
+
+{-| The terminal's modes, set and reset: DEC's private modes (DECSET and
+DECRST), the keypad's, and the two ways of asking for more from the keyboard,
+kitty's protocol and xterm's `modifyOtherKeys`.
+
+A program that sets a mode resets it before it ends, since the terminal keeps
+it after the program has gone. Some of these change what the terminal sends,
+and `Ansi.Decode.Options` has to be told: the mouse format, DECBKM, the
+kitty flags and `modifyOtherKeys`.
+
+@docs KittyFlags, Mode, ModifyOtherKeys, applicationKeypad, code, kittyBits
+@docs modifyOtherKeys, noKittyFlags, popKitty, pushKitty, reset, set
+@docs synchronized
+
+-}
+
+
+csi : String
+csi =
+    "\u{001B}["
+
+
+{-| A DEC private mode, by what it does. -}
+type Mode
+    -- 1049: the alternate screen, the cursor kept and the screen cleared
+    = AlternateScreen
+    -- 1000: the mouse's presses and releases reported
+    | MouseClicks
+    -- 1002: and its moves while a button is down
+    | MouseDrags
+    -- 1003: and every move
+    | MouseMotion
+    -- 1005: mouse places in UTF-8
+    | MouseUtf8
+    -- 1006: mouse reports as SGR's `CSI < … M`, places of any size
+    | MouseSgr
+    -- 1015: mouse reports as urxvt's
+    | MouseUrxvt
+    -- 1016: SGR's reports, in pixels
+    | MouseSgrPixels
+    -- 2004: a paste bracketed by `CSI 200 ~` and `CSI 201 ~`
+    | BracketedPaste
+    -- 1004: focus in and out reported
+    | FocusReports
+    -- 2026: the screen not drawn until the mode is reset
+    | SynchronizedOutput
+    -- 2027: grapheme clusters as a cell's width
+    | GraphemeClusters
+    -- 2031: the colour scheme's changes reported
+    | ColorSchemeReports
+    -- 7: text past the right edge goes on to the next row
+    | Autowrap
+    -- 25: the cursor shown (`Ansi.Cursor.show` and `hide`)
+    | CursorShown
+    -- 1: DECCKM, the arrow keys in their application form
+    | ApplicationCursorKeys
+    -- 67: DECBKM, Backspace sends 08 and ctrl+Backspace 7F
+    | BackarrowSendsBackspace
+    -- 1036: alt (meta) sends ESC before a key
+    | MetaSendsEscape
+
+
+{-| The mode's number. -}
+code : Mode -> Int
+code mode =
+    when mode is
+        AlternateScreen ->
+            1049
+
+        MouseClicks ->
+            1000
+
+        MouseDrags ->
+            1002
+
+        MouseMotion ->
+            1003
+
+        MouseUtf8 ->
+            1005
+
+        MouseSgr ->
+            1006
+
+        MouseUrxvt ->
+            1015
+
+        MouseSgrPixels ->
+            1016
+
+        BracketedPaste ->
+            2004
+
+        FocusReports ->
+            1004
+
+        SynchronizedOutput ->
+            2026
+
+        GraphemeClusters ->
+            2027
+
+        ColorSchemeReports ->
+            2031
+
+        Autowrap ->
+            7
+
+        CursorShown ->
+            25
+
+        ApplicationCursorKeys ->
+            1
+
+        BackarrowSendsBackspace ->
+            67
+
+        MetaSendsEscape ->
+            1036
+
+
+{-| DECSET: the modes set, in one sequence. Nothing for none. -}
+set : Array Mode -> String
+set modes =
+    private "h" modes
+
+
+{-| DECRST: the modes reset, in one sequence. Nothing for none. -}
+reset : Array Mode -> String
+reset modes =
+    private "l" modes
+
+
+private : String -> Array Mode -> String
+private final modes =
+    if Array.isEmpty modes then
+        ""
+
+    else
+        csi ++ "?" ++ String.join ";" (Array.map (\m -> String.fromInt (code m)) modes) ++ final
+
+
+{-| What is written between the two, drawn at once: synchronized output
+(2026) set before it and reset after. A terminal without the mode draws as
+the text comes, as it would have anyway. -}
+synchronized : String -> String
+synchronized text =
+    set [ SynchronizedOutput ] ++ text ++ reset [ SynchronizedOutput ]
+
+
+{-| DECKPAM and DECKPNM: the keypad's keys in their application form, or
+as the characters on them. -}
+applicationKeypad : Bool -> String
+applicationKeypad on =
+    if on then
+        "\u{001B}="
+
+    else
+        "\u{001B}>"
+
+
+-- THE KEYBOARD
+
+
+{-| kitty's keyboard protocol's flags (its "progressive enhancement").
+`Ansi.Decode` reads every combination. -}
+type alias KittyFlags =
+    { -- 1: every key that is ambiguous sent as `CSI … u`, Escape among them
+      disambiguate : Bool
+    -- 2: repeats and releases
+    , reportEvents : Bool
+    -- 4: the shifted key and the key on a base layout
+    , reportAlternates : Bool
+    -- 8: every key as `CSI … u`, text and Enter, Tab and Backspace too
+    , reportAllKeys : Bool
+    -- 16: the text a key makes, with its code
+    , reportText : Bool
+    }
+
+
+{-| No flag: the keyboard as the terminal sends it without the protocol. -}
+noKittyFlags : KittyFlags
+noKittyFlags =
+    { disambiguate = False, reportEvents = False, reportAlternates = False, reportAllKeys = False, reportText = False }
+
+
+{-| The flags as the number the protocol sends and `Ansi.Decode.Options`
+takes. -}
+kittyBits : KittyFlags -> Int
+kittyBits flags =
+    bit flags.disambiguate 1 + bit flags.reportEvents 2 + bit flags.reportAlternates 4 + bit flags.reportAllKeys 8 + bit flags.reportText 16
+
+
+bit : Bool -> Int -> Int
+bit on value =
+    if on then
+        value
+
+    else
+        0
+
+
+{-| `CSI > flags u`: the flags pushed on the terminal's stack of them, so
+that `popKitty 1` gives back what was there. A terminal without the protocol
+ignores it. -}
+pushKitty : KittyFlags -> String
+pushKitty flags =
+    csi ++ ">" ++ String.fromInt (kittyBits flags) ++ "u"
+
+
+{-| `CSI < n u`: the last `n` pushes taken off the stack. -}
+popKitty : Int -> String
+popKitty n =
+    if n <= 0 then
+        ""
+
+    else if n == 1 then
+        csi ++ "<u"
+
+    else
+        csi ++ "<" ++ String.fromInt n ++ "u"
+
+
+{-| xterm's `modifyOtherKeys`: off, for keys whose ordinary form loses a
+modifier (`ModifySome`, 1), or for every key with one (`ModifyAll`, 2).
+`Ansi.Decode` reads level 2's `CSI 27 ; m ; c ~` and its options'
+`modifyOtherKeys` is to be set while it is. -}
+type ModifyOtherKeys
+    = ModifyOff
+    | ModifySome
+    | ModifyAll
+
+
+{-| `CSI > 4 ; n m`, and `CSI > 4 m` to turn it off. -}
+modifyOtherKeys : ModifyOtherKeys -> String
+modifyOtherKeys level =
+    when level is
+        ModifyOff ->
+            csi ++ ">4m"
+
+        ModifySome ->
+            csi ++ ">4;1m"
+
+        ModifyAll ->
+            csi ++ ">4;2m"

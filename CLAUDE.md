@@ -46,6 +46,11 @@ is `std/format`, `vendor/gilramir/gren-coverage-node` is `tools/coverage`, and
 Since §RL22.27, the standard package `compiler-common` (`std/compiler-common`)
 is `compiler` (`std/compiler`); `gren-lang/compiler-common` and its issue
 numbers are still upstream's.
+Since `m4-terminal.md` §TU38 (Dgmk128), `vendor/geng-language/terminal`'s
+packages are standard: `ansi/` is `std/ansi`, `screen/` is
+`std/termui-screen`, `ui/` is `std/termui`, `ui-node/`, `ui-os/` and
+`ui-beam/` are `std/termui-node`, `std/termui-os` and `std/termui-beam`, and
+its `tests/` and `examples/` are under `std/termui`.
 
 **A dependency that will not build says why.** One whose modules cannot be
 found (an import nothing provides, a header naming another module) is reported

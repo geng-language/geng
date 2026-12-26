@@ -111,6 +111,12 @@ STANDARD = {
     "argparse-os": REPO / "std/argparse-os",
     "argparse-beam": REPO / "std/argparse-beam",
     "unicode": REPO / "std/unicode",
+    "ansi": REPO / "std/ansi",
+    "termui-screen": REPO / "std/termui-screen",
+    "termui": REPO / "std/termui",
+    "termui-node": REPO / "std/termui-node",
+    "termui-os": REPO / "std/termui-os",
+    "termui-beam": REPO / "std/termui-beam",
 }
 
 GENG_RANGE = "0.1.0 <= v"
@@ -439,7 +445,7 @@ def doc_case(case: Path) -> dict[str, str]:
 
 
 # A standard package's runtime, for the application that reads it.
-RUNTIME = {"node": "node", "test-runner-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os", "argparse-node": "node", "argparse-os": "os", "argparse-beam": "beam"}
+RUNTIME = {"node": "node", "test-runner-node": "node", "browser": "browser", "beam": "beam", "test-runner-beam": "beam", "os": "os", "test-runner-os": "os", "argparse-node": "node", "argparse-os": "os", "argparse-beam": "beam", "termui-node": "node", "termui-os": "os", "termui-beam": "beam"}
 
 
 def reader_checks(name: str, path: Path, written: dict, known: dict[str, Path]) -> list[str]:
@@ -477,7 +483,7 @@ LLM_BUDGET = 48_000
 
 # The node packages of the standard library: the project that reaches the most
 # of them, for the budget.
-NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node", "unicode"]
+NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node", "unicode", "ansi", "termui-screen", "termui", "termui-node"]
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the

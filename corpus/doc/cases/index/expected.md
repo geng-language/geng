@@ -13,6 +13,19 @@ A package that depends on doc-inner
 
 - Outer: A module over doc-inner's.
 
+## ansi 0.1.0  (standard)
+
+What a program writes to a terminal and reads from it, typed
+
+- Ansi.Cursor: Where the cursor is and how it looks.
+- Ansi.Decode: Read what a terminal sends a program: bytes in, `Ansi.Event`s out.
+- Ansi.Edit: Changing what is on the screen without writing over it: erasing, inserting and deleting characters and lines, and scr...
+- Ansi.Event: What a terminal sends a program: keys, the mouse, pastes and focus, as `Ansi.Decode` reads them from the bytes.
+- Ansi.Mode: The terminal's modes, set and reset: DEC's private modes (DECSET and DECRST), the keypad's, and the two ways of askin...
+- Ansi.Osc: Operating System Commands: the window's title, links, the clipboard and notifications.
+- Ansi.Probe: Asking the terminal what it has.
+- Ansi.Style: How text looks: SGR, Select Graphic Rendition.
+
 ## argparse 0.1.0  (standard)
 
 Declarative command-line argument parsing, on any platform
@@ -119,6 +132,29 @@ The protobuf runtime that code from geng generate protobuf is written against
 Task programs on a simulated clock, every path and by seed: geng simulate
 
 - Simulation [js, wasm]: Tasks run on a simulated clock, for `geng simulate`.
+
+## termui 0.1.0  (standard)
+
+Terminal programs with a view the runtime lays out, hit-tests and focuses
+
+- TermUi: Terminal programs in `Browser.element`'s shape: a model, an `update` that answers the next model and a `Command`, and...
+- TermUi.Loop: The loop a platform's `element` runs, the same on every platform.
+- TermUi.Runtime: The runtime as a pure function: what a loop calls to draw a view and to turn what the terminal sent into the program's messages.
+
+## termui-node 0.1.0  (standard)
+
+TermUi for node: run a TermUi program on node's terminal
+
+- TermUi.Node [js, wasm]: Run a `TermUi` program on node's terminal.
+
+## termui-screen 0.1.0  (standard)
+
+A terminal screen as cells, laid out, and redrawn in the fewest bytes
+
+- TermUi.Screen.Buffer: A screen's cells: what a frame is drawn into before it is written.
+- TermUi.Screen.Layout: A rectangle split into parts, side by side or one above another.
+- TermUi.Screen.Rect: A rectangle of cells.
+- TermUi.Screen.Render: The bytes that turn the frame on the screen into the next.
 
 ## test 0.1.0  (standard)
 

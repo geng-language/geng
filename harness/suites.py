@@ -353,38 +353,38 @@ SUITES = [
     # spin lock, with and without fairness, a hung holder, a give-up weakly
     # and strongly fair, a wait that blocks, and breadthFirst's count beside
     Suite("explore", "vendor/geng-language/explore/tests", [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True),
-    # m4-terminal.md §TU20, §TU21: geng-language/terminal's `Ansi.Decode`,
-    # named cases and every key, mouse report and paste puritty's `vt` sends,
-    # read back; its writer, fed to `vt` and read back from it; and its
-    # probe, against `vt` and tmux 3.4's replies; and layer 2's screen, its
-    # renderer held to a reference writer in `vt`; and layer 4's `TermUi`,
-    # its runtime without a terminal and its loop on a fake device, read back
-    # in `vt` (§TU26, §TU27), and random views drawn into `vt` (§TU28). 42 for the decoder, 35 for the writer, 11 for the
-    # probe, 35 for the screen, 55 for `TermUi`. Its tests reach `vt` by a
-    # path, so puritty is checked out beside this tree.
-    Suite("terminal-ansi", "vendor/geng-language/terminal/tests", [Run("Main", {"passed": 205, "failed": 0})], beam=True, native=True),
-    # TermUi's inbox on a pseudo-terminal, in a tmux on a socket of its own
-    # (m4-terminal.md §TU26.4, §TU31): built for node, natively and for the
-    # BEAM, and run by `pty.py` through both placements, Ctrl-C, Ctrl-Z and
-    # `fg`, a resize, a paste, a click, a selection, two drags, and a copy and
-    # a cut read back as tmux buffers (§TU33), twelve cases each.
+    # m4-terminal.md §TU20, §TU21: `ansi`'s `Ansi.Decode` (std/ansi since
+    # §TU38), named cases and every key, mouse report and paste puritty's `vt`
+    # sends, read back; its writer, fed to `vt` and read back from it; and its
+    # probe, against `vt` and tmux 3.4's replies; and layer 2's screen
+    # (`termui-screen`), its renderer held to a reference writer in `vt`; and
+    # layer 4's `TermUi`, its runtime without a terminal and its loop on a fake
+    # device, read back in `vt` (§TU26, §TU27), and random views drawn into
+    # `vt` (§TU28). Its tests reach `vt` by a path, so puritty is checked out
+    # beside this tree.
+    Suite("terminal-ansi", "std/termui/tests", [Run("Main", {"passed": 205, "failed": 0})], beam=True, native=True),
     # The inbox replayed by the simulator (m4-terminal.md §TU35, Dgmk127):
     # nine simulations of a scripted terminal, two of them sessions recorded
     # with `script`, whose module `record.py --check` holds to the logs; each
     # gets 10 s of the search and seeds.
     Suite(
         "terminal-inbox-simulate",
-        "vendor/geng-language/terminal/examples/inbox/simulate",
+        "std/termui/examples/inbox/simulate",
         [Run("Main", {"passed": 9, "failed": 0}, args=["--budget=90"])],
         kind="simulate",
     ),
+    # TermUi's inbox on a pseudo-terminal, in a tmux on a socket of its own
+    # (m4-terminal.md §TU26.4, §TU31): built for node, natively and for the
+    # BEAM, and run by `pty.py` through both placements, Ctrl-C, Ctrl-Z and
+    # `fg`, a resize, a paste, a click, a selection, two drags, and a copy and
+    # a cut read back as tmux buffers (§TU33), twelve cases each.
     Suite(
         "terminal-inbox-pty",
-        "vendor/geng-language/terminal/examples/inbox",
+        "std/termui/examples/inbox",
         [Run("pty.py", {"passed": 36, "failed": 0})],
         kind="pty",
         prebuild=[
-            (f"vendor/geng-language/terminal/examples/inbox/{runner}", "Main", str(WORK / "terminal-inbox-pty" / f"inbox-{runner}"))
+            (f"std/termui/examples/inbox/{runner}", "Main", str(WORK / "terminal-inbox-pty" / f"inbox-{runner}"))
             for runner in ("node", "os", "beam")
         ],
     ),

@@ -160,6 +160,12 @@ PACKAGE_SRCS = {
     "toml": "std/toml/src",
     "unicode": "std/unicode/src",
     "simulation": "std/simulation/src",
+    "ansi": "std/ansi/src",
+    "termui-screen": "std/termui-screen/src",
+    "termui": "std/termui/src",
+    "termui-node": "std/termui-node/src",
+    "termui-os": "std/termui-os/src",
+    "termui-beam": "std/termui-beam/src",
     "gren-format-lib": "std/format/src",
     "gren-coverage-node": "tools/coverage/src",
 }
