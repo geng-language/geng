@@ -368,6 +368,16 @@ SUITES = [
     # BEAM, and run by `pty.py` through both placements, Ctrl-C, Ctrl-Z and
     # `fg`, a resize, a paste, a click, a selection, two drags, and a copy and
     # a cut read back as tmux buffers (§TU33), twelve cases each.
+    # The inbox replayed by the simulator (m4-terminal.md §TU35, Dgmk127):
+    # nine simulations of a scripted terminal, two of them sessions recorded
+    # with `script`, whose module `record.py --check` holds to the logs; each
+    # gets 10 s of the search and seeds.
+    Suite(
+        "terminal-inbox-simulate",
+        "vendor/geng-language/terminal/examples/inbox/simulate",
+        [Run("Main", {"passed": 9, "failed": 0}, args=["--budget=90"])],
+        kind="simulate",
+    ),
     Suite(
         "terminal-inbox-pty",
         "vendor/geng-language/terminal/examples/inbox",
@@ -806,6 +816,9 @@ def counts(kind: str, output: str) -> dict[str, int]:
     elif kind == "pty":
         found["passed"] = len(re.findall(r"^.* \| ok$", output, re.M))
         found["failed"] = len(re.findall(r"^.* \| FAIL$", output, re.M))
+    elif kind == "simulate":
+        found["passed"] = len(re.findall(r"^.*: passed, .*$", output, re.M))
+        found["failed"] = len(re.findall(r"^-- SIMULATION FAILED: ", output, re.M))
     elif kind == "toml-test":
         for m in re.finditer(r"^\s*(\w+) tests: (\d+) passed,\s+(\d+) failed", output, re.M):
             found[f"{m.group(1)} passed"] = int(m.group(2))
@@ -853,6 +866,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         return run_geng_test(suite, project, verbose, start)
     if suite.kind == "pty":
         return run_pty(suite, project, work, verbose, start)
+    if suite.kind == "simulate":
+        return run_simulate(suite, project, verbose, start)
     for run in suite.runs:
         exe = project / run.output if run.output else work / run.module
         exe.parent.mkdir(parents=True, exist_ok=True)
@@ -953,6 +968,40 @@ def run_pty(suite: Suite, project: Path, work: Path, verbose: bool, start: float
         e.pop("TMUX", None)
         e.pop("TMUX_PANE", None)
         result = subprocess.run(cmd, cwd=project, env=e, capture_output=True, text=True, timeout=900)
+        output = result.stdout + result.stderr
+        found = counts(suite.kind, output)
+        wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
+        shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
+        if wrong or result.returncode != 0:
+            ok = False
+            why = "; ".join(f"{k}: expected {e_}, got {g}" for k, (e_, g) in wrong.items())
+            lines.append(f"{run.module}: {shown} (exit {result.returncode}{'; ' + why if why else ''})")
+            lines += ["    " + l for l in output.splitlines()[-60:]]
+        else:
+            lines.append(f"{run.module}: {shown}")
+            if verbose:
+                lines += ["    " + l for l in output.splitlines()]
+    return suite, ok, lines, time.monotonic() - start
+
+
+def run_simulate(suite: Suite, project: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
+    """A `simulate` suite: its recordings' module is checked against what
+    `record.py` writes from them, then `geng simulate` runs the module's
+    simulations, each with an equal part of `run.args`' budget, and its
+    report's lines are counted: `NAME: passed, ...` and `-- SIMULATION
+    FAILED: NAME` (m4-terminal.md §TU35)."""
+    lines: list[str] = []
+    ok = True
+    check = subprocess.run([sys.executable, "record.py", "--check"], cwd=project, capture_output=True, text=True, timeout=120)
+    if check.returncode != 0:
+        return suite, False, ["record.py --check: " + (check.stdout + check.stderr).strip()], time.monotonic() - start
+    for run in suite.runs:
+        cmd = [
+            "systemd-run", "--user", "--scope", "-q",
+            "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",
+            str(DEVBOX_BIN / "node"), str(FORK / "app"), "simulate", run.module, *run.args,
+        ]
+        result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
         found = counts(suite.kind, output)
         wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}

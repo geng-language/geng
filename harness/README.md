@@ -792,9 +792,14 @@ The `pty` kind runs a script over programs built first, given the directory
 they went to, and counts the lines `NAME | ok` and `NAME | FAIL` it writes:
 `terminal-inbox-pty` builds TermUi's inbox for node, natively and for the
 BEAM and runs `examples/inbox/pty.py`, which drives each in a tmux on a socket
-of its own, never the one the gate may be running in, held to 30 passing
-(`docs/m4-terminal.md` §TU31). tmux is the system's, as `terminal-ansi`'s
+of its own, never the one the gate may be running in, held to 36 passing
+(`docs/m4-terminal.md` §TU31, §TU34). tmux is the system's, as `terminal-ansi`'s
 probe tests' is, and the gate fails, saying so, when it is not on the PATH.
+The `simulate` kind runs `geng simulate` on a module and counts its report's
+`NAME: passed, ...` and `-- SIMULATION FAILED: NAME` lines, after
+`record.py --check` holds the module of recorded sessions to their logs:
+`terminal-inbox-simulate` replays TermUi's inbox on a scripted terminal,
+nine simulations with 10 s each, held to 9 passing (§TU35, §TU36).
 
 ```bash
 ./harness/suites.py

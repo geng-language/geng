@@ -3651,3 +3651,176 @@ the primary selection when a drag ends waits, with Q28 (Dgmk126).
 Copying the primary selection when a drag ends, with double- and
 triple-clicks (Q28, Q32); a copy that a program asks for, of something
 other than an input's selection, when one is wanted.
+
+## TU35 · The inbox replayed by the simulator: survey, 2026-12-25
+
+§TU25.6's last test: the example run by the simulator (`m4-simulation.md`)
+with recorded input, replayed. This section measures what that takes and
+what it finds.
+
+### TU35.1 · What there is
+
+- **`geng make --simulate` builds the inbox's node program already**: every
+  extern it reaches has a simulation. But `std/node`'s `Ext/Sim/Terminal.js`
+  answers that there is no terminal, and `Ext/Sim/Node.js`'s stdin is empty
+  and closed (§SM19), so the program prints "standard input and output must
+  be a terminal" and ends. Nothing in the simulated world can type.
+- **A `Simulation` can be given files and an environment**
+  (`withFiles`, `withEnvironment`), not a terminal.
+- **`TermUi.Loop.run` takes a `Device`**, a record of tasks. `Test.Ui`'s
+  fake device is one, run on node's real scheduler. Under the simulator
+  the same record is built from `Process.sleep` and `Source`, which `core`'s
+  simulations cover, so the loop, the runtime and the inbox run on virtual
+  time with every timer's lateness a choice.
+- **The loop's timing is in its timers.** The decoder's waits, 50 ms after a
+  lone ESC and 1000 ms inside a sequence (Dgmk120); `drain`'s `sleep 0`,
+  which decides which reads are one frame; `awaitPosition`'s 50 ms for the
+  cursor's row, 20 times, for an inline program. On node and pty.py these
+  orders are whatever the machine gives; under the simulator they are the
+  search's.
+
+### TU35.2 · A prototype, measured
+
+A node application in a scratch directory, with the inbox's module and a
+`Device` whose `listen` spawns a process that sleeps and emits each
+recorded read, whose `write` keeps what was written, and whose size is
+80 by 24. Each simulation runs `Loop.run` on `Inbox.program` and checks the
+answer: the subject opened starts with "lunch". `geng simulate`, `--late=2`:
+
+| simulation | result |
+|---|---|
+| "lunch" typed, Tab, Down, d, y, Enter, 90 to 800 ms apart | passed: 836 runs within 2 departures, then 943 seeds, 30 s |
+| the same inline, with the cursor's row answered at 5 ms | passed: 989 runs within 2 departures, then 1055 seeds, 30 s |
+| every key 1 ms apart | passed: 601 runs within 1 departure, then 710 seeds, 20 s |
+| Down's `ESC` and `[B` read 10 ms apart | passed: 817 runs within 2 departures, then 1036 seeds, 20 s |
+| Down's `ESC` and `[B` read 49 ms apart | **failed** on run 13, one departure: answered Nothing |
+
+The failure is the decoder's design, not a fault. The loop's 50 ms wait
+for the lone ESC began when the ESC was read; the `[B` was due 49 ms later
+and the search made its sleep 2 ms late, so the wait ended first, the ESC
+was Escape, and Escape closes the inbox. A terminal over a slow link does
+the same, which is why Dgmk120 waits 1000 ms once a sequence has begun.
+What the replay shows is that every other order tried, at these gaps,
+gives the same answer, and that no run stalled.
+
+**Recording.** util-linux's `script -m advanced -I in.log -T timing.log`
+(2.39.3 here) keeps what is typed and when: the timing log has a line
+`I <seconds since the last> <bytes>` for each read, and `COLUMNS` and
+`LINES`; the input log has the bytes between a header line and a footer
+line. Measured under a private tmux: `l u`, Down and two Ctrl-Ds came as
+three reads, `lu` at 0.805 s, `ESC [ B` 0.307 s later and `^D ^D` 0.207 s
+after it. A replay's script is that, converted.
+
+### TU35.3 · Proposed
+
+1. **Where the replay lives.** A simulation application in the terminal
+   package, `examples/inbox/simulate`, beside `node`, `os` and `beam`: a
+   scripted `Device` (`listen` from a script of reads with their delays,
+   `write` kept, a size), the inbox's `Inbox.program`, and simulations that
+   check the answer and the screen at the end, through puritty's `vt` as
+   `Test.Ui` does. `TermUi.Node`'s own wiring, about 20 lines of tasks, is
+   not run by it; `pty.py` runs it.
+2. **Its scripts.** The prototype's five, the 49 ms split expected to answer
+   Nothing (so a change to the waits shows) and one at 60 ms, and two
+   recorded with `script` and converted: the flow `pty.py` types, and a
+   paste.
+3. **The converter.** `examples/inbox/simulate/record.py`: a timing log and
+   an input log in, a Geng module out, `Recorded.<name> : { size, reads }`.
+   The two recordings are kept as their logs and as the module, which the
+   suite rebuilds and compares, so a hand edit is caught.
+4. **In a gate.** `suites.py` gains a `simulate` kind: `geng simulate Main`
+   with a budget of 10 s a simulation, counted as passed and failed from the
+   report's lines.
+
+Not proposed: a simulated terminal in `std/node`'s `Ext/Sim/Terminal.js`
+and a `Simulation.withTerminal`, which would run the inbox's real `main`.
+It touches `std/node` and the `simulation` package for 20 lines of wiring
+that pty.py already runs.
+
+### TU35.4 · How it would be tested
+
+- The suite run against each of these, to see which it catches: the
+  decoder's Short wait at 0; `drain` never batching; the inbox's Escape not
+  closing; a recording's module edited by hand.
+- `record.py` on the two logs gives the modules kept.
+
+### TU35.5 · Questions
+
+- **Q33.** The replay as a scripted `Device` in the terminal package
+  (§TU35.3.1), or a simulated terminal in `std/node` with
+  `Simulation.withTerminal`, which runs the real `main`? Proposed: the
+  scripted `Device`.
+- **Q34.** Recorded sessions by `script`, converted by `record.py` and kept
+  beside the hand-written scripts (§TU35.3.3)? Proposed: yes.
+- **Q35.** A `simulate` kind in `suites.py` (§TU35.3.4), or a check in
+  `harness/simulation/check.sh`, which is the simulator's own? Proposed: the
+  suite, since it holds the terminal package, as `terminal-inbox-pty` does.
+
+### TU35.6 · Decided
+
+Gilbert, 2026-12-25: §TU35.3 as proposed, and Q33 to Q35 as proposed: the
+replay is a scripted `Device` in `examples/inbox/simulate`; recorded
+sessions come from `script`, converted by `record.py` and kept with their
+logs; and a `simulate` kind in `suites.py` holds it (Dgmk127).
+
+## TU36 · The inbox replayed by the simulator, built, 2026-12-25
+
+§TU35.3 as decided (Dgmk127), in `examples/inbox/simulate`.
+
+### TU36.1 · What is built
+
+- **`src/Main.geng`**, a node application whose `main` is
+  `Simulation.run`. Its `Device` sends a script's reads, each after its
+  milliseconds by `Process.sleep`, or at once when they are 0, as a
+  terminal's burst is; keeps what is written; and has the script's size.
+  `replay` runs `Loop.run` on `Inbox.program` and answers the inbox's
+  answer, the screen as puritty's `vt` shows it when the program ended (for
+  the alternate screen, before it was left), and the frames drawn, counted
+  by their synchronized-output starts.
+- **Nine simulations**: the `pty.py` flow typed, inline, and with every read
+  1 ms after the last; Down's ESC and `[B` 40, 49 and 60 ms apart; three
+  reads waiting together drawn as one frame; and the two recordings, the
+  flow and a paste.
+- **`record.py`** writes `src/Recorded.geng` from `recordings/`: the
+  timing log's `I` lines and size, and the input log's bytes between its
+  header and footer, checked to be as many as the timing log counts; a read
+  that is not whole UTF-8 is refused. `--check` compares instead of writing.
+- **The recordings** were made with `script -m advanced` around the node
+  inbox in a private tmux, with `TZ=UTC` and the command and logs named
+  relatively, so the logs hold no path or local time of the machine.
+- **`suites.py`'s `simulate` kind** runs `record.py --check` and then
+  `geng simulate Main --budget=90`, and counts the report's lines.
+  `terminal-inbox-simulate` is held to 9 passing. `harness/README.md` says
+  so, and its `pty` paragraph's count, 30 since §TU31, is now 36.
+
+### TU36.2 · Changed from the proposal
+
+- **The 49 ms split cannot be expected to answer Nothing.** The search finds
+  both answers there (§TU35.2), so that simulation holds that the answer is
+  one of the two, and one 40 ms apart, which is always Down, pins the wait
+  from the other side with the 60 ms one.
+- **A simulation of frames.** Breaking `drain`, so that reads waiting
+  together are each a frame, changed no answer and no screen, and all eight
+  of §TU35.3's simulations passed. The ninth counts the frames for three
+  reads sent together.
+
+### TU36.3 · Tested
+
+- At 10 s each, alone: every simulation passed, from 227 runs within one
+  departure and 259 seeds (the typed flow) to 588 runs within two and 685
+  seeds (the recorded paste); the frames one, at 20 s, 866 runs within two
+  and 1047 seeds. The suite passes in 150 s.
+- Mutations, each run against the module: the decoder's short wait at 0
+  fails the 40 ms split; at 100, the 60 ms one; Escape not closing the inbox
+  fails the 60 ms split and the paste; a paste's CR kept fails the paste;
+  `drain` never batching fails the frames simulation (and failed nothing
+  before it was added). `Recorded.geng` edited by hand fails
+  `record.py --check`.
+- The suites gate passes 59 of 59 in 506 s, `terminal-inbox-simulate` in
+  160 s of it.
+
+### TU36.4 · What is left
+
+The terminal list's last item is puritty's settings (Q24), which waits for
+Gilbert. And from §TU33.3: the primary selection when a drag ends, with
+double- and triple-clicks.
