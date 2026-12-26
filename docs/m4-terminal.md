@@ -3484,3 +3484,170 @@ it, since the hangup is a row of one case that was already there: suites 58
 of 58, run 11523 case-runs (9734 pass, 1727 skip, 62 diverges), optimize 978
 (773 pass, 201 skip, 4 diverges), cache 279, core-golden 277, docs 64, embed
 201 with 8 skipped, and beam, fmt and wire.
+
+## TU33 · Copying an input's selection out: survey, 2026-12-25
+
+§TU27 and §TU30 give an input a selection, by Shift and the arrows or by a
+drag, and use it only to replace text. A person cannot copy it out. The
+terminal's own selection, with Shift held while mouse reporting is on,
+copies only what is shown, and an input shows only part of a long value.
+This section reads what the pieces are and proposes a copy.
+
+### TU33.1 · What there is
+
+- **Layer 1 writes the set.** `Ansi.Osc.setClipboard` writes OSC 52 with
+  `c` or `p` and the text in base64, and `Ansi.Osc.tmuxPassthrough` wraps a
+  sequence in `DCS tmux ;` (§TU21). Nothing above layer 1 uses either.
+- **The terminals.** §TU4.1: alacritty, ghostty and wezterm take the set,
+  and so does puritty's `vt`; PuTTY was not found to. None sends anything
+  back, so a program cannot tell whether a copy landed. Read again on
+  2026-12-25 for size: alacritty's parser (`vte` 0.15.0 with `std`) and
+  wezterm's (`vtparse`, with `std` or `alloc`) keep an OSC in a growing
+  buffer; ghostty limits a write to 64 MiB by default
+  (`clipboard-write-limit-bytes`, `src/config/Config.zig:2485`). An
+  input's value is far below any of them.
+- **tmux.** Measured on tmux 3.4, with a private socket and a pane that
+  printed OSC 52 of `hello`. With `set-clipboard` at its default,
+  `external`, tmux ignored it: no buffer, and it does not pass it on. With
+  `on`, it made `buffer0: 5 bytes: "hello"`, and it sets the outer
+  terminal's clipboard when that terminal's terminfo has `Ms`. The wrapped
+  form reaches the outer terminal only with `allow-passthrough` on, which
+  is off by default. So under a tmux with neither changed, no form of the
+  set gets anywhere.
+- **The keys.** An input takes no key with Ctrl, Alt or Super held
+  (`Runtime.geng`'s `builtinKey`); such a key goes to the view's handlers
+  and then to the loop, where Ctrl-C ends the program with status 130 and
+  Ctrl-Z suspends it. Ctrl-Shift-C does not reach a program in most
+  terminals, which keep it for their own copy.
+- **No platform in `update`.** A program's commands are core's `Command`;
+  only `TermUi.Loop` holds the `Device` that writes to the terminal. So a
+  copy that the runtime makes needs no new command, and one that the
+  program makes would.
+
+### TU33.2 · How others do it
+
+Shallow clones as in §TU29.2: Textual `f69e7d7`, brick `318e7fd`.
+
+- **Textual.** `Input` binds Ctrl-X to cut, Ctrl-C (and Super-C) to copy
+  and Ctrl-V to paste (`src/textual/widgets/_input.py:138-140`). Copy with
+  nothing selected raises `SkipAction` (`:1121-1127`), so the key goes on
+  to the app, where Ctrl-C no longer quits: it shows a notice naming the
+  key that does, Ctrl-Q (`src/textual/app.py:456-463, 3990-4002`), since
+  "users will reflexively hit ctrl+C to exit". `App.copy_to_clipboard`
+  writes OSC 52 `c` ended by BEL and keeps the text for its own Ctrl-V
+  (`app.py:1770-1786`), whose doc says it does not work in macOS's
+  Terminal. Nothing is done for tmux.
+- **brick** has no clipboard: nothing in `src/` writes OSC 52.
+
+### TU33.3 · Proposed
+
+1. **Ctrl-C copies a selection.** In a focused input with a selection,
+   Ctrl-C copies the selected text, and the selection is dropped, so a
+   second Ctrl-C ends the program as it does now. With nothing selected,
+   Ctrl-C is unhandled as now. The loop keeps Ctrl-C; there is no Ctrl-Q.
+2. **Ctrl-X cuts.** With a selection, it copies the text and removes it,
+   sending `onInput` with the new value, as Backspace does. With nothing
+   selected, it is unhandled.
+3. **The system clipboard only.** The set names `c`. Primary, `p`, and
+   copying when a drag ends, as X programs do, are left.
+4. **tmux.** Under tmux the loop writes the set twice: plain, which tmux
+   keeps as a buffer and passes on when `set-clipboard` is `on`, and
+   wrapped, which reaches the outer terminal when `allow-passthrough` is
+   on. Outside tmux it writes the plain set only, since a terminal reads
+   the wrapped form's doubled ESC as the end of the `DCS` and what follows
+   as escapes: alacritty's parser does (`vte` 0.15.0, `src/lib.rs:325-329`),
+   and would set the clipboard a second time. Whether it is under tmux is the runner's to say: a
+   `Device` field, `underTmux`, true when `TMUX` is set, which each runner
+   reads from its platform's environment. The library documents that
+   tmux's defaults take neither.
+5. **How it is carried.** `Runtime.handle`'s answer gains `copied : Maybe
+   String`, which the loop writes, so the program sees nothing new and
+   `update` needs no platform. A program that wants to copy something else,
+   a list's row, would need a command of `TermUi`'s; that is left until a
+   program asks for it.
+
+### TU33.4 · How it would be tested
+
+- Unit tests in `tests/`: Ctrl-C and Ctrl-X with a selection made by keys
+  and by a drag, with none, and with an empty value; the selection gone
+  after; a wide character and a multi-byte one in what is copied; the
+  bytes the loop writes, plain and under tmux, by the fake device.
+- `Test.UiTree`'s random scripts gain Ctrl-C and Ctrl-X.
+- The inbox's pty test: under its own tmux with `set-clipboard on`, a
+  selection by Shift-Home and Ctrl-C leaves the text as a tmux buffer and
+  the inbox running; a second Ctrl-C ends it; Ctrl-X removes the text.
+- Mutations of the new code, as §TU30 did.
+
+### TU33.5 · Questions
+
+- **Q29.** Ctrl-C copying when there is a selection, and ending the program
+  when there is not (§TU33.3.1), or a key that cannot end anything, such as
+  Ctrl-Insert, which laptops often lack? Proposed: Ctrl-C, with the
+  selection dropped after it.
+- **Q30.** Ctrl-X cutting (§TU33.3.2). Proposed: yes.
+- **Q31.** Under tmux, writing both forms (§TU33.3.4), or only the plain
+  one and leaving tmux's settings to the person? Proposed: both.
+- **Q32.** Copying the primary selection when a drag ends. Proposed: later,
+  with double- and triple-clicks (Q28).
+
+### TU33.6 · Decided
+
+Gilbert, 2026-12-25: §TU33.3 as proposed, and Q29 to Q32 as proposed:
+Ctrl-C copies a selection and drops it, and is unhandled without one;
+Ctrl-X cuts; under tmux the loop writes the set plain and wrapped; copying
+the primary selection when a drag ends waits, with Q28 (Dgmk126).
+
+## TU34 · Copying an input's selection out, built, 2026-12-25
+
+§TU33.3 as decided (Dgmk126).
+
+### TU34.1 · What is built
+
+- **`TermUi.Runtime`.** `Handled` gains `copied : Maybe String`. In a
+  focused input with a selection, Ctrl-C answers the selected text as
+  `copied` and puts the anchor on the cursor, so the selection is gone and
+  the value is unchanged; Ctrl-X answers it too and takes it out, sending
+  `onInput` as Backspace does. Ctrl with Alt or Super held is not a copy.
+  With nothing selected both keys go on as before: to the view's handlers,
+  then to the loop.
+- **`TermUi.Loop`.** After a turn's messages, `copyOut` writes
+  `Ansi.Osc.setClipboard SystemClipboard` of what was copied, and under
+  tmux the same again in `Ansi.Osc.tmuxPassthrough`. The loop's own
+  meaning for a key nothing took, Ctrl-C and Ctrl-Z, is `afterKey` now,
+  unchanged.
+- **`Device` gains `underTmux : Task Never Bool`**, asked at each copy.
+  `TermUi.Node`, `TermUi.Os` and `TermUi.Beam` answer whether `TMUX` is set
+  and not empty, from `getEnvironmentVariables`.
+- **`TermUi.input`'s documentation** says what Ctrl-C and Ctrl-X do, that
+  OSC 52 is not answered, and what tmux's defaults do with it.
+
+### TU34.2 · Tested
+
+- `Test.Ui` gains a suite of seven: Ctrl-C copies and drops the selection,
+  and a second Ctrl-C is the loop's; typing after a copy replaces nothing;
+  Ctrl-X cuts and sends `onInput`; with nothing selected, or an empty
+  value, neither copies and both are unhandled; a selection made by a drag
+  is copied, and a wide and a two-byte character whole; a selection longer
+  than the input shows is copied whole; Ctrl-C with Alt or with Super held
+  copies nothing. And two loop tests on the fake device: the bytes written
+  are `ESC ] 52 ; c ; Yg== ESC \` outside tmux, and that followed by it
+  wrapped, ESCs doubled, under tmux. 205 tests, from 196.
+- `Test.UiTree`'s random scripts gain Ctrl-C and Ctrl-X.
+- `pty.py` gains a copy and a cut on each runner, under tmux with
+  `set-clipboard on`: Shift-Home and Ctrl-C leave `lunch` as tmux's buffer
+  and the inbox running, and a second Ctrl-C ends it with status 130; Home,
+  two Shift-Rights and Ctrl-X take `zz` out of the search and leave it as
+  the buffer. 36 cases, from 30, all pass; with a loop that drops the copy,
+  the six new ones fail and the rest pass.
+- Eleven mutations, all caught: the selection kept after a copy; a copy,
+  or a cut, with nothing selected; a cut that copies nothing; a cut that
+  keeps the text; the selection's last character left out; Alt not
+  checked (caught once the Alt and Super test was added); the loop dropping
+  the copy; no tmux form; the tmux form outside tmux; the primary
+  selection for the system clipboard.
+
+### TU34.3 · What is left
+
+Copying the primary selection when a drag ends, with double- and
+triple-clicks (Q28, Q32); a copy that a program asks for, of something
+other than an input's selection, when one is wanted.
