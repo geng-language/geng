@@ -22,7 +22,7 @@ import Geng.Refine.Check.Apply exposing (fieldOf, freshFor)
 import Geng.Refine.Check.Elements exposing (madeOf, madeOfBranches, payloadKnown)
 import Geng.Refine.Check.Facts exposing (define, factOf, isCore, qualKey, spanText)
 import Geng.Refine.Check.Types exposing (Branch, Condition, Context, Custom, Fact, Known, Record, State, Value(..), Walked)
-import Geng.Refine.Check.Values exposing (constantTag, customPart, elementAtom, freshKey, freshKeyAs, keysOf, knowElements, lazyValue, measureOf, nameTag, noteMeasure, recordPart, retypeKey, valueKeys)
+import Geng.Refine.Check.Values exposing (constantTag, customPart, elementAtom, elementTypeOf, foldKey, foldMeasuresOf, freshKey, freshKeyAs, keysOf, knowElements, lazyValue, measureOf, nameTag, noteMeasure, recordPart, retypeKey, valueKeys)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import UInt32
@@ -48,9 +48,14 @@ leaveBranch scope exact condition before value state =
 
         about atom =
             let
+                -- a fold measure's atom is about its array (`m4-lemmas.md`
+                -- §LM43)
                 key =
-                    when String.split " " atom is
-                        [ _, k ] ->
+                    when { parts = Atom.foldAtomParts atom, split = String.split " " atom } is
+                        { parts = Just parts } ->
+                            parts.key
+
+                        { split = [ _, k ] } ->
                             k
 
                         _ ->
@@ -344,6 +349,9 @@ mergeValue display line at type_ branches state =
                                     -- of a branch's (§WR102.1)
                                     |> madeOf (keysKey made.key) origin [] (Array.map (\b -> keysOf (VContainer b.x)) ks)
                                     |> madeBranches (keysKey made.key) (Array.map (\b -> { condition = b.condition, key = keysKey b.x }) ks)
+                                    -- and each fold measure a branch's
+                                    -- (`m4-lemmas.md` §LM43)
+                                    |> foldMerged made.key type_ (Array.map (\b -> { conditions = underCondition b.condition, key = b.x }) ks) origin
                             }
 
                         else
@@ -946,3 +954,33 @@ distinct fs =
         { seen = Dict.empty, kept = [] }
         fs
         |> .kept
+
+
+{-| An array chosen by branches (`m4-lemmas.md` §LM43): each fold measure
+of it the branch's, under the branch's condition, where some branch's is
+known by what built it.
+-}
+foldMerged : String -> Core.Type -> Array { conditions : Array Formula, key : String } -> String -> State -> State
+foldMerged key type_ branches origin state =
+    when elementTypeOf type_ is
+        Just element ->
+            Array.foldl
+                (\fm st ->
+                    let
+                        atom =
+                            Lin.variable (foldKey fm key)
+
+                        atoms =
+                            Array.map (\b -> foldKey fm b.key) branches
+                    in
+                    if Array.any (\a -> Dict.member a st.defined) atoms then
+                        define (foldKey fm key) (F.any (Array.map2 (\b a -> F.all (b.conditions ++ [ F.eq atom (Lin.variable a) ])) branches atoms)) origin st
+
+                    else
+                        st
+                )
+                state
+                (foldMeasuresOf state element)
+
+        Nothing ->
+            state

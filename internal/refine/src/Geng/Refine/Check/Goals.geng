@@ -39,8 +39,8 @@ import Geng.Refine.Check.Facts exposing (atomSet, factOf, factorSet, intMembersh
 import Geng.Refine.Check.Invariants exposing (unfoldMeasures)
 import Geng.Refine.Check.Predicate exposing (atomBounds, predicate)
 import Geng.Refine.Check.Show exposing (atomIndex, displayOf, explainGoal, isWrittenSum, operand)
-import Geng.Refine.Check.Types exposing (ConeIndex, Env, Fact, PartIndex, PowerSite, Readers, State, Sum, SumUse(..), Value(..))
-import Geng.Refine.Check.Values exposing (tagFact)
+import Geng.Refine.Check.Types exposing (ConeIndex, Env, Fact, MeasureDef, PartIndex, PowerSite, Readers, State, Sum, SumUse(..), Value(..))
+import Geng.Refine.Check.Values exposing (foldBase, tagFact)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -305,7 +305,7 @@ askConjunct env index state goal =
 
                     smaller =
                         gatherFrom { index | followBack = False, keep = Just (\f -> Basics.not (bringsExtra f)) }
-                            { sums = state.sums, defined = Dict.keepIf (\key f -> Basics.not (definesExtra key f)) state.defined, readers = state.readers }
+                            { sums = state.sums, defined = Dict.keepIf (\key f -> Basics.not (definesExtra key f)) state.defined, readers = state.readers, measureDefs = state.measureDefs }
                             goal
                 in
                 if Array.any (\k -> Basics.not (Array.member k ownSums)) smaller.sums then
@@ -928,7 +928,7 @@ sum it reaches, and every atom in it. The cone follows a sum to its operands
 and never back, so a value computed from the goal's atoms, a hash of an index,
 is not in it unless the goal or a fact in it reads that value.
 -}
-gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gather : Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers, measureDefs : Dict String MeasureDef } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gather facts known goal =
     gatherWith True facts known goal
 
@@ -1059,15 +1059,15 @@ factsHere env state =
 {-| The cone, following a tested sum back or not (TO29): a goal tried
 without the facts that bring in sums it does not reach itself (Dnene35) does
 not follow one back either, since that brings one in. -}
-gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherWith : Bool -> Array Fact -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers, measureDefs : Dict String MeasureDef } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gatherWith followBack facts known goal =
     gatherFrom (coneIndex followBack facts) known goal
 
 
 {-| A goal's cone grown from an index of its facts (`coneIndex`,
 `questionIndex`). -}
-gatherFrom : ConeIndex -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
-gatherFrom index { sums, defined, readers } goal =
+gatherFrom : ConeIndex -> { s | sums : Dict String Sum, defined : Dict String Fact, readers : Readers, measureDefs : Dict String MeasureDef } -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
+gatherFrom index { sums, defined, readers, measureDefs } goal =
     let
         -- A sum's exact value, or what a merged `if` or a `min` is (D850):
         -- a definition, followed from the atom it defines and never back.
@@ -1082,7 +1082,7 @@ gatherFrom index { sums, defined, readers } goal =
                         |> Maybe.map (\l -> F.eq (Lin.variable key) l)
 
         opens a =
-            isSum a || isProduct a || isRemainder a || isJust (callParts a) || Dict.member a defined
+            isSum a || isProduct a || isRemainder a || isJust (callParts a) || isJust (Atom.foldAtomParts a) || Dict.member a defined
 
         highGoal =
             Array.any (\a -> Array.length (factorsOf a) > 2) (F.atoms goal)
@@ -1138,7 +1138,7 @@ gatherFrom index { sums, defined, readers } goal =
                 _ ->
                     definitionOf a
                         |> Maybe.map atomSet
-                        |> Maybe.withDefault (Dict.union (factorSet a) (callOperands a))
+                        |> Maybe.withDefault (Dict.union (factorSet a) (Dict.union (callOperands a) (Atom.foldOperands a)))
                         |> Dict.union (expansionOf a |> Maybe.map atomSet |> Maybe.withDefault Dict.empty)
 
         scope =
@@ -1280,6 +1280,9 @@ gatherFrom index { sums, defined, readers } goal =
             ++ productLemmas atoms
             ++ remainderLemmas atoms
             ++ callLemmas atoms
+            -- a fold measure of an empty array, what its fold starts from
+            -- (`m4-lemmas.md` §LM43)
+            ++ Array.mapAndKeepJust (\a -> Atom.foldAtomParts a |> Maybe.andThen (\parts -> Dict.get parts.measure measureDefs |> Maybe.andThen .fold |> Maybe.map (\fm -> foldBase fm parts.key))) atoms
             ++ powLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
             ++ bigIntBitLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
     , facts =

@@ -874,6 +874,31 @@ longer than `xs`. A record's arrays are counted field by field, and
 together: `Array.length acc.runs + Array.length acc.text <= the turns`. A
 `let`'s step with no signature is walked at the fold, as a call of it is.
 
+A measure of an `Array` is a fold of it, from a term, by a lambda whose body
+is a term over the element and what the fold has made, or an `if` of such:
+
+```geng
+@measure
+total : Array Int -> Int
+total xs =
+    Array.foldl (\x n -> n + x) 0 xs
+
+
+-- proved: `pushLast` is `foldl`'s step
+pushed : (xs : Array Int) -> (r : Array Int where total r == total xs + 5)
+pushed xs =
+    Array.pushLast 5 xs
+```
+
+An empty array's measure is what the fold starts from, and an element put
+at an end makes the step's value of it and the array before: `pushLast`
+for `foldl`, `pushFirst` for `foldr`, and either when the step adds a term
+of the element alone, as `total`'s does. A fold that builds an array is
+proved by the measure against its turns: `Array.foldl (\_ acc ->
+Array.pushLast 1 acc) [] xs` keeps `total acc == the turns`, so its
+`total` is `Array.length xs`. Of an array the checker does not see built,
+`Array.map`'s or a `filter`'s, nothing is known.
+
 ### `Int` is 32 bits
 
 Where the program's `+` or `-` feeds a refined fact, the checker must also

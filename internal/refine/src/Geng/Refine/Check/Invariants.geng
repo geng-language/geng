@@ -5,6 +5,7 @@ module Geng.Refine.Check.Invariants exposing
     , elementsFromNamed
     , fieldTypeOf
     , fieldsRead
+    , foldPushed
     , isTypeVar
     , recordBuilt
     , resultOf
@@ -30,8 +31,8 @@ import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, know, q
 import Geng.Refine.Check.Ops exposing (measureCallAtom)
 import Geng.Refine.Check.Predicate exposing (isPlainCtor, nameBitCalls, pathValue, patternMatch, predicate, simplify, term)
 import Geng.Refine.Check.Show exposing (callShown, pathShown, tagShown)
-import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), MeasureDef, MeasureDefined, Operation(..), State, SumUse(..), Unfolding, Value(..))
-import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, fieldValue, knowElements, userMeasureKey, valueKeys)
+import Geng.Refine.Check.Types exposing (FoldMeasure, Identity(..), Integral(..), Kind(..), MeasureDef, MeasureDefined, Operation(..), State, SumUse(..), Unfolding, Value(..))
+import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, fieldValue, foldBase, foldKey, knowElements, userMeasureKey, valueKeys)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -156,8 +157,10 @@ unfoldMeasures state0 names e =
                                 Nothing ->
                                     d.shown
                     in
-                    if d.origin == "" then
-                        -- a name only: a tag's, or a call's atom
+                    if d.origin == "" || (Atom.foldAtomParts d.key /= Nothing && Dict.member d.key acc.defined) then
+                        -- a name only: a tag's, or a call's atom; or a fold
+                        -- measure's atom of an array whose building defined
+                        -- it already (`m4-lemmas.md` §LM43)
                         { acc | display = Dict.set d.key shown acc.display }
 
                     else
@@ -242,6 +245,14 @@ rewriteMeasures defs visiting acc e =
                         Just def ->
                             if Array.length args /= Array.length def.params then
                                 inside
+
+                            else if def.fold /= Nothing then
+                                when { fold = def.fold, args = args } is
+                                    { fold = Just fm, args = [ arg ] } ->
+                                        foldMeasure acc fm arg e inside
+
+                                    _ ->
+                                        inside
 
                             else if def.atomic then
                                 recursiveMeasure defs visiting acc head q def args e inside
@@ -480,6 +491,90 @@ argumentValue arg =
 
         Nothing ->
             Atom.keyArgument arg |> Maybe.map VContainer |> Maybe.withDefault VOther
+
+
+{-| A fold measure's call of an array in a predicate (`m4-lemmas.md` §LM43):
+the measure's atom of the array, which what built the array defines, and
+otherwise is known only to be what the fold starts from when the array is
+empty.
+-}
+foldMeasure : Unfolding -> FoldMeasure -> Expr -> Expr -> { expr : Expr, acc : Unfolding } -> { expr : Expr, acc : Unfolding }
+foldMeasure acc fm arg e inside =
+    when pathValue acc.names arg is
+        Just (VContainer k) ->
+            let
+                name =
+                    "$measure" ++ String.fromInt acc.count
+
+                key =
+                    foldKey fm k
+            in
+            { expr = { e | node = EVar name }
+            , acc =
+                { names = Dict.set name (VInt (Lin.variable key)) acc.names
+                , defined = Array.pushLast { key = key, formula = foldBase fm k, origin = "from the measure `" ++ fm.measure.name ++ "`", shown = fm.measure.name ++ " " ++ pathShown arg } acc.defined
+                , count = acc.count + 1
+                }
+            }
+
+        _ ->
+            inside
+
+
+{-| What an element put at one end of an array makes of each fold measure of
+it (`m4-lemmas.md` §LM43): `pushLast` a `foldl`'s step of the element and
+the measure of the array it was put onto, `pushFirst` a `foldr`'s, and either
+an additive step's. The array it was put onto, if nothing built it here, is
+known only by what its fold starts from.
+-}
+foldPushed : Bool -> Value -> String -> String -> Array FoldMeasure -> String -> State -> State
+foldPushed atLast value onto key measures shownOnto state =
+    Array.foldl
+        (\fm st ->
+            if fm.left == atLast || fm.additive then
+                let
+                    ontoAtom =
+                        foldKey fm onto
+
+                    resultAtom =
+                        foldKey fm key
+
+                    origin =
+                        "from the measure `" ++ fm.measure.name ++ "`'s step"
+
+                    shown =
+                        fm.measure.name ++ " " ++ shownOnto
+
+                    withOnto =
+                        if Dict.member ontoAtom st.defined then
+                            st
+
+                        else
+                            define ontoAtom (foldBase fm onto) ("from the measure `" ++ fm.measure.name ++ "`") st
+
+                    step =
+                        { params = [ fm.element, fm.made ], body = fm.step, recursive = False, atomic = False, fold = Nothing }
+                in
+                when measureValue st.measureDefs [ qualKey fm.measure ] fm.measure step [ value, VInt (Lin.variable ontoAtom) ] fm.resultType shown [] (Just resultAtom) is
+                    Just measured ->
+                        let
+                            stepFacts =
+                                Array.keepIf (\d -> d.key == resultAtom) measured.defined |> Array.map .formula
+                        in
+                        if Array.isEmpty stepFacts then
+                            withOnto
+
+                        else
+                            define resultAtom (F.all (stepFacts ++ [ foldBase fm key ])) origin withOnto
+
+                    Nothing ->
+                        withOnto
+
+            else
+                st
+        )
+        state
+        measures
 
 
 plainMeasure : Dict String MeasureDef -> Array String -> Unfolding -> Core.QualName -> MeasureDef -> Expr -> Expr -> { expr : Expr, acc : Unfolding } -> { expr : Expr, acc : Unfolding }

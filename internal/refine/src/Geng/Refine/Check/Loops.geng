@@ -8,7 +8,7 @@ turn. Part of `Geng.Refine.Check`, split from it whole. -}
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Atom as Atom exposing (measureKey)
 import Geng.Refine.Check.Calls exposing (substitute)
 import Geng.Refine.Check.Facts exposing (binderKey, factOf, qualKey, visible)
 import Geng.Refine.Check.Goals exposing (coneIndex, gatherFrom, isProved, solve)
@@ -332,7 +332,7 @@ candidates probed key params captured =
                     when v.value is
                         VContainer k ->
                             Dict.get k probed.measures
-                                |> Maybe.map (\m -> { name = measureShown probed m ++ " " ++ v.name, lin = Lin.variable (measureKey m k), param = v.param })
+                                |> Maybe.map (\m -> { name = measureShown probed m ++ " " ++ v.name, lin = Lin.variable (measureKey m k), param = v.param, key = k })
 
                         _ ->
                             Nothing
@@ -351,7 +351,7 @@ candidates probed key params captured =
                                     |> Dict.foldl
                                         (\k m acc ->
                                             if String.startsWith (r.from ++ ".") k && Basics.not (String.contains "." (String.dropFirst (String.count r.from + 1) k)) then
-                                                Array.pushLast { name = measureShown probed m ++ " " ++ p.name ++ "." ++ String.dropFirst (String.count r.from + 1) k, lin = Lin.variable (measureKey m k), param = True } acc
+                                                Array.pushLast { name = measureShown probed m ++ " " ++ p.name ++ "." ++ String.dropFirst (String.count r.from + 1) k, lin = Lin.variable (measureKey m k), param = True, key = k } acc
 
                                             else
                                                 acc
@@ -362,10 +362,61 @@ candidates probed key params captured =
                                 []
                     )
 
+        -- each fold measure of a parameter's container, or of a record
+        -- parameter's container field, that the walk met (`m4-lemmas.md`
+        -- §LM43): its atom is defined where the body puts an element onto it
+        paramKeys =
+            params
+                |> Array.mapAndFlatten
+                    (\p ->
+                        when p.value is
+                            VContainer k ->
+                                [ { key = k, name = p.name } ]
+
+                            VRecord r ->
+                                [ { key = r.from, name = p.name } ]
+
+                            _ ->
+                                []
+                    )
+
+        -- by `definedAbout`, each parameter's own definitions and its
+        -- fields'
+        foldTerms =
+            paramKeys
+                |> Array.foldl (\pk acc -> Dict.union (Dict.get pk.key probed.definedAbout |> Maybe.withDefault Dict.empty) acc) Dict.empty
+                |> Dict.foldl
+                    (\atom _ acc ->
+                        when Atom.foldAtomParts atom is
+                            Just parts ->
+                                when Array.findFirst (\pk -> parts.key == pk.key || (String.startsWith (pk.key ++ ".") parts.key && Basics.not (String.contains "." (String.dropFirst (String.count pk.key + 1) parts.key)))) paramKeys is
+                                    Just found ->
+                                        let
+                                            measure =
+                                                String.split "." parts.measure |> Array.last |> Maybe.withDefault parts.measure
+
+                                            shownKey =
+                                                if parts.key == found.value.key then
+                                                    found.value.name
+
+                                                else
+                                                    found.value.name ++ String.dropFirst (String.count found.value.key) parts.key
+                                        in
+                                        Array.pushLast { name = measure ++ " " ++ shownKey, lin = Lin.variable atom, param = True, key = parts.key } acc
+
+                                    Nothing ->
+                                        acc
+
+                            Nothing ->
+                                acc
+                    )
+                    []
+
         -- a fold's turns against what its accumulator holds: each container
         -- at most, or exactly, the turns, and all of them together, as a
         -- step that adds at most one element, or exactly one, keeps
-        -- (`m4-lemmas.md` §LM42)
+        -- (`m4-lemmas.md` §LM42); a fold measure's term in place of a
+        -- container's length, one term of each container in a sum (§LM43)
         turnsCandidates =
             when Array.findFirst (\v -> v.param && v.name == Table.theTurns) ints is
                 Just found ->
@@ -374,7 +425,7 @@ candidates probed key params captured =
                             found.value
 
                         held =
-                            Array.keepIf .param containers ++ recordFields
+                            Array.keepIf .param containers ++ recordFields ++ foldTerms
 
                         each =
                             held
@@ -385,18 +436,42 @@ candidates probed key params captured =
                                         ]
                                     )
 
-                        together =
-                            if Array.length held >= 2 then
-                                let
-                                    total =
-                                        Array.foldl (\c acc -> Lin.add acc c.lin) (Lin.fromInt 0) held
+                        -- the containers in the order met, each with its terms
+                        groups =
+                            Array.foldl
+                                (\c acc ->
+                                    when Array.findFirst (\g -> g.key == c.key) acc is
+                                        Just group ->
+                                            Array.set group.index { key = c.key, terms = Array.pushLast c group.value.terms } acc
 
-                                    text =
-                                        String.join " + " (Array.map .name held)
-                                in
-                                [ { formula = F.le total t.lin, text = text ++ " <= " ++ t.name }
-                                , { formula = F.eq total t.lin, text = text ++ " == " ++ t.name }
-                                ]
+                                        Nothing ->
+                                            Array.pushLast { key = c.key, terms = [ c ] } acc
+                                )
+                                []
+                                held
+
+                        sums =
+                            Array.foldl
+                                (\g acc -> Array.mapAndFlatten (\combo -> Array.map (\c -> Array.pushLast c combo) g.terms) acc |> Array.takeFirst 16)
+                                [ [] ]
+                                groups
+
+                        together =
+                            if Array.length groups >= 2 then
+                                sums
+                                    |> Array.mapAndFlatten
+                                        (\combo ->
+                                            let
+                                                total =
+                                                    Array.foldl (\c acc -> Lin.add acc c.lin) (Lin.fromInt 0) combo
+
+                                                text =
+                                                    String.join " + " (Array.map .name combo)
+                                            in
+                                            [ { formula = F.le total t.lin, text = text ++ " <= " ++ t.name }
+                                            , { formula = F.eq total t.lin, text = text ++ " == " ++ t.name }
+                                            ]
+                                        )
 
                             else
                                 []
@@ -467,10 +542,10 @@ candidates probed key params captured =
                     )
 
         paramAtoms =
-            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (Array.keepIf .param (ints ++ containers))
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x)) Dict.empty (Array.map .lin (Array.keepIf .param ints) ++ Array.map .lin (Array.keepIf .param containers))
 
         allowed =
-            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (ints ++ containers ++ recordFields)
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x)) Dict.empty (Array.map .lin ints ++ Array.map .lin (containers ++ recordFields ++ foldTerms))
 
         fromProgram =
             probed.compared

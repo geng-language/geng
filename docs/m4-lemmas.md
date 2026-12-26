@@ -5,7 +5,7 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee25. Section numbers are `LM`. Built since: the
+Decisions are Dbee1 to Dbee27. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
@@ -29,8 +29,8 @@ callback's answer by its place. §LM36 shows one value once,
 the simulation gate's JS builds again, §LM39 finds the least value a
 product of one value wraps at, §LM40 records the BEAM and native builds
 with devbox's toolchain in WSL, §LM41 puts a call's spaced argument in
-parentheses, and §LM42 proves a fold's invariant by induction over its
-turns.
+parentheses, §LM42 proves a fold's invariant by induction over its
+turns, and §LM43 lets a measure fold an array.
 
 ## LM1 · The answer
 
@@ -2369,6 +2369,153 @@ as §LM38's and §LM40's did. `record.sh` recorded them again: the command,
 the staged Core of `core.Array` and the modules staged with it, the
 ownership manifest, the cache file, and what erlc, escript and clang wrote
 from those, 73 files. Then `check.sh` passed all 74 of its checks.
+
+## LM43 · A measure that folds an array
+
+§LM42 counted the runs `sendBytesPlain` makes, but not what they hold. A
+claim that the runs send every byte once needs a measure of an array of
+runs: the bytes each sends, added up. A measure was a `when` over a custom
+type, an `Int`'s arithmetic, or one of `core`'s, and an `Array` is none of
+those. So it is now a fourth kind: a fold of `core`'s over the array.
+
+```geng
+@measure
+size : Array Run -> Int
+size runs =
+    Array.foldl
+        (\r n ->
+            if r.control then
+                n + 1
+
+            else
+                n + Bytes.length r.bytes
+        )
+        0
+        runs
+```
+
+**What changed** (Dbee26):
+- **The canonicalizer accepts it** (`Canonicalize/Measure.hs`
+  `checkFold`). A measure of one `Array` and an `Int` result must be
+  `Array.foldl` or `Array.foldr` of a lambda of two names over its
+  argument. The fold starts from a term, and the lambda's body is a term
+  over its two names, or an `if` of such terms. The step may not call the
+  measure (`MeasureRecursion`). Any other body is `NOT A MEASURE`, with
+  the new problem `MeasureFold` (`corpus/reject/measure-fold`). A
+  predicate may apply the measure to an `Array`, which `measures_` had
+  refused, since `Array` is not declared in the measure's module.
+- **The checker keeps the fold** (`Check.foldMeasureOf`,
+  `MeasureDef.fold`): the step's names and body, the start, which end the
+  fold grows at, the element's type, and whether the step is *additive*.
+  A step is additive when it adds to what it has made a term of the
+  element alone, under conditions of the element alone. `n + x` is, and so
+  is `size`'s.
+- **A predicate's call is an atom** (`Invariants.foldMeasure`):
+  `size r` is the user measure's atom of `r`'s key, `Atom.foldAtom`.
+  Nothing defines it there.
+- **An element put at an end defines the new array's**
+  (`Invariants.foldPushed`, from the `pushLast` and `pushFirst` effects).
+  `pushLast` is `foldl`'s step, and `pushFirst` is `foldr`'s. The new
+  array's atom is the step's value, read by `measureValue` with the element
+  and the old array's atom. An additive step's holds at either end.
+- **An empty array's measure is the start.** Of every fold atom a question
+  reaches, `Array.length k >= 1 || m k == start` is a lemma, as `callLemmas`
+  are (`Goals.gatherFrom`), and the cone opens the atom to the array's
+  length (`Atom.foldOperands`).
+- **An `if`'s array is each branch's** (`Cases.foldMerged`), where some
+  branch's atom is defined.
+- **At a loop's call** (`Calls.substitute`), a parameter's fold atoms, and
+  a record parameter's fields', are replaced by the argument's.
+- **Candidates** (`Loops.turnsCandidates`): each fold atom defined of a
+  parameter or of a record parameter's field (by `definedAbout`), against
+  the turns. The sums against the turns now take one term of each
+  container: `size acc.runs + Array.length acc.text == the turns`, at most
+  16 sums.
+- **A fold atom is about its array** (`Facts.define`'s `about`,
+  `Cases.leaveBranch`'s): a call's result fact in a branch, `closeText`'s
+  `size r == size acc.runs + Array.length acc.text`, leaves the branch
+  with the array.
+- **`Bytes.fromUInt8s` says its length** (Dbee27).
+
+- **Dbee26 · A measure of an `Array` is a fold of it, defined where the
+  array is built.** Claude's, for Gilbert to see.
+  - **Why a fold and not recursion.** An `Array` has no constructor to
+    recur on. A fold is how code walks one, and its step at one end is
+    exactly what `pushLast` or `pushFirst` adds, with no induction.
+  - **Why the empty array's value is a lemma.** A definition is one per
+    atom, and an array's atom is defined by what built it. The start holds
+    of any empty array, whatever built it, so it goes with every atom.
+  - **What it does not do.** No fact is known of an array the checker does
+    not see built: `Array.map`'s result, a slice, a `filter`, an `append`
+    (an additive measure would be the two summed, not built).
+- **Dbee27 · `Bytes.fromUInt8s` promises its length.** Claude's, for
+  Gilbert to see. `primFromArray`, the primitive under it, promises
+  `Bytes.length r == Array.length arr`, as `primSlice` promises its, and
+  `fromUInt8s` is proved from it. Without it, a run's text has no known
+  length.
+
+**What it proves** (`corpus/refine/fold-measures`):
+- `pushed`: `total (Array.pushLast 5 xs) == total xs + 5`. `pushedWrong`,
+  without the 5, is refuted with `total xs = -5`;
+- `none`: `total [] == 0`;
+- `merged`: `pushFirst` and an `if`'s array, `total xs + 4`;
+- `sizes` and `sizesFirst`: records as elements, the step reading their
+  fields;
+- `ones`: a fold that pushes 1 each turn keeps `total acc == the turns`;
+- `onesRecord`: `total acc.a + Array.length acc.b == the turns`;
+- `pack`: bytes as runs, `size r == Array.length us`, by `size acc.runs +
+  Array.length acc.text == the turns`, through `closeText`'s call in a
+  branch. `packWrong` drops the text at a control byte, and is refuted.
+  The claim is false, `[ 65, 1 ]` gives one byte. But the model it shows,
+  one byte and an empty result, is one the weaker invariant allows, not
+  one that runs.
+
+And in puritty, on its `proofs` branch, `sendBytesPlain`'s runs are made by
+`runsOf : (bytes : Bytes) -> (r : Array Run where runBytes r ==
+Bytes.length bytes && Array.length r <= Bytes.length bytes)`, proved.
+The runs send exactly the bytes there are. The fold is over the range now,
+reading `Bytes.get i bytes` in the step, since `mapAndKeepJust`'s result
+is only no longer than the range (Dbee25). `Bytes.get`'s promise makes
+its `Nothing` branch unreachable.
+
+**Other reports that moved:**
+- `core`: `fromUInt8s`'s result, proved. `core-proved`, core-golden and
+  the simulation recordings record the new `core`;
+- the reject cases `measure-recursion` and `measure-not-own-type`, a
+  sentence more each on arrays.
+
+**What it does not prove yet.** TK3.4 asks what tmux 2.7 delivers of the
+runs, the bytes in order. That is content, not counts: a fact about each
+element, which a sum does not say.
+
+**Measured** (WSL on Beelink1, one gate at a time):
+- refine 153/153 in 931 s, `fold-measures` new: 16 lines, 10 goals
+  proved, 4 invariants inferred, and `pushedWrong` and `packWrong`
+  refuted. `core` is 846 goals, one more, all proved; `core-proved` and
+  core-golden's three `deps.sha256` record it;
+- the oracle 137/137, with 19,254 questions, up from 19,017: 235 are
+  `fold-measures`', and `core` (8,788 → 8,789) and `refine/core`
+  (4,758 → 4,759) one more each, `fromUInt8s`';
+- no cost found. `timecore.sh`, the §LM42 checker (rebuilt at its commit)
+  and this one alternating, three runs each: `core` 7.8 to 9.1 s before
+  and 7.8 s each time after, `loops` 7.8 to 7.9 s and 7.8 to 8.0 s,
+  `fold-induction` 7.8 to 8.0 s and 7.8 to 7.9 s. All three take the
+  same time, so a run's fixed cost hides the checking itself;
+- the reject cases `-f measure` on geng-hs 11/11, `measure-fold` new;
+  the compiler's tests 571 examples, 0 failures;
+- docs 64/64; fmt 272 items, no Core changed, once core-golden recorded
+  `core.Bytes`;
+- simulation 74/74, with its five backend recordings recorded again.
+  `core.Bytes` is in each, and hello-beam's `geng_build` id hashes the
+  build, so its `app.app` and `geng_rt.beam` move with it;
+- suites 51/54, failing as at §LM42: core-integration's
+  `large concurrent array of tasks` under load, and toml and
+  toml-conformance without their corpus;
+- not run: run, optimize, native, wire, cache, proto, resolve, own,
+  quad, browser, beam, embed and scaling;
+- puritty: `make` with the checker in 10 s, 867 report lines, 809
+  proved, `runsOf` and `sendBytesPlain` among them, no errors; its tmux
+  tests 171/171 in 50 s.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

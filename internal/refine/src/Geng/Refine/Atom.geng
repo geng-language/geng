@@ -12,6 +12,10 @@ module Geng.Refine.Atom exposing
     , elementKey
     , encodeLin
     , escapeAtom
+    , foldAtom
+    , foldAtomParts
+    , foldAtomRekeyed
+    , foldOperands
     , heldToType
     , intArgument
     , intMemberKey
@@ -56,6 +60,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 @docs encodeLin, decodeLin, escapeAtom, unescapeAtom, intArgument, keyArgument
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
 @docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
+@docs foldAtom, foldAtomParts, foldAtomRekeyed, foldOperands
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
 -}
@@ -1156,6 +1161,69 @@ a `core` measure's and no `^Type` as of the argument's width.
 userMeasureName : String -> Array String -> String
 userMeasureName measure keys =
     "u:" ++ escapeAtom measure ++ "@" ++ String.join "," (Array.map escapeAtom keys)
+
+
+{-| The atom of a fold's measure (`m4-lemmas.md` §LM43), by the measure's
+qualified key, of the array `key` names: a user measure's, of one key, so
+that nothing reads it as held at least 0.
+-}
+foldAtom : String -> String -> String
+foldAtom measure key =
+    userMeasureName measure [ key ]
+
+
+{-| A fold measure's atom of the array `key` names, for the same measure,
+at the same width, as `atom` is of its own array (`m4-lemmas.md` §LM43). -}
+foldAtomRekeyed : String -> String -> String
+foldAtomRekeyed atom key =
+    when String.split "@" atom is
+        [ measure, rest ] ->
+            let
+                suffix =
+                    when String.indices "^" rest |> Array.first is
+                        Just at ->
+                            String.dropFirst at rest
+
+                        Nothing ->
+                            ""
+            in
+            measure ++ "@" ++ escapeAtom key ++ suffix
+
+        _ ->
+            atom
+
+
+{-| What a fold measure's atom reaches beyond itself: its array's length,
+which says whether the array is empty and so whether the measure is what its
+fold starts from (`m4-lemmas.md` §LM43). -}
+foldOperands : String -> Dict String {}
+foldOperands atom =
+    when foldAtomParts atom is
+        Just parts ->
+            Dict.singleton (measureKey "Array.length" parts.key) {}
+
+        Nothing ->
+            Dict.empty
+
+
+{-| A user measure's atom of one key, read back: the measure and the key.
+-}
+foldAtomParts : String -> Maybe { measure : String, key : String }
+foldAtomParts atom =
+    if String.startsWith "u:" atom then
+        when String.split "@" (String.dropFirst 2 atom) is
+            [ measure, key ] ->
+                if String.contains "," key then
+                    Nothing
+
+                else
+                    Just { measure = unescapeAtom measure, key = unescapeAtom (String.split "^" key |> Array.first |> Maybe.withDefault key) }
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
 
 
 {-| A placeholder for any one element, the `n`th value made, which every

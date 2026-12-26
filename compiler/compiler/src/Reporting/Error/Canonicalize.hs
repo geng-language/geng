@@ -206,6 +206,7 @@ data MeasureRule
   | MeasureAnswer
   | MeasureTerm
   | MeasureRecursion
+  | MeasureFold
   deriving (Show)
 
 -- | Why a predicate's @^@ does not fold (geng-lang @m4-refine-wrap.md@
@@ -2428,6 +2429,7 @@ measureProblem rule =
     MeasureAnswer -> "it does not answer an `Int` or a `Bool`:"
     MeasureTerm -> "this is not something a refinement can say:"
     MeasureRecursion -> "it calls itself here:"
+    MeasureFold -> "a measure of an `Array` is not a fold of it here:"
 
 measureRuleText :: MeasureRule -> String
 measureRuleText rule =
@@ -2435,13 +2437,15 @@ measureRuleText rule =
     MeasureArgument ->
       "A measure names each argument in its definition, `size tree = ...` or `sumFrom lo hi = ...`, so that the checker can read its body with the arguments' values."
     MeasureNotOwnType ->
-      "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched. Each of its arguments is such a type or an `Int`."
+      "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched. Each of its arguments is such a type or an `Int`, or it takes one `Array` and folds it."
     MeasureAnswer ->
       "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition."
     MeasureTerm ->
       "A measure's body is one `when` over its argument whose every branch is a refinement's term or an `if` of them, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
     MeasureRecursion ->
-      "A measure may call itself, and the checker asks that its recursion end. One of an `Int` may call itself on any term, `twice (n - 1)`, and one of a custom type on a name its pattern binds, `size rest`, not on anything else."
+      "A measure may call itself, and the checker asks that its recursion end. One of an `Int` may call itself on any term, `twice (n - 1)`, and one of a custom type on a name its pattern binds, `size rest`, not on anything else. One of an `Array` is a fold, and its step does not call it."
+    MeasureFold ->
+      "A measure of an `Array` is `Array.foldl` or `Array.foldr` of a lambda over the array it is given, from a term: `total xs = Array.foldl (\\x n -> n + x) 0 xs`. The lambda names the element and what the fold has made so far, and its body is a refinement's term over them, or an `if` of such terms."
 
 -- | An exposing list as words to fill a line with: @(a,@ @b,@ @C(..))@.
 listed :: [String] -> [String]

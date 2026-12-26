@@ -45,6 +45,16 @@ checkDef home known operators def =
       Result.throw (Error.MeasureBroken region name Error.MeasureArgument)
     Can.TypedDef (A.At region name) _ args body result _ ->
       case traverse named args of
+        Just [(param, argType)]
+          | isArray argType ->
+              -- a measure of an `Array`, `core`'s fold of it (geng-lang
+              -- @m4-lemmas.md@ §LM43): what a fold answers, which the
+              -- checker keeps wherever an array is built
+              do
+                if isBasics Name.int result
+                  then Result.ok ()
+                  else Result.throw (Error.MeasureBroken region name Error.MeasureAnswer)
+                checkFold home known operators name param body
         Just params@(_ : _) ->
           do
             -- a measure of an `Int`, which no module declares, is a function
@@ -85,6 +95,48 @@ checkBody home known operators self ofInt params body =
           armTerm home known operators self (Set.fromList params) body
     _ ->
       term home known operators self (Set.fromList params) body
+
+-- | A measure of an @Array@: @Array.foldl@ or @Array.foldr@ of a lambda of
+-- two names, the element and what the fold has made so far, over the
+-- measure's argument, from a term (geng-lang @m4-lemmas.md@ §LM43). The
+-- lambda's body is an arm over its two names, and calls no measure of the
+-- module's that is the measure itself.
+checkFold :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Name.Name -> Can.Expr -> Result i w ()
+checkFold home known operators self param body@(Can.Expr _ bodyRegion _) =
+  case body of
+    Can.Expr _ _ (Can.Call (Can.Expr _ _ (Can.VarForeign fnHome fnName _)) [step, start, Can.Expr _ _ (Can.VarLocal over)])
+      | fnHome == ModuleName.array,
+        Name.toChars fnName `elem` ["foldl", "foldr"],
+        over == param ->
+          case step of
+            Can.Expr _ _ (Can.Lambda [A.At _ (Can.PVar element), A.At _ (Can.PVar made)] stepBody) ->
+              do
+                term home known operators self Set.empty start
+                armTerm home known operators self (Set.fromList [element, made]) stepBody
+                case selfCall home self stepBody of
+                  Just region -> Result.throw (Error.MeasureBroken region self Error.MeasureRecursion)
+                  Nothing -> Result.ok ()
+            Can.Expr _ stepRegion _ ->
+              Result.throw (Error.MeasureBroken stepRegion self Error.MeasureFold)
+    _ ->
+      Result.throw (Error.MeasureBroken bodyRegion self Error.MeasureFold)
+
+-- | Where an expression calls the measure @self@ of @home@, if it does.
+selfCall :: ModuleName.Canonical -> Name.Name -> Can.Expr -> Maybe A.Region
+selfCall home self (Can.Expr _ region expression) =
+  case expression of
+    Can.VarTopLevel h n | h == home && n == self -> Just region
+    Can.VarForeign h n _ | h == home && n == self -> Just region
+    Can.Call f callArgs -> firstJust (map (selfCall home self) (f : callArgs))
+    Can.Binop _ _ _ left right -> firstJust [selfCall home self left, selfCall home self right]
+    Can.Negate inner -> selfCall home self inner
+    Can.If branches other -> firstJust (concatMap (\(c, a) -> [selfCall home self c, selfCall home self a]) branches ++ [selfCall home self other])
+    Can.Access record _ -> selfCall home self record
+    _ -> Nothing
+  where
+    firstJust xs = case [x | Just x <- xs] of
+      x : _ -> Just x
+      [] -> Nothing
 
 -- | An arm: a term, or an @if@ whose conditions are terms and whose answers
 -- are arms (geng-lang @m4-lemmas.md@ §LM28), which the checker reads as the
@@ -182,6 +234,15 @@ measuresOwn home tipe =
   case tipe of
     Can.TType typeHome _ _ -> typeHome == home
     Can.TAlias typeHome _ _ _ -> typeHome == home
+    _ -> False
+
+-- | Whether a type is @core@'s @Array@ of anything, or an alias of one.
+isArray :: Can.Type -> Bool
+isArray tipe =
+  case tipe of
+    Can.TType home n [_] -> home == ModuleName.array && Name.toChars n == "Array"
+    Can.TAlias _ _ _ (Can.Filled _ inner) -> isArray inner
+    Can.TAlias _ _ _ (Can.Holey _ inner) -> isArray inner
     _ -> False
 
 isBasics :: Name.Name -> Can.Type -> Bool

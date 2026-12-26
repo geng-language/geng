@@ -11437,8 +11437,12 @@ the way to build the first Geng-written compiler from source.
       then exhaustive small cases and the real 2.7 hold it (TK3.1, TK3.3).
       **The first step, on `proofs`** (`m4-lemmas.md` §LM42, Dbee24): a
       fold counts its turns, so `sendBytesPlain`'s `Array.length r <=
-      Bytes.length bytes` is proved on puritty's `proofs` branch. Still to
-      do: a measure of the bytes `deliver27` gives, over sequences.
+      Bytes.length bytes` is proved on puritty's `proofs` branch.
+      **The second** (§LM43, Dbee26): a measure may fold an array, so
+      puritty's `runsOf` is proved to send exactly the bytes there are,
+      `runBytes r == Bytes.length bytes`. Still to do: what `deliver27`
+      gives of them in order, a fact about each element, which needs a
+      theory of sequences.
 - [ ] **A model checker for pure state machines** (puritty
       `docs/tmux-checks.md` TK4): `TmuxMode` is `event -> State -> {
       state, commands }`, and an explicit-state explorer of the real code

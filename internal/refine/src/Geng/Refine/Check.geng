@@ -84,16 +84,17 @@ import Geng.Refine.Atom
 import Geng.Refine.Check.Arith
 import Geng.Refine.Check.Calls exposing (stripLambda)
 import Geng.Refine.Check.Elements exposing (Asked(..), askedAt, hasPredicate)
-import Geng.Refine.Check.Facts exposing (binderKey, newGoal, qualKey, spanText)
+import Geng.Refine.Check.Facts exposing (binderKey, headOf, newGoal, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
 import Geng.Refine.Check.Lemmas exposing (misused)
 import Geng.Refine.Check.Loops exposing (infer, refs)
-import Geng.Refine.Check.Ops exposing (primOperation, primWrapper)
+import Geng.Refine.Check.Ops exposing (operation, primOperation, primWrapper)
+import Geng.Refine.Check.Predicate
 import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
 import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
-import Geng.Refine.Check.Types exposing (Constant, CtorContract, MeasureDef, Operation(..), PrimWrapper, Walker(..))
+import Geng.Refine.Check.Types exposing (Constant, CtorContract, FoldMeasure, MeasureDef, Operation(..), PrimWrapper, Walker(..))
 import Geng.Refine.Check.Values exposing (measureNames)
 import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState, eval)
 import Geng.Refine.Formula as F
@@ -431,7 +432,7 @@ checkWith options own modules =
                                     recursive =
                                         Dict.member ("g:" ++ qualKey q) (refs lam.body Dict.empty)
                                 in
-                                Dict.set (qualKey q) { params = Array.map .name lam.binders, body = lam.body, recursive = recursive, atomic = recursive || Array.length lam.binders > 1 } inner
+                                Dict.set (qualKey q) { params = Array.map .name lam.binders, body = lam.body, recursive = recursive, atomic = recursive || Array.length lam.binders > 1, fold = foldMeasureOf prims q lam } inner
 
                             else
                                 inner
@@ -628,6 +629,90 @@ refused goals =
                         True
         )
         goals
+
+
+{-| A measure's body that is `core`'s `Array.foldl` or `Array.foldr`, of a
+lambda of two names, over its one argument (`m4-lemmas.md` §LM43), as the
+canonicalizer allows it: what the checker keeps of it wherever an array is
+built.
+-}
+foldMeasureOf : Dict String PrimWrapper -> Core.QualName -> { binders : Array Core.Binder, body : Core.Expr } -> Maybe FoldMeasure
+foldMeasureOf prims q lam =
+    when { binders = lam.binders, body = lam.body.node } is
+        { binders = [ param ], body = EApp { fn, args = [ step, start, over ] } } ->
+            let
+                head =
+                    headOf fn
+
+                stepLam =
+                    stripLambda step
+            in
+            when { fn = head.fn.node, over = (stripTypes over).node, binders = stepLam.binders, type_ = param.type_ } is
+                { fn = EGlobal f, over = EVar o, binders = [ element, made ], type_ = Core.TCon { args = [ elementType ] } } ->
+                    if f.home.package == "core" && f.home.module_ == "Array" && (f.name == "foldl" || f.name == "foldr") && o == param.name then
+                        Just
+                            { measure = q
+                            , element = element.name
+                            , made = made.name
+                            , step = stepLam.body
+                            , start = Geng.Refine.Check.Predicate.term Dict.empty start
+                            , left = f.name == "foldl"
+                            , elementType = elementType
+                            , resultType = lam.body.type_
+                            , additive = additiveStep prims made.name stepLam.body
+                            }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Whether a fold's step adds to what it has made a term of the element
+alone, under conditions of the element alone: `n + Bytes.length r.bytes`, or
+an `if` of such (`m4-lemmas.md` §LM43). Such a fold is its start and the sum
+of its terms, whichever end an element is put at.
+-}
+additiveStep : Dict String PrimWrapper -> String -> Core.Expr -> Bool
+additiveStep prims made body =
+    let
+        reads e =
+            Dict.member ("v:" ++ made) (refs e Dict.empty)
+
+        isMade e =
+            when (stripTypes e).node is
+                EVar n ->
+                    n == made
+
+                _ ->
+                    False
+    in
+    when body.node is
+        ECase { scrutinee, alts, fallback } ->
+            Basics.not (reads scrutinee)
+                && Array.all (\alt -> additiveStep prims made alt.body) alts
+                && (when fallback is
+                        Just other ->
+                            additiveStep prims made other
+
+                        Nothing ->
+                            True
+                   )
+
+        EApp { fn, args } ->
+            when { op = operation prims (headOf fn) args, args = args } is
+                { op = Just OAdd, args = [ a, b ] } ->
+                    (isMade a && Basics.not (reads b)) || (isMade b && Basics.not (reads a))
+
+                _ ->
+                    False
+
+        _ ->
+            False
 
 
 {-| A module's goals. When it has top-level loops, every definition is first

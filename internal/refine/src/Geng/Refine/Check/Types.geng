@@ -11,6 +11,7 @@ module Geng.Refine.Check.Types exposing
     , ElementFact
     , Env
     , Fact
+    , FoldMeasure
     , Handed
     , Identity(..)
     , Inline
@@ -335,6 +336,28 @@ type alias MeasureDef =
     -- down: a recursive measure's, or one of several arguments, whose call
     -- no one value's key names (`m4-lemmas.md` §LM24)
     , atomic : Bool
+    -- a measure of an `Array` that is `core`'s fold of it (`m4-lemmas.md`
+    -- §LM43)
+    , fold : Maybe FoldMeasure
+    }
+
+
+{-| A measure of an `Array` that folds it (`m4-lemmas.md` §LM43): the step's
+two names, the element and what the fold has made so far, its body, what it
+starts from, whether it is `foldl`'s, which grows at the array's last end,
+the element's type and the measure's own, and whether the step adds to what
+it has made a term of the element alone, so that either end is known too.
+-}
+type alias FoldMeasure =
+    { measure : Core.QualName
+    , element : String
+    , made : String
+    , step : Expr
+    , start : Maybe Lin
+    , left : Bool
+    , elementType : Core.Type
+    , resultType : Core.Type
+    , additive : Bool
     }
 
 

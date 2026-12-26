@@ -1080,6 +1080,13 @@ substitute params args f =
                                     Nothing
 
                         { p = VContainer pk, a = VContainer ak } ->
+                            let
+                                -- a fold measure's (`m4-lemmas.md` §LM43)
+                                folds =
+                                    atoms
+                                        |> Array.keepIf (\atom -> Maybe.map .key (Atom.foldAtomParts atom) == Just pk)
+                                        |> Array.map (\atom -> { from = atom, temp = "#" ++ String.fromInt pair.i ++ " " ++ atom, to = Lin.variable (Atom.foldAtomRekeyed atom ak) })
+                            in
                             atoms
                                 |> Array.keepIf (\atom -> String.endsWith (" " ++ pk) atom)
                                 |> Array.map
@@ -1090,7 +1097,7 @@ substitute params args f =
                                         in
                                         { from = atom, temp = "#" ++ String.fromInt pair.i ++ " " ++ m, to = Lin.variable (measureKey m ak) }
                                     )
-                                |> (\more -> Just (plan ++ more))
+                                |> (\more -> Just (plan ++ more ++ folds))
 
                         { p = VRecord pr, a = VRecord ar } ->
                             -- a field's measure, `Array.length r.text`, onto
@@ -1102,6 +1109,43 @@ substitute params args f =
 
                                 fieldAtoms =
                                     atoms |> Array.keepIf (\atom -> String.contains prefix atom)
+
+                                -- a field's fold measure, `runBytes r.runs`
+                                -- (`m4-lemmas.md` §LM43)
+                                foldFields =
+                                    atoms
+                                        |> Array.mapAndKeepJust
+                                            (\atom ->
+                                                Atom.foldAtomParts atom
+                                                    |> Maybe.andThen
+                                                        (\parts ->
+                                                            if String.startsWith (pr.from ++ ".") parts.key then
+                                                                Just { atom = atom, field = String.dropFirst (String.count pr.from + 1) parts.key }
+
+                                                            else
+                                                                Nothing
+                                                        )
+                                            )
+                                        |> Array.map
+                                            (\found ->
+                                                let
+                                                    temp =
+                                                        "#" ++ String.fromInt pair.i ++ "." ++ found.atom
+                                                in
+                                                if String.contains "." found.field then
+                                                    Nothing
+
+                                                else
+                                                    when Dict.get found.field ar.known is
+                                                        Just (VContainer k) ->
+                                                            Just { from = found.atom, temp = temp, to = Lin.variable (Atom.foldAtomRekeyed found.atom k) }
+
+                                                        Just _ ->
+                                                            Nothing
+
+                                                        Nothing ->
+                                                            Just { from = found.atom, temp = temp, to = Lin.variable (Atom.foldAtomRekeyed found.atom (ar.from ++ "." ++ found.field)) }
+                                            )
 
                                 mapped =
                                     fieldAtoms
@@ -1132,8 +1176,8 @@ substitute params args f =
                                                             Just { from = atom, temp = "#" ++ String.fromInt pair.i ++ "." ++ field ++ " " ++ m, to = Lin.variable (measureKey m (ar.from ++ "." ++ field)) }
                                             )
                             in
-                            if Array.all isJust mapped then
-                                Just (plan ++ Array.mapAndKeepJust identity mapped)
+                            if Array.all isJust (mapped ++ foldFields) then
+                                Just (plan ++ Array.mapAndKeepJust identity (mapped ++ foldFields))
 
                             else
                                 Nothing

@@ -1852,6 +1852,10 @@ isBool tipe =
 measures_ :: ModuleName.Canonical -> Maybe Name.Name -> Can.Type -> Bool
 measures_ home measured tipe =
   case (measured, tipe) of
+    -- a fold's measure of `core`'s `Array`, declared anywhere (geng-lang
+    -- @m4-lemmas.md@ §LM43)
+    (Just name, Can.TType typeHome typeName [_])
+      | typeHome == ModuleName.array && typeName == name && Name.toChars name == "Array" -> True
     (Just name, Can.TType typeHome typeName _) -> typeHome == home && typeName == name
     (Just name, Can.TAlias typeHome typeName _ _) -> typeHome == home && typeName == name
     _ -> False

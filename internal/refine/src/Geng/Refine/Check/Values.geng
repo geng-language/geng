@@ -9,6 +9,9 @@ module Geng.Refine.Check.Values exposing
     , elementTypeOf
     , elementsAs
     , fieldValue
+    , foldBase
+    , foldKey
+    , foldMeasuresOf
     , freshIntKey
     , freshKey
     , freshKeyAs
@@ -53,7 +56,7 @@ import Geng.Core as Core exposing (Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (isTag, tagKey)
 import Geng.Refine.Check.Facts exposing (isCore, isJust, mapLin, qualKey, tagNameKey)
 import Geng.Refine.Check.Show exposing (keyDisplay, measureDisplayKey)
-import Geng.Refine.Check.Types exposing (Custom, ElementFact, Identity(..), Integral(..), Kind(..), Made, OneOf, Operation(..), Record, State, SumUse(..), Value(..))
+import Geng.Refine.Check.Types exposing (Custom, ElementFact, FoldMeasure, Identity(..), Integral(..), Kind(..), Made, OneOf, Operation(..), Record, State, SumUse(..), Value(..))
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -729,3 +732,41 @@ after it (`intKeyFor`).
 userMeasureKey : Core.QualName -> Core.Type -> Array String -> String
 userMeasureKey q type_ keys =
     intKeyFor type_ (Atom.userMeasureName (qualKey q) keys)
+
+
+{-| A fold measure's atom of the array `key` names (`m4-lemmas.md` §LM43). -}
+foldKey : FoldMeasure -> String -> String
+foldKey fm key =
+    userMeasureKey fm.measure fm.resultType [ key ]
+
+
+{-| What a fold measure is of any array: what the fold starts from, when the
+array is empty (`m4-lemmas.md` §LM43). -}
+foldBase : FoldMeasure -> String -> Formula
+foldBase fm key =
+    when fm.start is
+        Just start ->
+            F.any [ F.le (Lin.fromInt 1) (Lin.variable (Atom.measureKey "Array.length" key)), F.eq (Lin.variable (foldKey fm key)) start ]
+
+        Nothing ->
+            F.Truth True
+
+
+{-| The fold measures of an array whose elements are of `element`'s type
+(`m4-lemmas.md` §LM43): a record's compared by its fields, whichever alias
+names it. -}
+foldMeasuresOf : State -> Core.Type -> Array FoldMeasure
+foldMeasuresOf state element =
+    let
+        plain t =
+            when t is
+                Core.TRecord r ->
+                    Core.TRecord { r | alias = Nothing }
+
+                _ ->
+                    t
+    in
+    state.measureDefs
+        |> Dict.values
+        |> Array.mapAndKeepJust .fold
+        |> Array.keepIf (\fm -> plain fm.elementType == plain element)
