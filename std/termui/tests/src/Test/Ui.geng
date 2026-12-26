@@ -769,9 +769,106 @@ cellIn columns cells column row =
     Array.get (row * columns + column) cells |> Maybe.withDefault Buffer.blank
 
 
+{-| Three rows, a focusable, an anchor and a focusable, the focus the
+view's when it is given. -}
+anchored : Maybe String -> Screen String
+anchored focus =
+    let
+        s =
+            TermUi.screen
+                (TermUi.column 0
+                    [ TermUi.length 1 (TermUi.focusable "a" (TermUi.text "a"))
+                    , TermUi.length 1 (TermUi.anchor "b" (TermUi.text "b"))
+                    , TermUi.length 1 (TermUi.focusable "c" (TermUi.text "c"))
+                    ]
+                )
+    in
+    { s | focus = focus, onFocus = Just (\id -> "focus " ++ Maybe.withDefault "none" id) }
+
+
+{-| A scroll whose "far" row is just below its three-row view, made by
+`mark`, with focus on it. -}
+belowView : (String -> Ui String -> Ui String) -> Screen String
+belowView mark =
+    let
+        s =
+            TermUi.screen
+                (TermUi.scroll "s"
+                    (TermUi.column 0
+                        [ TermUi.fit (mark "near" (TermUi.text "near"))
+                        , TermUi.fit (TermUi.text "1\n2")
+                        , TermUi.fit (mark "far" (TermUi.text "far"))
+                        , TermUi.fit (TermUi.text "x\ny\nz\nend")
+                        ]
+                    )
+                )
+    in
+    { s | focus = Just "far", onFocus = Just (\_ -> "moved") }
+
+
 linkTests : Array (Test {})
 linkTests =
-    [ pure "Tab and Shift-Tab reach a paragraph's links in the view's order, among the other focusable nodes" <| \_ ->
+    [ pure "Tab and Shift-Tab pass over an anchor" <| \_ ->
+        let
+            after events =
+                Runtime.focused (simulate size10x3 ignore (\_ -> anchored Nothing) {} events).runtime
+        in
+        -- focus starts on the first focusable drawn, a
+        Expect.equal [ Just "a", Just "c", Just "a", Just "c", Just "a" ]
+            [ after [], after [ press Tab ], after [ press Tab, press Tab ], after [ shiftTab ], after [ press Tab, shiftTab ] ]
+    , pure "focus the view puts on an anchor goes on by Tab to the node after it, and by Shift-Tab to the one before" <| \_ ->
+        Expect.equal [ [ "focus c" ], [ "focus a" ] ]
+            [ (simulate size10x3 ignore (\_ -> anchored (Just "b")) {} [ press Tab ]).messages
+            , (simulate size10x3 ignore (\_ -> anchored (Just "b")) {} [ shiftTab ]).messages
+            ]
+    , pure "a click gives an anchor focus" <| \_ ->
+        Expect.equal (Just "b") (Runtime.focused (simulate size10x3 ignore (\_ -> anchored Nothing) {} [ clickAt 0 1 ]).runtime)
+    , pure "Tab passes over a scroll that holds a focusable node, and stops on one that holds none or only an anchor" <| \_ ->
+        let
+            view inner _ =
+                TermUi.screen
+                    (TermUi.column 0
+                        [ TermUi.length 1 (TermUi.focusable "a" (TermUi.text "a"))
+                        , TermUi.length 2 (TermUi.scroll "s" inner)
+                        ]
+                    )
+
+            after inner events =
+                Runtime.focused (simulate size10x3 ignore (view inner) {} events).runtime
+        in
+        Expect.equal { holding = [ Just "in", Just "a" ], empty = [ Just "s", Just "a" ], anchorOnly = [ Just "s", Just "a" ] }
+            { holding = [ after (TermUi.focusable "in" (TermUi.text "in")) [ press Tab ], after (TermUi.focusable "in" (TermUi.text "in")) [ press Tab, press Tab ] ]
+            , empty = [ after (TermUi.text "x\ny\nz") [ press Tab ], after (TermUi.text "x\ny\nz") [ press Tab, press Tab ] ]
+            -- an anchor is no stop, so the scroll is one
+            , anchorOnly = [ after (TermUi.anchor "in" (TermUi.text "in")) [ press Tab ], after (TermUi.anchor "in" (TermUi.text "in")) [ press Tab, press Tab ] ]
+            }
+    , pure "focus on an anchor just below the view puts it at the view's top, where a focusable moves the scroll as little as it must" <| \_ ->
+        Expect.equal { anchor = [ "far       ", "x         ", "y         " ], focusable = [ "1         ", "2         ", "far       " ] }
+            { anchor = rowsOf (Runtime.draw size10x3 (belowView TermUi.anchor) Runtime.init).buffer
+            , focusable = rowsOf (Runtime.draw size10x3 (belowView TermUi.focusable) Runtime.init).buffer
+            }
+    , pure "focus on an anchor the view shows below its top puts it at the top too, where a focusable shown stays" <| \_ ->
+        let
+            view mark =
+                let
+                    s =
+                        TermUi.screen
+                            (TermUi.scroll "s"
+                                (TermUi.column 0
+                                    [ TermUi.fit (TermUi.text "near")
+                                    , TermUi.fit (mark "mid" (TermUi.text "mid"))
+                                    , TermUi.fit (TermUi.text "x\ny\nz")
+                                    ]
+                                )
+                            )
+                in
+                { s | focus = Just "mid", onFocus = Just (\_ -> "moved") }
+        in
+        Expect.equal { anchor = [ "mid       ", "x         ", "y         " ], focusable = [ "near      ", "mid       ", "x         " ] }
+            { anchor = rowsOf (Runtime.draw size10x3 (view TermUi.anchor) Runtime.init).buffer
+            , focusable = rowsOf (Runtime.draw size10x3 (view TermUi.focusable) Runtime.init).buffer
+            }
+    , pure "Tab and Shift-Tab reach a paragraph's links in the view's order, among the other focusable nodes" <| \_ ->
         let
             after events =
                 Runtime.focused (simulate size20x3 ignore linkView {} events).runtime

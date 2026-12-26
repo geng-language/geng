@@ -118,6 +118,7 @@ type alias Within =
 
 type Builtin msg
     = Plain
+    | Anchor
     | ListKeys { config : Internal.ListConfig msg, count : Int, view : Int, highlight : Int, top : Int }
     | ScrollKeys { content : Int, view : Int, top : Int }
     | InputKeys (InputState msg)
@@ -341,7 +342,10 @@ reveal nowFocused placed state =
                                 sk.top + sk.view
 
                             wanted =
-                                if w.from >= sk.top && w.to <= bottom then
+                                if Maybe.map (\e -> isAnchor e.builtin) entry == Just True then
+                                    w.from
+
+                                else if w.from >= sk.top && w.to <= bottom then
                                     sk.top
 
                                 else if w.from >= bottom && w.to <= bottom + sk.view && w.to - w.from <= sk.view then
@@ -605,7 +609,7 @@ place state context rect node acc =
                 place state context rect b.child (fillOp context rect b.style acc)
 
             Handled _ ->
-                placeHandled state context rect (gather node { focusable = Nothing, onKey = [], onClick = Nothing, onScroll = Nothing }) acc
+                placeHandled state context rect (gather node { focusable = Nothing, anchor = False, onKey = [], onClick = Nothing, onScroll = Nothing }) acc
 
             ListOf l ->
                 placeList state context rect l acc
@@ -877,8 +881,8 @@ node's: a `focusable` with an `onKey`, an `onClick` and an `onScroll` round
 it, in any order. -}
 gather :
     Node msg
-    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg) }
-    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg), child : Node msg }
+    -> { focusable : Maybe String, anchor : Bool, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg) }
+    -> { focusable : Maybe String, anchor : Bool, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg), child : Node msg }
 gather node acc =
     when node is
         Handled h ->
@@ -890,6 +894,13 @@ gather node acc =
 
                         Nothing ->
                             h.focusable
+                , anchor =
+                    when acc.focusable is
+                        Just _ ->
+                            acc.anchor
+
+                        Nothing ->
+                            h.anchor
                 , onKey =
                     when h.onKey is
                         Just handler ->
@@ -914,14 +925,14 @@ gather node acc =
                 }
 
         _ ->
-            { focusable = acc.focusable, onKey = acc.onKey, onClick = acc.onClick, onScroll = acc.onScroll, child = node }
+            { focusable = acc.focusable, anchor = acc.anchor, onKey = acc.onKey, onClick = acc.onClick, onScroll = acc.onScroll, child = node }
 
 
 placeHandled :
     State msg
     -> Context msg
     -> Rect
-    -> { focusable : Maybe String, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg), child : Node msg }
+    -> { focusable : Maybe String, anchor : Bool, onKey : Array (KeyEvent -> Maybe msg), onClick : Maybe msg, onScroll : Maybe (Int -> msg), child : Node msg }
     -> Acc msg
     -> Acc msg
 placeHandled state context rect h acc =
@@ -944,7 +955,24 @@ placeHandled state context rect h acc =
                             next =
                                 claimed.acc
                         in
-                        { focus = Just id, acc = { next | focusables = Array.pushLast { id = id, chain = chain, builtin = Plain, within = withinOf context rect } next.focusables } }
+                        { focus = Just id
+                        , acc =
+                            { next
+                                | focusables =
+                                    Array.pushLast
+                                        { id = id
+                                        , chain = chain
+                                        , builtin =
+                                            if h.anchor then
+                                                Anchor
+
+                                            else
+                                                Plain
+                                        , within = withinOf context rect
+                                        }
+                                        next.focusables
+                            }
+                        }
 
                     else
                         { focus = Nothing, acc = claimed.acc }
@@ -1668,14 +1696,31 @@ firstJust key handlers =
         handlers
 
 
+isScroll : Builtin msg -> Bool
+isScroll builtin =
+    when builtin is
+        ScrollKeys _ ->
+            True
+
+        _ ->
+            False
+
+
+isAnchor : Builtin msg -> Bool
+isAnchor builtin =
+    when builtin is
+        Anchor ->
+            True
+
+        _ ->
+            False
+
+
 moveFocus : Int -> State msg -> Handled msg
 moveFocus step state =
     let
         order =
             Array.map .id state.frame.focusables
-
-        count =
-            Array.length order
 
         index =
             when state.frame.focused is
@@ -1685,21 +1730,50 @@ moveFocus step state =
                 Nothing ->
                     -1
 
-        next =
-            if count == 0 then
-                Nothing
+        -- a scroll with such nodes in it has its keys through them
+        holding =
+            Array.mapAndKeepJust
+                (\f ->
+                    if isAnchor f.builtin then
+                        Nothing
 
-            else if index < 0 then
+                    else
+                        Maybe.map .scroll f.within
+                )
+                state.frame.focusables
+
+        -- the stops, with where each is among every focusable: an anchor
+        -- is not one, nor a scroll that holds one, though focus on either
+        -- moves from where it is
+        stops =
+            Array.indexedMap (\i f -> { at = i, focusable = f }) state.frame.focusables
+                |> Array.keepIf (\s -> not (isAnchor s.focusable.builtin) && not (isScroll s.focusable.builtin && Array.member s.focusable.id holding))
+
+        next =
+            if index < 0 then
                 if step > 0 then
-                    Array.first order
+                    Array.first stops
 
                 else
-                    Array.last order
+                    Array.last stops
+
+            else if step > 0 then
+                when Array.findFirst (\s -> s.at > index) stops is
+                    Just found ->
+                        Just found.value
+
+                    Nothing ->
+                        Array.first stops
 
             else
-                Array.get (modBy count (index + step)) order
+                when Array.findLast (\s -> s.at < index) stops is
+                    Just found ->
+                        Just found.value
+
+                    Nothing ->
+                        Array.last stops
     in
-    focusTo next state
+    focusTo (Maybe.map (\s -> s.focusable.id) next) state
 
 
 {-| Ask for focus on an id: the runtime's own move, or, when the view
@@ -1746,6 +1820,9 @@ builtinKey : KeyEvent -> Focusable msg -> State msg -> Maybe (Handled msg)
 builtinKey key entry state =
     when entry.builtin is
         Plain ->
+            Nothing
+
+        Anchor ->
             Nothing
 
         LinkKeys onActivate ->

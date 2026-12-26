@@ -20,7 +20,9 @@ its comment and then each entry in its `@docs` order, its markdown read by
 `Docs.Markdown`. A link in a comment, and a code span that names a module or
 an entry, can have focus and be followed; a web link is written as OSC 8,
 for the terminal to open. Backspace goes back, `i` goes to the index and
-`/` to its search, and `j` and `k` move as Down and Up do.
+`/` to its search, `o` shows a page's entries in a popup to go to one, and
+`j` and `k` move as Down and Up do, Ctrl-F and Ctrl-B as Page Down and Page
+Up.
 
 -}
 
@@ -59,8 +61,16 @@ type alias Model =
     , history : Array { page : Page, focus : Maybe String }
     , focus : Maybe String
     , notice : Maybe String
+    -- the popup of the page's entries, when it is shown
+    , outline : Maybe Outline
     , quit : Bool
     }
+
+
+{-| The popup of a page's entries: its search, its highlight, and the focus
+the page had, given back when it closes. -}
+type alias Outline =
+    { search : String, row : Int, was : Maybe String }
 
 
 type Target
@@ -78,6 +88,14 @@ type Msg
     | Back
     | ToIndex { search : Bool }
     | NextPlatform
+    | CancelSearch
+    | OpenOutline
+    | CloseOutline
+    | OutlineSearched String
+    | OutlineSelected Int
+    | OutlineGo Int
+    | OutlineSubmitted
+    | OutlineCancelSearch
     | Move Int
     | Quit
 
@@ -127,6 +145,7 @@ init packages name =
             , history = []
             , focus = Just listId
             , notice = Nothing
+            , outline = Nothing
             , quit = False
             }
     in
@@ -228,6 +247,101 @@ filtered model =
 
 update : Msg -> Model -> Model
 update msg model =
+    when model.outline is
+        Just outline ->
+            updateOutline msg outline model
+
+        Nothing ->
+            updatePage msg model
+
+
+{-| While the popup is shown, only its messages are taken, and focus stays
+in it; a layer under it takes the clicks on the page around it. -}
+updateOutline : Msg -> Outline -> Model -> Model
+updateOutline msg outline model =
+    let
+        close =
+            { model | outline = Nothing, focus = outline.was }
+    in
+    when msg is
+        CloseOutline ->
+            close
+
+        OutlineSearched value ->
+            { model | outline = Just { outline | search = value, row = 0 } }
+
+        OutlineSelected i ->
+            { model | outline = Just { outline | row = i } }
+
+        OutlineGo i ->
+            goToEntry i outline model
+
+        OutlineSubmitted ->
+            goToEntry outline.row outline model
+
+        OutlineCancelSearch ->
+            { model | outline = Just { outline | search = "", row = 0 }, focus = Just outlineId }
+
+        Move step ->
+            { model | outline = Just { outline | row = max 0 (min (Array.length (outlineEntries model outline) - 1) (outline.row + step)) } }
+
+        Focused id ->
+            if id == Just outlineId || id == Just outlineSearchId then
+                { model | focus = id }
+
+            else
+                model
+
+        Quit ->
+            { model | quit = True }
+
+        _ ->
+            model
+
+
+{-| The page's entries the popup lists, as its search narrows them: by a
+name that holds it. -}
+outlineEntries : Model -> Outline -> Array Doc.Entry
+outlineEntries model outline =
+    let
+        q =
+            String.toLower (String.trim outline.search)
+    in
+    when model.page is
+        Reading listed ->
+            Doc.moduleSections listed.module_
+                |> Array.mapAndKeepJust
+                    (\section ->
+                        when section is
+                            Doc.Documented e ->
+                                Just e
+
+                            _ ->
+                                Nothing
+                    )
+                |> Array.keepIf (\e -> q == "" || String.contains q (String.toLower e.name))
+
+        Index ->
+            []
+
+
+goToEntry : Int -> Outline -> Model -> Model
+goToEntry i outline model =
+    when Array.get i (outlineEntries model outline) is
+        Just e ->
+            { model
+                | outline = Nothing
+                , focus = Just (entryId e.name)
+                , history = Array.pushLast { page = model.page, focus = outline.was } model.history
+                , notice = Nothing
+            }
+
+        Nothing ->
+            model
+
+
+updatePage : Msg -> Model -> Model
+updatePage msg model =
     when msg is
         Searched value ->
             { model | search = value, row = 0, notice = Nothing }
@@ -281,8 +395,38 @@ update msg model =
         NextPlatform ->
             { model | platform = nextPlatform model.platform, row = 0, notice = Nothing }
 
+        CancelSearch ->
+            { model | search = "", row = 0, focus = Just listId, notice = Nothing }
+
+        OpenOutline ->
+            when model.page is
+                Reading _ ->
+                    { model | outline = Just { search = "", row = 0, was = model.focus }, focus = Just outlineId, notice = Nothing }
+
+                Index ->
+                    model
+
         Quit ->
             { model | quit = True }
+
+        -- the popup's, when it is not shown
+        CloseOutline ->
+            model
+
+        OutlineSearched _ ->
+            model
+
+        OutlineSelected _ ->
+            model
+
+        OutlineGo _ ->
+            model
+
+        OutlineSubmitted ->
+            model
+
+        OutlineCancelSearch ->
+            model
 
 
 listId : String
@@ -293,6 +437,16 @@ listId =
 searchId : String
 searchId =
     "search"
+
+
+outlineId : String
+outlineId =
+    "outline"
+
+
+outlineSearchId : String
+outlineSearchId =
+    "outline:search"
 
 
 {-| The platforms the index can be narrowed to, in the order `p` steps
@@ -446,13 +600,20 @@ view model =
             when model.page is
                 Index ->
                     if model.focus == Just searchId then
-                        "Enter open   ↑↓ move   Esc done"
+                        "Enter open   ↑↓ move   Esc cancel"
 
                     else
                         "j/k move   Enter open   / search   p platform   q quit"
 
                 Reading _ ->
-                    "j/k scroll   Tab next link   Enter follow   Backspace back   i index   / search   q quit"
+                    if model.outline == Nothing then
+                        "j/k ^F/^B scroll   Tab link   Enter follow   o outline   Backspace back   i index   / search   q quit"
+
+                    else if model.focus == Just outlineSearchId then
+                        "Enter go   ↑↓ move   Esc cancel"
+
+                    else
+                        "j/k move   Enter go   / search   Esc close"
 
         footer =
             when model.notice is
@@ -462,12 +623,22 @@ view model =
                 Nothing ->
                     TermUi.styled faint (" " ++ help)
 
+        main =
+            TermUi.column 0
+                [ TermUi.fill 1 (TermUi.block { title = Just framed.title, border = True, padding = 0, style = plain } framed.body)
+                , TermUi.length 1 footer
+                ]
+
         screen =
             TermUi.screen
-                (TermUi.column 0
-                    [ TermUi.fill 1 (TermUi.block { title = Just framed.title, border = True, padding = 0, style = plain } framed.body)
-                    , TermUi.length 1 footer
-                    ]
+                (when model.outline is
+                    Just outline ->
+                        -- a layer between them takes every click on the page
+                        -- around the popup, and closes it
+                        TermUi.layers [ main, TermUi.onClick CloseOutline TermUi.empty, outlineUi model outline ]
+
+                    Nothing ->
+                        main
                 )
     in
     { screen
@@ -480,23 +651,39 @@ view model =
     }
 
 
-{-| `j` and `k` as Down and Up, `g` as Home and `G` as End, as vi has
-them; an input with focus still types them. Ansi.Decode reads a capital
+{-| `j` and `k` as Down and Up, `g` as Home and `G` as End, Ctrl-F and
+Ctrl-B as Page Down and Page Up, as vi has them; an input with focus still
+types them, and takes Ctrl-F and Ctrl-B as it would. Ansi.Decode reads a capital
 letter as its key with shift, so `G` is `g` with shift, and a shifted `j` or
 `k` is left alone. -}
 vi : KeyEvent -> KeyEvent
 vi key =
-    if key.mods.ctrl || key.mods.alt || key.mods.super then
+    let
+        mods =
+            key.mods
+
+        standFor k =
+            { key | key = k, text = "", mods = { mods | shift = False, ctrl = False } }
+    in
+    if mods.alt || mods.super then
         key
 
-    else
-        let
-            mods =
-                key.mods
+    else if mods.ctrl then
+        if mods.shift then
+            key
 
-            standFor k =
-                { key | key = k, text = "", mods = { mods | shift = False } }
-        in
+        else
+            when key.key is
+                Character 'f' ->
+                    standFor PageDown
+
+                Character 'b' ->
+                    standFor PageUp
+
+                _ ->
+                    key
+
+    else
         when key.key is
             Character 'j' ->
                 if mods.shift then
@@ -528,6 +715,39 @@ keyOf model key =
     if key.mods.ctrl || key.mods.alt || key.mods.super then
         Nothing
 
+    else if model.outline /= Nothing then
+        when key.key is
+            Up ->
+                Just (Move -1)
+
+            Down ->
+                Just (Move 1)
+
+            Escape ->
+                if model.focus == Just outlineSearchId then
+                    Just OutlineCancelSearch
+
+                else
+                    Just CloseOutline
+
+            _ ->
+                if model.focus == Just outlineSearchId then
+                    Nothing
+
+                else
+                    when key.key is
+                        Character 'o' ->
+                            Just CloseOutline
+
+                        Character '/' ->
+                            Just (Focused (Just outlineSearchId))
+
+                        Character 'q' ->
+                            Just Quit
+
+                        _ ->
+                            Nothing
+
     else
         when model.page is
             Index ->
@@ -542,7 +762,7 @@ keyOf model key =
                         if model.focus == Just searchId then
                             when key.key is
                                 Escape ->
-                                    Just (Focused (Just listId))
+                                    Just CancelSearch
 
                                 _ ->
                                     Nothing
@@ -584,6 +804,9 @@ keyOf model key =
 
                     Character 'i' ->
                         Just (ToIndex { search = False })
+
+                    Character 'o' ->
+                        Just OpenOutline
 
                     Character 'q' ->
                         Just Quit
@@ -661,6 +884,64 @@ indexBody model =
         ]
 
 
+-- THE OUTLINE
+
+
+{-| The popup of the page's entries, over the page: each entry's first
+signature line, cut at the popup's edge, in `@docs` order, and a search
+that narrows them by name. -}
+outlineUi : Model -> Outline -> Ui Msg
+outlineUi model outline =
+    let
+        entries =
+            outlineEntries model outline
+
+        all =
+            outlineEntries model { outline | search = "" }
+
+        item e =
+            TermUi.lines [ TermUi.span code (Maybe.withDefault e.name (Array.first e.signature)) ]
+
+        listing =
+            if Array.isEmpty entries then
+                TermUi.styled faint "No entry matches."
+
+            else
+                TermUi.scrollbar
+                    (TermUi.list outlineId
+                        { items = Array.map item entries
+                        , selected = Just (max 0 (min (Array.length entries - 1) outline.row))
+                        , onSelect = Just OutlineSelected
+                        , onActivate = Just OutlineGo
+                        , highlight = { plain | inverse = True }
+                        }
+                    )
+    in
+    TermUi.centered { width = 76, height = Array.length all + 4 }
+        (TermUi.background plain
+            (TermUi.block { title = Just ("Outline · " ++ String.fromInt (Array.length all) ++ " entries"), border = True, padding = 0, style = plain }
+                (TermUi.column 0
+                    [ TermUi.length 1
+                        (TermUi.row 0
+                            [ TermUi.length 8 (TermUi.styled bold "Search: ")
+                            , TermUi.fill 1
+                                (TermUi.input outlineSearchId
+                                    { value = outline.search
+                                    , placeholder = "/ for an entry"
+                                    , onInput = OutlineSearched
+                                    , onSubmit = Just OutlineSubmitted
+                                    , style = plain
+                                    }
+                                )
+                            ]
+                        )
+                    , TermUi.fill 1 listing
+                    ]
+                )
+            )
+        )
+
+
 -- A MODULE'S PAGE
 
 
@@ -670,6 +951,8 @@ of its own. -}
 type alias Env =
     { here : Listed
     , known : Dict String (Array String)
+    -- the id with focus, so the entry with it is drawn so
+    , focus : Maybe String
     }
 
 
@@ -681,7 +964,7 @@ moduleBody : Model -> Listed -> Ui Msg
 moduleBody model listed =
     let
         env =
-            { here = listed, known = model.known }
+            { here = listed, known = model.known, focus = model.focus }
 
         m =
             listed.module_
@@ -707,8 +990,8 @@ moduleBody model listed =
 {-| A signature, each of its lines wrapped at the room's edge with its later
 rows four columns in from its own indent, so that a long record or function
 type is all shown, as a narrow terminal would wrap `geng doc`'s. -}
-signatureUi : Array String -> Ui msg
-signatureUi lines =
+signatureUi : Style -> Array String -> Ui msg
+signatureUi style lines =
     TermUi.column 0
         (Array.map
             (\line ->
@@ -721,7 +1004,7 @@ signatureUi lines =
                 in
                 TermUi.fit
                     (TermUi.hanging (indent + 4)
-                        (TermUi.paragraph [ TermUi.span { code | bold = True } (String.repeat indent " " ++ text) ])
+                        (TermUi.paragraph [ TermUi.span style (String.repeat indent " " ++ text) ])
                     )
             )
             lines
@@ -740,7 +1023,16 @@ sectionUis env section next =
         Doc.Documented e ->
             let
                 signature =
-                    TermUi.focusable (entryId e.name) (signatureUi e.signature)
+                    TermUi.anchor (entryId e.name)
+                        (signatureUi
+                            (if env.focus == Just (entryId e.name) then
+                                { code | bold = True, inverse = True }
+
+                             else
+                                { code | bold = True }
+                            )
+                            e.signature
+                        )
 
                 comment =
                     if String.trim e.comment == "" then

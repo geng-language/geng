@@ -2,8 +2,9 @@
 docs/m4-terminal.md §TU40, §TU41): the index, a search typed and opened, a
 module opened by name at an entry, a link followed and back, a web link's
 OSC 8 bytes and the notice Enter gives, a click on the index, vi's keys, the
-index from a page and a platform chosen, q, Ctrl-C, and the answer when
-standard output is not a terminal.
+index from a page and a platform chosen, Tab from link to link, the outline
+and Ctrl-F and Ctrl-B, q, Ctrl-C, and the answer when standard output is not
+a terminal.
 
     python3 pty.py WORK
 
@@ -156,11 +157,54 @@ def vi_keys():
     keys("G")
     keys("/", "z", "z", "z")
     wait_for("No module matches.")
-    # out of the search, then the search cleared, then the end
-    keys("Escape")
+    # the search cancelled, back to the list; then the end
     keys("Escape")
     s = wait_for("Ansi")
+    assert "No module matches." not in s, s
     keys("Escape")
+    wait_for("status 0")
+
+
+def inverse_rows():
+    raw = tm("capture-pane", "-p", "-e", "-t", "t").split("\n")
+    return [i for i, r in enumerate(raw[:-2]) if re.search(r"\x1b\[([0-9;]*;)?7(;[0-9;]*)?m", r)]
+
+
+def tab_links():
+    start(["Civil.Date"])
+    wait_for("Civil.Date · civil-time", 180)
+    # every Tab lands on a link, drawn inverse where the view shows it;
+    # the page's entries and its scroll are passed over
+    for n in range(12):
+        keys("Tab")
+        assert inverse_rows(), "Tab %d left nothing with focus on the screen:\n%s" % (n + 1, screen())
+    keys("q")
+    wait_for("status 0")
+
+
+def outline():
+    start(["Civil.Date"])
+    first = wait_for("Civil.Date · civil-time", 180)
+    keys("C-f")
+    paged = wait_until(lambda s: s != first, "Ctrl-F paging")
+    keys("C-b")
+    wait_until(lambda s: s == first, "Ctrl-B paging back")
+    keys("o")
+    s = wait_for("Outline · ")
+    assert "fromParts : " in s, s
+    keys("/", "a", "d", "d", "D")
+    keys("Enter")
+    # the entry at the page's top, under the border's title
+    s = wait_until(lambda s: "Outline" not in s and s.split("\n")[1].startswith("│addDays : "), "addDays at the top")
+    # back to the focus the page had; where its scroll was is not kept
+    # (m4-terminal.md §TU42)
+    keys("BSpace")
+    wait_until(lambda s: "Civil.Date · civil-time" in s and not s.split("\n")[1].startswith("│addDays : "), "back from addDays")
+    keys("o")
+    wait_for("Outline · ")
+    keys("Escape")
+    wait_until(lambda s: "Outline" not in s, "the outline closed")
+    keys("q")
     wait_for("status 0")
 
 
@@ -186,6 +230,8 @@ for name, f in [
     ("a module opened at an entry", entry),
     ("a click on the index", click),
     ("j and k, i, p and / with Escape", vi_keys),
+    ("Tab from link to link on Civil.Date", tab_links),
+    ("the outline, and Ctrl-F and Ctrl-B", outline),
     ("Ctrl-C", ctrl_c),
     ("not a terminal", no_terminal),
 ]:

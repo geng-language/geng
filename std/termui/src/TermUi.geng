@@ -6,6 +6,7 @@ module TermUi exposing
     , Screen
     , Span
     , Ui
+    , anchor
     , background
     , block
     , centered
@@ -77,7 +78,7 @@ A program runs with its platform's `element`: `TermUi.Node.element`,
 
 ## Handlers and focus
 
-@docs Id, focusable, onKey, onClick, onScroll, map
+@docs Id, focusable, anchor, onKey, onClick, onScroll, map
 
 
 ## Widgets with state
@@ -353,7 +354,20 @@ through such nodes in the order the view gives them, and a click on one
 gives it focus. -}
 focusable : Id -> Ui msg -> Ui msg
 focusable id (Ui child) =
-    Ui (Handled { focusable = Just id, onKey = Nothing, onClick = Nothing, onScroll = Nothing, child = child })
+    Ui (Handled { focusable = Just id, anchor = False, onKey = Nothing, onClick = Nothing, onScroll = Nothing, child = child })
+
+
+{-| A place focus can be sent to, under this id, as a heading a page links
+to is: the view's `focus` or a click gives it focus, and Tab and Shift-Tab
+pass over it, to the focusable nodes before and after it. Focus that comes
+to an anchor in a scroll moves the scroll to put the anchor at its top, as
+far as the scroll goes, as a page is read from a heading, where a
+`focusable` moves the scroll only when it is not all shown, and as little
+as it must. Its keys are a `focusable`'s: the
+scroll around it takes those it does not. -}
+anchor : Id -> Ui msg -> Ui msg
+anchor id (Ui child) =
+    Ui (Handled { focusable = Just id, anchor = True, onKey = Nothing, onClick = Nothing, onScroll = Nothing, child = child })
 
 
 {-| What a key does while this node, or a node inside it, has focus. A key
@@ -362,14 +376,14 @@ then to the screen's `onKey`, and stops at the first that answers `Just`.
 -}
 onKey : (KeyEvent -> Maybe msg) -> Ui msg -> Ui msg
 onKey handler (Ui child) =
-    Ui (Handled { focusable = Nothing, onKey = Just handler, onClick = Nothing, onScroll = Nothing, child = child })
+    Ui (Handled { focusable = Nothing, anchor = False, onKey = Just handler, onClick = Nothing, onScroll = Nothing, child = child })
 
 
 {-| What a click does on this node, when nothing drawn over it, or inside
 it, takes the click. -}
 onClick : msg -> Ui msg -> Ui msg
 onClick msg (Ui child) =
-    Ui (Handled { focusable = Nothing, onKey = Nothing, onClick = Just msg, onScroll = Nothing, child = child })
+    Ui (Handled { focusable = Nothing, anchor = False, onKey = Nothing, onClick = Just msg, onScroll = Nothing, child = child })
 
 
 {-| What a notch of the mouse wheel does over this node: the function is
@@ -379,7 +393,7 @@ drawn over it keeps the wheel from it.
 -}
 onScroll : (Int -> msg) -> Ui msg -> Ui msg
 onScroll toMsg (Ui child) =
-    Ui (Handled { focusable = Nothing, onKey = Nothing, onClick = Nothing, onScroll = Just toMsg, child = child })
+    Ui (Handled { focusable = Nothing, anchor = False, onKey = Nothing, onClick = Nothing, onScroll = Just toMsg, child = child })
 
 
 {-| Turn a view's messages into another type, so that a part of a program
@@ -433,6 +447,7 @@ mapNode f node =
         Handled h ->
             Handled
                 { focusable = h.focusable
+                , anchor = h.anchor
                 , onKey = Maybe.map (\handler -> \key -> Maybe.map f (handler key)) h.onKey
                 , onClick = Maybe.map f h.onClick
                 , onScroll = Maybe.map (\g -> \n -> f (g n)) h.onScroll
@@ -504,7 +519,8 @@ list id config =
 
 {-| A node as tall as it needs, seen through the room it is given, under
 an id. It can have focus. Up, Down, Page Up, Page Down, Home, End and the
-wheel scroll it. -}
+wheel scroll it. When a node in it can have focus, Tab passes over the
+scroll itself, whose keys reach it through that node. -}
 scroll : Id -> Ui msg -> Ui msg
 scroll id (Ui child) =
     Ui (Scrolled { id = id, keep = False, scrollbar = False, child = child })

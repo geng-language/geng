@@ -4225,3 +4225,90 @@ and another program may want emacs's.
   `Character 'G'` branch of the alias, which the decoder never gives: it is
   gone. For the others, a shifted `j` taken as Down and a step that left the
   highlight where it was, a case was made sharp; all 28 are caught.
+
+## TU42 · Tab on a page, an outline of its entries, Escape in a search, 2026-12-26
+
+**Dgmk130** (Gilbert, 2026-12-26), after trying §TU41 on `Civil.Date`'s
+page: "Tab next link" did not always seem to scroll to the next link;
+Ctrl-F and Ctrl-B page down and up as in vim; a page has a popup of every
+entry it documents, to scan them in one place and go to one; and a single
+Escape in the index's search cancels it, whatever has been typed.
+
+### TU42.1 · What Tab did, measured
+
+On `Civil.Date` in a 100 by 30 tmux, the focused id put in the footer for
+the run: of the first 24 Tabs, 16 went to an entry, not a link, and one to
+the page's scroll. Each entry's signature was focusable, so that a link to
+an entry could be followed to it, and nothing drew it as focused, so a Tab
+to an entry on the screen changed nothing a reader could see. An entry just
+below the view moved the scroll as little as it must (§TU40.1): its
+signature came onto the last row, its comment still below, so each such Tab
+crept the page a few rows down. Links were drawn inverse and shown every
+time; the scroll itself, last of all, was a stop that showed nothing. So
+nothing was missed, but most Tabs looked like none.
+
+### TU42.2 · `TermUi`
+
+- **`TermUi.anchor id`**: a node focus can be sent to, by the view's `focus`
+  or a click, that Tab and Shift-Tab pass over to the nodes before and
+  after it. Focus that comes to one moves the scroll around it to put it at
+  the top, as far as the scroll goes, as a page is read from a heading;
+  a `focusable` still moves the scroll only when it is not all shown, and as
+  little as it must. A handler now says whether its focusable is an anchor,
+  and the runtime's focusable kind has `Anchor` beside `Plain`.
+- **A scroll that holds a stop is not one.** Tab passes over a scroll with a
+  node in it that Tab stops on, since its keys reach it through that node
+  (§TU40.1); a scroll that holds none, or only anchors, is still a stop.
+
+### TU42.3 · The browser
+
+- **Entries are anchors**, and the one with focus has its signature drawn
+  inverse. Tab on a page goes from link to link, as its footer says; a link
+  followed to an entry, or a page opened at one, puts the entry at the top.
+- **Ctrl-F and Ctrl-B** are Page Down and Page Up, by the screen's
+  `keyAlias` (§TU41.1), on a page and in a list; an input keeps them.
+- **The outline.** `o` on a page shows a popup over it, centered, of the
+  page's entries in `@docs` order, then those not in `@docs`, each as its
+  signature's first line, cut at the popup's edge. `j`, `k`, the arrows and
+  the rest move its highlight; Enter or a second click goes to the entry,
+  put at the top, and closes the popup, kept in the history so Backspace
+  comes back; `/` goes to its search, which narrows the entries by name, and
+  where Enter goes to the highlighted one. Escape cancels the search, then
+  closes the popup; `o` closes it too, and `q` ends the program. While it is
+  shown, focus stays in it, and a layer between it and the page takes every
+  click on the page around it and closes it.
+- **One Escape cancels a search**, in the index as in the outline: the
+  search is cleared and the list has focus. In the index's list, Escape ends
+  the program, or first clears a search left by Tab.
+
+### TU42.4 · Tests, measured
+
+- `std/termui/tests`: 239, from 233: Tab and Shift-Tab pass over an anchor;
+  focus the view puts on one goes on by Tab to the node after it and by
+  Shift-Tab to the one before; a click gives it focus; one just below the
+  view goes to the top where a `focusable` comes onto the last row; one
+  shown below the top goes to the top where a `focusable` stays; and Tab
+  passes over a scroll holding a stop, but not one holding none or only an
+  anchor.
+- `compiler/browse-tests`: 41, from 32: Tab passes over entries; the entry
+  with focus is drawn inverse; Ctrl-F and Ctrl-B on a page and in the index;
+  the outline's entries and order, Enter to an entry at the top and
+  Backspace back, its search with Enter, Down and Escape, Escape, `o` and
+  `q`, Tab staying in it and a click around it. Three cases were changed: two
+  Tabbed through entries, and one held that Escape kept the search.
+- `pty.py`: 10, from 8: twelve Tabs on `Civil.Date`, each leaving a link
+  drawn inverse on the screen, which the browser before failed at its fifth;
+  and the outline searched to `addDays` and gone to, Backspace, Escape, and
+  Ctrl-F and Ctrl-B.
+- Of 25 mutations of the new code, all are caught. One branch found dead
+  before the run, the popup's answer to a link followed while it is shown,
+  which the click layer makes unreachable, is gone.
+
+### TU42.5 · What is not done
+
+- **Backspace gives back a page's focus, not where its scroll was.** The
+  history keeps a page and its focus; a scroll's offset is the runtime's,
+  which a program can neither read nor set. A page left with nothing
+  focused comes back near, not at, where it was read. Keeping it asks for a
+  scroll whose offset the program may give and is told of, as `list`'s
+  `selected` and `onSelect` are, a `TermUi` piece of its own.

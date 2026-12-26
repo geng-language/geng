@@ -229,6 +229,40 @@ listed sim =
         |> Array.mapAndKeepJust (\r -> Array.findFirst (\m -> String.startsWith ("│" ++ m ++ " ") r) [ "Alpha", "Beta", "Gamma.Long", "Phase" ] |> Maybe.map .value)
 
 
+ctrl : Char -> Event
+ctrl c =
+    Key { key = Character c, mods = { noMods | ctrl = True }, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
+{-| Whether the first cell of the first row showing this text is drawn
+inverse. -}
+inverseAt : String -> Run -> Bool
+inverseAt text sim =
+    let
+        texts =
+            rows sim
+
+        r =
+            Array.findIndex (String.contains text) texts
+
+        column =
+            Maybe.withDefault -1 (Maybe.andThen (\row -> Array.first (String.indices text row)) (Array.get r texts))
+    in
+    if r < 0 || column < 0 then
+        False
+
+    else
+        Array.get (r * size.columns + column) (Buffer.cells sim.buffer)
+            |> Maybe.map (\cell -> cell.style.inverse)
+            |> Maybe.withDefault False
+
+
+{-| The first row inside the page's border. -}
+firstRow : Run -> String
+firstRow sim =
+    Maybe.withDefault "" (Array.get 1 (rows sim))
+
+
 clickAt : Int -> Int -> Event
 clickAt x y =
     Mouse { action = MousePressed, button = LeftButton, mods = noMods, x = x, y = y }
@@ -336,13 +370,14 @@ tests =
             sim =
                 run (Just "Alpha") [ press Tab, press Tab, press Tab ]
         in
-        -- after the web link comes the first entry, not "nowhere"
-        Expect.equal (Just "entry:one") (Runtime.focused sim.runtime)
+        -- after the web link comes one's link to two, not "nowhere", and
+        -- not the entry, which Tab passes over
+        Expect.equal (Just "link:3") (Runtime.focused sim.runtime)
     , pure "a link to an entry of the same module moves focus to it" <| \_ ->
         let
-            -- one's comment links to two; Tab reaches the entry, then its link
+            -- one's comment links to two, the third link after the first
             sim =
-                run (Just "Alpha") [ press Tab, press Tab, press Tab, press Tab, press Enter ]
+                run (Just "Alpha") [ press Tab, press Tab, press Tab, press Enter ]
         in
         Expect.equal { title = "Alpha · alpha 0.1.0", focus = Just "entry:two" } { title = titleOf sim, focus = Runtime.focused sim.runtime }
     , pure "Backspace goes back, to the page and the focus it left, then to the index" <| \_ ->
@@ -372,17 +407,20 @@ tests =
             , Browse.done (run Nothing [ press (Character 'q') ]).model
             , Browse.done (run Nothing (searched "q")).model
             ]
-    , pure "Escape in the search goes back to the list, keeping the search; then it clears the search, then ends the program" <| \_ ->
+    , pure "Escape in the search cancels it, back to the list; Escape there ends the program, or clears a search Tab left first" <| \_ ->
         let
-            after n =
-                (run Nothing (searched "ab" ++ Array.repeat n (press Escape))).model
+            after events =
+                (run Nothing events).model |> (\m -> { search = m.search, focus = m.focus, done = Browse.done m })
         in
         Expect.equal
-            [ { search = "ab", focus = Just "modules", done = Nothing }
-            , { search = "", focus = Just "modules", done = Nothing }
+            [ { search = "", focus = Just "modules", done = Nothing }
             , { search = "", focus = Just "modules", done = Just {} }
+            , { search = "", focus = Just "modules", done = Nothing }
             ]
-            (Array.map (\n -> after n |> (\m -> { search = m.search, focus = m.focus, done = Browse.done m })) [ 1, 2, 3 ])
+            [ after (searched "ab" ++ [ press Escape ])
+            , after (searched "ab" ++ [ press Escape, press Escape ])
+            , after (searched "ab" ++ [ press Tab, press Escape ])
+            ]
     , pure "j and k move the index's highlight as Down and Up do, g to the first and G to the last, and a shifted j does not" <| \_ ->
         Expect.equal [ "Beta · alpha 0.1.0", "Phase · gamma 1.2.3", "Alpha · alpha 0.1.0", "Alpha · alpha 0.1.0" ]
             [ titleOf (run Nothing (typed "jjk" ++ [ press Enter ]))
@@ -427,6 +465,78 @@ tests =
             , clicked = listed (run Nothing [ clickAt 45 1 ])
             -- a platform chosen highlights its first module again
             , first = titleOf (run Nothing (typed "jj" ++ [ press (Character 'p'), press (Character 'p'), press Enter ]))
+            }
+    , pure "Tab passes over a page's entries, from link to link" <| \_ ->
+        let
+            after n =
+                Runtime.focused (run (Just "Alpha") (Array.repeat n (press Tab))).runtime
+        in
+        Expect.equal [ Just "link:1", Just "link:2", Just "link:3" ] (Array.map after [ 1, 2, 3 ])
+    , pure "the entry with focus has its signature drawn inverse, and another has not" <| \_ ->
+        let
+            sim =
+                run (Just "Beta.wide") []
+        in
+        Expect.equal { focused = True, other = False } { focused = inverseAt "wide : {" sim, other = inverseAt "two : String" (run (Just "Beta.wide") [ press Home ]) }
+    , pure "Ctrl-F and Ctrl-B page as Page Down and Page Up do" <| \_ ->
+        let
+            page events =
+                rows (run (Just "Beta") events)
+        in
+        Expect.equal { f = page [ press PageDown ], fb = page [ press PageDown, press PageUp ], moved = True }
+            { f = page [ ctrl 'f' ], fb = page [ ctrl 'f', ctrl 'b' ], moved = page [ ctrl 'f' ] /= page [] }
+    , pure "Ctrl-F moves the index's highlight a page, as Page Down does" <| \_ ->
+        Expect.equal (titleOf (run Nothing [ press PageDown, press Enter ])) (titleOf (run Nothing [ ctrl 'f', press Enter ]))
+    , pure "o opens the outline over the page: its entries' first signature lines, in @docs order, then those not in it" <| \_ ->
+        let
+            sim =
+                run (Just "Beta") [ press (Character 'o') ]
+        in
+        Expect.equal { title = True, order = True, last = True, focus = Just "outline" }
+            { title = shows "Outline · 4 entries" sim
+            , order = before "│two : String" "│wide : {" sim && before "│wide : {" "│type Shape" sim
+            , last = before "│type Shape" "│hidden : Int" sim
+            , focus = Runtime.focused sim.runtime
+            }
+    , pure "Enter in the outline goes to the entry highlighted, at the page's top, and closes the outline; Backspace comes back" <| \_ ->
+        let
+            sim =
+                run (Just "Beta") [ press (Character 'o'), press (Character 'j'), press Enter ]
+
+            back =
+                run (Just "Beta") [ press (Character 'o'), press (Character 'j'), press Enter, press Backspace ]
+        in
+        Expect.equal { focus = Just "entry:wide", closed = True, top = True, back = Nothing, still = "Beta · alpha 0.1.0" }
+            { focus = sim.model.focus
+            , closed = sim.model.outline == Nothing
+            , top = String.startsWith "│wide : {" (firstRow sim)
+            , back = back.model.focus
+            , still = titleOf back
+            }
+    , pure "/ in the outline searches it by name, Enter goes to the first match, and Escape cancels the search" <| \_ ->
+        let
+            typedIn =
+                [ press (Character 'o'), press (Character '/') ] ++ typed "id"
+        in
+        -- "id" is in wide and hidden, the second and the fourth of four
+        Expect.equal { go = Just "entry:wide", next = Just "entry:hidden", cancelled = { search = Just "", focus = Just "outline" } }
+            { go = (run (Just "Beta") (typedIn ++ [ press Enter ])).model.focus
+            , next = (run (Just "Beta") (typedIn ++ [ press Down, press Enter ])).model.focus
+            , cancelled =
+                (run (Just "Beta") (typedIn ++ [ press Escape ])).model
+                    |> (\m -> { search = Maybe.map .search m.outline, focus = m.focus })
+            }
+    , pure "Escape and o close the outline, giving the page its focus back; q ends the program" <| \_ ->
+        let
+            closed events =
+                (run (Just "Beta.wide") ([ press (Character 'o') ] ++ events)).model
+        in
+        Expect.equal [ { open = False, focus = Just "entry:wide", done = Nothing }, { open = False, focus = Just "entry:wide", done = Nothing }, { open = True, focus = Just "outline", done = Just {} } ]
+            (Array.map (\m -> { open = m.outline /= Nothing, focus = m.focus, done = Browse.done m }) [ closed [ press Escape ], closed [ press (Character 'o') ], closed [ press (Character 'q') ] ])
+    , pure "with the outline open, Tab stays in it, and a click on the page around it closes it" <| \_ ->
+        Expect.equal { tab = Just "outline", click = False }
+            { tab = (run (Just "Beta") [ press (Character 'o'), press Tab ]).model.focus
+            , click = (run (Just "Beta") [ press (Character 'o'), clickAt 2 1 ]).model.outline /= Nothing
             }
     , pure "a bullet's wrapped rows hang under its text" <| \_ ->
         let
