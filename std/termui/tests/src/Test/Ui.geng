@@ -311,6 +311,38 @@ focusTests =
         in
         Expect.equal { messages = [ "inner y", "outer x", "screen z" ], unhandled = [ Character 'q' ] }
             { messages = sim.messages, unhandled = Array.map .key sim.unhandled }
+    , pure "a key alias stands in for a key: j moves a list and scrolls a scroll as Down does" <| \_ ->
+        let
+            listed events =
+                (simulate size10x3 keep (\_ -> aliased (listView Nothing False {})) [] events).messages
+
+            scrolled events =
+                shown size10x3 (\_ -> aliased (scrollView {})) (simulate size10x3 ignore (\_ -> aliased (scrollView {})) {} events)
+        in
+        Expect.equal { list = listed [ press Down, press Enter ], scroll = scrolled [ press Down ], moved = True }
+            { list = listed [ typed 'j', press Enter ], scroll = scrolled [ typed 'j' ], moved = scrolled [ typed 'j' ] /= scrolled [] }
+    , pure "the screen's onKey is asked with the key an alias gives" <| \_ ->
+        let
+            view _ =
+                let
+                    s =
+                        aliased (TermUi.screen (TermUi.text "a"))
+                in
+                { s
+                    | onKey =
+                        \key ->
+                            if key.key == Down then
+                                Just "down"
+
+                            else
+                                Nothing
+                }
+        in
+        Expect.equal [ "down" ] (simulate size10x3 keep view [] [ typed 'j' ]).messages
+    , pure "an input with focus gets a key as it came, not as an alias gives it" <| \_ ->
+        Expect.equal [ "input j" ] (simulate size10x3 inputUpdate (\v -> aliased (inputView v)) "" [ typed 'j' ]).messages
+    , pure "a key nothing takes is answered unhandled as it came, not as an alias gives it" <| \_ ->
+        Expect.equal [ Character 'j' ] (Array.map .key (simulate size10x3 keep (\_ -> aliased (TermUi.screen (TermUi.text "a"))) [] [ typed 'j' ]).unhandled)
     , pure "Ctrl-C and Ctrl-Z that nothing takes are answered unhandled, for the loop" <| \_ ->
         let
             sim =
@@ -360,6 +392,20 @@ focusTests =
         in
         Expect.equal { messages = [ "b", "c" ], focused = Just "c" } { messages = sim.messages, focused = Runtime.focused sim.runtime }
     ]
+
+
+{-| A screen whose j stands for Down. -}
+aliased : Screen msg -> Screen msg
+aliased s =
+    { s
+        | keyAlias =
+            \key ->
+                if key.key == Character 'j' then
+                    { key | key = Down, text = "" }
+
+                else
+                    key
+    }
 
 
 -- WIDGETS

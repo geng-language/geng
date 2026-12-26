@@ -9,7 +9,8 @@ Each release's notes, with what it adds and what it breaks, are in
 - A new standard package, `unicode`.
 - New standard packages for terminal programs: `ansi`, `termui-screen`,
   `termui`, and its runners `termui-node`, `termui-os` and `termui-beam`.
-- `geng doc --browse [NAME]` reads the documentation in the terminal.
+- `geng doc --browse [NAME]` reads the documentation in the terminal, with
+  vi's `j` and `k` and the index narrowed by a search or a platform.
 - Fixed: a name with a letter newer than the JavaScript engine's Unicode no
   longer stops the program loading.
 - Fixed: natively, a `let` whose value writes in place, such as a record

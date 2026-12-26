@@ -4158,3 +4158,70 @@ compiler as Dgmk128 put it.
 - A quote's bar is on its first row only: `TermUi` has no node that fills
   the height of its room, nor a border on one side. Quotes are rare in the
   standard library (§TU37.1); a later `TermUi` piece if they are not.
+
+## TU41 · The browser's keys and a platform filter, 2026-12-26
+
+**Dgmk129** (Gilbert, 2026-12-26), after trying §TU40's browser: `j` and
+`k` move as in vi; the search is entered by `/`; a page has a quick way
+back to the index; and the index can be narrowed to the modules of a
+platform.
+
+### TU41.1 · `TermUi`: a screen's `keyAlias`
+
+A list's highlight and a scroll's offset are the runtime's to move, by its
+own keys (§TU26), so a program could not make `j` scroll a page: its `onKey`
+is asked only after the scroll has declined the key. `Screen` gains
+`keyAlias : KeyEvent -> KeyEvent`, the key a key stands for, asked before
+anything takes it, so that the focused node, the scroll around it, the
+handlers and the screen's `onKey` all see what it gives. Two exceptions:
+an `input` with focus gets each key as it came, so that it types `j`; and a
+key nothing takes is answered unhandled as it came, so the loop's Ctrl-C
+and Ctrl-Z are never an alias's. The default answers each key itself. It
+is general on purpose: vi's keys are this program's choice, not `TermUi`'s,
+and another program may want emacs's.
+
+### TU41.2 · The browser
+
+- **vi's keys.** `j` and `k` are Down and Up, `g` is Home and `G` End,
+  through `keyAlias`: in the index they move the highlight, on a page they
+  scroll it, also when a link has focus. A shifted `j` or `k` is left
+  alone. `Ansi.Decode` reads a capital letter as its key with shift, so `G`
+  is matched as `g` with shift and no other way.
+- **The index opens on its list**, not its search. `/` goes to the search,
+  where every key types, `/` and `j` among them, Up and Down still move the
+  highlight, and Enter opens it. Escape there goes back to the list and
+  keeps what was typed; Escape in the list clears the search, then ends the
+  program; `q` in the list ends it too.
+- **Back to the index.** On a page, `i` goes to the index's list and `/` to
+  its search, each kept in the history, so Backspace comes back to the page.
+  Backspace in the index's list goes back too.
+- **A platform.** `p` steps the index through beam, js, native, wasm and
+  all of them again, as does a click on the `p platform: …` label beside the
+  search; the title then says how many modules of all build for it, as
+  `beam: N of M modules`. A module is listed under a platform when its
+  targets, the ones its page's first line names, include it; one whose
+  targets are not known is listed only under all of them. A platform and a search narrow together, and
+  a step puts the highlight on the first module again.
+- The footer's help names the keys for where focus is.
+
+### TU41.3 · Tests, measured
+
+- `std/termui/tests`: 233, from 229: `j` standing for Down moves a list and
+  scrolls a scroll as Down does; the screen's `onKey` sees the aliased key;
+  an input with focus types `j`; and a key nothing takes is unhandled as it
+  came.
+- `compiler/browse-tests`: 32, from 25. The fixture's modules now have
+  targets (Alpha js, Beta beam and js, Gamma.Long native, Phase none known).
+  Six cases that typed straight into the search press `/` first; the new
+  ones hold the keys above, the steps of `p` with what each lists, the
+  title and label, a platform with a search, the click on the label, and
+  Down in the search.
+- `pty.py`: 8, from 7. The search case presses `/` first, and a new case
+  on the real terminal opens `Array`, scrolls it by `j` and back by `k`,
+  goes to the index by `i`, steps to beam by `p` and reads the title's
+  count, searches by `/`, and leaves by three Escapes: out of the search,
+  the search cleared, the end.
+- Of 29 mutations of the new code, 26 were caught at first. One was the
+  `Character 'G'` branch of the alias, which the decoder never gives: it is
+  gone. For the others, a shifted `j` taken as Down and a step that left the
+  highlight where it was, a case was made sharp; all 28 are caught.

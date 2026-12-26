@@ -801,8 +801,8 @@ of its own, never the one the gate may be running in, held to 36 passing
 (`docs/m4-terminal.md` §TU31, §TU34). tmux is the system's, as `terminal-ansi`'s
 probe tests' is, and the gate fails, saying so, when it is not on the PATH.
 `browse-pty` builds nothing first: `compiler/browse-tests/pty.py` runs the
-front end's `geng doc --browse` in such a tmux, outside a project, held to 7
-passing (§TU40); `browse` is the same program's unit tests.
+front end's `geng doc --browse` in such a tmux, outside a project, held to 8
+passing (§TU40, §TU41); `browse` is the same program's unit tests.
 The `simulate` kind runs `geng simulate` on a module and counts its report's
 `NAME: passed, ...` and `-- SIMULATION FAILED: NAME` lines, after
 `record.py --check` holds the module of recorded sessions to their logs:

@@ -14,11 +14,13 @@ Dgmk128): the documentation `geng doc` shows, read in the terminal as a
 
 The front end reads the lookup once, as `geng doc` does, and this program
 moves between its pages with no further run: the index of every module the
-project reaches, which a search narrows as it is typed, and a module's page,
+project reaches, which a search narrows as it is typed and a platform
+narrows to the modules that build for it, and a module's page,
 its comment and then each entry in its `@docs` order, its markdown read by
 `Docs.Markdown`. A link in a comment, and a code span that names a module or
 an entry, can have focus and be followed; a web link is written as OSC 8,
-for the terminal to open. Backspace goes back.
+for the terminal to open. Backspace goes back, `i` goes to the index and
+`/` to its search, and `j` and `k` move as Down and Up do.
 
 -}
 
@@ -50,6 +52,8 @@ type alias Model =
     -- each module's name, with the names of its entries
     , known : Dict String (Array String)
     , search : String
+    -- the target the index lists the modules of, or all of them
+    , platform : Maybe String
     , row : Int
     , page : Page
     , history : Array { page : Page, focus : Maybe String }
@@ -72,7 +76,8 @@ type Msg
     | Follow Target
     | Focused (Maybe String)
     | Back
-    | ToIndex
+    | ToIndex { search : Bool }
+    | NextPlatform
     | Move Int
     | Quit
 
@@ -116,10 +121,11 @@ init packages name =
             { modules = modules
             , known = known
             , search = ""
+            , platform = Nothing
             , row = 0
             , page = Index
             , history = []
-            , focus = Just "search"
+            , focus = Just listId
             , notice = Nothing
             , quit = False
             }
@@ -172,9 +178,10 @@ done model =
         Nothing
 
 
-{-| The index's modules, as the search narrows them: a name that is the
-search first, then one that starts with it, one that holds it, and a
-package's name that holds it. -}
+{-| The index's modules that build for the platform chosen, as the search
+narrows them: a name that is the search first, then one that starts with
+it, one that holds it, and a package's name that holds it. A module whose
+targets are not known is listed only under all of them. -}
 filtered : Model -> Array Listed
 filtered model =
     let
@@ -203,8 +210,17 @@ filtered model =
 
             else
                 Nothing
+
+        builds l =
+            when model.platform is
+                Nothing ->
+                    True
+
+                Just p ->
+                    Array.member p (Maybe.withDefault [] l.module_.targets)
     in
     model.modules
+        |> Array.keepIf builds
         |> Array.mapAndKeepJust (\l -> Maybe.map (\r -> { rank = r, listed = l }) (rank l))
         |> Array.sortBy .rank
         |> Array.map .listed
@@ -242,16 +258,66 @@ update msg model =
                 Nothing ->
                     when model.page is
                         Reading _ ->
-                            { model | page = Index, focus = Just "search", notice = Nothing }
+                            { model | page = Index, focus = Just listId, notice = Nothing }
 
                         Index ->
                             model
 
-        ToIndex ->
-            { model | page = Index, focus = Just "search", history = Array.pushLast { page = model.page, focus = model.focus } model.history, notice = Nothing }
+        ToIndex to ->
+            { model
+                | page = Index
+                , focus =
+                    Just
+                        (if to.search then
+                            searchId
+
+                         else
+                            listId
+                        )
+                , history = Array.pushLast { page = model.page, focus = model.focus } model.history
+                , notice = Nothing
+            }
+
+        NextPlatform ->
+            { model | platform = nextPlatform model.platform, row = 0, notice = Nothing }
 
         Quit ->
             { model | quit = True }
+
+
+listId : String
+listId =
+    "modules"
+
+
+searchId : String
+searchId =
+    "search"
+
+
+{-| The platforms the index can be narrowed to, in the order `p` steps
+through them after all of them. -}
+platforms : Array String
+platforms =
+    [ "beam", "js", "native", "wasm" ]
+
+
+nextPlatform : Maybe String -> Maybe String
+nextPlatform platform =
+    when platform is
+        Nothing ->
+            Array.first platforms
+
+        Just p ->
+            let
+                i =
+                    Array.findIndex (\other -> other == p) platforms
+            in
+            if i < 0 then
+                Nothing
+
+            else
+                Array.get (i + 1) platforms
 
 
 clampRow : Model -> Int -> Int
@@ -361,7 +427,17 @@ view model =
         framed =
             when model.page is
                 Index ->
-                    { title = "Geng documentation · " ++ String.fromInt (Array.length model.modules) ++ " modules", body = indexBody model }
+                    { title =
+                        "Geng documentation · "
+                            ++ (when model.platform is
+                                    Nothing ->
+                                        String.fromInt (Array.length model.modules) ++ " modules"
+
+                                    Just p ->
+                                        p ++ ": " ++ String.fromInt (Array.length (filtered { model | search = "" })) ++ " of " ++ String.fromInt (Array.length model.modules) ++ " modules"
+                               )
+                    , body = indexBody model
+                    }
 
                 Reading listed ->
                     { title = listed.module_.name ++ " · " ++ listed.package ++ " " ++ listed.version, body = moduleBody model listed }
@@ -369,10 +445,14 @@ view model =
         help =
             when model.page is
                 Index ->
-                    "Enter open   Tab list   ↑↓ move   Esc quit"
+                    if model.focus == Just searchId then
+                        "Enter open   ↑↓ move   Esc done"
+
+                    else
+                        "j/k move   Enter open   / search   p platform   q quit"
 
                 Reading _ ->
-                    "Tab next link   Enter follow   Backspace back   / search   q quit"
+                    "j/k scroll   Tab next link   Enter follow   Backspace back   i index   / search   q quit"
 
         footer =
             when model.notice is
@@ -396,7 +476,51 @@ view model =
         , focus = model.focus
         , onFocus = Just Focused
         , onKey = keyOf model
+        , keyAlias = vi
     }
+
+
+{-| `j` and `k` as Down and Up, `g` as Home and `G` as End, as vi has
+them; an input with focus still types them. Ansi.Decode reads a capital
+letter as its key with shift, so `G` is `g` with shift, and a shifted `j` or
+`k` is left alone. -}
+vi : KeyEvent -> KeyEvent
+vi key =
+    if key.mods.ctrl || key.mods.alt || key.mods.super then
+        key
+
+    else
+        let
+            mods =
+                key.mods
+
+            standFor k =
+                { key | key = k, text = "", mods = { mods | shift = False } }
+        in
+        when key.key is
+            Character 'j' ->
+                if mods.shift then
+                    key
+
+                else
+                    standFor Down
+
+            Character 'k' ->
+                if mods.shift then
+                    key
+
+                else
+                    standFor Up
+
+            Character 'g' ->
+                if mods.shift then
+                    standFor End
+
+                else
+                    standFor Home
+
+            _ ->
+                key
 
 
 keyOf : Model -> KeyEvent -> Maybe Msg
@@ -408,13 +532,6 @@ keyOf model key =
         when model.page is
             Index ->
                 when key.key is
-                    Escape ->
-                        if model.search /= "" then
-                            Just (Searched "")
-
-                        else
-                            Just Quit
-
                     Up ->
                         Just (Move -1)
 
@@ -422,7 +539,37 @@ keyOf model key =
                         Just (Move 1)
 
                     _ ->
-                        Nothing
+                        if model.focus == Just searchId then
+                            when key.key is
+                                Escape ->
+                                    Just (Focused (Just listId))
+
+                                _ ->
+                                    Nothing
+
+                        else
+                            when key.key is
+                                Escape ->
+                                    if model.search /= "" then
+                                        Just (Searched "")
+
+                                    else
+                                        Just Quit
+
+                                Backspace ->
+                                    Just Back
+
+                                Character '/' ->
+                                    Just (Focused (Just searchId))
+
+                                Character 'p' ->
+                                    Just NextPlatform
+
+                                Character 'q' ->
+                                    Just Quit
+
+                                _ ->
+                                    Nothing
 
             Reading _ ->
                 when key.key is
@@ -433,7 +580,10 @@ keyOf model key =
                         Just Back
 
                     Character '/' ->
-                        Just ToIndex
+                        Just (ToIndex { search = True })
+
+                    Character 'i' ->
+                        Just (ToIndex { search = False })
 
                     Character 'q' ->
                         Just Quit
@@ -471,13 +621,16 @@ indexBody model =
                 , TermUi.span plain l.summary
                 ]
 
+        platformLabel =
+            "  p platform: " ++ Maybe.withDefault "all" model.platform ++ " "
+
         listing =
             if Array.isEmpty shown then
                 TermUi.styled faint "No module matches."
 
             else
                 TermUi.scrollbar
-                    (TermUi.list "modules"
+                    (TermUi.list listId
                         { items = Array.map item shown
                         , selected = Just (clampRow model model.row)
                         , onSelect = Just Selected
@@ -491,14 +644,16 @@ indexBody model =
             (TermUi.row 0
                 [ TermUi.length 8 (TermUi.styled bold "Search: ")
                 , TermUi.fill 1
-                    (TermUi.input "search"
+                    (TermUi.input searchId
                         { value = model.search
-                        , placeholder = "a module or a package"
+                        , placeholder = "/ for a module or a package"
                         , onInput = Searched
                         , onSubmit = Just Submitted
                         , style = plain
                         }
                     )
+                , TermUi.length (String.count platformLabel)
+                    (TermUi.onClick NextPlatform (TermUi.styled faint platformLabel))
                 ]
             )
         , TermUi.length 1 TermUi.empty

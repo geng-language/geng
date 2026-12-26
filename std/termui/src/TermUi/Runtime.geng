@@ -94,6 +94,7 @@ type alias Frame msg =
     , clicks : Array (Click msg)
     , wheels : Array (Wheel msg)
     , onKey : KeyEvent -> Maybe msg
+    , keyAlias : KeyEvent -> KeyEvent
     , onFocus : Maybe (Maybe String -> msg)
     , controlled : Bool
     , focused : Maybe String
@@ -173,7 +174,7 @@ init =
 
 emptyFrame : Frame msg
 emptyFrame =
-    { focusables = [], clicks = [], wheels = [], onKey = \_ -> Nothing, onFocus = Nothing, controlled = False, focused = Nothing }
+    { focusables = [], clicks = [], wheels = [], onKey = \_ -> Nothing, keyAlias = \key -> key, onFocus = Nothing, controlled = False, focused = Nothing }
 
 
 {-| The id with focus in the last frame drawn. -}
@@ -407,6 +408,7 @@ finish size screen state pass =
                 , clicks = placed.clicks
                 , wheels = placed.wheels
                 , onKey = screen.onKey
+                , keyAlias = screen.keyAlias
                 , onFocus = screen.onFocus
                 , controlled = screen.focus /= Nothing
                 , focused = nowFocused
@@ -1590,10 +1592,19 @@ hasMods key =
 
 
 handleKey : KeyEvent -> State msg -> Handled msg
-handleKey key state =
+handleKey came state =
     let
         entry =
             focusedEntry state
+
+        -- an input with focus gets each key as it came, so that it types
+        key =
+            when Maybe.map .builtin entry is
+                Just (InputKeys _) ->
+                    came
+
+                _ ->
+                    state.frame.keyAlias came
 
         -- the scroll around the node with focus, which has the keys the
         -- node does not take
@@ -1639,7 +1650,7 @@ handleKey key state =
                                     state
 
                             else
-                                { runtime = Runtime state, messages = [], unhandled = Just key, copied = Nothing }
+                                { runtime = Runtime state, messages = [], unhandled = Just came, copied = Nothing }
 
 
 firstJust : KeyEvent -> Array (KeyEvent -> Maybe msg) -> Maybe msg

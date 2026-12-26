@@ -129,6 +129,10 @@ it when the program ends.
   `Nothing`, focus is the runtime's.
 - `onFocus`: a message for each move of focus, with the id it moved to.
 - `onKey`: what a key does when nothing with focus took it.
+- `keyAlias`: the key a key stands for, asked before anything takes it,
+  unless an `input` has focus, which gets each key as it came. A program
+  that answers Down for `j` and Up for `k` moves lists and scrolls as vi
+  does; the default answers each key itself.
 - `onProblem`: a message for a frame that drew one id twice.
 
 -}
@@ -141,6 +145,7 @@ type alias Screen msg =
     , focus : Maybe Id
     , onFocus : Maybe (Maybe Id -> msg)
     , onKey : KeyEvent -> Maybe msg
+    , keyAlias : KeyEvent -> KeyEvent
     , onProblem : String -> Maybe msg
     }
 
@@ -171,6 +176,7 @@ screen body =
     , focus = Nothing
     , onFocus = Nothing
     , onKey = \_ -> Nothing
+    , keyAlias = \key -> key
     , onProblem = \_ -> Nothing
     }
 

@@ -45,14 +45,28 @@ moduleOf name comment values =
 
 withUnions : String -> String -> Array Encode.Value -> Array Encode.Value -> { key : String, value : Encode.Value }
 withUnions name comment unions values =
+    full name comment unions values Nothing
+
+
+{-| A module, with the targets it builds for when they are known. -}
+full : String -> String -> Array Encode.Value -> Array Encode.Value -> Maybe (Array String) -> { key : String, value : Encode.Value }
+full name comment unions values targets =
     { key = name
     , value =
         Encode.object
-            [ { key = "name", value = Encode.string name }
-            , { key = "comment", value = Encode.string comment }
-            , { key = "unions", value = Encode.array identity unions }
-            , { key = "values", value = Encode.array identity values }
-            ]
+            ([ { key = "name", value = Encode.string name }
+             , { key = "comment", value = Encode.string comment }
+             , { key = "unions", value = Encode.array identity unions }
+             , { key = "values", value = Encode.array identity values }
+             ]
+                ++ (when targets is
+                        Just ts ->
+                            [ { key = "targets", value = Encode.array Encode.string ts } ]
+
+                        Nothing ->
+                            []
+                   )
+            )
     }
 
 
@@ -86,22 +100,27 @@ lookup =
                     Encode.array identity
                         [ packageOf "alpha"
                             "0.1.0"
-                            [ moduleOf "Alpha"
+                            [ full "Alpha"
                                 " The alpha module: see [the beta module](Beta) and `Beta.two`, or [the web](https://example.com/a), or [nowhere](Nowhere).\n\n@docs one, two\n"
+                                []
                                 [ value "one" "Int" " One. See [two](#two)."
                                 , value "two" "Int" " Two.\n\n- a bullet item that is long enough to wrap onto a second row\n- another\n"
                                 ]
-                            , withUnions "Beta"
+                                (Just [ "js" ])
+                            , full "Beta"
                                 " Beta's own.\n\n@docs two, wide, Shape\n"
                                 [ union "Shape" [ { name = "Circle", args = [ "Int" ] }, { name = "Square", args = [ "Int" ] } ] " A shape." ]
                                 [ value "two" "String" " Beta's two.\n\n    code line one, which is longer than the room\n    code line two\n"
                                 , value "wide" "{ alpha : Int, beta : Int, gamma : Int, delta : Int, epsilon : Int }" " Wide."
                                 , value "hidden" "Int" " Not listed."
                                 ]
+                                (Just [ "beam", "js" ])
                             ]
                         , packageOf "gamma"
                             "1.2.3"
-                            [ moduleOf "Gamma.Long" " A gamma module.\n\n> quoted words that are long enough to wrap onto another row\n" []
+                            [ full "Gamma.Long" " A gamma module.\n\n> quoted words that are long enough to wrap onto another row\n" [] [] (Just [ "native" ])
+
+                            -- its targets are not known
                             , moduleOf "Phase" " Phases." []
                             ]
                         ]
@@ -191,6 +210,25 @@ typed text =
     Array.map (\c -> Key { key = Character c, mods = noMods, action = Event.Pressed, text = String.fromChar c, shifted = Nothing, baseLayout = Nothing }) (String.toArray text)
 
 
+{-| `/`, then the text typed into the search it opens. -}
+searched : String -> Array Event
+searched text =
+    [ press (Character '/') ] ++ typed text
+
+
+{-| Shift and G, as a terminal sends it. -}
+shiftG : Event
+shiftG =
+    Key { key = Character 'g', mods = { noMods | shift = True }, action = Event.Pressed, text = "G", shifted = Nothing, baseLayout = Nothing }
+
+
+{-| The modules the index shows, in order. -}
+listed : Run -> Array String
+listed sim =
+    rows sim
+        |> Array.mapAndKeepJust (\r -> Array.findFirst (\m -> String.startsWith ("│" ++ m ++ " ") r) [ "Alpha", "Beta", "Gamma.Long", "Phase" ] |> Maybe.map .value)
+
+
 clickAt : Int -> Int -> Event
 clickAt x y =
     Mouse { action = MousePressed, button = LeftButton, mods = noMods, x = x, y = y }
@@ -200,12 +238,12 @@ tests : Array (Test {})
 tests =
     [ pure "the lookup is read" <| \_ ->
         Expect.equal [ "alpha", "gamma" ] (Array.map .name packages)
-    , pure "the index lists every module with its package, the search first" <| \_ ->
+    , pure "the index lists every module with its package, the search above, the list with focus" <| \_ ->
         let
             sim =
                 run Nothing []
         in
-        Expect.equal { title = True, search = True, modules = [ True, True, True ], focus = Just "search" }
+        Expect.equal { title = True, search = True, modules = [ True, True, True ], focus = Just "modules" }
             { title = String.contains "Geng documentation · 4 modules" (title sim)
             , search = shows "Search:" sim
             , modules = [ shows "Alpha" sim, shows "Beta" sim, shows "Gamma.Long  gamma" sim ]
@@ -217,24 +255,24 @@ tests =
                 (\word ->
                     let
                         sim =
-                            run Nothing (typed word)
+                            run Nothing (searched word)
                     in
                     [ shows "Alpha " sim, shows "Beta " sim, shows "Gamma.Long" sim ]
                 )
                 [ "bet", "gam", "zz" ]
             )
     , pure "a search that matches nothing says so" <| \_ ->
-        Expect.equal True (shows "No module matches." (run Nothing (typed "zz")))
-    , pure "Enter in the search opens the first match, and Down the next" <| \_ ->
-        Expect.equal [ "Alpha · alpha 0.1.0", "Beta · alpha 0.1.0" ]
-            [ titleOf (run Nothing (typed "a" ++ [ press Enter ]))
+        Expect.equal True (shows "No module matches." (run Nothing (searched "zz")))
+    , pure "Enter in the search opens the first match, and Down the next, there and in the list" <| \_ ->
+        Expect.equal [ "Alpha · alpha 0.1.0", "Beta · alpha 0.1.0", "Beta · alpha 0.1.0" ]
+            [ titleOf (run Nothing (searched "a" ++ [ press Enter ]))
+            , titleOf (run Nothing (searched "a" ++ [ press Down, press Enter ]))
             , titleOf (run Nothing [ press Down, press Enter ])
             ]
     , pure "a search ranks a module named by it, then one starting with it, then one holding it, then its package's" <| \_ ->
         let
             order word =
-                rows (run Nothing (typed word))
-                    |> Array.mapAndKeepJust (\r -> Array.findFirst (\m -> String.startsWith ("│" ++ m ++ " ") r) [ "Alpha", "Beta", "Gamma.Long", "Phase" ] |> Maybe.map .value)
+                listed (run Nothing (searched word))
         in
         -- Beta's package, alpha, holds "pha" and "alp"
         Expect.equal [ [ "Phase", "Alpha", "Beta" ], [ "Alpha", "Beta" ], [ "Beta" ] ] [ order "pha", order "alp", order "beta" ]
@@ -328,16 +366,68 @@ tests =
         in
         Expect.equal { index = True, search = "g", focus = Just "search" }
             { index = String.contains "Geng documentation" (title sim), search = sim.model |> searchOf, focus = Runtime.focused sim.runtime }
-    , pure "q on a page ends the program, and in the search it is typed" <| \_ ->
-        Expect.equal [ Just {}, Nothing ]
+    , pure "q on a page and in the index's list ends the program, and in the search it is typed" <| \_ ->
+        Expect.equal [ Just {}, Just {}, Nothing ]
             [ Browse.done (run (Just "Alpha") [ press (Character 'q') ]).model
-            , Browse.done (run Nothing (typed "q")).model
+            , Browse.done (run Nothing [ press (Character 'q') ]).model
+            , Browse.done (run Nothing (searched "q")).model
             ]
-    , pure "Escape in the index clears the search, then ends the program" <| \_ ->
-        Expect.equal [ Nothing, Just {} ]
-            [ Browse.done (run Nothing (typed "ab" ++ [ press Escape ])).model
-            , Browse.done (run Nothing (typed "ab" ++ [ press Escape, press Escape ])).model
+    , pure "Escape in the search goes back to the list, keeping the search; then it clears the search, then ends the program" <| \_ ->
+        let
+            after n =
+                (run Nothing (searched "ab" ++ Array.repeat n (press Escape))).model
+        in
+        Expect.equal
+            [ { search = "ab", focus = Just "modules", done = Nothing }
+            , { search = "", focus = Just "modules", done = Nothing }
+            , { search = "", focus = Just "modules", done = Just {} }
             ]
+            (Array.map (\n -> after n |> (\m -> { search = m.search, focus = m.focus, done = Browse.done m })) [ 1, 2, 3 ])
+    , pure "j and k move the index's highlight as Down and Up do, g to the first and G to the last, and a shifted j does not" <| \_ ->
+        Expect.equal [ "Beta · alpha 0.1.0", "Phase · gamma 1.2.3", "Alpha · alpha 0.1.0", "Alpha · alpha 0.1.0" ]
+            [ titleOf (run Nothing (typed "jjk" ++ [ press Enter ]))
+            , titleOf (run Nothing [ shiftG, press Enter ])
+            , titleOf (run Nothing [ shiftG, press (Character 'g'), press Enter ])
+            , titleOf (run Nothing [ Key { key = Character 'j', mods = { noMods | shift = True }, action = Event.Pressed, text = "J", shifted = Nothing, baseLayout = Nothing }, press Enter ])
+            ]
+    , pure "in the search, j, k, g, p and / are typed" <| \_ ->
+        let
+            sim =
+                run Nothing (searched "jkgp/")
+        in
+        Expect.equal { search = "jkgp/", platform = Nothing } { search = sim.model.search, platform = sim.model.platform }
+    , pure "j scrolls a page as Down does, and k as Up" <| \_ ->
+        let
+            page events =
+                rows (run (Just "Alpha") events)
+        in
+        Expect.equal { j = page [ press Down ], jjk = page [ press Down, press Down, press Up ], moved = True }
+            { j = page (typed "j"), jjk = page (typed "jjk"), moved = page (typed "j") /= page [] }
+    , pure "i on a page goes to the index's list, and Backspace comes back" <| \_ ->
+        let
+            sim =
+                run (Just "Alpha") [ press (Character 'i') ]
+        in
+        Expect.equal { index = True, focus = Just "modules", back = "Alpha · alpha 0.1.0" }
+            { index = String.contains "Geng documentation" (title sim), focus = Runtime.focused sim.runtime, back = titleOf (run (Just "Alpha") [ press (Character 'i'), press Backspace ]) }
+    , pure "p steps the index through the platforms, listing the modules that build for each, and one whose targets are not known only under all" <| \_ ->
+        Expect.equal
+            [ [ "Alpha", "Beta", "Gamma.Long", "Phase" ], [ "Beta" ], [ "Alpha", "Beta" ], [ "Gamma.Long" ], [], [ "Alpha", "Beta", "Gamma.Long", "Phase" ] ]
+            (Array.map (\n -> listed (run Nothing (Array.repeat n (press (Character 'p'))))) [ 0, 1, 2, 3, 4, 5 ])
+    , pure "the index's title and its platform label name the platform chosen" <| \_ ->
+        let
+            sim =
+                run Nothing [ press (Character 'p') ]
+        in
+        Expect.equal { title = True, label = True, all = True }
+            { title = String.contains "beam: 1 of 4 modules" (title sim), label = shows "p platform: beam" sim, all = shows "p platform: all" (run Nothing []) }
+    , pure "a platform with a search narrows by both, a click on the platform label steps it, and a step highlights the first module again" <| \_ ->
+        Expect.equal { both = [ "Beta" ], clicked = [ "Beta" ], first = "Alpha · alpha 0.1.0" }
+            { both = listed (run Nothing ([ press (Character 'p'), press (Character 'p') ] ++ searched "bet"))
+            , clicked = listed (run Nothing [ clickAt 45 1 ])
+            -- a platform chosen highlights its first module again
+            , first = titleOf (run Nothing (typed "jj" ++ [ press (Character 'p'), press (Character 'p'), press Enter ]))
+            }
     , pure "a bullet's wrapped rows hang under its text" <| \_ ->
         let
             sim =

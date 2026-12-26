@@ -1,8 +1,9 @@
 """`geng doc --browse` on a pseudo-terminal, in a tmux of its own (geng-lang
-docs/m4-terminal.md §TU40): the index, a search typed and opened, a module
-opened by name at an entry, a link followed and back, a web link's OSC 8
-bytes and the notice Enter gives, a click on the index, q, Ctrl-C, and the
-answer when standard output is not a terminal.
+docs/m4-terminal.md §TU40, §TU41): the index, a search typed and opened, a
+module opened by name at an entry, a link followed and back, a web link's
+OSC 8 bytes and the notice Enter gives, a click on the index, vi's keys, the
+index from a page and a platform chosen, q, Ctrl-C, and the answer when
+standard output is not a terminal.
 
     python3 pty.py WORK
 
@@ -92,7 +93,7 @@ def index():
 def search_open():
     start([], raw=True)
     wait_for("Geng documentation", 180)
-    keys("b", "i", "t", "w", "i", "s", "e")
+    keys("/", "b", "i", "t", "w", "i", "s", "e")
     s = wait_for("Bitwise")
     keys("Enter")
     s = wait_for("Bitwise · core")
@@ -139,6 +140,30 @@ def click():
     wait_for("status 0")
 
 
+def vi_keys():
+    start(["Array"])
+    first = wait_for("Array · core", 180)
+    keys("j")
+    moved = wait_until(lambda s: s != first, "the page scrolled by j")
+    keys("k")
+    wait_until(lambda s: s == first, "the page scrolled back by k")
+    keys("i")
+    s = wait_for("Geng documentation")
+    assert "p platform: all" in s, s
+    keys("p")
+    s = wait_for("p platform: beam")
+    assert re.search(r"beam: \d+ of \d+ modules", s), s
+    keys("G")
+    keys("/", "z", "z", "z")
+    wait_for("No module matches.")
+    # out of the search, then the search cleared, then the end
+    keys("Escape")
+    keys("Escape")
+    s = wait_for("Ansi")
+    keys("Escape")
+    wait_for("status 0")
+
+
 def ctrl_c():
     start([])
     wait_for("Geng documentation", 180)
@@ -160,6 +185,7 @@ for name, f in [
     ("a link followed, and back twice", follow_back),
     ("a module opened at an entry", entry),
     ("a click on the index", click),
+    ("j and k, i, p and / with Escape", vi_keys),
     ("Ctrl-C", ctrl_c),
     ("not a terminal", no_terminal),
 ]:
