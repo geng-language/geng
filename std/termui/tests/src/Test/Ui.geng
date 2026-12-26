@@ -17,7 +17,7 @@ import Expect
 import Process
 import Source exposing (Source)
 import Task exposing (Task)
-import TermUi exposing (Screen, Ui)
+import TermUi exposing (Position, Screen, Ui)
 import TermUi.Loop as Loop
 import TermUi.Runtime as Runtime exposing (Runtime)
 import TermUi.Screen.Buffer as Buffer exposing (Buffer)
@@ -33,6 +33,7 @@ suites =
     , suite "TermUi, the mouse" mouseTests
     , suite "TermUi, copying an input's selection" copyTests
     , suite "TermUi, links, hanging rows and lines" linkTests
+    , suite "TermUi, a scroll's position" positionTests
     , suite "TermUi.Loop, on a fake device" loopTests
     ]
 
@@ -804,6 +805,118 @@ belowView mark =
                 )
     in
     { s | focus = Just "far", onFocus = Just (\_ -> "moved") }
+
+
+{-| A scroll's content cut by anchors a, b and c, b's part a paragraph
+that is two rows at 10 columns and four at 5. With `b = False`, B is plain
+text, with no anchor. -}
+wrapped : { b : Bool } -> Ui msg
+wrapped config =
+    TermUi.column 0
+        [ TermUi.fit (TermUi.anchor "a" (TermUi.text "A"))
+        , TermUi.fit
+            (if config.b then
+                TermUi.anchor "b" (TermUi.text "B")
+
+             else
+                TermUi.text "B"
+            )
+        , TermUi.fit (TermUi.paragraph [ TermUi.span Style.plain "aaaa bbbb cccc dddd" ])
+        , TermUi.fit (TermUi.anchor "c" (TermUi.text "C"))
+        , TermUi.fit (TermUi.text "x\ny\nz\nw\nv")
+        ]
+
+
+{-| `wrapped` in a scroll the program is told of, at a position given. -}
+told : { at : Maybe Position, b : Bool, focus : Maybe String } -> Screen Position
+told config =
+    let
+        s =
+            TermUi.screen (TermUi.scrollAt "s" { at = config.at, onMove = Just identity } (wrapped { b = config.b }))
+    in
+    { s | focus = config.focus, onFocus = Nothing }
+
+
+{-| A screen drawn, then each event handled and the screen drawn again, as
+the loop does, with every position `onMove` was told; a key let go after
+the last, which does nothing, takes the last frame's. -}
+walk : { columns : Int, rows : Int } -> Screen Position -> Array Event -> { runtime : Runtime Position, moved : Array Position, buffer : Buffer }
+walk size screen given =
+    let
+        first =
+            Runtime.draw size screen Runtime.init
+    in
+    Array.foldl
+        (\event w ->
+            let
+                handled =
+                    Runtime.handle event w.runtime
+
+                drawn =
+                    Runtime.draw size screen handled.runtime
+            in
+            { runtime = drawn.runtime, moved = w.moved ++ handled.messages, buffer = drawn.buffer }
+        )
+        { runtime = first.runtime, moved = [], buffer = first.buffer }
+        (given ++ [ Key { key = Character 'x', mods = noMods, action = Event.Released, text = "", shifted = Nothing, baseLayout = Nothing } ])
+
+
+{-| Where the scroll was after three rows down at 10 columns, on cccc dddd,
+one row into b's part of three. -}
+saved : Maybe Position
+saved =
+    Array.last (walk { columns = 10, rows = 3 } (told { at = Nothing, b = True, focus = Nothing }) [ press Down, press Down, press Down ]).moved
+
+
+positionTests : Array (Test {})
+positionTests =
+    [ pure "a scroll keeps the place it shows when its width changes, its rows past an anchor scaled to the part's new height" <| \_ ->
+        let
+            view _ =
+                TermUi.screen (TermUi.scroll "s" (wrapped { b = True }))
+
+            wide =
+                simulate size10x3 ignore view {} [ press Down, press Down, press Down ]
+        in
+        Expect.equal { wide = [ "cccc dddd ", "C         ", "x         " ], narrow = [ "cccc ", "dddd ", "C    " ] }
+            { wide = shown size10x3 view wide, narrow = rowsOf (Runtime.draw { columns = 5, rows = 3 } (view {}) wide.runtime).buffer }
+    , pure "a key and a narrower width read together, before a frame, keep the place the key came to" <| \_ ->
+        let
+            view =
+                TermUi.screen (TermUi.scroll "s" (wrapped { b = True }))
+
+            -- two rows down at 10 columns, then a third with no frame between
+            two =
+                simulate size10x3 ignore (\_ -> view) {} [ press Down, press Down ]
+
+            third =
+                Runtime.handle (press Down) two.runtime
+        in
+        Expect.equal [ "cccc ", "dddd ", "C    " ] (rowsOf (Runtime.draw { columns = 5, rows = 3 } view third.runtime).buffer)
+    , pure "a scroll with no anchors keeps its place when its width changes, scaled to the content's new height" <| \_ ->
+        let
+            view _ =
+                TermUi.screen (TermUi.scroll "s" (TermUi.paragraph [ TermUi.span Style.plain "aaaa bbbb cccc dddd eeee ffff gggg hhhh" ]))
+
+            -- one row of four down at 10 columns is two of eight at 5
+            wide =
+                simulate size10x3 ignore view {} [ press Down ]
+        in
+        Expect.equal [ "cccc ", "dddd ", "eeee " ] (rowsOf (Runtime.draw { columns = 5, rows = 3 } (view {}) wide.runtime).buffer)
+    , pure "onMove is told the position a scroll starts at and each it comes to, once" <| \_ ->
+        Expect.equal 3 (Array.length (walk size10x3 (told { at = Nothing, b = True, focus = Nothing }) [ press Down, press Up, press Up ]).moved)
+    , pure "a position given goes to the same place in the content, as it wraps now" <| \_ ->
+        Expect.equal { wide = [ "cccc dddd ", "C         ", "x         " ], narrow = [ "cccc ", "dddd ", "C    " ] }
+            { wide = rowsOf (Runtime.draw size10x3 (told { at = saved, b = True, focus = Nothing }) Runtime.init).buffer
+            , narrow = rowsOf (Runtime.draw { columns = 5, rows = 3 } (told { at = saved, b = True, focus = Nothing }) Runtime.init).buffer
+            }
+    , pure "while the position given stays the same, keys move the scroll on from it" <| \_ ->
+        Expect.equal [ "C         ", "x         ", "y         " ] (rowsOf (walk size10x3 (told { at = saved, b = True, focus = Nothing }) [ press Down ]).buffer)
+    , pure "the frame that goes to a position given moves nothing to show what has focus" <| \_ ->
+        Expect.equal [ "cccc dddd ", "C         ", "x         " ] (rowsOf (Runtime.draw size10x3 (told { at = saved, b = True, focus = Just "a" }) Runtime.init).buffer)
+    , pure "a position whose anchor is gone goes to the row it was" <| \_ ->
+        Expect.equal [ "bbbb ", "cccc ", "dddd " ] (rowsOf (Runtime.draw { columns = 5, rows = 3 } (told { at = saved, b = False, focus = Nothing }) Runtime.init).buffer)
+    ]
 
 
 linkTests : Array (Test {})
@@ -1752,7 +1865,7 @@ screenRows size bytes =
     (Vt.rowTexts (Vt.rowsPushed t) size.rows t).texts
 
 
-runToEnd : { columns : Int, rows : Int } -> Array Script -> TermUi.Program Counter String Int -> Task String { answer : Int, outs : Array Out }
+runToEnd : { columns : Int, rows : Int } -> Array Script -> TermUi.Program model String Int -> Task String { answer : Int, outs : Array Out }
 runToEnd size script program =
     Source.new
         |> Task.andThen
@@ -1810,6 +1923,46 @@ size20x4 =
     { columns = 20, rows = 4 }
 
 
+{-| A scroll the program is told of, counting where it comes to, ended by
+q with the count. -}
+moves : TermUi.Program { moves : Int, quit : Bool } String Int
+moves =
+    { init = { model = { moves = 0, quit = False }, command = Command.none }
+    , update =
+        \msg m ->
+            { model =
+                if msg == "q" then
+                    { m | quit = True }
+
+                else
+                    { m | moves = m.moves + 1 }
+            , command = Command.none
+            }
+    , view =
+        \_ ->
+            let
+                s =
+                    TermUi.screen (TermUi.scrollAt "s" { at = Nothing, onMove = Just (\_ -> "moved") } (TermUi.text "a\nb\nc\nd\ne\nf\ng"))
+            in
+            { s
+                | onKey =
+                    \k ->
+                        if k.key == Character 'q' then
+                            Just "q"
+
+                        else
+                            Nothing
+            }
+    , done =
+        \m ->
+            if m.quit then
+                Just m.moves
+
+            else
+                Nothing
+    }
+
+
 loopTests : Array (Test {})
 loopTests =
     [ Test.test "an input's copy sets the clipboard by OSC 52, plain outside tmux" <| \_ ->
@@ -1863,6 +2016,9 @@ loopTests =
                         , cursorRow = (Vt.cursorOf (feedTerm { columns = 20, rows = 8 } bytes)).y
                         }
                 )
+    , Test.test "the loop gives a told scroll's moves to the program: where it starts, and where Down takes it" <| \_ ->
+        runToEnd size20x4 [ Typed "\u{001B}[B", Typed "q" ] moves
+            |> Task.map (\r -> Expect.equal 2 r.answer)
     , Test.test "reads already waiting are taken together, and drawn as one frame" <| \_ ->
         runToEnd size20x4 [ Burst [ "a", "a", "a" ], Typed "q" ] (counter { placement = TermUi.Alternate, mouseAfter = 99, takeCtrlC = False })
             |> Task.map (\r -> Expect.equal { answer = 3, frames = 2 } { answer = r.answer, frames = frames r.outs })

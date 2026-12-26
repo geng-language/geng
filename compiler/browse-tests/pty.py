@@ -3,7 +3,8 @@ docs/m4-terminal.md §TU40, §TU41): the index, a search typed and opened, a
 module opened by name at an entry, a link followed and back, a web link's
 OSC 8 bytes and the notice Enter gives, a click on the index, vi's keys, the
 index from a page and a platform chosen, Tab from link to link, the outline
-and Ctrl-F and Ctrl-B, q, Ctrl-C, and the answer when standard output is not
+and Ctrl-F and Ctrl-B, Backspace to where a page was, a resize that keeps
+the entry shown, q, Ctrl-C, and the answer when standard output is not
 a terminal.
 
     python3 pty.py WORK
@@ -196,14 +197,25 @@ def outline():
     keys("Enter")
     # the entry at the page's top, under the border's title
     s = wait_until(lambda s: "Outline" not in s and s.split("\n")[1].startswith("│addDays : "), "addDays at the top")
-    # back to the focus the page had; where its scroll was is not kept
-    # (m4-terminal.md §TU42)
+    # back to where the page was, its scroll's position kept (§TU43)
     keys("BSpace")
-    wait_until(lambda s: "Civil.Date · civil-time" in s and not s.split("\n")[1].startswith("│addDays : "), "back from addDays")
+    wait_until(lambda s: s == first, "back where the page was")
     keys("o")
     wait_for("Outline · ")
     keys("Escape")
     wait_until(lambda s: "Outline" not in s, "the outline closed")
+    keys("q")
+    wait_for("status 0")
+
+
+def resize():
+    start(["Civil.Date.addDays"])
+    s = wait_for("Civil.Date · civil-time", 180)
+    assert s.split("\n")[1].startswith("│addDays : "), s
+    # narrower, every paragraph above wraps again: the page stays on addDays
+    tm("resize-window", "-t", "t", "-x", "60")
+    s = wait_until(lambda s: len(s.split("\n")[0].rstrip()) <= 60 and "Civil.Date" in s.split("\n")[0], "the frame at 60 columns")
+    s = wait_until(lambda s: s.split("\n")[1].startswith("│addDays : "), "addDays still at the top at 60 columns")
     keys("q")
     wait_for("status 0")
 
@@ -232,6 +244,7 @@ for name, f in [
     ("j and k, i, p and / with Escape", vi_keys),
     ("Tab from link to link on Civil.Date", tab_links),
     ("the outline, and Ctrl-F and Ctrl-B", outline),
+    ("a resize keeps the page on its entry", resize),
     ("Ctrl-C", ctrl_c),
     ("not a terminal", no_terminal),
 ]:

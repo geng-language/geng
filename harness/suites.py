@@ -364,8 +364,8 @@ SUITES = [
     # beside this tree. 229 since §TU40: a paragraph's links, its hanging
     # rows, `lines`, `fit`, and focus that moves a scroll to show it; 233 since
     # §TU41, a screen's `keyAlias`; 239 since §TU42, `anchor` and Tab passing
-    # over a scroll that holds a stop.
-    Suite("terminal-ansi", "std/termui/tests", [Run("Main", {"passed": 239, "failed": 0})], beam=True, native=True),
+    # over a scroll that holds a stop; 248 since §TU43, a scroll's position.
+    Suite("terminal-ansi", "std/termui/tests", [Run("Main", {"passed": 248, "failed": 0})], beam=True, native=True),
     # The inbox replayed by the simulator (m4-terminal.md §TU35, Dgmk127):
     # nine simulations of a scripted terminal, two of them sessions recorded
     # with `script`, whose module `record.py --check` holds to the logs; each
@@ -393,12 +393,13 @@ SUITES = [
     ),
     # `geng doc --browse` (m4-terminal.md §TU40, Dgmk128; its keys and the
     # platform filter since §TU41, Dgmk129; Tab, the outline and Escape since
-    # §TU42, Dgmk130): the program run
+    # §TU42, Dgmk130; where a page was, given back, since §TU43, Dgmk131): the
+    # program run
     # against TermUi's runtime over a lookup the tests write, and the front end
     # itself in a tmux on a socket of its own, outside a project, where it
     # shows the standard library.
-    Suite("browse", "compiler/browse-tests", [Run("BrowseTests", {"passed": 41, "failed": 0})]),
-    Suite("browse-pty", "compiler/browse-tests", [Run("pty.py", {"passed": 10, "failed": 0})], kind="pty"),
+    Suite("browse", "compiler/browse-tests", [Run("BrowseTests", {"passed": 44, "failed": 0})]),
+    Suite("browse-pty", "compiler/browse-tests", [Run("pty.py", {"passed": 11, "failed": 0})], kind="pty"),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

@@ -2,6 +2,7 @@ module TermUi exposing
     ( Id
     , Part
     , Placement(..)
+    , Position
     , Program
     , Screen
     , Span
@@ -33,6 +34,7 @@ module TermUi exposing
     , row
     , screen
     , scroll
+    , scrollAt
     , scrollbar
     , span
     , styled
@@ -83,7 +85,7 @@ A program runs with its platform's `element`: `TermUi.Node.element`,
 
 ## Widgets with state
 
-@docs list, scroll, input, keep, scrollbar
+@docs list, scroll, scrollAt, Position, input, keep, scrollbar
 
 -}
 
@@ -467,7 +469,7 @@ mapNode f node =
                 }
 
         Scrolled s ->
-            Scrolled { id = s.id, keep = s.keep, scrollbar = s.scrollbar, child = mapNode f s.child }
+            Scrolled { id = s.id, keep = s.keep, scrollbar = s.scrollbar, at = s.at, onMove = Maybe.map (\g -> \p -> f (g p)) s.onMove, child = mapNode f s.child }
 
         Field i ->
             Field
@@ -523,7 +525,31 @@ wheel scroll it. When a node in it can have focus, Tab passes over the
 scroll itself, whose keys reach it through that node. -}
 scroll : Id -> Ui msg -> Ui msg
 scroll id (Ui child) =
-    Ui (Scrolled { id = id, keep = False, scrollbar = False, child = child })
+    Ui (Scrolled { id = id, keep = False, scrollbar = False, at = Nothing, onMove = Nothing, child = child })
+
+
+{-| Where a scroll's view starts: not a row, but the last `anchor` at or
+above the view's top and the rows past it, so that it stays the place it
+was when the scroll's width changes and its content wraps again. A
+`scroll` keeps its own so; a window made narrower shows what it showed. A
+program can keep one to give back later, as a reader's history does. -}
+type alias Position =
+    Internal.Position
+
+
+{-| A `scroll` whose position the program is told of and can give.
+`onMove` is told each position the scroll comes to, by a key, the wheel, a
+drag, focus it moved to show, or a width it wraps again at: once the frame
+that put it there is drawn, with the next event's messages, before them, so
+that the program knows where the scroll is before it acts on that event.
+`at`, when it changes from the one given before and is `Just`, moves the
+scroll there, the rows past its anchor scaled to the anchor's part as it is
+now wrapped, and the frame it does so in moves nothing to show what has
+focus; while it stays the same, the scroll's keys and the rest move it, and
+`Nothing` gives nothing. -}
+scrollAt : Id -> { at : Maybe Position, onMove : Maybe (Position -> msg) } -> Ui msg -> Ui msg
+scrollAt id config (Ui child) =
+    Ui (Scrolled { id = id, keep = False, scrollbar = False, at = config.at, onMove = config.onMove, child = child })
 
 
 {-| A one-row text input, under an id. Its value is the program's: the view

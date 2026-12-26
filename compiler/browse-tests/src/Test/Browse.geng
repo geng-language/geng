@@ -169,13 +169,13 @@ run name events =
                 handled =
                     Runtime.handle event sim.runtime
 
-                next =
+                updated =
                     Array.foldl Browse.update sim.model handled.messages
 
                 drawn =
-                    Runtime.draw size (Browse.view next) handled.runtime
+                    Runtime.draw size (Browse.view updated) handled.runtime
             in
-            { model = next, runtime = drawn.runtime, buffer = drawn.buffer }
+            { model = updated, runtime = drawn.runtime, buffer = drawn.buffer }
         )
         { model = model, runtime = first.runtime, buffer = first.buffer }
         events
@@ -538,6 +538,28 @@ tests =
             { tab = (run (Just "Beta") [ press (Character 'o'), press Tab ]).model.focus
             , click = (run (Just "Beta") [ press (Character 'o'), clickAt 2 1 ]).model.outline /= Nothing
             }
+    , pure "Backspace after a jump from the outline comes back to where the page was scrolled" <| \_ ->
+        let
+            page events =
+                rows (run (Just "Beta") events)
+        in
+        Expect.equal { back = page [ press PageDown ], away = True }
+            { back = page [ press PageDown, press (Character 'o'), press Enter, press Backspace ]
+            , away = page [ press PageDown, press (Character 'o'), press Enter ] /= page [ press PageDown ]
+            }
+    , pure "Backspace after a link followed comes back to the page where it was scrolled, though its link is out of view" <| \_ ->
+        let
+            page events =
+                rows (run (Just "Alpha") events)
+        in
+        Expect.equal { back = page [ press End ], title = "Alpha · alpha 0.1.0", moved = True }
+            { back = page [ press End, press Enter, press Backspace ]
+            , title = titleOf (run (Just "Alpha") [ press End, press Enter, press Backspace ])
+            , moved = page [ press End ] /= page []
+            }
+    , pure "a page opened after one was given back its place starts at its own top" <| \_ ->
+        -- Alpha at its end, Beta, Alpha given back, the index, then Beta
+        Expect.equal (rows (run (Just "Beta") [])) (rows (run (Just "Alpha") [ press End, press Enter, press Backspace, press (Character 'i'), press Down, press Enter ]))
     , pure "a bullet's wrapped rows hang under its text" <| \_ ->
         let
             sim =

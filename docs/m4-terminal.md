@@ -4311,4 +4311,86 @@ nothing was missed, but most Tabs looked like none.
   which a program can neither read nor set. A page left with nothing
   focused comes back near, not at, where it was read. Keeping it asks for a
   scroll whose offset the program may give and is told of, as `list`'s
-  `selected` and `onSelect` are, a `TermUi` piece of its own.
+  `selected` and `onSelect` are, a `TermUi` piece of its own. Built in
+  §TU43.
+
+## TU43 · A scroll's position, kept as a place, 2026-12-26
+
+**Dgmk131** (Gilbert, 2026-12-26): the position §TU42.5 asked for, built so
+that it is still the same place after the screen's size changes between
+reading it and giving it back.
+
+### TU43.1 · Why not a row
+
+A scroll kept its view's top as a row of its content, clamped to the
+content each frame. A change of height leaves every row where it was, so
+a row is still right. A change of width wraps every paragraph and
+signature again, and the same row is then other text: a row read at 100
+columns and given back at 60 lands in an earlier entry. That was also so
+for a scroll the program never touches: a window made narrower moved a
+page off the entry it showed.
+
+### TU43.2 · `TermUi`
+
+- **A place, not a row.** A scroll's widget keeps its top, the width its
+  content was wrapped at, and its place: the last `anchor` (§TU42.2) at or
+  above the top, or the content's start, the rows past it, the height of
+  that anchor's part, up to the next anchor or the end, and the row. Each
+  frame finds the place from where its own anchors were drawn. A key, the
+  wheel or a drag moves the top and leaves the place to the next frame.
+- **At another width** a scroll goes to its place as the content wraps
+  now: its anchor's row, and the rows past it scaled to the part's new
+  height, inside the part. With no anchors, the whole content is one part,
+  so the row is scaled to the content's height. Resolving it lays the
+  scroll's content out twice, only in that frame.
+- **`TermUi.Position`**, opaque, and **`scrollAt id { at, onMove } child`**.
+  `onMove` is told each place the scroll comes to. `at` moves the scroll
+  there when it changes from the one given before and is `Just`, and the
+  frame that does so moves nothing to show what has focus; a place whose
+  anchor is gone goes to the row it was.
+- **When `onMove` is told.** A frame's places are known only once it is
+  drawn, and `draw` answers no messages. The loop could send them as events
+  of their own, as it sends a frame's problems; tried so, a key already
+  waiting was handled first, and the loop test of a Down and a `q` counted
+  one move of two. So the runtime keeps them, and `handle` gives them ahead
+  of the next event's own messages: a program knows where its scroll is
+  before it acts on the key after, whatever is queued. The loop is
+  unchanged.
+
+### TU43.3 · The browser
+
+The page is a `scrollAt`. The model keeps the last place it was told, and
+each history entry the page's place with its focus. Back gives it back as
+`at`; every other move to a page or an entry sets `at` to `Nothing`, so a
+place given again later is a change. Backspace after a link followed or an
+outline jump comes back to the rows the page showed, and a narrower or
+wider terminal keeps the entry the page showed at its top.
+
+### TU43.4 · Tests, measured
+
+- `std/termui/tests`: 248, from 239, a suite "a scroll's position" and a
+  loop test. A scroll keeps its place when its width changes, its rows past
+  an anchor scaled (a top on `cccc dddd`, two rows into `b`'s part of three
+  at 10 columns, is three into its five at 5, on `cccc`); a key and a narrower width read
+  together before a frame keep the place the key came to; with no anchors
+  the place is scaled to the content's height; `onMove` is told the place a
+  scroll starts at and each it comes to, once; a place given goes to the
+  same text at 10 and at 5 columns, keys move on from it while it stays the
+  same, the frame that goes to it leaves focus's reveal out, and one whose
+  anchor is gone goes to its row; and on a fake device the loop gives a
+  told scroll's two moves before the `q` after them.
+- `compiler/browse-tests`: 44, from 41: Backspace after an outline jump and
+  after a link followed, its link out of view, comes back to the rows the
+  page showed; and a page opened after one was given back its place starts
+  at its own top.
+- `pty.py`: 11, from 10: the outline case comes back to the very screen it
+  left, and `Civil.Date.addDays` opened at 100 columns and the window made
+  60 wide keeps `addDays` at the top.
+- Of 19 mutations of the new code that applied, 15 were caught at first.
+  Of the four missed, a clamp inside a part could not bind, since the rows
+  past an anchor are fewer than its part's, and is gone; `at` cleared both
+  going to the index and opening a page hid each, and the index's is gone;
+  and a key's move that left the place to the next frame asked for the key
+  and the width read together, and for the widget to keep its anchors'
+  rows, so that a key finds its place at once. The five run again after,
+  with the page's `at` and `onMove` taken away, are caught.

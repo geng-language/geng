@@ -43,7 +43,7 @@ import Ansi.Style as Style exposing (Style)
 import Bytes
 import Dict exposing (Dict)
 import TermUi exposing (Screen)
-import TermUi.Internal as Internal exposing (Node(..), Span, Ui(..))
+import TermUi.Internal as Internal exposing (Node(..), Place, Position(..), Span, Ui(..))
 import TermUi.Screen.Buffer as Buffer exposing (Buffer)
 import TermUi.Screen.Layout as Layout
 import TermUi.Screen.Rect as Rect exposing (Rect)
@@ -66,6 +66,11 @@ type alias State msg =
     -- the id whose node the scroll around it was last moved to show, or
     -- that was found in view
     , revealed : Maybe String
+    -- each told scroll's position, as `onMove` was last told it
+    , reported : Dict String Place
+    -- `onMove`'s messages for the frames drawn since the last event, which
+    -- the next event's messages follow
+    , unsent : Array msg
     }
 
 
@@ -82,8 +87,12 @@ type alias Kept =
     { widget : Widget, keep : Bool }
 
 
+{-| A scroll's: its top row, the width its content was wrapped at, where
+that top is in the content, the position the program gave last, and its
+anchors' rows and its content's height as the last frame laid them out, so
+that a key that moves the top finds its place at once. -}
 type Widget
-    = Offset Int
+    = Offset { top : Int, width : Int, place : Maybe Place, given : Maybe Position, anchors : Array { id : String, from : Int }, content : Int }
     | Highlight { highlight : Int, top : Int }
     | Caret { caret : Int, anchor : Int, value : String, start : Int }
 
@@ -170,6 +179,8 @@ init =
         , frame = emptyFrame
         , grab = Nothing
         , revealed = Nothing
+        , reported = Dict.empty
+        , unsent = []
         }
 
 
@@ -225,6 +236,10 @@ type alias Acc msg =
     , seen : Dict String String
     , problems : Array String
     , carets : Dict String Render.Cursor
+    -- a scroll moved to a position the program gave
+    , restored : Bool
+    -- the scrolls drawn, where each is, and who is told
+    , scrolls : Array { id : String, place : Place, onMove : Maybe (Position -> msg) }
     }
 
 
@@ -247,7 +262,11 @@ draw size screen (Runtime state) =
         -- a second pass when the first drew with focus elsewhere than where
         -- it went, or when a scroll moves to show what has focus
         revealing =
-            reveal first.nowFocused first.placed state
+            if first.placed.restored then
+                { state = { state | revealed = first.nowFocused }, moved = False }
+
+            else
+                reveal first.nowFocused first.placed state
 
         again =
             first.nowFocused /= guess || revealing.moved
@@ -288,6 +307,8 @@ drawOnce size screen state focus =
                 , seen = Dict.empty
                 , problems = []
                 , carets = Dict.empty
+                , restored = False
+                , scrolls = []
                 }
 
         order =
@@ -361,7 +382,7 @@ reveal nowFocused placed state =
                             unmoved
 
                         else
-                            { state = setWidget w.scroll (Offset top) { state | revealed = nowFocused }
+                            { state = moveScroll w.scroll top placed.widgets { state | revealed = nowFocused }
                             , moved = True
                             }
 
@@ -369,11 +390,41 @@ reveal nowFocused placed state =
                         unmoved
 
 
+{-| The scroll `id` at another top, kept as it was laid out in `widgets`
+otherwise, its place found from the anchors that frame laid out. -}
+moveScroll : String -> Int -> Dict String Kept -> State msg -> State msg
+moveScroll id top widgets state =
+    when Maybe.map .widget (Dict.get id widgets) is
+        Just (Offset o) ->
+            setWidget id (Offset { o | top = top, place = Just (placeOf top o.anchors o.content) }) state
+
+        _ ->
+            setWidget id (Offset { top = top, width = -1, place = Nothing, given = Nothing, anchors = [], content = 0 }) state
+
+
 finish : { columns : Int, rows : Int } -> Screen msg -> State msg -> Pass msg -> Drawn msg
 finish size screen state pass =
     let
         placed =
             pass.placed
+
+        -- what each told scroll is told, when it is somewhere new
+        telling =
+            Array.foldl
+                (\sc acc ->
+                    when sc.onMove is
+                        Just toMsg ->
+                            if Dict.get sc.id state.reported == Just sc.place then
+                                acc
+
+                            else
+                                { moved = Array.pushLast (toMsg (Position sc.place)) acc.moved, reported = Dict.set sc.id sc.place acc.reported }
+
+                        Nothing ->
+                            acc
+                )
+                { moved = [], reported = state.reported }
+                placed.scrolls
 
         order =
             pass.order
@@ -436,6 +487,8 @@ finish size screen state pass =
                     Nothing ->
                         Nothing
             , revealed = state.revealed
+            , reported = telling.reported
+            , unsent = state.unsent ++ telling.moved
             }
     , buffer = buffer
     , cursor = Maybe.andThen (\id -> Dict.get id placed.carets) nowFocused
@@ -1230,7 +1283,7 @@ barClick context first focusable at bar acc =
         acc
 
 
-placeScroll : State msg -> Context msg -> Rect -> { id : String, keep : Bool, scrollbar : Bool, child : Node msg } -> Acc msg -> Acc msg
+placeScroll : State msg -> Context msg -> Rect -> { id : String, keep : Bool, scrollbar : Bool, at : Maybe Position, onMove : Maybe (Position -> msg), child : Node msg } -> Acc msg -> Acc msg
 placeScroll state context rect s acc =
     let
         claimed =
@@ -1259,67 +1312,200 @@ placeScroll state context rect s acc =
         old =
             if claimed.first then
                 when oldWidget state s.id is
-                    Just (Offset n) ->
-                        n
+                    Just (Offset o) ->
+                        Just o
 
                     _ ->
-                        0
+                        Nothing
 
             else
-                0
+                Nothing
 
-        top =
-            clamp 0 (max 0 (content - rect.height)) old
+        given =
+            Maybe.andThen .given old
+
+        -- a position the program gave anew
+        restoring =
+            claimed.first && s.at /= Nothing && s.at /= given
+
+        -- where to go once the anchors are found: that position, or, at a
+        -- width the content was not wrapped at, where the view was
+        target =
+            if restoring then
+                Maybe.map (\(Position p) -> p) s.at
+
+            else
+                when old is
+                    Just o ->
+                        if o.width /= childWidth then
+                            o.place
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+
+        bottom =
+            max 0 (content - rect.height)
+
+        start =
+            clamp 0 bottom (Maybe.withDefault 0 (Maybe.map .top old))
 
         visible =
             Rect.intersect context.clip rect
 
-        focusable =
-            { id = s.id, chain = context.chain, builtin = ScrollKeys { content = content, view = rect.height, top = top }, within = withinOf context rect }
+        layOut atTop =
+            let
+                focusable =
+                    { id = s.id, chain = context.chain, builtin = ScrollKeys { content = content, view = rect.height, top = atTop }, within = withinOf context rect }
 
-        before =
-            if claimed.first then
-                let
-                    first =
+                before =
+                    if claimed.first then
+                        let
+                            first =
+                                claimed.acc
+                        in
+                        { first | wheels = Array.pushLast { rect = visible, target = WheelWidget focusable } first.wheels }
+
+                    else
                         claimed.acc
-                in
-                { first | wheels = Array.pushLast { rect = visible, target = WheelWidget focusable } first.wheels }
+
+                drawn =
+                    place state
+                        { context
+                            | clip = visible
+                            , path = context.path ++ " > scroll"
+                            , scroller =
+                                if claimed.first then
+                                    Just { id = s.id, origin = rect.y - atTop }
+
+                                else
+                                    context.scroller
+                        }
+                        { x = rect.x, y = rect.y - atTop, width = childWidth, height = content }
+                        s.child
+                        before
+
+                withBar =
+                    if barred then
+                        barClick context claimed.first focusable { column = Rect.right rect - 1, row = rect.y } { content = content, view = rect.height, top = atTop } (scrollbarOps context { column = Rect.right rect - 1, row = rect.y } { content = content, view = rect.height, top = atTop } drawn)
+
+                    else
+                        drawn
+
+                -- this scroll's own anchors, by the row each starts on
+                anchors =
+                    Array.dropFirst (Array.length before.focusables) drawn.focusables
+                        |> Array.mapAndKeepJust
+                            (\f ->
+                                when f.within is
+                                    Just w ->
+                                        if isAnchor f.builtin && w.scroll == s.id then
+                                            Just { id = f.id, from = w.from }
+
+                                        else
+                                            Nothing
+
+                                    Nothing ->
+                                        Nothing
+                            )
+                        |> Array.sortBy .from
+            in
+            { acc = withBar, focusable = focusable, anchors = anchors }
+
+        firstLaid =
+            layOut start
+
+        top =
+            when target is
+                Just p ->
+                    clamp 0 bottom (rowOfPlace p firstLaid.anchors content)
+
+                Nothing ->
+                    start
+
+        laid =
+            if top == start then
+                firstLaid
 
             else
-                claimed.acc
+                layOut top
 
-        drawn =
-            place state
-                { context
-                    | clip = visible
-                    , path = context.path ++ " > scroll"
-                    , scroller =
-                        if claimed.first then
-                            Just { id = s.id, origin = rect.y - top }
-
-                        else
-                            context.scroller
-                }
-                { x = rect.x, y = rect.y - top, width = childWidth, height = content }
-                s.child
-                before
-
-        withBar =
-            if barred then
-                barClick context claimed.first focusable { column = Rect.right rect - 1, row = rect.y } { content = content, view = rect.height, top = top } (scrollbarOps context { column = Rect.right rect - 1, row = rect.y } { content = content, view = rect.height, top = top } drawn)
-
-            else
-                drawn
+        here =
+            placeOf top laid.anchors content
     in
     if claimed.first then
+        let
+            withBar =
+                laid.acc
+        in
         { withBar
-            | focusables = Array.pushLast focusable withBar.focusables
+            | focusables = Array.pushLast laid.focusable withBar.focusables
             , clicks = Array.pushFirst { rect = visible, msg = Nothing, focus = Just s.id, part = Whole } withBar.clicks
-            , widgets = Dict.set s.id { widget = Offset top, keep = s.keep } withBar.widgets
+            , widgets = Dict.set s.id { widget = Offset { top = top, width = childWidth, place = Just here, given = s.at, anchors = laid.anchors, content = content }, keep = s.keep } withBar.widgets
+            , restored = withBar.restored || restoring
+            , scrolls = Array.pushLast { id = s.id, place = here, onMove = s.onMove } withBar.scrolls
         }
 
     else
-        withBar
+        laid.acc
+
+
+{-| The parts a scroll's content is cut into by its anchors: from the
+content's start to the first anchor, and from each anchor to the next or to
+the end. -}
+parts : Array { id : String, from : Int } -> Int -> Array { anchor : Maybe String, from : Int, span : Int }
+parts anchors content =
+    let
+        starts =
+            Array.pushFirst { id = Nothing, from = 0 } (Array.map (\a -> { id = Just a.id, from = a.from }) anchors)
+    in
+    Array.indexedMap
+        (\i a ->
+            let
+                next =
+                    Maybe.withDefault content (Maybe.map .from (Array.get (i + 1) starts))
+            in
+            { anchor = a.id, from = a.from, span = max 1 (next - a.from) }
+        )
+        starts
+
+
+{-| Where a top row is: the last part starting at or above it. -}
+placeOf : Int -> Array { id : String, from : Int } -> Int -> Place
+placeOf top anchors content =
+    when Array.findLast (\p -> p.from <= top) (parts anchors content) is
+        Just found ->
+            { anchor = found.value.anchor, into = top - found.value.from, span = found.value.span, row = top }
+
+        Nothing ->
+            { anchor = Nothing, into = top, span = max 1 content, row = top }
+
+
+{-| The row a place is now: its part's start, and the rows past it scaled
+to the part's height now; the row it was, when its anchor is gone. -}
+rowOfPlace : Place -> Array { id : String, from : Int } -> Int -> Int
+rowOfPlace wanted anchors content =
+    when Array.findFirst (\p -> p.anchor == wanted.anchor) (parts anchors content) is
+        Just found ->
+            let
+                part =
+                    found.value
+
+                into =
+                    if wanted.span > 0 then
+                        wanted.into * part.span // wanted.span
+
+                    else
+                        wanted.into
+            in
+            -- inside the part: the rows past an anchor are fewer than its
+            -- part's, so their share of the part's height now is too
+            part.from + into
+
+        Nothing ->
+            wanted.row
 
 
 placeInput : State msg -> Context msg -> Rect -> Internal.InputConfig msg -> Acc msg -> Acc msg
@@ -1564,9 +1750,20 @@ type alias Handled msg =
     }
 
 
-{-| What the terminal sent, read against the last frame drawn. -}
+{-| What the terminal sent, read against the last frame drawn. Its messages
+come after `onMove`'s for the frames drawn since the event before, so that
+a program knows where its scrolls are before it acts on the event. -}
 handle : Event -> Runtime msg -> Handled msg
-handle event (Runtime state) =
+handle event (Runtime was) =
+    let
+        handled =
+            handleEvent event { was | unsent = [] }
+    in
+    { handled | messages = was.unsent ++ handled.messages }
+
+
+handleEvent : Event -> State msg -> Handled msg
+handleEvent event state =
     let
         nothing =
             { runtime = Runtime state, messages = [], unhandled = Nothing, copied = Nothing }
@@ -2121,7 +2318,7 @@ select id l n state =
 
 scrollTo : String -> { content : Int, view : Int, top : Int } -> Int -> State msg -> Handled msg
 scrollTo id s n state =
-    { runtime = Runtime (setWidget id (Offset (clamp 0 (max 0 (s.content - s.view)) n)) state), messages = [], unhandled = Nothing, copied = Nothing }
+    { runtime = Runtime (moveScroll id (clamp 0 (max 0 (s.content - s.view)) n) state.widgets state), messages = [], unhandled = Nothing, copied = Nothing }
 
 
 handleMouse : Ansi.Event.MouseEvent -> State msg -> Handled msg

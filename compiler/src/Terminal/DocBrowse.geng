@@ -31,7 +31,7 @@ import Ansi.Style as Style exposing (Style)
 import Command
 import Dict exposing (Dict)
 import Docs.Markdown as Markdown
-import TermUi exposing (Screen, Span, Ui)
+import TermUi exposing (Position, Screen, Span, Ui)
 import Terminal.Doc as Doc
 
 
@@ -58,7 +58,11 @@ type alias Model =
     , platform : Maybe String
     , row : Int
     , page : Page
-    , history : Array { page : Page, focus : Maybe String }
+    , history : Array { page : Page, focus : Maybe String, position : Maybe Position }
+    -- where the page's scroll last was, as it was told
+    , position : Maybe Position
+    -- where the page's scroll is to go, given back by Back
+    , at : Maybe Position
     , focus : Maybe String
     , notice : Maybe String
     -- the popup of the page's entries, when it is shown
@@ -96,6 +100,7 @@ type Msg
     | OutlineGo Int
     | OutlineSubmitted
     | OutlineCancelSearch
+    | Moved Position
     | Move Int
     | Quit
 
@@ -146,6 +151,8 @@ init packages name =
             , focus = Just listId
             , notice = Nothing
             , outline = Nothing
+            , position = Nothing
+            , at = Nothing
             , quit = False
             }
     in
@@ -295,6 +302,8 @@ updateOutline msg outline model =
         Quit ->
             { model | quit = True }
 
+        -- the page does not move under the popup but by a width it wraps
+        -- again at, and a position kept from before it is the same place
         _ ->
             model
 
@@ -332,7 +341,8 @@ goToEntry i outline model =
             { model
                 | outline = Nothing
                 , focus = Just (entryId e.name)
-                , history = Array.pushLast { page = model.page, focus = outline.was } model.history
+                , history = Array.pushLast { page = model.page, focus = outline.was, position = model.position } model.history
+                , at = Nothing
                 , notice = Nothing
             }
 
@@ -364,10 +374,13 @@ updatePage msg model =
         Focused id ->
             { model | focus = id, notice = Nothing }
 
+        Moved position ->
+            { model | position = Just position }
+
         Back ->
             when Array.last model.history is
                 Just was ->
-                    { model | page = was.page, focus = was.focus, history = Array.dropLast 1 model.history, notice = Nothing }
+                    { model | page = was.page, focus = was.focus, history = Array.dropLast 1 model.history, at = was.position, position = was.position, notice = Nothing }
 
                 Nothing ->
                     when model.page is
@@ -388,7 +401,7 @@ updatePage msg model =
                          else
                             listId
                         )
-                , history = Array.pushLast { page = model.page, focus = model.focus } model.history
+                , history = Array.pushLast { page = model.page, focus = model.focus, position = model.position } model.history
                 , notice = Nothing
             }
 
@@ -486,7 +499,8 @@ open i model =
             { model
                 | page = Reading listed
                 , focus = Nothing
-                , history = Array.pushLast { page = model.page, focus = model.focus } model.history
+                , history = Array.pushLast { page = model.page, focus = model.focus, position = model.position } model.history
+                , at = Nothing
                 , notice = Nothing
             }
 
@@ -524,7 +538,8 @@ follow target model =
                     { model
                         | page = Reading listed
                         , focus = Maybe.map entryId t.anchor
-                        , history = Array.pushLast { page = model.page, focus = model.focus } model.history
+                        , history = Array.pushLast { page = model.page, focus = model.focus, position = model.position } model.history
+                        , at = Nothing
                         , notice = Nothing
                     }
 
@@ -982,7 +997,8 @@ moduleBody model listed =
                 (Doc.moduleSections m)
     in
     TermUi.scrollbar
-        (TermUi.scroll ("page:" ++ listed.package ++ "/" ++ m.name)
+        (TermUi.scrollAt ("page:" ++ listed.package ++ "/" ++ m.name)
+            { at = model.at, onMove = Just Moved }
             (TermUi.column 1 (Array.map TermUi.fit sections.uis))
         )
 

@@ -7,6 +7,8 @@ module TermUi.Internal exposing
     , ListConfig
     , Node(..)
     , Part
+    , Place
+    , Position(..)
     , Span
     , Ui(..)
     )
@@ -22,6 +24,19 @@ import TermUi.Screen.Layout exposing (Constraint, Direction, Flex)
 
 type Ui msg
     = Ui (Node msg)
+
+
+{-| Where a scroll's view starts, as a place in what it shows rather than a
+row, so that it is the same place when the content wraps again at another
+width: `into` rows past the anchor `anchor` (`Nothing` is the content's
+start), whose part, up to the next anchor, was `span` rows, and the row
+it was, `row`, for when the anchor is not there. -}
+type alias Place =
+    { anchor : Maybe String, into : Int, span : Int, row : Int }
+
+
+type Position
+    = Position Place
 
 
 {-| Text in one style, and the link it is part of. -}
@@ -45,7 +60,7 @@ type Node msg
     | Background { style : Style, child : Node msg }
     | Handled (Handlers msg)
     | ListOf (ListConfig msg)
-    | Scrolled { id : String, keep : Bool, scrollbar : Bool, child : Node msg }
+    | Scrolled { id : String, keep : Bool, scrollbar : Bool, at : Maybe Position, onMove : Maybe (Position -> msg), child : Node msg }
     | Field (InputConfig msg)
 
 
