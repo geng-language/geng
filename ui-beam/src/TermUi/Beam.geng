@@ -29,6 +29,7 @@ import Beam
 import Beam.Terminal
 import Bytes
 import Console
+import Dict
 import Task exposing (Task)
 import TermUi exposing (Program)
 import TermUi.Loop as Loop
@@ -59,4 +60,5 @@ device permission =
     , write = Console.write
     , suspend = Beam.Terminal.suspend permission
     , exit = \code -> Beam.exitWithCode (UInt8.fromInt code)
+    , underTmux = Beam.getEnvironmentVariables |> Task.map (\vars -> Maybe.withDefault "" (Dict.get "TMUX" vars) /= "")
     }

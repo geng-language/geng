@@ -53,6 +53,9 @@ import TermUi.Screen.Render as Render
 - `suspend`: stop the program as a shell's Ctrl-Z does, answering when it
   is continued.
 - `exit`: end the program with a status, never answering.
+- `underTmux`: whether the program runs inside tmux, which `TMUX` being
+  set says; a copy is written for tmux as well then. It is asked at each
+  copy.
 
 -}
 type alias Device event =
@@ -64,6 +67,7 @@ type alias Device event =
     , write : String -> Task Never {}
     , suspend : Task Never {}
     , exit : Int -> Task Never Never
+    , underTmux : Task Never Bool
     }
 
 
@@ -415,21 +419,58 @@ terminalEvents device program source loop events =
                         relaid =
                             relayout program next
                     in
-                    when handled.unhandled is
-                        Just key ->
-                            if isCtrl 'c' key then
-                                interrupt device program relaid
+                    copyOut device handled.copied
+                        |> Task.andThen (\_ -> afterKey device program source relaid rest handled.unhandled)
 
-                            else if isCtrl 'z' key then
-                                device.suspend
-                                    |> Task.andThen (\_ -> resume device program relaid)
-                                    |> Task.andThen (\resumed -> terminalEvents device program source resumed rest)
 
-                            else
-                                terminalEvents device program source relaid rest
+{-| The clipboard set to what an input copied: plain, and under tmux wrapped
+for its passthrough as well, since tmux keeps the plain form only when its
+`set-clipboard` is `on` and passes the wrapped one only when its
+`allow-passthrough` is (`docs/m4-terminal.md` §TU33). Outside tmux the plain
+form alone, since a terminal reads the wrapped one's doubled ESC as escapes. -}
+copyOut : Device (Event msg) -> Maybe String -> Task Never {}
+copyOut device copied =
+    when copied is
+        Just text ->
+            let
+                set =
+                    Osc.setClipboard Osc.SystemClipboard text
+            in
+            device.underTmux
+                |> Task.andThen
+                    (\tmux ->
+                        device.write
+                            (if tmux then
+                                set ++ Osc.tmuxPassthrough set
 
-                        Nothing ->
-                            terminalEvents device program source relaid rest
+                             else
+                                set
+                            )
+                    )
+
+        Nothing ->
+            Task.succeed {}
+
+
+{-| The loop's meaning for a key nothing took: Ctrl-C ends the program,
+Ctrl-Z suspends it. -}
+afterKey : Device (Event msg) -> Program model msg answer -> Source (Event msg) -> Loop model msg -> Array Ansi.Event.Event -> Maybe KeyEvent -> Task Never (After model msg answer)
+afterKey device program source relaid rest unhandled =
+    when unhandled is
+        Just key ->
+            if isCtrl 'c' key then
+                interrupt device program relaid
+
+            else if isCtrl 'z' key then
+                device.suspend
+                    |> Task.andThen (\_ -> resume device program relaid)
+                    |> Task.andThen (\resumed -> terminalEvents device program source resumed rest)
+
+            else
+                terminalEvents device program source relaid rest
+
+        Nothing ->
+            terminalEvents device program source relaid rest
 
 
 isCtrl : Char -> KeyEvent -> Bool

@@ -1244,12 +1244,14 @@ heightFor width node =
 
 
 {-| What `handle` answers: the runtime to keep, the program's messages, in
-order, and the key when nothing took it, which the loop gives its own
-meaning: Ctrl-C ends the program, and Ctrl-Z suspends it. -}
+order, the key when nothing took it, which the loop gives its own
+meaning: Ctrl-C ends the program, and Ctrl-Z suspends it, and the text an
+input's Ctrl-C or Ctrl-X copied, which the loop sets the clipboard to. -}
 type alias Handled msg =
     { runtime : Runtime msg
     , messages : Array msg
     , unhandled : Maybe KeyEvent
+    , copied : Maybe String
     }
 
 
@@ -1258,7 +1260,7 @@ handle : Event -> Runtime msg -> Handled msg
 handle event (Runtime state) =
     let
         nothing =
-            { runtime = Runtime state, messages = [], unhandled = Nothing }
+            { runtime = Runtime state, messages = [], unhandled = Nothing, copied = Nothing }
     in
     when event is
         Key key ->
@@ -1327,12 +1329,12 @@ handleKey key state =
         Nothing ->
             when firstJust key chain is
                 Just msg ->
-                    { runtime = Runtime state, messages = [ msg ], unhandled = Nothing }
+                    { runtime = Runtime state, messages = [ msg ], unhandled = Nothing, copied = Nothing }
 
                 Nothing ->
                     when state.frame.onKey key is
                         Just msg ->
-                            { runtime = Runtime state, messages = [ msg ], unhandled = Nothing }
+                            { runtime = Runtime state, messages = [ msg ], unhandled = Nothing, copied = Nothing }
 
                         Nothing ->
                             if key.key == Tab && not key.mods.ctrl && not key.mods.alt then
@@ -1346,7 +1348,7 @@ handleKey key state =
                                     state
 
                             else
-                                { runtime = Runtime state, messages = [], unhandled = Just key }
+                                { runtime = Runtime state, messages = [], unhandled = Just key, copied = Nothing }
 
 
 firstJust : KeyEvent -> Array (KeyEvent -> Maybe msg) -> Maybe msg
@@ -1419,10 +1421,10 @@ focusTo next state =
             state.frame
     in
     if state.frame.controlled then
-        { runtime = Runtime state, messages = told, unhandled = Nothing }
+        { runtime = Runtime state, messages = told, unhandled = Nothing, copied = Nothing }
 
     else
-        { runtime = Runtime { state | focus = next, frame = { frame | focused = next } }, messages = told, unhandled = Nothing }
+        { runtime = Runtime { state | focus = next, frame = { frame | focused = next } }, messages = told, unhandled = Nothing, copied = Nothing }
 
 
 setWidget : String -> Widget -> State msg -> State msg
@@ -1491,7 +1493,7 @@ builtinKey key entry state =
 
                                     Nothing ->
                                         []
-                            , unhandled = Nothing
+                            , unhandled = Nothing, copied = Nothing
                             }
 
                     else
@@ -1572,10 +1574,30 @@ builtinKey key entry state =
                                     state
                                 )
                         , messages = []
-                        , unhandled = Nothing
+                        , unhandled = Nothing, copied = Nothing
                         }
+                selected =
+                    String.fromArray (Array.slice low high chars)
+
+                copyKey c =
+                    key.key == Character c && key.mods.ctrl && not key.mods.alt && not key.mods.super
             in
-            if key.mods.ctrl || key.mods.alt || key.mods.super then
+            if low < high && copyKey 'c' then
+                Just
+                    { runtime = Runtime (setWidget entry.id (Caret { caret = i.caret, anchor = i.caret, value = i.config.value, start = i.start }) state)
+                    , messages = []
+                    , unhandled = Nothing
+                    , copied = Just selected
+                    }
+
+            else if low < high && copyKey 'x' then
+                let
+                    cut =
+                        edit entry.id i (replaceSelection "" i) state
+                in
+                Just { cut | copied = Just selected }
+
+            else if key.mods.ctrl || key.mods.alt || key.mods.super then
                 Nothing
 
             else
@@ -1608,7 +1630,7 @@ builtinKey key entry state =
                             Just (edit entry.id i { value = String.fromArray (Array.slice 0 (i.caret - 1) chars ++ Array.slice i.caret length chars), caret = i.caret - 1 } state)
 
                         else
-                            Just { runtime = Runtime state, messages = [], unhandled = Nothing }
+                            Just { runtime = Runtime state, messages = [], unhandled = Nothing, copied = Nothing }
 
                     Delete ->
                         if low < high then
@@ -1618,7 +1640,7 @@ builtinKey key entry state =
                             Just (edit entry.id i { value = String.fromArray (Array.slice 0 i.caret chars ++ Array.slice (i.caret + 1) length chars), caret = i.caret } state)
 
                         else
-                            Just { runtime = Runtime state, messages = [], unhandled = Nothing }
+                            Just { runtime = Runtime state, messages = [], unhandled = Nothing, copied = Nothing }
 
                     Enter ->
                         Just
@@ -1630,7 +1652,7 @@ builtinKey key entry state =
 
                                     Nothing ->
                                         []
-                            , unhandled = Nothing
+                            , unhandled = Nothing, copied = Nothing
                             }
 
                     _ ->
@@ -1672,7 +1694,7 @@ edit id i next state =
 
         else
             []
-    , unhandled = Nothing
+    , unhandled = Nothing, copied = Nothing
     }
 
 
@@ -1700,15 +1722,15 @@ select id l n state =
                     0
     in
     if l.config.selected /= Nothing then
-        { runtime = Runtime state, messages = told, unhandled = Nothing }
+        { runtime = Runtime state, messages = told, unhandled = Nothing, copied = Nothing }
 
     else
-        { runtime = Runtime (setWidget id (Highlight { highlight = n, top = top }) state), messages = told, unhandled = Nothing }
+        { runtime = Runtime (setWidget id (Highlight { highlight = n, top = top }) state), messages = told, unhandled = Nothing, copied = Nothing }
 
 
 scrollTo : String -> { content : Int, view : Int, top : Int } -> Int -> State msg -> Handled msg
 scrollTo id s n state =
-    { runtime = Runtime (setWidget id (Offset (clamp 0 (max 0 (s.content - s.view)) n)) state), messages = [], unhandled = Nothing }
+    { runtime = Runtime (setWidget id (Offset (clamp 0 (max 0 (s.content - s.view)) n)) state), messages = [], unhandled = Nothing, copied = Nothing }
 
 
 handleMouse : Ansi.Event.MouseEvent -> State msg -> Handled msg
@@ -1721,7 +1743,7 @@ handleMouse mouse held =
             { held | grab = Nothing }
 
         nothing =
-            { runtime = Runtime state, messages = [], unhandled = Nothing }
+            { runtime = Runtime state, messages = [], unhandled = Nothing, copied = Nothing }
     in
     when mouse.action is
         MousePressed ->
@@ -1749,7 +1771,7 @@ handleMouse mouse held =
                     drag grab at held
 
                 Nothing ->
-                    { runtime = Runtime held, messages = [], unhandled = Nothing }
+                    { runtime = Runtime held, messages = [], unhandled = Nothing, copied = Nothing }
 
         MouseReleased ->
             nothing
@@ -1766,13 +1788,13 @@ press c at state =
                     focusTo (Just id) state
 
                 Nothing ->
-                    { runtime = Runtime state, messages = [], unhandled = Nothing }
+                    { runtime = Runtime state, messages = [], unhandled = Nothing, copied = Nothing }
 
         (Runtime afterFocus) =
             focusing.runtime
 
         unchanged =
-            { runtime = Runtime afterFocus, messages = [], unhandled = Nothing }
+            { runtime = Runtime afterFocus, messages = [], unhandled = Nothing, copied = Nothing }
 
         picked =
             when c.part is
@@ -1788,7 +1810,7 @@ press c at state =
 
                                         Nothing ->
                                             []
-                                , unhandled = Nothing
+                                , unhandled = Nothing, copied = Nothing
                                 }
 
                             else
@@ -1811,7 +1833,7 @@ press c at state =
                                         { afterFocus | grab = Just (Selecting { id = field.focusable.id, anchor = caret }) }
                                     )
                             , messages = []
-                            , unhandled = Nothing
+                            , unhandled = Nothing, copied = Nothing
                             }
 
                         _ ->
@@ -1834,7 +1856,7 @@ press c at state =
                     else
                         { runtime = Runtime { afterFocus | grab = Just (Dragging { id = b.focusable.id, row = at.row, top = b.bar.top }) }
                         , messages = []
-                        , unhandled = Nothing
+                        , unhandled = Nothing, copied = Nothing
                         }
 
                 Whole ->
@@ -1851,7 +1873,7 @@ press c at state =
                     Nothing ->
                         []
                )
-    , unhandled = Nothing
+    , unhandled = Nothing, copied = Nothing
     }
 
 
@@ -1895,7 +1917,7 @@ pageTrack focusable direction state =
             scrollTo focusable.id s (s.top + direction * max 1 (s.view - 1)) state
 
         _ ->
-            { runtime = Runtime state, messages = [], unhandled = Nothing }
+            { runtime = Runtime state, messages = [], unhandled = Nothing, copied = Nothing }
 
 
 {-| A move while a press is held: to the grab, wherever the pointer is,
@@ -1905,7 +1927,7 @@ drag : Grab -> { column : Int, row : Int } -> State msg -> Handled msg
 drag grab at state =
     let
         dropped =
-            { runtime = Runtime { state | grab = Nothing }, messages = [], unhandled = Nothing }
+            { runtime = Runtime { state | grab = Nothing }, messages = [], unhandled = Nothing, copied = Nothing }
     in
     when grab is
         Selecting g ->
@@ -1922,7 +1944,7 @@ drag grab at state =
                                                 state
                                             )
                                     , messages = []
-                                    , unhandled = Nothing
+                                    , unhandled = Nothing, copied = Nothing
                                     }
 
                                 _ ->
@@ -2010,7 +2032,7 @@ listTo id l wanted state =
 
             Nothing ->
                 []
-    , unhandled = Nothing
+    , unhandled = Nothing, copied = Nothing
     }
 
 
@@ -2021,7 +2043,7 @@ wheel : { column : Int, row : Int } -> Int -> State msg -> Handled msg
 wheel at direction state =
     let
         nothing =
-            { runtime = Runtime state, messages = [], unhandled = Nothing }
+            { runtime = Runtime state, messages = [], unhandled = Nothing, copied = Nothing }
     in
     when Maybe.map (\found -> found.value.target) (Array.findLast (\w -> Rect.contains at w.rect) state.frame.wheels) is
         Just (WheelWidget focusable) ->
@@ -2036,7 +2058,7 @@ wheel at direction state =
                     nothing
 
         Just (WheelHandler toMsg) ->
-            { runtime = Runtime state, messages = [ toMsg direction ], unhandled = Nothing }
+            { runtime = Runtime state, messages = [ toMsg direction ], unhandled = Nothing, copied = Nothing }
 
         Just WheelCovered ->
             nothing

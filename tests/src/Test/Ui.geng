@@ -31,6 +31,7 @@ suites =
     , suite "TermUi, focus and keys" focusTests
     , suite "TermUi, widgets" widgetTests
     , suite "TermUi, the mouse" mouseTests
+    , suite "TermUi, copying an input's selection" copyTests
     , suite "TermUi.Loop, on a fake device" loopTests
     ]
 
@@ -121,7 +122,7 @@ size10x3 =
 the view drawn before each event, each message updated, and the frame
 answered after the last. -}
 type alias Sim model =
-    { model : model, runtime : Runtime String, messages : Array String, unhandled : Array KeyEvent, problems : Array String }
+    { model : model, runtime : Runtime String, messages : Array String, unhandled : Array KeyEvent, copied : Array String, problems : Array String }
 
 
 simulate : { columns : Int, rows : Int } -> (String -> model -> model) -> (model -> Screen String) -> model -> Array Event -> Sim model
@@ -146,10 +147,11 @@ simulate size update view model events =
             , runtime = redrawn.runtime
             , messages = sim.messages ++ handled.messages
             , unhandled = sim.unhandled ++ (Maybe.withDefault [] (Maybe.map (\k -> [ k ]) handled.unhandled))
+            , copied = sim.copied ++ (Maybe.withDefault [] (Maybe.map (\t -> [ t ]) handled.copied))
             , problems = sim.problems ++ redrawn.problems
             }
         )
-        { model = model, runtime = first.runtime, messages = [], unhandled = [], problems = first.problems }
+        { model = model, runtime = first.runtime, messages = [], unhandled = [], copied = [], problems = first.problems }
         events
 
 
@@ -777,6 +779,73 @@ typedAfter value events =
     (simulate size10x3 inputUpdate inputView value (events ++ [ typed 'X' ])).model
 
 
+copyTests : Array (Test {})
+copyTests =
+    let
+        abcd =
+            [ typed 'a', typed 'b', typed 'c', typed 'd' ]
+
+        run value events =
+            simulate size10x3 inputUpdate inputView value events
+
+        keys sim =
+            Array.map .key sim.unhandled
+    in
+    [ pure "Ctrl-C in an input copies its selection, keeps the value, and drops the selection, so a second Ctrl-C is the loop's" <| \_ ->
+        let
+            once =
+                run "" (abcd ++ [ withShift Left, withShift Left, ctrl 'c' ])
+
+            twice =
+                run "" (abcd ++ [ withShift Left, withShift Left, ctrl 'c', ctrl 'c' ])
+
+            buffer =
+                (Runtime.draw size10x3 (inputView once.model) once.runtime).buffer
+        in
+        Expect.equal
+            { copied = [ "cd" ], value = "abcd", unhandled = [], styled = Style.plain, twice = { copied = [ "cd" ], unhandled = [ Character 'c' ] } }
+            { copied = once.copied, value = once.model, unhandled = keys once, styled = styleAt 3 0 buffer, twice = { copied = twice.copied, unhandled = keys twice } }
+    , pure "after a copy, typing goes in at the cursor and replaces nothing" <| \_ ->
+        Expect.equal "abXcd" (run "" (abcd ++ [ withShift Left, withShift Left, ctrl 'c', typed 'X' ])).model
+    , pure "Ctrl-X in an input copies its selection and takes it out" <| \_ ->
+        let
+            cut =
+                run "" (abcd ++ [ press Home, withShift Right, ctrl 'x' ])
+        in
+        Expect.equal { copied = [ "a" ], value = "bcd", unhandled = [], last = Just "input bcd" }
+            { copied = cut.copied, value = cut.model, unhandled = keys cut, last = Array.last cut.messages }
+    , pure "Ctrl-C and Ctrl-X with nothing selected copy nothing and are the loop's" <| \_ ->
+        let
+            none =
+                run "" (abcd ++ [ ctrl 'c', ctrl 'x' ])
+
+            empty =
+                run "" [ ctrl 'c' ]
+        in
+        Expect.equal { copied = [], value = "abcd", unhandled = [ Character 'c', Character 'x' ], empty = [ Character 'c' ] }
+            { copied = none.copied ++ empty.copied, value = none.model, unhandled = keys none, empty = keys empty }
+    , pure "a selection made by a drag is copied, wide and multi-byte characters whole" <| \_ ->
+        Expect.equal { dragged = [ "ell" ], wide = [ "a中é" ] }
+            { dragged = (run "hello" [ clickAt 1 0, moveTo 4 0, releaseAt 4 0, ctrl 'c' ]).copied
+            , wide = (run "a中é" [ withShift Home, ctrl 'c' ]).copied
+            }
+    , pure "Ctrl-C with Alt or Super held copies nothing, and the selection stays" <| \_ ->
+        let
+            held mods =
+                Key { key = Character 'c', mods = mods, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+            alt =
+                run "" (abcd ++ [ withShift Left, held { noMods | ctrl = True, alt = True }, typed 'X' ])
+
+            super =
+                run "" (abcd ++ [ withShift Left, held { noMods | ctrl = True, super = True }, typed 'X' ])
+        in
+        Expect.equal { copied = [], values = [ "abcX", "abcX" ] } { copied = alt.copied ++ super.copied, values = [ alt.model, super.model ] }
+    , pure "a selection scrolled out of view is copied whole" <| \_ ->
+        Expect.equal [ "abcdefghijklmno" ] (run "abcdefghijklmno" [ withShift Home, ctrl 'c' ]).copied
+    ]
+
+
 inputMouseTests : Array (Test {})
 inputMouseTests =
     [ pure "a press in an input puts its cursor before the character pressed, and at the end past the value's end" <| \_ ->
@@ -977,6 +1046,7 @@ fakeDevice size script out =
     , write = \text -> Source.emit out (Wrote text)
     , suspend = Source.emit out Suspended
     , exit = \code -> Source.emit out (Exited code) |> Task.andThen (\_ -> forever {})
+    , underTmux = Task.succeed False
     }
 
 
@@ -1210,6 +1280,37 @@ runToExit size script program =
         |> Task.mapError never
 
 
+{-| A program of one input, done when its value ends with a full stop: "ab"
+typed, Shift-Left, Ctrl-C, End, and "." typed. -}
+copyRun : Bool -> Task String { answer : String, outs : Array Out }
+copyRun tmux =
+    let
+        program =
+            { init = { model = "", command = Command.none }
+            , update = \msg value -> { model = inputUpdate msg value, command = Command.none }
+            , view = inputView
+            , done =
+                \value ->
+                    if String.endsWith "." value then
+                        Just value
+
+                    else
+                        Nothing
+            }
+    in
+    Source.new
+        |> Task.andThen
+            (\out ->
+                let
+                    device =
+                        fakeDevice size20x4 [ Typed "ab", Typed "\u{001B}[1;2D", Typed "\u{0003}", Typed "\u{001B}[F", Typed "." ] out
+                in
+                Loop.run { device | underTmux = Task.succeed tmux } program
+                    |> Task.andThen (\answer -> drainOut out [] |> Task.map (\outs -> { answer = answer, outs = outs }))
+            )
+        |> Task.mapError never
+
+
 size20x4 : { columns : Int, rows : Int }
 size20x4 =
     { columns = 20, rows = 4 }
@@ -1217,7 +1318,26 @@ size20x4 =
 
 loopTests : Array (Test {})
 loopTests =
-    [ Test.test "an inline program is drawn below the cursor, keys read together are one frame, a key that changes nothing writes nothing, and done answers with the terminal put back" <| \_ ->
+    [ Test.test "an input's copy sets the clipboard by OSC 52, plain outside tmux" <| \_ ->
+        copyRun False
+            |> Task.map
+                (\r ->
+                    Expect.equal { answer = "ab.", set = True, wrapped = False }
+                        { answer = r.answer
+                        , set = String.contains "\u{001B}]52;c;Yg==\u{001B}\\" (written r.outs)
+                        , wrapped = String.contains "\u{001B}Ptmux;" (written r.outs)
+                        }
+                )
+    , Test.test "under tmux, an input's copy sets the clipboard plain and wrapped for its passthrough" <| \_ ->
+        copyRun True
+            |> Task.map
+                (\r ->
+                    Expect.equal { answer = "ab.", both = True }
+                        { answer = r.answer
+                        , both = String.contains "\u{001B}]52;c;Yg==\u{001B}\\\u{001B}Ptmux;\u{001B}\u{001B}]52;c;Yg==\u{001B}\u{001B}\\\u{001B}\\" (written r.outs)
+                        }
+                )
+    , Test.test "an inline program is drawn below the cursor, keys read together are one frame, a key that changes nothing writes nothing, and done answers with the terminal put back" <| \_ ->
         runToEnd size20x4 [ Typed "\u{001B}[2;1R", Typed "aa", Typed "q" ] (counter { placement = TermUi.Inline 1, mouseAfter = 99, takeCtrlC = False })
             |> Task.map
                 (\r ->

@@ -31,6 +31,7 @@ changes come by `Terminal.onResize`.
 
 import Bytes exposing (Bytes)
 import Console
+import Dict
 import Node
 import Process
 import Source exposing (Source)
@@ -63,6 +64,7 @@ device given =
     , write = Console.write
     , suspend = Terminal.suspend given.terminal.permission
     , exit = \code -> Node.exitWithCode (UInt8.fromInt code)
+    , underTmux = Node.getEnvironmentVariables |> Task.map (\vars -> Maybe.withDefault "" (Dict.get "TMUX" vars) /= "")
     }
 
 

@@ -442,8 +442,16 @@ type, and Left, Right, Home, End, Backspace and Delete. Enter sends
 Shift with Left, Right, Home or End selects, from where the cursor was,
 and the selection is drawn inverse. Typing or a paste replaces what is
 selected, Backspace and Delete remove it, and Left or Right without shift
-puts the cursor at its start or end. A terminal has no clipboard to give a
-program, so the selection is for replacing text, not copying it.
+puts the cursor at its start or end.
+
+Ctrl-C copies what is selected to the clipboard and drops the selection,
+so a second Ctrl-C ends the program as it always does; with nothing
+selected, Ctrl-C is the program's or the loop's. Ctrl-X copies what is
+selected and takes it out. The copy is OSC 52, which most terminals take
+and none answers, so a program cannot tell that it landed. Under tmux it is
+written for tmux too, which keeps it only when its `set-clipboard` is `on`
+or its `allow-passthrough` is; tmux's defaults take neither. A terminal
+has no clipboard to give a program, so pasting is the terminal's own.
 
 With the mouse, a press puts the cursor before the character pressed, or at
 the end past the value's end, and a drag from it selects, also past the

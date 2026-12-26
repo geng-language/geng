@@ -4,7 +4,7 @@ module Test.UiTree exposing (suites)
 `m4-terminal.md` §TU25.6, §TU28).
 
 Each case is a seeded view of every kind of node, a size, and a script of
-keys, clicks and wheel notches, with the view sometimes swapped for another
+keys, Ctrl-C and Ctrl-X among them, clicks, drags and wheel notches, with the view sometimes swapped for another
 part way. The script is run as the loop runs it: each event handled against
 the frame drawn before it, the inputs' values kept as the program's, the
 view drawn again, and the frame rendered over the last into one `vt`. After
@@ -339,7 +339,7 @@ keyEvent k shift text =
 
 stepGenerator : { columns : Int, rows : Int } -> Random.Generator Step
 stepGenerator size =
-    Random.int 0 13
+    Random.int 0 14
         |> Random.andThen
             (\kind ->
                 when kind is
@@ -397,6 +397,9 @@ stepGenerator size =
 
                     11 ->
                         Random.map2 (\x y -> Send (Mouse { action = MouseReleased, button = LeftButton, mods = noMods, x = x, y = y })) (Random.int 0 (size.columns - 1)) (Random.int 0 (size.rows - 1))
+
+                    12 ->
+                        Random.map (\c -> Send (Key { key = Character c, mods = { noMods | ctrl = True }, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing })) (pick [ 'c', 'x' ] 'c')
 
                     _ ->
                         Random.map (\k -> Send (keyEvent k False "")) (pick [ Down, Tab, Right ] Down)

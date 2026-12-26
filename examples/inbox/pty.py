@@ -1,7 +1,8 @@
 """The inbox on a pseudo-terminal, in a tmux of its own (geng-lang
 docs/m4-terminal.md §TU26): both placements, Ctrl-C, Ctrl-Z and `fg`, a
 resize, a paste, a click and a selection typed over, on each runner (§TU27),
-and a drag across the search and one of the list's thumb (§TU29).
+a drag across the search and one of the list's thumb (§TU29), and a copy
+and a cut of the search's selection, read back as a tmux buffer (§TU33).
 
     python3 pty.py BUILT [node] [os] [beam]
 
@@ -138,6 +139,34 @@ def drag_input(k):
         assert 'zz' not in s and 'lunch' in s, s
         keys('Escape'); wait_for('status 0')
     return f
+def buffer():
+    return tm('show-buffer',check=False)
+def copy(k):
+    def f():
+        start(k); wait_for('of 40')
+        # tmux keeps a program's OSC 52 as a buffer only with set-clipboard on;
+        # its default, external, ignores it (m4-terminal.md §TU33.1)
+        tm('set','-g','set-clipboard','on')
+        keys('l','u','n','c','h'); wait_for('6 of 40')
+        keys('S-Home','C-c')             # the selection copied, and dropped
+        end=time.time()+20
+        while buffer()!='lunch' and time.time()<end: time.sleep(0.2)
+        assert buffer()=='lunch', repr(buffer())
+        s=screen()
+        assert 'status' not in s and '6 of 40' in s, s
+        keys('C-c'); wait_for('status 130')  # nothing selected now: the loop's Ctrl-C
+    return f
+def cut(k):
+    def f():
+        start(k); wait_for('of 40')
+        tm('set','-g','set-clipboard','on')
+        keys('z','z','l','u','n','c','h'); wait_for(' 0 of 40')
+        keys('Home','S-Right','S-Right','C-x')
+        s=wait_for('6 of 40')            # zz taken out of the search
+        assert 'zz' not in s and 'lunch' in s, s
+        assert buffer()=='zz', repr(buffer())
+        keys('Escape'); wait_for('status 0')
+    return f
 def drag_thumb(k):
     def f():
         start(k); s=wait_for('of 40')
@@ -164,6 +193,8 @@ for k in ks:
     case(k+' select', select(k))
     case(k+' drag input', drag_input(k))
     case(k+' drag thumb', drag_thumb(k))
+    case(k+' copy', copy(k))
+    case(k+' cut', cut(k))
 for r in results:
     print(r[0],'|',r[1])
     if r[2]: print(r[2])
