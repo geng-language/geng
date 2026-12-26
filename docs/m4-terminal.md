@@ -4394,3 +4394,27 @@ wider terminal keeps the entry the page showed at its top.
   and the width read together, and for the widget to keep its anchors'
   rows, so that a key finds its place at once. The five run again after,
   with the page's `at` and `onMove` taken away, are caught.
+
+## TU44 · The branch's gates before it goes into `main`, 2026-12-26
+
+Every gate but `fmt-fuzz` (no syntax changed on the branch) was run on
+`terminal` at 9254464a9 before merging it into `main`, which has nothing
+the branch lacks. 18 of 20 passed. The two that failed had one cause.
+
+- **`compiler/core-proved` was stale.** §TU40 restored three backticks in
+  `std/core`'s `Random` comment, which changed `core`'s fingerprint, and the
+  fingerprint was not recorded again. So every build checked `core`'s goals
+  itself (§SW49). `refine`, which passed, recorded it again.
+- **`scaling`**: one native build at 64,000 declarations timed out, in a run
+  of 3258 s, against about 1200 s alone. With the fingerprint recorded again
+  and the gate run alone, it passes in 1188 s with no failures.
+- **`simulation`**: 63 of 74. Ten were its five backend recordings and the
+  five front-end builds that replay them. The fingerprint staged every
+  module, and each recording's `command` holds `core`'s sources, `Random`'s
+  three backticks among them, and the manifest and `d.dat` follow from them.
+  The eleventh was the bounded search of "each way a run ends", which ran out
+  of its time before its 729 paths under the full sweep's load (665 runs,
+  then seeds), and passes alone. The five recordings are made again with
+  `backend/record.sh`. A BEAM recording's `.beam` files, escript and `.app`
+  are now OTP 28's, the branch's pin since Dgmk117 (§TU16.7), and `main`'s
+  once this merges (Gilbert, 2026-12-26). `check.sh` compares those by name.
