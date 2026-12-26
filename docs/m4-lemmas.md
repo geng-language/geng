@@ -2348,6 +2348,28 @@ except where it says idle):
   by naming `stepArity`;
 - puritty's `Tmux.Command`: 18 goals, all proved or inferred, in 14 s.
 
+**The suites, after the commit.** `vendor/` was set up in WSL over HTTPS,
+since WSL has no SSH key and `vendor.sh`'s `git@` clone waited at the
+host-key prompt. `npm ci` was run for `compiler-node-cli` and
+`node-websocket`. Then 51/54:
+- the refine suite failed its test that the fold's names are the
+  checker's: `the turns` made them 10, not 9. Now it holds 10, with a test
+  that a program's binder named `the turns` is reported. 319/0 on node,
+  BEAM and native;
+- `core-integration`'s "large concurrent array of tasks", a million 10 ms
+  sleeps in under 2.4 s, took 3.9 s with other suites beside it. Alone it
+  passed twice on the new build, and failed once and passed once on the
+  old (open items);
+- `toml` and `toml-conformance` need `vendor/toml-test`'s files and Go,
+  which this WSL lacks.
+
+**The simulation gate, after the commit**, alone: its five backend
+recordings hold `std/core`'s sources, so `Array.geng`'s change moved them,
+as §LM38's and §LM40's did. `record.sh` recorded them again: the command,
+the staged Core of `core.Array` and the modules staged with it, the
+ownership manifest, the cache file, and what erlc, escript and clang wrote
+from those, 73 files. Then `check.sh` passed all 74 of its checks.
+
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
 **Dbee1** — 2026-12-23, Gilbert. Beelink1, the Windows machine, is a third

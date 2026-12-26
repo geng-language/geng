@@ -11956,6 +11956,13 @@ the way to build the first Geng-written compiler from source.
       `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before
       §LM16. Closed on `proofs` by §LM35: `the callback's answer at
       121:48`.
+- [ ] **Two checks fail on Beelink1's WSL under load** (`m4-lemmas.md`
+      §LM42): `core-integration`'s million 10 ms sleeps must end in 2.4 s,
+      and took 3.9 s with other suites beside it. The simulation gate's
+      `each way a run ends` has a 6-second search budget, and covered 473
+      of its 729 paths with two refine runs beside it. Each passes alone.
+      A bound that scales with the machine, or a count of paths rather than
+      seconds, would hold anywhere.
 - [ ] **Two `resolve` cases wrap their path where the recording machine
       did** (`m4-lemmas.md` §LM42): `package-name-mismatch` and
       `workspace-unversioned` fail in WSL on Beelink1. The report is

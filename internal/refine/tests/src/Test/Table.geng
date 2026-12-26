@@ -28,10 +28,11 @@ suites =
         , tearDown = Test.noTearDown
         , tests =
             [ pure "names each position in its row's role" <| \_ -> Check.elementTableMisused |> Expect.equal []
-            , pure "the fold's names are all the checker's" <| \_ -> Array.length Check.foldNames |> Expect.equal 9
+            , pure "the fold's names are all the checker's" <| \_ -> Array.length Check.foldNames |> Expect.equal 10
             , named "a program's names are its own" (lam [ "x", "acc" ] (let_ "y" (var "x") (var "acc"))) []
             , named "a variable with a space" (lam [ "x" ] (var "an element")) [ "an element" ]
             , named "an unused lambda binder with a space" (lam [ "the folded value" ] (var "y")) [ "the folded value" ]
+            , named "a binder named as a fold's turns" (lam [ "the turns" ] (var "y")) [ "the turns" ]
             , named "a let's binder with a space" (let_ "the index" (var "x") (var "x")) [ "the index" ]
             , named "a pattern's binder with a space" (case_ (var "m") (PVar (binder "a key")) (var "x")) [ "a key" ]
             , named "an as-pattern's binder with a space" (case_ (var "m") (PAs { binder = binder "a value", pattern = PWild }) (var "x")) [ "a value" ]
