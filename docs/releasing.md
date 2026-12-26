@@ -5838,5 +5838,39 @@ What is on the branch, in order:
    `corpus/refine/semver/`, and moves three recorded outputs by that space.
    Gates: `docs.py` 81 passed, `refine.py -f semver` 17 of 17, `own.py -f
    semver` 4 of 4.
+9. **Dgmk134, five faults of 0.1.0's package commands.** nene found them on
+   the `compiler` branch (Dnene225 there), where they are fixed together
+   with the compiler's port; the patch is the five alone, on top of item 8.
+   - **`validate` approved a first version that `make` refuses**, one with
+     an ownership violation and a refinement goal of its own. A first
+     version's ownership stage is under `own/`, and `refuseNewVersion`
+     looked only under `new/`, which is there only when there is a version
+     to compare with. It now looks under `own/` when nothing is under
+     `new/`. Case: `corpus/refine/package/ownership`.
+   - **`bump` moved to a version already published**: with 1.0.0 and 1.1.0
+     out and a checkout of 1.0.0, a MINOR change wrote 1.1.0. It now refuses
+     with `VERSION ALREADY PUBLISHED`, naming the latest version. `validate`
+     is unchanged, since it is also run on a version already tagged. Case:
+     `corpus/refine/semver/already-published`, whose MINOR change is an
+     instance gained (item 8); `refine.py` reads its `published.txt`. Stock
+     Gren does the same, and it is not filed.
+   - **Texts named `geng bump` and `geng diff`**, which do not exist, in
+     `bump`'s question and `validate`'s and `diff`'s refusals. This moves the
+     semver cases' `versions.txt`.
+   - **Two package commands at once could stop each other** with `CANNOT
+     CHECK OWNERSHIP`: the ownership checker wrote each record through a
+     temporary file named after its stage's directory, always `old`, `new`
+     or `own` for `diff`, `bump`, `validate` and `generate docs`. It writes
+     through `Terminal.WriteWhole` now, which takes a random name. On nene,
+     12 `package diff` at once for 3 rounds failed 18 of 36 times before and
+     none after; no case holds it.
+   - **A raw control character made invalid JSON** in a source map and in
+     `--report=json`. `Json/Encode.hs` writes `\u0001`. Case:
+     `corpus/docs/reject/report-control-character`, and `docs.py` reads every
+     refused fixture's JSON report.
+
+   Gates: `docs.py` 82 passed, `refine.py -f semver` 18 of 18, `-f package`
+   6 of 6, `own.py -f semver` 4 of 4, as on nene. The two commands at once
+   were not tried again here.
 
 The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.

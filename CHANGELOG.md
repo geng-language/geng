@@ -21,6 +21,16 @@ Each release's notes, with what it adds and what it breaks, are in
   a MAJOR change, not a PATCH, and a type given another parameter is MAJOR.
 - Packages: `docs.json` keeps a class method's own constraint, and stays
   valid JSON when a doc comment has a control character.
+- Packages: `geng package validate` refuses a first version with an
+  ownership violation, as `geng make` does, also when it has a refinement
+  goal.
+- Packages: `geng package bump` refuses to move to a version already
+  published.
+- Packages: two package commands at once no longer stop each other with
+  `CANNOT CHECK OWNERSHIP`.
+- Packages: messages name `geng package bump` and `geng package diff`.
+- All targets: a source map and a JSON report stay valid JSON when the source
+  has a control character.
 
 ## 0.1.0
 
