@@ -133,7 +133,7 @@ letRec home ty sp binds body made =
                             acc
 
                         else
-                            Array.foldl (\b inner -> Set.union inner (Walk.freeLocals b.value)) acc (partBinds other)
+                            Array.foldl (\b inner -> Set.union (Walk.freeLocals b.value) inner) acc (partBinds other)
                     )
                     Set.empty
                     parts
@@ -147,7 +147,7 @@ letRec home ty sp binds body made =
 
                     Cyclic ms ->
                         if isTaken part then
-                            group home ty sp ms (Set.union used (neededOutside part)) acc.expr acc.state
+                            group home ty sp ms (Set.union (neededOutside part) used) acc.expr acc.state
 
                         else
                             { state = acc.state, expr = node (Core.ELetRec { binds = ms, body = acc.expr }) }
@@ -213,28 +213,28 @@ onlyTailCalls members inTail hidden e =
                     inner False hidden a.fn && Array.all (inner False hidden) a.args
 
         Core.ELam l ->
-            inner False (Set.union hidden (binderNames l.binders)) l.body
+            inner False (Set.union (binderNames l.binders) hidden) l.body
 
         Core.ELet l ->
             Array.all (\b -> inner False hidden b.value) l.binds
-                && inner inTail (Set.union hidden (bindNames l.binds)) l.body
+                && inner inTail (Set.union (bindNames l.binds) hidden) l.body
 
         Core.ELetRec l ->
             let
                 hidden2 =
-                    Set.union hidden (bindNames l.binds)
+                    Set.union (bindNames l.binds) hidden
             in
             Array.all (\b -> inner False hidden2 b.value) l.binds && inner inTail hidden2 l.body
 
         Core.EJoin j ->
             let
                 hidden2 =
-                    Set.union hidden (bindNames j.binds)
+                    Set.union (bindNames j.binds) hidden
 
                 joinBody v =
                     when v.node is
                         Core.ELam l ->
-                            inner inTail (Set.union hidden2 (binderNames l.binders)) l.body
+                            inner inTail (Set.union (binderNames l.binders) hidden2) l.body
 
                         _ ->
                             inner False hidden2 v
@@ -243,7 +243,7 @@ onlyTailCalls members inTail hidden e =
 
         Core.ECase c ->
             inner False hidden c.scrutinee
-                && Array.all (\alt -> inner inTail (Set.union hidden (Walk.patternNames alt.pattern)) alt.body) c.alts
+                && Array.all (\alt -> inner inTail (Set.union (Walk.patternNames alt.pattern) hidden) alt.body) c.alts
                 && (when c.fallback is
                         Just f ->
                             inner inTail hidden f
@@ -525,20 +525,20 @@ retarget members call hidden e =
                     e
 
         Core.ELet l ->
-            node (Core.ELet { binds = l.binds, body = recur (Set.union hidden (bindNames l.binds)) l.body })
+            node (Core.ELet { binds = l.binds, body = recur (Set.union (bindNames l.binds) hidden) l.body })
 
         Core.ELetRec l ->
-            node (Core.ELetRec { binds = l.binds, body = recur (Set.union hidden (bindNames l.binds)) l.body })
+            node (Core.ELetRec { binds = l.binds, body = recur (Set.union (bindNames l.binds) hidden) l.body })
 
         Core.EJoin j ->
             let
                 hidden2 =
-                    Set.union hidden (bindNames j.binds)
+                    Set.union (bindNames j.binds) hidden
 
                 joinValue v =
                     when v.node is
                         Core.ELam l ->
-                            { v | node = Core.ELam { binders = l.binders, body = recur (Set.union hidden2 (binderNames l.binders)) l.body } }
+                            { v | node = Core.ELam { binders = l.binders, body = recur (Set.union (binderNames l.binders) hidden2) l.body } }
 
                         _ ->
                             v
@@ -549,7 +549,7 @@ retarget members call hidden e =
             node
                 (Core.ECase
                     { scrutinee = c.scrutinee
-                    , alts = Array.map (\alt -> { pattern = alt.pattern, body = recur (Set.union hidden (Walk.patternNames alt.pattern)) alt.body }) c.alts
+                    , alts = Array.map (\alt -> { pattern = alt.pattern, body = recur (Set.union (Walk.patternNames alt.pattern) hidden) alt.body }) c.alts
                     , fallback = Maybe.map (recur hidden) c.fallback
                     }
                 )

@@ -163,14 +163,14 @@ freeVars t =
             Set.singleton v
 
         Core.TCon c ->
-            Array.foldl (\a acc -> Set.union acc (freeVars a)) Set.empty c.args
+            Array.foldl (\a acc -> Set.union (freeVars a) acc) Set.empty c.args
 
         Core.TFun f ->
-            Array.foldl (\a acc -> Set.union acc (freeVars a)) (freeVars f.result) f.args
+            Array.foldl (\a acc -> Set.union (freeVars a) acc) (freeVars f.result) f.args
 
         Core.TRecord r ->
             Array.foldl
-                (\f acc -> Set.union acc (freeVars f.type_))
+                (\f acc -> Set.union (freeVars f.type_) acc)
                 (when r.row is
                     Just row ->
                         Set.singleton row

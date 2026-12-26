@@ -719,9 +719,9 @@ def doc_kept() -> list[str]:
     """`geng doc` keeps the standard library's lookup for an install and
     answers from it (geng-doc.md §DC28, Dnene180): in a copy of an install's
     layout around this tree's standard library, outside a project and in an
-    application of no dependencies, the first run asks the binary and keeps
-    its answer, and the second gives the same answer from it; a backend that
-    changed is asked again; and the tree's own standard library, which is
+    application of no dependencies, the first run asks the compiler and keeps
+    its answer, and the second gives the same answer from it; a compiler that
+    changed, the binary or the front end in Geng, is asked again; and the tree's own standard library, which is
     not an install's, keeps nothing."""
     import tempfile
 
@@ -732,6 +732,7 @@ def doc_kept() -> list[str]:
         (lib / "bin").mkdir(parents=True)
         (lib / "std").symlink_to(REPO / "std")
         shutil.copy2(env()["GENG_BIN"], lib / "bin" / "geng-backend")
+        shutil.copy2(FORK / "app", lib / "bin" / "app")
         (lib / "SOURCES").write_text(".\tthe tree\n")
         (lib / "VERSION").write_text(toolchain_version() + "\n")
         home = tmp / "home"
@@ -743,7 +744,8 @@ def doc_kept() -> list[str]:
         installed = {**env(), "NO_COLOR": "1", "GENG_HOME": str(home), "GENG_BIN": str(lib / "bin" / "geng-backend"), "GENG_STD": str(lib / "std")}
 
         def doc(cwd: Path, e: dict[str, str], *args: str) -> str:
-            p = subprocess.run(["node", str(FORK / "app"), "doc", *args], cwd=cwd, env=e, capture_output=True, text=True,
+            app = lib / "bin" / "app" if e is installed else FORK / "app"
+            p = subprocess.run(["node", str(app), "doc", *args], cwd=cwd, env=e, capture_output=True, text=True,
                                stdin=subprocess.DEVNULL, timeout=300)
             return f"exit {p.returncode}\n{p.stdout}{p.stderr}"
 
@@ -763,14 +765,14 @@ def doc_kept() -> list[str]:
                 problems.append(f"{where.name}: an installed answer differs from the tree's:\n{second[:300]}")
         if list((tmp / "plain").rglob("standard-*.json")):
             problems.append("the tree's own standard library kept a lookup")
-        backend = lib / "bin" / "geng-backend"
-        changed = backend.stat().st_mtime + 10
-        os.utime(backend, (changed, changed))
+        compiler = lib / "bin" / ("app" if env().get("GENG_FRONT", os.environ.get("GENG_FRONT")) == "geng" else "geng-backend")
+        changed = compiler.stat().st_mtime + 10
+        os.utime(compiler, (changed, changed))
         stamp = next(home.rglob("standard-all.json")).read_bytes().split(b"\n", 1)[0]
         doc(outside, installed, "Array.get")
         after = next(home.rglob("standard-all.json")).read_bytes().split(b"\n", 1)[0]
         if after == stamp:
-            problems.append("a backend that changed was not asked again")
+            problems.append("a compiler that changed was not asked again")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return problems

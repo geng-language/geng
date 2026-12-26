@@ -261,7 +261,7 @@ writtenParams modules =
                 (\d acc ->
                     let
                         handedHere =
-                            Array.foldl (\n inner -> Set.union inner (d.group n)) Set.empty (handedTo known d.body)
+                            Array.foldl (\n inner -> Set.union (d.group n) inner) Set.empty (handedTo known d.body)
 
                         found =
                             Array.indexedMap (\i p -> { i = i, p = p }) d.ps
@@ -443,7 +443,7 @@ readsAfterWrite known body0 =
             aliases body0
 
         consume names handed_ =
-            Array.foldl (\n acc -> Set.union acc (group n)) handed_ names
+            Array.foldl (\n acc -> Set.union (group n) acc) handed_ names
 
         without ps handed_ =
             Array.foldl (\b acc -> Set.remove b.name acc) handed_ ps
@@ -556,7 +556,7 @@ readsAfterWrite known body0 =
                                    )
                     in
                     { problems = w.problems ++ Array.mapAndFlatten .problems branches
-                    , after = Array.foldl (\b acc -> Set.union acc b.after) Set.empty branches
+                    , after = Array.foldl (\b acc -> Set.union b.after acc) Set.empty branches
                     , jumps = Array.foldl (\b acc -> unionJumps acc b.jumps) w.jumps branches
                     }
 
@@ -612,7 +612,7 @@ readsAfterWrite known body0 =
                                 |> Dict.keepIf (\k _ -> Basics.not (Set.member k names))
                     in
                     { problems = w.problems ++ Array.mapAndFlatten .problems joined
-                    , after = Array.foldl (\x acc -> Set.union acc x.after) w.after joined
+                    , after = Array.foldl (\x acc -> Set.union x.after acc) w.after joined
                     , jumps = outer
                     }
 

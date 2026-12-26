@@ -2025,7 +2025,7 @@ refine : Env -> Array Named -> Res w { refinements : Array Can.Refinement, unrea
 refine env given =
     let
         named =
-            distinctAliasNames env.signatures (Dict.keys env.vars) given
+            distinctAliasNames env.signatures env.vars given
     in
     checkDuplicates named
         |> R.andThen (\_ -> R.traverse checkTaken named)
@@ -2218,7 +2218,7 @@ renamePredicate from to region e =
     }
 
 
-distinctAliasNames : Array Can.Enclosing -> Array String -> Array Named -> Array Named
+distinctAliasNames : Array Can.Enclosing -> Dict String v -> Array Named -> Array Named
 distinctAliasNames enclosing values named =
     let
         written =
@@ -2232,7 +2232,6 @@ distinctAliasNames enclosing values named =
                 )
                 named
                 ++ Array.map (\e -> e.name.value) enclosing
-                ++ values
 
         fresh taken base =
             let
@@ -2244,7 +2243,8 @@ distinctAliasNames enclosing values named =
                         base ++ String.fromInt i
 
                 search i =
-                    if Array.member (numbered i) taken then
+                    -- `values` is every name in scope, asked and not listed
+                    if Array.member (numbered i) taken || Dict.member (numbered i) values then
                         search (i + 1)
 
                     else

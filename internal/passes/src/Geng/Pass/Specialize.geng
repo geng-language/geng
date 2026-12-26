@@ -1074,13 +1074,13 @@ typeVariables t =
             Set.singleton n
 
         Core.TCon c ->
-            Array.foldl (\a acc -> Set.union acc (typeVariables a)) Set.empty c.args
+            Array.foldl (\a acc -> Set.union (typeVariables a) acc) Set.empty c.args
 
         Core.TFun f ->
-            Array.foldl (\a acc -> Set.union acc (typeVariables a)) (typeVariables f.result) f.args
+            Array.foldl (\a acc -> Set.union (typeVariables a) acc) (typeVariables f.result) f.args
 
         Core.TRecord r ->
-            Array.foldl (\fld acc -> Set.union acc (typeVariables fld.type_))
+            Array.foldl (\fld acc -> Set.union (typeVariables fld.type_) acc)
                 (when r.row is
                     Just row ->
                         Set.singleton row
@@ -1334,7 +1334,7 @@ scope known gens tys recursive givenBinds givenBody e =
                 Array.keepIf (\b -> Dict.member b.binder.name locals) rewritten
 
             used held =
-                Array.foldl (\v acc -> Set.union acc (Walk.freeLocals v)) Set.empty (Array.pushFirst body2 (Array.map .value (plain ++ copies ++ held)))
+                Array.foldl (\v acc -> Set.union (Walk.freeLocals v) acc) Set.empty (Array.pushFirst body2 (Array.map .value (plain ++ copies ++ held)))
 
             keep held =
                 let

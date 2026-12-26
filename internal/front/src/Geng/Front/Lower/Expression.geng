@@ -678,7 +678,9 @@ literal env nid sp tipe argName value =
 call : Env -> Can.Expr -> Array Can.Expr -> Core.Node
 call env func args =
     let
-        plain =
+        -- A function: a value here would lower a constructor's arguments
+        -- before the branch below lowers them, twice at every level (§SH76).
+        plain _ =
             Core.EApp { fn = expr env func, args = Array.map (expr env) args }
 
         todo home =
@@ -687,7 +689,7 @@ call env func args =
                     todoCall env func.id func.region home first rest
 
                 Nothing ->
-                    plain
+                    plain {}
     in
     when func.value is
         Can.VarDebug v ->
@@ -695,24 +697,24 @@ call env func args =
                 todo v.home
 
             else
-                plain
+                plain {}
 
         Can.VarTopLevel v ->
             if sameModule v.home (core "Debug") && v.name == "todo" then
                 todo v.home
 
             else
-                plain
+                plain {}
 
         Can.VarCtor v ->
             if arity (typeOf env func.id) == Array.length args then
                 Core.ECtor { name = qual v.home v.name, tag = UInt32.fromInt v.index, args = Array.map (expr env) args }
 
             else
-                plain
+                plain {}
 
         _ ->
-            plain
+            plain {}
 
 
 todoCall : Env -> Int -> Can.Region -> Can.ModuleName -> Can.Expr -> Array Can.Expr -> Core.Node

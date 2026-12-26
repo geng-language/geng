@@ -148,7 +148,7 @@ observable output. Twenty-three gates in all, each with its section in
 | `beam` | the BEAM runtime, linker, prims, `-file` rows and `dialyzer` |
 | `embed` | every pure case as a host library, from C and Go |
 | `scaling` | how instructions and bytes grow over three sizes (D726) |
-| `simulation` | `harness/simulation/check.sh`: seeds, faults, `geng simulate`'s search and replay, the front end against a recorded backend |
+| `simulation` | `harness/simulation/check.sh`: seeds, faults, `geng simulate`'s search and replay, `geng make` itself with `erlc`, `escript` and `clang` recorded |
 | `stage0` | the compiler built cold from the pinned release, stage 0, and stage 3 is stage 2 byte for byte |
 | `js` | the JavaScript backend in Geng writes the binary's JavaScript byte for byte, every shape, dev and `--optimize` |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |

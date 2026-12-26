@@ -984,3 +984,10 @@ to 21.1, not flagged under the two-step rule; node as before. The gate
 runs about 10 s more of points. Judging the probe's native series on its
 allocated bytes alone would have held the copying and dropped the
 collector's instructions, which the gates count; it is not done.
+
+## SG15 · The front end and passes counted in a native driver (2026-12-26, on nene)
+
+`front` and `passes` counted the Haskell binary's bytes (D728), and
+`native-bin` the same in a native build. The front end and the passes are in
+Geng now, so a native driver of both is counted in their place, and `native-bin`
+is `native-passes`: `m4-self-host.md` §SH76, Dnene227, Dnene231.

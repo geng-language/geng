@@ -388,14 +388,15 @@ usefulRows rows =
                                 else
                                     usefulRows split.untested
                         in
-                        Dict.foldl (\name these acc -> Set.union acc (group name these)) defaults split.tested
+                        -- a union costs its first set, so what is gathered goes second
+                        Dict.foldl (\name these acc -> Set.union (group name these) acc) defaults split.tested
 
                     Just (Literal _) ->
                         let
                             split =
                                 splitRows litHead rows
                         in
-                        Dict.foldl (\_ these acc -> Set.union acc (usefulRows (mergeByIndex these split.untested))) (usefulRows split.untested) split.tested
+                        Dict.foldl (\_ these acc -> Set.union (usefulRows (mergeByIndex these split.untested)) acc) (usefulRows split.untested) split.tested
 
                     Just (Array _) ->
                         let
@@ -404,12 +405,13 @@ usefulRows rows =
                         in
                         Dict.foldl
                             (\len these acc ->
-                                Set.union acc
+                                Set.union
                                     (usefulRows
                                         (mergeByIndex these
                                             (Array.map (\r -> { r | row = Array.prepend (Array.repeat (String.toInt len |> Maybe.withDefault 0) Anything) r.row }) split.untested)
                                         )
                                     )
+                                    acc
                             )
                             (usefulRows split.untested)
                             split.tested

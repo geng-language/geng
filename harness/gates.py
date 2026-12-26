@@ -102,7 +102,7 @@ GATES = {
     "embed": ["embed.py"],
     "scaling": ["scaling.py"],
     # harness/simulation/check.sh: the simulation build and `geng simulate`
-    # beyond what a corpus case can hold (m4-simulation.md §SM12-§SM24;
+    # beyond what a corpus case can hold (m4-simulation.md §SM12-§SM28;
     # releasing.md Dgmk93).
     "simulation": ["simulation.py"],
     # The bootstrap from the released compiler compiler/stage0.env pins:

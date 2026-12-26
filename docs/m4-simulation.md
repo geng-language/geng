@@ -1,7 +1,8 @@
 # Survey: deterministic simulation of `Task` programs
 
 Status: **finished 2026-12-10, Gilbert agreeing; what would reopen it is
-§SM26.** Its history: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
+§SM26.** **Since §SM28 the simulated compiler is the whole of it, and the
+recorded backend of §SM22 to §SM24 is gone.** Its history: **surveyed 2026-12-09 on gmktec7; Concuerror measured on the
 Saloon the same day (§SM8); Gilbert answered §SM7: JavaScript first
 (Dgmk60), and every path as well as seeds (Dgmk61, §SM9). §SM8's two
 fixes built (§SM10, Dgmk62). Every path by replay measured (§SM11);
@@ -1666,3 +1667,32 @@ clients that make them, are still §SM26's.
   gives for real.
 - The front end builds with `--simulate` again, and the 6 checks pass.
 
+## SM28 · The compiler itself, with no recorded backend (2026-12-26, on nene)
+
+Dnene228 (`m4-self-host.md` §SH73). The recorded backend stood in for the
+Haskell binary. The front end is in Geng now, so `geng make` under simulation
+is the compiler whole: it parses, checks and compiles the project and `core`
+in the simulated file system, from its command line to its program.
+
+- **What went:** the stand-in for the binary, the three recordings that were
+  only its, its parts of the other two, and `record-backend.py`.
+- **What stays:** `erlc`, `escript` and `clang`, which are not ours. Each run
+  replays the recorded run with the same arguments (`Recorded.tools`).
+  `record-tool.py` records them and `record.sh PROJECT OUT` makes a recording,
+  through the front end. `check.sh` still records both again and compares.
+  The recordings are 1.1 MB, where they were 17 MB.
+- **The simulations are the same six.** `check.sh` now compiles them once and
+  runs them all, "a build a fault broke does not stop the next" among them,
+  which it had left out. A run of `clang` with an argument nobody recorded
+  fails, as a stale command did.
+
+**What it found on its first run.** With no `GENG_BIN`, every build ended at
+"Compiler backend not found": the command line looked for the binary before
+anything else, though nothing would start it. It does not look any more. And
+"geng make refuses a call it cannot show" passed through that, since it asked
+only for exit status 1. It now corrects the call and builds again, which has to
+succeed.
+
+A run costs more than a replay did, since each compiles `core` from nothing.
+The search gets through fewer orders in its 20 s: a fault late in a build is
+reached by a longer `--budget`, not by this gate.

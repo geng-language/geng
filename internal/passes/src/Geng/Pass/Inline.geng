@@ -535,14 +535,14 @@ isJust m =
 
 unionsFree : Array Expr -> Set String
 unionsFree es =
-    Array.foldl (\e acc -> Set.union acc (Walk.freeLocals e)) Set.empty es
+    Array.foldl (\e acc -> Set.union (Walk.freeLocals e) acc) Set.empty es
 
 
 {-| What the branches and the fallback of a case name from outside it. -}
 altsFree : Array Alt -> Maybe Expr -> Set String
 altsFree alts fallback =
     Array.foldl
-        (\alt acc -> Set.union acc (Set.diff (Walk.freeLocals alt.body) (Walk.patternNames alt.pattern)))
+        (\alt acc -> Set.union (Set.diff (Walk.freeLocals alt.body) (Walk.patternNames alt.pattern)) acc)
         (when fallback is
             Just f ->
                 Walk.freeLocals f
@@ -2623,7 +2623,7 @@ caseOfCase outer scrut alts fallback =
                     Array.map (\l -> choice alts fallback l.leaf) found
 
                 bound =
-                    Array.foldl (\l acc -> Set.union acc l.names) Set.empty found
+                    Array.foldl (\l acc -> Set.union l.names acc) Set.empty found
 
                 copies =
                     Array.foldl

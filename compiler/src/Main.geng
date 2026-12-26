@@ -261,8 +261,14 @@ start env =
                 , envVars = envVars
                 }
         in
-        FileSystem.checkAccess fsPermission [] backendPath
-            |> Task.andThen (parseUserArgs context)
+        (if frontInGeng context then
+            -- nothing starts the binary, so it need not be there (§SH76)
+            parseUserArgs context backendPath
+
+         else
+            FileSystem.checkAccess fsPermission [] backendPath
+                |> Task.andThen (parseUserArgs context)
+        )
             |> Task.onError
                 (\_ ->
                     WebStream.Log.line context.stderr
@@ -2129,31 +2135,42 @@ withLookup context compilerPath json respond =
                     )
 
         fromKept outputStream =
-            Task.await (Terminal.DocCache.key context.fsPermission { corePath = context.corePath, backendPath = context.backendPath }) <| \maybeKey ->
             Task.await
-                (when maybeKey is
-                    Just _ ->
-                        keptLabel
+                (Terminal.DocCache.key context.fsPermission
+                    { corePath = context.corePath
+                    , compilerPath =
+                        if frontInGeng context then
+                            context.pathFromString context.script
 
-                    Nothing ->
-                        Task.succeed Nothing
+                        else
+                            context.backendPath
+                    }
                 ) <|
-                \maybeLabel ->
-                    when { k = maybeKey, l = maybeLabel } is
-                        { k = Just keyText, l = Just { label, inProject } } ->
-                            Terminal.DocCache.read context.fsPermission context.cacheRoot label keyText
-                                |> Task.andThen
-                                    (\kept ->
-                                        when kept is
-                                            Just text ->
-                                                answer { direct = [], inProject = inProject } text
+                \maybeKey ->
+                    Task.await
+                        (when maybeKey is
+                            Just _ ->
+                                keptLabel
 
-                                            Nothing ->
-                                                asked (Just { label = label, keyText = keyText }) outputStream
-                                    )
+                            Nothing ->
+                                Task.succeed Nothing
+                        ) <|
+                        \maybeLabel ->
+                            when { k = maybeKey, l = maybeLabel } is
+                                { k = Just keyText, l = Just { label, inProject } } ->
+                                    Terminal.DocCache.read context.fsPermission context.cacheRoot label keyText
+                                        |> Task.andThen
+                                            (\kept ->
+                                                when kept is
+                                                    Just text ->
+                                                        answer { direct = [], inProject = inProject } text
 
-                        _ ->
-                            asked Nothing outputStream
+                                                    Nothing ->
+                                                        asked (Just { label = label, keyText = keyText }) outputStream
+                                            )
+
+                                _ ->
+                                    asked Nothing outputStream
 
         asked keep outputStream =
             resolveOrCore outputStream

@@ -1,11 +1,10 @@
 module Simulations exposing (main)
 
 {-| `geng make` under simulation, from its command line to its end
-(geng-lang m4-simulation.md §SM23, Dgmk67): the compiler's front end, with
-its backend worker's requests served on its own thread, building a project
-in the simulated file system, with a recording of the real backend binary as
-its stand-in (`Recorded`). The refinement and ownership checks run on the
-recording's stage, as they do on the real one's.
+(geng-lang m4-simulation.md §SM23, §SM28): the compiler itself, its worker's
+requests served on its own thread, building a project and `core` in the
+simulated file system. Only `erlc`, `escript` and `clang` are not simulated:
+`Recorded` stands in for them.
 -}
 
 import Bytes
@@ -25,33 +24,27 @@ work =
     "/home/simulation/work"
 
 
-backendPath : String
-backendPath =
-    "/geng/bin/geng"
-
-
 {-| A simulation of `geng make Main --output=out.js` in a project, which the
-host directory `projects/<name>` seeds, with the recording
-`recordings/<name>` as the backend; `check` is given its exit status.
+host directory `projects/<name>` seeds; `check` is given its exit status.
 -}
 make : FileSystem.Permission -> String -> String -> (Int -> Task String {}) -> Simulation.Simulation
 make fs title name check =
-    makeTo "out.js" fs title name check
+    makeWith "out.js" fs title name [] check
 
 
-{-| `make`, with the output named. -}
+{-| `make`, with the output named, and the programs it runs replaying
+`recordings/<name>`. -}
 makeTo : String -> FileSystem.Permission -> String -> String -> (Int -> Task String {}) -> Simulation.Simulation
 makeTo output fs title name check =
     makeWith output fs title name [ name ] check
 
 
-{-| `makeTo`, with the recordings the backend and the tools may replay. -}
+{-| `makeTo`, with the recordings the programs may replay. -}
 makeWith : String -> FileSystem.Permission -> String -> String -> Array String -> (Int -> Task String {}) -> Simulation.Simulation
 makeWith output fs title name names check =
     let
         places =
-            { program = backendPath
-            , recordings = Array.map (\n -> "recordings/" ++ n) names
+            { recordings = Array.map (\n -> "recordings/" ++ n) names
             , project = work
             , core = "/geng/std/core"
             , cache = "/home/simulation/.cache"
@@ -60,21 +53,18 @@ makeWith output fs title name names check =
     Simulation.task title (build output fs |> Task.andThen check)
         |> Simulation.withFiles ("projects/" ++ name) work
         |> Simulation.withFiles "std-core" "/geng/std/core"
-        |> Simulation.withFiles "bin" "/geng/bin"
         -- GENG_CC names the compiler the recordings ran, which the simulated
         -- world has on no PATH, so a native build does not search for one
         -- (releasing.md Dgmk84); harness/native.py checks the search.
         |> Simulation.withEnvironment
-            (Dict.singleton "GENG_BIN" backendPath
-                |> Dict.set "GENG_STD" "/geng/std"
+            (Dict.singleton "GENG_STD" "/geng/std"
+                |> Dict.set "GENG_FRONT" "geng"
                 |> Dict.set "GENG_CC" "clang"
             )
-        |> Simulation.withPrograms (Array.pushFirst (Recorded.backend fs places) (Recorded.tools fs places))
+        |> Simulation.withPrograms (Recorded.tools fs places)
 
 
-{-| The front end's `main`, given the command line. The backend it starts is
-`/geng/bin/geng`, an empty file there for the front end to find, which the
-stand-in answers for. -}
+{-| The command line's `main`, given its arguments. -}
 build : String -> FileSystem.Permission -> Task String Int
 build output fs =
     Node.getEnvironment
@@ -166,7 +156,7 @@ main =
                         fs
                         "a refused BEAM build keeps the last good one"
                         "hello-beam"
-                        [ "hello-beam", "refused-beam" ]
+                        [ "hello-beam" ]
                         (\status ->
                             expect "the first build's exit status" "0" (String.fromInt status)
                                 |> Task.andThen (\_ -> FileSystem.readFile fs (Path.fromPosixString (work ++ "/app")) |> Task.mapError FileSystem.errorToString)
@@ -208,6 +198,12 @@ main =
                             expect "the exit status" "1" (String.fromInt status)
                                 |> Task.andThen (\_ -> exists fs (work ++ "/out.js"))
                                 |> Task.andThen (\b -> expect "out.js is written" "no" (yes b))
+                                -- with the call corrected it builds, so the
+                                -- call is what was refused
+                                |> Task.andThen (\_ -> read fs (work ++ "/src/Main.geng"))
+                                |> Task.andThen (\source -> FileSystem.writeFile fs (Bytes.fromString (String.replace "halve 0" "halve 4" source)) (Path.fromPosixString (work ++ "/src/Main.geng")) |> Task.mapError FileSystem.errorToString)
+                                |> Task.andThen (\_ -> build "out.js" fs)
+                                |> Task.andThen (\again -> expect "the corrected build's exit status" "0" (String.fromInt again))
                                 |> Task.andThen (\_ -> noStage fs)
                         )
                     ]

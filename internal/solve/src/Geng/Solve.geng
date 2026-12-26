@@ -615,7 +615,7 @@ solve env rank pools constraint w =
                         headerVars rank pools l.header 0 Dict.empty state1
 
                     newEnv =
-                        Dict.union env locals.vars
+                        extended env locals.vars
 
                     state2 =
                         solve newEnv rank pools l.bodyCon locals.w
@@ -658,6 +658,23 @@ headerVars rank pools header i acc w =
                     typeToVariable rank pools entry.tipe w
             in
             headerVars rank pools header (i + 1) (Dict.set entry.name one.var acc) one.w
+
+
+{-| The environment and a `let`'s names, one it has already kept. It costs the
+`let`'s names: `Dict.union env vars` would set every name in scope again at
+each `let`. -}
+extended : Dict String v -> Dict String v -> Dict String v
+extended env vars =
+    Dict.foldl
+        (\name var acc ->
+            if Dict.member name acc then
+                acc
+
+            else
+                Dict.set name var acc
+        )
+        env
+        vars
 
 
 occursAll : Array T.HeaderEntry -> Dict String Var -> Int -> (taken w : W) -> W
@@ -760,7 +777,7 @@ solveLet restricted env rank pools l w =
             { before | mark = finalMark, errors = Array.prepend before.errors reported }
 
         newEnv =
-            Dict.union env locals.vars
+            extended env locals.vars
 
         bodied =
             solve newEnv rank nextPools l.bodyCon { emptied.w | store = tooGeneral.store, st = tempState }

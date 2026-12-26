@@ -10269,6 +10269,12 @@ through libxcb; a grid of immutable rows takes `ls`-like output at about
       inside Q0's column (`m4-unique-questions.md`), within 0.1 s of an
       arena that never frees on six programs of eight. Measure if that
       column grows.
+- [ ] **Eight steep steps in the compiler's own front end and passes**
+      (`m4-self-host.md` §SH76, Dnene231, 2026-12-26). `scaling` holds each as
+      expected: a call of thousands of arguments (front and passes), a type,
+      lambdas, parentheses or records nested hundreds deep, and an update of
+      thousands of fields. None is a shape people write at those sizes. Reopen
+      one when a real program meets it.
 - [ ] **`scaling`'s `library/dict-ops` is unstable on the BEAM**
       (`m4-unique.md` §UQ14, 2026-10-25): on most runs one operation or
       another (`any`, `findFirst`, `build`, `update`) is flagged with a first

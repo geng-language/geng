@@ -181,7 +181,7 @@ refusal : Program -> Aliases -> Maybe (Set String) -> Expr -> Maybe String
 refusal p al moving e =
     let
         crossesAffine others =
-            Basics.not (Set.isEmpty (Set.intersect (affineRoots p al e) (Set.foldl (\o acc -> Set.union acc (rootsOf al o)) Set.empty others)))
+            Basics.not (Set.isEmpty (Set.intersect (affineRoots p al e) (Set.foldl (\o acc -> Set.union (rootsOf al o) acc) Set.empty others)))
 
         crossesWrite others =
             Basics.not (Set.isEmpty (Set.intersect (Set.intersect (Walk.freeLocals e) p.written) others))
@@ -232,7 +232,7 @@ affineRoots p al e =
     Array.foldl
         (\v acc ->
             if Affine.mayHoldBy p.affine v.type_ then
-                Set.union acc (rootsOf al v.name)
+                Set.union (rootsOf al v.name) acc
 
             else
                 acc

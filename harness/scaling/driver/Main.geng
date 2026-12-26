@@ -1,0 +1,238 @@
+module Main exposing (main)
+
+{-| What `harness/scaling.py` counts of the compiler's front end and Core
+passes (geng-lang `docs/m4-self-host.md` §SH76, Dnene227): the packages the
+command line builds with, in a native executable, whose instructions and bytes
+repeat from run to run as node's do not.
+
+`SCALING_STAGE` says what it does:
+
+  - `front`: the command in the file `SCALING_COMMAND`, as the command line
+    writes it, built with its dependencies' cache in `SCALING_HOME` and its own
+    in `SCALING_PROJECT`; then `program.corepb` and `files.txt`, a line for
+    each module's Core, beside that cache. With `SCALING_CHECKS` both
+    checkers walk the program too, as they do before a build's passes.
+  - `passes`: the Core those name, read, and the passes the program's target
+    runs. What they answer is counted and not written.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+import Geng.Front.Build as Build
+import Geng.Front.Command as Command
+import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Make as Make
+import Geng.Own.Check as Own
+import Geng.Pass as Pass
+import Geng.Refine.Check as Refine
+import Json.Decode as Decode
+import Os.Directory as Directory
+import Os.Env
+import Os.Error
+import Os.File as File
+import Os.Path as Path
+import Set
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.await Os.Env.getEnvironmentVariables <| \vars ->
+    Task.await File.initialize <| \fs ->
+        let
+            named name =
+                Dict.get name vars |> Maybe.withDefault ""
+
+            project =
+                named "SCALING_PROJECT"
+        in
+        (if named "SCALING_STAGE" == "passes" then
+            passes fs project
+
+         else
+            front fs { command = named "SCALING_COMMAND", home = named "SCALING_HOME", project = project, checks = named "SCALING_CHECKS" /= "" }
+        )
+            |> Task.onError
+                (\problem ->
+                    Console.writeErr (problem ++ "\n")
+                        |> Task.andThen (\_ -> Os.Env.setExitCode 1)
+                )
+
+
+front : File.Permission -> { command : String, home : String, project : String, checks : Bool } -> Task String {}
+front fs given =
+    Task.await (read fs given.command) <| \data ->
+        when Decode.decodeString Command.command (Bytes.toString data |> Maybe.withDefault "") is
+            Err e ->
+                Task.fail (Decode.errorToString e)
+
+            Ok c ->
+                let
+                    io =
+                        builderIo fs
+
+                    packages =
+                        Command.packages c
+
+                    prints =
+                        FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies)
+                in
+                Task.await (Dependencies.build io given.home packages prints) <| \built ->
+                    let
+                        project =
+                            Command.project { cache = given.project } c (Dependencies.exposedInterfaces c.outline.direct built)
+                    in
+                    Task.await (Build.build io project) <| \outcome ->
+                        if outcome.cycle /= Nothing || not (Array.isEmpty outcome.errors) then
+                            Task.fail "the program does not compile"
+
+                        else
+                            Task.await (own fs given.project outcome) <| \modules ->
+                                let
+                                    cores =
+                                        Array.map .core modules
+
+                                    whole =
+                                        Make.whole { optimize = c.optimize }
+                                            { package = project.package
+                                            , roots = project.roots
+                                            , target = c.outline.target
+                                            , platform = project.platform
+                                            , simulate = c.simulate
+                                            , cores = cores
+                                            }
+                                in
+                                Task.await (io.write (given.project ++ "/program.corepb") (Wire.writeProgram whole)) <| \_ ->
+                                Task.await (io.write (given.project ++ "/files.txt") (Bytes.fromString (String.join "\n" (Array.map .path modules ++ dependencyFiles built)))) <| \_ ->
+                                    if given.checks then
+                                        Task.await (Array.map (readCore fs) (dependencyFiles built) |> Task.sequence) <| \others ->
+                                            Console.write (checked (cores ++ others))
+
+                                    else
+                                        Console.write (String.fromInt (Array.length modules) ++ " modules\n")
+
+
+{-| What both checkers find, as a build asks them. -}
+checked : Array Core.Module -> String
+checked cores =
+    let
+        lines =
+            Own.check cores
+
+        goals =
+            Refine.checkWith { recording = False, everyModule = False, explain = False, fallbacks = False }
+                (\name -> name.package /= "core")
+                cores
+    in
+    String.fromInt (Array.length lines) ++ " lines of ownership, " ++ String.fromInt (Array.length goals.goals) ++ " goals\n"
+
+
+{-| Each module of the project, from the file the build wrote. -}
+own : File.Permission -> String -> Build.Outcome -> Task String (Array { path : String, core : Core.Module })
+own fs cache outcome =
+    let
+        one name =
+            let
+                path =
+                    cache ++ "/" ++ name ++ ".core.pb"
+            in
+            readCore fs path |> Task.map (\core -> { path = path, core = core })
+    in
+    Dict.foldl
+        (\name result acc ->
+            when result is
+                Build.Fresh _ ->
+                    Array.pushLast (one name) acc
+
+                Build.Cached ->
+                    Array.pushLast (one name) acc
+
+                _ ->
+                    acc
+        )
+        []
+        outcome.modules
+        |> Task.sequence
+
+
+dependencyFiles : Dict String (Result Dependencies.Failure Dependencies.Artifacts) -> Array String
+dependencyFiles built =
+    Dict.foldl
+        (\_ result acc ->
+            when result is
+                Ok artifacts ->
+                    acc ++ Array.map (\f -> artifacts.directory ++ "/" ++ f.name ++ ".core.pb") artifacts.facts
+
+                Err _ ->
+                    acc
+        )
+        []
+        built
+
+
+passes : File.Permission -> String -> Task String {}
+passes fs project =
+    Task.await (read fs (project ++ "/program.corepb")) <| \bytes ->
+    Task.await (read fs (project ++ "/files.txt")) <| \listing ->
+    Task.await
+        (Bytes.toString listing
+            |> Maybe.withDefault ""
+            |> String.split "\n"
+            |> Array.map (readCore fs)
+            |> Task.sequence
+        ) <|
+        \cores ->
+            when Wire.readProgram bytes is
+                Err e ->
+                    Task.fail (Wire.errorToString e)
+
+                Ok program ->
+                    when Pass.run (Pass.defaults program.target) (Set.fromArray []) program cores is
+                        Err why ->
+                            Task.fail why
+
+                        Ok result ->
+                            Console.write (String.fromInt (Array.length result.modules) ++ " modules\n")
+
+
+-- FILES
+
+
+builderIo : File.Permission -> Build.Io
+builderIo fs =
+    { read = \path -> read fs path |> Task.map Just |> Task.onError (\_ -> Task.succeed Nothing)
+    , write =
+        \path bytes ->
+            Task.await (Directory.createAll fs (Path.fromString (parentOf path)) |> Task.mapError Os.Error.toString) <| \_ ->
+                File.writeFile fs bytes (Path.fromString path)
+                    |> Task.mapError Os.Error.toString
+                    |> Task.map (\_ -> {})
+    , remove = \path -> File.remove fs (Path.fromString path) |> Task.map (\_ -> {}) |> Task.onError (\_ -> Task.succeed {})
+    , compiled = \_ -> Task.succeed {}
+    }
+
+
+parentOf : String -> String
+parentOf path =
+    String.split "/" path |> Array.dropLast 1 |> String.join "/"
+
+
+read : File.Permission -> String -> Task String Bytes
+read fs path =
+    File.readFile fs (Path.fromString path)
+        |> Task.mapError (\e -> path ++ ": " ++ Os.Error.toString e)
+
+
+readCore : File.Permission -> String -> Task String Core.Module
+readCore fs path =
+    Task.await (read fs path) <| \bytes ->
+        when Wire.read bytes is
+            Ok core ->
+                Task.succeed core
+
+            Err e ->
+                Task.fail (path ++ ": " ++ Wire.errorToString e)

@@ -1911,7 +1911,7 @@ freeIn e =
             Set.fromArray (Array.map .name bs)
 
         unionAll es =
-            Array.foldl (\x acc -> Set.union acc (freeIn x)) Set.empty es
+            Array.foldl (\x acc -> Set.union (freeIn x) acc) Set.empty es
     in
     when e.node is
         Core.EVar n ->
@@ -1934,7 +1934,7 @@ freeIn e =
 
         Core.ECase c ->
             Array.foldl
-                (\alt acc -> Set.union acc (Set.diff (freeIn alt.body) (patternBinders alt.pattern)))
+                (\alt acc -> Set.union (Set.diff (freeIn alt.body) (patternBinders alt.pattern)) acc)
                 (Set.union (freeIn c.scrutinee)
                     (when c.fallback is
                         Just fb ->
@@ -1982,12 +1982,12 @@ boundIn e =
                                 |> Set.fromArray
 
                         Core.ECase c ->
-                            Array.foldl (\alt acc -> Set.union acc (patternBinders alt.pattern)) Set.empty c.alts
+                            Array.foldl (\alt acc -> Set.union (patternBinders alt.pattern) acc) Set.empty c.alts
 
                         _ ->
                             Set.empty
             in
-            Array.foldl (\c acc -> Set.union acc (boundIn c)) here (children e)
+            Array.foldl (\c acc -> Set.union (boundIn c) acc) here (children e)
 
 
 varTypes : Core.Expr -> Dict String Core.Type
@@ -2013,13 +2013,13 @@ patternBinders pattern =
             Set.empty
 
         Core.PCtor c ->
-            Array.foldl (\p acc -> Set.union acc (patternBinders p)) Set.empty c.args
+            Array.foldl (\p acc -> Set.union (patternBinders p) acc) Set.empty c.args
 
         Core.PRecord r ->
-            Array.foldl (\f acc -> Set.union acc (patternBinders f.pattern)) Set.empty r.fields
+            Array.foldl (\f acc -> Set.union (patternBinders f.pattern) acc) Set.empty r.fields
 
         Core.PArray a ->
-            Array.foldl (\p acc -> Set.union acc (patternBinders p))
+            Array.foldl (\p acc -> Set.union (patternBinders p) acc)
                 (when a.tail is
                     Just t ->
                         Set.singleton t.name

@@ -28,13 +28,20 @@ type alias Answer =
 
 
 {-| The store, the variables made so far in their order made, the pairs being
-unified (the Haskell's list, read from its end) and how deep. -}
+unified, the innermost first, and how deep. -}
 type alias U =
     { store : UF.Store
     , vars : Array Var
-    , inProgress : Array { a : Var, b : Var }
+    , inProgress : Pairs
     , depth : Int
     }
+
+
+{-| A linked list: every level of a type keeps the pairs outside it for the
+levels after, and an array of them would be copied at each (§SH76). -}
+type Pairs
+    = NoPairs
+    | Pair { a : Var, b : Var, outside : Pairs }
 
 
 type alias Step =
@@ -47,7 +54,7 @@ unify : Var -> Var -> (taken store : UF.Store) -> Answer
 unify v1 v2 store =
     let
         done =
-            guardedUnify v1 v2 { store = store, vars = [], inProgress = [], depth = 0 }
+            guardedUnify v1 v2 { store = store, vars = [], inProgress = NoPairs, depth = 0 }
     in
     if done.ok then
         { store = done.u.store, vars = done.u.vars, error = Nothing }
@@ -140,7 +147,7 @@ guardedUnify left right u =
 
         again =
             if Bitwise.and u.depth (u.depth - 1) == 0 then
-                anyMeets left right u.inProgress 0 u.store
+                anyMeets left right u.inProgress u.store
 
             else
                 False
@@ -160,7 +167,7 @@ guardedUnify left right u =
                 { first = left, firstDesc = UF.get left u.store, second = right, secondDesc = UF.get right u.store }
 
             inner =
-                actuallyUnify c { u | inProgress = Array.pushLast { a = left, b = right } u.inProgress, depth = u.depth + 1 }
+                actuallyUnify c { u | inProgress = Pair { a = left, b = right, outside = u.inProgress }, depth = u.depth + 1 }
         in
         if inner.ok then
             let
@@ -173,16 +180,14 @@ guardedUnify left right u =
             inner
 
 
-{-| `anyM (meets left right) inProgress`: the Haskell's list is read from the
-front, which is this array's end; which pair answers first changes nothing,
-as the answer is the same. -}
-anyMeets : Var -> Var -> Array { a : Var, b : Var } -> Int -> UF.Store -> Bool
-anyMeets left right pairs i store =
-    when Array.get i pairs is
-        Nothing ->
+{-| `anyM (meets left right) inProgress`. -}
+anyMeets : Var -> Var -> Pairs -> UF.Store -> Bool
+anyMeets left right pairs store =
+    when pairs is
+        NoPairs ->
             False
 
-        Just pair ->
+        Pair pair ->
             if
                 (UF.equivalent left pair.a store && UF.equivalent right pair.b store)
                     || (UF.equivalent left pair.b store && UF.equivalent right pair.a store)
@@ -190,7 +195,7 @@ anyMeets left right pairs i store =
                 True
 
             else
-                anyMeets left right pairs (i + 1) store
+                anyMeets left right pair.outside store
 
 
 subUnify : Var -> Var -> (taken u : U) -> Step

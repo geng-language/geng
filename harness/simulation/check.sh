@@ -6,8 +6,7 @@
 # is refused; geng simulate's search, report and replay (§SM14); and node's
 # file system simulated answers as the real one does (§SM15); and the compiler's
 # front end, a real program, under simulation (§SM19); and faults (§SM21);
-# stand-ins that talk, a host's files, and geng make with a recorded backend
-# (§SM23).
+# stand-ins that talk, a host's files, and geng make itself (§SM23, §SM28).
 # Prints what failed; exit status 1 if anything did.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -162,27 +161,29 @@ PY
 want "the simulation guide's example reports what the page shows" "$(cat "$work/guide/shown.txt")" "$(cd "$work/guide" && geng simulate Main --budget=2 2>&1)"
 want "and the replay it gives fails again" "Found by replaying the choices 0.0.0, and the task failed: the count is 1, not 2" "$(cd "$work/guide" && geng simulate Main --name="two bumps count two" --replay=0.0.0 2>&1 | grep '^Found by')"
 
-# geng make from its command line (§SM23, Dgmk67): the front end, its
-# worker's requests served on its own thread, with a recording of the real
-# backend as the stand-in. The recordings must be what the backend and the
-# front end make now; the checker refuses the refused project in the
-# simulation as in the recording; and a project the recording was not made
-# from is refused as stale.
+# geng make from its command line (§SM23, §SM28): the compiler itself, its
+# worker's requests served on its own thread, with nothing of it stood in for.
+# erlc, escript and clang replay recordings, which must be what those programs
+# do for the front end now.
 ln -sfn "$R/std/core" "$work/backend/std-core"
-# BEAM and native builds replay erlc, escript and clang as well, and a
-# refused BEAM build leaves the last good one (§SM24).
-for p in hello refused hello-beam refused-beam hello-native; do
-    case $p in hello|refused) output=out.js ;; *) output=app ;; esac
-    "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p" "$output"
+for p in hello-beam hello-native; do
+    "$here/backend/record.sh" "$here/backend/projects/$p" "$work/recorded-$p"
     # erlc does not always compile geng_rt.erl to the same bytes (OTP 27;
     # erlang/otp#11748, closed since), so a BEAM recording's .beam files and
     # the escript that holds them, and the .app and .app.src whose geng_build
     # is a hash of them, are compared by name, not content.
-    want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
+    want "the recording of $p is what the programs do now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
 done
-for name in "geng make builds a program" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
-    want "the front end: $name" "$name: passed" "$(cd "$work/backend" && geng simulate Simulations --name="$name" --budget=15 2>&1 | grep -F "$name:" | sed 's/, .*//')"
+# A program the front end runs with arguments nobody recorded is refused. In
+# a copy, so that both can be built at once.
+cp -r "$work/backend" "$work/stale"
+echo "-unrecorded" >> "$work/stale/recordings/hello-native/0/arguments"
+(cd "$work/stale" && geng simulate Simulations --name="geng make builds a native program" --budget=4 >"$work/stale.txt" 2>&1) &
+made=$(cd "$work/backend" && geng simulate Simulations --budget=20 2>&1); status=$?
+wait
+for name in "geng make builds a program" "a build a fault broke does not stop the next" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
+    want "the front end: $name" "$name: passed" "$(echo "$made" | grep -F "$name:" | sed 's/, .*//')"
 done
-sed -i 's/hello\\n/hello there\\n/' "$work/backend/projects/hello/src/Main.geng"
-want "a recording of another project is refused" "the command is not the one recorded, from character 541" "$(cd "$work/backend" && geng simulate Simulations --name="geng make builds a program" --budget=4 2>&1 | grep -o 'the command is not the one recorded, from character [0-9]*')"
+want "and geng make's simulations pass, status 0" "0" "$status"
+want "a run nothing recorded is refused" "nothing recorded runs clang" "$(grep -o 'nothing recorded runs clang' "$work/stale.txt" | head -1)"
 exit $failed

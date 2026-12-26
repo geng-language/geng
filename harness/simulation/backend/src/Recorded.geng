@@ -1,28 +1,14 @@
-module Recorded exposing (Places, backend, tools)
+module Recorded exposing (Places, tools)
 
-{-| The backend binary as a stand-in that replays a recording of the real one
-(geng-lang m4-simulation.md §SM23, Dgmk67), which `record.sh` made: the
-command it was given, its stage, its output before and after its stage line,
-the answer it was given there, its errors, its exit status, and the files it
-wrote in the project.
+{-| A BEAM build's `erlc` and `escript`, and a native build's `clang`, as
+stand-ins that replay a recording of the real ones (geng-lang
+m4-simulation.md §SM28), which `record.sh` made: each run replays the recorded
+run of that program with the same arguments, the recording's paths put back as
+the simulation's, and a run with arguments nothing recorded fails the
+simulation.
 
-It reads the command, and fails the simulation unless it is the one recorded,
-with the recording's paths put back as the simulation's: a recording made
-before the front end changed what it sends is stale, and replaying it would
-pass a build nothing checked. Held (`GENG_REFINE_HOLD`), it writes the stage
-where `GENG_REFINE_STAGE` says, and its output to the stage line, and waits
-for the answer, which must be the recorded one, since what follows it is.
-Told `stop`, it ends, as the real one does; told `go`, it writes the project's
-files and the rest of its output, and ends with the recorded status.
-
-A write that fails, under a fault, ends it with status 1 and the failure on
-its errors, as a backend that cannot write its output stops.
-
-A BEAM build's `erlc` and `escript`, and a native build's `clang`, are
-stand-ins too (`tools`, §SM24): each
-run replays the recorded run of that program with the same arguments, the
-recording's paths put back as the simulation's, and a run with arguments
-nothing recorded fails the simulation.
+A write that fails, under a fault, ends the program with status 1 and the
+failure on its errors.
 -}
 
 import Bytes exposing (Bytes)
@@ -31,29 +17,18 @@ import FileSystem
 import FileSystem.Path as Path
 import Simulation
 import Task exposing (Task)
-import WebStream
 
 
 {-| Where the simulation has what the recording names: the project, `core`,
-the cache directory (`XDG_CACHE_HOME`'s place), and the recordings on the
-host, any of which a run may be.
+the cache directory (`XDG_CACHE_HOME`'s place), and the recordings on the host,
+any of which a run may be.
 -}
 type alias Places =
-    { program : String
-    , recordings : Array String
+    { recordings : Array String
     , project : String
     , core : String
     , cache : String
     }
-
-
-backend : FileSystem.Permission -> Places -> Simulation.Program
-backend fs places =
-    Simulation.programTalking places.program
-        (\talking ->
-            loadAll places
-                |> Task.andThen (\recordings -> replay fs places talking recordings)
-        )
 
 
 {-| Each recording, by the path of each of its files. -}
@@ -73,18 +48,14 @@ loadAll places =
 
 
 {-| The recording's names for the simulation's paths, both ways. -}
-placeholders : Places -> { stage : String, handoff : String } -> { toRecorded : String -> String, fromRecorded : String -> String }
-placeholders places dirs =
+placeholders : Places -> { toRecorded : String -> String, fromRecorded : String -> String }
+placeholders places =
     let
         names =
             [ { name = "@PROJECT@", value = places.project }
             , { name = "@CORE@", value = places.core }
             , { name = "@CACHE@", value = places.cache }
-            , { name = "@STAGE@", value = dirs.stage }
-            , { name = "@HANDOFF@", value = dirs.handoff }
-            , { name = "@BACKEND@", value = "0.0.0-geng.simulated" }
             ]
-                |> Array.keepIf (\n -> n.value /= "")
     in
     { toRecorded = \given -> Array.foldl (\n acc -> String.replace n.value n.name acc) given names
     , fromRecorded = \given -> Array.foldl (\n acc -> String.replace n.name n.value acc) given names
@@ -107,13 +78,13 @@ tool fs places name =
                     (\recordings ->
                         let
                             names =
-                                placeholders places { stage = "", handoff = "" }
+                                placeholders places
 
                             given =
                                 Array.map names.toRecorded started.arguments
 
                             recordedIn recording n file =
-                                Dict.get ("tools/" ++ String.fromInt n ++ "/" ++ file) recording |> Maybe.map text
+                                Dict.get (String.fromInt n ++ "/" ++ file) recording |> Maybe.map text
 
                             find recording n =
                                 when recordedIn recording n "program" is
@@ -149,7 +120,7 @@ tool fs places name =
                                     recorded =
                                         recordedIn recording
                                 in
-                                writeTree fs names.fromRecorded ("tools/" ++ String.fromInt n ++ "/written/") started.directory recording
+                                writeTree fs names.fromRecorded (String.fromInt n ++ "/written/") started.directory recording
                                     |> Task.map
                                         (\wrote ->
                                             when wrote is
@@ -170,104 +141,6 @@ tool fs places name =
 text : Bytes -> String
 text bytes =
     Bytes.toString bytes |> Maybe.withDefault ""
-
-
-replay : FileSystem.Permission -> Places -> Simulation.Talking -> Array (Dict String Bytes) -> Task String Simulation.Ran
-replay fs places talking recordings =
-    let
-        stage =
-            Dict.get "GENG_REFINE_STAGE" talking.environment |> Maybe.withDefault ""
-
-        -- where a JavaScript build's binary leaves the stage and the
-        -- request for the front end (geng-lang m4-self-host.md §SH17)
-        handoff =
-            Dict.get "GENG_JS_HANDOFF" talking.environment |> Maybe.withDefault ""
-
-        toRecorded =
-            (placeholders places { stage = stage, handoff = handoff }).toRecorded
-
-        fromRecorded =
-            (placeholders places { stage = stage, handoff = handoff }).fromRecorded
-
-        recordedIn recording name =
-            Dict.get name recording |> Maybe.map text |> Maybe.withDefault ""
-    in
-    readLine talking.input ""
-        |> Task.andThen
-            (\command ->
-                when Array.findFirst (\r -> recordedIn r "command" == toRecorded command) recordings is
-                    Just { value } ->
-                        Task.succeed value
-
-                    Nothing ->
-                        same "the command" (Array.first recordings |> Maybe.map (\r -> recordedIn r "command") |> Maybe.withDefault "") (toRecorded command)
-                            |> Task.map (\_ -> Dict.empty)
-            )
-        |> Task.andThen (\recording -> replayOne fs fromRecorded talking { stage = stage, handoff = handoff } places (recordedIn recording) recording)
-
-
-{-| The run of one recording, whose command was the one given. -}
-replayOne : FileSystem.Permission -> (String -> String) -> Simulation.Talking -> { stage : String, handoff : String } -> Places -> (String -> String) -> Dict String Bytes -> Task String Simulation.Ran
-replayOne fs fromRecorded talking dirs places recorded recording =
-    let
-        say stream given =
-            if given == "" then
-                Task.succeed {}
-
-            else
-                WebStream.write (Bytes.fromString (fromRecorded given)) stream
-                    |> Task.map (\_ -> {})
-                    |> Task.mapError (\e -> "writing: " ++ WebStream.errorToString e)
-
-        ran code errors =
-            { exitCode = code, output = Bytes.empty, errors = Bytes.fromString errors, milliseconds = 10 }
-
-        andThenWrite next wrote =
-            when wrote is
-                Err _ ->
-                    Task.succeed wrote
-
-                Ok {} ->
-                    next
-    in
-    (if Dict.get "GENG_REFINE_HOLD" talking.environment /= Just "1" then
-        Task.fail "the backend was not held, and the recording was"
-
-     else
-        writeTree fs fromRecorded "written-held/" places.project recording
-            |> Task.andThen (andThenWrite (writeTree fs fromRecorded "stage/" dirs.stage recording))
-    )
-        |> Task.andThen
-            (\wrote ->
-                when wrote is
-                    Err problem ->
-                        Task.succeed (Err problem)
-
-                    Ok {} ->
-                        say talking.output (recorded "before")
-                            |> Task.andThen (\_ -> readLine talking.input "")
-                            |> Task.andThen (\answer -> same "the answer to the stage line" (recorded "answer") answer)
-                            |> Task.andThen
-                                (\_ ->
-                                    if recorded "answer" == "go\n" then
-                                        writeTree fs fromRecorded "written/" places.project recording
-                                            |> Task.andThen (andThenWrite (writeTree fs fromRecorded "handoff/" dirs.handoff recording))
-
-                                    else
-                                        Task.succeed (Ok {})
-                                )
-            )
-        |> Task.andThen
-            (\wrote ->
-                when wrote is
-                    Err problem ->
-                        Task.succeed (ran 1 ("geng: " ++ problem ++ "\n"))
-
-                    Ok {} ->
-                        say talking.output (recorded "after")
-                            |> Task.andThen (\_ -> say talking.errors (recorded "errors"))
-                            |> Task.map (\_ -> ran (String.toInt (String.trim (recorded "status")) |> Maybe.withDefault 1) "")
-            )
 
 
 {-| The files of the recording under `prefix`, written under `directory`,
@@ -315,82 +188,3 @@ writeTree fs fromRecorded prefix directory recording =
         )
         (Task.succeed (Ok {}))
         recording
-
-
-{-| What the program gave is what the recording has, or the simulation fails
-with where they part. -}
-same : String -> String -> String -> Task String {}
-same what wanted given =
-    if wanted == given then
-        Task.succeed {}
-
-    else
-        let
-            at =
-                firstDifference wanted given 0
-        in
-        Task.fail
-            (what
-                ++ " is not the one recorded, from character "
-                ++ String.fromInt at
-                ++ ": the recording has "
-                ++ excerpt wanted at
-                ++ " and the program gave "
-                ++ excerpt given at
-                ++ "; record it again with harness/simulation/backend/record.sh"
-            )
-
-
-excerpt : String -> Int -> String
-excerpt s at =
-    "\"" ++ String.slice (max 0 (at - 20)) (at + 40) s ++ "\""
-
-
-firstDifference : String -> String -> Int -> Int
-firstDifference a b at =
-    let
-        step =
-            256
-    in
-    if String.slice at (at + step) a == String.slice at (at + step) b then
-        if at + step >= max (String.count a) (String.count b) then
-            at + step
-
-        else
-            firstDifference a b (at + step)
-
-    else if String.slice at (at + 1) a == String.slice at (at + 1) b then
-        firstDifference a b (at + 1)
-
-    else
-        at
-
-
-{-| Text read up to and with the first newline, after what was read before;
-or what was, when the input closed. -}
-readLine : WebStream.Readable Bytes -> String -> Task String String
-readLine input before =
-    if String.contains "\n" before then
-        Task.succeed before
-
-    else
-        WebStream.read input
-            |> Task.map Just
-            |> Task.onError
-                (\e ->
-                    when e is
-                        WebStream.Closed ->
-                            Task.succeed Nothing
-
-                        _ ->
-                            Task.fail ("reading the backend's input: " ++ WebStream.errorToString e)
-                )
-            |> Task.andThen
-                (\read ->
-                    when read is
-                        Just chunk ->
-                            readLine input (before ++ text chunk)
-
-                        Nothing ->
-                            Task.succeed before
-                )

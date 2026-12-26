@@ -1031,13 +1031,13 @@ rowVars tipe =
             Set.empty
 
         Core.TCon c ->
-            Array.foldl (\a acc -> Set.union acc (rowVars a)) Set.empty c.args
+            Array.foldl (\a acc -> Set.union (rowVars a) acc) Set.empty c.args
 
         Core.TFun f ->
-            Array.foldl (\a acc -> Set.union acc (rowVars a)) (rowVars f.result) f.args
+            Array.foldl (\a acc -> Set.union (rowVars a) acc) (rowVars f.result) f.args
 
         Core.TRecord r ->
-            Array.foldl (\f acc -> Set.union acc (rowVars f.type_)) (Maybe.withDefault Set.empty (Maybe.map Set.singleton r.row)) r.fields
+            Array.foldl (\f acc -> Set.union (rowVars f.type_) acc) (Maybe.withDefault Set.empty (Maybe.map Set.singleton r.row)) r.fields
 
         Core.TForall f ->
             rowVars f.body

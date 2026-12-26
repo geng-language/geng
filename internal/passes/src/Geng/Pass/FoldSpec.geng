@@ -1230,7 +1230,7 @@ open env ctx st info fn args e =
                     Specialize.matchT info.type_ fn.type_
 
                 callerVars =
-                    Array.foldl (\a acc -> Set.union acc (allTyVars a)) (tyVars e.type_) args
+                    Array.foldl (\a acc -> Set.union (allTyVars a) acc) (tyVars e.type_) args
 
                 k =
                     freshN { st | fresh = renamed.n }
@@ -1361,7 +1361,7 @@ specialise : Env -> Ctx -> St -> QualName -> Info -> Array Known -> Core.Span ->
 specialise env ctx st g info known sp =
     let
         capNames =
-            Set.toArray (Array.foldl (\k acc -> Set.union acc (Walk.freeIn k.expr)) Set.empty known)
+            Set.toArray (Array.foldl (\k acc -> Set.union (Walk.freeIn k.expr) acc) Set.empty known)
 
         capTypes =
             Array.foldl (\k acc -> Dict.union acc (varTypes k.expr)) Dict.empty known
@@ -1432,7 +1432,7 @@ specialise env ctx st g info known sp =
                             known
 
                     callerVars =
-                        Array.foldl (\k acc -> Set.union acc (allTyVars k.expr)) Set.empty known
+                        Array.foldl (\k acc -> Set.union (allTyVars k.expr) acc) Set.empty known
 
                     clash =
                         Set.toArray (tyVars info.type_) |> Array.keepIf (\v -> Basics.not (Dict.member v sub0) && Set.member v callerVars)
@@ -1969,13 +1969,13 @@ tyVarsOpen t =
             Set.singleton n
 
         Core.TCon c ->
-            Array.foldl (\a acc -> Set.union acc (tyVars a)) Set.empty c.args
+            Array.foldl (\a acc -> Set.union (tyVars a) acc) Set.empty c.args
 
         Core.TFun f ->
-            Array.foldl (\a acc -> Set.union acc (tyVars a)) (tyVars f.result) f.args
+            Array.foldl (\a acc -> Set.union (tyVars a) acc) (tyVars f.result) f.args
 
         Core.TRecord r ->
-            Array.foldl (\f acc -> Set.union acc (tyVars f.type_)) (Maybe.withDefault Set.empty (Maybe.map Set.singleton r.row)) r.fields
+            Array.foldl (\f acc -> Set.union (tyVars f.type_) acc) (Maybe.withDefault Set.empty (Maybe.map Set.singleton r.row)) r.fields
 
         Core.TForall f ->
             Array.foldl Set.remove (tyVars f.body) f.vars
@@ -1983,7 +1983,7 @@ tyVarsOpen t =
 
 allTyVars : Expr -> Set String
 allTyVars e =
-    Array.foldl (\c acc -> Set.union acc (allTyVars c)) (tyVars e.type_) (Walk.children e)
+    Array.foldl (\c acc -> Set.union (allTyVars c) acc) (tyVars e.type_) (Walk.children e)
 
 
 size : Expr -> Int
@@ -2234,7 +2234,7 @@ spanFiles e =
         here =
             Array.foldl (\b acc -> Set.set (UInt32.toInt b.span.file) acc) (Set.singleton (UInt32.toInt e.span.file)) (Walk.binders e.node)
     in
-    Array.foldl (\c acc -> Set.union acc (spanFiles c)) here (Walk.children e)
+    Array.foldl (\c acc -> Set.union (spanFiles c) acc) here (Walk.children e)
 
 
 -- THE FILE SPACE
@@ -2277,7 +2277,7 @@ globalDefs space m =
             withFile (Maybe.withDefault 0 (Dict.get (UInt32.toInt s.file) table)) s
 
         missing =
-            Array.foldl (\b acc -> Set.union acc (Set.diff (Set.set (UInt32.toInt b.binder.span.file) (spanFiles b.value)) (Set.fromArray (Dict.keys table)))) Set.empty m.defs
+            Array.foldl (\b acc -> Set.union (Set.diff (Set.set (UInt32.toInt b.binder.span.file) (spanFiles b.value)) (Set.fromArray (Dict.keys table))) acc) Set.empty m.defs
     in
     when Set.toArray missing |> Array.first is
         Just fid ->
@@ -2301,7 +2301,7 @@ putBack space m mine added =
             Array.foldl (\f acc -> Dict.set (canonKey f.name) (UInt32.toInt f.id) acc) Dict.empty m.files
 
         used =
-            Array.foldl (\v acc -> Set.union acc (spanFiles v)) Set.empty (Dict.values mine ++ Array.map .value added)
+            Array.foldl (\v acc -> Set.union (spanFiles v) acc) Set.empty (Dict.values mine ++ Array.map .value added)
                 |> (\s -> Array.foldl (\b acc -> Set.set (UInt32.toInt b.binder.span.file) acc) s added)
 
         usedNames =

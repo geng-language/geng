@@ -336,12 +336,12 @@ grownFrom p body =
                     Set.empty
 
         bindsFrom d e =
-            Array.foldl (\k acc -> Set.union acc (bindsFrom d k)) (here d e) (Walk.children e)
+            Array.foldl (\k acc -> Set.union (bindsFrom d k) acc) (here d e) (Walk.children e)
 
         aliases d =
             let
                 grown =
-                    Set.union d (bindsFrom d body)
+                    Set.union (bindsFrom d body) d
             in
             if Set.count grown == Set.count d then
                 d
@@ -408,7 +408,7 @@ forks e =
                 Core.EApp a ->
                     let
                         inner _ =
-                            Array.foldl (\x acc -> Set.union acc (grownNames x)) Set.empty a.args
+                            Array.foldl (\x acc -> Set.union (grownNames x) acc) Set.empty a.args
                     in
                     when growth a.fn is
                         Just g ->
@@ -420,22 +420,22 @@ forks e =
                                                 Set.set nm (inner {})
 
                                             else
-                                                Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+                                                Array.foldl (\k acc -> Set.union (grownNames k) acc) Set.empty (Walk.children v)
 
                                         _ ->
-                                            Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+                                            Array.foldl (\k acc -> Set.union (grownNames k) acc) Set.empty (Walk.children v)
 
                                 Nothing ->
-                                    Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+                                    Array.foldl (\k acc -> Set.union (grownNames k) acc) Set.empty (Walk.children v)
 
                         Nothing ->
-                            Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+                            Array.foldl (\k acc -> Set.union (grownNames k) acc) Set.empty (Walk.children v)
 
                 Core.ELam _ ->
                     Set.empty
 
                 _ ->
-                    Array.foldl (\k acc -> Set.union acc (grownNames k)) Set.empty (Walk.children v)
+                    Array.foldl (\k acc -> Set.union (grownNames k) acc) Set.empty (Walk.children v)
 
         counted kind xs =
             Array.foldl (\v acc -> Set.foldl (\x inner -> Dict.update x (\old -> Just (Maybe.withDefault 0 old + 1)) inner) acc (grownNames v)) Dict.empty xs

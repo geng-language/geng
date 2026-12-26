@@ -1021,23 +1021,22 @@ step's ratio of work above the baseline is held to 6 for a probe that expects
 linear growth, 7 for n log n and 24 for quadratic, and a series is flagged
 when both steps break it. What is counted is user-space instructions under
 `perf stat` on every target, the bytes the native runtime allocated
-(`GENG_NURSERY_STATS`, D727), and for the `source` family the Haskell binary's
-own bytes in the front end and the passes (`GHCRTS=-t`, D728) with the
-formatter's two drivers, and a native `geng make` through a C compiler that
-compiles nothing, by its instructions and the binary's bytes (`native-make`,
-D780): the native-only passes and the backend's lowering, which no other count
-reaches. `harness/scaling/expected.tsv` lists every flag the
+(`GENG_NURSERY_STATS`, D727), and for the `source` family both of those
+in a native driver of the front end and the Core passes (`scaling/driver`,
+`docs/m4-self-host.md` §SH76, Dnene227) with the formatter's two drivers, and
+a native `geng make` through a C compiler that compiles nothing, by its
+instructions (`native-make`, D780): the backend's lowering, which no other
+count reaches. `harness/scaling/expected.tsv` lists every flag the
 gate must raise, the quadratic canaries and the register's known-open steps;
 any other flag fails it, and so does a listed one that is not raised.
 
-The checkers run in node after the Haskell front end, so GHC's bytes do not
-count them. A probe whose work is theirs names the counts its stage is judged
-on instead (`judged = { front = ["instructions"] }` in its `probe.toml`, its
-floor in `choose` then 5%), and its `Probe` module gets a `fresh_` value no
-other run has. The checkers keep each module's record in the home by its Core
-(`docs/m4-own.md` D957), and without the value a second run with the same
-checker would read them and count no walk. `source/local-functions` is the
-one such probe (§OW42).
+The driver is built once and again only when the compiler, `std/` or its
+packages change; it takes about six minutes. It keeps no checkers' records. A
+probe whose work is the refinement or ownership checker's names the counts its
+stage is judged on (`judged = { front = ["instructions"] }` in its
+`probe.toml`, its floor in `choose` then 1%), and the driver then runs both
+checkers after the front end. `source/local-functions` (§OW42) and
+`source/let-helpers` are the two.
 
 ```bash
 ./harness/scaling.py -j 4                  # the gate
@@ -1062,8 +1061,9 @@ lateness that reaches a race, a program's own extern with its own simulation,
 one without a function, and a BEAM program refused. They cover `geng
 simulate`'s search, report and replay; node's file system simulated
 answering as the real one; and faults, stand-ins that talk, and a host's
-files. They also cover the compiler's front end as the program simulated,
-building projects against a recorded backend (`backend/recordings/`, made by
+files. They also cover the compiler as the program simulated, building
+projects and `core` whole (§SM28). Only `erlc`, `escript` and `clang` are
+stood in for, by recordings of their runs (`backend/recordings/`, made by
 `backend/record.sh`). It prints a line per check and passes when every check
 does.
 
@@ -1077,8 +1077,8 @@ recording made inside the devbox differs from one made outside.
 ```bash
 ./harness/simulation.py                       # the gate
 bash harness/simulation/check.sh              # the same, without the summary
-harness/simulation/backend/record.sh harness/simulation/backend/projects/hello \
-    harness/simulation/backend/recordings/hello out.js   # a recording made again
+harness/simulation/backend/record.sh harness/simulation/backend/projects/hello-beam \
+    harness/simulation/backend/recordings/hello-beam   # a recording made again
 ```
 
 ## The bootstrap from a released compiler: `stage0.py`
