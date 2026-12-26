@@ -11435,6 +11435,10 @@ the way to build the first Geng-written compiler from source.
       models tmux 2.7's parser; to state as a refinement on the result,
       the checker needs Z3's sequences and induction over a fold. Until
       then exhaustive small cases and the real 2.7 hold it (TK3.1, TK3.3).
+      **The first step, on `proofs`** (`m4-lemmas.md` §LM42, Dbee24): a
+      fold counts its turns, so `sendBytesPlain`'s `Array.length r <=
+      Bytes.length bytes` is proved on puritty's `proofs` branch. Still to
+      do: a measure of the bytes `deliver27` gives, over sequences.
 - [ ] **A model checker for pure state machines** (puritty
       `docs/tmux-checks.md` TK4): `TmuxMode` is `event -> State -> {
       state, commands }`, and an explicit-state explorer of the real code
@@ -11952,6 +11956,14 @@ the way to build the first Geng-written compiler from source.
       `corpus/refine/element-rows`' errors, as a `Dict`'s keys were before
       §LM16. Closed on `proofs` by §LM35: `the callback's answer at
       121:48`.
+- [ ] **Two `resolve` cases wrap their path where the recording machine
+      did** (`m4-lemmas.md` §LM42): `package-name-mismatch` and
+      `workspace-unversioned` fail in WSL on Beelink1. The report is
+      wrapped at 80 columns with the real work path in it, and `{WORK}` is
+      put in after, so a path of another length breaks the title line at
+      another column. Putting `{WORK}` in before wrapping, or the
+      harness's work under a path of fixed length, would hold on every
+      machine.
 
 - [ ] **The refinement checker on one very large function**
       (`m4-refine-wrap.md` Dnene66): a generated program of about 6,300

@@ -97,12 +97,29 @@ leaveBranch scope exact condition before value state =
                             )
                             { more = [], left = [] }
                             acc.rest
+
+                    -- an atom reached that a definition defines reaches
+                    -- what that definition reads: an inner `case`'s value,
+                    -- defined from its branches', reaches the facts each
+                    -- branch left about them, `pushLast x (if c then a else
+                    -- Array.takeFirst 0 a)` the length of the `takeFirst`
+                    -- (`m4-lemmas.md` §LM42)
+                    throughDefinitions =
+                        fresh
+                            |> Array.mapAndFlatten
+                                (\a ->
+                                    if Dict.member a state.defined then
+                                        Dict.get a state.readers.reads |> Maybe.map Dict.keys |> Maybe.withDefault []
+
+                                    else
+                                        []
+                                )
                 in
                 if Array.isEmpty fresh then
                     acc
 
                 else
-                    reach { atoms = atoms, kept = acc.kept ++ sorted.more, rest = sorted.left } (atomsOf sorted.more)
+                    reach { atoms = atoms, kept = acc.kept ++ sorted.more, rest = sorted.left } (atomsOf sorted.more ++ throughDefinitions)
 
             first =
                 Array.keepIf (\l -> Array.any about l.atoms) learned
@@ -215,7 +232,7 @@ mergeValue display line at type_ branches state =
             many && Array.length branches <= mergeCap
 
         many =
-            Array.length branches >= 2 && Basics.not state.probing
+            Array.length branches >= 2 && (Basics.not state.probing || state.probeMerges)
 
         origin =
             lineOrigin state line ++ pastCap (Array.length branches)

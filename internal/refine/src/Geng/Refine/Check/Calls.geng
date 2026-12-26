@@ -16,6 +16,7 @@ module Geng.Refine.Check.Calls exposing
     , renameShown
     , stripLambda
     , substitute
+    , turnsParam
     , withTagRange
     )
 
@@ -156,8 +157,52 @@ foldLoop fold kind params step init over e =
         loopName =
             Table.stepOf fold
 
+        bigInt =
+            Core.TCon { name = basics "BigInt", args = [] }
+
         loopType =
-            Core.TFun { args = [ accType ], result = accType }
+            Core.TFun { args = [ accType, bigInt ], result = accType }
+
+        turns =
+            at (EVar Table.theTurns) bigInt
+
+        -- the folded value's size, its measure's function of `core`'s
+        size =
+            let
+                sizeFn =
+                    when over.type_ is
+                        Core.TCon { name } ->
+                            when name.home.module_ is
+                                "Array" ->
+                                    "length"
+
+                                _ ->
+                                    "count"
+
+                        _ ->
+                            "count"
+
+                sizeModule =
+                    when over.type_ is
+                        Core.TCon { name } ->
+                            name.home.module_
+
+                        _ ->
+                            "Array"
+            in
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = sizeModule }, name = sizeFn }) (Core.TFun { args = [ over.type_ ], result = int }), args = [ at (EVar Table.theFoldedValue) over.type_ ] }) int
+
+        bigCall name args_ t =
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "BigInt" }, name = name }) (Core.TFun { args = Array.map .type_ args_, result = t }), args = args_ }) t
+
+        -- the turns below the size, as `BigInt`'s exact arithmetic and its
+        -- test say it: `the turns - size` is negative, and nothing owes a
+        -- range
+        belowSize =
+            bigCall "isNegative" [ bigCall "subBy" [ bigCall "fromInt" [ size ] bigInt, turns ] bigInt ] bool
+
+        nextTurn =
+            at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "BigInt" }, name = "add" }) (Core.TFun { args = [ bigInt, bigInt ], result = bigInt }), args = [ turns, at (ELit (Core.LInt 1)) bigInt ] }) bigInt
 
         lam =
             stripLambda step
@@ -209,7 +254,7 @@ foldLoop fold kind params step init over e =
                         at (EApp { fn = step, args = turn }) accType
 
         again =
-            at (EApp { fn = at (EVar loopName) loopType, args = [ stepped ] }) accType
+            at (EApp { fn = at (EVar loopName) loopType, args = [ stepped, nextTurn ] }) accType
 
         true =
             Core.PCtor { name = basics "True", tag = UInt32.fromInt 1, args = [] }
@@ -226,18 +271,22 @@ foldLoop fold kind params step init over e =
         length =
             at (EApp { fn = at (EGlobal { home = { package = "core", module_ = "Array" }, name = "length" }) (Core.TFun { args = [ over.type_ ], result = int }), args = [ at (EVar Table.theFoldedValue) over.type_ ] }) int
 
+        -- a turn is taken while the turns are below the size: every fold
+        -- `Table` lists visits each element once (`m4-lemmas.md` §LM42)
         body =
-            if kind.indexed then
-                at
-                    (ELet
-                        { binds = [ { binder = binder Table.theIndex int, value = at (EVar Table.anIndex) int } ]
-                        , body = when_ (lt index length) (when_ (lt (at (ELit (Core.LInt -1)) int) index) again)
-                        }
-                    )
-                    accType
+            when_ belowSize
+                (if kind.indexed then
+                    at
+                        (ELet
+                            { binds = [ { binder = binder Table.theIndex int, value = at (EVar Table.anIndex) int } ]
+                            , body = when_ (lt index length) (when_ (lt (at (ELit (Core.LInt -1)) int) index) again)
+                            }
+                        )
+                        accType
 
-            else
-                when_ (at (EVar Table.whetherItGoesOn) bool) again
+                 else
+                    again
+                )
     in
     at
         (ELet
@@ -245,8 +294,8 @@ foldLoop fold kind params step init over e =
             , body =
                 at
                     (ELetRec
-                        { binds = [ { binder = binder loopName loopType, value = at (ELam { binders = [ binder accName accType ], body = body }) loopType } ]
-                        , body = at (EApp { fn = at (EVar loopName) loopType, args = [ init ] }) accType
+                        { binds = [ { binder = binder loopName loopType, value = at (ELam { binders = [ binder accName accType, binder Table.theTurns bigInt ], body = body }) loopType } ]
+                        , body = at (EApp { fn = at (EVar loopName) loopType, args = [ init, at (ELit (Core.LInt 0)) bigInt ] }) accType
                         }
                     )
                     accType
@@ -740,10 +789,28 @@ knowAnswer env name l result state =
     when l.answers is
         Just i ->
             let
+                -- a fold's turns where it ends: the folded value's size
+                -- (`m4-lemmas.md` §LM42)
+                ended =
+                    when { turns = l.turns, folded = Dict.get Table.theFoldedValue env.locals } is
+                        { turns = Just t, folded = Just (VContainer k) } ->
+                            Dict.get k state.measures |> Maybe.map (\m -> { t = t, size = VInt (Lin.variable (measureKey m k)) })
+
+                        _ ->
+                            Nothing
+
+                endsKnown j =
+                    when ended is
+                        Just e ->
+                            e.t == j
+
+                        Nothing ->
+                            False
+
                 others =
                     l.params
                         |> Array.indexedMap (\j v -> { j = j, v = v })
-                        |> Array.keepIf (\p -> p.j /= i)
+                        |> Array.keepIf (\p -> p.j /= i && Basics.not (endsKnown p.j))
                         |> Array.mapAndFlatten (\p -> valueAtoms state p.v)
                         |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty
 
@@ -754,7 +821,16 @@ knowAnswer env name l result state =
                                 result
 
                             else
-                                v
+                                when ended is
+                                    Just e ->
+                                        if e.t == j then
+                                            e.size
+
+                                        else
+                                            v
+
+                                    Nothing ->
+                                        v
                         )
                         l.params
             in
@@ -766,7 +842,11 @@ knowAnswer env name l result state =
                     else
                         when substitute l.params args c.formula is
                             Just f ->
-                                knowHere env f ("from the invariant of `" ++ name ++ "`, whose result is its parameter") acc
+                                if selfEvident f then
+                                    acc
+
+                                else
+                                    knowHere env f ("from the invariant of `" ++ name ++ "`, whose result is its parameter") acc
 
                             Nothing ->
                                 acc
@@ -796,6 +876,31 @@ valueAtoms state v =
 
         _ ->
             []
+
+
+{-| A formula of no atom that holds: an invariant the loop's end makes true
+of itself, `the turns <= Array.length the folded value` with the turns that
+length, which is no fact to know (`m4-lemmas.md` §LM42). -}
+selfEvident : Formula -> Bool
+selfEvident f =
+    Array.isEmpty (F.atoms f)
+        && (when F.valid [] f is
+                F.Proved ->
+                    True
+
+                _ ->
+                    False
+           )
+
+
+{-| The parameter of a fold's loop that counts its turns (`foldLoop`), by
+its place. -}
+turnsParam : Core.Bind -> Maybe Int
+turnsParam bind =
+    (stripLambda bind.value).binders
+        |> Array.indexedMap (\i b -> { i = i, name = b.name })
+        |> Array.findFirst (\b -> b.name == Table.theTurns)
+        |> Maybe.map (\found -> found.value.i)
 
 
 {-| The parameter a loop answers unchanged at every way out of its body, by
@@ -987,6 +1092,52 @@ substitute params args f =
                                     )
                                 |> (\more -> Just (plan ++ more))
 
+                        { p = VRecord pr, a = VRecord ar } ->
+                            -- a field's measure, `Array.length r.text`, onto
+                            -- the argument's field: the container it holds,
+                            -- or the one its key names (`m4-lemmas.md` §LM42)
+                            let
+                                prefix =
+                                    " " ++ pr.from ++ "."
+
+                                fieldAtoms =
+                                    atoms |> Array.keepIf (\atom -> String.contains prefix atom)
+
+                                mapped =
+                                    fieldAtoms
+                                        |> Array.map
+                                            (\atom ->
+                                                let
+                                                    at =
+                                                        String.indices prefix atom |> Array.first |> Maybe.withDefault 0
+
+                                                    m =
+                                                        String.slice 0 at atom
+
+                                                    field =
+                                                        String.dropFirst (at + String.count prefix) atom
+                                                in
+                                                if String.contains "." field || String.contains " " field || String.contains " " m then
+                                                    Nothing
+
+                                                else
+                                                    when Dict.get field ar.known is
+                                                        Just (VContainer k) ->
+                                                            Just { from = atom, temp = "#" ++ String.fromInt pair.i ++ "." ++ field ++ " " ++ m, to = Lin.variable (measureKey m k) }
+
+                                                        Just _ ->
+                                                            Nothing
+
+                                                        Nothing ->
+                                                            Just { from = atom, temp = "#" ++ String.fromInt pair.i ++ "." ++ field ++ " " ++ m, to = Lin.variable (measureKey m (ar.from ++ "." ++ field)) }
+                                            )
+                            in
+                            if Array.all isJust mapped then
+                                Just (plan ++ Array.mapAndKeepJust identity mapped)
+
+                            else
+                                Nothing
+
                         { p = p } ->
                             if Array.any (\atom -> mentionsValue p atom) atoms then
                                 Nothing
@@ -1031,6 +1182,9 @@ namesInside params plan atom =
 
                             VContainer k ->
                                 [ k ]
+
+                            VRecord r ->
+                                [ r.from ]
 
                             _ ->
                                 []

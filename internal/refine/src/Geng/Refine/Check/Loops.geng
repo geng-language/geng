@@ -14,6 +14,7 @@ import Geng.Refine.Check.Facts exposing (binderKey, factOf, qualKey, visible)
 import Geng.Refine.Check.Goals exposing (coneIndex, gatherFrom, isProved, solve)
 import Geng.Refine.Check.Invariants exposing (recordBuilt)
 import Geng.Refine.Check.Show exposing (measureShown)
+import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Candidate, Loop, State, Value(..), Wrap)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (Query)
@@ -38,7 +39,7 @@ infer probed key captured =
             Array.keepIf (\c -> c.key == key) probed.recorded
 
         none reason =
-            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [], wrapped = [], answers = Nothing }
+            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [], wrapped = [], answers = Nothing, turns = Nothing }
     in
     when Dict.get key probed.paramsOf is
         Nothing ->
@@ -224,7 +225,7 @@ infer probed key captured =
                                 )
                                 []
                 in
-                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries, wrapped = wrapped, answers = Nothing }
+                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries, wrapped = wrapped, answers = Nothing, turns = Nothing }
 
 
 {-| The items `test` holds of, the questions it asks kept. -}
@@ -338,6 +339,73 @@ candidates probed key params captured =
                 )
                 tagged
 
+        -- a record parameter's container fields, each by the measure the
+        -- walk gave the field it read (`m4-lemmas.md` §LM42)
+        recordFields =
+            params
+                |> Array.mapAndFlatten
+                    (\p ->
+                        when p.value is
+                            VRecord r ->
+                                probed.measures
+                                    |> Dict.foldl
+                                        (\k m acc ->
+                                            if String.startsWith (r.from ++ ".") k && Basics.not (String.contains "." (String.dropFirst (String.count r.from + 1) k)) then
+                                                Array.pushLast { name = measureShown probed m ++ " " ++ p.name ++ "." ++ String.dropFirst (String.count r.from + 1) k, lin = Lin.variable (measureKey m k), param = True } acc
+
+                                            else
+                                                acc
+                                        )
+                                        []
+
+                            _ ->
+                                []
+                    )
+
+        -- a fold's turns against what its accumulator holds: each container
+        -- at most, or exactly, the turns, and all of them together, as a
+        -- step that adds at most one element, or exactly one, keeps
+        -- (`m4-lemmas.md` §LM42)
+        turnsCandidates =
+            when Array.findFirst (\v -> v.param && v.name == Table.theTurns) ints is
+                Just found ->
+                    let
+                        t =
+                            found.value
+
+                        held =
+                            Array.keepIf .param containers ++ recordFields
+
+                        each =
+                            held
+                                |> Array.mapAndFlatten
+                                    (\c ->
+                                        [ { formula = F.le c.lin t.lin, text = c.name ++ " <= " ++ t.name }
+                                        , { formula = F.eq c.lin t.lin, text = c.name ++ " == " ++ t.name }
+                                        ]
+                                    )
+
+                        together =
+                            if Array.length held >= 2 then
+                                let
+                                    total =
+                                        Array.foldl (\c acc -> Lin.add acc c.lin) (Lin.fromInt 0) held
+
+                                    text =
+                                        String.join " + " (Array.map .name held)
+                                in
+                                [ { formula = F.le total t.lin, text = text ++ " <= " ++ t.name }
+                                , { formula = F.eq total t.lin, text = text ++ " == " ++ t.name }
+                                ]
+
+                            else
+                                []
+                    in
+                    each ++ together
+
+                Nothing ->
+                    []
+
         zero =
             Lin.fromInt 0
 
@@ -402,7 +470,7 @@ candidates probed key params captured =
             Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (Array.keepIf .param (ints ++ containers))
 
         allowed =
-            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (ints ++ containers)
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (ints ++ containers ++ recordFields)
 
         fromProgram =
             probed.compared
@@ -417,7 +485,7 @@ candidates probed key params captured =
                         Array.all (\a -> Dict.member a allowed) atoms && Array.any (\a -> Dict.member a paramAtoms) atoms
                     )
     in
-    (signs ++ lengths ++ orders ++ sameLengths ++ fromProgram)
+    (signs ++ lengths ++ orders ++ sameLengths ++ turnsCandidates ++ fromProgram)
         |> Array.foldl
             (\c acc ->
                 if Dict.member c.text acc.seen then

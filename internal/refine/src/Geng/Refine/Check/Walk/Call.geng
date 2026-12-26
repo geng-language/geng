@@ -952,8 +952,27 @@ callRefined ctx env e callable args state =
 
                         else
                             let
+                                -- a loop's argument in the probe walk is
+                                -- walked merging its branches (§LM42)
+                                loopArg =
+                                    acc.state.probing && callable.key /= "" && Basics.not acc.state.probeMerges
+
                                 walked =
-                                    evalWith ctx env Nothing arg acc.state
+                                    if loopArg then
+                                        let
+                                            before =
+                                                acc.state
+
+                                            merged =
+                                                evalWith ctx env Nothing arg { before | probeMerges = True }
+
+                                            after =
+                                                merged.state
+                                        in
+                                        { merged | state = { after | probeMerges = False } }
+
+                                    else
+                                        evalWith ctx env Nothing arg acc.state
 
                                 afterCallback =
                                     if refinedCallback i then

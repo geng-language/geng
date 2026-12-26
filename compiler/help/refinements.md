@@ -864,6 +864,16 @@ where 0 <= n && n <= 100) -> (r : Int where 0 <= r && r <= 100)` keeps
 the step asks of the accumulator is among the facts tried, as a loop's own
 comparisons are.
 
+A fold also counts its turns, the elements it has taken so far, and ends
+when they reach the folded value's length or count. So an invariant may
+compare the accumulator with the turns, and what it says holds of the
+result against the length. `Array.foldl (\_ n -> n + 1) 0 xs` keeps `n ==
+the turns`, so it answers `Array.length xs`. A step that pushes at most
+one element keeps `Array.length acc <= the turns`, so its result is no
+longer than `xs`. A record's arrays are counted field by field, and
+together: `Array.length acc.runs + Array.length acc.text <= the turns`. A
+`let`'s step with no signature is walked at the fold, as a call of it is.
+
 ### `Int` is 32 bits
 
 Where the program's `+` or `-` feeds a refined fact, the checker must also

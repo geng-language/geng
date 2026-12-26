@@ -220,7 +220,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
             -- power of the branches (§WR103). Not in the probe walk:
             -- inference asks a question for each candidate at each call, and
             -- over `core` the merged values made that 25 s from 4.
-            if Array.length ls < 2 || settled.state.probing then
+            if Array.length ls < 2 || (settled.state.probing && Basics.not settled.state.probeMerges) then
                 freshFor named.display e.type_ settled.state
 
             else

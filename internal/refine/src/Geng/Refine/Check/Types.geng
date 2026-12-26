@@ -160,6 +160,9 @@ type alias Loop =
     , queries : Array Query
     , wrapped : Array Lost
     , answers : Maybe Int
+    -- a fold's loop: the parameter that counts its turns, the folded
+    -- value's size where the loop ends (`m4-lemmas.md` §LM42)
+    , turns : Maybe Int
     }
 
 
@@ -392,6 +395,10 @@ type alias State =
     , sums : Dict String Sum
     , owed : Dict String {}
     , probing : Bool
+    -- in the probe walk, while a loop's call's arguments are walked: a
+    -- branching value there is merged, as outside the probe, since it is
+    -- what the loop's invariant is asked of (`m4-lemmas.md` §LM42)
+    , probeMerges : Bool
     , recorded : Array Recorded
     , paramsOf : Dict String (Array { name : String, value : Value })
     , escaped : Dict String {}

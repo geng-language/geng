@@ -5,7 +5,7 @@ Dafny's lemmas and proofs (`requires`, `ensures`, `lemma`, an invariant every
 operation keeps) would look like in Geng, what a Geng programmer would want
 to prove, and to try it. It starts where `m4-refine-next.md` §RX8.4 and
 §RX8.5 left `@lemma`, `@reflect` and `@trusted`: proposed, never built.
-Decisions are Dbee1 to Dbee23. Section numbers are `LM`. Built since: the
+Decisions are Dbee1 to Dbee25. Section numbers are `LM`. Built since: the
 termination check (§LM10, §LM12), `@trusted` (§LM13), loop inference made
 to agree with the final walk (§LM14), `Set`'s and `Dict`'s contracts
 (§LM15), and three faults in how a refusal is shown (§LM16). §LM17 measures
@@ -28,8 +28,9 @@ callback's answer by its place. §LM36 shows one value once,
 §LM37 multiplies out products of three and four values, §LM38 records
 the simulation gate's JS builds again, §LM39 finds the least value a
 product of one value wraps at, §LM40 records the BEAM and native builds
-with devbox's toolchain in WSL, and §LM41 puts a call's spaced argument in
-parentheses.
+with devbox's toolchain in WSL, §LM41 puts a call's spaced argument in
+parentheses, and §LM42 proves a fold's invariant by induction over its
+turns.
 
 ## LM1 · The answer
 
@@ -2197,6 +2198,155 @@ lines also changed places in their list.
   shows the new form;
 - docs 64/64; the oracle 135/135, with 16,357 questions; the refine suite
   318/0; fmt.
+
+## LM42 · A fold's invariant by induction over its turns
+
+The register's sequence proof (puritty `docs/tmux-checks.md` TK3.4) asks
+what `sendBytesPlain`'s result holds for every byte sequence. Its first
+step is a fact about the fold that builds it: each byte makes at most one
+run, so the result has no more runs than there are bytes. `core`'s folds
+were read as loops (TO27.2, Dnene57), but nothing counted their turns. So
+an invariant could not say how far a fold had got, and `sendBytesPlain`'s
+step inferred `True`.
+
+**What changed** (Dbee24):
+- **The fold counts its turns** (`Calls.foldLoop`). The loop a fold is read
+  as takes a second parameter, `the turns`: a `BigInt`, 0 at the start and
+  one more each turn. The loop goes on while the turns are below the folded
+  value's size: its `Array.length`, `Set.count`, `Dict.count` or
+  `String.count`. A `BigInt` owes no range, so the counter adds no goal.
+- **At the end, the turns are the size** (`knowAnswer`). When the loop
+  answers, the turns are the folded value's measure. So what the
+  invariant says of the accumulator against the turns, the result holds
+  against the size. An invariant this makes true of itself, `the turns <=
+  Array.length the folded value`, is not passed on as a fact
+  (`selfEvident`).
+- **Candidates against the turns** (`Loops.turnsCandidates`):
+  - `c <= the turns` and `c == the turns`, for each container the
+    accumulator holds;
+  - the same for the sum of those containers, when there are two or more.
+
+  A record accumulator's containers are its fields, one level down
+  (`recordFields`). At the recursion, a record is substituted field by
+  field (`Calls.substitute`'s record branch). The counter's own facts,
+  `0 <= the turns` and `the turns <= Array.length the folded value`, are
+  kept but not shown. Neither is a candidate naming the counter or the
+  folded value among those a sum's wrap cost the loop: an author cannot
+  write either name.
+- **The probe walk merges at a loop's arguments** (`State.probeMerges`).
+  D850's probe walk merges no branches, for cost. But a fold's step is
+  usually a `case`, and with nothing merged its value at the recursion was
+  unknown. The walk now merges the branches of an argument to a loop's own
+  call, and nowhere else.
+- **A named step is walked at the fold's call** (`Let.usesOf`). A `let`'s
+  function with no signature, passed as a fold's step, counts as called
+  there, with every argument. So it is inlined at the fold, as a direct
+  call of it already was (Dnene56). A step let-generalized over a class
+  (one with `x > 0` in it) is passed with a witness. It is not inlined,
+  and is walked once where it is written, knowing nothing of its
+  arguments.
+- **An inner `case`'s branches reach its value** (`Cases.leaveBranch`).
+  Take `pushLast x (if c then acc.runs else Array.takeFirst 0 acc.runs)`
+  in a branch. Its argument is an atom the inner merge defines. The
+  branch's facts about `takeFirst`'s result were dropped when the outer
+  `case` merged, because they named that result and not the atom. The
+  reach from a value now follows a definition to the atoms it reads.
+- **`Array.mapAndKeepJust` promises at most one value for each element**,
+  `@trusted` (Dbee25). It is `mapAndFlatten` over a callback that answers
+  `[ v ]` or `[]`, and the checker does not count the callback's arrays.
+
+- **Dbee24 · A fold counts its turns, and the probe walk merges where a
+  loop is called.** Claude's, for Gilbert to see.
+  - **Why a counter.** An invariant about how far a fold has got needs a
+    name for it. The folded value's own measure is the fold's end, not
+    its progress. A `BigInt` counter adds no wrap goal, and the end's
+    equation (turns = size) is exact.
+  - **Why only at a loop's arguments.** D850 measured 25 s against 3.3 s
+    for merging everywhere in the probe walk over `core`. A loop's
+    argument is where inference reads a value.
+  - Measured over `core`, below.
+
+- **Dbee25 · `mapAndKeepJust`'s length is trusted, not proved.** Claude's,
+  for Gilbert to see. Proving it needs the length of `mapAndFlatten`'s
+  result as a sum over its callback's answers. That is a measure over the
+  elements, which the checker has no form for. The promise is the shape
+  of the body, and `@trusted` reports it as not checked (§LM13).
+
+**What it proves** (`corpus/refine/fold-induction`):
+- `countUp`: `Array.foldl (\_ n -> n + 1) 0 xs == Array.length xs`, by the
+  invariant `n == the turns`. `n + 1` is proved within `Int` too, since
+  the turns are below the length. `countWrong`, the same claimed one
+  more, is refuted at the empty array.
+- `keepSome`: a step that pushes one or none is no longer than the array.
+  `doubled`, which pushes two, is refuted, and its invariant `the turns <=
+  Array.length acc` is the other way round.
+- `atMostOne`: an `if` as the step's value keeps `0 <= n`, which only the
+  probe's merge finds.
+- `conserved`: a record of two arrays, each element going into one of
+  them, keeps `Array.length acc.runs + Array.length acc.text == the
+  turns`.
+- `nested`: the same with an `if` inside a field, through
+  `leaveBranch`'s definitions.
+- `splitRuns`: `sendBytesPlain` in small, with its `closed` helper inlined
+  at each call.
+- `generic`: a step over a class is walked at its definition, and its
+  goal is refuted there with `m = -1`.
+
+And in puritty, on its `proofs` branch,
+`sendBytesPlain : Int -> (bytes : Bytes) -> (r : Array String where
+Array.length r <= Bytes.length bytes)` is proved.
+
+**Other reports that moved:**
+- `core`: four invariants are stronger, among them `String.split`'s
+  `Array.Transient.length acc == the turns`, and `keepIfHelp`'s and
+  `indexedKeepIfHelp`'s `Array.Transient.length acc <= len`. A script
+  compared every goal with places removed, and no outcome moved;
+- `trusted`: `indexOfLargest`'s fold keeps `the turns <= Array.length
+  xs`;
+- `checks/fold-step`: `grows`' sum `n + 1` cannot wrap now, so its open
+  line is gone (9 checks hold, 0 open);
+- a counterexample at a step's goal can list `the turns = 0`, as it
+  already lists `Array.length (the folded value)`
+  (`checks/products-in-context`);
+- puritty's `Caps.fromUsage` keeps `Dict.count d <= the turns`.
+
+**What it does not prove yet.** TK3.4's property itself, `deliver27 out ==
+b`, needs a measure of the bytes tmux 2.7 would deliver, over sequences.
+This is the step before it.
+
+**Measured** (WSL on Beelink1, with the other gates running beside it
+except where it says idle):
+- refine 152/152, `fold-induction` new. `core-proved` and core-golden's
+  three `deps.sha256` record the new `core`;
+- the oracle 136/136, with 19,017 questions, up from 16,357. The programs
+  that moved:
+
+  | program | questions | build |
+  |---|---|---|
+  | `core` | 6,967 → 8,788 | 21.5 → 28.9 s |
+  | `refine/core` | 4,603 → 4,758 | 15.0 → 13.6 s |
+  | `refine/dict-set-elements` | 72 → 207 | 3.4 → 3.2 s |
+  | `refine/array-made` | 76 → 146 | 3.3 → 3.2 s |
+  | `refine/array-lengths` | 25 → 63 | 3.2 → 3.1 s |
+  | `refine/array-elements` | 54 → 85 | 3.2 → 3.2 s |
+  | `refine/named-callbacks` | 47 → 74 | 3.2 → 2.9 s |
+  | `refine/nested-aliases` | 37 → 50 | 3.2 → 3.0 s |
+  | `refine/trusted` | 10 → 33 | 3.7 → 8.4 s |
+  | `refine/fold-induction` | new, 347 | 3.6 s |
+
+- the cost D850 feared is not there. The `core` case was timed with the
+  old and new checkers alternating, three runs each: 13.3 to 14.6 s
+  before, 12.5 s each time after. `trusted`'s 8.4 s in the oracle was
+  load: alternating, 4.8 to 5.1 s before and 4.7 to 5.0 s after;
+- the baseline's gates, the commit before (§LM41) in WSL:
+  - fail for want of a tool: `suites` (`vendor/` not set up), `embed`
+    (no `go`) and `browser` (no Playwright);
+  - `resolve`: two cases wrap their path at another column (open items);
+  - `simulation`: 73/74. With two refine runs beside it, the search's
+    6-second budget covered 473 of `each way a run ends`' 729 paths;
+- docs 64/64; fmt, with the formatter's layout kept for `usesOf`'s test
+  by naming `stepArity`;
+- puritty's `Tmux.Command`: 18 goals, all proved or inferred, in 14 s.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

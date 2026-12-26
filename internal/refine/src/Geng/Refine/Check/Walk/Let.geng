@@ -18,10 +18,11 @@ reached through the `Context` (`Types.evalWith`, `definitionWith`).
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Check.Calls exposing (answersParam, piped, stripLambda)
+import Geng.Refine.Check.Calls exposing (answersParam, piped, stripLambda, turnsParam)
 import Geng.Refine.Check.Elements exposing (Asked(..))
 import Geng.Refine.Check.Facts exposing (binderKey, headOf, isJust)
 import Geng.Refine.Check.Loops exposing (infer, refs)
+import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Inline, Integral(..), Operation(..), State, Tail, Value(..), Walked, definitionWith, evalWith)
 import Geng.Refine.Check.Walk.Effects exposing (evalAll)
 import Geng.Refine.Check.Walk.Read exposing (nameMade)
@@ -278,6 +279,27 @@ usesOf name arity e acc =
                                 else
                                     { acc | other = True }
 
+                            EGlobal q ->
+                                -- a fold of `core`'s given the name as its
+                                -- step calls it with every argument, as the
+                                -- loop it is read as does (`Calls.foldAsLoop`,
+                                -- `m4-lemmas.md` §LM42)
+                                when { args = args, fold = Table.find { package = q.home.package, module_ = q.home.module_, name = q.name, arity = 3 } |> Maybe.andThen .fold } is
+                                    { args = [ step, init, over ], fold = Just k } ->
+                                        when { step = headOf step, fold = head.witness } is
+                                            { step = { fn = { node = EVar n }, witness = Nothing }, fold = Nothing } ->
+                                                if n == name && arity == stepArity (Array.length k.elements) k.indexed then
+                                                    all [ init, over ] { acc | calls = acc.calls + 1 }
+
+                                                else
+                                                    all args (usesOf name arity fn acc)
+
+                                            _ ->
+                                                all args (usesOf name arity fn acc)
+
+                                    _ ->
+                                        all args (usesOf name arity fn acc)
+
                             _ ->
                                 all args (usesOf name arity fn acc)
 
@@ -401,7 +423,7 @@ letLoops ctx env tail binds loops body state =
                                             , named = Dict.get (binderKey bind.binder) ctx.local |> Maybe.map .named |> Maybe.withDefault []
                                             , scope = acc.names
                                             , key = key
-                                            , loop = Dict.get key known |> Maybe.map (\l -> { l | answers = answersParam bind })
+                                            , loop = Dict.get key known |> Maybe.map (\l -> { l | answers = answersParam bind, turns = turnsParam bind })
                                             }
                                         )
                                         acc.locals
@@ -494,3 +516,17 @@ recursiveValue ctx env bind =
 
         Nothing ->
             VOther
+
+
+{-| The arguments a fold of `core`'s gives its step: an element's parts, the
+accumulator, and an index when it is indexed (`m4-lemmas.md` §LM42). -}
+stepArity : Int -> Bool -> Int
+stepArity elements indexed =
+    elements
+        + 1
+        + (if indexed then
+            1
+
+           else
+            0
+          )

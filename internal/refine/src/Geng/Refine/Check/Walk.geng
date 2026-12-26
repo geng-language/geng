@@ -56,6 +56,7 @@ emptyState recording explaining =
     , sums = Dict.empty
     , owed = Dict.empty
     , probing = False
+    , probeMerges = False
     , recorded = []
     , paramsOf = Dict.empty
     , escaped = Dict.empty
@@ -465,16 +466,40 @@ reportLoop env binder l state =
 
     else
         let
+            -- a fold's facts of its turns alone, `0 <= the turns` and `the
+            -- turns <= Array.length the folded value`, are the counter's,
+            -- true of every fold: kept, and not shown (`m4-lemmas.md` §LM42)
+            counters c =
+                String.contains Table.theTurns c.text
+                    && ([ Table.theTurns, Table.theFoldedValue, "Array.length", "Set.count", "Dict.count", "String.count", "<=", "<", "==", "0" ]
+                            |> Array.foldl (\w acc -> String.replace w "" acc) c.text
+                            |> String.trim
+                            |> String.isEmpty
+                       )
+
+            shown =
+                Array.keepIf (\c -> Basics.not (counters c)) l.invariant
+
+            -- a candidate a sum cost the loop is shown when an author
+            -- could write it: one of a fold's turns or of the value it
+            -- folds names nothing in the code, and the sum's own goal is
+            -- reported at its place (`m4-lemmas.md` §LM42)
+            written c =
+                Basics.not (String.contains Table.theTurns c || String.contains Table.theFoldedValue c)
+
+            lostWrapped =
+                Array.keepIf (\w -> written w.candidate) l.wrapped
+
             text =
-                if Array.isEmpty l.invariant then
+                if Array.isEmpty shown then
                     "True"
 
                 else
-                    String.join " && " (Array.map .text l.invariant)
+                    String.join " && " (Array.map .text shown)
 
             reason =
-                if l.reason == "" && Basics.not (Array.isEmpty l.wrapped) then
-                    String.join "; " (Array.map (\w -> w.sum.text ++ " can wrap, so " ++ w.candidate ++ " is not kept") l.wrapped)
+                if l.reason == "" && Basics.not (Array.isEmpty lostWrapped) then
+                    String.join "; " (Array.map (\w -> w.sum.text ++ " can wrap, so " ++ w.candidate ++ " is not kept") lostWrapped)
 
                 else
                     l.reason
@@ -493,7 +518,7 @@ reportLoop env binder l state =
                                 Array.pushLast { sum = w.sum, candidates = [ w.candidate ] } acc
                     )
                     []
-                    l.wrapped
+                    lostWrapped
 
             lost =
                 Array.map

@@ -2494,7 +2494,9 @@ in `core` reads or writes outside the object. That promise is now checked.
   a `when` over many literals, as `core`'s tables are, would be a
   disjunction of hundreds. The probe walk merges none, since inference asks
   a question for each candidate at each call: over `core`, merging there
-  took 25 seconds against 3.3, and proved nothing more.
+  took 25 seconds against 3.3, and proved nothing more. (On `proofs`,
+  Dbee24 merges at a loop's own call's arguments, with no cost measured
+  over `core`: `m4-lemmas.md` §LM42.)
 - **D851 · `core`'s merge sort compares before it adds.** `sortPasses`
   doubled `width` while `width < len`, `mergePass` took `min (lo + width)
   len` and `min (mid + width) len` and moved on to `lo + (width + width)`.
