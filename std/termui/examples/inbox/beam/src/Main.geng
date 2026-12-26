@@ -1,0 +1,49 @@
+module Main exposing (main)
+
+{-| The inbox on the BEAM. `--inline` draws it in 14 rows of the main screen. -}
+
+import Beam
+import Beam.Terminal
+import Console
+import Inbox
+import Task exposing (Task)
+import TermUi
+import TermUi.Beam
+
+
+main : Task Never {}
+main =
+    Beam.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Beam.Terminal.initialize
+                    |> Task.andThen
+                        (\terminal ->
+                            when terminal is
+                                Just permission ->
+                                    TermUi.Beam.element permission (Inbox.program (placement env.args))
+                                        |> Task.andThen report
+
+                                Nothing ->
+                                    Console.writeErr "inbox: standard input and output must be a terminal\n"
+                        )
+            )
+
+
+placement : Array String -> TermUi.Placement
+placement args =
+    if Array.member "--inline" args then
+        TermUi.Inline 14
+
+    else
+        TermUi.Alternate
+
+
+report : Maybe String -> Task x {}
+report opened =
+    when opened is
+        Just subject ->
+            Console.write ("opened: " ++ subject ++ "\n")
+
+        Nothing ->
+            Console.write "nothing opened\n"

@@ -269,7 +269,10 @@ what each operation costs.
 - `geng doc` lists every package your project can reach; `geng doc Array`
   shows a module, `geng doc Array.map` one name, `geng doc Bits` a name
   whose module you do not know (or the modules that have one of that name),
-  and `geng doc --search fold` finds names.
+  and `geng doc --search fold` finds names. `geng doc --browse` reads the
+  same in the terminal, page by page, following links with Enter; `/`
+  searches, `p` picks a platform, `o` lists a page's entries, `i` is the
+  index.
 - `geng help` lists the topics of this guide.
 - `geng help --llm` is what a language model should read first.
 - `geng --help` lists the commands, and each command takes `--help`;

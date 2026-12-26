@@ -4,7 +4,12 @@ module Main exposing (main)
 
 The signals are sent by a child shell, `kill -USR1 $PPID`, whose parent is
 this program. A run waits for its child to end, and the kernel has queued the
-signal by then, so the next `Source.next` finds it.
+signal by then, so the next `Source.next` finds it. The three a terminal
+program listens for, `SIGCONT`, `SIGTSTP` and `SIGWINCH`, come the same way,
+and `SIGTSTP` listened for does not stop the program (`m4-terminal.md` §TU13,
+Dgmk116). Each is read before the next is sent: the kernel drops a pending
+`SIGCONT` when a stop signal is sent and a pending stop signal when `SIGCONT`
+is, so sent together one of them could be gone before it was read.
 
 Then what the signals are blocked on: a child started while the program
 listens blocks none, and the program's two threads, `geng_main`'s and the
@@ -43,6 +48,15 @@ name signal =
 
         User2 ->
             "User2"
+
+        WindowChange ->
+            "WindowChange"
+
+        Suspend ->
+            "Suspend"
+
+        Continue ->
+            "Continue"
 
 
 text : Bytes -> String
@@ -118,6 +132,21 @@ rows permits sources =
                                         , sh "kill -USR2 $PPID"
                                             |> Task.andThen (\_ -> Task.map2 (\x y -> x ++ ", " ++ y) (next sources.a) (next sources.b))
                                             |> Task.andThen (\got -> line ("SIGUSR2 to two listeners: " ++ got))
+                                        , Source.new
+                                            |> Task.andThen
+                                                (\d ->
+                                                    Signal.listen permits.signal [ WindowChange, Suspend, Continue ] d identity
+                                                        |> Task.andThen
+                                                            (\listener ->
+                                                                [ "CONT", "TSTP", "WINCH" ]
+                                                                    |> Array.map (\signal -> sh ("kill -" ++ signal ++ " $PPID") |> Task.andThen (\_ -> next d))
+                                                                    |> Task.sequence
+                                                                    |> Task.map (String.join ", ")
+                                                                    |> Task.andThen (\got -> Signal.stop listener |> Task.andThen (\_ -> line ("SIGCONT, SIGTSTP and SIGWINCH listened for: " ++ got)))
+                                                                    |> Task.mapError never
+                                                            )
+                                                        |> Task.onError (\e -> line ("SIGCONT, SIGTSTP and SIGWINCH listened for: failed: " ++ Os.Error.toString e))
+                                                )
                                         , sh "awk '/^SigBlk/ {print $2}' /proc/self/status" |> Task.andThen (\got -> line ("a child started while listening blocks: " ++ got))
                                         , Source.close sources.c
                                             |> Task.andThen (\_ -> sh "kill -USR2 $PPID")

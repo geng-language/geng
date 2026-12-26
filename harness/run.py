@@ -121,8 +121,10 @@ FORK_NODE = REPO / "std" / "node"
 LOCAL_PACKAGES: dict[str, Path] = {}
 
 # The standard packages' names, which a manifest never lists: `packages` handed
-# to `manifest()` by one of these names are dropped.
-STANDARD = {p.name for p in (REPO / "std").iterdir() if (p / "geng.toml").exists()}
+# to `manifest()` by one of these names are dropped. The Windows kit
+# (`bench/windows-kit`) carries this file without `std/` and builds nothing,
+# so there it is empty.
+STANDARD = {p.name for p in (REPO / "std").iterdir() if (p / "geng.toml").exists()} if (REPO / "std").is_dir() else set()
 
 # The `beam` runtime's platform package, which a `beam` shell has where a
 # `js` one has `node` (D406, `m2-interop.md` §EI15).
@@ -644,6 +646,10 @@ class GengHaskell(GrenJsTarget):
                 # Dnene132's `ChildProcess.ProgramEnding`: the fork's `node`
                 # says how a failed run ended, where stock has `exitCode`.
                 "childprocess-ending",
+                # Dgmk116: the fork's `node` writes a program's restore bytes
+                # and puts stdin back at every ending (`Terminal.setRestoreBytes`,
+                # `suspend`, m4-terminal.md §TU15); stock has neither.
+                "terminal-restore",
                 # Dnene137: a project's own module takes the name of a core
                 # module that is not a default import; stock refuses it.
                 "local-wins-over-core",
@@ -1393,8 +1399,10 @@ class GengBeam(GengHaskell):
             "crypto",
             "crypto-unreleased",
             "filehandle-metadata",
-            # `deep-stack`: a process's stack grows on the heap.
-        } | {"deep-stack"}
+            # `deep-stack`: a process's stack grows on the heap. `beam`: the
+            # `beam` package's own modules, `Beam.Terminal` among them
+            # (Dgmk117), which only a `beam` project has.
+        } | {"deep-stack", "beam"}
 
     def manifest(
         self,
@@ -1412,7 +1420,7 @@ class GengBeam(GengHaskell):
             return base
         for tool in ("erlc", "erl", "escript"):
             if not (devbox_bin() / tool).exists():
-                return f"no {tool} in the devbox profile (`devbox.json` pins OTP 27.3.4.17)"
+                return f"no {tool} in the devbox profile (`devbox.json` pins OTP 28.5.0.6)"
         return None
 
     # What the compiler writes when it will not emit a program
@@ -1451,7 +1459,8 @@ class GengBeam(GengHaskell):
         # the suites' BEAM builds to. A case may record the warnings it is
         # known to give (`erlc-warnings`): one it gives that is not recorded
         # fails it, and so does one recorded that it no longer gives, so that
-        # the record comes down with the fix (`releasing.md` RL23).
+        # the record comes down with the fix (`m4-terminal.md` §TU20.3,
+        # `m3-sweep.md` §SW51).
         found = sorted(set(erlc_warnings(built.proc.stdout + built.proc.stderr)))
         recorded = sorted(set(case.meta.get("erlc-warnings", [])))
         if found == recorded:

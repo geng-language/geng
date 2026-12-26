@@ -1,0 +1,52 @@
+module Main exposing (main)
+
+{-| The inbox, native. `--inline` draws it in 14 rows of the main screen. -}
+
+import Console
+import Inbox
+import Os.Env
+import Os.File
+import Os.Terminal
+import Task exposing (Task)
+import TermUi
+import TermUi.Os
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Os.Terminal.initialize
+                    |> Task.andThen
+                        (\terminal ->
+                            when terminal is
+                                Just permission ->
+                                    Os.File.initialize
+                                        |> Task.andThen Os.File.standardInput
+                                        |> Task.andThen (\input -> TermUi.Os.element { terminal = permission, input = input } (Inbox.program (placement env.args)))
+                                        |> Task.andThen report
+
+                                Nothing ->
+                                    Console.writeErr "inbox: standard input and output must be a terminal\n"
+                        )
+            )
+
+
+placement : Array String -> TermUi.Placement
+placement args =
+    if Array.member "--inline" args then
+        TermUi.Inline 14
+
+    else
+        TermUi.Alternate
+
+
+report : Maybe String -> Task x {}
+report opened =
+    when opened is
+        Just subject ->
+            Console.write ("opened: " ++ subject ++ "\n")
+
+        Nothing ->
+            Console.write "nothing opened\n"

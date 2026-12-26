@@ -1,0 +1,376 @@
+module TermUi.Screen.Layout exposing
+    ( Constraint(..)
+    , Direction(..)
+    , Flex(..)
+    , split
+    )
+
+{-| A rectangle split into parts, side by side or one above another.
+
+Each part has a constraint. The sizes are found by a fixed procedure
+(geng-lang `m4-terminal.md` §TU23.4, Dgmk121), not by a solver, so what a
+layout does is what these steps say:
+
+1.  **The room** is the rectangle's width or height less the spacing
+    between parts.
+2.  **Sizes:** `Length n`, `Max n` and `Min n` ask for `n`. `Percentage p`
+    asks for `p` hundredths of the room, and `Ratio` its fraction. `Fill`
+    asks for nothing.
+3.  **When there is room left**, `Fill w` parts share it by their weights,
+    and a `Min` grows as `Fill 1` does. When every weight is 0 the growers
+    share it evenly. When nothing grows, the room left is placed by the
+    `Flex`.
+4.  **When there is too little room**, parts shrink in this order until
+    the sizes fit: percentages and ratios, then lengths and maximums, then
+    minimums. Within one kind, the last part shrinks first.
+5.  **Whole cells:** every size is rounded down, and the cells that leaves
+    go one each to the parts with the largest fractions, the leftmost
+    first among equals. So the sizes always add up to what was given out.
+
+A part is never negative. Splitting the same rectangle the same way always
+gives the same parts.
+
+@docs Direction, Constraint, Flex, split
+
+-}
+
+import Math
+import TermUi.Screen.Rect exposing (Rect)
+
+
+{-| Parts side by side, left to right, or one above another, top to
+bottom. -}
+type Direction
+    = Horizontal
+    | Vertical
+
+
+{-| What a part asks for, in cells along the split. -}
+type Constraint
+    = Length Int
+    | Min Int
+    | Max Int
+    | Percentage Int
+    | Ratio { numerator : Int, denominator : Int }
+    | Fill Int
+
+
+{-| Where room nothing grows into goes: after the parts, before them, half
+on each side, or shared between them. -}
+type Flex
+    = Start
+    | End
+    | Center
+    | SpaceBetween
+
+
+{-| The parts of a rectangle, one for each constraint, in order. `spacing`
+is the gap in cells between two parts. -}
+split : { direction : Direction, constraints : Array Constraint, spacing : Int, flex : Flex } -> Rect -> Array Rect
+split layout area =
+    let
+        count =
+            Array.length layout.constraints
+
+        total =
+            max 0
+                (when layout.direction is
+                    Horizontal ->
+                        area.width
+
+                    Vertical ->
+                        area.height
+                )
+
+        spacing =
+            max 0 layout.spacing
+
+        gaps =
+            spacing * max 0 (count - 1)
+
+        -- spacing that does not fit is narrowed evenly, the first gaps keeping
+        -- the most
+        gapSizes =
+            if gaps <= total then
+                Array.repeat (max 0 (count - 1)) spacing
+
+            else
+                evenly total (max 0 (count - 1))
+
+        room =
+            max 0 (total - Array.foldl (+) 0 gapSizes)
+
+        sizes =
+            sizesFor layout.constraints room
+
+        given =
+            Array.foldl (+) 0 sizes
+
+        spare =
+            room - given
+
+        -- where each part starts along the split
+        lead =
+            when layout.flex is
+                Start ->
+                    0
+
+                End ->
+                    spare
+
+                Center ->
+                    spare // 2
+
+                SpaceBetween ->
+                    0
+
+        extraGaps =
+            when layout.flex is
+                SpaceBetween ->
+                    if count <= 1 then
+                        Array.repeat (max 0 (count - 1)) 0
+
+                    else
+                        evenly spare (count - 1)
+
+                _ ->
+                    Array.repeat (max 0 (count - 1)) 0
+
+        starts =
+            Array.foldl
+                (\i acc ->
+                    let
+                        size =
+                            Maybe.withDefault 0 (Array.get i sizes)
+
+                        gap =
+                            Maybe.withDefault 0 (Array.get i gapSizes) + Maybe.withDefault 0 (Array.get i extraGaps)
+                    in
+                    { at = acc.at + size + gap, starts = Array.pushLast acc.at acc.starts }
+                )
+                { at = lead, starts = [] }
+                (Array.range 0 (count - 1))
+    in
+    Array.map
+        (\i ->
+            let
+                offset =
+                    Maybe.withDefault 0 (Array.get i starts.starts)
+
+                size =
+                    Maybe.withDefault 0 (Array.get i sizes)
+            in
+            when layout.direction is
+                Horizontal ->
+                    { x = area.x + offset, y = area.y, width = size, height = max 0 area.height }
+
+                Vertical ->
+                    { x = area.x, y = area.y + offset, width = max 0 area.width, height = size }
+        )
+        (Array.range 0 (count - 1))
+
+
+{-| `n` split into `parts` whole shares that differ by at most one, the
+first ones taking the larger. -}
+evenly : Int -> Int -> Array Int
+evenly n parts =
+    if parts <= 0 then
+        []
+
+    else
+        Array.map
+            (\i ->
+                if i < modBy parts n then
+                    n // parts + 1
+
+                else
+                    n // parts
+            )
+            (Array.range 0 (parts - 1))
+
+
+{-| A part's kind, in the order parts shrink: proportional ones first, then
+fixed ones, then minimums; and whether it grows into room left, by what
+weight. -}
+type alias Part =
+    { exact : Float, shrinkOrder : Int, weight : Maybe Int }
+
+
+partOf : Int -> Constraint -> Part
+partOf room c =
+    when c is
+        Length n ->
+            { exact = toFloat (max 0 n), shrinkOrder = 1, weight = Nothing }
+
+        Max n ->
+            { exact = toFloat (max 0 n), shrinkOrder = 1, weight = Nothing }
+
+        Min n ->
+            { exact = toFloat (max 0 n), shrinkOrder = 2, weight = Just 1 }
+
+        Percentage p ->
+            { exact = toFloat room * toFloat (max 0 p) / 100, shrinkOrder = 0, weight = Nothing }
+
+        Ratio r ->
+            { exact =
+                if r.denominator <= 0 then
+                    0
+
+                else
+                    toFloat room * toFloat (max 0 r.numerator) / toFloat r.denominator
+            , shrinkOrder = 0
+            , weight = Nothing
+            }
+
+        Fill w ->
+            { exact = 0, shrinkOrder = 0, weight = Just (max 0 w) }
+
+
+sizesFor : Array Constraint -> Int -> Array Int
+sizesFor constraints room =
+    let
+        parts =
+            Array.map (partOf room) constraints
+
+        wanted =
+            Array.foldl (\p acc -> acc + p.exact) 0 parts
+
+        exact =
+            if wanted > toFloat room then
+                shrink (wanted - toFloat room) parts
+
+            else
+                grow (toFloat room - wanted) parts
+
+        target =
+            if wanted > toFloat room || Array.any (\p -> p.weight /= Nothing) parts then
+                room
+
+            else
+                min room (Math.floor (Array.foldl (+) 0 exact + 0.5))
+    in
+    whole target exact
+
+
+{-| Room left shared by the growers' weights, or evenly when every weight
+is 0. Nothing changes when nothing grows. -}
+grow : Float -> Array Part -> Array Float
+grow left parts =
+    let
+        weights =
+            Array.mapAndKeepJust .weight parts
+
+        totalWeight =
+            Array.foldl (+) 0 weights
+
+        growers =
+            Array.length weights
+    in
+    Array.map
+        (\p ->
+            when p.weight is
+                Just w ->
+                    if totalWeight > 0 then
+                        p.exact + left * toFloat w / toFloat totalWeight
+
+                    else
+                        p.exact + left / toFloat growers
+
+                Nothing ->
+                    p.exact
+        )
+        parts
+
+
+{-| Sizes taken away, `excess` in all, in the shrinking order: the
+proportional parts, then the fixed ones, then the minimums, the last part
+of a kind first. -}
+shrink : Float -> Array Part -> Array Float
+shrink excess parts =
+    let
+        indexed =
+            Array.indexedMap (\i p -> { index = i, part = p }) parts
+
+        order =
+            Array.foldl
+                (\kind acc -> acc ++ Array.reverse (Array.keepIf (\e -> e.part.shrinkOrder == kind) indexed))
+                []
+                [ 0, 1, 2 ]
+
+        result =
+            Array.foldl
+                (\e acc ->
+                    let
+                        size =
+                            Maybe.withDefault 0 (Array.get e.index acc.sizes)
+
+                        take =
+                            min acc.left size
+                    in
+                    { left = acc.left - take, sizes = Array.set e.index (size - take) acc.sizes }
+                )
+                { left = excess, sizes = Array.map .exact parts }
+                order
+    in
+    result.sizes
+
+
+{-| Exact sizes made whole: each rounded down, then the cells short of
+`target` given one each to the largest fractions, leftmost first. -}
+whole : Int -> Array Float -> Array Int
+whole target exact =
+    let
+        floors =
+            Array.map (\x -> max 0 (Math.floor x)) exact
+
+        short =
+            target - Array.foldl (+) 0 floors
+
+        -- the parts by fraction, largest first, leftmost among equals
+        ranked =
+            Array.indexedMap (\i x -> { index = i, fraction = x - toFloat (Math.floor x) }) exact
+                |> Array.sortWith (\a b -> compareFractions a b)
+    in
+    if short < 0 then
+        -- floating point put the floors over: cells off the last parts
+        trim (0 - short) floors
+
+    else
+        Array.foldl
+            (\e acc ->
+                if acc.left > 0 then
+                    { left = acc.left - 1, sizes = Array.set e.index (Maybe.withDefault 0 (Array.get e.index acc.sizes) + 1) acc.sizes }
+
+                else
+                    acc
+            )
+            { left = short, sizes = floors }
+            ranked
+            |> .sizes
+
+
+trim : Int -> Array Int -> Array Int
+trim over sizes =
+    (Array.foldr
+        (\size acc ->
+            let
+                take =
+                    min acc.left size
+            in
+            { left = acc.left - take, sizes = Array.pushFirst (size - take) acc.sizes }
+        )
+        { left = over, sizes = [] }
+        sizes
+    ).sizes
+
+
+compareFractions : { index : Int, fraction : Float } -> { index : Int, fraction : Float } -> Order
+compareFractions a b =
+    if a.fraction > b.fraction then
+        LT
+
+    else if a.fraction < b.fraction then
+        GT
+
+    else
+        compare a.index b.index

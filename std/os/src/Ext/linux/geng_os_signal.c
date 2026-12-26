@@ -20,7 +20,14 @@
  *
  * The listeners are a list held from a static, in Boehm's old generation, as
  * `geng_alloc_old` says a runtime object a static holds should be. One whose
- * source was closed or that was stopped is dropped from the list. */
+ * source was closed or that was stopped is dropped from the list.
+ *
+ * `Os.Terminal.onResize` is a listener here too, for `SIGWINCH`, whose message
+ * is made of the terminal's size when the signal is read rather than of the
+ * signal's number. And `Os.Terminal` sets what a signal does when nobody
+ * listens, through `geng_os_signal_fallback`: while a listener holds the
+ * signal, that is kept in `before` for the last listener to give back
+ * (m4-terminal.md §TU13, Dgmk116). */
 
 #define _GNU_SOURCE
 
@@ -32,7 +39,7 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
-#include "geng.h"
+#include "geng_os.h"
 
 typedef struct listener {
     void *source;
@@ -41,6 +48,8 @@ typedef struct listener {
     struct listener *next;
     uint32_t set;
     int32_t stopped;
+    /* 1 for `Os.Terminal.onResize`'s: the message is made of the size */
+    int32_t resize;
 } listener;
 
 static listener *listeners;
@@ -101,7 +110,8 @@ static void deliver(void) {
         uint32_t bit = info.ssi_signo < 32 ? (uint32_t) 1 << info.ssi_signo : 0;
         for (listener *l = listeners; l != NULL; l = l->next) {
             if (l->stopped || !(l->set & bit)) continue;
-            geng_slot msg = geng_call(l->build, l->adapter, (geng_slot[]) {geng_slot_I4((int32_t) info.ssi_signo)});
+            int32_t value = l->resize ? geng_os_terminal_packed_size() : (int32_t) info.ssi_signo;
+            geng_slot msg = geng_call(l->build, l->adapter, (geng_slot[]) {geng_slot_I4(value)});
             if (!geng_source_emit(l->source, msg)) l->stopped = 1;
         }
     }
@@ -170,7 +180,16 @@ static void readable(void *env, short revents) {
     update();
 }
 
-geng_cancel geng_os_signal_listen(int32_t set, void *source, void *build, void *adapter, geng_wait *wait) {
+void geng_os_signal_fallback(int signo, const struct sigaction *now, struct sigaction *was) {
+    if (blocked & ((uint32_t) 1 << signo)) {
+        if (was != NULL) *was = before[signo];
+        before[signo] = *now;
+    } else {
+        sigaction(signo, now, was);
+    }
+}
+
+static geng_cancel listen_for(int32_t set, int32_t resize, void *source, void *build, void *adapter, geng_wait *wait) {
     listener *l = geng_alloc_old(sizeof *l, GENG_HEADER_WORDS(listener) | GENG_HEADER_POINTER(listener, source) |
                                                 GENG_HEADER_POINTER(listener, build) |
                                                 GENG_HEADER_POINTER(listener, next));
@@ -181,6 +200,7 @@ geng_cancel geng_os_signal_listen(int32_t set, void *source, void *build, void *
     l->adapter = adapter;
     l->set = (uint32_t) set;
     l->stopped = 0;
+    l->resize = resize;
     l->next = listeners;
     geng_write_barrier(l, &l->next, listeners);
     listeners = l;
@@ -193,6 +213,14 @@ geng_cancel geng_os_signal_listen(int32_t set, void *source, void *build, void *
         geng_succeed(wait, geng_slot_P(l));
     }
     return (geng_cancel) {0};
+}
+
+geng_cancel geng_os_signal_listen(int32_t set, void *source, void *build, void *adapter, geng_wait *wait) {
+    return listen_for(set, 0, source, build, adapter, wait);
+}
+
+geng_cancel geng_os_signal_listen_resize(void *source, void *build, void *adapter, geng_wait *wait) {
+    return listen_for((int32_t) 1 << SIGWINCH, 1, source, build, adapter, wait);
 }
 
 geng_cancel geng_os_signal_stop(void *handle, geng_wait *wait) {

@@ -1,0 +1,525 @@
+module Test.KeysRoundTrip exposing (suites)
+
+{-| Every key puritty's terminal core sends, read back (geng-lang
+`docs/m4-terminal.md` §TU19.2): `Vt.Keys.encode` makes a key press's bytes
+in one of the terminal's modes, `Ansi.Decode` reads them, and the key it
+gives must send the same bytes again. Where two keys send the same bytes,
+either is right; a key that sends other bytes is not.
+
+The presses are each of vt's keys with each set of shift, ctrl, alt and
+super, shift only on letters and on keys that are not characters, since
+what shift makes of the rest depends on the layout. In the modes with
+kitty's flag 2, each is also a repeat and a release.
+-}
+
+import Ansi.Decode as Decode
+import Ansi.Event as Event exposing (Event(..), Key(..), KeyEvent, KeypadKey(..), ModifierKey(..))
+import Bitwise
+import Bytes
+import Dict exposing (Dict)
+import Expect
+import Test exposing (Test, pure)
+import Vt.KeyTables as KeyTables
+import Vt.Keys as Keys
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Ansi.Decode reads back vt's keys"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = Array.map modeTest modes
+        }
+    ]
+
+
+{-| `checked` is how many presses send bytes in the mode: what the test
+covers, held so that it cannot shrink unnoticed. -}
+type alias Mode =
+    { name : String, vt : Keys.Options, ansi : Decode.Options, checked : Int }
+
+
+modes : Array Mode
+modes =
+    let
+        -- Ghostty's own defaults: 1035 and 1036 set (vt's `Vt/Modes.geng:446`)
+        d =
+            { ghostty | altEscPrefix = True, ignoreKeypadWithNumlock = True }
+
+        ghostty =
+            Keys.defaultOptions
+
+        a =
+            Decode.defaultOptions
+    in
+    [ { name = "legacy", vt = d, ansi = a, checked = 1372 }
+    , { name = "legacy, 1036 reset: alt does not send ESC", vt = { d | altEscPrefix = False }, ansi = a, checked = 1184 }
+    , { name = "legacy, application cursor and keypad, 1035 reset", vt = { d | cursorApplication = True, keypadApplication = True, ignoreKeypadWithNumlock = False }, ansi = a, checked = 1372 }
+    , { name = "legacy, DECBKM", vt = { d | backarrow = True }, ansi = { a | backarrow = True }, checked = 1372 }
+    , { name = "modifyOtherKeys 2", vt = { d | modifyOtherKeys2 = True }, ansi = { a | modifyOtherKeys = True }, checked = 1372 }
+    , { name = "kitty 1", vt = { d | kittyFlags = 1 }, ansi = { a | kittyFlags = 1 }, checked = 1592 }
+    , { name = "kitty 1 and 2, events", vt = { d | kittyFlags = 3 }, ansi = { a | kittyFlags = 3 }, checked = 4736 }
+    , { name = "kitty 15, every key an escape", vt = { d | kittyFlags = 15 }, ansi = { a | kittyFlags = 15 }, checked = 5256 }
+    , { name = "kitty 31, with text", vt = { d | kittyFlags = 31 }, ansi = { a | kittyFlags = 31 }, checked = 5256 }
+    ]
+
+
+modeTest : Mode -> Test {}
+modeTest mode =
+    pure mode.name <| \_ ->
+        let
+            results =
+                Array.map (check mode) (presses mode)
+        in
+        Expect.equal { failed = [], checked = mode.checked }
+            { failed = Array.takeFirst 8 (Array.mapAndKeepJust .failure results)
+            , checked = Array.length (Array.keepIf .sent results)
+            }
+
+
+type alias Press =
+    { key : Int, mods : Int, action : Int }
+
+
+presses : Mode -> Array Press
+presses mode =
+    let
+        actions =
+            if Bitwise.and mode.vt.kittyFlags 2 /= 0 then
+                [ 1, 2, 0 ]
+
+            else
+                [ 1 ]
+    in
+    Array.range 1 (KeyTables.keyCount - 1)
+        |> Array.mapAndFlatten (\k -> Array.mapAndFlatten (\m -> Array.map (\a -> { key = k, mods = m, action = a }) actions) (Array.range 0 15))
+        |> Array.keepIf
+            (\p ->
+                let
+                    cp =
+                        KeyTables.codepoint p.key
+                in
+                Bitwise.and p.mods 1 == 0 || cp == 0 || (cp >= 0x61 && cp <= 0x7A)
+            )
+
+
+vtEvent : Press -> Keys.Event
+vtEvent p =
+    let
+        cp =
+            KeyTables.codepoint p.key
+
+        shifted =
+            Bitwise.and p.mods 1 /= 0
+
+        base =
+            Char.fromCode cp |> Maybe.map String.fromChar |> Maybe.withDefault ""
+
+        text =
+            if cp > 0x20 && Bitwise.and p.mods 10 == 0 then
+                if shifted then
+                    String.toUpper base
+
+                else
+                    base
+
+            else
+                ""
+    in
+    { action = p.action
+    , key = p.key
+    , mods = p.mods
+    , consumed =
+        if text /= "" && shifted then
+            1
+
+        else
+            0
+    , composing = False
+    , text = text
+    , unshifted = cp
+    }
+
+
+{-| Whether the press sent bytes, and if they did not read back, why. -}
+check : Mode -> Press -> { sent : Bool, failure : Maybe String }
+check mode p =
+    let
+        sent =
+            Keys.encode mode.vt (vtEvent p)
+
+        fed =
+            Decode.feed (Bytes.fromString sent) (Decode.new mode.ansi)
+
+        flushed =
+            Decode.flush fed.decoder
+
+        events =
+            fed.events ++ flushed.events
+
+        what =
+            "key " ++ String.fromInt p.key ++ " mods " ++ String.fromInt p.mods ++ " action " ++ String.fromInt p.action ++ " sent " ++ hex sent
+    in
+    if sent == "" then
+        { sent = False, failure = Nothing }
+
+    else if not mode.vt.altEscPrefix && Array.member sent unsendable then
+        { sent = True, failure = Nothing }
+
+    else
+        when events is
+            [ Key k ] ->
+                let
+                    agains =
+                        Array.map (\e -> Keys.encode mode.vt e) (backToVt k)
+                in
+                if Array.member sent agains then
+                    { sent = True, failure = Nothing }
+
+                else
+                    { sent = True, failure = Just (what ++ ", read as " ++ showKey k ++ ", which sends " ++ String.join " or " (Array.map hex agains)) }
+
+            _ ->
+                { sent = True, failure = Just (what ++ ", read as " ++ String.fromInt (Array.length events) ++ " events") }
+
+
+{-| With 1036 reset, Ghostty sends ctrl+alt with 0, 1 or 9 as ESC and the
+digit, since ctrl leaves those three as they are and alt then prefixes ESC
+(`ctrlByte`, `Vt/Keys.geng:692`), while alt and the digit alone send the
+digit. The decoder reads ESC and a digit as alt and the digit, which no
+key sends in that mode: the one place the round trip cannot hold. -}
+unsendable : Array String
+unsendable =
+    [ "\u{001B}0", "\u{001B}1", "\u{001B}9" ]
+
+
+hex : String -> String
+hex s =
+    String.toArray s
+        |> Array.map (\c -> String.fromInt (Char.toCode c))
+        |> String.join " "
+
+
+showKey : KeyEvent -> String
+showKey k =
+    let
+        m =
+            k.mods
+
+        mods =
+            [ { on = m.shift, name = "shift" }, { on = m.alt, name = "alt" }, { on = m.ctrl, name = "ctrl" }, { on = m.super, name = "super" }, { on = m.capsLock, name = "caps" }, { on = m.numLock, name = "num" } ]
+                |> Array.keepIf .on
+                |> Array.map .name
+    in
+    String.join "+" (mods ++ [ vtKeyName k.key ]) ++ " text " ++ hex k.text
+
+
+vtKeyName : Key -> String
+vtKeyName key =
+    when key is
+        Character c ->
+            "'" ++ String.fromChar c ++ "'"
+
+        _ ->
+            "vt key " ++ String.fromInt (vtKey key)
+
+
+{-| The vt events for a key the decoder gave: what a terminal could have
+been told was pressed. There are two when the bytes did not say what text
+the key made: with none, and with the text it makes. -}
+backToVt : KeyEvent -> Array Keys.Event
+backToVt k =
+    let
+        m =
+            k.mods
+
+        key =
+            vtKey k.key
+
+        unshifted =
+            when k.key is
+                Character c ->
+                    Char.toCode c
+
+                _ ->
+                    KeyTables.codepoint key
+
+        -- A terminal is told the text a key makes, alt or not; the decoder
+        -- gives none with alt (kitty's rule), and in kitty's protocol none
+        -- unless flag 16 asked. So the text it would make is tried too, from
+        -- the shifted key kitty reported or from shift, as `vtEvent` makes it.
+        made =
+            if k.text /= "" || m.ctrl || m.super || unshifted <= 0x20 then
+                Nothing
+
+            else
+                when k.shifted is
+                    Just c ->
+                        Just (String.fromChar c)
+
+                    Nothing ->
+                        Char.fromCode unshifted
+                            |> Maybe.map String.fromChar
+                            |> Maybe.map
+                                (\t ->
+                                    if m.shift then
+                                        String.toUpper t
+
+                                    else
+                                        t
+                                )
+
+        texts =
+            [ k.text ] ++ Maybe.withDefault [] (Maybe.map (\t -> [ t ]) made)
+    in
+    Array.map (event k m key unshifted) texts
+
+
+event : KeyEvent -> Event.Mods -> Int -> Int -> String -> Keys.Event
+event k m key unshifted text =
+    let
+        bit on b =
+            if on then
+                b
+
+            else
+                0
+    in
+    { action =
+        when k.action is
+            Event.Pressed ->
+                1
+
+            Event.Repeated ->
+                2
+
+            Event.Released ->
+                0
+    , key = key
+    , mods = bit m.shift 1 + bit m.ctrl 2 + bit m.alt 4 + bit m.super 8 + bit m.capsLock 16 + bit m.numLock 32
+    , consumed = bit (text /= "" && m.shift) 1
+    , composing = False
+    , text = text
+    , unshifted = unshifted
+    }
+
+
+byCodepoint : Dict Int Int
+byCodepoint =
+    Array.range 1 (KeyTables.keyCount - 1)
+        |> Array.foldl
+            (\k d ->
+                let
+                    cp =
+                        KeyTables.codepoint k
+                in
+                if cp > 0 && not (Dict.member cp d) && (k < KeyTables.keyNumpad0 || k > KeyTables.keyNumpadSeparator) then
+                    Dict.set cp k d
+
+                else
+                    d
+            )
+            Dict.empty
+
+
+vtKey : Key -> Int
+vtKey key =
+    when key is
+        Character c ->
+            Maybe.withDefault 0 (Dict.get (Char.toCode c) byCodepoint)
+
+        Enter ->
+            KeyTables.keyEnter
+
+        Tab ->
+            KeyTables.keyTab
+
+        Backspace ->
+            KeyTables.keyBackspace
+
+        Escape ->
+            KeyTables.keyEscape
+
+        Up ->
+            KeyTables.keyArrowUp
+
+        Down ->
+            KeyTables.keyArrowDown
+
+        Left ->
+            KeyTables.keyArrowLeft
+
+        Right ->
+            KeyTables.keyArrowRight
+
+        Home ->
+            KeyTables.keyHome
+
+        End ->
+            KeyTables.keyEnd
+
+        PageUp ->
+            KeyTables.keyPageUp
+
+        PageDown ->
+            KeyTables.keyPageDown
+
+        Insert ->
+            KeyTables.keyInsert
+
+        Delete ->
+            KeyTables.keyDelete
+
+        F n ->
+            if n >= 1 && n <= 25 then
+                KeyTables.keyF1 + n - 1
+
+            else
+                0
+
+        CapsLock ->
+            KeyTables.keyCapsLock
+
+        ScrollLock ->
+            KeyTables.keyScrollLock
+
+        NumLock ->
+            KeyTables.keyNumLock
+
+        PrintScreen ->
+            KeyTables.keyPrintScreen
+
+        Pause ->
+            KeyTables.keyPause
+
+        Menu ->
+            KeyTables.keyContextMenu
+
+        Keypad kp ->
+            keypadKey kp
+
+        Event.Media _ ->
+            0
+
+        Modifier mk ->
+            when mk is
+                LeftShift ->
+                    KeyTables.keyShiftLeft
+
+                LeftControl ->
+                    KeyTables.keyControlLeft
+
+                LeftAlt ->
+                    KeyTables.keyAltLeft
+
+                LeftSuper ->
+                    KeyTables.keyMetaLeft
+
+                RightShift ->
+                    KeyTables.keyShiftRight
+
+                RightControl ->
+                    KeyTables.keyControlRight
+
+                RightAlt ->
+                    KeyTables.keyAltRight
+
+                RightSuper ->
+                    KeyTables.keyMetaRight
+
+                _ ->
+                    0
+
+
+keypadKey : KeypadKey -> Int
+keypadKey kp =
+    when kp is
+        Kp0 ->
+            KeyTables.keyNumpad0
+
+        Kp1 ->
+            KeyTables.keyNumpad1
+
+        Kp2 ->
+            KeyTables.keyNumpad2
+
+        Kp3 ->
+            KeyTables.keyNumpad3
+
+        Kp4 ->
+            KeyTables.keyNumpad4
+
+        Kp5 ->
+            KeyTables.keyNumpad5
+
+        Kp6 ->
+            KeyTables.keyNumpad6
+
+        Kp7 ->
+            KeyTables.keyNumpad7
+
+        Kp8 ->
+            KeyTables.keyNumpad8
+
+        Kp9 ->
+            KeyTables.keyNumpad9
+
+        KpDecimal ->
+            KeyTables.keyNumpadDecimal
+
+        KpDivide ->
+            KeyTables.keyNumpadDivide
+
+        KpMultiply ->
+            KeyTables.keyNumpadMultiply
+
+        KpSubtract ->
+            KeyTables.keyNumpadSubtract
+
+        KpAdd ->
+            KeyTables.keyNumpadAdd
+
+        KpEnter ->
+            KeyTables.keyNumpadEnter
+
+        KpEqual ->
+            KeyTables.keyNumpadEqual
+
+        KpSeparator ->
+            KeyTables.keyNumpadSeparator
+
+        KpLeft ->
+            KeyTables.keyNumpadLeft
+
+        KpRight ->
+            KeyTables.keyNumpadRight
+
+        KpUp ->
+            KeyTables.keyNumpadUp
+
+        KpDown ->
+            KeyTables.keyNumpadDown
+
+        KpPageUp ->
+            KeyTables.keyNumpadPageUp
+
+        KpPageDown ->
+            KeyTables.keyNumpadPageDown
+
+        KpHome ->
+            KeyTables.keyNumpadHome
+
+        KpEnd ->
+            KeyTables.keyNumpadEnd
+
+        KpInsert ->
+            KeyTables.keyNumpadInsert
+
+        KpDelete ->
+            KeyTables.keyNumpadDelete
+
+        KpBegin ->
+            KeyTables.keyNumpadBegin

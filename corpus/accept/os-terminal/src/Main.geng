@@ -1,0 +1,486 @@
+module Main exposing (main)
+
+{-| `Os.Terminal` (`m4-terminal.md` §TU13, Dgmk116): a program's own terminal
+made raw, and put back however the program ends.
+
+Each row starts this program again, with a mode as its argument, inside
+`sh -c` on a terminal of its own (`Os.Process`'s). The child makes the
+terminal raw, sets `<R>` as its restore bytes, and ends the way its mode
+says. The shell then writes the child's status and the terminal's modes as
+`stty` reads them. So a row shows, in order: what the child wrote while raw
+(a new line `\n` alone, since output is not translated), `<R>` where the
+platform wrote the restore bytes, and `icanon echo` when the terminal was put
+back.
+
+The endings are §TU13.2's: a return, `exitWithCode`, a crash, an exhausted
+stack (whose message comes after `<R>`, since the terminal is put back
+first), and each of `SIGTERM`, `SIGHUP`, `SIGINT` and `SIGQUIT` sent while
+nobody listens, which still end the child by the signal (128 plus its
+number). Then the signals' other cases: one listened for is the program's,
+which here returns; a listener that stopped gives the signal back to the
+restore; one the child was started with ignored stays ignored. Then the rest
+of the module: suspending and being continued, `SIGTSTP` while nobody
+listens, a resize, the bytes Ctrl-C, Ctrl-Z and Up read raw, `restore`, the
+size, and `initialize` on pipes.
+
+-}
+
+import Array exposing (Array)
+import Bytes exposing (Bytes)
+import Console
+import Os.Env
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Path as Path
+import Os.Process as Process exposing (Connection(..))
+import Os.Signal as Signal exposing (Signal(..))
+import Os.Terminal as Terminal
+import Process as Sleep
+import Source
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                when Array.get 0 env.args is
+                    Just mode ->
+                        child mode
+
+                    Nothing ->
+                        Process.initialize |> Task.andThen rows
+            )
+
+
+self : String
+self =
+    "./app"
+
+
+
+-- THE CHILD
+
+
+say : String -> Task x {}
+say s =
+    Console.write (s ++ "\n")
+
+
+{-| The terminal's canonical and echo modes, as `stty` run from this program
+reads them on the same terminal. -}
+modes : Process.Permission -> Task x String
+modes cp =
+    Process.run cp "sh" [ "-c", sttyModes ] Process.defaultRunOptions
+        |> Task.map (\ok -> String.trim (text ok.stdout))
+        |> Task.onError (\_ -> Task.succeed "stty failed")
+
+
+sttyModes : String
+sttyModes =
+    "stty -a < /dev/tty | tr ' ;' '\\n\\n' | grep -x -e icanon -e -icanon -e echo -e -echo | paste -sd ' ' -"
+
+
+{-| `sh -c script`, waited for, its output dropped. -}
+shell : Process.Permission -> String -> Task x {}
+shell cp script =
+    Process.run cp "sh" [ "-c", script ] Process.defaultRunOptions
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+{-| A shell that continues this program after a while, started before it is
+stopped. While the program is stopped it puts the terminal's modes back to
+cooked, as a shell with job control does when its job stops, so that the
+program's own raw again is the one seen after (m4-terminal.md §TU26). -}
+continueLater : Process.Permission -> Task x {}
+continueLater cp =
+    Process.spawn cp "sh" [ "-c", "sleep 0.5; stty icanon echo < /dev/tty; kill -CONT $PPID" ] (Process.defaultSpawnOptions Ignored)
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+{-| The terminal made raw with `<R>` to restore, then the mode's body. -}
+raw : (Terminal.Permission -> Process.Permission -> Task x {}) -> Task x {}
+raw body =
+    Task.map2 (\t p -> { terminal = t, process = p }) Terminal.initialize Process.initialize
+        |> Task.andThen
+            (\got ->
+                when got.terminal is
+                    Just terminal ->
+                        Terminal.makeRaw terminal
+                            |> Task.andThen (\_ -> Terminal.setRestoreBytes terminal (Bytes.fromString "<R>"))
+                            |> Task.map (\_ -> True)
+                            |> Task.onError (\e -> say ("failed: " ++ e.detail) |> Task.map (\_ -> False))
+                            |> Task.andThen
+                                (\made ->
+                                    if made then
+                                        body terminal got.process
+
+                                    else
+                                        Task.succeed {}
+                                )
+
+                    Nothing ->
+                        say "not a terminal"
+            )
+
+
+{-| Deeper than the 1 GiB stack, and not a loop any pass could make of it:
+`os-stack-crash`'s recursion, whose work after the call is a call into the
+runtime. -}
+deeper : Int -> Array Int
+deeper n =
+    if n < 0 then
+        []
+
+    else
+        Array.pushLast n (deeper (n + 1))
+
+
+signalled : String -> Task Never {}
+signalled name =
+    raw
+        (\_ cp ->
+            say "signalling"
+                |> Task.andThen (\_ -> shell cp ("kill -" ++ name ++ " $PPID"))
+                |> Task.andThen (\_ -> Sleep.sleep 1000)
+                |> Task.andThen (\_ -> say "not ended")
+        )
+
+
+child : String -> Task Never {}
+child mode =
+    when mode is
+        "returns" ->
+            raw (\_ cp -> modes cp |> Task.andThen (\m -> say ("during: " ++ m)))
+
+        "exit" ->
+            raw (\_ _ -> say "exiting" |> Task.andThen (\_ -> Os.Env.exitWithCode 3))
+
+        "crash" ->
+            raw (\_ _ -> say "crashing" |> Task.andThen (\_ -> Debug.todo "the child's crash"))
+
+        "stack" ->
+            raw (\_ _ -> say "recursing" |> Task.andThen (\_ -> say (String.fromInt (Array.length (deeper 0)))))
+
+        "term" ->
+            signalled "TERM"
+
+        "hup" ->
+            signalled "HUP"
+
+        "int" ->
+            signalled "INT"
+
+        "quit" ->
+            signalled "QUIT"
+
+        "listened" ->
+            raw
+                (\_ cp ->
+                    Signal.initialize
+                        |> Task.andThen
+                            (\sp ->
+                                Source.new
+                                    |> Task.andThen
+                                        (\source ->
+                                            Signal.listen sp [ Terminate ] source identity
+                                                |> Task.andThen (\_ -> shell cp "kill -TERM $PPID")
+                                                |> Task.andThen (\_ -> Source.next source)
+                                                |> Task.andThen (\got -> say ("got " ++ (if got == Just Terminate then "Terminate" else "something else")))
+                                        )
+                            )
+                        |> Task.onError (\e -> say ("failed: " ++ e.detail))
+                )
+
+        "stopped" ->
+            Signal.initialize
+                |> Task.andThen
+                    (\sp ->
+                        Source.new
+                            |> Task.andThen (\source -> Signal.listen sp [ Terminate ] source identity)
+                            |> Task.andThen
+                                (\listener ->
+                                    raw
+                                        (\_ cp ->
+                                            Signal.stop listener
+                                                |> Task.andThen (\_ -> say "listener stopped, signalling")
+                                                |> Task.andThen (\_ -> shell cp "kill -TERM $PPID")
+                                                |> Task.andThen (\_ -> Sleep.sleep 1000)
+                                                |> Task.andThen (\_ -> say "not ended")
+                                        )
+                                )
+                    )
+                |> Task.onError (\e -> say ("failed: " ++ e.detail))
+
+        "ignored" ->
+            raw
+                (\_ cp ->
+                    shell cp "kill -HUP $PPID"
+                        |> Task.andThen (\_ -> Sleep.sleep 300)
+                        |> Task.andThen (\_ -> say "still here")
+                )
+
+        "suspend" ->
+            raw
+                (\terminal cp ->
+                    continueLater cp
+                        |> Task.andThen (\_ -> say "suspending")
+                        |> Task.andThen (\_ -> Terminal.suspend terminal)
+                        |> Task.andThen (\_ -> modes cp)
+                        |> Task.andThen (\m -> say ("continued, during: " ++ m))
+                )
+
+        "tstp" ->
+            raw
+                (\_ cp ->
+                    continueLater cp
+                        |> Task.andThen (\_ -> say "stopping")
+                        |> Task.andThen (\_ -> shell cp "kill -TSTP $PPID")
+                        |> Task.andThen (\_ -> modes cp)
+                        |> Task.andThen (\m -> say ("continued, during: " ++ m))
+                )
+
+        "resize" ->
+            raw
+                (\terminal _ ->
+                    Source.new
+                        |> Task.andThen
+                            (\source ->
+                                Terminal.onResize terminal source identity
+                                    |> Task.andThen (\_ -> say "ready")
+                                    |> Task.andThen (\_ -> Source.next source)
+                                    |> Task.andThen
+                                        (\got ->
+                                            when got is
+                                                Just s ->
+                                                    say ("resized to " ++ String.fromInt s.columns ++ " by " ++ String.fromInt s.rows)
+
+                                                Nothing ->
+                                                    say "closed"
+                                        )
+                            )
+                        |> Task.onError (\e -> say ("failed: " ++ e.detail))
+                )
+
+        "bytes" ->
+            raw
+                (\_ _ ->
+                    say "ready"
+                        |> Task.andThen (\_ -> File.initialize)
+                        |> Task.andThen File.standardInput
+                        |> Task.andThen File.read
+                        |> Task.map (\bytes -> Bytes.toHexString { padding = False } bytes)
+                        |> Task.onError (\_ -> Task.succeed "the read failed")
+                        |> Task.andThen (\hex -> say ("read " ++ hex))
+                )
+
+        "restore" ->
+            raw
+                (\terminal cp ->
+                    Terminal.restore terminal
+                        |> Task.andThen (\_ -> Terminal.setRestoreBytes terminal Bytes.empty)
+                        |> Task.andThen (\_ -> modes cp)
+                        |> Task.andThen (\m -> say ("after restore: " ++ m))
+                )
+
+        "size" ->
+            raw (\terminal _ -> Terminal.size terminal |> Task.andThen (\s -> say (String.fromInt s.columns ++ " by " ++ String.fromInt s.rows)))
+
+        "initialize" ->
+            Terminal.initialize
+                |> Task.andThen
+                    (\got ->
+                        when got is
+                            Just _ ->
+                                say "a terminal"
+
+                            Nothing ->
+                                say "not a terminal"
+                    )
+
+        _ ->
+            say ("no such mode " ++ mode)
+
+
+
+-- THE ROWS
+
+
+rows : Process.Permission -> Task Never {}
+rows cp =
+    [ row "a return" (ending cp "returns")
+    , row "exitWithCode 3" (ending cp "exit")
+    , row "a crash" (ending cp "crash")
+    , row "the stack exhausted" (ending cp "stack")
+    , row "SIGTERM" (ending cp "term")
+    , row "SIGHUP" (ending cp "hup")
+    , row "SIGINT" (ending cp "int")
+    , row "SIGQUIT" (ending cp "quit")
+    , row "SIGTERM listened for" (ending cp "listened")
+    , row "SIGTERM after its listener stopped" (ending cp "stopped")
+    , row "SIGHUP ignored from the start" (onTerminal cp ("trap '' HUP; " ++ endingScript "ignored"))
+    , row "suspend, then continued" (ending cp "suspend")
+    , row "SIGTSTP nobody listens for" (ending cp "tstp")
+    , row "a resize" (resized cp)
+    , row "Ctrl-C, Ctrl-Z and Up typed" (typed cp)
+    , row "restore" (ending cp "restore")
+    , row "the size" (ending cp "size")
+    , row "initialize on pipes" (piped cp)
+    ]
+        |> Array.foldl (\next acc -> acc |> Task.andThen (\_ -> next)) (Task.succeed {})
+
+
+row : String -> Task Error String -> Task Never {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ Os.Error.kindToString e.kind ++ " in " ++ e.operation ++ ": " ++ e.detail))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+size : Process.TerminalOptions
+size =
+    { columns = 80, rows = 24, widthInPixels = 0, heightInPixels = 0, utf8 = True }
+
+
+{-| The child in `mode`, then its status and the terminal's modes. A core is
+not written for `SIGQUIT`. The child is waited for by python3 rather than by
+the shell, which would say on the terminal that a signal ended it, and add
+"(core dumped)" or not as the machine has cores taken: the status, 128 and
+the signal's number as a shell gives it, says the signal. -}
+endingScript : String -> String
+endingScript mode =
+    "ulimit -c 0; python3 -c 'import subprocess, sys; r = subprocess.call(sys.argv[1:]); print(\"status\", 128 - r if r < 0 else r, end=\"\")' "
+        ++ self
+        ++ " "
+        ++ mode
+        ++ "; echo \", after: $("
+        ++ sttyModes
+        ++ ")\""
+
+
+ending : Process.Permission -> String -> Task Error String
+ending cp mode =
+    onTerminal cp (endingScript mode)
+
+
+shOn : Process.Permission -> String -> Task Error { child : Process.Child, terminal : Process.Terminal }
+shOn cp script =
+    Process.spawn cp "sh" [ "-c", script ] (Process.defaultSpawnOptions (Terminal size))
+        |> Task.andThen
+            (\started ->
+                when Process.terminal started is
+                    Just terminal ->
+                        Task.succeed { child = started, terminal = terminal }
+
+                    Nothing ->
+                        Task.fail { kind = Os.Error.Other, operation = "terminal", path = Nothing, detail = "no terminal" }
+            )
+
+
+onTerminal : Process.Permission -> String -> Task Error String
+onTerminal cp script =
+    shOn cp script |> Task.andThen (readToEnd "")
+
+
+resized : Process.Permission -> Task Error String
+resized cp =
+    shOn cp (endingScript "resize")
+        |> Task.andThen
+            (\started ->
+                readUntil "ready\n" (Process.terminalHandle started.terminal) ""
+                    |> Task.andThen
+                        (\first ->
+                            Process.resize started.terminal { columns = 100, rows = 30, widthInPixels = 0, heightInPixels = 0 }
+                                |> Task.andThen (\_ -> readToEnd first started)
+                        )
+            )
+
+
+typed : Process.Permission -> Task Error String
+typed cp =
+    shOn cp (endingScript "bytes")
+        |> Task.andThen
+            (\started ->
+                readUntil "ready\n" (Process.terminalHandle started.terminal) ""
+                    |> Task.andThen
+                        (\first ->
+                            File.write (Bytes.fromString "\u{0003}\u{001A}\u{001B}[A") (Process.terminalHandle started.terminal)
+                                |> Task.andThen (\_ -> readToEnd first started)
+                        )
+            )
+
+
+piped : Process.Permission -> Task Error String
+piped cp =
+    Process.run cp self [ "initialize" ] Process.defaultRunOptions
+        |> Task.map (\ok -> shown (text ok.stdout))
+        |> Task.onError (\_ -> Task.succeed "the run failed")
+
+
+{-| What is read up to the end, shown with its `\r` and `\n`, then the
+shell's status. -}
+readToEnd : String -> { child : Process.Child, terminal : Process.Terminal } -> Task Error String
+readToEnd before started =
+    let
+        handle =
+            Process.terminalHandle started.terminal
+    in
+    readAll handle before
+        |> Task.andThen
+            (\out ->
+                Process.waitForExit started.child
+                    |> Task.andThen (\code -> File.close handle |> Task.map (\_ -> shown out ++ ", " ++ endingText code))
+            )
+
+
+readAll : File.Handle -> String -> Task Error String
+readAll handle acc =
+    File.read handle
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed acc
+
+                else
+                    readAll handle (acc ++ text piece)
+            )
+
+
+readUntil : String -> File.Handle -> String -> Task Error String
+readUntil mark handle acc =
+    if String.contains mark acc then
+        Task.succeed acc
+
+    else
+        File.read handle
+            |> Task.andThen
+                (\piece ->
+                    if Bytes.isEmpty piece then
+                        Task.succeed (acc ++ "<end before " ++ mark ++ ">")
+
+                    else
+                        readUntil mark handle (acc ++ text piece)
+                )
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+shown : String -> String
+shown s =
+    s |> String.replace "\u{000D}" "\\r" |> String.replace "\n" "\\n"
+
+
+endingText : Process.ProgramEnding -> String
+endingText code =
+    when code is
+        Process.ExitedWith n ->
+            "exit " ++ String.fromInt n
+
+        _ ->
+            Process.describeEnding code

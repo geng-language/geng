@@ -1,0 +1,178 @@
+module Main exposing (main)
+
+import Bitwise
+import Console
+import Dict exposing (Dict)
+import Task exposing (Task)
+import Vt.KeyTables as KeyTables
+import Vt.Keys as Keys
+
+
+main : Task Never {}
+main =
+    Console.write (report ++ "\n")
+
+
+modes : Array { name : String, opts : Keys.Options }
+modes =
+    let
+        d =
+            Keys.defaultOptions
+    in
+    [ { name = "legacy", opts = d }
+    , { name = "modifyOtherKeys 2", opts = { d | modifyOtherKeys2 = True } }
+    , { name = "kitty 1 (disambiguate)", opts = { d | kittyFlags = 1 } }
+    , { name = "kitty 1|2|4|8 (all as escapes)", opts = { d | kittyFlags = 15 } }
+    ]
+
+
+type alias Ev =
+    { key : Int, mods : Int }
+
+
+event : Ev -> Keys.Event
+event ev =
+    let
+        cp =
+            KeyTables.codepoint ev.key
+
+        shifted =
+            ev.mods == 1 || ev.mods == 5
+
+        base =
+            if cp > 0 then
+                Char.fromCode cp |> Maybe.map String.fromChar |> Maybe.withDefault ""
+
+            else
+                ""
+
+        text =
+            if cp > 0x20 && (ev.mods == 0 || ev.mods == 1 || ev.mods == 4 || ev.mods == 5) then
+                if shifted then
+                    String.toUpper base
+
+                else
+                    base
+
+            else
+                ""
+    in
+    { action = 1
+    , key = ev.key
+    , mods = ev.mods
+    , consumed =
+        if text /= "" && shifted then
+            1
+
+        else
+            0
+    , composing = False
+    , text = text
+    , unshifted = cp
+    }
+
+
+events : Array Ev
+events =
+    Array.range 1 (KeyTables.keyCount - 1)
+        |> Array.mapAndFlatten (\k -> Array.map (\m -> { key = k, mods = m }) (Array.range 0 15))
+        |> Array.keepIf
+            (\ev ->
+                let
+                    cp =
+                        KeyTables.codepoint ev.key
+                in
+                Bitwise.and ev.mods 1 == 0 || cp == 0 || (cp >= 0x61 && cp <= 0x7A)
+            )
+
+
+show : Ev -> String
+show ev =
+    "k" ++ String.fromInt ev.key ++ "/m" ++ String.fromInt ev.mods
+
+
+escape : String -> String
+escape s =
+    String.toArray s
+        |> Array.map
+            (\c ->
+                let
+                    n =
+                        Char.toCode c
+                in
+                if n < 0x20 || n == 0x7F then
+                    "^" ++ String.fromInt n ++ " "
+
+                else
+                    String.fromChar c
+            )
+        |> String.join ""
+
+
+measure : { name : String, opts : Keys.Options } -> String
+measure mode =
+    let
+        groups =
+            Array.foldl
+                (\ev acc ->
+                    let
+                        b =
+                            Keys.encode mode.opts (event ev)
+                    in
+                    Dict.update b (\old -> Just (Array.pushLast ev (Maybe.withDefault [] old))) acc
+                )
+                Dict.empty
+                events
+
+        silent =
+            Dict.get "" groups |> Maybe.map Array.length |> Maybe.withDefault 0
+
+        shared =
+            Dict.foldl
+                (\b evs acc ->
+                    if b /= "" && Array.length evs > 1 then
+                        Array.pushLast { bytes = b, evs = evs } acc
+
+                    else
+                        acc
+                )
+                []
+                groups
+
+        inShared =
+            Array.foldl (\g n -> n + Array.length g.evs) 0 shared
+
+        examples =
+            shared
+                |> Array.takeFirst 40
+                |> Array.map (\g -> "    " ++ escape g.bytes ++ " <- " ++ String.join " " (Array.map show (Array.takeFirst 6 g.evs)))
+    in
+    String.join "\n"
+        ([ mode.name
+            ++ ": events "
+            ++ String.fromInt (Array.length events)
+            ++ ", silent "
+            ++ String.fromInt silent
+            ++ ", distinct byte strings "
+            ++ String.fromInt
+                (Dict.count groups
+                    - (if silent > 0 then
+                        1
+
+                       else
+                        0
+                      )
+                )
+            ++ ", shared by more than one event "
+            ++ String.fromInt (Array.length shared)
+            ++ " (covering "
+            ++ String.fromInt inShared
+            ++ " events)"
+         ]
+            ++ examples
+        )
+
+
+report : String
+report =
+    String.join "\n" (Array.map measure modes)

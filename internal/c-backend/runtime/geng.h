@@ -259,6 +259,13 @@ void *geng_alloc_old(size_t bytes, geng_header header);
 GENG_NORETURN void geng_crash(const char *message);
 GENG_NORETURN void geng_crash_todo(const char *where, void *message);
 
+/* What a platform package runs when the program is ended at once, by
+ * `geng_sys_die`, where no `atexit` handler runs: `os`'s terminal restore
+ * (geng-lang m4-terminal.md §TU13, Dgmk116). NULL until one is set. It must
+ * be async-signal-safe, since the stack's fault handler is one of its
+ * callers. A crash or a return through `exit` runs `atexit`'s instead. */
+extern void (*geng_dying)(void);
+
 /* `job(arg)`, run so that a crash in it comes back here instead of ending the
  * program, for a test runner's row (m3-closeout.md D764): `NULL` when the job
  * returned, or the crash's message as a `String`. A crash is a `Debug.todo`,

@@ -1,0 +1,124 @@
+module TermUi.Internal exposing
+    ( Block
+    , Box
+    , Handlers
+    , InputConfig
+    , Link
+    , ListConfig
+    , Node(..)
+    , Part
+    , Place
+    , Position(..)
+    , Span
+    , Ui(..)
+    )
+
+{-| What a view is made of, which `TermUi.Runtime` lays out and draws. Not
+exposed: a program builds a view with `TermUi`'s functions.
+-}
+
+import Ansi.Event exposing (KeyEvent)
+import Ansi.Style exposing (Style)
+import TermUi.Screen.Layout exposing (Constraint, Direction, Flex)
+
+
+type Ui msg
+    = Ui (Node msg)
+
+
+{-| Where a scroll's view starts, as a place in what it shows rather than a
+row, so that it is the same place when the content wraps again at another
+width: `into` rows past the anchor `anchor` (`Nothing` is the content's
+start), whose part, up to the next anchor, was `span` rows, and the row
+it was, `row`, for when the anchor is not there. -}
+type alias Place =
+    { anchor : Maybe String, into : Int, span : Int, row : Int }
+
+
+type Position
+    = Position Place
+
+
+{-| Text in one style, and the link it is part of. -}
+type alias Span msg =
+    { text : String, style : Style, link : Maybe (Link msg) }
+
+
+{-| A link in a paragraph: an id that can have focus, a message for Enter
+and a click, and an address for the terminal (OSC 8). -}
+type alias Link msg =
+    { id : String, url : Maybe String, onActivate : Maybe msg }
+
+
+type Node msg
+    = Empty
+    | Text { spans : Array (Span msg), wrap : Bool, hanging : Int }
+    | Container (Box msg)
+    | Framed (Block msg)
+    | Layers (Array (Node msg))
+    | Centered { width : Int, height : Int, child : Node msg }
+    | Background { style : Style, child : Node msg }
+    | Handled (Handlers msg)
+    | ListOf (ListConfig msg)
+    | Scrolled { id : String, keep : Bool, scrollbar : Bool, at : Maybe Position, onMove : Maybe (Position -> msg), child : Node msg }
+    | Field (InputConfig msg)
+
+
+type alias Box msg =
+    { direction : Direction
+    , parts : Array (Part msg)
+    , spacing : Int
+    , flex : Flex
+    }
+
+
+{-| A part of a column or a row: its constraint, unless it is as tall as
+its node (`TermUi.fit`). -}
+type alias Part msg =
+    { constraint : Constraint, fit : Bool, node : Node msg }
+
+
+type alias Block msg =
+    { title : Maybe String
+    , border : Bool
+    , padding : Int
+    , style : Style
+    , child : Node msg
+    }
+
+
+{-| A node's handlers: what a key does when it or something inside it has
+focus, what a click on it does, what the wheel over it does, and the id
+that lets it have focus. -}
+type alias Handlers msg =
+    { focusable : Maybe String
+    -- the focusable is an anchor: Tab passes over it
+    , anchor : Bool
+    , onKey : Maybe (KeyEvent -> Maybe msg)
+    , onClick : Maybe msg
+    , onScroll : Maybe (Int -> msg)
+    , child : Node msg
+    }
+
+
+type alias ListConfig msg =
+    { id : String
+    , keep : Bool
+    , items : Array (Node msg)
+    , selected : Maybe Int
+    , onSelect : Maybe (Int -> msg)
+    , onActivate : Maybe (Int -> msg)
+    , highlight : Style
+    , scrollbar : Bool
+    }
+
+
+type alias InputConfig msg =
+    { id : String
+    , keep : Bool
+    , value : String
+    , placeholder : String
+    , onInput : String -> msg
+    , onSubmit : Maybe msg
+    , style : Style
+    }

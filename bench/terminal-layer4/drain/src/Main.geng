@@ -1,0 +1,97 @@
+module Main exposing (main)
+
+{-| Whether a loop can take every message already waiting before it draws,
+by racing `Source.next` against `Process.sleep 0` (`m4-terminal.md` §TU25).
+One process emits 1 to 2000 in bursts of 100 with a sleep between them; the
+reader takes one message, then drains, and counts its batches. Every message
+must arrive once, in order.
+-}
+
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+emitBursts : Source Int -> Int -> Task x {}
+emitBursts source i =
+    if i > 2000 then
+        Source.close source
+
+    else
+        Array.foldl (\n task -> task |> Task.andThen (\_ -> Source.emit source n)) (Task.succeed {}) (Array.range i (i + 99))
+            |> Task.andThen (\_ -> Process.sleep 5)
+            |> Task.andThen (\_ -> emitBursts source (i + 100))
+
+
+{-| Every message waiting now, after the first. -}
+drain : Source Int -> Array Int -> Task x { taken : Array Int, closed : Bool }
+drain source taken =
+    Task.race (Source.next source |> Task.map Ok) [ Process.sleep 0 |> Task.map (\_ -> Err {}) ]
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Ok (Just n) ->
+                        drain source (Array.pushLast n taken)
+
+                    Ok Nothing ->
+                        Task.succeed { taken = taken, closed = True }
+
+                    Err _ ->
+                        Task.succeed { taken = taken, closed = False }
+            )
+
+
+loop : Source Int -> { seen : Array Int, batches : Int, largest : Int } -> Task x { seen : Array Int, batches : Int, largest : Int }
+loop source acc =
+    Source.next source
+        |> Task.andThen
+            (\first ->
+                when first is
+                    Nothing ->
+                        Task.succeed acc
+
+                    Just n ->
+                        drain source [ n ]
+                            |> Task.andThen
+                                (\batch ->
+                                    let
+                                        next =
+                                            { seen = acc.seen ++ batch.taken, batches = acc.batches + 1, largest = max acc.largest (Array.length batch.taken) }
+                                    in
+                                    if batch.closed then
+                                        Task.succeed next
+
+                                    else
+                                        loop source next
+                                )
+            )
+
+
+main : Task Never {}
+main =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Process.spawn (emitBursts source 1)
+                    |> Task.andThen (\_ -> loop source { seen = [], batches = 0, largest = 0 })
+            )
+        |> Task.andThen
+            (\r ->
+                Console.write
+                    ("received "
+                        ++ String.fromInt (Array.length r.seen)
+                        ++ ", in order: "
+                        ++ (if r.seen == Array.range 1 2000 then
+                                "yes"
+
+                            else
+                                "no"
+                           )
+                        ++ ", batches: "
+                        ++ String.fromInt r.batches
+                        ++ ", largest: "
+                        ++ String.fromInt r.largest
+                        ++ "\n"
+                    )
+            )

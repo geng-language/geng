@@ -1,0 +1,121 @@
+module Main exposing (main)
+
+{-| How many bytes `TermUi.Screen.Render.render` writes for the changes a
+TUI makes, on an 80 × 24 screen, beside a whole redraw (`m4-terminal.md`
+§TU24). Not gated: the numbers are recorded.
+-}
+
+import Ansi.Style as Style
+import Console
+import Task exposing (Task)
+import TermUi.Screen.Buffer as Buffer exposing (Buffer)
+import TermUi.Screen.Render as Render
+
+
+size : { columns : Int, rows : Int }
+size =
+    { columns = 80, rows = 24 }
+
+
+terminal : Render.Terminal
+terminal =
+    { synchronized = True, top = 0 }
+
+
+sentences : Array String
+sentences =
+    [ "the quick brown fox jumps over the lazy dog"
+    , "pack my box with five dozen liquor jugs"
+    , "how vexingly quick daft zebras jump"
+    , "sphinx of black quartz, judge my vow"
+    , "the five boxing wizards jump quickly"
+    , "jackdaws love my big sphinx of quartz"
+    , "a wizard's job is to vex chumps quickly in fog"
+    ]
+
+
+{-| The list's lines from an item on, each unlike its neighbours, as a
+mailbox's or a log's are. -}
+lines : Int -> Array String
+lines first =
+    Array.map (\i -> String.fromInt (1000 + i * 37) ++ "  " ++ Maybe.withDefault "" (Array.get (modBy 7 i) sentences)) (Array.range first (first + 21))
+
+
+status : String -> (taken b : Buffer) -> Buffer
+status text b =
+    let
+        p =
+            Style.plain
+    in
+    Buffer.writeAt { column = 1, row = 23 } (Buffer.pen { p | background = Style.blue, foreground = Style.white }) text (Buffer.fill { x = 0, y = 23, width = 80, height = 1 } { p | background = Style.blue } b)
+
+
+{-| A screen: a title, a list from an item on, a status line. -}
+screen : Int -> String -> Buffer
+screen first statusText =
+    let
+        p =
+            Style.plain
+
+        titled =
+            Buffer.writeAt { column = 0, row = 0 } (Buffer.pen { p | bold = True }) "Inbox" (Buffer.new size)
+
+        listed =
+            Array.foldl (\entry acc -> { row = acc.row + 1, buffer = Buffer.writeAt { column = 2, row = acc.row } (Buffer.pen Style.plain) entry acc.buffer }) { row = 1, buffer = titled } (lines first)
+    in
+    status statusText listed.buffer
+
+
+frame : (taken b : Buffer) -> Render.Frame
+frame b =
+    { buffer = b, cursor = Nothing }
+
+
+measure : String -> String -> String
+measure name bytes =
+    name ++ ": " ++ String.fromInt (String.count bytes) ++ "\n"
+
+
+main : Task Never {}
+main =
+    let
+        p =
+            Style.plain
+
+        whole =
+            Render.render terminal Nothing (frame (screen 0 "ready"))
+
+        oneCell =
+            Render.render terminal (Just (frame (screen 0 "ready"))) (frame (Buffer.writeAt { column = 9, row = 5 } (Buffer.pen Style.plain) "Q" (screen 0 "ready")))
+
+        statusLine =
+            Render.render terminal (Just (frame (screen 0 "ready"))) (frame (screen 0 "3 new messages, 1 draft"))
+
+        scrolled =
+            Render.render terminal (Just (frame (screen 0 "ready"))) (frame (screen 1 "ready"))
+
+        coloured =
+            Render.render terminal (Just (frame (screen 0 "ready"))) (frame (Buffer.fill { x = 20, y = 5, width = 40, height = 10 } { p | background = Style.palette 236 } (screen 0 "ready")))
+
+        -- what a scroll region would cost instead: the region, SU, the region
+        -- reset, and the one new row drawn
+        newRowOnly =
+            Render.render terminal (Just (frame (screen 0 "ready"))) (frame (Buffer.writeAt { column = 2, row = 22 } (Buffer.pen Style.plain) (Maybe.withDefault "" (Array.last (lines 1))) (Buffer.fill { x = 0, y = 22, width = 80, height = 1 } Style.plain (screen 0 "ready"))))
+
+        regionScroll =
+            String.count "\u{001B}[2;23r\u{001B}[S\u{001B}[r" + String.count newRowOnly
+
+        cleared =
+            Render.render terminal (Just (frame (screen 0 "ready"))) (frame (status "ready" (Buffer.new size)))
+    in
+    Console.write
+        (measure "whole frame (render Nothing)" whole
+            ++ measure "one cell changed" oneCell
+            ++ measure "status line rewritten" statusLine
+            ++ measure "list scrolled by one row" scrolled
+            ++ "list scrolled with a scroll region instead (estimated): "
+            ++ String.fromInt regionScroll
+            ++ "\n"
+            ++ measure "40 x 10 area given a background" coloured
+            ++ measure "list cleared, status kept" cleared
+        )

@@ -68,7 +68,7 @@ How to read a case's mark:
 |---|---|
 | `ok` | the output and status the spec says |
 | `div` | the output a `divergence.txt` records for `geng-c-windows` |
-| `STALE` | the spec's output where a `divergence.txt` records Wine's. Windows does what Wine did not. `os-process-terminal-windows` is the one expected (§WN20) |
+| `STALE` | the spec's output where a `divergence.txt` records Wine's. Windows does what Wine did not. `os-process-terminal-windows` (§WN20) and `os-terminal-windows` (`m4-terminal.md` §TU18) are the ones expected |
 | `FAIL` | neither. The diff follows |
 
 ## The console probe, by hand (items 3 and 4)

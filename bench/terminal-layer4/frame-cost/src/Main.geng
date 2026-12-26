@@ -1,0 +1,152 @@
+module Main exposing (main)
+
+{-| What one frame costs: a list view drawn into a `Buffer` and rendered over
+the last frame, as a TUI does for each key (`m4-terminal.md` §TU25). The
+selection moves down one row a frame, and the list scrolls once it reaches
+the bottom. Not gated: the numbers are recorded.
+-}
+
+import Ansi.Style as Style
+import Console
+import Int64
+import Math
+import Task exposing (Task)
+import TermUi.Screen.Buffer as Buffer exposing (Buffer)
+import TermUi.Screen.Layout as Layout
+import TermUi.Screen.Render as Render
+import Time
+
+
+sentences : Array String
+sentences =
+    [ "the quick brown fox jumps over the lazy dog"
+    , "pack my box with five dozen liquor jugs"
+    , "how vexingly quick daft zebras jump"
+    , "sphinx of black quartz, judge my vow"
+    , "the five boxing wizards jump quickly"
+    , "jackdaws love my big sphinx of quartz"
+    , "a wizard's job is to vex chumps quickly in fog"
+    ]
+
+
+item : Int -> String
+item i =
+    String.fromInt (1000 + i * 37) ++ "  " ++ Maybe.withDefault "" (Array.get (modBy 7 i) sentences)
+
+
+{-| The frame for a selection, on a screen of this size: a title, a list in
+a bordered area beside a details pane, and a status line. -}
+view : { columns : Int, rows : Int } -> Int -> Buffer
+view size selected =
+    let
+        p =
+            Style.plain
+
+        whole =
+            { x = 0, y = 0, width = size.columns, height = size.rows }
+
+        rows =
+            Layout.split { direction = Layout.Vertical, constraints = [ Layout.Length 1, Layout.Fill 1, Layout.Length 1 ], spacing = 0, flex = Layout.Start } whole
+
+        at i =
+            Maybe.withDefault whole (Array.get i rows)
+
+        panes =
+            Layout.split { direction = Layout.Horizontal, constraints = [ Layout.Percentage 60, Layout.Fill 1 ], spacing = 1, flex = Layout.Start } (at 1)
+
+        list =
+            Maybe.withDefault whole (Array.get 0 panes)
+
+        details =
+            Maybe.withDefault whole (Array.get 1 panes)
+
+        top =
+            max 0 (selected - list.height + 1)
+
+        titled =
+            Buffer.write (at 0) (Buffer.pen { p | bold = True }) "Inbox" (Buffer.new size)
+
+        listed =
+            Array.foldl
+                (\row b ->
+                    let
+                        i =
+                            top + row
+
+                        pen =
+                            if i == selected then
+                                Buffer.pen { p | inverse = True }
+
+                            else
+                                Buffer.pen p
+                    in
+                    Buffer.write { x = list.x, y = list.y + row, width = list.width, height = 1 } pen (item i) b
+                )
+                titled
+                (Array.range 0 (list.height - 1))
+
+        detailed =
+            Buffer.write { details | height = 1 } (Buffer.pen { p | foreground = Style.cyan }) ("item " ++ String.fromInt selected) (Buffer.fill details { p | background = Style.palette 236 } listed)
+    in
+    Buffer.write (at 2) (Buffer.pen { p | background = Style.blue, foreground = Style.white }) (String.fromInt selected ++ " of 1000") (Buffer.fill (at 2) { p | background = Style.blue } detailed)
+
+
+{-| Draw and render `count` frames, answering the bytes written. -}
+frames : { columns : Int, rows : Int } -> Int -> Int -> Int -> Int
+frames size count i bytes =
+    if i >= count then
+        bytes
+
+    else
+        let
+            out =
+                Render.render { synchronized = True, top = 0 } (Just { buffer = view size (i - 1), cursor = Nothing }) { buffer = view size i, cursor = Nothing }
+        in
+        frames size count (i + 1) (bytes + String.count out)
+
+
+{-| Only the drawing, for comparison: the frames' cells, never rendered. -}
+drawn : { columns : Int, rows : Int } -> Int -> Int -> Int -> Int
+drawn size count i acc =
+    if i >= count then
+        acc
+
+    else
+        drawn size count (i + 1) (acc + Array.length (Buffer.cells (view size i)))
+
+
+timed : String -> Int -> ({} -> Int) -> Task x {}
+timed name count work =
+    Time.now
+        |> Task.andThen
+            (\start ->
+                let
+                    answer =
+                        work {}
+                in
+                Time.now
+                    |> Task.andThen
+                        (\end ->
+                            let
+                                ms =
+                                    Int64.toFloat (Time.posixToMillis end) - Int64.toFloat (Time.posixToMillis start)
+                            in
+                            Console.write (name ++ ": " ++ String.fromFloat (Math.round (ms * 1000 / toFloat count) |> toFloat) ++ " us a frame (" ++ String.fromInt answer ++ ")\n")
+                        )
+            )
+
+
+main : Task Never {}
+main =
+    let
+        small =
+            { columns = 80, rows = 24 }
+
+        large =
+            { columns = 200, rows = 60 }
+    in
+    timed "warm-up" 200 (\_ -> frames small 200 1 0)
+        |> Task.andThen (\_ -> timed "80x24, drawn and rendered (two views a frame)" 1000 (\_ -> frames small 1001 1 0))
+        |> Task.andThen (\_ -> timed "80x24, drawn only" 1000 (\_ -> drawn small 1000 0 0))
+        |> Task.andThen (\_ -> timed "200x60, drawn and rendered (two views a frame)" 300 (\_ -> frames large 301 1 0))
+        |> Task.andThen (\_ -> timed "200x60, drawn only" 300 (\_ -> drawn large 300 0 0))

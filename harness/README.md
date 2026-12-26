@@ -594,7 +594,15 @@ configuration (`XDG_CONFIG_HOME`), so the machine's are never read. The compiled
 dependencies are shared all the same: the first case to make the build's
 directory moves it to `.harness-work/resolve-home/`, and every case links it in
 (`releasing.md` §RL22.15). `--record` writes an expectation file that is
-missing, to be read before it is committed. It takes about 12 s.
+missing, to be read before it is committed. A report's header, `-- TITLE -
+path`, is compared as one line when its path is the work directory's: the
+front end breaks a long header where the path's length puts the break, so
+where the checkout is, and `{WORK}` hides the path but not the break
+(`unwrap_headers`; an expectation file keeps the broken form it was recorded
+in). Until then the gate failed three cases in any checkout whose path was
+not as long as `/home/gram/prj/geng-lang`, a worktree such as
+`geng-lang-terminal` among them (`m4-terminal.md` §TU16.7). It takes about
+12 s.
 
 An unfiltered run then runs `harness/bootstrap.py` (`docs/releasing.md`
 §RL22.26, Dgmk100). `compiler/bootstrap.js` builds the first front end of a
@@ -682,6 +690,11 @@ every module's and package's one-line summary in those and in a project on
 line, not ending in a colon, with no Markdown link and no decision or
 document section (`geng-doc.md` §DC23). A
 `corpus/doc/cases/` case with `command = "help"` runs `geng help`.
+`browse/words` draws every standard module as `geng doc --browse` shows it,
+with room for all of it, from the `docs.json` the standard checks wrote, and
+holds each word of its comments, signatures and notes to be on the screen in
+order, so that no Markdown is lost on the way to the terminal
+(`m4-terminal.md` §TU40).
 
 It holds the documentation site too (§DC24, Dnene155). `site` runs `geng
 generate docs --html` on the sixteen packages and `toml` and `civil-time`,
@@ -780,6 +793,21 @@ is a gate and not a script. Builds go to
 `std/toml/toml-test/conformance.sh` installs with `go install`,
 and the gate fails, saying so, when it is missing. It takes about 16 s on its
 own with warm caches, and took 55 s beside the other nine gates.
+The `pty` kind runs a script over programs built first, given the directory
+they went to, and counts the lines `NAME | ok` and `NAME | FAIL` it writes:
+`terminal-inbox-pty` builds TermUi's inbox for node, natively and for the
+BEAM and runs `examples/inbox/pty.py`, which drives each in a tmux on a socket
+of its own, never the one the gate may be running in, held to 36 passing
+(`docs/m4-terminal.md` §TU31, §TU34). tmux is the system's, as `terminal-ansi`'s
+probe tests' is, and the gate fails, saying so, when it is not on the PATH.
+`browse-pty` builds nothing first: `compiler/browse-tests/pty.py` runs the
+front end's `geng doc --browse` in such a tmux, outside a project, held to 11
+passing (§TU40 to §TU43); `browse` is the same program's unit tests.
+The `simulate` kind runs `geng simulate` on a module and counts its report's
+`NAME: passed, ...` and `-- SIMULATION FAILED: NAME` lines, after
+`record.py --check` holds the module of recorded sessions to their logs:
+`terminal-inbox-simulate` replays TermUi's inbox on a scripted terminal,
+nine simulations with 10 s each, held to 9 passing (§TU35, §TU36).
 
 ```bash
 ./harness/suites.py
@@ -934,7 +962,7 @@ print what OTP logged (D406, §EI16), and `process` holds `Beam.Process`'s
 driver starting a `peer` (§EI20).
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
-OTP 27.3.4.17, `m2-beam.md` §BM27, and `erl`, `erlc`, `escript` and `dialyzer` are in
+OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc`, `escript` and `dialyzer` are in
 `.devbox/nix/profile/default/bin`), so nothing outside the checkout is needed.
 
 ```bash
@@ -1261,7 +1289,9 @@ machine too, by ssh, with no shared filesystem:
   exactly as long as this checkout's (`/home/gram/geng-gates/ne` beside
   `/home/gram/prj/geng-lang`): `resolve`'s expectation holds a path the
   compiler wrapped at 80 columns before the harness wrote `{WORK}` over it,
-  and it wrapped elsewhere in a longer mirror.
+  and it wrapped elsewhere in a longer mirror. `resolve` now compares such
+  a header as one line ("Where packages come from"), so the length no
+  longer matters to it; the name is kept.
 - **Its own dependency cache.** Remote jobs run with `GENG_HOME` in the
   mirror's own directory, never the remote machine's `~/.cache/geng`, which
   another checkout there uses.
@@ -1451,12 +1481,12 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `exit` | accept only: with `stderr-first-line`, the crash's status (above); without it, the status a program that completes ends with, default `0`. `accept/os-exit-status` is the first to give one without a crash (`m3-native.md` §NA27). |
 | `args`, `env` | accept only: the arguments the built program is run with, and variables added to its environment. A byte that is not UTF-8 is written as a lone surrogate, `"\udcff"` for `FF`, which Python's file-system encoding turns back into the byte. `accept/os-env` is the first (`m3-os.md` §OS18). |
 | `build-env` | variables added to the environment of the build, accept or reject: what a package's `[native]` `${NAME}` reads (`ffi.md` §F9.6, Dgmk74). `accept/c-native-variables` is the first. |
-| `erlc-warnings` | The warnings `erlc` is known to give on the case's BEAM build, each without its place. `geng-beam` fails a build that gives one not listed, and one listed that it no longer gives, so the list comes down with a fix (`m3-sweep.md` §SW51). `accept/let-signature-beside-inferred` and `accept/case-of-known-constructor-field` have them. |
 | `open-files` | accept only: the most descriptors the built program may hold at once, as `ulimit -n` sets it, so a leak fails in a few thousand opens. `accept/os-no-file-leak` is the first (`m3-os.md` §OS19). |
 | `error-recorded-for` | reject only: targets whose error text `expected.txt` records. A case's sources are `.geng` and a workspace renames them for a target that reads `.gren`, so a source path in a report is compared as `.geng` (`docs/m1b-manifest.md` §MF10, D324). |
 | `debug` | accept only: `true` when the case calls `Debug.todo` on purpose, as the one crash every backend has. `--optimize` refuses any `Debug` use, on every target since D346, so `run.py --optimize` skips such a case with that reason. |
 | `parses` | reject only: `false` when the case is refused by the **parser**, so `fmt.py` expects its source not to parse. |
 | `generated-by` | the script that writes this case's `src/` and `expected.txt`, for a case generated from a specification file rather than written. `accept/graphemes` is the only one: `scripts/unicode-tables.py` reads the pinned `GraphemeBreakTest.txt` and writes both halves, so the case is the conformance suite rather than a reading of it (`docs/m1b-str.md` §T19.2). It is not a D68 exception — nothing is captured from a run — and `--check` on that script is what says the case still matches the file. |
+| `erlc-warnings` | The warnings `erlc` is known to give on the case's BEAM build, each without its place. `geng-beam` fails a build that gives one not listed, and one listed that it no longer gives, so the list comes down with a fix (`m4-terminal.md` §TU20.3, `m3-sweep.md` §SW51). `accept/let-signature-beside-inferred` and `accept/case-of-known-constructor-field` have them. |
 
 ### `requires` and the feature vocabulary
 
@@ -1481,6 +1511,7 @@ The vocabulary so far:
 |---|---|---|---|
 | `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` | `geng-*` since 2026-09-12 (`m1b-str.md` §T12); the first feature here to go from "none yet" to a target |
 | `task-bracket` | `Task.bracket` and `Task.finally` in `core`, releasing on success, failure and cancellation (D57), and a `Task.concurrent` that waits for what it cancelled (D107) | `accept/bracket-release-on-failure`, `accept/bracket-nested`, `accept/concurrent-cancel-waits` | `geng-*` |
+| `terminal-restore` | the fork's `node` writes a program's restore bytes and puts stdin back at every ending, with `Terminal.setRestoreBytes` and `suspend` (Dgmk116, `m4-terminal.md` §TU15) | `accept/node-terminal` | `geng-*` on node |
 | `task-race` | `Task.race` in `core` — the first task to settle, and a signature that has no empty case (D109, D110) | `accept/task-race` | `geng-*` |
 | `task-parallel` | `Task.parallel` in `core` — `concurrent`'s contract with each child in a scheduler of its own on the BEAM (D373, D398) | `accept/task-parallel` | `geng-*` |
 | `classes` | D124's `class Eq` and the `@derive` that fills it in — stock has neither the class nor a parser for the attribute | thirty, the class suite and everything built on it | `geng-*` |
@@ -1496,9 +1527,10 @@ The vocabulary so far:
 | `polymorphic-recursion` | D649: a nested type, `Nest a = Leaf a \| Deeper (Nest (Array a))`, whose derived `Eq` calls itself at a larger type, which the type checker allows in an instance (`m3-sweep.md` §SW31). No specializer can copy every instance it asks for, so the site keeps its dictionary: it runs on JavaScript and the BEAM, natively as a copy per shape taking the witness as an argument since D763 (`m3-closeout.md` §CL12), and not on `geng-hs-spec`, which refuses a give-up | `accept/nested-type-eq`, `accept/nested-type-shapes`, `accept/nested-type-long` | `geng-*` but `geng-hs-spec`, since 2026-10-17 |
 | `extern` | `@extern` and `@externPure`: the attribute, its rows and the checks every backend shares (D196, D320). *Until D347 this row said "compiled for JavaScript" and the cases needing a JavaScript implementation said nothing more; they say `extern-js` now* | the `ffi-*` cases, and the rejects about the attribute and about targets | `geng-*` since 2026-09-14 |
 | `extern-js` | an extern implemented in **JavaScript**: the case ships `src/Ext/*.js` (F3, D198), or is about the `js` row's own rules, such as its module naming a file or what may cross it (D347, `warts.md` X22). A backend with another extern language declares its own and skips these | the six `ffi-*` cases; `main-exit-status`, `source-fan-in`, `task-cancel-stops`, `node-http-server` and `node-signals`, whose JavaScript is scaffolding for a portable subject; five `reject/extern-*` | `geng-hs*` since 2026-09-18; **not `geng-beam` or `geng-c`**, whose extern languages are `erlang` and `c` |
-| `node` | the program runs under **node**: the `node` package, and node's and V8's own behaviour, such as a stack limit ending in `RangeError` (D347). D331 leaves resource limits to the platform, so a case pinning one is a platform case | the ten `node-*` cases, `main-crash-exit-status`, `reject/capability-in-a-dependency` | every JavaScript target, stock's included; **not `geng-beam` or `geng-c`** |
+| `node` | the program runs under **node**: the `node` package, and node's and V8's own behaviour, such as a stack limit ending in `RangeError` (D347). D331 leaves resource limits to the platform, so a case pinning one is a platform case | the thirteen `node-*` cases, `main-crash-exit-status`, `reject/capability-in-a-dependency` | every JavaScript target, stock's included; **not `geng-beam` or `geng-c`** |
 | `os` | the program is a **native executable**: the `os` package, whose rows are in C (`m3-native.md` §NA27, `m3-os.md`) | the `os-*` cases | `geng-c`, `geng-c-gc` and `geng-c-windows`, which skips a case reaching an `os` row with no Windows C yet, naming it (`m4-windows.md` §WN16) |
-| `posix` | the case's spec is a POSIX platform's: `Os.Path`'s syntax, `/` alone, or an argument, a variable or a name that is any bytes (D1087) | `os-path`, `os-env`, `os-non-utf8-name`, `os-no-file-leak` (whose `open-files` limit Wine cannot run under), and the process cases, which start POSIX's programs: `os-process-run`, `os-process-spawn`, `os-process-reaped`, `os-stalled-beside-child`, `os-fifo`, `os-euc-kr`, `os-signal`, `os-directory-watch-gone` (Wine's watch never says `Gone`, §VA64), and the terminal cases, which run `sh`, `cat` and `stty`: `os-process-terminal`, `os-race-give-back`, `os-write-some` | `geng-c` and `geng-c-gc` |
+| `beam` | the program runs on the **BEAM** and imports the `beam` package's own modules, which only a `beam` project has: `Beam.Terminal` (Dgmk117, `m4-terminal.md` §TU17) | `beam-terminal` | `geng-beam` |
+| `posix` | the case's spec is a POSIX platform's: `Os.Path`'s syntax, `/` alone, or an argument, a variable or a name that is any bytes (D1087) | `os-path`, `os-env`, `os-non-utf8-name`, `os-no-file-leak` (whose `open-files` limit Wine cannot run under), and the process cases, which start POSIX's programs: `os-process-run`, `os-process-spawn`, `os-process-reaped`, `os-stalled-beside-child`, `os-fifo`, `os-euc-kr`, `os-signal`, `os-directory-watch-gone` (Wine's watch never says `Gone`, §VA64), and the terminal cases, which run `sh`, `cat` and `stty`: `os-process-terminal`, `os-race-give-back`, `os-write-some`, `os-terminal` | `geng-c` and `geng-c-gc` |
 | `windows` | the case's spec is Windows': `Os.Path` reads drives, UNC and verbatim prefixes and both separators, and an argument or a variable is UTF-16, so it holds no bytes that are not UTF-8 (D1087, D1076) | the twins of the `posix` cases, with Windows' programs (`cmd /c`, `sort`) where those have POSIX's: `os-path-windows`, `os-env-windows`, `os-names-windows`, `os-process-run-windows`, `os-process-spawn-windows`, `os-process-reaped-windows`, `os-stalled-beside-child-windows`, and those whose child is the case's own program started again with an argument (§WN18): `os-signal-windows`, `os-process-terminal-windows`, `os-race-give-back-windows`, `os-write-some-windows` | `geng-c-windows` |
 | `stream` | the `Stream` module: the `stream` package on a fork target (P2), `core`'s on stock. Its externs are JavaScript only (D347) | `core-stream`, `inspect-core-types` and three `node-*` cases | every JavaScript target; **not `geng-beam` or `geng-c`** |
 | `crypto` | the `Crypto` module: the `crypto` package on a fork target, `core`'s on stock; JavaScript only, as `stream` (D347) | `core-crypto`, `core-crypto-unreleased`, `inspect-core-types` | every JavaScript target; **not `geng-beam` or `geng-c`** |

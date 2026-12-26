@@ -92,7 +92,10 @@ int64_t geng_now_wall(void) {
     return (int64_t) t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+void (*geng_dying)(void) = NULL;
+
 _Noreturn void geng_sys_die(const char *message, size_t length) {
+    if (geng_dying != NULL) geng_dying();
     ssize_t ignored = write(2, message, length);
     (void) ignored;
     _exit(1);

@@ -1,0 +1,314 @@
+module TermUi.Screen.Buffer exposing
+    ( Buffer
+    , Cell
+    , Link
+    , Pen
+    , blank
+    , cell
+    , cells
+    , clear
+    , fill
+    , measure
+    , new
+    , pen
+    , size
+    , write
+    , writeAt
+    )
+
+{-| A screen's cells: what a frame is drawn into before it is written.
+
+Each cell holds what the terminal will put in one column: a character, the
+zero-width characters that follow it, and how it looks. A wide character,
+two columns, is held by its first cell, and its second column is a
+placeholder.
+
+## Widths
+
+A character's width is `Unicode.Width.char`'s, which is the width a
+terminal gives it without mode 2027, and puritty's `vt` advances by
+exactly that (geng-lang `m4-terminal.md` §TU23.2). The terminal is never
+asked to measure grapheme clusters (Dgmk121), so a family emoji is three
+faces, three cells of two.
+
+## What writing does
+
+  - **Half of a wide character overwritten** leaves the other half a
+    blank, in the wide character's style, as Ghostty, `vt` and ultraviolet
+    do. So no cell is ever half of something.
+  - **A wide character that does not fit** before the edge is a blank in
+    the pen's style, and writing stops there.
+  - **A control character** is left out: it would move the terminal's
+    cursor or begin a sequence.
+  - **A zero-width character**, a combining mark, ZWJ or a variation
+    selector, joins the cell written before it, up to 32 codepoints a cell.
+    One with nothing written before it in the same call is left out.
+    Whether a variation selector stays is the terminal's: `vt`, as
+    Ghostty, drops one that follows a character that is not an emoji. That
+    changes no width.
+
+@docs Buffer, Cell, Link, Pen, pen, new, blank, size, cell, cells, measure
+@docs write, writeAt, fill, clear
+
+-}
+
+import Ansi.Style as Style exposing (Style)
+import Array.Builder as Builder exposing (Builder)
+import TermUi.Screen.Rect as Rect exposing (Rect)
+import Unicode.Width as Width
+
+
+{-| A link, as OSC 8 writes it: cells with the same `id` are one link. -}
+type alias Link =
+    { url : String, id : Maybe String }
+
+
+{-| What one column shows. `width` is 1, or 2 for a wide character, or 0
+for the second column of one, whose `text` is empty. -}
+type alias Cell =
+    { text : String, width : Int, style : Style, link : Maybe Link }
+
+
+{-| How text is written: its style, and the link it is part of. -}
+type alias Pen =
+    { style : Style, link : Maybe Link }
+
+
+{-| A pen with a style and no link. -}
+pen : Style -> Pen
+pen style =
+    { style = style, link = Nothing }
+
+
+{-| The cells of a screen. -}
+type Buffer
+    = Buffer { columns : Int, rows : Int, cells : Builder Cell }
+
+
+{-| A cell with a space, in the terminal's own colours. -}
+blank : Cell
+blank =
+    { text = " ", width = 1, style = Style.plain, link = Nothing }
+
+
+blankIn : Style -> Cell
+blankIn style =
+    { text = " ", width = 1, style = style, link = Nothing }
+
+
+{-| A buffer of blank cells. A negative size is 0. -}
+new : { columns : Int, rows : Int } -> Buffer
+new wanted =
+    let
+        columns =
+            max 0 wanted.columns
+
+        rows =
+            max 0 wanted.rows
+    in
+    Buffer { columns = columns, rows = rows, cells = Builder.repeat (columns * rows) blank }
+
+
+{-| The buffer's columns and rows. -}
+size : Buffer -> { columns : Int, rows : Int }
+size (Buffer b) =
+    { columns = b.columns, rows = b.rows }
+
+
+{-| The cell at a column and row; `blank` outside the buffer. -}
+cell : { column : Int, row : Int } -> Buffer -> Cell
+cell at (Buffer b) =
+    if at.column < 0 || at.column >= b.columns || at.row < 0 || at.row >= b.rows then
+        blank
+
+    else
+        Maybe.withDefault blank (Builder.get (at.row * b.columns + at.column) b.cells)
+
+
+{-| Every cell, row after row: the cell at a column and row is at
+`row * columns + column`. -}
+cells : Buffer -> Array Cell
+cells (Buffer b) =
+    Builder.slice 0 (b.columns * b.rows) b.cells
+
+
+{-| How many columns text takes when it is written: the sum of its
+characters' widths, controls taking none. -}
+measure : String -> Int
+measure text =
+    Width.codepoints text
+
+
+{-| Text written on one row, from the top-left of a rectangle, and cut at
+its edges and the buffer's: what falls outside is not written. Nothing is
+written when the rectangle's top row is outside the buffer. -}
+write : Rect -> Pen -> String -> (taken buffer : Buffer) -> Buffer
+write area p text (Buffer b) =
+    let
+        clip =
+            Rect.intersect area { x = 0, y = 0, width = b.columns, height = b.rows }
+    in
+    if Rect.isEmpty clip || area.y /= clip.y then
+        Buffer b
+
+    else
+        let
+            step c state =
+                let
+                    code =
+                        Char.toCode c
+
+                    w =
+                        Width.char c
+                in
+                if state.done || isControl code then
+                    state
+
+                else if w == 0 then
+                    when state.last is
+                        Just at ->
+                            { state | buffer = join b.columns clip.y at c state.buffer }
+
+                        Nothing ->
+                            state
+
+                else if state.column < clip.x then
+                    -- left of the buffer or the rectangle: skipped, and a
+                    -- wide character across the edge leaves a blank
+                    if state.column + w > clip.x then
+                        { state | buffer = put b.columns clip.y clip.x (blankIn p.style) state.buffer, column = state.column + w, last = Nothing }
+
+                    else
+                        { state | column = state.column + w, last = Nothing }
+
+                else if state.column + w > Rect.right clip then
+                    if state.column < Rect.right clip then
+                        { state | buffer = put b.columns clip.y state.column (blankIn p.style) state.buffer, done = True, last = Nothing }
+
+                    else
+                        { state | done = True, last = Nothing }
+
+                else
+                    { state
+                        | buffer = put b.columns clip.y state.column { text = String.fromChar c, width = w, style = p.style, link = p.link } state.buffer
+                        , last = Just state.column
+                        , column = state.column + w
+                    }
+
+            final =
+                String.foldl step { buffer = b.cells, column = area.x, last = Nothing, done = False } text
+        in
+        Buffer { b | cells = final.buffer }
+
+
+{-| `write` from a column and row to the end of the row. -}
+writeAt : { column : Int, row : Int } -> Pen -> String -> (taken buffer : Buffer) -> Buffer
+writeAt at p text (Buffer b) =
+    write { x = at.column, y = at.row, width = b.columns - at.column, height = 1 } p text (Buffer b)
+
+
+{-| Every cell of a rectangle a blank in a style. -}
+fill : Rect -> Style -> (taken buffer : Buffer) -> Buffer
+fill area style (Buffer b) =
+    let
+        clip =
+            Rect.intersect area { x = 0, y = 0, width = b.columns, height = b.rows }
+
+        stored =
+            Array.foldl
+                (\row rowAcc ->
+                    Array.foldl (\column acc -> put b.columns row column (blankIn style) acc) rowAcc (Array.range clip.x (Rect.right clip - 1))
+                )
+                b.cells
+                (if Rect.isEmpty clip then
+                    []
+
+                 else
+                    Array.range clip.y (Rect.bottom clip - 1)
+                )
+    in
+    Buffer { b | cells = stored }
+
+
+{-| Every cell blank, in the terminal's own colours. -}
+clear : (taken buffer : Buffer) -> Buffer
+clear (Buffer b) =
+    Buffer { b | cells = Builder.fill 0 (b.columns * b.rows) blank b.cells }
+
+
+-- WRITING ONE CELL
+
+
+isControl : Int -> Bool
+isControl code =
+    code < 0x20 || (code >= 0x7F && code < 0xA0)
+
+
+cellIn : Int -> Int -> Int -> Builder Cell -> Cell
+cellIn columns row column stored =
+    Maybe.withDefault blank (Builder.get (row * columns + column) stored)
+
+
+{-| A cell put at a column, and what it breaks mended: the other half of a
+wide character it overwrites half of becomes a blank in that character's
+style. -}
+put : Int -> Int -> Int -> Cell -> (taken stored : Builder Cell) -> Builder Cell
+put columns row column new_ stored =
+    let
+        index =
+            row * columns + column
+
+        old =
+            cellIn columns row column stored
+
+        -- the left half, when this column was a wide character's right
+        leftMended =
+            if old.width == 0 && column >= 1 then
+                Builder.set (index - 1) (blankIn (cellIn columns row (column - 1) stored).style) stored
+
+            else
+                stored
+
+        -- the right half, when this column was a wide character's left
+        -- and what is put here is narrow
+        rightMended =
+            if old.width == 2 && new_.width == 1 && column + 1 < columns then
+                Builder.set (index + 1) (blankIn old.style) leftMended
+
+            else
+                leftMended
+    in
+    if new_.width == 2 then
+        let
+            next =
+                cellIn columns row (column + 1) rightMended
+
+            -- a wide character put over the left half of another
+            beyond =
+                if next.width == 2 && column + 2 < columns then
+                    Builder.set (index + 2) (blankIn next.style) rightMended
+
+                else
+                    rightMended
+        in
+        beyond
+            |> Builder.set index new_
+            |> Builder.set (index + 1) { text = "", width = 0, style = new_.style, link = new_.link }
+
+    else
+        Builder.set index new_ rightMended
+
+
+{-| A zero-width character joined to the cell at a column, while the cell
+holds fewer than 32 codepoints. -}
+join : Int -> Int -> Int -> Char -> (taken stored : Builder Cell) -> Builder Cell
+join columns row column c stored =
+    let
+        old =
+            cellIn columns row column stored
+    in
+    if String.count old.text >= 32 then
+        stored
+
+    else
+        Builder.set (row * columns + column) { old | text = old.text ++ String.fromChar c } stored

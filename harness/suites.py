@@ -353,6 +353,53 @@ SUITES = [
     # spin lock, with and without fairness, a hung holder, a give-up weakly
     # and strongly fair, a wait that blocks, and breadthFirst's count beside
     Suite("explore", "vendor/geng-language/explore/tests", [Run("Main", {"passed": 11, "failed": 0})], beam=True, native=True),
+    # m4-terminal.md §TU20, §TU21: `ansi`'s `Ansi.Decode` (std/ansi since
+    # §TU38), named cases and every key, mouse report and paste puritty's `vt`
+    # sends, read back; its writer, fed to `vt` and read back from it; and its
+    # probe, against `vt` and tmux 3.4's replies; and layer 2's screen
+    # (`termui-screen`), its renderer held to a reference writer in `vt`; and
+    # layer 4's `TermUi`, its runtime without a terminal and its loop on a fake
+    # device, read back in `vt` (§TU26, §TU27), and random views drawn into
+    # `vt` (§TU28). Its tests reach `vt` by a path, so puritty is checked out
+    # beside this tree. 229 since §TU40: a paragraph's links, its hanging
+    # rows, `lines`, `fit`, and focus that moves a scroll to show it; 233 since
+    # §TU41, a screen's `keyAlias`; 239 since §TU42, `anchor` and Tab passing
+    # over a scroll that holds a stop; 248 since §TU43, a scroll's position.
+    Suite("terminal-ansi", "std/termui/tests", [Run("Main", {"passed": 248, "failed": 0})], beam=True, native=True),
+    # The inbox replayed by the simulator (m4-terminal.md §TU35, Dgmk127):
+    # nine simulations of a scripted terminal, two of them sessions recorded
+    # with `script`, whose module `record.py --check` holds to the logs; each
+    # gets 10 s of the search and seeds.
+    Suite(
+        "terminal-inbox-simulate",
+        "std/termui/examples/inbox/simulate",
+        [Run("Main", {"passed": 9, "failed": 0}, args=["--budget=90"])],
+        kind="simulate",
+    ),
+    # TermUi's inbox on a pseudo-terminal, in a tmux on a socket of its own
+    # (m4-terminal.md §TU26.4, §TU31): built for node, natively and for the
+    # BEAM, and run by `pty.py` through both placements, Ctrl-C, Ctrl-Z and
+    # `fg`, a resize, a paste, a click, a selection, two drags, and a copy and
+    # a cut read back as tmux buffers (§TU33), twelve cases each.
+    Suite(
+        "terminal-inbox-pty",
+        "std/termui/examples/inbox",
+        [Run("pty.py", {"passed": 36, "failed": 0})],
+        kind="pty",
+        prebuild=[
+            (f"std/termui/examples/inbox/{runner}", "Main", str(WORK / "terminal-inbox-pty" / f"inbox-{runner}"))
+            for runner in ("node", "os", "beam")
+        ],
+    ),
+    # `geng doc --browse` (m4-terminal.md §TU40, Dgmk128; its keys and the
+    # platform filter since §TU41, Dgmk129; Tab, the outline and Escape since
+    # §TU42, Dgmk130; where a page was, given back, since §TU43, Dgmk131): the
+    # program run
+    # against TermUi's runtime over a lookup the tests write, and the front end
+    # itself in a tmux on a socket of its own, outside a project, where it
+    # shows the standard library.
+    Suite("browse", "compiler/browse-tests", [Run("BrowseTests", {"passed": 44, "failed": 0})]),
+    Suite("browse-pty", "compiler/browse-tests", [Run("pty.py", {"passed": 11, "failed": 0})], kind="pty"),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
@@ -778,6 +825,12 @@ def counts(kind: str, output: str) -> dict[str, int]:
             m = re.findall(rf"^# {key} (\d+)$", output, re.M)
             if m:
                 found[f"{key}ed" if key == "pass" else "failed"] = int(m[-1])
+    elif kind == "pty":
+        found["passed"] = len(re.findall(r"^.* \| ok$", output, re.M))
+        found["failed"] = len(re.findall(r"^.* \| FAIL$", output, re.M))
+    elif kind == "simulate":
+        found["passed"] = len(re.findall(r"^.*: passed, .*$", output, re.M))
+        found["failed"] = len(re.findall(r"^-- SIMULATION FAILED: ", output, re.M))
     elif kind == "toml-test":
         for m in re.finditer(r"^\s*(\w+) tests: (\d+) passed,\s+(\d+) failed", output, re.M):
             found[f"{m.group(1)} passed"] = int(m.group(2))
@@ -823,6 +876,10 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         return suite, ok, lines, time.monotonic() - start
     if suite.kind == "geng-test":
         return run_geng_test(suite, project, verbose, start)
+    if suite.kind == "pty":
+        return run_pty(suite, project, work, verbose, start)
+    if suite.kind == "simulate":
+        return run_simulate(suite, project, verbose, start)
     for run in suite.runs:
         exe = project / run.output if run.output else work / run.module
         exe.parent.mkdir(parents=True, exist_ok=True)
@@ -897,6 +954,75 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             why = "; ".join(f"{k}: expected {e}, got {g}" for k, (e, g) in wrong.items())
             lines.append(f"{run.module}: {shown} (exit {result.returncode}{'; ' + why if why else ''})")
             lines += ["    " + l for l in output.splitlines()[-40:]]
+        else:
+            lines.append(f"{run.module}: {shown}")
+            if verbose:
+                lines += ["    " + l for l in output.splitlines()]
+    return suite, ok, lines, time.monotonic() - start
+
+
+def run_pty(suite: Suite, project: Path, work: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
+    """A `pty` suite: its script, given the directory its prebuilds went to,
+    drives them in a tmux of its own and writes a line `NAME | ok` or
+    `NAME | FAIL` for each case. The tmux is the system's, as `terminal-ansi`'s
+    probe tests use."""
+    lines: list[str] = []
+    ok = True
+    if shutil.which("tmux") is None:
+        return suite, False, ["tmux is not on the PATH; the suite drives the programs in a tmux of its own"], time.monotonic() - start
+    for run in suite.runs:
+        cmd = [
+            "systemd-run", "--user", "--scope", "-q",
+            "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",
+            sys.executable, str(project / run.module), str(work),
+        ]
+        e = env()
+        e.pop("TMUX", None)
+        e.pop("TMUX_PANE", None)
+        result = subprocess.run(cmd, cwd=project, env=e, capture_output=True, text=True, timeout=900)
+        output = result.stdout + result.stderr
+        found = counts(suite.kind, output)
+        wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
+        shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
+        if wrong or result.returncode != 0:
+            ok = False
+            why = "; ".join(f"{k}: expected {e_}, got {g}" for k, (e_, g) in wrong.items())
+            lines.append(f"{run.module}: {shown} (exit {result.returncode}{'; ' + why if why else ''})")
+            lines += ["    " + l for l in output.splitlines()[-60:]]
+        else:
+            lines.append(f"{run.module}: {shown}")
+            if verbose:
+                lines += ["    " + l for l in output.splitlines()]
+    return suite, ok, lines, time.monotonic() - start
+
+
+def run_simulate(suite: Suite, project: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
+    """A `simulate` suite: its recordings' module is checked against what
+    `record.py` writes from them, then `geng simulate` runs the module's
+    simulations, each with an equal part of `run.args`' budget, and its
+    report's lines are counted: `NAME: passed, ...` and `-- SIMULATION
+    FAILED: NAME` (m4-terminal.md §TU35)."""
+    lines: list[str] = []
+    ok = True
+    check = subprocess.run([sys.executable, "record.py", "--check"], cwd=project, capture_output=True, text=True, timeout=120)
+    if check.returncode != 0:
+        return suite, False, ["record.py --check: " + (check.stdout + check.stderr).strip()], time.monotonic() - start
+    for run in suite.runs:
+        cmd = [
+            "systemd-run", "--user", "--scope", "-q",
+            "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",
+            str(DEVBOX_BIN / "node"), str(FORK / "app"), "simulate", run.module, *run.args,
+        ]
+        result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
+        output = result.stdout + result.stderr
+        found = counts(suite.kind, output)
+        wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
+        shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
+        if wrong or result.returncode != 0:
+            ok = False
+            why = "; ".join(f"{k}: expected {e_}, got {g}" for k, (e_, g) in wrong.items())
+            lines.append(f"{run.module}: {shown} (exit {result.returncode}{'; ' + why if why else ''})")
+            lines += ["    " + l for l in output.splitlines()[-60:]]
         else:
             lines.append(f"{run.module}: {shown}")
             if verbose:

@@ -1,0 +1,30 @@
+module ConsoleProbe exposing (modes, ctrlBreak, accessViolation, terminateSelf)
+
+{-| What `os-terminal-windows` needs of the console that `Os.Terminal` does
+not give (geng-lang `m4-terminal.md` §TU18). -}
+
+import Task exposing (Task)
+
+
+{-| The console's input and output modes, by the names of the flags raw mode
+changes: `line`, `echo`, `processed` and `vt` for input, `no-auto-return` for
+output. -}
+@extern(c, "console_probe_modes")
+modes : Task x String
+
+
+{-| Raises Ctrl-Break on the console, for every program on it, then waits
+`ms` milliseconds before answering, so an event that ends the program ends it
+before anything after this runs. -}
+@extern(c, "console_probe_ctrl_break")
+ctrlBreak : Int -> Task x {}
+
+
+{-| Writes through a null pointer. -}
+@extern(c, "console_probe_access_violation")
+accessViolation : Task x {}
+
+
+{-| `TerminateProcess` on this process, with status 9. -}
+@extern(c, "console_probe_terminate_self")
+terminateSelf : Task x {}
