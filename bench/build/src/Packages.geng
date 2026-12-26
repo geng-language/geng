@@ -14,10 +14,11 @@ prints, `stdout.<mode>.txt` and `stderr.<mode>.txt` with `<mode>` `plain` or
 `ansi`, the `geng.toml` it leaves, and `lookup.json`.
 -}
 
-import Builds exposing (Command, Io)
+import Builds exposing (Io)
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Geng.Front.Build as Build
+import Geng.Front.Command as Command exposing (Command)
 import Geng.Front.Dependencies as Dependencies
 import Geng.Front.Doc as D exposing (Doc)
 import Geng.Front.Docs as Docs
@@ -297,7 +298,7 @@ versionAs kind =
                 (Decode.oneOf [ Decode.field "summary" Decode.string, Decode.succeed "" ])
     in
     Decode.map3 (\c own dependencies -> { command = c, version = own.version, summary = own.summary, dependencies = dependencies })
-        (Builds.commandAs kind)
+        (Command.commandAs kind)
         (Decode.field "project-outline" about)
         (Decode.field "dependencies" (Decode.dict (Decode.field "outline" about)))
 
@@ -314,7 +315,7 @@ build given version =
             version.command
     in
     Task.await (dependenciesOf given c) <| \dependencies ->
-        when Make.dependencies { cache = given.home, directories = Dict.empty } (Builds.packages c) dependencies is
+        when Make.dependencies { cache = given.home, directories = Dict.empty } (Command.packages c) dependencies is
             Just details ->
                 Task.succeed (Err (Package.BadDetails details))
 
@@ -325,7 +326,7 @@ build given version =
                 else
                     let
                         plain =
-                            Builds.project given.dir c (Dependencies.exposedInterfaces c.outline.direct dependencies)
+                            Command.project { cache = given.dir ++ "/geng-cache" } c (Dependencies.exposedInterfaces c.outline.direct dependencies)
 
                         project =
                             if c.kind == "lookup" then
@@ -345,7 +346,7 @@ dependenciesOf : Given -> Command -> Task String (Dict String (Result Dependenci
 dependenciesOf given c =
     Dependencies.build (Builds.builderIo given.io)
         given.artifacts
-        (Builds.packages c)
+        (Command.packages c)
         (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))
 
 
@@ -406,7 +407,7 @@ lookup given version =
 
         listed own =
             Task.await (dependenciesOf given c) <| \dependencies ->
-                when Make.dependencies { cache = given.home, directories = Dict.empty } (Builds.packages c) dependencies is
+                when Make.dependencies { cache = given.home, directories = Dict.empty } (Command.packages c) dependencies is
                     Just details ->
                         Task.succeed (refused (Exit.docsToReport (Exit.DocsBadDetails details)))
 

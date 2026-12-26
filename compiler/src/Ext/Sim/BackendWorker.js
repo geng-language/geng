@@ -28,19 +28,31 @@ function servedAnswer(id, text, succeed, fail) {
   var waiting = simServed.get(id);
   if (waiting !== undefined) {
     simServed.delete(id);
-    _GengSim.at(0, function () { waiting(text); }, "BackendWorker.run answers");
+    _GengSim.at(0, function () {
+      waiting.succeed(text);
+    }, "BackendWorker.run answers");
   }
   succeed({});
 }
 
-function run(stackMb, text, succeed, fail) {
+function servedTell(id, text, succeed, fail) {
+  var waiting = simServed.get(id);
+  if (waiting !== undefined) waiting.said.emit(text);
+  succeed({});
+}
+
+function tell(text, succeed, fail) {
+  return _GengSim.at(0, function () { succeed({}); }, "BackendWorker.tell");
+}
+
+function run(stackMb, text, said, succeed, fail) {
   if (simServer === null) {
     return _GengSim.at(0, function () {
       fail("a simulation starts no worker threads, and this one serves no requests on its own");
     }, "BackendWorker.run fails");
   }
   var id = ++simServedCount;
-  simServed.set(id, succeed);
+  simServed.set(id, { said: said, succeed: succeed });
   var server = simServer;
   return _GengSim.at(0, function () {
     server.requests.emit(server.make(id, text));

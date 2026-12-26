@@ -15,6 +15,16 @@ platform" has a definition rather than a vibe.
 
 Exit status is non-zero if any case-run is `FAIL` or `STALE`.
 
+Any gate runs with the front end in Geng instead of the compiler binary when
+`GENG_FRONT=geng` is set for it (`docs/m4-self-host.md` §SH73):
+
+```bash
+GENG_FRONT=geng ./harness/gates.py -g core-golden -g refine
+```
+
+The builds that ask for something only the binary has set `GENG_FRONT=binary`
+themselves.
+
 `--optimize` compiles every accept case with `--optimize`. It is a different
 backend in the ways that matter — an unboxed constructor becomes
 `Basics.identity`, a record field is shortened, an enum becomes an integer — so a

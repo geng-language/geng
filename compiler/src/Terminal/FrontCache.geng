@@ -1,0 +1,200 @@
+module Terminal.FrontCache exposing (Cache, io, open)
+
+{-| Where a build keeps what it compiled (geng-lang `m4-self-host.md` §SH73),
+and the files the front end reads and writes there: what the compiler
+binary's `Directories.hs` did.
+
+Everything is under a key that names this compiler: its version, `-geng.` and
+sixteen digits made from its own file's path, size and time, so a compiler
+built again starts with nothing of the one before. The dependencies' part is
+shared by every project, `<home>/<key>/artifacts/`, and so are the ownership
+checker's records, `<home>/<key>/ownership/`; a project's own part is
+`.geng/<key>/` in it, or below the directory a build gives instead.
+
+The home is pruned as the binary pruned it (geng-lang `releasing.md`
+§RL22.14, Dgmk94): each build marks its key as used, and once a day a
+directory of another compiler that nobody has used for
+`GENG_CACHE_KEEP_DAYS` days, or 30, is removed. A link is never followed, and
+nothing here fails a build.
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Front.Build as Build
+import Geng.Front.Fingerprint as FP
+import Int64
+import Meta
+import SemanticVersion
+import Task exposing (Task)
+import Terminal.CacheClean as CacheClean
+import Terminal.WriteWhole as WriteWhole
+import Time
+
+
+{-| The directories of a build's cache. -}
+type alias Cache =
+    { artifacts : String
+    , ownership : String
+    , project : String
+    }
+
+
+{-| The cache of this compiler, `script` its file, in the home and the
+project's directory given; the home marked and pruned. -}
+open : FileSystem.Permission -> { home : String, project : String, script : String, env : Dict String String } -> (String -> Path) -> Task x Cache
+open fs asked fromString =
+    Task.await (keyOf fs (fromString asked.script)) <| \key ->
+    Task.await (prune fs (fromString asked.home) key (keepDays asked.env)) <| \_ ->
+        Task.succeed
+            { artifacts = asked.home ++ "/" ++ key ++ "/artifacts"
+            , ownership = asked.home ++ "/" ++ key ++ "/ownership"
+            , project = asked.project ++ "/" ++ key
+            }
+
+
+version : String
+version =
+    SemanticVersion.toString Meta.version
+
+
+keyOf : FileSystem.Permission -> Path -> Task x String
+keyOf fs script =
+    let
+        named identity_ =
+            version ++ "-geng." ++ FP.toHex (FP.chars identity_ FP.empty)
+    in
+    FileSystem.realPath fs script
+        |> Task.andThen
+            (\real ->
+                FileSystem.metadata fs { resolveLink = True } real
+                    |> Task.map
+                        (\found ->
+                            named
+                                (String.join "\u{0000}"
+                                    [ Path.toPosixString real
+                                    , String.fromInt64 found.byteSize
+                                    , String.fromInt64 (Time.posixToMillis found.lastModified)
+                                    ]
+                                )
+                        )
+            )
+        -- a program that cannot read its own file has started all the same
+        |> Task.onError (\_ -> Task.succeed (named (Path.toPosixString script)))
+
+
+keepDays : Dict String String -> Int
+keepDays env =
+    when Dict.get "GENG_CACHE_KEEP_DAYS" env is
+        Just text ->
+            if String.all Char.isDigit text then
+                -- more days than an Int holds is for ever
+                String.toInt text |> Maybe.withDefault 1000000
+
+            else
+                30
+
+        Nothing ->
+            30
+
+
+prune : FileSystem.Permission -> Path -> String -> Int -> Task x {}
+prune fs home key days =
+    let
+        at name =
+            Path.append (Path.fromPosixString name) home
+
+        ignoring task =
+            task |> Task.map (\_ -> {}) |> Task.onError (\_ -> Task.succeed {})
+
+        modified path =
+            FileSystem.metadata fs { resolveLink = True } path
+                |> Task.map (\found -> Just (Time.posixToMillis found.lastModified))
+                |> Task.onError (\_ -> Task.succeed Nothing)
+
+        day =
+            Int64.fromInt 86400000
+
+        old now directory =
+            Task.await (modified (Path.append (Path.fromPosixString "used") directory)) <| \marked ->
+            Task.await
+                (if marked == Nothing then
+                    modified directory
+
+                 else
+                    Task.succeed marked
+                ) <|
+                \stamp ->
+                    Task.succeed
+                        (stamp
+                            |> Maybe.map (\t -> now - t > Int64.fromInt days * day)
+                            |> Maybe.withDefault False
+                        )
+    in
+    Task.await (ignoring (FileSystem.makeDirectory fs { recursive = True } (at key))) <| \_ ->
+    Task.await (ignoring (FileSystem.writeFile fs Bytes.empty (at (key ++ "/used")))) <| \_ ->
+    Task.await (Time.now |> Task.map Time.posixToMillis) <| \now ->
+    Task.await (modified (at "pruned")) <| \last ->
+        if last |> Maybe.map (\t -> now - t <= day) |> Maybe.withDefault False then
+            Task.succeed {}
+
+        else
+            Task.await (ignoring (FileSystem.writeFile fs Bytes.empty (at "pruned"))) <| \_ ->
+            Task.await (FileSystem.listDirectory fs home |> Task.onError (\_ -> Task.succeed [])) <| \entries ->
+                entries
+                    |> Array.keepIf (\entry -> entry.entityType == FileSystem.Directory)
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf (\name -> name /= key && name /= version && CacheClean.isCacheName name)
+                    |> Array.map
+                        (\name ->
+                            Task.await (old now (at name)) <| \unused ->
+                                if unused then
+                                    ignoring (FileSystem.remove fs { recursive = True } (at name))
+
+                                else
+                                    Task.succeed {}
+                        )
+                    |> Task.sequence
+                    |> Task.map (\_ -> {})
+
+
+{-| The builder's files. A file is replaced whole, by rename, since two
+builds share a home; `compiled` is told of each module of the project's. -}
+io : FileSystem.Permission -> (String -> Path) -> (Int -> Task String {}) -> Build.Io
+io fs fromString compiled =
+    let
+        write : String -> Bytes -> Task FileSystem.Error {}
+        write path bytes =
+            WriteWhole.write fs bytes (fromString path)
+
+        parentOf path =
+            Path.parentPath (fromString path) |> Maybe.withDefault Path.empty
+    in
+    { read =
+        \path ->
+            FileSystem.readFile fs (fromString path)
+                |> Task.map Just
+                |> Task.onError (\_ -> Task.succeed Nothing)
+    , write =
+        \path bytes ->
+            -- the directory is there but for a package's or a project's
+            -- first file
+            write path bytes
+                |> Task.onError
+                    (\error ->
+                        if FileSystem.errorIsNoSuchFileOrDirectory error then
+                            FileSystem.makeDirectory fs { recursive = True } (parentOf path)
+                                |> Task.andThen (\_ -> write path bytes)
+
+                        else
+                            Task.fail error
+                    )
+                |> Task.mapError (\error -> path ++ ": " ++ FileSystem.errorToString error)
+    , remove =
+        \path ->
+            FileSystem.remove fs { recursive = False } (fromString path)
+                |> Task.map (\_ -> {})
+                |> Task.onError (\_ -> Task.succeed {})
+    , compiled = compiled
+    }

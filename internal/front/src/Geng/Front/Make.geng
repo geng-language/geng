@@ -1,12 +1,16 @@
 module Geng.Front.Make exposing
-    ( Output(..)
+    ( File
+    , Output(..)
     , Program
     , dependencies
+    , file
     , generate
+    , generated
     , optimize
     , output
     , project
     , roots
+    , whole
     )
 
 {-| Why a build is refused, other than by one of its modules, asked in the
@@ -21,11 +25,14 @@ and `Generate`'s before it links (geng-lang `m4-self-host.md` §SH63).
   - `output`, what is to be made against what the roots are;
   - `generate`, of the program's Core, before anything is made of it.
 
-Each answers what `Report.Exit` reports.
+Each answers what `Report.Exit` reports. Of a program nothing refuses,
+`generated` says whether anything is made of it, `whole` is what the passes
+and a backend are told of it, and `file` the JavaScript file that is asked
+for.
 
 @docs dependencies, roots, project
 
-@docs Program, Output, optimize, output, generate
+@docs Program, Output, optimize, output, generate, generated, whole, File, file
 
 -}
 
@@ -278,6 +285,154 @@ output asked program =
 
         NothingToMake ->
             Nothing
+
+
+{-| Whether what was asked for is made at all: a build of modules with no
+`main` and no file named, or one for no file, makes nothing. -}
+generated : Output -> Program -> Bool
+generated asked program =
+    when decide asked program is
+        Generated ->
+            True
+
+        _ ->
+            False
+
+
+{-| The program besides its modules (`Generate.wholeProgram`, D378): its
+roots in the order of their modules' names and then of their own. -}
+whole : { optimize : Bool } -> Program -> Core.Program
+whole asked program =
+    { roots =
+        rootValues program
+            |> Array.map (\{ modul, binder } -> { package = modul.name.package, module_ = modul.name.module_, name = binder.name })
+            |> Array.sortWith (\a b -> compare (a.module_ ++ "\u{0000}" ++ a.name) (b.module_ ++ "\u{0000}" ++ b.name))
+    , target = program.target
+    , mode =
+        if asked.optimize then
+            Core.ModeProd
+
+        else
+            Core.ModeDev
+    , runtime =
+        when program.platform is
+            Lower.Common ->
+                Core.RuntimeCommon
+
+            Lower.Browser ->
+                Core.RuntimeBrowser
+
+            Lower.Node ->
+                Core.RuntimeNode
+
+            Lower.Host ->
+                Core.RuntimeHost
+    }
+
+
+{-| The JavaScript file of a build that makes one: what the program is
+wrapped as, with the `main` the wrapper starts (the first two lines of
+`request.txt`); where it is written, `Nothing` for standard output; whether
+it may be executed; the modules it is made from, for the line that says so;
+and what to say after that line. -}
+type alias File =
+    { shape : String
+    , root : String
+    , path : Maybe String
+    , executable : Bool
+    , names : Array String
+    , note : Maybe String
+    }
+
+
+{-| `terminal/Make.hs`'s choice, of a program `generated` says is made. -}
+file : Output -> Maybe String -> Program -> File
+file asked path program =
+    let
+        mains =
+            Array.keepIf (\name -> Maybe.andThen .main (coreOf program name) /= Nothing) program.roots
+
+        at default =
+            Just (Maybe.withDefault default path)
+
+        bare names default =
+            { shape = "bare", root = "", path = at default, executable = False, names = names, note = Nothing }
+
+        script name default =
+            { shape = "node", root = name, path = at default, executable = True, names = [ name ], note = Nothing }
+
+        page name default =
+            { shape = "html", root = name, path = at default, executable = False, names = [ name ], note = Nothing }
+    in
+    when { asked = asked, platform = program.platform, mains = mains } is
+        { asked = Stdout } ->
+            { shape = "bare", root = "", path = Nothing, executable = False, names = [], note = Nothing }
+
+        { asked = Js, platform = Lower.Browser, mains = [ name ] } ->
+            { shape = "browser", root = name, path = at "index.js", executable = False, names = [ name ], note = Nothing }
+
+        { asked = Js, platform = Lower.Node, mains = [ name ] } ->
+            let
+                plain =
+                    bare program.roots "index.js"
+            in
+            { plain | note = Maybe.map (\p -> moduleNote p name) plain.path }
+
+        { asked = Js } ->
+            bare program.roots "index.js"
+
+        { asked = Html, mains = [ name ] } ->
+            page name "index.html"
+
+        { platform = Lower.Browser, mains = [ name ] } ->
+            page name "index.html"
+
+        { platform = Lower.Node, mains = [ name ] } ->
+            script name "app"
+
+        _ ->
+            bare mains "index.js"
+
+
+{-| What a node program written to a `.js` file is: a module, which another
+script starts, and not a program node runs (`releasing.md` Dgmk90). -}
+moduleNote : String -> String -> String
+moduleNote target name =
+    let
+        path =
+            if String.startsWith "/" target || String.startsWith "." target then
+                target
+
+            else
+                "./" ++ target
+    in
+    String.join "\n"
+        [ target ++ " is a module, so running it with node starts nothing."
+        , "A script starts it with"
+        , ""
+        , "    require(\"" ++ path ++ "\").Geng." ++ name ++ ".init({})"
+        , ""
+        , "or build a program node runs with --output=" ++ withoutExtension target ++ " instead."
+        , ""
+        ]
+
+
+{-| `FilePath.dropExtension`. -}
+withoutExtension : String -> String
+withoutExtension path =
+    let
+        name =
+            String.split "/" path |> Array.last |> Maybe.withDefault ""
+    in
+    when Array.popLast (String.split "." name) is
+        Just { initial = [] } ->
+            path
+
+        Just { last } ->
+            String.dropLast (String.count last + 1) path
+
+        Nothing ->
+            path
 
 
 decide : Output -> Program -> Decision

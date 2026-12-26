@@ -42,15 +42,21 @@ function request(succeed, fail) {
 
 // The answer, to the thread that started this one.
 function answer(text, succeed, fail) {
-  worker_threads.parentPort.postMessage(text);
+  worker_threads.parentPort.postMessage({ answer: text });
+  succeed({});
+}
+
+// Something said before the answer: the same port, so it arrives before it.
+function tell(text, succeed, fail) {
+  worker_threads.parentPort.postMessage({ told: text });
   succeed({});
 }
 
 // A worker on this file with a stack of `stackMb` MiB, handed `text`; the task
 // succeeds with its answer, and fails with why when it ends without one: a
 // crash, which it has written on standard error, or a worker node could not
-// start.
-function run(stackMb, text, succeed, fail) {
+// start. What it says before that is emitted into `said`.
+function run(stackMb, text, said, succeed, fail) {
   var worker;
   try {
     worker = new worker_threads.Worker(module.filename, {
@@ -63,10 +69,13 @@ function run(stackMb, text, succeed, fail) {
   }
   var done = false;
   worker.on("message", function (message) {
-    if (!done) {
-      done = true;
-      succeed(String(message));
+    if (done) return;
+    if (message.told !== undefined) {
+      said.emit(message.told);
+      return;
     }
+    done = true;
+    succeed(String(message.answer));
   });
   worker.on("error", function (e) {
     if (!done) {
@@ -80,6 +89,12 @@ function run(stackMb, text, succeed, fail) {
       fail("it ended with status " + code + " and no answer");
     }
   });
+  return function () {
+    if (!done) {
+      done = true;
+      worker.terminate();
+    }
+  };
 }
 
 // In a real build a worker serves each request (geng-lang m4-simulation.md
@@ -89,5 +104,9 @@ function inProcess(requests, make, succeed, fail) {
 }
 
 function servedAnswer(id, text, succeed, fail) {
+  succeed({});
+}
+
+function servedTell(id, text, succeed, fail) {
   succeed({});
 }

@@ -38,6 +38,7 @@ import Terminal.DocsHtml
 import Terminal.Ending as Ending
 import Terminal.Environment
 import Terminal.Format
+import Terminal.Front
 import Terminal.Guide
 import Terminal.Help
 import Terminal.Init
@@ -83,7 +84,7 @@ main =
                         |> Task.andThen (\code -> Node.setExitCode (exitStatus code))
 
                 else
-                    serveBackend request
+                    serveBackend Terminal.BackendWorker.tell request
                         |> Task.andThen Terminal.BackendWorker.answer
             )
 
@@ -94,10 +95,12 @@ or `Terminal.Beam.buildStage` wrote, and the answer is the one it reads. `geng
 fmt`'s files are formatted the same way (`Terminal.Format.serve`, D786), and
 every build's ownership check is run so (`Terminal.Own.serve`, geng-lang
 `m4-own.md` D963), and its refinement check (`Terminal.Refine.serve`,
-`m4-refine-wrap.md` §WR17, Dgmk17).
+`m4-refine-wrap.md` §WR17, Dgmk17). The front end's own build of a program is
+the largest of them (`Terminal.Front.serve`, geng-lang `m4-self-host.md`
+§SH73), and says things with `tell` before it answers.
 -}
-serveBackend : String -> Task Never String
-serveBackend request =
+serveBackend : (String -> Task Never {}) -> String -> Task Never String
+serveBackend tell request =
     Task.await FileSystem.initialize <| \fsPermission ->
     Task.await Node.getPlatform <| \platform ->
         let
@@ -116,6 +119,9 @@ serveBackend request =
                     Path.toPosixString
         in
         when Decode.decodeString (Decode.field "target" Decode.string |> Decode.andThen (\target -> Decode.map (\value -> { target = target, value = value }) Decode.value)) request is
+            Ok { target = "front", value = value } ->
+                Terminal.Front.serve fsPermission toString fromString tell value
+
             Ok { target = "native", value = value } ->
                 Terminal.Native.serve fsPermission fromString value
 
@@ -2827,34 +2833,42 @@ checksCommand context compilerPath opts resolved =
                     notOwn =
                         Dict.keys resolved.dependencies
                             |> Array.keepIf (\name -> Basics.not (Dict.member name found.own))
+
+                    config =
+                        refineConfig context { sources | own = Dict.map (\_ _ -> {}) found.own }
+
+                    report =
+                        Terminal.Checks.report
+                            { fs = context.fsPermission
+                            , stdout = context.stdout
+                            , fromString = context.pathFromString
+                            , toString = context.pathToString
+                            , program = programIn found.repo
+                            , source = Terminal.Refine.locate sources
+                            , json = opts.json
+                            , html = opts.html
+                            , baseline = opts.baseline
+                            , update = opts.update
+                            }
+
+                    talk =
+                        { headless = True, encodedCommand = Compiler.Backend.encodeCommand { interactiveSession = False, pathToString = context.pathToString } command }
                 in
-                Terminal.Refine.checks
-                    { fs = context.fsPermission
-                    , envVars = context.envVars
-                    , sources = { sources | own = Dict.map (\_ _ -> {}) found.own }
-                    , toString = context.pathToString
-                    , fromString = context.pathFromString
-                    , script = context.script
-                    , run = \_ -> Task.succeed 0
-                    }
-                    notOwn
-                    (Terminal.Checks.report
-                        { fs = context.fsPermission
-                        , stdout = context.stdout
-                        , fromString = context.pathFromString
-                        , toString = context.pathToString
-                        , program = programIn found.repo
-                        , source = Terminal.Refine.locate sources
-                        , json = opts.json
-                        , html = opts.html
-                        , baseline = opts.baseline
-                        , update = opts.update
-                        }
-                    )
-                    (\extra verdict ->
-                        startBackend context compilerPath extra
-                            |> Task.andThen (talkHeld context { headless = True, encodedCommand = Compiler.Backend.encodeCommand { interactiveSession = False, pathToString = context.pathToString } command } verdict)
-                    )
+                if frontInGeng context then
+                    frontBuild context
+                        Dict.empty
+                        { ask = Terminal.Refine.proofsAsk context.envVars notOwn, stopAtChecks = True }
+                        talk
+                        (\found_ -> Terminal.Refine.proofs config notOwn report found_.goals)
+
+                else
+                    Terminal.Refine.checks config
+                        notOwn
+                        report
+                        (\extra verdict ->
+                            startBackend context compilerPath extra
+                                |> Task.andThen (talkHeld context talk verdict)
+                        )
             )
 
 
@@ -2985,7 +2999,25 @@ checkedBackend context compilerPath given resolution talk =
     -- `m4-self-host.md` §SH17, Dnene190). Any other build leaves it empty.
     -- `GENG_JS_BACKEND=binary` keeps the binary's own JavaScript, which
     -- `bench/js` holds the backend in Geng to.
-    if Dict.get "GENG_JS_BACKEND" context.envVars == Just "binary" then
+    if frontInGeng context then
+        ownPackagesOf context resolution
+            |> Task.andThen
+                (\found ->
+                    let
+                        ordinary =
+                            Terminal.Refine.sourcesOf resolution
+
+                        sources =
+                            { ordinary | own = Dict.map (\_ _ -> {}) found.own }
+                    in
+                    frontBuild context
+                        (withOwnPackages context ordinary found.own environment)
+                        { ask = Terminal.Refine.askOf context.envVars, stopAtChecks = False }
+                        talk
+                        (Terminal.Refine.judged (refineConfig context sources))
+                )
+
+    else if Dict.get "GENG_JS_BACKEND" context.envVars == Just "binary" then
         ownPackagesOf context resolution
             |> Task.andThen (\found -> checkedBackendWith context compilerPath environment (Terminal.Refine.sourcesOf resolution) found.own talk)
 
@@ -3021,15 +3053,7 @@ checkedBackendWith context compilerPath given ordinarySources own talk =
             { ordinarySources | own = Dict.map (\_ _ -> {}) own }
 
         environment =
-            if Dict.isEmpty own then
-                given
-
-            else
-                Dict.set "GENG_OWN_PACKAGES"
-                    (Dict.foldl (\name path acc -> Array.pushLast (name ++ "\t" ++ context.pathToString (Terminal.Refine.shorter ordinarySources.projectPath path)) acc) [] own
-                        |> String.join "\n"
-                    )
-                    given
+            withOwnPackages context ordinarySources own given
     in
     Terminal.Refine.build
         { fs = context.fsPermission
@@ -3053,6 +3077,67 @@ checkedBackendWith context compilerPath given ordinarySources own talk =
             startBackend context compilerPath (Dict.union extra environment)
                 |> Task.andThen (talkHeld context talk verdict)
         )
+
+
+withOwnPackages : Context -> Terminal.Refine.Sources -> Dict String Path -> Dict String String -> Dict String String
+withOwnPackages context sources own given =
+    if Dict.isEmpty own then
+        given
+
+    else
+        Dict.set "GENG_OWN_PACKAGES"
+            (Dict.foldl (\name path acc -> Array.pushLast (name ++ "\t" ++ context.pathToString (Terminal.Refine.shorter sources.projectPath path)) acc) [] own
+                |> String.join "\n"
+            )
+            given
+
+
+{-| Whether builds are made by the front end in this program
+(`Terminal.Front`; geng-lang `m4-self-host.md` §SH73) and not by the compiler
+binary: `GENG_FRONT=geng`, until it is what every build uses. -}
+frontInGeng : Context -> Bool
+frontInGeng context =
+    Dict.get "GENG_FRONT" context.envVars == Just "geng"
+
+
+{-| A build by the front end in this program, `environment` the variables a
+run of the binary would be given; `judge` as `Terminal.Front.build` has it. -}
+frontBuild :
+    Context
+    -> Dict String String
+    -> { ask : Terminal.Refine.Ask, stopAtChecks : Bool }
+    -> { headless : Bool, encodedCommand : Bytes }
+    -> ({ lines : Array String, goals : Terminal.Refine.Checked } -> Task Report {})
+    -> Task Report Int
+frontBuild context environment asked talk judge =
+    Terminal.Front.build
+        { stdout = context.stdout
+        , stderr = context.stderr
+        , useColor = context.useColor
+        , shown = Basics.not talk.headless
+        }
+        { home = context.pathToString (Compiler.Paths.cacheHome context.cacheRoot)
+        , script = context.script
+        , env = environment
+        , ask = asked.ask
+        , stopAtChecks = asked.stopAtChecks
+        }
+        talk.encodedCommand
+        judge
+
+
+{-| The refinement checker's configuration for what is found in this program,
+which runs nothing. -}
+refineConfig : Context -> Terminal.Refine.Sources -> Terminal.Refine.Config
+refineConfig context sources =
+    { fs = context.fsPermission
+    , envVars = context.envVars
+    , sources = sources
+    , toString = context.pathToString
+    , fromString = context.pathFromString
+    , script = context.script
+    , run = \_ -> Task.succeed 0
+    }
 
 
 {-| The line a held run writes when its stage is complete (geng-lang

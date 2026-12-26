@@ -1,4 +1,4 @@
-module Prints exposing (Dependency, Io, command, firstLine, rule, run)
+module Prints exposing (Io, firstLine, run)
 
 {-| What both drivers run on one captured command (geng-lang
 `m4-self-host.md` §SH49): the JSON the command line gives the binary, its
@@ -14,8 +14,8 @@ the bytes fed to SHA-256 by the packages' own feeds.
 
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
+import Geng.Front.Command as Command
 import Geng.Front.Fingerprint as FP
-import Geng.Front.Target as Target
 import Int64
 import Json.Decode as D
 import Task exposing (Task)
@@ -35,7 +35,7 @@ type alias Io =
 run : Io -> String -> String -> Task String {}
 run io from to =
     Task.await (io.read from) <| \data ->
-        when D.decodeString command (firstLine data) is
+        when D.decodeString Command.dependencies (firstLine data) is
             Err problem ->
                 Task.fail (from ++ ": " ++ D.errorToString problem)
 
@@ -86,86 +86,3 @@ it writes `go` after it. -}
 firstLine : Bytes -> String
 firstLine data =
     Bytes.toString data |> Maybe.withDefault "" |> String.lines |> Array.first |> Maybe.withDefault ""
-
-
-{-| A dependency as its fingerprint reads it, and what decides whether it
-is refused: its rule for its targets, and whether it is one of this machine
-and not a version. -}
-type alias Dependency =
-    { package : FP.Package, targets : Target.Rule, local : Bool }
-
-
-{-| The command's dependencies. -}
-command : D.Decoder (Dict String Dependency)
-command =
-    D.field "dependencies" (D.dict dependency)
-
-
-dependency : D.Decoder Dependency
-dependency =
-    D.map4 (\read sources targets local -> { package = { read | sources = Dict.map (\_ text -> Bytes.fromString text) sources }, targets = targets, local = local })
-        (D.field "outline" outline)
-        (D.field "sources" (D.dict D.string))
-        (D.field "outline" rule)
-        (D.field "local" D.bool)
-
-
-{-| What an outline holds the package's externs to (`Gren.Outline`'s
-`TargetRule`). -}
-rule : D.Decoder Target.Rule
-rule =
-    let
-        targets names =
-            Array.keepIf (\t -> Array.member (Target.toString t) names) Target.everything
-    in
-    D.oneOf
-        [ D.field "target" (D.array D.string) |> D.map (\names -> Target.Declared (targets names))
-        , D.field "target" D.string |> D.map (\_ -> Target.Declared Target.everything)
-        , D.map2 (\runtime names -> Target.Implied { runtime = runtime, targets = targets names })
-            (D.field "runtime" D.string)
-            (D.field "runtime-targets" (D.array D.string))
-        , D.succeed (Target.Implied { runtime = "unknown", targets = [] })
-        ]
-
-
-{-| A dependency's outline as `Gren.Details.packageFingerprints` reads it:
-an application has version 1.0.0 and no manifest or dependencies, and a
-package's dependencies are its manifest's with `core` (Gren.Details's
-`directDependencies`).
--}
-outline : D.Decoder FP.Package
-outline =
-    D.field "type" D.string
-        |> D.andThen
-            (\kind ->
-                if kind == "application" then
-                    D.succeed { version = "1.0.0", manifest = Nothing, sources = Dict.empty, dependencies = [] }
-
-                else
-                    D.map5
-                        (\name version platform modules deps ->
-                            { version = version
-                            , manifest = Just { exposed = modules, platform = platform }
-                            , sources = Dict.empty
-                            , dependencies =
-                                if name == "core" || Array.member "core" deps then
-                                    deps
-
-                                else
-                                    Array.pushLast "core" deps
-                            }
-                        )
-                        (D.field "name" D.string)
-                        (D.field "version" D.string)
-                        (D.field "platform" D.string)
-                        (D.field "exposed-modules" exposed)
-                        (D.field "dependencies" (D.dict D.value |> D.map Dict.keys))
-            )
-
-
-exposed : D.Decoder (Array String)
-exposed =
-    D.oneOf
-        [ D.array D.string
-        , D.dict (D.array D.string) |> D.map (\groups -> Dict.foldl (\_ names acc -> acc ++ names) [] groups)
-        ]

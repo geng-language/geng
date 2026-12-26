@@ -1,4 +1,4 @@
-module Terminal.Refine exposing (Config, Sources, build, checks, compareVersions, locate, serve, shorter, sourcesOf)
+module Terminal.Refine exposing (Ask, Checked, Config, Sources, askDecoder, askJson, askOf, build, checkCores, checkedDecoder, checks, compareVersions, goalsOf, judged, locate, proofs, proofsAsk, serve, shorter, sourcesOf)
 
 {-| A build checked by the refinement checker (geng-lang `m4-refine.md`
 §RF24, D833).
@@ -184,18 +184,32 @@ checks config skip report runHeld =
                         |> Dict.set "GENG_REFINE_EVERY_MODULE" "1"
                         |> Dict.union (Terminal.Own.checkerVariables config.envVars config.script)
                     )
-                    (checkStage config { everyModule = True, fallbacks = True, explain = False, queries = Dict.member "GENG_REFINE_QUERIES" config.envVars, profile = False, core = False, skip = skip } dir
-                        |> Task.andThen (\checked -> writeQueries config checked.queries |> Task.map (\_ -> checked))
-                        |> Task.andThen
-                            (\checked ->
-                                checked.goals
-                                    |> Array.keepIf (\g -> g.package /= "core" && Basics.not (Array.member g.package skip))
-                                    |> report
-                            )
+                    (checkStage config (proofsAsk config.envVars skip) dir
+                        |> Task.andThen (proofs config skip report)
                         |> Task.map (\_ -> False)
                     )
                     |> Task.andThen (\exitCode -> remove config dir |> Task.map (\_ -> exitCode))
                     |> Task.onError (\failed -> remove config dir |> Task.andThen (\_ -> Task.fail failed))
+            )
+
+
+{-| What `geng report proofs` asks of the check. -}
+proofsAsk : Dict String String -> Array String -> Ask
+proofsAsk envVars skip =
+    { everyModule = True, fallbacks = True, explain = False, queries = Dict.member "GENG_REFINE_QUERIES" envVars, profile = False, core = False, skip = skip }
+
+
+{-| What `geng report proofs` does with the check's answer: its questions
+written where they are asked for, and the report of the program's own goals.
+-}
+proofs : Config -> Array String -> (Array Goal.Goal -> Task Report {}) -> Checked -> Task Report {}
+proofs config skip report checked =
+    writeQueries config checked.queries
+        |> Task.andThen
+            (\_ ->
+                checked.goals
+                    |> Array.keepIf (\g -> g.package /= "core" && Basics.not (Array.member g.package skip))
+                    |> report
             )
 
 
@@ -578,43 +592,55 @@ geng-lang `m4-refine-wrap.md` §WR94).
 -}
 goalErrors : Config -> Path -> Task Report (Array Goal.Goal)
 goalErrors config dir =
-    let
-        asked name =
-            Dict.member name config.envVars
-    in
     FileSystem.checkAccess config.fs [] (Path.append (Path.fromPosixString "core-unproved") dir)
         |> Task.map (\_ -> True)
         |> Task.onError (\_ -> Task.succeed False)
         |> Task.andThen
             (\unproved ->
-                checkStage config
-                    { everyModule = asked "GENG_REFINE_EVERY_MODULE"
-                    , fallbacks = False
-                    , explain = asked "GENG_REFINE_EXPLAIN"
-                    , queries = asked "GENG_REFINE_QUERIES"
-                    , profile = asked "GENG_REFINE_PROFILE"
-                    , core = unproved || asked "GENG_REFINE_CORE" || asked "GENG_REFINE_EVERY_MODULE"
-                    , skip = []
-                    }
-                    dir
+                let
+                    ask =
+                        askOf config.envVars
+                in
+                checkStage config { ask | core = ask.core || unproved } dir
             )
-        |> Task.andThen
-            (\checked ->
-                if checked.modules == 0 then
-                    Task.succeed []
+        |> Task.andThen (reportGoals config)
 
-                else
-                    let
-                        goals =
-                            checked.goals
-                    in
-                    writeReport config goals
-                        |> Task.andThen (\_ -> writeFileAt config "GENG_REFINE_JSON" "the refinement report as JSON" (RefineReport.json (\g -> locate config.sources g |> Maybe.map (\found -> Path.toPosixString found.path)) goals))
-                        |> Task.andThen (\_ -> writeQueries config checked.queries)
-                        |> Task.andThen (\_ -> writeFileAt config "GENG_REFINE_PROFILE" "the refinement profile" (Maybe.withDefault "" checked.profile))
-                        |> Task.andThen (\_ -> writeFileAt config "GENG_REFINE_SUMMARY" "the refinement summary" (Check.renderSummary goals))
-                        |> Task.map (\_ -> Check.refused goals)
-            )
+
+{-| What a build asks of the check, by the variables that ask it. -}
+askOf : Dict String String -> Ask
+askOf envVars =
+    let
+        asked name =
+            Dict.member name envVars
+    in
+    { everyModule = asked "GENG_REFINE_EVERY_MODULE"
+    , fallbacks = False
+    , explain = asked "GENG_REFINE_EXPLAIN"
+    , queries = asked "GENG_REFINE_QUERIES"
+    , profile = asked "GENG_REFINE_PROFILE"
+    , core = asked "GENG_REFINE_CORE" || asked "GENG_REFINE_EVERY_MODULE"
+    , skip = []
+    }
+
+
+{-| The goals of a check not proved, its files written where they are asked
+for. -}
+reportGoals : Config -> Checked -> Task Report (Array Goal.Goal)
+reportGoals config checked =
+    if checked.modules == 0 then
+        Task.succeed []
+
+    else
+        let
+            goals =
+                checked.goals
+        in
+        writeReport config goals
+            |> Task.andThen (\_ -> writeFileAt config "GENG_REFINE_JSON" "the refinement report as JSON" (RefineReport.json (\g -> locate config.sources g |> Maybe.map (\found -> Path.toPosixString found.path)) goals))
+            |> Task.andThen (\_ -> writeQueries config checked.queries)
+            |> Task.andThen (\_ -> writeFileAt config "GENG_REFINE_PROFILE" "the refinement profile" (Maybe.withDefault "" checked.profile))
+            |> Task.andThen (\_ -> writeFileAt config "GENG_REFINE_SUMMARY" "the refinement summary" (Check.renderSummary goals))
+            |> Task.map (\_ -> Check.refused goals)
 
 
 {-| What the worker is asked to check: every module or only those that owe
@@ -653,32 +679,79 @@ checkStage config ask dir =
             Encode.object
                 [ { key = "target", value = Encode.string "refine" }
                 , { key = "stage", value = Encode.string (config.toString dir) }
-                , { key = "everyModule", value = Encode.bool ask.everyModule }
-                , { key = "fallbacks", value = Encode.bool ask.fallbacks }
-                , { key = "explain", value = Encode.bool ask.explain }
-                , { key = "queries", value = Encode.bool ask.queries }
-                , { key = "profile", value = Encode.bool ask.profile }
-                , { key = "core", value = Encode.bool ask.core }
-                , { key = "skip", value = Encode.array Encode.string ask.skip }
+                , { key = "ask", value = askJson ask }
                 ]
-
-        answered =
-            Decode.map4 (\modules goals queries profile -> { modules = modules, goals = goals, queries = queries, profile = profile })
-                (Decode.field "modules" Decode.int)
-                (Decode.field "goals" Decode.string)
-                (Decode.field "queries" (Decode.nullable Decode.string))
-                (Decode.field "profile" (Decode.nullable Decode.string))
     in
-    callChecker request answered
-        |> Task.andThen
-            (\read ->
-                when RefineReport.decode read.goals is
-                    Ok goals ->
-                        Task.succeed { modules = read.modules, goals = goals, queries = read.queries, profile = read.profile }
+    callChecker request checkedDecoder
+        |> Task.andThen goalsOf
 
-                    Err why ->
-                        Task.fail (failure "I cannot read the goals the refinement checker answered" why)
-            )
+
+{-| -}
+askJson : Ask -> Encode.Value
+askJson ask =
+    Encode.object
+        [ { key = "everyModule", value = Encode.bool ask.everyModule }
+        , { key = "fallbacks", value = Encode.bool ask.fallbacks }
+        , { key = "explain", value = Encode.bool ask.explain }
+        , { key = "queries", value = Encode.bool ask.queries }
+        , { key = "profile", value = Encode.bool ask.profile }
+        , { key = "core", value = Encode.bool ask.core }
+        , { key = "skip", value = Encode.array Encode.string ask.skip }
+        ]
+
+
+{-| -}
+askDecoder : Decode.Decoder Ask
+askDecoder =
+    let
+        flag name =
+            Decode.field name Decode.bool
+    in
+    Decode.map7 (\everyModule fallbacks explain queries profile core skip -> { everyModule = everyModule, fallbacks = fallbacks, explain = explain, queries = queries, profile = profile, core = core, skip = skip })
+        (flag "everyModule")
+        (flag "fallbacks")
+        (flag "explain")
+        (flag "queries")
+        (flag "profile")
+        (flag "core")
+        (Decode.field "skip" (Decode.array Decode.string))
+
+
+type alias Answered =
+    { modules : Int, goals : String, queries : Maybe String, profile : Maybe String }
+
+
+{-| What a check answers, its goals still JSON (`goalsOf`). -}
+checkedDecoder : Decode.Decoder Answered
+checkedDecoder =
+    Decode.map4 (\modules goals queries profile -> { modules = modules, goals = goals, queries = queries, profile = profile })
+        (Decode.field "modules" Decode.int)
+        (Decode.field "goals" Decode.string)
+        (Decode.field "queries" (Decode.nullable Decode.string))
+        (Decode.field "profile" (Decode.nullable Decode.string))
+
+
+{-| -}
+goalsOf : Answered -> Task Report Checked
+goalsOf read =
+    when RefineReport.decode read.goals is
+        Ok goals ->
+            Task.succeed { modules = read.modules, goals = goals, queries = read.queries, profile = read.profile }
+
+        Err why ->
+            Task.fail (failure "I cannot read the goals the refinement checker answered" why)
+
+
+{-| The checks of a build made in this program (geng-lang `m4-self-host.md`
+§SH73): the ownership checker's lines and the refinement checker's answer,
+their files written where they are asked for, and the build refused with what
+they found, as `build` does with a held run's. -}
+judged : Config -> { lines : Array String, goals : Checked } -> Task Report {}
+judged config found =
+    Task.map2 (\owned refusing -> { owned = owned, refusing = refusing })
+        (Terminal.Own.reported config found.lines)
+        (reportGoals config found.goals)
+        |> Task.andThen (\staged -> refuseWith config staged.owned staged.refusing)
 
 
 {-| A request to the worker, and its answer read with `decoder`; or the
@@ -714,28 +787,15 @@ serve fs fromString value =
         failed problem =
             Encode.object [ { key = "failed", value = Encode.string problem.what }, { key = "why", value = Encode.string problem.why } ]
 
-        flag name =
-            Decode.field name Decode.bool
-
-        askDecoder =
-            Decode.map7 (\everyModule fallbacks explain queries profile core skip -> { everyModule = everyModule, fallbacks = fallbacks, explain = explain, queries = queries, profile = profile, core = core, skip = skip })
-                (flag "everyModule")
-                (flag "fallbacks")
-                (flag "explain")
-                (flag "queries")
-                (flag "profile")
-                (flag "core")
-                (Decode.field "skip" (Decode.array Decode.string))
-
         requestDecoder =
             Decode.oneOf
                 [ Decode.map3 (\dir text queries -> serveVersions fs (fromString dir) text queries)
                     (Decode.field "versions" Decode.string)
                     (Decode.field "values" Decode.string)
-                    (flag "queries")
+                    (Decode.field "queries" Decode.bool)
                 , Decode.map2 (\dir ask -> serveStage fs (fromString dir) ask)
                     (Decode.field "stage" Decode.string)
-                    askDecoder
+                    (Decode.field "ask" askDecoder)
                 ]
     in
     (when Decode.decodeValue requestDecoder value is
@@ -753,30 +813,37 @@ serve fs fromString value =
 serveStage : FileSystem.Permission -> Path -> Ask -> Task Problem Encode.Value
 serveStage fs dir ask =
     readModules fs dir
-        |> Task.map
-            (\modules ->
-                let
-                    checked =
-                        if Array.isEmpty modules then
-                            { goals = [], queries = [] }
+        |> Task.map (\modules -> (checkCores ask modules).answer)
 
-                        else
-                            Check.checkWith
-                                { recording = ask.queries || ask.profile
-                                , everyModule = ask.everyModule
-                                , explain = ask.explain
-                                , fallbacks = ask.fallbacks
-                                }
-                                (\name -> (ask.core || name.package /= "core") && Basics.not (Array.member name.package ask.skip))
-                                modules
-                in
-                Encode.object
-                    [ { key = "modules", value = Encode.int (Array.length modules) }
-                    , { key = "goals", value = Encode.string (RefineReport.json (\_ -> Nothing) checked.goals) }
-                    , { key = "queries", value = orNull ask.queries (\_ -> Check.renderQueries checked.queries) }
-                    , { key = "profile", value = orNull ask.profile (\_ -> Check.renderProfile checked.goals checked.queries) }
-                    ]
-            )
+
+{-| The modules given checked as `ask` says: the answer `checkedDecoder`
+reads, and whether a goal of theirs refuses a build. -}
+checkCores : Ask -> Array Core.Module -> { answer : Encode.Value, refuses : Bool }
+checkCores ask modules =
+    let
+        checked =
+            if Array.isEmpty modules then
+                { goals = [], queries = [] }
+
+            else
+                Check.checkWith
+                    { recording = ask.queries || ask.profile
+                    , everyModule = ask.everyModule
+                    , explain = ask.explain
+                    , fallbacks = ask.fallbacks
+                    }
+                    (\name -> (ask.core || name.package /= "core") && Basics.not (Array.member name.package ask.skip))
+                    modules
+    in
+    { answer =
+        Encode.object
+            [ { key = "modules", value = Encode.int (Array.length modules) }
+            , { key = "goals", value = Encode.string (RefineReport.json (\_ -> Nothing) checked.goals) }
+            , { key = "queries", value = orNull ask.queries (\_ -> Check.renderQueries checked.queries) }
+            , { key = "profile", value = orNull ask.profile (\_ -> Check.renderProfile checked.goals checked.queries) }
+            ]
+    , refuses = Basics.not (Array.isEmpty (Check.refused checked.goals))
+    }
 
 
 orNull : Bool -> ({} -> String) -> Encode.Value

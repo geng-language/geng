@@ -1,4 +1,4 @@
-module Builds exposing (Command, Io, builderIo, commandAs, packages, project, run, text)
+module Builds exposing (Io, builderIo, run, text)
 
 {-| What both drivers run on one captured build (geng-lang `m4-self-host.md`
 §SH50, §SH51): the dependencies the command names built by
@@ -26,6 +26,7 @@ import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Geng.Core as Core
 import Geng.Front.Build as Build
+import Geng.Front.Command as Command exposing (Command)
 import Geng.Front.Dependencies as Dependencies
 import Geng.Front.Docs as Docs
 import Geng.Front.Fingerprint as FP
@@ -57,31 +58,6 @@ type alias Io =
     }
 
 
-type alias Command =
-    { kind : String
-    , entryPoints : Array String
-    , outline : Outline
-    , sources : Dict String { path : String, source : String }
-    , dependencies : Dict String Prints.Dependency
-    , projectPath : String
-    , output : Make.Output
-    , optimize : Bool
-    , simulate : Bool
-    }
-
-
-type alias Outline =
-    { application : Bool
-    , name : String
-    , platform : String
-    , direct : Array String
-    , exposed : Array String
-    , targets : Target.Rule
-    , target : Target.Target
-    , key : String
-    }
-
-
 {-| The build whose capture is in `dir`, its command in the file `file`,
 written below `dir/out` once `action` is done to the cache: `none`;
 `delete-core:<Module>` or `truncate-core:<Module>`, the module's Core file
@@ -98,7 +74,7 @@ of modules. A build its dependencies stop builds no module of its own.
 run : Io -> String -> String -> String -> String -> Task String {}
 run io dir file out action =
     Task.await (io.read file) <| \data ->
-        when D.decodeString command (Prints.firstLine data) is
+        when D.decodeString Command.command (Prints.firstLine data) is
             Err problem ->
                 Task.fail (file ++ ": " ++ D.errorToString problem)
 
@@ -107,7 +83,7 @@ run io dir file out action =
                 Task.await (io.read (dir ++ "/home.txt")) <| \home ->
                 Task.await (io.read (dir ++ "/foreign.txt")) <| \listing ->
                 Task.await io.now <| \t0 ->
-                Task.await (Dependencies.build (builderIo io) (text home ++ "-geng/artifacts") (packages c) (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))) <| \built ->
+                Task.await (Dependencies.build (builderIo io) (text home ++ "-geng/artifacts") (Command.packages c) (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))) <| \built ->
                 Task.await io.now <| \t1 ->
                 Task.await
                     (if action == "report" || action == "time-report" then
@@ -119,10 +95,10 @@ run io dir file out action =
                     \asked ->
                         let
                             toBuild =
-                                project dir c (Dependencies.exposedInterfaces c.outline.direct built)
+                                Command.project { cache = dir ++ "/geng-cache" } c (Dependencies.exposedInterfaces c.outline.direct built)
 
                             stopped =
-                                Maybe.andThen (\a -> Refusals.beforeBuild a (packages c) built) asked
+                                Maybe.andThen (\a -> Refusals.beforeBuild a (Command.packages c) built) asked
                         in
                         Task.await
                             (when stopped is
@@ -287,89 +263,6 @@ builderIo io =
     }
 
 
-{-| The project as `Build` takes it: the dependencies' fingerprint, and for
-each module a direct dependency exposes the packages that do, in
-descending order of name as `Gren.Details.gatherForeigns` folds them. -}
-project : String -> Command -> Dict String (Dict String I.Interface) -> Build.Project
-project dir c ifaces =
-    let
-        direct =
-            Array.keepIf (\name -> Dict.member name c.dependencies) c.outline.direct
-                |> Array.sort
-                |> Array.reverse
-
-        foreigns =
-            Array.foldl
-                (\dep acc ->
-                    let
-                        exposed =
-                            Dict.get dep c.dependencies
-                                |> Maybe.andThen (\d -> d.package.manifest)
-                                |> Maybe.map .exposed
-                                |> Maybe.withDefault []
-                    in
-                    Array.foldl
-                        (\m inner -> Dict.set m (Array.pushLast dep (Dict.get m inner |> Maybe.withDefault [])) inner)
-                        acc
-                        exposed
-                )
-                Dict.empty
-                direct
-    in
-    { cache = dir ++ "/geng-cache"
-    , package =
-        if c.outline.application then
-            "app"
-
-        else
-            c.outline.name
-    , application = c.outline.application
-    , platform = platformOf c.outline.platform
-    , outline = c.outline.key
-    , fingerprint = FP.dependencyFingerprint (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))
-    , sources = c.sources
-    , roots =
-        if exposes c then
-            c.outline.exposed
-
-        else
-            c.entryPoints
-    , wholeProject = c.kind /= "docs" && c.outline.target == Core.TargetBeam
-    , exposed = exposes c
-    , docs =
-        if c.kind == "docs" then
-            Build.DocsNeeded
-
-        else
-            Build.DocsNotNeeded
-    , foreigns = foreigns
-    , interfaces = ifaces
-    }
-
-
-{-| Whether it is what a package exposes that is built, and not modules the
-command names. -}
-exposes : Command -> Bool
-exposes c =
-    c.kind == "docs" || Array.isEmpty c.entryPoints
-
-
-platformOf : String -> Lower.Platform
-platformOf name =
-    when name is
-        "browser" ->
-            Lower.Browser
-
-        "node" ->
-            Lower.Node
-
-        "host" ->
-            Lower.Host
-
-        _ ->
-            Lower.Common
-
-
 parentOf : String -> String
 parentOf path =
     String.split "/" path |> Array.dropLast 1 |> String.join "/"
@@ -378,32 +271,6 @@ parentOf path =
 text : Bytes -> String
 text bytes =
     Bytes.toString bytes |> Maybe.withDefault "" |> String.trim
-
-
-{-| The command's dependencies as `Dependencies` takes them; an
-application among them, which the binary refuses, is left out. -}
-packages : Command -> Dict String Dependencies.Package
-packages c =
-    Dict.foldl
-        (\name d acc ->
-            when d.package.manifest is
-                Just manifest ->
-                    Dict.set name
-                        { version = d.package.version
-                        , platform = platformOf manifest.platform
-                        , exposed = manifest.exposed
-                        , targets = d.targets
-                        , local = d.local
-                        , dependencies = d.package.dependencies
-                        , sources = Dict.map (\_ bytes -> Bytes.toString bytes |> Maybe.withDefault "") d.package.sources
-                        }
-                        acc
-
-                Nothing ->
-                    acc
-        )
-        Dict.empty
-        c.dependencies
 
 
 {-| `deps.txt`, and below `deps/` the interface of each module of a
@@ -509,7 +376,7 @@ writeDocs io dir to built cache c dependencies outcome =
                         acc
 
                 Err { problem = Dependencies.DebugUses _ } ->
-                    when { package = Dict.get name (packages c), print = Dict.get name prints } is
+                    when { package = Dict.get name (Command.packages c), print = Dict.get name prints } is
                         { package = Just package, print = Just print } ->
                             Array.pushLast (againIn (cache ++ "/" ++ name ++ "/" ++ package.version ++ "/" ++ FP.toName print)) acc
 
@@ -595,140 +462,3 @@ summary outcome =
 
         Nothing ->
             lines
-
-
--- THE COMMAND
-
-
-command : D.Decoder Command
-command =
-    D.field "command" D.string |> D.andThen commandAs
-
-
-{-| A command of this kind, or a package command's version read as one. -}
-commandAs : String -> D.Decoder Command
-commandAs kind =
-    D.map4
-        (\entries o sources deps ->
-            { kind = kind
-            , entryPoints = entries
-            , outline = o
-            , sources = sources
-            , dependencies = deps
-            , projectPath = ""
-            , output = Make.Unnamed
-            , optimize = False
-            , simulate = False
-            }
-        )
-        (D.oneOf [ D.field "entry-points" (D.array D.string), D.succeed [] ])
-        (D.field "project-outline" outline)
-        (D.field "sources" (D.dict (D.map2 (\path data -> { path = path, source = data }) (D.field "path" D.string) (D.field "data" D.string))))
-        Prints.command
-        |> D.andThen
-            (\c ->
-                D.map4
-                    (\path made optimize simulate ->
-                        { c | projectPath = path, output = made, optimize = optimize, simulate = simulate }
-                    )
-                    (D.oneOf [ D.field "project-path" D.string, D.succeed "" ])
-                    (D.oneOf [ D.field "output" output, D.succeed Make.Unnamed ])
-                    (D.oneOf [ D.field "optimize" D.bool, D.succeed False ])
-                    (D.oneOf [ D.field "simulate" D.bool, D.succeed False ])
-            )
-
-
-output : D.Decoder Make.Output
-output =
-    D.field "type" D.string
-        |> D.map
-            (\kind ->
-                when kind is
-                    "exe" ->
-                        Make.Exe
-
-                    "js" ->
-                        Make.Js
-
-                    "html" ->
-                        Make.Html
-
-                    "null" ->
-                        Make.Nowhere
-
-                    "stdout" ->
-                        Make.Stdout
-
-                    _ ->
-                        Make.Unnamed
-            )
-
-
-{-| What of the project's outline the build needs, and as `key` what of it
-decides what compiling it produces (`Gren.Details.ValidOutline`), as text.
--}
-outline : D.Decoder Outline
-outline =
-    D.field "type" D.string
-        |> D.andThen
-            (\kind ->
-                if kind == "application" then
-                    D.map4
-                        (\platform dirs direct target ->
-                            { application = True
-                            , name = "app"
-                            , platform = platform
-                            , direct = withCore "app" direct
-                            , exposed = []
-                            , targets = Target.Declared []
-                            , target = Target.fromString target |> Maybe.withDefault Core.TargetJs
-                            , key = String.join "\n" ([ "application", platform ] ++ dirs)
-                            }
-                        )
-                        (D.field "platform" D.string)
-                        (D.field "source-directories" (D.array D.string))
-                        (D.at [ "dependencies", "direct" ] (D.dict D.value |> D.map Dict.keys))
-                        (D.oneOf [ D.field "target" D.string, D.succeed "js" ])
-
-                else
-                    D.map5
-                        (\name platform exposed direct target ->
-                            { application = False
-                            , name = name
-                            , platform = platform
-                            , direct = withCore name direct
-                            , exposed = exposed
-                            , targets = Target.Declared []
-                            , target = Core.TargetJs
-                            , key = String.join "\n" ([ "package", platform, name ] ++ Array.sort exposed ++ [ target ])
-                            }
-                        )
-                        (D.field "name" D.string)
-                        (D.field "platform" D.string)
-                        (D.field "exposed-modules" exposedModules)
-                        (D.field "dependencies" (D.dict D.value |> D.map Dict.keys))
-                        (D.oneOf
-                            [ D.field "target" D.value |> D.map (\v -> "target " ++ Json.Encode.encode 0 v)
-                            , D.field "runtime-targets" (D.array D.string) |> D.map (\ts -> "runtime " ++ String.join " " ts)
-                            , D.succeed ""
-                            ]
-                        )
-                        |> D.andThen (\o -> D.map (\rule -> { o | targets = rule }) Prints.rule)
-            )
-
-
-withCore : String -> Array String -> Array String
-withCore name direct =
-    if name == "core" || Array.member "core" direct then
-        direct
-
-    else
-        Array.pushLast "core" direct
-
-
-exposedModules : D.Decoder (Array String)
-exposedModules =
-    D.oneOf
-        [ D.array D.string
-        , D.dict (D.array D.string) |> D.map (\groups -> Dict.foldl (\_ names acc -> acc ++ names) [] groups)
-        ]

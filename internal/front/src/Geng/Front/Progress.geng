@@ -1,4 +1,4 @@
-module Geng.Front.Progress exposing (Ending(..), compiled, finish, released, start)
+module Geng.Front.Progress exposing (Ending(..), compiled, finish, generated, released, start)
 
 {-| What a build writes on standard output as it goes: the binary's
 `Reporting.trackBuild` (geng-lang `m4-self-host.md` §SH63). One line,
@@ -10,7 +10,7 @@ checkers of refinements and ownership or an optimized build's look for
 `Debug`, holds its last line (`held`): the line is cleared, and `released`
 writes it once nothing has. A failure is never held.
 
-@docs start, compiled, Ending, finish, released
+@docs start, compiled, Ending, finish, released, generated
 
 -}
 
@@ -86,3 +86,53 @@ message n ending =
 
         BadProject ->
             "Detected a problem."
+
+
+{-| The file a build wrote, and the modules it is made from:
+`Reporting.generateText`. The lines are ASCII on Windows, as the binary's
+are. -}
+generated : { windows : Bool } -> Array String -> String -> String
+generated { windows } names output =
+    let
+        width =
+            3 + (Array.map String.count names |> Array.maximum |> Maybe.withDefault 0)
+
+        glyph unicode ascii =
+            if windows then
+                ascii
+
+            else
+                unicode
+
+        bar =
+            glyph "─" "-"
+
+        line name end =
+            "    " ++ name ++ " " ++ String.repeat (width - String.count name) bar ++ end
+
+        last =
+            Array.length names - 1
+    in
+    if last == 0 then
+        "\n" ++ String.join "" (Array.map (\name -> line name ("> " ++ output)) names) ++ "\n\n"
+
+    else
+        "\n"
+            ++ String.join ""
+                (Array.indexedMap
+                    (\i name ->
+                        line name
+                            (if i == 0 then
+                                glyph "┬" "+" ++ bar ++ bar ++ "> " ++ output
+
+                             else if i == last then
+                                glyph "┘" "+"
+
+                             else
+                                glyph "┤" "+"
+                            )
+                            ++ "\n"
+                    )
+                    names
+                )
+            ++ "\n"

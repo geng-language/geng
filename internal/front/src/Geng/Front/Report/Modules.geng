@@ -22,6 +22,7 @@ import Geng.Front.Report.Pattern as Pattern
 import Geng.Front.Report.Solve as Solve
 import Geng.Front.Report.Syntax as Syntax
 import Geng.Front.Report.TypeError as TypeError
+import Geng.Front.Result as R
 
 
 {-| One of the project's modules, given its source. -}
@@ -60,7 +61,7 @@ compile : Code.Source -> Compile.Error -> Array Report.Report
 compile source error =
     when error is
         Compile.Names errors ->
-            Array.map (Canonicalize.toReport source) errors
+            Array.map (Canonicalize.toReport source) (R.destruct errors)
 
         Compile.Types t ->
             Array.map (\e -> Solve.toReport source t.localizer t.nominals (TypeError.fromSolve e)) t.errors

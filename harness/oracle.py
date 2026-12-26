@@ -192,7 +192,8 @@ def build(program: Program) -> tuple[str | None, str, float]:
         if diff is None:
             return None, why, seconds
         # A package case asks in the package's make and in the application's.
-        parts = [f for f in (out, out.with_name(out.stem + "-app.smt2")) if f.exists()]
+        # A checker that ran and asked nothing leaves its file empty.
+        parts = [f for f in (out, out.with_name(out.stem + "-app.smt2")) if f.exists() and f.stat().st_size > 0]
         if not parts and program.package and "REFINED TYPE NEEDED" in diff:
             # The application is refused by the type checker before the
             # refinement checker runs (m4-refine-t1.md Dnene68,

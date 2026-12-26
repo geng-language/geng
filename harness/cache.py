@@ -118,6 +118,17 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 WORK = REPO / ".harness-work" / "cache"
 
+# What a project's own cache names its files: the record of the last finished
+# build, and each module's Core. The front end in Geng and the compiler binary
+# each have their own (`docs/m4-self-host.md` §SH50).
+IN_GENG = os.environ.get("GENG_FRONT") == "geng"
+RECORD = "details.pb" if IN_GENG else "d.dat"
+
+
+def core_file(module: str) -> str:
+    return module + (".core.pb" if IN_GENG else ".grenc")
+
+
 # An application has no package identifier of its own, so the compiler dumps its
 # modules under `Pkg.application`, the way `harness/core-golden.py` says.
 OWN = "app."
@@ -349,12 +360,12 @@ def check_case(project: Project, case, verbose: bool) -> list[str]:
     # recompiles a module whose imports all came back unchanged, which is the
     # one place a recompile has to go and load its imports' interfaces rather
     # than being handed them.
-    for path in project.cache.rglob(f"{root}.grenc"):
+    for path in project.cache.rglob(core_file(root)):
         path.unlink()
     regrown = project.build(case.entry_module, "app")
     if regrown != {root}:
         problems.append(
-            f"deleting {root}.grenc recompiled {', '.join(sorted(regrown)) or 'nothing'}, wanted {root}"
+            f"deleting {core_file(root)} recompiled {', '.join(sorted(regrown)) or 'nothing'}, wanted {root}"
         )
     if (project.dir / "app").read_bytes() != cold_js:
         problems.append("rebuilding one module changed the generated JavaScript")
@@ -471,9 +482,9 @@ def check_interrupted_build(harness, verbose: bool) -> list[str]:
     project.build("AppA", "appA")
     if project.run("appA") != "AppA sees Square":
         return ["the fixture is wrong: AppA did not see Square"]
-    details = sorted(project.cache.rglob("d.dat"))
+    details = sorted(project.cache.rglob(RECORD))
     if len(details) != 1:
-        return [f"the fixture is wrong: {len(details)} d.dat files under .geng/"]
+        return [f"the fixture is wrong: {len(details)} {RECORD} files under .geng/"]
     before = details[0].read_bytes()
 
     project.write("Lib", LIB.format(extra="", first="Triangle\n    | "))
@@ -489,14 +500,14 @@ def check_interrupted_build(harness, verbose: bool) -> list[str]:
     if answer != "AppA sees Square":
         problems.append(f"AppA printed {answer!r} after the interrupted build, which is the stale answer")
 
-    grencs = sorted(project.cache.rglob("AppA.grenc"))
+    grencs = sorted(project.cache.rglob(core_file("AppA")))
     if len(grencs) != 1:
-        return problems + [f"the fixture is wrong: {len(grencs)} AppA.grenc files under .geng/"]
+        return problems + [f"the fixture is wrong: {len(grencs)} {core_file('AppA')} files under .geng/"]
     whole = grencs[0].read_bytes()
     grencs[0].write_bytes(whole[: len(whole) // 2])
     third = project.build("AppA", "appA")
     if "AppA" not in third:
-        problems.append("a truncated AppA.grenc was read rather than recompiled")
+        problems.append(f"a truncated {core_file('AppA')} was read rather than recompiled")
     answer = project.run("appA")
     if answer != "AppA sees Square":
         problems.append(f"AppA printed {answer!r} after its .grenc was truncated")

@@ -2206,10 +2206,10 @@ def dump_prim_js(root: Path) -> Path | str:
     ws.stage(cases[0])
     dumped = ws.dir / "prim-js.tsv"
     dumped.unlink(missing_ok=True)
-    built = ws.sh(target.compile_cmd(cases[0].entry_module, "app"), 900, {"GENG_DUMP_PRIM_JS": str(dumped)})
+    # the dump is the binary's (docs/m4-self-host.md §SH73)
+    built = ws.sh(target.compile_cmd(cases[0].entry_module, "app"), 900, {"GENG_DUMP_PRIM_JS": str(dumped), "GENG_FRONT": "binary"})
     if built.returncode != 0 or not dumped.exists():
-        out = decoded(built)
-        return "accept/prim-coverage did not build, or wrote no GENG_DUMP_PRIM_JS:\n" + (out.stdout or "") + (out.stderr or "")
+        return "accept/prim-coverage did not build, or wrote no GENG_DUMP_PRIM_JS:\n" + built.stdout + built.stderr
     return dumped
 
 

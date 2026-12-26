@@ -1,8 +1,14 @@
 module Terminal.Js exposing
     ( abandon
+    , emitCore
+    , failureText
     , finish
     , prepare
+    , refusalDecoder
+    , refusalJson
+    , refusedReport
     , serve
+    , writeProgram
     )
 
 {-| A JavaScript build's backend, in this program (geng-lang
@@ -151,13 +157,18 @@ answerDecoder =
         , Decode.field "stdout" Decode.string |> Decode.map Printed
         , Decode.map2 (\what why -> Trouble { what = what, why = why }) (Decode.field "cannot" Decode.string) (Decode.field "because" Decode.string)
         , Decode.field "refused"
-            (Decode.map4 (\title intro lines outro -> Refused { title = title, intro = intro, lines = lines, outro = outro })
-                (Decode.field "title" Decode.string)
-                (Decode.field "intro" Decode.string)
-                (Decode.field "lines" (Decode.array Decode.string))
-                (Decode.field "outro" Decode.string)
-            )
+            (Decode.map Refused refusalDecoder)
         ]
+
+
+{-| -}
+refusalDecoder : Decode.Decoder Externs.Refusal
+refusalDecoder =
+    Decode.map4 (\title intro lines outro -> { title = title, intro = intro, lines = lines, outro = outro })
+        (Decode.field "title" Decode.string)
+        (Decode.field "intro" Decode.string)
+        (Decode.field "lines" (Decode.array Decode.string))
+        (Decode.field "outro" Decode.string)
 
 
 {-| The extern files' refusal, as the binary reported it
@@ -220,18 +231,14 @@ build fs fromString dir =
         in
         if Array.get 4 lines == Just "front" then
             Task.await (Passes.passed fs Dict.empty files) <| \p ->
-            Task.await (fromFront fs dir { bodies = bodies, simulate = Array.get 2 lines == Just "simulate" } p) <| \chosen ->
-                when chosen is
+            Task.await (table fs (Path.append (Path.fromPosixString "ext-sources") dir)) <| \extSources ->
+            Task.await (emitCore fs { request = Array.takeFirst 3 lines, bodies = bodies, externs = extSources, sources = sources } p) <| \emittedText ->
+                when emittedText is
                     Err refusal ->
-                        Task.succeed (refusedAnswer refusal)
+                        Task.succeed (Encode.encode 0 (Encode.object [ { key = "refused", value = refusalJson refusal } ]))
 
-                    Ok ready ->
-                        when Build.emit { program = ready.program, mode = p.program.mode } { request = Array.takeFirst 3 lines, externs = ready.externs, sources = sources } is
-                            Err why ->
-                                Task.fail { what = "The JavaScript backend refused the program", why = why }
-
-                            Ok text ->
-                                written fs fromString dir target text
+                    Ok text ->
+                        written fs fromString dir target text
 
         else
             Task.await (table fs (Path.append (Path.fromPosixString "externs") dir)) <| \externs ->
@@ -253,31 +260,26 @@ build fs fromString dir =
                         written fs fromString dir target text
 
 
-refusedAnswer : Externs.Refusal -> String
-refusedAnswer r =
-    Encode.encode 0
-        (Encode.object
-            [ { key = "refused"
-              , value =
-                    Encode.object
-                        [ { key = "title", value = Encode.string r.title }
-                        , { key = "intro", value = Encode.string r.intro }
-                        , { key = "lines", value = Encode.array Encode.string r.lines }
-                        , { key = "outro", value = Encode.string r.outro }
-                        ]
-              }
-            ]
-        )
+{-| The extern files' refusal, for `refusalDecoder` on the main thread. -}
+refusalJson : Externs.Refusal -> Encode.Value
+refusalJson r =
+    Encode.object
+        [ { key = "title", value = Encode.string r.title }
+        , { key = "intro", value = Encode.string r.intro }
+        , { key = "lines", value = Encode.array Encode.string r.lines }
+        , { key = "outro", value = Encode.string r.outro }
+        ]
 
 
 {-| What `Generate.hs`'s `javaScript` backend did after the passes, before the
-cut (§SH24): the link and its dumps (`Terminal.Passes.linked`), and the extern
-files chosen out of the hand-off's `ext-sources` (`Geng.Js.Externs`). -}
-fromFront : FileSystem.Permission -> Path -> { bodies : Bool, simulate : Bool } -> Passes.Passed -> Task Trouble (Result Externs.Refusal { program : Link.Program, externs : Dict String String })
-fromFront fs dir asked p =
+cut (§SH24): the link and its dumps (`Terminal.Passes.linked`), the extern
+files chosen out of every `Ext.*` source of the program's packages, `externs`
+(`Geng.Js.Externs`), and the program's text. `request` is what the file is
+(`Geng.Js.Build.emit`). -}
+emitCore : FileSystem.Permission -> { request : Array String, bodies : Bool, externs : Dict String String, sources : Maybe (Dict String String) } -> Passes.Passed -> Task Trouble (Result Externs.Refusal String)
+emitCore fs asked p =
     Task.await (Passes.linked fs { language = Core.ExternJs, bodies = asked.bodies } p) <| \program ->
-    Task.await (table fs (Path.append (Path.fromPosixString "ext-sources") dir)) <| \extSources ->
-        when Externs.choose { simulate = asked.simulate } extSources program is
+        when Externs.choose { simulate = Array.get 2 asked.request == Just "simulate" } asked.externs program is
             Err e ->
                 when e.refusal is
                     Just r ->
@@ -287,7 +289,43 @@ fromFront fs dir asked p =
                         Task.fail { what = "The JavaScript backend refused the program", why = e.fault }
 
             Ok externs ->
-                Task.succeed (Ok { program = program, externs = externs })
+                when Build.emit { program = program, mode = p.program.mode } { request = asked.request, externs = externs, sources = asked.sources } is
+                    Err why ->
+                        Task.fail { what = "The JavaScript backend refused the program", why = why }
+
+                    Ok text ->
+                        Task.succeed (Ok text)
+
+
+{-| The file written at `path`, its directory made first, with the mode a new
+file has, and its owner allowed to execute it when `executable`: it is
+written in a directory of its own and copied, since a file already at `path`
+would keep its mode. -}
+writeProgram : FileSystem.Permission -> { path : Path, executable : Bool, toString : Path -> String } -> String -> Task Trouble {}
+writeProgram fs asked text =
+    Task.await (FileSystem.makeTempDirectory fs "geng-js-" |> Task.mapError (cannot "I cannot make a directory for the build")) <| \dir ->
+        let
+            probe =
+                file "file" dir
+
+            executable =
+                if asked.executable then
+                    makeExecutable (asked.toString probe)
+                        |> Task.mapError (\why -> { what = "I cannot write the JavaScript", why = why })
+
+                else
+                    Task.succeed {}
+        in
+        FileSystem.writeFile fs (Bytes.fromString "") probe
+            |> Task.mapError (cannot "I cannot write the JavaScript")
+            |> Task.andThen (\_ -> executable)
+            |> Task.andThen (\_ -> write fs dir asked.path text)
+            |> Task.andThen (\_ -> abandon fs dir)
+            |> Task.onError (\t -> abandon fs dir |> Task.andThen (\_ -> Task.fail t))
+
+
+@extern(js, "Executable", "make")
+makeExecutable : String -> Task String {}
 
 
 written : FileSystem.Permission -> (String -> Path) -> Path -> String -> String -> Task Trouble String

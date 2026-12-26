@@ -1,4 +1,4 @@
-module Terminal.Own exposing (check, checkerVariables, docs, interface, serve)
+module Terminal.Own exposing (Entry, check, checkCores, checkerVariables, docs, interface, reported, serve)
 
 {-| The ownership checker (geng-lang `m4-own.md` §OW27, D963), run on every
 build in its held run beside the refinement checker (D938), with each module's
@@ -63,25 +63,29 @@ the build with.
 check : { c | fs : FileSystem.Permission, envVars : Dict String String, fromString : String -> Path, toString : Path -> String } -> Path -> Task Report (Array Error.Violation)
 check config dir =
     checkStage config dir
-        |> Task.andThen
-            (\lines ->
-                let
-                    text =
-                        lines
-                            |> Array.map (\line -> line ++ "\n")
-                            |> String.join ""
-                in
-                (when Dict.get "GENG_OWN_REPORT" config.envVars is
-                    Just out ->
-                        FileSystem.appendToFile config.fs (Bytes.fromString text) (config.fromString out)
-                            |> Task.map (\_ -> {})
-                            |> Task.mapError (\e -> report "I cannot write the ownership report" (FileSystem.errorToString e))
+        |> Task.andThen (reported config)
 
-                    Nothing ->
-                        Task.succeed {}
-                )
-                    |> Task.map (\_ -> Array.mapAndKeepJust Error.parse lines)
-            )
+
+{-| The lines of a build's check, appended to `GENG_OWN_REPORT` when it names
+a file, and the violations among them. -}
+reported : { c | fs : FileSystem.Permission, envVars : Dict String String, fromString : String -> Path } -> Array String -> Task Report (Array Error.Violation)
+reported config lines =
+    let
+        text =
+            lines
+                |> Array.map (\line -> line ++ "\n")
+                |> String.join ""
+    in
+    (when Dict.get "GENG_OWN_REPORT" config.envVars is
+        Just out ->
+            FileSystem.appendToFile config.fs (Bytes.fromString text) (config.fromString out)
+                |> Task.map (\_ -> {})
+                |> Task.mapError (\e -> report "I cannot write the ownership report" (FileSystem.errorToString e))
+
+        Nothing ->
+            Task.succeed {}
+    )
+        |> Task.map (\_ -> Array.mapAndKeepJust Error.parse lines)
 
 
 {-| The `I` lines of a package staged under `dir` (geng-lang `m4-own.md`
@@ -217,15 +221,56 @@ serve fs fromString value =
                             (readModules fs stage)
                             |> Task.andThen
                                 (\read ->
-                                    let
-                                        done =
-                                            Check.checkAll read.records read.modules
-                                    in
-                                    writeRecords config manifest done.records
-                                        |> Task.map (\_ -> answer done.lines)
+                                    checked config manifest read
+                                        |> Task.map answer
                                 )
                     )
                 |> Task.onError (\e -> Task.succeed (failed e.what e.why))
+
+
+checked : { c | fs : FileSystem.Permission } -> Manifest -> { records : Array Record.Record, modules : Array Core.Module } -> Task Problem (Array String)
+checked config manifest read =
+    let
+        done =
+            Check.checkAll read.records read.modules
+    in
+    writeRecords config manifest done.records
+        |> Task.map (\_ -> done.lines)
+
+
+{-| The check of a program in memory (geng-lang `m4-self-host.md` §SH73), on
+the thread that built it: each module with its Core, and the name its record
+has in the directory. Answers every module's lines, as `serve` does. -}
+checkCores : FileSystem.Permission -> Path -> Array { name : Core.ModuleName, key : String, core : Core.Module } -> Task Problem (Array String)
+checkCores fs recordDir modules =
+    Task.await (Array.map (recordThere fs recordDir) modules |> Task.sequence) <| \entries ->
+        let
+            manifest =
+                { records = Just recordDir, entries = entries }
+
+            unrecorded =
+                Array.map2
+                    (\entry m ->
+                        if entry.present then
+                            Nothing
+
+                        else
+                            Just m.core
+                    )
+                    entries
+                    modules
+                    |> Array.mapAndKeepJust identity
+        in
+        loadRecords { fs = fs } manifest
+            |> Task.andThen (\records -> checked { fs = fs } manifest { records = records, modules = unrecorded })
+
+
+recordThere : FileSystem.Permission -> Path -> { m | name : Core.ModuleName, key : String } -> Task x Entry
+recordThere fs recordDir m =
+    FileSystem.checkAccess fs [] (Path.append (Path.fromPosixString (m.key ++ ".facts")) recordDir)
+        |> Task.map (\_ -> True)
+        |> Task.onError (\_ -> Task.succeed False)
+        |> Task.map (\present -> { name = m.name, key = Just m.key, present = present })
 
 
 type alias Entry =

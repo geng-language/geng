@@ -1,9 +1,11 @@
 module Terminal.BackendWorker exposing
     ( answer
     , call
+    , callTelling
     , request
     , serveInProcess
     , stackMb
+    , tell
     )
 
 {-| The C and BEAM backends, and the formatter, on a stack of their own
@@ -50,17 +52,47 @@ worker ended without one, which it has said why on standard error. The name is
 what ran there, for that report: "backend" or "formatter". -}
 call : String -> Encode.Value -> Decode.Decoder a -> Task Report a
 call name request_ decoder =
-    run stackMb (Encode.encode 0 request_)
-        |> Task.andThen
-            (\text ->
-                when Decode.decodeString decoder text is
-                    Ok answered ->
-                        Task.succeed answered
+    callTelling name (\_ -> Task.succeed {}) (Encode.encode 0 request_) decoder
 
-                    Err e ->
-                        Task.fail ("its answer was not one I read: " ++ Decode.errorToString e)
+
+{-| `call`, of a worker that says things before it answers ([`tell`](#tell)):
+each is given to `told`, in the order they were said, and all of them before
+the answer is. A `told` that fails ends the call with its report, and the
+worker. The request is JSON already, since a build's holds every source.
+-}
+callTelling : String -> (String -> Task Report {}) -> String -> Decode.Decoder a -> Task Report a
+callTelling name told request_ decoder =
+    Task.await Source.new <| \said ->
+        Task.map2 (\result _ -> result)
+            (run stackMb request_ said
+                |> Task.map Ok
+                |> Task.onError (\why -> Task.succeed (Err why))
+                |> Task.andThen (\result -> Source.close said |> Task.map (\_ -> result))
             )
-        |> Task.mapError (stopped name)
+            (hear told said)
+            |> Task.andThen
+                (\result ->
+                    when Result.andThen (Decode.decodeString decoder >> Result.mapError (\e -> "its answer was not one I read: " ++ Decode.errorToString e)) result is
+                        Ok value ->
+                            Task.succeed value
+
+                        Err why ->
+                            Task.fail (stopped name why)
+                )
+
+
+hear : (String -> Task Report {}) -> Source String -> Task Report {}
+hear told said =
+    Source.next said
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just text ->
+                        told text |> Task.andThen (\_ -> hear told said)
+            )
 
 
 stopped : String -> String -> Report
@@ -81,7 +113,7 @@ function given, on this thread, each in a process of its own as workers run
 at once; in a real build, nothing, since a worker serves it. `main` gives the
 function a worker runs.
 -}
-serveInProcess : (String -> Task Never String) -> Task Never {}
+serveInProcess : ((String -> Task Never {}) -> String -> Task Never String) -> Task Never {}
 serveInProcess serve =
     Task.await Source.new <| \requests ->
     Task.await (inProcess requests (\id text -> { id = id, text = text })) <| \simulated ->
@@ -92,7 +124,7 @@ serveInProcess serve =
             Task.succeed {}
 
 
-serveEach : (String -> Task Never String) -> Source { id : Int, text : String } -> Task Never {}
+serveEach : ((String -> Task Never {}) -> String -> Task Never String) -> Source { id : Int, text : String } -> Task Never {}
 serveEach serve requests =
     Source.next requests
         |> Task.andThen
@@ -102,7 +134,7 @@ serveEach serve requests =
                         Task.succeed {}
 
                     Just r ->
-                        Process.spawn (serve r.text |> Task.andThen (servedAnswer r.id))
+                        Process.spawn (serve (servedTell r.id) r.text |> Task.andThen (servedAnswer r.id))
                             |> Task.andThen (\_ -> serveEach serve requests)
             )
 
@@ -118,15 +150,28 @@ inProcess : Source request -> (Int -> String -> request) -> Task x Bool
 servedAnswer : Int -> String -> Task x {}
 
 
+{-| Something the request of this number says before its answer, served in
+this process. -}
+@extern(js, "BackendWorker", "servedTell")
+servedTell : Int -> String -> Task x {}
+
+
 {-| The request this thread was started with, or `""` on the main thread. -}
 @extern(js, "BackendWorker", "request")
 request : Task x String
 
 
-{-| A worker with a stack of the given MiB, handed the request; the task fails
-with why if it ends without an answer. -}
+{-| A worker with a stack of the given MiB, handed the request; what it says
+is emitted into the source. The task fails with why if it ends without an answer, and ends the worker if
+it is cancelled. -}
 @extern(js, "BackendWorker", "run")
-run : Int -> String -> Task String String
+run : Int -> String -> Source String -> Task String String
+
+
+{-| Something said before the answer, to the thread that started this one,
+which hears each in the order it was said (`callTelling`). -}
+@extern(js, "BackendWorker", "tell")
+tell : String -> Task x {}
 
 
 {-| The answer, to the thread that started this one. -}

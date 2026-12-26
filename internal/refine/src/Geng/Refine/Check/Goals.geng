@@ -435,14 +435,23 @@ caseOrigin subject e =
 {-| The facts an error shows (D811): those in the goal's cone, each as a
 program would write it with where it came from, once each. A fact with no
 origin is the checker's own, what `//` says of its quotient, and is not shown;
-nor are the bounds every atom has, nor a fact that still reads a tag once
-rendered, a type's range of tags, since `m.#tag` is no name a program has.
+nor are the bounds every atom has, a type's range of tags among them, which a
+fact is shown without (`withoutTagRanges`), nor a fact that still reads a tag
+once rendered, since `m.#tag` is no name a program has.
 -}
 shownFacts : State -> Array Fact -> Array { text : String, origin : String }
 shownFacts state facts =
     facts
         |> Array.keepIf (\fact -> fact.origin /= "")
-        |> Array.map (\fact -> { text = renderFormula state fact.formula, origin = fact.origin })
+        |> Array.mapAndKeepJust
+            (\fact ->
+                when withoutTagRanges fact.formula is
+                    F.Truth True ->
+                        Nothing
+
+                    formula ->
+                        Just { text = renderFormula state formula, origin = fact.origin }
+            )
         |> Array.keepIf (\shown -> Basics.not (String.contains ".#tag" shown.text))
         |> Array.foldl
             (\shown acc ->
@@ -454,6 +463,53 @@ shownFacts state facts =
             )
             { seen = Dict.empty, kept = [] }
         |> .kept
+
+
+{-| A formula without the bounds of a custom type's tag that a pattern states
+beside which constructor it is (`Cases`). They hold of every value of the
+type, so a comparison that is one is true wherever it stands, and what is left
+says the same; and no program can write one. They are stated only where the
+type's declaration is among the modules given, which must not decide what a
+report shows (geng-lang `m4-self-host.md` §SH73). -}
+withoutTagRanges : Formula -> Formula
+withoutTagRanges f =
+    when f is
+        F.AtLeastZero l ->
+            when Lin.variables l is
+                [ only ] ->
+                    if isTag only then
+                        F.Truth True
+
+                    else
+                        f
+
+                _ ->
+                    f
+
+        F.And fs ->
+            Array.map withoutTagRanges fs |> Array.keepIf (\g -> g /= F.Truth True) |> F.all
+
+        F.Or fs ->
+            let
+                parts =
+                    Array.map withoutTagRanges fs
+            in
+            if Array.member (F.Truth True) parts then
+                F.Truth True
+
+            else
+                F.any parts
+
+        F.Not g ->
+            when withoutTagRanges g is
+                F.Truth b ->
+                    F.Truth (Basics.not b)
+
+                left ->
+                    F.Not left
+
+        _ ->
+            f
 
 
 {-| A formula's parts, each a fact of its own: `a && (b && c)` is `a`, `b`

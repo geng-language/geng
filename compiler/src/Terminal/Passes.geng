@@ -1,4 +1,4 @@
-module Terminal.Passes exposing (Passed, Stage, linked, passed)
+module Terminal.Passes exposing (Decoded, Form(..), Passed, Stage, dump, linked, passed, passedCore)
 
 {-| The Core passes of a build, on the backend's worker (geng-lang
 `m4-self-host.md` §SH24, Dnene193): what `Generate.hs`'s `passed` did in the
@@ -60,64 +60,79 @@ reports =
     ]
 
 
+{-| A stage in memory: the program, and each module with the name its file
+has in a stage directory, in the order of those names. -}
+type alias Decoded =
+    { program : Core.Program
+    , modules : Array { file : String, core : Core.Module }
+    }
+
+
 passed : FileSystem.Permission -> Dict String String -> Stage -> Task { what : String, why : String } Passed
 passed fs given stage =
+    when decode stage is
+        Err why ->
+            Task.fail { what = "I cannot read the stage before the passes", why = why }
+
+        Ok decoded ->
+            passedCore fs given decoded
+
+
+{-| `passed`, of a stage the front end made in this process (geng-lang
+`m4-self-host.md` §SH73). -}
+passedCore : FileSystem.Permission -> Dict String String -> Decoded -> Task { what : String, why : String } Passed
+passedCore fs given decoded =
     Task.await (Environment.read |> Task.map (Dict.union (Dict.keepIf (\_ value -> value /= "") given))) <| \env ->
-        when decode stage is
+        let
+            names =
+                when Dict.get "GENG_CORE_PASSES" env is
+                    Nothing ->
+                        Pass.defaults decoded.program.target
+
+                    Just "none" ->
+                        []
+
+                    Just list ->
+                        String.split "," list
+                            |> Array.keepIf (\n -> n /= "")
+                            -- a name the binary has no pass for runs nothing there
+                            |> Array.keepIf (\n -> Array.member n Pass.order)
+
+            asked =
+                Array.keepIf (\v -> Dict.member v env) reports
+                    ++ (if Dict.member "GENG_CORE_LINT" env then
+                            [ "GENG_CORE_LINT" ]
+
+                        else
+                            []
+                       )
+                    ++ (if Dict.get "GENG_EXTERN_BODIES" env == Just "1" then
+                            [ "GENG_EXTERN_BODIES" ]
+
+                        else
+                            []
+                       )
+        in
+        when Pass.run names (Set.fromArray asked) decoded.program (Array.map .core decoded.modules) is
             Err why ->
-                Task.fail { what = "I cannot read the stage before the passes", why = why }
+                Task.fail { what = "The Core passes stopped", why = why }
 
-            Ok decoded ->
+            Ok result ->
                 let
-                    names =
-                        when Dict.get "GENG_CORE_PASSES" env is
-                            Nothing ->
-                                Pass.defaults decoded.program.target
+                    fileOf =
+                        Array.foldl (\m acc -> Dict.set (homeKey m.core.name) m.file acc) Dict.empty decoded.modules
 
-                            Just "none" ->
-                                []
-
-                            Just list ->
-                                String.split "," list
-                                    |> Array.keepIf (\n -> n /= "")
-                                    -- a name the binary has no pass for runs nothing there
-                                    |> Array.keepIf (\n -> Array.member n Pass.order)
-
-                    asked =
-                        Array.keepIf (\v -> Dict.member v env) reports
-                            ++ (if Dict.member "GENG_CORE_LINT" env then
-                                    [ "GENG_CORE_LINT" ]
-
-                                else
-                                    []
-                               )
-                            ++ (if Dict.get "GENG_EXTERN_BODIES" env == Just "1" then
-                                    [ "GENG_EXTERN_BODIES" ]
-
-                                else
-                                    []
-                               )
+                    named =
+                        Array.mapAndKeepJust (\core -> Dict.get (homeKey core.name) fileOf |> Maybe.map (\file -> { file = file, core = core })) result.modules
                 in
-                when Pass.run names (Set.fromArray asked) decoded.program (Array.map .core decoded.modules) is
-                    Err why ->
-                        Task.fail { what = "The Core passes stopped", why = why }
+                Task.await (writeReports fs env result.reports) <| \_ ->
+                Task.await (dumpPassed fs env named) <| \_ ->
+                    when roundTrip env result.modules is
+                        Err why ->
+                            Task.fail { what = "The Core passes' Core did not go through the wire format", why = why }
 
-                    Ok result ->
-                        let
-                            fileOf =
-                                Array.foldl (\m acc -> Dict.set (homeKey m.core.name) m.file acc) Dict.empty decoded.modules
-
-                            named =
-                                Array.mapAndKeepJust (\core -> Dict.get (homeKey core.name) fileOf |> Maybe.map (\file -> { file = file, core = core })) result.modules
-                        in
-                        Task.await (writeReports fs env result.reports) <| \_ ->
-                        Task.await (dumpPassed fs env named) <| \_ ->
-                            when roundTrip env result.modules is
-                                Err why ->
-                                    Task.fail { what = "The Core passes' Core did not go through the wire format", why = why }
-
-                                Ok modules ->
-                                    Task.succeed { program = decoded.program, modules = modules, front = Array.map .core decoded.modules, env = env }
+                        Ok modules ->
+                            Task.succeed { program = decoded.program, modules = modules, front = Array.map .core decoded.modules, env = env }
 
 
 homeKey : Core.ModuleName -> String
@@ -125,7 +140,7 @@ homeKey home =
     home.package ++ "\u{0000}" ++ home.module_
 
 
-decode : Stage -> Result String { program : Core.Program, modules : Array { file : String, core : Core.Module } }
+decode : Stage -> Result String Decoded
 decode stage =
     let
         modules =
@@ -171,11 +186,27 @@ writeReports fs env written =
         |> Task.map (\_ -> {})
 
 
-{-| `GENG_DUMP_PASSED`: each module printed, as `Core.Dump` names it, typed
-when `GENG_DUMP_TYPES` names it, and in the wire format beside it. -}
+{-| `GENG_DUMP_PASSED`: each module printed, and in the wire format beside
+it. -}
 dumpPassed : FileSystem.Permission -> Dict String String -> Array { file : String, core : Core.Module } -> Task { what : String, why : String } {}
 dumpPassed fs env named =
-    when Dict.get "GENG_DUMP_PASSED" env is
+    Task.await (dump fs env "GENG_DUMP_PASSED" Printed named) <| \_ ->
+        dump fs env "GENG_DUMP_PASSED" Encoded named
+
+
+{-| How a dump writes a module: `.core`, for people, or `.corepb`, the wire
+format. -}
+type Form
+    = Printed
+    | Encoded
+
+
+{-| The modules written into the directory the variable names, if it names
+one, each as `Core.Dump` names it. A module printed has its nodes' types when
+`GENG_DUMP_TYPES` names it. -}
+dump : FileSystem.Permission -> Dict String String -> String -> Form -> Array { m | file : String, core : Core.Module } -> Task { what : String, why : String } {}
+dump fs env variable form named =
+    when Dict.get variable env is
         Nothing ->
             Task.succeed {}
 
@@ -186,33 +217,31 @@ dumpPassed fs env named =
                         |> Maybe.map (String.split "," >> Array.keepIf (\n -> n /= ""))
                         |> Maybe.withDefault []
 
-                base file =
-                    String.dropLast (String.count ".corepb") file
+                bad why =
+                    { what = "I cannot write " ++ variable, why = why }
 
-                cannot e =
-                    { what = "I cannot write GENG_DUMP_PASSED", why = FileSystem.errorToString e }
+                put file bytes =
+                    FileSystem.writeFile fs bytes (Path.append (Path.fromPosixString file) (Path.fromPosixString dir))
+                        |> Task.mapError (FileSystem.errorToString >> bad)
+                        |> Task.map (\_ -> {})
 
                 one m =
-                    let
-                        printed =
+                    when form is
+                        Printed ->
                             Pretty.module_ { showTypes = Array.member m.core.name.module_ typed, showSpans = False } m.core
-                    in
-                    FileSystem.writeFile fs (Bytes.fromString printed) (Path.append (Path.fromPosixString (base m.file ++ ".core")) (Path.fromPosixString dir))
-                        |> Task.mapError cannot
-                        |> Task.andThen
-                            (\_ ->
-                                when Wire.write m.core is
-                                    Ok bytes ->
-                                        FileSystem.writeFile fs bytes (Path.append (Path.fromPosixString m.file) (Path.fromPosixString dir))
-                                            |> Task.mapError cannot
-                                            |> Task.map (\_ -> {})
+                                |> Bytes.fromString
+                                |> put (String.dropLast (String.count ".corepb") m.file ++ ".core")
 
-                                    Err why ->
-                                        Task.fail { what = "I cannot write GENG_DUMP_PASSED", why = m.file ++ ": " ++ why }
-                            )
+                        Encoded ->
+                            when Wire.write m.core is
+                                Ok bytes ->
+                                    put m.file bytes
+
+                                Err why ->
+                                    Task.fail (bad (m.file ++ ": " ++ why))
             in
             FileSystem.makeDirectory fs { recursive = True } (Path.fromPosixString dir)
-                |> Task.mapError cannot
+                |> Task.mapError (FileSystem.errorToString >> bad)
                 |> Task.andThen (\_ -> Array.map one named |> Task.sequence)
                 |> Task.map (\_ -> {})
 
