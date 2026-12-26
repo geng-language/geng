@@ -31,6 +31,14 @@ Each release's notes, with what it adds and what it breaks, are in
 - Packages: messages name `geng package bump` and `geng package diff`.
 - All targets: a source map and a JSON report stay valid JSON when the source
   has a control character.
+- JavaScript: a source map's `sourcesContent` keeps non-ASCII characters as
+  they are, where each was encoded twice.
+- Packages: `geng make` and `geng generate docs` refuse a package that
+  exposes a dependency's module, which nothing could import from it.
+- An executable with no `main` is refused with a message about an
+  executable, not an HTML file.
+- Packages: a package with no externs whose declared `target` is refused is
+  no longer told about JavaScript externs serving wasm.
 
 ## 0.1.0
 

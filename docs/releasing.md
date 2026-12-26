@@ -5872,5 +5872,39 @@ What is on the branch, in order:
    Gates: `docs.py` 82 passed, `refine.py -f semver` 18 of 18, `-f package`
    6 of 6, `own.py -f semver` 4 of 4, as on nene. The two commands at once
    were not tried again here.
+10. **Dgmk135, four more faults of 0.1.0** (Dnene219 and §SH64 on nene's
+    `compiler` branch), agreed by Gilbert on 2026-12-26 for this branch.
+    - **A source map's `sourcesContent` encoded each non-ASCII character
+      twice** (`café` as `cafÃ©`): `gatherSources` in `Make.hs` turned the
+      source's bytes into a `Char` each. It decodes UTF-8 now. Stock Gren
+      has it too, as compiler#408.
+    - **A package could expose a dependency's module**, which nothing can
+      then import from it, and `make` and `generate docs` said Success. Both
+      refuse it now with `MISSING MODULE`, and why a module cannot be
+      exposed is a type of its own in `Build.hs`, `ExposedProblem`. This
+      refuses a package 0.1.0 accepted; a dependency that does it is still
+      built, as before.
+    - **An executable whose module has no `main`** was refused with the
+      HTML text, "When producing an HTML file, ..."; it is told of an
+      executable now, and an HTML page with no `main` still gets the HTML
+      text.
+    - **A package with no externs that declares `target = ["js", "beam"]`**
+      was refused and also told that its JavaScript externs serve wasm. That
+      paragraph is now only for a package that has an extern with no Geng
+      body. Case: `corpus/reject/target-no-externs`.
+
+    The first three have no case: a reject case is an application built
+    with no `--output`, so it exposes nothing and is asked for no `main`.
+    They were checked by hand on gmktec7, each with this branch's build and
+    with `main`'s, which has none of the fixes: an application with `café`
+    built with `--sourcemaps` (`main`'s map has `cafÃ©`, this branch's
+    `café`), one with no `main` built as an executable (`main` gives the
+    HTML text, this branch the executable's), and a package exposing
+    `Dict` beside a module of its own (`main` says Success; this branch's
+    `make` and `generate docs` refuse it with `MISSING MODULE`, exit 1).
+
+    Gates: `docs.py` 82, `refine.py -f semver` 18 of 18, `-f package` 6 of
+    6, `own.py -f semver` 4 of 4, and `run.py -t geng-hs -k reject` 164 pass
+    and 7 skip of 171, as on nene.
 
 The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.
