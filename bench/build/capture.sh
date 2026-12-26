@@ -14,6 +14,11 @@
 env -0 | grep -z '^GENG_' > "$GENG_CAPTURE/env-$$.txt"
 if [ -n "$GENG_OWN_FACTS" ] && [ -f "$GENG_OWN_FACTS/new.tsv" ]; then cp "$GENG_OWN_FACTS/new.tsv" "$GENG_CAPTURE/facts.tsv"; fi
 fifo="$GENG_CAPTURE/fifo-$$"
+# a package command's verdicts and facts, for packages.py
+if [ -n "$GENG_REFINE_VERDICTS" ] && [ -f "$GENG_REFINE_VERDICTS" ]; then cp "$GENG_REFINE_VERDICTS" "$GENG_CAPTURE/verdicts-$$.txt"; fi
+for which in old new; do
+  if [ -n "$GENG_OWN_FACTS" ] && [ -f "$GENG_OWN_FACTS/$which.tsv" ]; then cp "$GENG_OWN_FACTS/$which.tsv" "$GENG_CAPTURE/$which-$$.tsv"; fi
+done
 mkfifo "$fifo"
 exec 3<&0
 tee "$GENG_CAPTURE/command-$$.json" <&3 > "$fifo" &

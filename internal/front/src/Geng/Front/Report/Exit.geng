@@ -1,14 +1,15 @@
-module Geng.Front.Report.Exit exposing (BuildProblem(..), BuildProjectProblem(..), Details(..), DetailsBadDep(..), Docs(..), ExportProblem(..), ExposedProblem(..), Generate(..), Make(..), TargetDrift(..), docsToReport, makeToReport)
+module Geng.Front.Report.Exit exposing (BuildProblem(..), BuildProjectProblem(..), Bump(..), Details(..), DetailsBadDep(..), Diff(..), Docs(..), ExportProblem(..), ExposedProblem(..), Generate(..), Make(..), TargetDrift(..), Validate(..), bumpToReport, diffToReport, docsToReport, makeToReport, validateToReport)
 
 {-| Why a build was refused, other than its modules' own errors, and the
-report of it: `Reporting/Exit.hs`'s `Make` and `Docs`, and everything under
-them (geng-lang `m4-self-host.md` §SH63). Generated from the Haskell by
+report of it: `Reporting/Exit.hs`'s `Make` and `Docs`, those of the package
+commands, and everything under them (geng-lang `m4-self-host.md` §SH63,
+§SH71). Generated from the Haskell by
 `scripts/front-reports.py exit`, and not edited by hand, but for what its
 end says is ported by hand. The constructors nothing makes are left out.
 
-@docs Docs, Details, DetailsBadDep, TargetDrift, Make, BuildProblem, ExposedProblem, BuildProjectProblem, Generate, ExportProblem
+@docs Diff, Bump, Docs, Validate, Details, DetailsBadDep, TargetDrift, Make, BuildProblem, ExposedProblem, BuildProjectProblem, Generate, ExportProblem
 
-@docs makeToReport, docsToReport
+@docs makeToReport, docsToReport, diffToReport, bumpToReport, validateToReport
 
 -}
 
@@ -16,7 +17,25 @@ import Geng.Core as Core
 import Geng.Front.Doc as D exposing (Doc)
 import Geng.Front.Report as Report
 import Geng.Front.Report.Doc as RD
+import Geng.Front.Semver as Semver
 import Geng.Front.Target as Target
+
+
+{-| -}
+type Diff
+    = DiffNoExposed
+    | DiffBadDetails Details
+    | DiffBadBuild BuildProblem
+
+
+{-| -}
+type Bump
+    = BumpUnexpectedVersion { stated : String, possible : Array String }
+    | BumpBadDetails Details
+    | BumpNoExposed
+    | BumpBadBuild BuildProblem
+    | BumpDebugUses { first : String, rest : Array String }
+    | BumpPublished { stated : String, magnitude : Semver.Magnitude, next : String, latest : String }
 
 
 {-| -}
@@ -25,6 +44,17 @@ type Docs
     | DocsBadDetails Details
     | DocsNoExposed
     | DocsBadBuild BuildProblem
+
+
+{-| -}
+type Validate
+    = ValidateBadDetails Details
+    | ValidateApplication
+    | ValidateInvalidBump { stated : String, latest : String }
+    | ValidateBadBump { old : String, new : String, magnitude : Semver.Magnitude, realNew : String, realMagnitude : Semver.Magnitude }
+    | ValidateNoExposed
+    | ValidateBuildProblem BuildProblem
+    | ValidateDebugUses { first : String, rest : Array String }
 
 
 {-| -}
@@ -104,6 +134,195 @@ type ExportProblem
 
 
 {-| The report of a build that was refused. -}
+diffToReport : Diff -> Report.Exit
+diffToReport diff =
+    when diff is
+        DiffNoExposed ->
+            Report.titled
+                "NO EXPOSED MODULES"
+                (Just "geng.toml")
+                "Your geng.toml exposes no modules, which means there is no public API at all right now! What am I supposed to diff?"
+                [ RD.reflow "Try adding some modules back to `exposed` in the [modules] table." ]
+
+        DiffBadDetails details ->
+            toDetailsReport details
+
+        DiffBadBuild buildProblem ->
+            toBuildProblemReport buildProblem
+
+
+{-| The report of a build that was refused. -}
+bumpToReport : Bump -> Report.Exit
+bumpToReport bump =
+    when bump is
+        BumpUnexpectedVersion { stated = vsn, possible = versions } ->
+            Report.titledDoc
+                "CANNOT BUMP"
+                (Just "geng.toml")
+                (D.fillSep
+                    [ D.text "Your"
+                    , D.text "geng.toml"
+                    , D.text "says"
+                    , D.text "I"
+                    , D.text "should"
+                    , D.text "bump"
+                    , D.text "relative"
+                    , D.text "to"
+                    , D.text "version"
+                    , D.append (D.red (D.text vsn)) (D.text ",")
+                    , D.text "but"
+                    , D.text "I"
+                    , D.text "cannot"
+                    , D.text "find"
+                    , D.text "that"
+                    , D.text "version"
+                    , D.text "among"
+                    , D.text "its"
+                    , D.text "published"
+                    , D.text "versions."
+                    , D.text "That"
+                    , D.text "means"
+                    , D.text "there"
+                    , D.text "is"
+                    , D.text "no"
+                    , D.text "API"
+                    , D.text "for"
+                    , D.text "me"
+                    , D.text "to"
+                    , D.text "diff"
+                    , D.text "against"
+                    , D.text "and"
+                    , D.text "figure"
+                    , D.text "out"
+                    , D.text "if"
+                    , D.text "these"
+                    , D.text "are"
+                    , D.text "MAJOR,"
+                    , D.text "MINOR,"
+                    , D.text "or"
+                    , D.text "PATCH"
+                    , D.text "changes."
+                    ]
+                )
+                [ D.fillSep
+                    ([ D.text "Try"
+                     , D.text "bumping"
+                     , D.text "again"
+                     , D.text "after"
+                     , D.text "changing"
+                     , D.text "the"
+                     , D.dullyellow (D.text "version")
+                     , D.text "in"
+                     , D.text "geng.toml"
+                     ]
+                        ++ (if Array.length versions == 1 then
+                                [ D.text "to:" ]
+
+                            else
+                                [ D.text "to", D.text "one", D.text "of", D.text "these:" ]
+                           )
+                    )
+                , D.vcat (Array.map (D.green << D.text) versions)
+                ]
+
+        BumpBadDetails details ->
+            toDetailsReport details
+
+        BumpNoExposed ->
+            Report.titledDoc
+                "NO EXPOSED MODULES"
+                (Just "geng.toml")
+                (D.fillSep
+                    [ D.text "To"
+                    , D.text "bump"
+                    , D.text "a"
+                    , D.text "package,"
+                    , D.text "the"
+                    , D.dullyellow (D.text "[modules]")
+                    , D.text "table"
+                    , D.text "of"
+                    , D.text "your"
+                    , D.text "geng.toml"
+                    , D.text "must"
+                    , D.text "list"
+                    , D.text "at"
+                    , D.text "least"
+                    , D.text "one"
+                    , D.text "module."
+                    ]
+                )
+                [ RD.reflow "Try adding some modules back to `exposed` in the [modules] table." ]
+
+        BumpBadBuild problem ->
+            toBuildProblemReport problem
+
+        BumpDebugUses { first = m, rest = ms } ->
+            packageDebugReport (Array.pushFirst m ms)
+
+        BumpPublished { stated = stated, magnitude = magnitude, next = next, latest = latest } ->
+            Report.titledDoc
+                "VERSION ALREADY PUBLISHED"
+                (Just "geng.toml")
+                (D.fillSep
+                    [ D.text "Your"
+                    , D.text "geng.toml"
+                    , D.text "says"
+                    , D.text "this"
+                    , D.text "is"
+                    , D.text "version"
+                    , D.append (D.red (D.text stated)) (D.text ",")
+                    , D.text "and"
+                    , D.text "your"
+                    , D.text "new"
+                    , D.text "API"
+                    , D.text "is"
+                    , D.text "a"
+                    , RD.fromChars (Semver.magnitudeToString magnitude)
+                    , D.text "change"
+                    , D.text "from"
+                    , D.text "it,"
+                    , D.text "so"
+                    , D.text "the"
+                    , D.text "next"
+                    , D.text "version"
+                    , D.text "would"
+                    , D.text "be"
+                    , D.append (D.red (D.text next)) (D.text ".")
+                    , D.text "But"
+                    , D.text "that"
+                    , D.text "version"
+                    , D.text "is"
+                    , D.text "published"
+                    , D.text "already."
+                    ]
+                )
+                [ D.fillSep
+                    [ D.text "Bring"
+                    , D.text "your"
+                    , D.text "changes"
+                    , D.text "to"
+                    , D.text "the"
+                    , D.text "code"
+                    , D.text "of"
+                    , D.append (D.green (D.text latest)) (D.text ",")
+                    , D.text "the"
+                    , D.text "latest"
+                    , D.text "published"
+                    , D.text "version,"
+                    , D.text "whose"
+                    , D.text "geng.toml"
+                    , D.text "says"
+                    , D.text "so,"
+                    , D.text "and"
+                    , D.text "run"
+                    , D.text "this"
+                    , D.text "again:"
+                    ]
+                , D.indent 4 (D.green (D.text "geng package bump"))
+                ]
+
+
+{-| The report of a build that was refused. -}
 docsToReport : Docs -> Report.Exit
 docsToReport docs =
     when docs is
@@ -146,6 +365,156 @@ docsToReport docs =
 
         DocsBadBuild problem ->
             toBuildProblemReport problem
+
+
+{-| The report of a build that was refused. -}
+validateToReport : Validate -> Report.Exit
+validateToReport validate =
+    when validate is
+        ValidateBadDetails problem ->
+            toDetailsReport problem
+
+        ValidateApplication ->
+            Report.titled "NOT A PACKAGE" Nothing "I cannot validate applications, only packages!" []
+
+        ValidateInvalidBump { stated = statedVersion, latest = latestVersion } ->
+            Report.titledDoc
+                "INVALID VERSION"
+                (Just "geng.toml")
+                (D.fillSep
+                    [ D.text "Your"
+                    , D.text "geng.toml"
+                    , D.text "says"
+                    , D.text "the"
+                    , D.text "next"
+                    , D.text "version"
+                    , D.text "should"
+                    , D.text "be"
+                    , D.append (D.red (D.text statedVersion)) (D.text ",")
+                    , D.text "but"
+                    , D.text "that"
+                    , D.text "is"
+                    , D.text "not"
+                    , D.text "valid"
+                    , D.text "based"
+                    , D.text "on"
+                    , D.text "the"
+                    , D.text "previously"
+                    , D.text "tagged"
+                    , D.text "versions."
+                    ]
+                )
+                [ D.fillSep
+                    [ D.text "Change"
+                    , D.text "the"
+                    , D.text "version"
+                    , D.text "back"
+                    , D.text "to"
+                    , D.green (D.text latestVersion)
+                    , D.text "which"
+                    , D.text "is"
+                    , D.text "the"
+                    , D.text "most"
+                    , D.text "recently"
+                    , D.text "tagged"
+                    , D.text "version."
+                    , D.text "From"
+                    , D.text "there,"
+                    , D.text "have"
+                    , D.text "Geng"
+                    , D.text "bump"
+                    , D.text "the"
+                    , D.text "version"
+                    , D.text "by"
+                    , D.text "running:"
+                    ]
+                , D.indent 4 (D.green (D.text "geng package bump"))
+                , RD.reflow
+                    "If you want more insight on the API changes Geng detects, you can run `geng package diff` at this point as well."
+                ]
+
+        ValidateBadBump { old = old, new = new, magnitude = magnitude, realNew = realNew, realMagnitude = realMagnitude } ->
+            Report.titledDoc
+                "INVALID VERSION"
+                (Just "geng.toml")
+                (D.fillSep
+                    [ D.text "Your"
+                    , D.text "geng.toml"
+                    , D.text "says"
+                    , D.text "the"
+                    , D.text "next"
+                    , D.text "version"
+                    , D.text "should"
+                    , D.text "be"
+                    , D.append (D.red (D.text new)) (D.text ",")
+                    , D.text "indicating"
+                    , D.text "a"
+                    , RD.fromChars (Semver.magnitudeToString magnitude)
+                    , D.text "change"
+                    , D.text "to"
+                    , D.text "the"
+                    , D.text "public"
+                    , D.text "API."
+                    , D.text "This"
+                    , D.text "does"
+                    , D.text "not"
+                    , D.text "match"
+                    , D.text "the"
+                    , D.text "API"
+                    , D.text "diff"
+                    , D.text "given"
+                    , D.text "by:"
+                    ]
+                )
+                [ D.indent 4 (RD.fromChars ("geng package diff " ++ old))
+                , D.fillSep
+                    [ D.text "This"
+                    , D.text "command"
+                    , D.text "says"
+                    , D.text "this"
+                    , D.text "is"
+                    , D.text "a"
+                    , RD.fromChars (Semver.magnitudeToString realMagnitude)
+                    , D.text "change,"
+                    , D.text "so"
+                    , D.text "the"
+                    , D.text "next"
+                    , D.text "version"
+                    , D.text "should"
+                    , D.text "be"
+                    , D.append (D.green (D.text realNew)) (D.text ".")
+                    ]
+                , RD.reflow "Also, next time use `geng package bump` and I'll figure all this out for you!"
+                ]
+
+        ValidateNoExposed ->
+            Report.titledDoc
+                "NO EXPOSED MODULES"
+                (Just "geng.toml")
+                (D.fillSep
+                    [ D.text "The"
+                    , D.dullyellow (D.text "[modules]")
+                    , D.text "table"
+                    , D.text "of"
+                    , D.text "your"
+                    , D.text "geng.toml"
+                    , D.text "must"
+                    , D.text "list"
+                    , D.text "at"
+                    , D.text "least"
+                    , D.text "one"
+                    , D.text "module."
+                    ]
+                )
+                [ RD.reflow
+                    "Which modules do you want users of the package to have access to? Add their names to `exposed` in the [modules] table."
+                ]
+
+        ValidateBuildProblem buildProblem ->
+            toBuildProblemReport buildProblem
+
+        ValidateDebugUses { first = m, rest = ms } ->
+            packageDebugReport (Array.pushFirst m ms)
 
 
 toDetailsReport : Details -> Report.Exit
@@ -216,6 +585,19 @@ toDetailsReport details =
                                 , RD.toSimpleNote
                                     "While you work on a library yourself, take it from a directory with a [sources] path. A development build allows `Debug` there, and an optimized build does not."
                                 ]
+
+
+packageDebugReport : Array String -> Report.Exit
+packageDebugReport modules =
+    Report.titled
+        "DEBUG IN A PACKAGE"
+        Nothing
+        "These modules of the package call `Debug`:"
+        [ D.indent 4 (D.red (D.vcat (Array.map (RD.fromChars << identity) modules)))
+        , RD.reflow
+            "A package may not call `Debug`, since a project that depends on a version of it is refused it. Remove the calls before tagging a version, or use `inspect`, which is pure and works everywhere."
+        , RD.link "Hint" "Read" "optimize" "for more."
+        ]
 
 
 targetDriftReport : TargetDrift -> Report.Exit

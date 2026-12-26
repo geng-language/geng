@@ -14,6 +14,7 @@ import Os.Env
 import Os.Error
 import Os.File as File
 import Os.Path as Path
+import Packages
 import Prints
 import Task exposing (Task)
 import Time
@@ -75,7 +76,8 @@ makeDirectory fs path =
 {-| One line of `BUILD_LIST`: with `BUILD_MODE` `build`, a capture's
 directory, its command's file, the directory to write to below it and what
 to do to the cache first, separated by tabs, built (`Builds`);
-with `diff`, two documentations compared (`Diffs`);
+with `diff`, two documentations compared (`Diffs`); with `package`, a
+package command's directory and the driver's below it (`Packages`);
 otherwise a command's file, whose fingerprints are written beside it with
 `.prints.txt` added (`Prints`).
 -}
@@ -91,6 +93,9 @@ one io mode line =
 
     else if mode == "diff" then
         Diffs.run io line
+
+    else if mode == "package" then
+        Packages.run io line
 
     else
         Prints.run { read = io.read, write = io.write, now = io.now } line (line ++ ".prints.txt")

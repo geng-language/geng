@@ -314,6 +314,10 @@ def semver(
     )
     for git in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "1.0.0"], ["tag", "v1.0.0"]):
         subprocess.run(["git", *git], cwd=repo, env=e, check=True, capture_output=True)
+    if (case / "published.txt").exists():
+        # versions published after it, a tag a line (Dnene225)
+        for tag in (case / "published.txt").read_text().split():
+            subprocess.run(["git", "tag", tag], cwd=repo, env=e, check=True, capture_output=True)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(work / "published.git")], env=e, check=True, capture_output=True)
     version("new")
     if queries is not None:

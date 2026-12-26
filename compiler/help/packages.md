@@ -183,7 +183,8 @@ URLs it will try before it asks. `geng package validate --offline` asks
 nothing and checks the rest: the manifest, the README and license, the tag,
 that nothing changed in the package's directory since the tag, and that the
 package builds. `geng package bump` works out the next version from the API's
-changes, and `geng package diff` shows them.
+changes, refusing one that is published already, and `geng package diff`
+shows them.
 
 A change is the largest of these:
 

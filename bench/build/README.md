@@ -119,3 +119,10 @@ and written again, `docs.again.json`; the dependencies' are in its cache.
 compares pairs of `docs.json` with `Geng.Front.Semver` and with the binary
 (`GENG_DIFF_DOCS`): the captured ones and copies changed at random. 20,000
 pairs on node and natively take about half a minute.
+
+**The package commands** (§SH71). `./packages.py [--native] [--jobs N]
+[--keep]`, which needs no run before it, captures the semver cases'
+`diff`, `bump` and `validate` and `geng doc`'s command, makes others from
+them, and holds what `Geng.Front.Package` answers (`src/Packages.geng`) to
+what the binary prints and leaves, byte for byte. About a minute and a half
+on node.

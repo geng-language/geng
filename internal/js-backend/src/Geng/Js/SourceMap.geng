@@ -237,8 +237,8 @@ alphabet =
 
 
 {-| `Json.Encode.encode`'s indented form, for the five fields the Haskell
-writes. A source is escaped as `Json.Encode.chars` escapes, `\r`, `\n`, `"`
-and `\` only; a module's name and a name are written between quotes as they
+writes. A source is escaped as `Json.Encode.chars` escapes, `\r`, `\n`, `"`,
+`\` and the other control characters; a module's name and a name are written between quotes as they
 are.
 -}
 json : Sources -> Encoded -> String
@@ -288,6 +288,40 @@ escape text =
         |> String.replace "\"" "\\\""
         |> String.replace "\n" "\\n"
         |> String.replace "\u{000D}" "\\r"
+        |> escapeControls
+
+
+{-| The other control characters, which JSON has only as escapes. A source may
+hold them raw in a string or a comment; most hold none.
+-}
+escapeControls : String -> String
+escapeControls text =
+    if String.any isControl text then
+        String.foldl
+            (\c acc ->
+                if isControl c then
+                    let
+                        code =
+                            Char.toCode c
+
+                        hex digit =
+                            String.slice digit (digit + 1) "0123456789abcdef"
+                    in
+                    acc ++ "\\u00" ++ hex (code // 16) ++ hex (modBy 16 code)
+
+                else
+                    acc ++ String.fromChar c
+            )
+            ""
+            text
+
+    else
+        text
+
+
+isControl : Char -> Bool
+isControl c =
+    Char.toCode c < 0x20
 
 
 -- BASE64

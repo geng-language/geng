@@ -72,7 +72,7 @@ bump flags@(Flags _ _ knownVersions _ _) currentOutline@(Outline.PkgOutline _ _ 
 -- SUGGEST VERSION
 
 suggestVersion :: Flags -> Outline.PkgOutline -> Outline.PkgOutline -> Task.Task Exit.Bump ()
-suggestVersion flags@(Flags _ root _ (Command.ProjectInfo _ currentSources currentDeps) (Command.ProjectInfo _ publishedSources publishedDeps)) currentOutline@(Outline.PkgOutline _ _ _ vsn _ _ _ _ _) publishedOutline =
+suggestVersion flags@(Flags _ root knownVersions (Command.ProjectInfo _ currentSources currentDeps) (Command.ProjectInfo _ publishedSources publishedDeps)) currentOutline@(Outline.PkgOutline _ _ _ vsn _ _ _ _ _) publishedOutline =
   do
     new <- generateDocs root currentOutline currentSources currentDeps
     -- The version about to be tagged may not call @Debug@ (geng-lang
@@ -86,7 +86,14 @@ suggestVersion flags@(Flags _ root _ (Command.ProjectInfo _ currentSources curre
       Refinements.Stopped ->
         return ()
       Refinements.Decided verdicts oldDocs newDocs ->
-        suggest flags root vsn (Diff.diff verdicts oldDocs newDocs)
+        do
+          let changes = Diff.diff verdicts oldDocs newDocs
+              next = Diff.bump changes vsn
+          -- A checkout of an older version may ask for one that is out
+          -- (geng-lang Dnene225).
+          if elem next knownVersions
+            then Task.throw (Exit.BumpPublished vsn (Diff.toMagnitude changes) next (last knownVersions))
+            else suggest flags root vsn changes
 
 suggest :: Flags -> FilePath -> V.Version -> Diff.PackageChanges -> Task.Task Exit.Bump ()
 suggest flags root vsn changes =
@@ -104,7 +111,7 @@ suggest flags root vsn changes =
               <> " => "
               <> new
               <> ")\n"
-              <> "Bail out of this command and run 'geng diff' for a full explanation.\n"
+              <> "Bail out of this command and run 'geng package diff' for a full explanation.\n"
               <> "\n"
               <> "Should I perform the update ("
               <> old

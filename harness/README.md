@@ -392,6 +392,8 @@ naming, so the module's targets change while the package's do not (Dgmk49).
 `old/` and `new/` hold modules only that version has, and `name.txt` the
 package's name when it must be a first-party one, to declare a class
 (`semver/every-change`, `semver/classes`; `m4-self-host.md` §SH69).
+`published.txt` lists more tags, published after 1.0.0, which `bump` may not
+move to (`semver/already-published`; §SH71, Dnene225).
 
 The cases in `corpus/refine/package/` are a package and an application that
 lists it by path (§RF31, D858–D861). The package is committed, tagged and

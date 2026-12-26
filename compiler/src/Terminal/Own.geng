@@ -39,6 +39,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
+import Terminal.WriteWhole
 
 
 {-| What the binary is told on every build: the script of the CLI that will
@@ -220,7 +221,7 @@ serve fs fromString value =
                                         done =
                                             Check.checkAll read.records read.modules
                                     in
-                                    writeRecords config dir manifest done.records
+                                    writeRecords config manifest done.records
                                         |> Task.map (\_ -> answer done.lines)
                                 )
                     )
@@ -340,11 +341,11 @@ loadRecords config manifest =
 
 
 {-| A record for every module checked now that has a key: its declarations'
-Core first, then its facts, each written beside its name and moved there, so
-that a record whose facts are there is whole. Two builds writing one record
-write the same bytes. -}
-writeRecords : { c | fs : FileSystem.Permission } -> Path -> Manifest -> Array Record.Record -> Task Problem {}
-writeRecords config dir manifest records =
+Core first, then its facts, each written whole (`Terminal.WriteWhole`), so
+that a record whose facts are there is whole. Two builds writing one record at
+once write the same bytes, each to a file of its own first. -}
+writeRecords : { c | fs : FileSystem.Permission } -> Manifest -> Array Record.Record -> Task Problem {}
+writeRecords config manifest records =
     when manifest.records is
         Nothing ->
             Task.succeed {}
@@ -368,23 +369,11 @@ writeRecords config dir manifest records =
                         Dict.empty
                         manifest.entries
 
-                unique =
-                    Path.filenameWithExtension dir
-
                 cannot e =
                     failure "I cannot write an ownership record" (FileSystem.errorToString e)
 
                 put name bytes =
-                    let
-                        final =
-                            Path.append (Path.fromPosixString name) recordDir
-
-                        temporary =
-                            Path.append (Path.fromPosixString (name ++ "." ++ unique ++ ".tmp")) recordDir
-                    in
-                    FileSystem.writeFile config.fs bytes temporary
-                        |> Task.andThen (\_ -> FileSystem.move config.fs final temporary)
-                        |> Task.map (\_ -> {})
+                    Terminal.WriteWhole.write config.fs bytes (Path.append (Path.fromPosixString name) recordDir)
                         |> Task.mapError cannot
 
                 one record =

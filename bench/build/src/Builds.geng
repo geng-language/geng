@@ -1,4 +1,4 @@
-module Builds exposing (Io, run)
+module Builds exposing (Command, Io, builderIo, commandAs, packages, project, run, text)
 
 {-| What both drivers run on one captured build (geng-lang `m4-self-host.md`
 §SH50, §SH51): the dependencies the command names built by
@@ -602,8 +602,14 @@ summary outcome =
 
 command : D.Decoder Command
 command =
-    D.map5
-        (\kind entries o sources deps ->
+    D.field "command" D.string |> D.andThen commandAs
+
+
+{-| A command of this kind, or a package command's version read as one. -}
+commandAs : String -> D.Decoder Command
+commandAs kind =
+    D.map4
+        (\entries o sources deps ->
             { kind = kind
             , entryPoints = entries
             , outline = o
@@ -615,7 +621,6 @@ command =
             , simulate = False
             }
         )
-        (D.field "command" D.string)
         (D.oneOf [ D.field "entry-points" (D.array D.string), D.succeed [] ])
         (D.field "project-outline" outline)
         (D.field "sources" (D.dict (D.map2 (\path data -> { path = path, source = data }) (D.field "path" D.string) (D.field "data" D.string))))

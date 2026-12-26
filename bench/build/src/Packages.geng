@@ -1,0 +1,474 @@
+module Packages exposing (run)
+
+{-| A package command's two versions built and compared, and `geng doc`'s
+file (geng-lang `m4-self-host.md` §SH71), as `Geng.Front.Package` answers
+them. A line is a command's directory, the name of the driver's below it and
+the directory of the dependencies' cache.
+
+The directory holds `command.json`; `home.txt`, the binary's `GENG_HOME`;
+what the checkers said of the two versions, `verdicts.txt`, `old.tsv` and
+`new.tsv`; the project's `geng.toml`; `answers.txt`, what is typed; and
+`damage.txt`, a line `<package> TAB <text>` for each dependency whose kept
+documentation is that text. Below the driver's directory go what the command
+prints, `stdout.<mode>.txt` and `stderr.<mode>.txt` with `<mode>` `plain` or
+`ansi`, the `geng.toml` it leaves, and `lookup.json`.
+-}
+
+import Builds exposing (Command, Io)
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Geng.Front.Build as Build
+import Geng.Front.Dependencies as Dependencies
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Docs as Docs
+import Geng.Front.Fingerprint as FP
+import Geng.Front.Make as Make
+import Geng.Front.Package as Package
+import Geng.Front.Report as Report
+import Geng.Front.Report.Exit as Exit
+import Geng.Front.Semver as Semver
+import Json.Decode as Decode
+import Prints
+import Refusals
+import Task exposing (Task)
+
+
+{-| A version of the package, or the project `geng doc` is asked in. -}
+type alias Version =
+    { command : Command
+    , version : String
+    , summary : String
+    , dependencies : Dict String { version : String, summary : String }
+    }
+
+
+{-| What the command has printed, and the `geng.toml` it leaves. -}
+type alias Printed =
+    { stdout : Array Doc
+    , report : Maybe Report.Exit
+    , toml : String
+    , lookup : Maybe String
+    }
+
+
+type alias Given =
+    { io : Io
+    , dir : String
+    , artifacts : String
+    , home : String
+    , root : String
+    , verdicts : String
+    , old : Array String
+    , new : Array String
+    , toml : String
+    , answers : Array String
+    , damage : Dict String String
+    }
+
+
+{-| -}
+run : Io -> String -> Task String {}
+run io line =
+    when String.split "\t" line is
+        [ dir, out, artifacts ] ->
+            Task.await (io.read (dir ++ "/command.json")) <| \data ->
+            Task.await (read io (dir ++ "/home.txt")) <| \home ->
+            Task.await (read io (dir ++ "/verdicts.txt")) <| \verdicts ->
+            Task.await (read io (dir ++ "/old.tsv")) <| \old ->
+            Task.await (read io (dir ++ "/new.tsv")) <| \new ->
+            Task.await (read io (dir ++ "/geng.toml")) <| \toml ->
+            Task.await (read io (dir ++ "/answers.txt")) <| \answers ->
+            Task.await (read io (dir ++ "/damage.txt")) <| \damage ->
+                let
+                    json =
+                        Prints.firstLine data
+
+                    given root =
+                        { io = io
+                        , dir = dir ++ "/" ++ out
+                        , artifacts = artifacts
+                        , home = String.trim home
+                        , root = root
+                        , verdicts = verdicts
+                        , old = String.lines old
+                        , new = String.lines new
+                        , toml = toml
+                        , answers = String.lines answers
+                        , damage = pairs damage
+                        }
+                in
+                Task.await (decoded (Decode.map2 (\kind root -> { kind = kind, root = root }) (Decode.field "command" Decode.string) (Decode.field "project-path" Decode.string)) json) <| \asked ->
+                Task.await (command (given asked.root) asked.kind json) <| \printed ->
+                    write io (dir ++ "/" ++ out) printed
+
+        _ ->
+            Task.fail ("not a directory, an output and a cache: " ++ line)
+
+
+read : Io -> String -> Task String String
+read io path =
+    io.read path
+        |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "")
+        |> Task.onError (\_ -> Task.succeed "")
+
+
+pairs : String -> Dict String String
+pairs text =
+    Array.foldl
+        (\line acc ->
+            when String.split "\t" line is
+                [ name, value ] ->
+                    Dict.set name value acc
+
+                _ ->
+                    acc
+        )
+        Dict.empty
+        (String.lines text)
+
+
+write : Io -> String -> Printed -> Task String {}
+write io to printed =
+    let
+        report render =
+            printed.report |> Maybe.map (\exit -> render (Report.exitToDoc exit)) |> Maybe.withDefault ""
+
+        stdout render =
+            String.join "" (Array.map render printed.stdout)
+
+        file name text =
+            io.write (to ++ "/" ++ name) (Bytes.fromString text)
+    in
+    [ file "stdout.plain.txt" (stdout Report.toPlain)
+    , file "stdout.ansi.txt" (stdout Report.toAnsi)
+    , file "stderr.plain.txt" (report Report.toPlain)
+    , file "stderr.ansi.txt" (report Report.toAnsi)
+    , file "geng.toml" printed.toml
+    , file "lookup.json" (Maybe.withDefault "" printed.lookup)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+decoded : Decode.Decoder a -> String -> Task String a
+decoded decoder text =
+    when Decode.decodeString decoder text is
+        Ok value ->
+            Task.succeed value
+
+        Err problem ->
+            Task.fail (Decode.errorToString problem)
+
+
+-- THE COMMANDS
+
+
+command : Given -> String -> String -> Task String Printed
+command given kind json =
+    let
+        refused report =
+            Task.succeed { stdout = [], report = Just report, toml = given.toml, lookup = Nothing }
+
+        says docs =
+            Task.succeed { stdout = docs, report = Nothing, toml = given.toml, lookup = Nothing }
+
+        version at =
+            decoded (Decode.field at (versionAs "docs")) json
+
+        known =
+            decoded (Decode.field "known-versions" (Decode.array semver)) json
+    in
+    when kind is
+        "packageDiff" ->
+            Task.await (version "first-package") <| \new ->
+            Task.await (version "second-package") <| \old ->
+            Task.await (build given new) <| \builtNew ->
+                when builtNew is
+                    Err problem ->
+                        refused (Package.diffProblem problem)
+
+                    Ok n ->
+                        Task.await (build given old) <| \builtOld ->
+                            when builtOld is
+                                Err problem ->
+                                    refused (Package.diffProblem problem)
+
+                                Ok o ->
+                                    says [ D.append (Semver.toDoc (changesOf given o n)) (D.text "\n") ]
+
+        "packageBump" ->
+            Task.await (version "current-version") <| \new ->
+            Task.await (version "published-version") <| \old ->
+            Task.await known <| \versions ->
+            Task.await (decoded (Decode.field "interactive" Decode.bool) json) <| \interactive ->
+            Task.await (decoded (Decode.at [ "current-version", "project-outline", "version" ] semver) json) <| \stated ->
+                when Package.bumpFrom { stated = stated, known = versions } is
+                    Just report ->
+                        refused report
+
+                    Nothing ->
+                        Task.await (build given new) <| \builtNew ->
+                            when builtNew is
+                                Err problem ->
+                                    refused (Package.bumpProblem problem)
+
+                                Ok n ->
+                                    when Package.bumpDebug n.built is
+                                        Just report ->
+                                            refused report
+
+                                        Nothing ->
+                                            Task.await (build given old) <| \builtOld ->
+                                                when builtOld is
+                                                    Err problem ->
+                                                        refused (Package.bumpProblem problem)
+
+                                                    Ok o ->
+                                                        when Package.bump { stated = stated, known = versions } (changesOf given o n) is
+                                                            Err report ->
+                                                                refused report
+
+                                                            Ok asked ->
+                                                                Task.succeed (bump given interactive asked)
+
+        "packageValidate" ->
+            Task.await (version "current-version") <| \new ->
+            Task.await known <| \versions ->
+            Task.await (decoded (Decode.oneOf [ Decode.field "previous-version" (Decode.nullable (versionAs "docs")), Decode.succeed Nothing ]) json) <| \previous ->
+                if new.command.outline.application then
+                    refused (Exit.validateToReport Exit.ValidateApplication)
+
+                else
+                    Task.await (decoded (Decode.at [ "current-version", "project-outline", "version" ] semver) json) <| \stated ->
+                    Task.await (build given new) <| \builtNew ->
+                        when builtNew is
+                            Err problem ->
+                                refused (Package.validateProblem problem)
+
+                            Ok n ->
+                                when { debug = Package.validateDebug n.built, previous = previous } is
+                                    { debug = Just report } ->
+                                        refused report
+
+                                    { previous = Nothing } ->
+                                        says [ D.text Package.valid ]
+
+                                    { previous = Just old } ->
+                                        Task.await (build given old) <| \builtOld ->
+                                            when builtOld is
+                                                Err problem ->
+                                                    refused (Package.validateProblem problem)
+
+                                                Ok o ->
+                                                    when Package.validate { stated = stated, known = versions } (changesOf given o n) is
+                                                        Just report ->
+                                                            refused report
+
+                                                        Nothing ->
+                                                            says [ D.text Package.valid ]
+
+        "docs" ->
+            Task.await (decoded (versionAs "lookup") json) (lookup given)
+
+        _ ->
+            Task.fail ("not a package command: " ++ kind)
+
+
+semver : Decode.Decoder Semver.Version
+semver =
+    Decode.string
+        |> Decode.andThen
+            (\text ->
+                when Semver.versionFromString text is
+                    Just version ->
+                        Decode.succeed version
+
+                    Nothing ->
+                        Decode.fail ("not a version: " ++ text)
+            )
+
+
+versionAs : String -> Decode.Decoder Version
+versionAs kind =
+    let
+        about =
+            Decode.map2 (\version summary -> { version = version, summary = summary })
+                (Decode.oneOf [ Decode.field "version" Decode.string, Decode.succeed "" ])
+                (Decode.oneOf [ Decode.field "summary" Decode.string, Decode.succeed "" ])
+    in
+    Decode.map3 (\c own dependencies -> { command = c, version = own.version, summary = own.summary, dependencies = dependencies })
+        (Builds.commandAs kind)
+        (Decode.field "project-outline" about)
+        (Decode.field "dependencies" (Decode.dict (Decode.field "outline" about)))
+
+
+type alias Ready =
+    { built : Package.Built, reaches : Array Docs.Reach }
+
+
+{-| A version built, its dependencies first. -}
+build : Given -> Version -> Task String (Result Package.Problem Ready)
+build given version =
+    let
+        c =
+            version.command
+    in
+    Task.await (dependenciesOf given c) <| \dependencies ->
+        when Make.dependencies { cache = given.home, directories = Dict.empty } (Builds.packages c) dependencies is
+            Just details ->
+                Task.succeed (Err (Package.BadDetails details))
+
+            Nothing ->
+                if Array.isEmpty c.outline.exposed then
+                    Task.succeed (Err Package.NoExposed)
+
+                else
+                    let
+                        plain =
+                            Builds.project given.dir c (Dependencies.exposedInterfaces c.outline.direct dependencies)
+
+                        project =
+                            if c.kind == "lookup" then
+                                { plain | docs = Build.DocsRead }
+
+                            else
+                                plain
+                    in
+                    Task.await (Build.build (Builds.builderIo given.io) project) <| \outcome ->
+                    Task.await (Refusals.ownCores (Builds.builderIo given.io).read project outcome) <| \cores ->
+                        Package.built { root = given.root, rule = c.outline.targets, cores = cores } project outcome
+                            |> Result.map (\built -> { built = built, reaches = Dependencies.reaches dependencies })
+                            |> Task.succeed
+
+
+dependenciesOf : Given -> Command -> Task String (Dict String (Result Dependencies.Failure Dependencies.Artifacts))
+dependenciesOf given c =
+    Dependencies.build (Builds.builderIo given.io)
+        given.artifacts
+        (Builds.packages c)
+        (FP.packageFingerprints (Dict.map (\_ d -> d.package) c.dependencies))
+
+
+changesOf : Given -> Ready -> Ready -> Semver.PackageChanges
+changesOf given old new =
+    Semver.diff (Semver.verdicts given.verdicts)
+        (Package.documentation { reaches = old.reaches, facts = given.old } old.built)
+        (Package.documentation { reaches = new.reaches, facts = given.new } new.built)
+
+
+bump : Given -> Bool -> { next : Semver.Version, question : Doc } -> Printed
+bump given interactive { next, question } =
+    let
+        asking said answers =
+            when Array.popFirst answers is
+                Nothing ->
+                    { said = said, yes = False }
+
+                Just { first, rest } ->
+                    when Package.answer first is
+                        Just yes ->
+                            { said = said, yes = yes }
+
+                        Nothing ->
+                            asking (Array.pushLast (D.text Package.askAgain) said) rest
+
+        asked =
+            if interactive then
+                asking [ question ] given.answers
+
+            else
+                { said = [], yes = True }
+
+        printed doc toml =
+            { stdout = Array.pushLast doc asked.said, report = Nothing, toml = toml, lookup = Nothing }
+    in
+    if not asked.yes then
+        printed (D.text Package.unchanged) given.toml
+
+    else
+        when Package.setVersion next given.toml is
+            Just toml ->
+                printed (Package.changed next) toml
+
+            Nothing ->
+                printed (Package.unwritten next) given.toml
+
+
+{-| What `geng doc` reads. -}
+lookup : Given -> Version -> Task String Printed
+lookup given version =
+    let
+        c =
+            version.command
+
+        refused report =
+            { stdout = [], report = Just report, toml = given.toml, lookup = Nothing }
+
+        listed own =
+            Task.await (dependenciesOf given c) <| \dependencies ->
+                when Make.dependencies { cache = given.home, directories = Dict.empty } (Builds.packages c) dependencies is
+                    Just details ->
+                        Task.succeed (refused (Exit.docsToReport (Exit.DocsBadDetails details)))
+
+                    Nothing ->
+                        Dict.foldl
+                            (\name about acc ->
+                                when Dict.get name dependencies is
+                                    Just (Ok artifacts) ->
+                                        Array.pushLast
+                                            (Task.map
+                                                (\text ->
+                                                    { name = name
+                                                    , version = about.version
+                                                    , summary = about.summary
+                                                    , docs =
+                                                        Dict.get name given.damage
+                                                            |> Maybe.withDefault text
+                                                            |> Package.cached
+                                                            |> Result.map (Docs.withTargets name (Dependencies.reaches dependencies))
+                                                    }
+                                                )
+                                                (read given.io (artifacts.directory ++ "/docs.json"))
+                                            )
+                                            acc
+
+                                    _ ->
+                                        acc
+                            )
+                            []
+                            version.dependencies
+                            |> Task.sequence
+                            |> Task.map (\packages -> { stdout = [], report = Nothing, toml = given.toml, lookup = Just (Package.lookup { project = own, packages = packages }) })
+    in
+    if c.outline.application || Array.isEmpty c.outline.exposed then
+        listed Nothing
+
+    else
+        Task.await (build given version) <| \result ->
+            when result is
+                Err problem ->
+                    Task.succeed
+                        (refused
+                            (Exit.docsToReport
+                                (when problem is
+                                    Package.BadDetails details ->
+                                        Exit.DocsBadDetails details
+
+                                    Package.NoExposed ->
+                                        Exit.DocsNoExposed
+
+                                    Package.BadBuild why ->
+                                        Exit.DocsBadBuild why
+                                )
+                            )
+                        )
+
+                Ok own ->
+                    listed
+                        (Just
+                            { name = c.outline.name
+                            , version = version.version
+                            , summary = version.summary
+                            , docs = Ok (Package.documentation { reaches = own.reaches, facts = [] } own.built)
+                            }
+                        )

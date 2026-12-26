@@ -4,6 +4,9 @@ module Geng.Front.Semver exposing
     , ModuleChanges
     , PackageChanges
     , Verdict
+    , Version
+    , bumpPossibilities
+    , bumped
     , candidates
     , diff
     , magnitudeOf
@@ -11,6 +14,8 @@ module Geng.Front.Semver exposing
     , moduleMagnitude
     , toDoc
     , verdicts
+    , versionFromString
+    , versionToString
     )
 
 {-| Two versions of a package's documentation compared, the magnitude the
@@ -29,6 +34,8 @@ asked about each, and its verdicts are given to `diff`.
 @docs PackageChanges, ModuleChanges, Changes, diff, magnitudeOf, moduleMagnitude
 
 @docs toDoc
+
+@docs Version, versionFromString, versionToString, bumped, bumpPossibilities
 
 -}
 
@@ -857,6 +864,99 @@ instanceMagnitude { old, new } =
 
             else
                 Major
+
+
+-- VERSIONS
+
+
+{-| -}
+type alias Version =
+    { major : Int
+    , minor : Int
+    , patch : Int
+    }
+
+
+{-| -}
+versionToString : Version -> String
+versionToString { major, minor, patch } =
+    String.fromInt major ++ "." ++ String.fromInt minor ++ "." ++ String.fromInt patch
+
+
+{-| -}
+versionFromString : String -> Maybe Version
+versionFromString text =
+    when Array.map String.toInt (String.split "." text) is
+        [ Just major, Just minor, Just patch ] ->
+            if major >= 0 && minor >= 0 && patch >= 0 then
+                Just { major = major, minor = minor, patch = patch }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The version after this one, for a change so large. -}
+bumped : Magnitude -> Version -> Version
+bumped magnitude version =
+    when magnitude is
+        Patch ->
+            { version | patch = version.patch + 1 }
+
+        Minor ->
+            { version | minor = version.minor + 1, patch = 0 }
+
+        Major ->
+            { major = version.major + 1, minor = 0, patch = 0 }
+
+
+{-| Every version that may come next, given the published ones, oldest first:
+the version it follows, itself, and how large a change it says it is. A major
+one follows only the latest, a minor one the last of each major version, and a
+patch the last of each minor one (`Deps/Package.hs`). -}
+bumpPossibilities : Array Version -> Array { old : Version, new : Version, magnitude : Magnitude }
+bumpPossibilities known =
+    let
+        from magnitude old =
+            { old = old, new = bumped magnitude old, magnitude = magnitude }
+
+        sameMajor a b =
+            a.major == b.major
+
+        sameMinor a b =
+            a.major == b.major && a.minor == b.minor
+    in
+    when Array.last known is
+        Nothing ->
+            []
+
+        Just latest ->
+            Array.pushFirst (from Major latest)
+                (Array.map (from Minor) (lastOfEach sameMajor known)
+                    ++ Array.map (from Patch) (lastOfEach sameMinor known)
+                )
+
+
+{-| The last of each run of versions that are alike. -}
+lastOfEach : (Version -> Version -> Bool) -> Array Version -> Array Version
+lastOfEach alike versions =
+    Array.foldl
+        (\version acc ->
+            when Array.last acc is
+                Just before ->
+                    if alike before version then
+                        Array.pushLast version (Array.dropLast 1 acc)
+
+                    else
+                        Array.pushLast version acc
+
+                Nothing ->
+                    [ version ]
+        )
+        []
+        versions
 
 
 -- PRINTED

@@ -1,0 +1,502 @@
+module Geng.Front.Package exposing
+    ( Built
+    , Listed
+    , Problem(..)
+    , answer
+    , askAgain
+    , built
+    , bump
+    , bumpDebug
+    , bumpFrom
+    , bumpProblem
+    , cached
+    , changed
+    , diffProblem
+    , documentation
+    , lookup
+    , setVersion
+    , unchanged
+    , unwritten
+    , valid
+    , validate
+    , validateDebug
+    , validateProblem
+    )
+
+{-| What `geng package diff`, `bump` and `validate` answer, and what `geng
+doc` reads, once their packages are built and the checkers have been asked:
+`terminal/Package/{Diff,Bump,Validate}.hs` and `terminal/Docs.hs` (geng-lang
+`m4-self-host.md` §SH71). The builds, the checkers and the question `bump`
+asks are the command's own.
+
+A command compares two versions of a package, each built as `geng generate
+docs` builds one. In the binary's order:
+
+  - `diff` builds the new version and then the published one, asks the
+    checkers, and prints `Semver.toDoc` of what differs;
+  - `bump` asks `bumpFrom`, builds the new version, asks `bumpDebug` of it,
+    builds the published one, asks the checkers, asks `bump`'s question and
+    writes `setVersion`'s `geng.toml`;
+  - `validate` builds the version, asks `validateDebug` of it, has its own
+    goals checked, builds the previous one, if there is one, asks the
+    checkers, and asks `validate`; with nothing wrong it says `valid`.
+
+@docs Built, Problem, built, documentation
+
+@docs diffProblem, bumpProblem, validateProblem
+
+@docs bumpFrom, bumpDebug, bump, answer, askAgain, setVersion, changed, unwritten, unchanged
+
+@docs validateDebug, validate, valid
+
+@docs Listed, cached, lookup
+
+-}
+
+import Geng.Core as Core
+import Geng.Front.Build as Build
+import Geng.Front.Doc as D exposing (Doc)
+import Geng.Front.Docs as Docs
+import Geng.Front.Json as Json
+import Geng.Front.Make as Make
+import Geng.Front.Nitpick.Debug as Debug
+import Geng.Front.Report as Report
+import Geng.Front.Report.Exit as Exit
+import Geng.Front.Semver as Semver
+import Geng.Front.Target as Target
+import Json.Decode as Decode
+
+
+-- A VERSION
+
+
+{-| One version of a package: its documentation and its modules' Core, in the
+order of their names. -}
+type alias Built =
+    { package : String
+    , docs : Docs.Documentation
+    , cores : Array Core.Module
+    }
+
+
+{-| Why a version was not built. -}
+type Problem
+    = BadDetails Exit.Details
+    | NoExposed
+    | BadBuild Exit.BuildProblem
+
+
+{-| What came of building a version: `root` is the project's directory, `rule`
+what its manifest says of its targets, and `cores` the Core of its modules. -}
+built : { root : String, rule : Target.Rule, cores : Array Core.Module } -> Build.Project -> Build.Outcome -> Result Problem Built
+built { root, rule, cores } project outcome =
+    when Make.project root project (Just { rule = rule, cores = cores }) outcome is
+        Just problem ->
+            Err (BadBuild problem)
+
+        Nothing ->
+            Ok { package = project.package, docs = Build.documentation outcome, cores = cores }
+
+
+{-| A version's documentation with the targets of its modules, given what is
+known of its dependencies' (`Dependencies.reaches`), and the lines the
+ownership checker wrote of it, if it was asked. -}
+documentation : { reaches : Array Docs.Reach, facts : Array String } -> Built -> Docs.Documentation
+documentation { reaches, facts } version =
+    version.docs
+        |> Docs.withTargets version.package (Array.map Docs.reach version.cores ++ reaches)
+        |> Docs.withFacts version.package facts
+
+
+{-| -}
+diffProblem : Problem -> Report.Exit
+diffProblem problem =
+    Exit.diffToReport
+        (when problem is
+            BadDetails details ->
+                Exit.DiffBadDetails details
+
+            NoExposed ->
+                Exit.DiffNoExposed
+
+            BadBuild why ->
+                Exit.DiffBadBuild why
+        )
+
+
+{-| -}
+bumpProblem : Problem -> Report.Exit
+bumpProblem problem =
+    Exit.bumpToReport
+        (when problem is
+            BadDetails details ->
+                Exit.BumpBadDetails details
+
+            NoExposed ->
+                Exit.BumpNoExposed
+
+            BadBuild why ->
+                Exit.BumpBadBuild why
+        )
+
+
+{-| -}
+validateProblem : Problem -> Report.Exit
+validateProblem problem =
+    Exit.validateToReport
+        (when problem is
+            BadDetails details ->
+                Exit.ValidateBadDetails details
+
+            NoExposed ->
+                Exit.ValidateNoExposed
+
+            BadBuild why ->
+                Exit.ValidateBuildProblem why
+        )
+
+
+{-| The modules of the version about to be published that call `Debug`, which
+it may not (Dnene102); the published one is not asked. -}
+debugUses : Built -> Maybe { first : String, rest : Array String }
+debugUses version =
+    Array.keepIf Debug.hasDebugUses version.cores
+        |> Array.map (\core -> core.name.module_)
+        |> Array.popFirst
+
+
+-- BUMP
+
+
+{-| What refuses to bump the version the manifest states, given the published
+ones, oldest first: it is one no version may follow. -}
+bumpFrom : { stated : Semver.Version, known : Array Semver.Version } -> Maybe Report.Exit
+bumpFrom { stated, known } =
+    let
+        possible =
+            Array.map .old (Semver.bumpPossibilities known)
+    in
+    if Array.member stated possible then
+        Nothing
+
+    else
+        Just
+            (Exit.bumpToReport
+                (Exit.BumpUnexpectedVersion
+                    { stated = Semver.versionToString stated
+                    , possible =
+                        Array.sortWith byVersion possible
+                            |> Array.foldl
+                                (\version acc ->
+                                    if Array.last acc == Just version then
+                                        acc
+
+                                    else
+                                        Array.pushLast version acc
+                                )
+                                []
+                            |> Array.map Semver.versionToString
+                    }
+                )
+            )
+
+
+byVersion : Semver.Version -> Semver.Version -> Order
+byVersion a b =
+    when { major = compare a.major b.major, minor = compare a.minor b.minor } is
+        { major = EQ, minor = EQ } ->
+            compare a.patch b.patch
+
+        { major = EQ, minor = order } ->
+            order
+
+        { major = order } ->
+            order
+
+
+{-| -}
+bumpDebug : Built -> Maybe Report.Exit
+bumpDebug new =
+    Maybe.map (\modules -> Exit.bumpToReport (Exit.BumpDebugUses modules)) (debugUses new)
+
+
+{-| The version to be next, and the question asked before it is written;
+refused when that version is one of the published ones, oldest first, as it
+may be for a checkout of an older one (Dnene225). -}
+bump : { stated : Semver.Version, known : Array Semver.Version } -> Semver.PackageChanges -> Result Report.Exit { next : Semver.Version, question : Doc }
+bump { stated, known } changes =
+    let
+        magnitude =
+            Semver.magnitudeOf changes
+
+        next =
+            Semver.bumped magnitude stated
+
+        from =
+            Semver.versionToString stated ++ " => " ++ Semver.versionToString next
+    in
+    if Array.member next known then
+        Err
+            (Exit.bumpToReport
+                (Exit.BumpPublished
+                    { stated = Semver.versionToString stated
+                    , magnitude = magnitude
+                    , next = Semver.versionToString next
+                    , latest = Array.last known |> Maybe.map Semver.versionToString |> Maybe.withDefault ""
+                    }
+                )
+            )
+
+    else
+        Ok
+            { next = next
+            , question =
+                D.hsep [ D.text "Based on your new API, this should be a", D.green (D.text (Semver.magnitudeToString magnitude)), D.text "change (" ]
+                    |> then_ (from ++ ")\n")
+                    |> then_ "Bail out of this command and run 'geng package diff' for a full explanation.\n"
+                    |> then_ "\n"
+                    |> then_ ("Should I perform the update (" ++ from ++ ") in geng.toml? [Y/n] ")
+            }
+
+
+then_ : String -> Doc -> Doc
+then_ text doc =
+    D.append doc (D.text text)
+
+
+{-| What a line typed says to a question, `Nothing` when it says neither. -}
+answer : String -> Maybe Bool
+answer line =
+    when line is
+        "" ->
+            Just True
+
+        "Y" ->
+            Just True
+
+        "y" ->
+            Just True
+
+        "n" ->
+            Just False
+
+        _ ->
+            Nothing
+
+
+{-| -}
+askAgain : String
+askAgain =
+    "Must type 'y' for yes or 'n' for no: "
+
+
+{-| What is said once the version is written. -}
+changed : Semver.Version -> Doc
+changed version =
+    D.append (D.text "Version changed to ") (D.green (D.text (Semver.versionToString version)))
+        |> then_ "!\n"
+
+
+{-| What is said when `setVersion` finds no version to change. -}
+unwritten : Semver.Version -> Doc
+unwritten version =
+    D.append
+        (D.text "I could not find a version line in the [package] table of geng.toml, so I did not change it. Set it to ")
+        (D.green (D.text (Semver.versionToString version)))
+        |> then_ " by hand.\n"
+
+
+{-| What is said when the answer is no. -}
+unchanged : String
+unchanged =
+    "Okay, I did not change anything!\n"
+
+
+{-| `geng.toml` with this version on the first `version` line of its
+`[package]` table, and every other line as it was; `Nothing` when it has none.
+-}
+setVersion : Semver.Version -> String -> Maybe String
+setVersion version text =
+    let
+        written =
+            if String.endsWith "\n" text then
+                String.dropLast 1 text
+
+            else
+                text
+
+        step line acc =
+            let
+                trimmed =
+                    dropSpaces line
+            in
+            if acc.done then
+                { acc | lines = Array.pushLast line acc.lines }
+
+            else if String.startsWith "[" trimmed then
+                { acc | lines = Array.pushLast line acc.lines, inPackage = upTo "]" (String.dropFirst 1 trimmed) == "package" }
+
+            else if acc.inPackage && isVersionKey trimmed then
+                { acc | lines = Array.pushLast (versionLine version line) acc.lines, done = True }
+
+            else
+                { acc | lines = Array.pushLast line acc.lines }
+
+        found =
+            Array.foldl step { lines = [], inPackage = False, done = False } (String.split "\n" written)
+    in
+    if found.done then
+        Just (String.join "\n" found.lines ++ "\n")
+
+    else
+        Nothing
+
+
+isVersionKey : String -> Bool
+isVersionKey trimmed =
+    String.startsWith "version" trimmed && String.startsWith "=" (dropSpaces (String.dropFirst 7 trimmed))
+
+
+{-| The line with this version between its first quotes, and what follows
+them, a comment say, kept. -}
+versionLine : Semver.Version -> String -> String
+versionLine version line =
+    let
+        indent =
+            String.dropLast (String.count (dropSpaces line)) line
+
+        after =
+            String.split "\"" line |> Array.dropFirst 2 |> String.join "\""
+    in
+    indent ++ "version = \"" ++ Semver.versionToString version ++ "\"" ++ after
+
+
+dropSpaces : String -> String
+dropSpaces text =
+    if String.startsWith " " text then
+        dropSpaces (String.dropFirst 1 text)
+
+    else
+        text
+
+
+upTo : String -> String -> String
+upTo end text =
+    String.split end text |> Array.first |> Maybe.withDefault ""
+
+
+-- VALIDATE
+
+
+{-| -}
+validateDebug : Built -> Maybe Report.Exit
+validateDebug version =
+    Maybe.map (\modules -> Exit.validateToReport (Exit.ValidateDebugUses modules)) (debugUses version)
+
+
+{-| What is wrong with the version the manifest states, given the published
+ones, oldest first, and how the package differs from the previous one. One
+published already is not asked about. -}
+validate : { stated : Semver.Version, known : Array Semver.Version } -> Semver.PackageChanges -> Maybe Report.Exit
+validate { stated, known } changes =
+    let
+        magnitude =
+            Semver.magnitudeOf changes
+    in
+    when Array.findFirst (\p -> p.new == stated) (Semver.bumpPossibilities known) is
+        Just { value = possible } ->
+            let
+                next =
+                    Semver.bumped magnitude possible.old
+            in
+            if next == stated then
+                Nothing
+
+            else
+                Just
+                    (Exit.validateToReport
+                        (Exit.ValidateBadBump
+                            { old = Semver.versionToString possible.old
+                            , new = Semver.versionToString stated
+                            , magnitude = possible.magnitude
+                            , realNew = Semver.versionToString next
+                            , realMagnitude = magnitude
+                            }
+                        )
+                    )
+
+        Nothing ->
+            if Array.member stated known then
+                Nothing
+
+            else
+                Just
+                    (Exit.validateToReport
+                        (Exit.ValidateInvalidBump
+                            { stated = Semver.versionToString stated
+                            , latest = Array.last known |> Maybe.map Semver.versionToString |> Maybe.withDefault ""
+                            }
+                        )
+                    )
+
+
+{-| -}
+valid : String
+valid =
+    "Everything looks good!\n"
+
+
+-- WHAT GENG DOC READS
+
+
+{-| A package as `geng doc` is told of it: its documentation, or why there
+is none to read. -}
+type alias Listed =
+    { name : String
+    , version : String
+    , summary : String
+    , docs : Result String Docs.Documentation
+    }
+
+
+{-| A dependency's `docs.json` from its cache directory, or why it is not
+one. -}
+cached : String -> Result String Docs.Documentation
+cached text =
+    when Docs.decode text is
+        Ok docs ->
+            Ok docs
+
+        Err _ ->
+            when Decode.decodeString Decode.value text is
+                Ok _ ->
+                    Err "its cached documentation is not in the form docs.json has"
+
+                Err _ ->
+                    Err "its cached documentation is not JSON"
+
+
+{-| The file `geng doc` reads: the project, if it is a package, and every
+dependency, in the order of their names. One whose documentation cannot be
+read has a `problem`, and the others are still there. -}
+lookup : { project : Maybe Listed, packages : Array Listed } -> String
+lookup { project, packages } =
+    Json.object
+        [ { key = "project", value = project |> Maybe.map listed |> Maybe.withDefault "null" }
+        , { key = "packages", value = Json.array listed packages }
+        ]
+
+
+listed : Listed -> String
+listed package =
+    Json.object
+        [ { key = "name", value = Json.string package.name }
+        , { key = "version", value = Json.string package.version }
+        , { key = "summary", value = Json.string package.summary }
+        , when package.docs is
+            Ok docs ->
+                { key = "modules", value = Docs.encode docs }
+
+            Err problem ->
+                { key = "problem", value = Json.string problem }
+        ]
