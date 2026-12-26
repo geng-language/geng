@@ -26,8 +26,9 @@ cannot take. §LM33 shows a pattern's part by the name the pattern gives it. §L
 a constructor the program wrote as it wrote it, and §LM35 `onError`'s
 callback's answer by its place. §LM36 shows one value once,
 §LM37 multiplies out products of three and four values, §LM38 records
-the simulation gate's JS builds again, and §LM39 finds the least value a
-product of one value wraps at.
+the simulation gate's JS builds again, §LM39 finds the least value a
+product of one value wraps at, and §LM40 records the BEAM and native builds
+with devbox's toolchain in WSL.
 
 ## LM1 · The answer
 
@@ -2138,6 +2139,34 @@ The gates:
 
 **The refine suite's failure (§LM37)** did not happen again. Five runs in a
 row, their logs kept in WSL's `~/suite-runs/`, each pass 318/0 in 30 s.
+
+## LM40 · The simulation gate's BEAM and native recordings, and devbox in WSL
+
+§LM38 left `hello-beam`, `refused-beam` and `hello-native` stale. Recording
+them needs `erlc`, `escript` and `clang`, which Beelink1's WSL had not got.
+
+**What changed:**
+- **Devbox in WSL.** Beelink1's WSL now has Nix 2.36.1, single-user, in a
+  `/nix` that Gilbert made and gave to `gram`, and devbox 0.22.0 from
+  nixpkgs. `devbox install` put `devbox.json`'s pinned packages in
+  `.devbox/nix/profile/default`:
+  - Erlang 27, with `erlc`, `escript` and `dialyzer`;
+  - clang, gcc, Boehm GC and zlib;
+  - node 22.23.2 and Z3.
+  A stub that was there, one link `bin/node` to `~/geng-env/bin/node`, is
+  kept at `~/devbox-profile-stub`.
+- **The three recordings** are recorded again with that toolchain,
+  `harness/simulation/backend/record.sh`. They differ from the old ones
+  as §LM38's did: the command, the staged Core of `core`'s changed
+  modules, the ownership manifest and the cache file. They also differ in
+  what the tools wrote from those: the `.beam` files, the escript and its
+  `.app`, and the native binary.
+
+**Measured:**
+- `harness/simulation/check.sh` passes all 74 of its checks;
+- `reject/extern-erlang-*`, all 6, pass with `erlc` on the `PATH`. Two of
+  them, `not-found` and `shadows-otp`, failed in WSL at every gate run
+  since §LM29 for want of it.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 
