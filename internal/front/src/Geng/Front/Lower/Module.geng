@@ -36,8 +36,12 @@ type Platform
 
 {-| `lower`: the module, its published annotations, the solver's types by
 node as `CanType` and as Core, and the elaboration.
+
+`unlowered` is the definitions in which lowering came to something that a
+module which passed the checks cannot hold: a bug of the compiler's, and the
+module is no program (geng-lang `m4-self-host.md` §SH77).
 -}
-lower : Platform -> Dict String T.Annotation -> Dict Int CanType -> Dict Int Core.Type -> Resolve.Elaboration -> Can.Module -> Core.Module
+lower : Platform -> Dict String T.Annotation -> Dict Int CanType -> Dict Int Core.Type -> Resolve.Elaboration -> Can.Module -> { core : Core.Module, unlowered : Array Core.Binder }
 lower platform annotations types coreTypes elaboration modul =
     let
         home =
@@ -69,86 +73,92 @@ lower platform annotations types coreTypes elaboration modul =
         valueDefs =
             Array.keepIf (\d -> not (isExternDef d)) all
 
-        defs =
+        ordered =
             definitions home
                 (Array.map (Expr.def env) valueDefs
                     ++ Array.mapAndFlatten (\i -> instanceBinds env (witnessesOf i) i) instances
                 )
 
+        defs =
+            ordered.groups
+
         lookup key pairs_ =
             Array.findFirst (\p -> p.key == key) pairs_ |> Maybe.map (\found -> found.value.value)
-    in
-    { name = home
-    , files = [ { id = UInt32.fromInt 0, name = home } ]
-    , dataDecls =
-        Array.map
-            (\u ->
-                Type.union
-                    (if isAbstract modul.exports u.key then
-                        Core.Abstract
 
-                     else
-                        Core.Transparent
+        core =
+            { name = home
+            , files = [ { id = UInt32.fromInt 0, name = home } ]
+            , dataDecls =
+                Array.map
+                    (\u ->
+                        Type.union
+                            (if isAbstract modul.exports u.key then
+                                Core.Abstract
+
+                             else
+                                Core.Transparent
+                            )
+                            (Array.member u.key modul.affines)
+                            home
+                            u.key
+                            u.value
+                            |> withContracts env modul.ctorRefinements u.value
+                            |> withElements env modul.ctorElements
+                            |> withDocs modul.ctorDocs
                     )
-                    (Array.member u.key modul.affines)
-                    home
-                    u.key
-                    u.value
-                    |> withContracts env modul.ctorRefinements u.value
-                    |> withElements env modul.ctorElements
-                    |> withDocs modul.ctorDocs
-            )
-            modul.unions
-    , classes = Array.map (\c -> Type.class home c.key c.value) modul.classes
-    , instances = Array.map (lowerInstance env) instances
-    , defs = Array.flatten defs
-    , defsRec =
-        Array.mapAndKeepJust
-            (\g ->
-                if Array.length g > 1 then
-                    Just (Array.map (\b -> { home = home, name = Expr.bindName b }) g)
+                    modul.unions
+            , classes = Array.map (\c -> Type.class home c.key c.value) modul.classes
+            , instances = Array.map (lowerInstance env) instances
+            , defs = Array.flatten defs
+            , defsRec =
+                Array.mapAndKeepJust
+                    (\g ->
+                        if Array.length g > 1 then
+                            Just (Array.map (\b -> { home = home, name = Expr.bindName b }) g)
 
-                else
-                    Nothing
-            )
-            defs
-    , exports = Array.map (\n -> { home = home, name = n }) (exports modul)
-    , main =
-        when mainOf platform annotations is
-            IsMain ->
-                Just Core.MainTask
+                        else
+                            Nothing
+                    )
+                    defs
+            , exports = Array.map (\n -> { home = home, name = n }) (exports modul)
+            , main =
+                when mainOf platform annotations is
+                    IsMain ->
+                        Just Core.MainTask
 
-            _ ->
-                Nothing
-    , externs =
-        (Array.map externOf externDefs ++ Array.mapAndKeepJust (externWithBody annotations modul.externBodies) valueDefs)
-            |> Array.sortBy (\e -> e.binder.name)
-    , inline = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.inlines)
-    , aliases =
-        Array.mapAndKeepJust
-            (\a ->
-                Type.alias home a.key a.value
-                    |> Maybe.map
-                        (\lowered ->
-                            { lowered
-                                | invariant =
-                                    when aliasInvariant a.value is
-                                        Just r ->
-                                            Just (Expr.ctorNamed env a.value.type_ r)
+                    _ ->
+                        Nothing
+            , externs =
+                (Array.mapAndKeepJust externOf externDefs ++ Array.mapAndKeepJust (externWithBody annotations modul.externBodies) valueDefs)
+                    |> Array.sortBy (\e -> e.binder.name)
+            , inline = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.inlines)
+            , aliases =
+                Array.mapAndKeepJust
+                    (\a ->
+                        Type.alias home a.key a.value
+                            |> Maybe.map
+                                (\lowered ->
+                                    { lowered
+                                        | invariant =
+                                            when aliasInvariant a.value is
+                                                Just r ->
+                                                    Just (Expr.ctorNamed env a.value.type_ r)
 
-                                        Nothing ->
-                                            Nothing
-                                , elements = Array.map (Expr.fieldElement env) a.value.elements
-                            }
-                        )
-            )
-            modul.aliases
-    , signatures = Expr.signatures env valueDefs
-    , typed = Expr.typed env valueDefs
-    , measures = Array.map (\m -> { home = home, name = m.key }) modul.measures
-    , marks = Array.map (\m -> { reason = { home = m.home, name = m.reason }, span = Expr.span m.region }) modul.meants
-    , candidates = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.candidates)
-    }
+                                                Nothing ->
+                                                    Nothing
+                                        , elements = Array.map (Expr.fieldElement env) a.value.elements
+                                    }
+                                )
+                    )
+                    modul.aliases
+            , signatures = Expr.signatures env valueDefs
+            , typed = Expr.typed env valueDefs
+            , measures = Array.map (\m -> { home = home, name = m.key }) modul.measures
+            , marks = Array.map (\m -> { reason = { home = m.home, name = m.reason }, span = Expr.span m.region }) modul.meants
+            , candidates = Array.map (\n -> { home = home, name = n }) (Array.sortBy identity modul.candidates)
+            }
+    in
+    { unlowered = ordered.unlowered ++ badPredicates core, core = core }
 
 
 instanceKey : Can.InstanceHead -> Can.InstanceKey
@@ -281,23 +291,24 @@ isExternDef d =
             False
 
 
-externOf : Can.Def -> Core.Extern
+externOf : Can.Def -> Maybe Core.Extern
 externOf d =
     when d is
         Can.TypedDef t ->
             when t.body.value is
                 Can.VarExtern v ->
-                    { binder = { name = t.name.value, type_ = Type.lowerType (G.canType t.result), span = Expr.span t.name.region }
-                    , impls = Array.map externImpl v.impls
-                    , pure = v.pure
-                    , hasBody = False
-                    }
+                    Just
+                        { binder = { name = t.name.value, type_ = Type.lowerType (G.canType t.result), span = Expr.span t.name.region }
+                        , impls = Array.map externImpl v.impls
+                        , pure = v.pure
+                        , hasBody = False
+                        }
 
                 _ ->
-                    { binder = { name = t.name.value, type_ = Core.tVar "$notextern", span = Expr.zeroSpan }, impls = [], pure = False, hasBody = False }
+                    Nothing
 
-        Can.Def dd ->
-            { binder = { name = dd.name.value, type_ = Core.tVar "$notextern", span = Expr.zeroSpan }, impls = [], pure = False, hasBody = False }
+        Can.Def _ ->
+            Nothing
 
 
 externWithBody : Dict String T.Annotation -> Array { key : String, value : Can.ExternBody } -> Can.Def -> Maybe Core.Extern
@@ -518,9 +529,36 @@ deepDealias t =
 -- ORDER
 
 
+{-| The predicates that were not lowered: a refined alias's, a constructor's
+contract, a field's elements and a signature's. No definition holds them. -}
+badPredicates : Core.Module -> Array Core.Binder
+badPredicates core =
+    let
+        ofCtor c =
+            Maybe.withDefault [] (Maybe.map Array.singleton c.refinement) ++ c.elements
+
+        ofAlias a =
+            Maybe.withDefault [] (Maybe.map Array.singleton a.invariant) ++ Array.map .named a.elements
+    in
+    (Array.mapAndFlatten (\d -> Array.mapAndFlatten ofCtor d.ctors) core.dataDecls
+        ++ Array.mapAndFlatten ofAlias core.aliases
+        ++ Array.mapAndFlatten .named core.signatures
+    )
+        |> Array.keepIf
+            (\n ->
+                when n.predicate is
+                    Just p ->
+                        Set.member Expr.unlowered (Expr.globals core.name p)
+
+                    Nothing ->
+                        False
+            )
+        |> Array.map .binder
+
+
 {-| A module's definitions grouped and ordered by C14, by what each refers to
-in the module. -}
-definitions : Can.ModuleName -> Array Core.Bind -> Array (Array Core.Bind)
+in the module, and those that were not lowered. -}
+definitions : Can.ModuleName -> Array Core.Bind -> { groups : Array (Array Core.Bind), unlowered : Array Core.Binder }
 definitions home binds =
     let
         byName =
@@ -529,8 +567,25 @@ definitions home binds =
         deps =
             Array.foldl (\b acc -> Dict.set (Expr.bindName b) (Expr.globals home b.value) acc) Dict.empty binds
     in
-    Order.groups (Dict.keys byName) deps
-        |> Array.map (Array.mapAndKeepJust (\n -> Dict.get n byName))
+    { groups =
+        Order.groups (Dict.keys byName) deps
+            |> Array.map (Array.mapAndKeepJust (\n -> Dict.get n byName))
+    , unlowered =
+        Array.mapAndKeepJust
+            (\b ->
+                when Dict.get (Expr.bindName b) deps is
+                    Just names ->
+                        if Set.member Expr.unlowered names || Expr.isMadeUp b.binder.type_ then
+                            Just b.binder
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+            )
+            binds
+    }
 
 
 declGroups : Can.Decls -> Array Can.Def

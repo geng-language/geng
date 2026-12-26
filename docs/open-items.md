@@ -9069,7 +9069,7 @@ every milestone piece starts (a survey that is meant to find things):
       natively 7.65 s for `compiler/` against the binary's 6.17 s on every
       core, 38.5 s for puritty against 27.6 s, puritty's project 34.7 s of
       which `Main`'s front was 25.0 s in §SH45.
-- [ ] **An accessor whose field is a function crashes Core's lowering**
+- [x] **An accessor whose field is a function crashes Core's lowering**
       (found in `m4-self-host.md` §SH41, 2026-12-23). `apply : { f : Int ->
       Int } -> Int -> Int` with `apply = .f` typechecks, then the compiler
       stops with `Core.Lower.Expression: an accessor is not a one-argument
@@ -9077,7 +9077,8 @@ every milestone piece starts (a survey that is meant to find things):
       to `TFun [record, Int] Int`, and `accessor` takes only `TFun [record]
       result`. The fix is to eta-expand over the rest, `\r a -> r.f a`, as
       `ctorValue` does for a constructor. `internal/front`'s
-      `Constrain.Pattern` writes `\acc -> acc.gen` until then.
+      `Constrain.Pattern` writes `\acc -> acc.gen`, and keeps it while stage 0
+      is 0.1.0. **Done** in both compilers, `m4-self-host.md` §SH77.
 - [ ] **The Geng parser refuses a two-argument variant the binary parses**
       (`m4-self-host.md` §SH40). `type T = T Int Int` is a parse error in
       `std/compiler`'s parser and `CustomTypeTooManyParams` in canonicalize

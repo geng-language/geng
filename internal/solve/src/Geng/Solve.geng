@@ -46,6 +46,9 @@ type alias Solved =
 type Result
     = Solved Solved
     | Errors (Array Error)
+    -- what the solver met that a constraint cannot hold, where the Haskell
+    -- calls `error`: a bug of the compiler's (`m4-self-host.md` §SH77)
+    | Impossible String
 
 
 -- THE STATE
@@ -66,6 +69,7 @@ type alias State =
     , nodes : Dict Int { region : Region, tipe : Type }
     -- read from the end
     , literals : Array T.Literal
+    , impossible : Maybe String
     }
 
 
@@ -224,7 +228,7 @@ run variables constraint =
             { store = makeVariables variables 0 (UF.empty (Array.length variables * 4 + 1024))
             , pools = made.pools
             , closed = Dict.empty
-            , st = { env = Dict.empty, mark = T.noMark + 1, errors = [], nodes = Dict.empty, literals = [] }
+            , st = { env = Dict.empty, mark = T.noMark + 1, errors = [], nodes = Dict.empty, literals = [], impossible = Nothing }
             }
 
         solved =
@@ -251,7 +255,10 @@ run variables constraint =
                 Nothing ->
                     st.errors
     in
-    if not (Array.isEmpty errors) then
+    if st.impossible /= Nothing then
+        Impossible (Maybe.withDefault "" st.impossible)
+
+    else if not (Array.isEmpty errors) then
         Errors (Array.reverse errors)
 
     else
@@ -428,6 +435,25 @@ typeVariables tipe =
 -- SOLVE
 
 
+{-| The variable of a name that must be in the table, or a new one and the
+module refused: any variable there is would be some other name's. -}
+named : String -> Dict String Var -> (taken w : W) -> { w : W, var : Var }
+named name table w =
+    when Dict.get name table is
+        Just var ->
+            { w = w, var = var }
+
+        Nothing ->
+            let
+                made =
+                    UF.fresh { content = FlexVar Nothing, rank = T.noRank, mark = T.noMark, copy = -1 } w.store
+
+                st =
+                    w.st
+            in
+            { w = { w | store = made.store, st = { st | impossible = Just ("nothing is named `" ++ name ++ "` where it is used") } }, var = made.var }
+
+
 addError : Error -> (taken w : W) -> W
 addError err w =
     let
@@ -517,8 +543,11 @@ solve env rank pools constraint w =
 
         CLocal { region, name, expected } ->
             let
+                found =
+                    named name env w
+
                 actual =
-                    makeCopy rank pools (Dict.get name env |> Maybe.withDefault 0) w
+                    makeCopy rank pools found.var found.w
 
                 wanted =
                     typeToVariable rank pools (expectedType expected) actual.w
@@ -684,7 +713,11 @@ occursAll header vars i w =
             w
 
         Just entry ->
-            occursAll header vars (i + 1) (occurs entry.name entry.region (Dict.get entry.name vars |> Maybe.withDefault 0) w)
+            let
+                found =
+                    named entry.name vars w
+            in
+            occursAll header vars (i + 1) (occurs entry.name entry.region found.var found.w)
 
 
 occurs : String -> Region -> Var -> (taken w : W) -> W
@@ -774,7 +807,16 @@ solveLet restricted env rank pools l w =
             emptied.w.st
 
         tempState =
-            { before | mark = finalMark, errors = Array.prepend before.errors reported }
+            { before
+                | mark = finalMark
+                , errors = Array.prepend before.errors reported
+                , impossible =
+                    if Array.isEmpty l.header && not (Array.isEmpty tooGeneral.names) then
+                        Just "a type variable did not generalize in a `let` with no definition"
+
+                    else
+                        before.impossible
+            }
 
         newEnv =
             extended env locals.vars
@@ -1303,7 +1345,7 @@ typeToVar rank pools aliasDict tipe w =
                     perMention rank pools aliasDict alias w
 
         PlaceHolder name ->
-            { w = w, var = Dict.get name aliasDict |> Maybe.withDefault 0 }
+            named name aliasDict w
 
         RecordN { fields, ext } ->
             let
@@ -1591,7 +1633,7 @@ closedToVar aliasDict tipe w =
             shared (Structure (EmptyRecord1 closure)) w
 
         PlaceHolder name ->
-            { w = w, var = Dict.get name aliasDict |> Maybe.withDefault 0 }
+            named name aliasDict w
 
         VarN var ->
             { w = w, var = var }
@@ -1650,7 +1692,7 @@ srcTypeToVar rank pools flexVars srcType w =
             register rank pools (Structure (Fun1 { arg = a.var, result = r.var })) r.w
 
         TVar name ->
-            { w = w, var = Dict.get name flexVars |> Maybe.withDefault 0 }
+            named name flexVars w
 
         TType { home, name, args } ->
             let
@@ -1670,7 +1712,7 @@ srcTypeToVar rank pools flexVars srcType w =
                             register rank pools (Structure (EmptyRecord1 T.Written)) done.w
 
                         Just name ->
-                            { w = done.w, var = Dict.get name flexVars |> Maybe.withDefault 0 }
+                            named name flexVars done.w
             in
             register rank pools (Structure (Record1 { fields = zipDict (Dict.keys fields) done.vars, ext = e.var })) e.w
 

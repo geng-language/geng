@@ -9,10 +9,12 @@ module Geng.Front.Lower.Expression exposing
     , fieldElement
     , freeLocals
     , globals
+    , isMadeUp
     , named
     , signatures
     , span
     , typed
+    , unlowered
     , witnessRecordBind
     , zeroSpan
     )
@@ -30,7 +32,7 @@ crash (D335); `&&` and `||` are a `case` (D344); a `let` run is grouped and
 put in C14's order, by where each item is written (D941); a record's fields
 are evaluated in the order written (D934).
 
-@docs Env, expr, def, decodeText, definitionBinder, signatures, typed, named, ctorNamed, fieldElement, witnessRecordBind, span, zeroSpan, bindName, freeLocals, globals
+@docs Env, expr, def, decodeText, definitionBinder, signatures, typed, named, ctorNamed, fieldElement, witnessRecordBind, span, zeroSpan, bindName, freeLocals, globals, unlowered, isMadeUp
 
 -}
 
@@ -77,7 +79,7 @@ canTypeOf env nid =
             tipe
 
         Nothing ->
-            TVar ("$untyped" ++ String.fromInt nid)
+            TVar unlowered
 
 
 typeOf : Env -> Int -> Core.Type
@@ -459,6 +461,82 @@ methodUse env nid sp tipe =
             Nothing
 
 
+-- WHAT CANNOT BE
+
+
+{-| What lowering answers where the Haskell calls `error`: at a program that
+passed the checks and holds what they rule out. It is a node, a type or a
+pattern, as the place wants, and `globals` finds each, so that the module is
+refused and no program is built of it (geng-lang `m4-self-host.md` §SH77).
+`unlowered` is the name it goes by, which no program can write. -}
+unlowered : String
+unlowered =
+    T.impossibleName
+
+
+{-| The node. Lowering writes no other `Unreachable`: the rest are the
+passes'. -}
+impossible : Core.Node
+impossible =
+    Core.ECrash Core.Unreachable
+
+
+{-| The type. It is always the whole type of a node or of a binder. -}
+madeUp : Core.Type
+madeUp =
+    Core.tVar unlowered
+
+
+{-| -}
+isMadeUp : Core.Type -> Bool
+isMadeUp tipe =
+    when tipe is
+        Core.TVar v ->
+            v.name == unlowered
+
+        _ ->
+            False
+
+
+{-| The pattern: a variable of the type. -}
+noPattern : Core.Span -> Core.Pattern
+noPattern sp =
+    Core.PVar (binder unlowered madeUp sp)
+
+
+{-| The variables a pattern binds. -}
+patternVariables : Core.Pattern -> Array Core.Binder
+patternVariables p =
+    when p is
+        Core.PVar b ->
+            [ b ]
+
+        Core.PWild ->
+            []
+
+        Core.PLit _ ->
+            []
+
+        Core.PCtor c ->
+            Array.mapAndFlatten patternVariables c.args
+
+        Core.PRecord r ->
+            Array.mapAndFlatten (\f -> patternVariables f.pattern) r.fields
+
+        Core.PArray a ->
+            Array.mapAndFlatten patternVariables a.items
+                ++ (when a.tail is
+                        Just b ->
+                            [ b ]
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.PAs a ->
+            Array.pushFirst a.binder (patternVariables a.pattern)
+
+
 -- EXPRESSIONS
 
 
@@ -498,16 +576,21 @@ expr env e =
                     used
 
                 Nothing ->
-                    node (Core.ECrash Core.Unreachable)
+                    node impossible
 
         Can.VarOperator v ->
             applied env nid sp (node (Core.EGlobal (qual v.home v.name)))
 
         Can.VarPrim v ->
-            primValue tipe sp (primCode v.prim)
+            when primCode v.prim is
+                Just code ->
+                    primValue tipe sp code
+
+                Nothing ->
+                    node impossible
 
         Can.VarExtern _ ->
-            node (Core.ECrash Core.Unreachable)
+            node impossible
 
         Can.VarKernel v ->
             node (Core.EGlobal (qual { package = "kernel", module_ = v.module_ } v.name))
@@ -523,13 +606,13 @@ expr env e =
             ctorValue tipe sp (qual v.home v.name) v.index
 
         Can.Chr s ->
-            node (Core.ELit (chr s))
+            node (chr s |> Maybe.map Core.ELit |> Maybe.withDefault impossible)
 
         Can.Str s ->
             node (Core.ELit (Core.LString (decodeText s)))
 
         Can.Int n ->
-            literal env nid sp tipe "Int" (int tipe (bigInt n))
+            literal env nid sp tipe "Int" (Maybe.map (int tipe) (BigInt.fromString n))
 
         Can.Float f ->
             literal env nid sp tipe "Float" (float tipe f)
@@ -543,7 +626,7 @@ expr env e =
         Can.Negate inner ->
             when inner.value is
                 Can.Int n ->
-                    literal env nid sp tipe "Int" (int tipe (BigInt.negate (bigInt n)))
+                    literal env nid sp tipe "Int" (Maybe.map (\value -> int tipe (BigInt.negate value)) (BigInt.fromString n))
 
                 _ ->
                     let
@@ -555,7 +638,7 @@ expr env e =
                             node (Core.EApp { fn = fn, args = [ expr env inner ] })
 
                         Nothing ->
-                            node (Core.ECrash Core.Unreachable)
+                            node impossible
 
         Can.Binop b ->
             let
@@ -584,7 +667,7 @@ expr env e =
                             call2 fn
 
                         Nothing ->
-                            node (Core.ECrash Core.Unreachable)
+                            node impossible
 
         Can.Lambda l ->
             node (lambda env tipe sp l.patterns (expr env l.body))
@@ -651,25 +734,28 @@ sameModule a b =
     a.package == b.package && a.module_ == b.module_
 
 
-literal : Env -> Int -> Core.Span -> Core.Type -> String -> Core.Literal -> Core.Expr
-literal env nid sp tipe argName value =
+literal : Env -> Int -> Core.Span -> Core.Type -> String -> Maybe Core.Literal -> Core.Expr
+literal env nid sp tipe argName read =
     let
         argType =
             tcon basics argName []
 
         methodType =
             Core.tFun { args = [ argType ], result = tipe }
+
+        value =
+            Maybe.map Core.ELit read |> Maybe.withDefault impossible
     in
     when Dict.get nid env.uses is
         Just (Resolve.Projected p) ->
             if p.name == "fromInt" || p.name == "fromFloat" then
-                at tipe sp (Core.EApp { fn = at methodType sp (Core.EAccess { base = witness sp p.witness, field = p.name }), args = [ at argType sp (Core.ELit value) ] })
+                at tipe sp (Core.EApp { fn = at methodType sp (Core.EAccess { base = witness sp p.witness, field = p.name }), args = [ at argType sp value ] })
 
             else
-                at tipe sp (Core.ELit value)
+                at tipe sp value
 
         _ ->
-            at tipe sp (Core.ELit value)
+            at tipe sp value
 
 
 -- APPLICATION
@@ -749,10 +835,10 @@ todoValue tipe sp place =
                     at (Core.tFun { args = [ argType ], result = after }) sp (Core.ELam { binders = [ b ], body = at after sp (Core.ECrash (Core.Todo { todo = place, message = variable sp b })) })
 
                 Nothing ->
-                    at tipe sp (Core.ECrash Core.Unreachable)
+                    at tipe sp impossible
 
         _ ->
-            at tipe sp (Core.ECrash Core.Unreachable)
+            at tipe sp impossible
 
 
 todoPlace : Can.ModuleName -> Can.Region -> String
@@ -792,9 +878,9 @@ primCodes =
     Array.indexedFoldl (\i n acc -> Dict.set n i acc) Dict.empty Prim.names
 
 
-primCode : String -> UInt32
+primCode : String -> Maybe UInt32
 primCode op =
-    UInt32.fromInt (Maybe.withDefault 0 (Dict.get op primCodes))
+    Maybe.map UInt32.fromInt (Dict.get op primCodes)
 
 
 primValue : Core.Type -> Core.Span -> UInt32 -> Core.Expr
@@ -825,23 +911,39 @@ ctorValue tipe sp name tag =
             at tipe sp (Core.ECtor { name = name, tag = UInt32.fromInt tag, args = [] })
 
 
+{-| `.field`, the function it stands for. Core's arrows are n-ary, so where
+the field is itself a function the accessor takes the record and then the
+field's arguments, and is eta-expanded over them as a constructor is. -}
 accessor : Core.Type -> Core.Span -> String -> Core.Node
 accessor tipe sp field =
     when tipe is
         Core.TFun f ->
-            when f.args is
-                [ recordType ] ->
+            when Array.popFirst f.args is
+                Just { first = recordType, rest = rest } ->
                     let
                         b =
                             binder "$r" recordType sp
-                    in
-                    Core.ELam { binders = [ b ], body = at f.result sp (Core.EAccess { base = variable sp b, field = field }) }
 
-                _ ->
-                    Core.ECrash Core.Unreachable
+                        extra =
+                            Array.indexedMap (\i t -> binder (generated i) t sp) rest
+
+                        reading fieldTipe =
+                            at fieldTipe sp (Core.EAccess { base = variable sp b, field = field })
+
+                        body =
+                            if Array.isEmpty rest then
+                                reading f.result
+
+                            else
+                                at f.result sp (Core.EApp { fn = reading (Core.tFun { args = rest, result = f.result }), args = Array.map (variable sp) extra })
+                    in
+                    Core.ELam { binders = Array.pushFirst b extra, body = body }
+
+                Nothing ->
+                    impossible
 
         _ ->
-            Core.ECrash Core.Unreachable
+            impossible
 
 
 -- RECORD FIELDS
@@ -1258,7 +1360,7 @@ binderList sp argTypes args =
                 (\i arg ->
                     let
                         tipe =
-                            Maybe.withDefault (Core.tVar "$missing") (Array.get i argTypes)
+                            Maybe.withDefault madeUp (Array.get i argTypes)
 
                         argSpan =
                             span arg.region
@@ -1516,7 +1618,7 @@ ifChain : Env -> Core.Type -> Array { condition : Can.Expr, branch : Can.Expr } 
 ifChain env tipe branches final =
     when Array.popFirst branches is
         Nothing ->
-            Core.ECrash Core.Unreachable
+            impossible
 
         Just { first, rest } ->
             Core.ECase
@@ -1567,16 +1669,29 @@ pattern tipe p =
             Core.PArray { items = Array.map (pattern (elementType tipe)) entries, tail = Nothing }
 
         Can.PBool b ->
-            boolPattern b.value
+            if Array.any (\c -> c.name == boolName b.value && c.index == boolTag b.value) b.union.alts then
+                boolPattern b.value
+
+            else
+                noPattern sp
 
         Can.PChr c ->
-            Core.PLit (chr c)
+            chr c |> Maybe.map Core.PLit |> Maybe.withDefault (noPattern sp)
 
         Can.PStr s ->
             Core.PLit (Core.LString (decodeText s))
 
         Can.PInt n ->
-            Core.PLit (int tipe (bigInt n))
+            when BigInt.fromString n is
+                Just value ->
+                    if isMadeUp tipe then
+                        noPattern sp
+
+                    else
+                        Core.PLit (int tipe value)
+
+                Nothing ->
+                    noPattern sp
 
         Can.PCtor c ->
             let
@@ -1590,6 +1705,8 @@ pattern tipe p =
                 }
 
 
+{-| A datatype's parameters given the arguments of the type a pattern
+matches, or every type `madeUp` where it is not that datatype's. -}
 substitution : Array String -> Core.Type -> (Core.Type -> Core.Type)
 substitution params tipe =
     when tipe is
@@ -1598,10 +1715,10 @@ substitution params tipe =
                 substitute (Dict.fromStringPairs (Array.map2 (\k v -> { key = k, value = v }) params c.args))
 
             else
-                identity
+                \_ -> madeUp
 
         _ ->
-            identity
+            \_ -> madeUp
 
 
 substitute : Dict String Core.Type -> Core.Type -> Core.Type
@@ -1641,10 +1758,10 @@ fieldType tipe name =
                     found.value.type_
 
                 Nothing ->
-                    Core.tVar "$nofield"
+                    madeUp
 
         _ ->
-            Core.tVar "$nofield"
+            madeUp
 
 
 elementType : Core.Type -> Core.Type
@@ -1656,10 +1773,10 @@ elementType tipe =
                     element
 
                 _ ->
-                    Core.tVar "$noelement"
+                    madeUp
 
         _ ->
-            Core.tVar "$noelement"
+            madeUp
 
 
 -- BOOLEANS
@@ -1767,14 +1884,14 @@ decodeText text =
     String.fromArray (Array.map (\c -> Maybe.withDefault '\u{FFFD}' (Char.fromCode c)) (Literal.decode text))
 
 
-chr : String -> Core.Literal
+chr : String -> Maybe Core.Literal
 chr text =
-    Core.LChar (Maybe.withDefault 0 (Array.first (Literal.decode text)))
+    when Literal.decode text is
+        [ code ] ->
+            Just (Core.LChar code)
 
-
-bigInt : String -> BigInt
-bigInt text =
-    Maybe.withDefault BigInt.zero (BigInt.fromString text)
+        _ ->
+            Nothing
 
 
 numericType : Core.Type -> Maybe String
@@ -1867,17 +1984,17 @@ int tipe n =
             Core.LInt (Int64.toIntWrap (wrap64 n))
 
 
-float : Core.Type -> String -> Core.Literal
+float : Core.Type -> String -> Maybe Core.Literal
 float tipe written =
-    let
-        value =
-            Maybe.withDefault 0 (String.toFloat written)
-    in
-    if numericType tipe == Just "Float32" then
-        Core.LFloat32 (Float32.fromFloat value)
+    String.toFloat written
+        |> Maybe.map
+            (\value ->
+                if numericType tipe == Just "Float32" then
+                    Core.LFloat32 (Float32.fromFloat value)
 
-    else
-        Core.LFloat value
+                else
+                    Core.LFloat value
+            )
 
 
 -- REFERENCES
@@ -2010,88 +2127,103 @@ patternBinders p =
 
 
 {-| The module-level names an expression refers to, in `home`: what orders a
-module's definitions (C14). -}
+module's definitions (C14). `unlowered` is among them where lowering came to
+something it takes to be impossible. -}
 globals : Can.ModuleName -> Core.Expr -> Set String
 globals home e =
     let
         here es =
             Array.foldl (\x acc -> Set.union (globals home x) acc) Set.empty es
-    in
-    when e.node is
-        Core.EGlobal q ->
-            if sameModule q.home home then
-                Set.singleton q.name
+
+        under binders es =
+            if Array.any (\b -> isMadeUp b.type_) binders then
+                Set.singleton unlowered
 
             else
-                Set.empty
+                here es
+    in
+    if isMadeUp e.type_ then
+        Set.singleton unlowered
 
-        Core.ECrash crash ->
-            when crash is
-                Core.Todo t ->
-                    globals home t.message
+    else
+        when e.node is
+            Core.EGlobal q ->
+                if sameModule q.home home then
+                    Set.singleton q.name
 
-                _ ->
+                else
                     Set.empty
 
-        Core.ELam l ->
-            globals home l.body
+            Core.ECrash crash ->
+                when crash is
+                    Core.Todo t ->
+                        globals home t.message
 
-        Core.EApp a ->
-            here (Array.pushFirst a.fn a.args)
+                    Core.Unreachable ->
+                        Set.singleton unlowered
 
-        Core.ELet l ->
-            here (Array.pushFirst l.body (Array.map .value l.binds))
+                    _ ->
+                        Set.empty
 
-        Core.ELetRec l ->
-            here (Array.pushFirst l.body (Array.map .value l.binds))
+            Core.ELam l ->
+                under l.binders [ l.body ]
 
-        Core.EJoin l ->
-            here (Array.pushFirst l.body (Array.map .value l.binds))
+            Core.EApp a ->
+                here (Array.pushFirst a.fn a.args)
 
-        Core.EJump j ->
-            here j.args
+            Core.ELet l ->
+                under (Array.map .binder l.binds) (Array.pushFirst l.body (Array.map .value l.binds))
 
-        Core.ECase c ->
-            here
-                (Array.pushFirst c.scrutinee (Array.map .body c.alts)
-                    ++ (when c.fallback is
-                            Just f ->
-                                [ f ]
+            Core.ELetRec l ->
+                under (Array.map .binder l.binds) (Array.pushFirst l.body (Array.map .value l.binds))
 
-                            Nothing ->
-                                []
-                       )
-                )
+            Core.EJoin l ->
+                under (Array.map .binder l.binds) (Array.pushFirst l.body (Array.map .value l.binds))
 
-        Core.ECtor c ->
-            here c.args
+            Core.EJump j ->
+                here j.args
 
-        Core.ERecord r ->
-            here (Array.map .value r.fields)
+            Core.ECase c ->
+                under (Array.mapAndFlatten (\alt -> patternVariables alt.pattern) c.alts)
+                    (Array.pushFirst c.scrutinee (Array.map .body c.alts)
+                        ++ (when c.fallback is
+                                Just f ->
+                                    [ f ]
 
-        Core.EUpdate u ->
-            here (Array.pushFirst u.base (Array.map .value u.fields))
+                                Nothing ->
+                                    []
+                           )
+                    )
 
-        Core.EAccess a ->
-            globals home a.base
+            Core.ECtor c ->
+                here c.args
 
-        Core.EArray a ->
-            here a.items
+            Core.ERecord r ->
+                here (Array.map .value r.fields)
 
-        Core.EPrim p ->
-            here p.args
+            Core.EUpdate u ->
+                here (Array.pushFirst u.base (Array.map .value u.fields))
 
-        Core.ETyLam l ->
-            globals home l.body
+            Core.EAccess a ->
+                globals home a.base
 
-        Core.ETyApp a ->
-            globals home a.fn
+            Core.EArray a ->
+                here a.items
 
-        Core.EWitLam l ->
-            globals home l.body
+            Core.EPrim p ->
+                here p.args
 
-        Core.EWitApp a ->
-            here (Array.pushFirst a.fn a.args)
+            Core.ETyLam l ->
+                globals home l.body
 
-        _ ->
-            Set.empty
+            Core.ETyApp a ->
+                globals home a.fn
+
+            Core.EWitLam l ->
+                globals home l.body
+
+            Core.EWitApp a ->
+                here (Array.pushFirst a.fn a.args)
+
+            _ ->
+                Set.empty

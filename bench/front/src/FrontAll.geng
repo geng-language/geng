@@ -219,7 +219,7 @@ resolveOnly m canonical result =
                     Err errors ->
                         Unresolved errors
 
-            Solve.Errors _ ->
+            _ ->
                 Unsolved
 
 
@@ -240,7 +240,7 @@ checks platform canonical result resolution =
                         Solve.Solved solved ->
                             Nitpick.literals solved.literalWidths
 
-                        Solve.Errors _ ->
+                        _ ->
                             []
             in
             if not (Array.isEmpty patterns) then
@@ -285,7 +285,7 @@ lowerIf platform canonical result resolution refusal =
                         _ ->
                             Nothing
 
-                Solve.Errors _ ->
+                _ ->
                     Nothing
 
         Nothing ->
@@ -316,7 +316,7 @@ lowerModule p canonical solved r =
         annotations =
             Resolve.withContexts canonical r.elaboration.inferred r.annotations
     in
-    Wire.write (Lower.lower p annotations r.types coreTypes r.elaboration canonical)
+    Wire.write (Lower.lower p annotations r.types coreTypes r.elaboration canonical).core
 
 
 {-| What the binary's dumps write after the solve: `.elab.txt` (unless

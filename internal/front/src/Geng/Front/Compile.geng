@@ -61,6 +61,8 @@ type Error
     | Patterns (Array PatternMatches.Error)
     | Literals (Array Nitpick.LiteralError)
     | Main { error : NitpickMain.Error, localizer : RT.Localizer }
+    | Unsolved String
+    | Unlowered (Array Core.Binder)
 
 
 {-| A module of `package` parsed, or the parser's error, the Haskell's
@@ -103,6 +105,9 @@ compile platform application package ifaces src =
                     Solve.Errors errors ->
                         Err (Types { errors = errors, localizer = RT.fromModule src, nominals = TypeError.nominals ifaces canonical })
 
+                    Solve.Impossible what ->
+                        Err (Unsolved what)
+
                     Solve.Solved solved ->
                         when Resolve.resolveInstances canonical ifaces { types = solved.nodeTypes, defaults = solved.defaults, solved = solved.annotations } is
                             Err errors ->
@@ -136,11 +141,19 @@ after platform src canonical solved r =
                 Err (Main { error = err, localizer = RT.fromModule src })
 
             Nothing ->
-                Ok
-                    { canonical = canonical
-                    , annotations = annotations
-                    , core = Lower.lower platform annotations r.types (coreTypes solved r) r.elaboration canonical
-                    }
+                let
+                    lowered =
+                        Lower.lower platform annotations r.types (coreTypes solved r) r.elaboration canonical
+                in
+                if Array.isEmpty lowered.unlowered then
+                    Ok
+                        { canonical = canonical
+                        , annotations = annotations
+                        , core = lowered.core
+                        }
+
+                else
+                    Err (Unlowered lowered.unlowered)
 
 
 {-| The node types defaulting closed are lowered again; the rest keep the
