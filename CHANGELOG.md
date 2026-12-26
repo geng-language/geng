@@ -14,6 +14,8 @@ Each release's notes, with what it adds and what it breaks, are in
 - Native: a `let` whose value writes in place, such as a record with a field
   of `Nothing` beside a `Builder.pushLast`, is built once and no longer
   writes twice.
+- All targets: a build no longer stops, rarely, with no message, when the
+  compiler's backend crashed of a fault in the Haskell runtime.
 
 ## 0.1.0
 

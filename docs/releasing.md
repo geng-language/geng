@@ -5790,5 +5790,29 @@ What is on the branch, in order:
    `core-golden`'s 271 items with `record-nothing-fields` moved as on
    `main`, `run` on `geng-hs-mono`, `geng-c` and `geng-c-gc` (487 case-runs
    each), and `optimize` on `geng-c` (271 pass, 46 skip).
+7. **Dgmk132, the backend could die of SIGSEGV making a stable name.**
+   nene found it on the `compiler` branch (§SH66 and Dnene220 there, its
+   commit `0d124eb0d`): once in a `suites` run, a build of `std/core/tests`
+   stopped at module 18 of 25 with no message, and the core dump named
+   `compiler/geng`. The fault is GHC's (#28003, open; the 9.12 to 10.0
+   branches have the same code as 9.10.3, which we build with).
+   `stg_makeStableNamezh` finds an entry's index under the table's lock,
+   lets the lock go, and then reads the entry. A thread that fills the
+   table in between doubles it with a `realloc`, which can move it, and the
+   first reads freed memory. `sharedLowering` in `Core/Lower/Type.hs`
+   (D743) makes a stable name for each type it lowers, on every core at
+   once, and is the compiler's only caller.
+
+   `Data.StableName` makes every stable name under one process-wide `MVar`.
+   Nothing but the primitive runs under it, since `sharedLowering` evaluates
+   the value first. On nene the lock cost nothing that shows (cold builds of
+   `compiler/` 6.24 s against 6.31 s, medians of 9; puritty 28.01 s against
+   27.91 s, of 5). It changes no output.
+
+   The compiler crashes too rarely to test the fix by building with it. The
+   report's program, which has nothing of Geng's, races 16 threads at
+   `makeStableName` (GHC 9.10.3, `-N8`). On gmktec7, 6 at a time, 51 of
+   2,000 runs died of SIGSEGV without the lock, and none of 2,000 with it.
+   Gates: `core-golden`, 271 items, unchanged.
 
 The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.
