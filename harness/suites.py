@@ -79,6 +79,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import warning_policy
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 FORK = REPO / "compiler"
@@ -838,6 +840,19 @@ def counts(kind: str, output: str) -> dict[str, int]:
     return found
 
 
+def warns(label: str, text: str, run: bool, lines: list[str]) -> bool:
+    """Whether a build's output, or a run's standard error, has a warning
+    (harness/warning_policy.py, m4-test-gaps.md §TG6.4), with what it was
+    added to `lines`. A build's `erlc`, C compiler or backend warning is a
+    defect in what Geng emits; a run's Node.js warning, in what the program
+    does to its runtime."""
+    found = warning_policy.in_run(text) if run else warning_policy.in_build(text)
+    if found:
+        lines.append(f"{label}: {'Node.js warns about the run' if run else 'the build warns'}")
+        lines += ["    " + l for l in found[:20]]
+    return bool(found)
+
+
 def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], float]:
     start = time.monotonic()
     project = REPO / suite.project
@@ -865,6 +880,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{where} {module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
             continue
+        if warns(f"{where} {module}", build.stdout + build.stderr, False, lines):
+            ok = False
         # The native and BEAM pipelines write no specializer report, as a
         # native or BEAM suite's run does not (below).
         beam = 'target = "beam"' in (REPO / where / "geng.toml").read_text()
@@ -906,11 +923,10 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         # `erlc` compiles the emitted Erlang with every warning on that the
         # emitter does not turn off itself, so one here is a defect in what
         # Geng emits (m2-beam-toptier.md §TT30.5, §TT37).
-        warnings = [l for l in (build.stdout + build.stderr).splitlines() if "Warning:" in l] if suite.kind == "beam" else []
-        if warnings:
+        # The same holds for the C compiler's and the backend's, on every kind
+        # (harness/warning_policy.py).
+        if warns(run.module, build.stdout + build.stderr, False, lines):
             ok = False
-            lines.append(f"{run.module}: erlc warns about the emitted code")
-            lines += ["    " + l for l in warnings[:20]]
 
         if suite.kind == "toml-test":
             if not TOML_TEST.exists():
@@ -946,6 +962,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
 
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if warns(run.module, result.stderr, True, lines):
+            ok = False
         found = counts(suite.kind, output)
         wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
         shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
@@ -981,6 +999,8 @@ def run_pty(suite: Suite, project: Path, work: Path, verbose: bool, start: float
         e.pop("TMUX_PANE", None)
         result = subprocess.run(cmd, cwd=project, env=e, capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if warns(run.module, result.stderr, True, lines):
+            ok = False
         found = counts(suite.kind, output)
         wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
         shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
@@ -1015,6 +1035,8 @@ def run_simulate(suite: Suite, project: Path, verbose: bool, start: float) -> tu
         ]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if warns(run.module, result.stderr, True, lines):
+            ok = False
         found = counts(suite.kind, output)
         wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
         shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
@@ -1041,6 +1063,8 @@ def run_geng_test(suite: Suite, project: Path, verbose: bool, start: float) -> t
             cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", *cmd]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
+        if warns(run.module, result.stderr, True, lines):
+            ok = False
         if run.listed is not None:
             names = result.stdout.splitlines()
             if names != run.listed or result.returncode != 0:

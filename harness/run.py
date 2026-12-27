@@ -28,6 +28,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import warning_policy
+
 REPO = Path(__file__).resolve().parent.parent
 CORPUS = REPO / "corpus"
 WORK = REPO / ".harness-work"
@@ -2381,6 +2383,16 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     if miscompiled is not None:
         return Result(case, ws.target.name, FAIL, miscompiled, normalize(proc.stderr + "\n" + proc.stdout) + "\n")
 
+    # A warning in the build, the backend's or the C compiler's, is a defect
+    # in what Geng emits (harness/warning_policy.py, m4-test-gaps.md §TG6.4).
+    # `erlc`'s, `Warning: `, are `geng-beam`'s `miscompiled`, which a case
+    # may record.
+    warned = warning_policy.in_build(proc.stdout + proc.stderr)
+    if isinstance(ws.target, GengBeam):
+        warned = [w for w in warned if "Warning: " not in w]
+    if warned:
+        return Result(case, ws.target.name, FAIL, f"the build warns: {warned[0]}", normalize(proc.stderr + "\n" + proc.stdout) + "\n")
+
     unrun = ws.target.unrun()
     if unrun is not None:
         return Result(case, ws.target.name, SKIP, unrun)
@@ -2422,6 +2434,14 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     unanswered = ws.target.unanswered(run)
     if unanswered is not None:
         return Result(case, ws.target.name, SKIP, unanswered)
+
+    # A warning Node.js gives the program is a defect in what the program
+    # does to its runtime, unless the case's `stderr` or `stderr-js` says it
+    # is what the program writes (harness/warning_policy.py, §TG6.4).
+    expected_stderr = set(case.meta.get("stderr") or []) | set(case.meta.get("stderr-js") or [])
+    node_warned = [w for w in warning_policy.in_run(normalize(run.stderr)) if w not in expected_stderr]
+    if node_warned:
+        return Result(case, ws.target.name, FAIL, f"Node.js warns: {node_warned[0]}", normalize(run.stderr) + "\n")
 
     got = normalize(case.stdout_text(run))
     want = normalize(case.expected())
@@ -2707,6 +2727,10 @@ def main() -> int:
     ap.add_argument("--list-targets", action="store_true")
     ap.add_argument("--list", action="store_true", help="list cases and exit")
     args = ap.parse_args()
+    # The release gate's copy of the warning policy is this one (§TG6.4).
+    differs = warning_policy.session_differs()
+    if differs is not None:
+        sys.exit(differs)
 
     global OPTIMIZE, WORK
     OPTIMIZE = args.optimize

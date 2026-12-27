@@ -1098,6 +1098,30 @@ harness/simulation/backend/record.sh harness/simulation/backend/projects/hello \
     harness/simulation/backend/recordings/hello out.js   # a recording made again
 ```
 
+## The warning policy: `warning_policy.py`
+
+A warning is a finding, never noise (`docs/m4-test-gaps.md` §TG6.4). Geng's
+compiler gives none. So a warning in a build is a defect in what Geng emitted
+or in the backend, and one in a run is a defect in what the program does to
+its runtime. `harness/warning_policy.py` holds the two patterns:
+
+- **A build** warns with a line that has `Warning: ` (`erlc`, and Node.js
+  running the front end) or `warning: ` (clang, gcc).
+- **A run** warns with a standard-error line that starts `(node:PID) `, which
+  is how Node.js writes every process warning.
+
+`run.py` fails a case whose build or run warns. `geng-beam`'s `erlc` warnings
+are its `miscompiled`, which a case may record (`erlc-warnings`), and a run's
+lines may be the case's `stderr` or `stderr-js`. `suites.py` fails a suite
+whose builds or runs warn, with nothing recorded. `release/session.sh` fails
+a step whose output warns. It runs inside the release images with nothing
+else of this tree, so it carries its own copy of the patterns, and `run.py`
+refuses to start unless that copy is this one (`./harness/warning_policy.py`
+says which).
+
+Emitted C is built with `-Wall -Wextra -Werror` besides, in `run`'s `geng-c`,
+`native` and `suites.py`.
+
 ## What the compiler writes for other programs: `outputs.py`
 
 `./harness/outputs.py` reads what the compiler writes for a debugger, an editor

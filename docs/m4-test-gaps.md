@@ -333,3 +333,33 @@ case's goldens and `simulation` the two recordings. `scaling` timed out on one
 native build at full load, and `run` timed out on one case,
 `os-terminal-windows`, under Wine. Run alone, `fmt`, `simulation` and
 `scaling` pass, and the case is back to its recorded divergence.
+
+### TG6.4 · P4: one warning policy (2026-12-27, on gmktec7)
+
+Before this, three tools each treated warnings their own way:
+- `run.py` failed a BEAM build that `erlc` warned about, unless the case
+  recorded the warning. It built emitted C with `-Werror`. It never looked
+  at the backend's output or at Node.js's standard error.
+- `suites.py` failed a `beam` suite's build on `erlc`'s `Warning:` and built
+  C with `-Werror`. Nothing else was checked.
+- `release/session.sh` asked only that each step's output contain its text,
+  so a warning beside the text passed.
+
+`harness/warning_policy.py` is now the one policy (`harness/README.md`):
+- A build warns with a line holding `Warning: ` or `warning: `. That covers
+  `erlc`, the C compiler, the backend, and Node.js running the front end.
+- A run warns with a standard-error line starting `(node:PID) `.
+
+`run.py`, `suites.py` and `session.sh` all apply it. `session.sh` carries its
+own copy of the two patterns, since it runs alone in the release images, and
+`run.py` will not start unless that copy matches.
+
+Measured: no build and no run warns today. `run` passed 11,546 case-runs,
+`suites` 61 of 61, and `session.sh` against this tree 54 steps. Its one
+failure is the step that expects no `git` on `PATH`, which holds only in the
+images. The checks can fail:
+- With Node.js made to emit a warning (`NODE_OPTIONS=--require`),
+  `partial-application-log` fails with "the build warns".
+- `session.sh`'s `expect` fails a step whose output has a Node.js
+  deprecation or an `erlc` warning.
+
