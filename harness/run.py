@@ -2298,6 +2298,9 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
             FAIL,
             "compiled, but the case must be rejected",
         )
+    crash = crashed(proc)
+    if crash is not None:
+        return Result(case, ws.target.name, FAIL, crash, normalize(proc.stderr + "\n" + proc.stdout) + "\n")
 
     # The rejection is the specification; the wording is not. `expected.txt` is
     # checked only against the compiler it was recorded for, because Geng's
@@ -2337,6 +2340,21 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     )
 
 
+def crashed(proc: subprocess.CompletedProcess) -> str | None:
+    """Why a compile was a crash, not a refusal: the front end ended by a
+    signal (a negative status), or its status 128 and a signal's number, which
+    it passes on when a signal ended the backend, with the report that says so
+    (m4-test-gaps.md §TG3 P7). A reject case passed on any non-zero status, so
+    a crash counted as the refusal it asked for, and an accept case's crash read
+    as a build that failed."""
+    rc = proc.returncode
+    if rc < 0:
+        return f"the compiler crashed: signal {-rc}"
+    if "THE COMPILER BACKEND CRASHED" in proc.stderr or 128 < rc < 128 + 32:
+        return f"the compiler crashed: status {rc}, signal {rc - 128}" if rc > 128 else "the compiler crashed"
+    return None
+
+
 def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     skipped = ws.target.skipped(case)
     if skipped is not None:
@@ -2355,7 +2373,7 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
             case,
             ws.target.name,
             FAIL,
-            f"did not compile{built.where}",
+            (crashed(proc) or "did not compile") + built.where,
             normalize(proc.stderr + "\n" + proc.stdout) + "\n",
         )
 

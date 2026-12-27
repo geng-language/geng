@@ -207,3 +207,41 @@ Yes, very likely.
 - P1 and P3 are the two proposals whose reach grows by itself. P1 makes
   combinations no one would write, and P3 brings real programs' scale. The
   rest close the particular holes this release showed.
+
+## TG6 · Built
+
+Gilbert answered "Yes" on 2026-12-27 to §TG4's order: group 1 first.
+
+### TG6.1 · P7: a crashed backend is reported, and never counts as a refusal (2026-12-27, on gmktec7)
+
+- **The front end says that the backend crashed.** When a signal ended the
+  backend, the front end passed on only the status, 128 and the signal's
+  number, and wrote nothing. That is how bug 7's build stopped with no
+  message. `talkWith` and `talkHeld` in `Main.geng` now end through
+  `backendEnded`. It writes `THE COMPILER BACKEND CRASHED`, which names the
+  signal, says the fault is Geng's, and says where to report it. The status
+  is as before: 139 for SIGSEGV.
+  - `ended` in `talkWith` takes `{}`. A report written there is an effect,
+    so a definition with no arguments would get one type (Dgmk124), and
+    its two uses need two.
+- **`corpus/resolve/backend-crash`** holds it. A resolve step can now name
+  a stand-in for the backend (`"backend": "crash.sh"`, as `GENG_BIN`). The
+  stand-in reads its command for a second, as the backend reads it whole,
+  then kills itself with SIGSEGV. A stand-in that died before reading made
+  the front end's write fail with EPIPE first, which a real crash does not
+  do. With 0.1.1's front end the case gets no output and status 139, so it
+  fails there.
+- **`run.py` calls a crash a crash.** A reject case on a target whose
+  wording is not recorded passed on any non-zero status, so a crash counted
+  as the refusal the case asked for. An accept case's crash read as "did not
+  compile". `crashed` now finds three things: a signal's negative status, a
+  status past 128, or the report above. Either kind of case fails on it, as
+  "the compiler crashed: status 139, signal 11".
+
+  `crashed` gives none for 1, 2 and 0, and names 139 with the report and -11.
+
+Gates: `resolve` 37 of 37, with the bootstrap check; `run -t geng-hs -k
+reject` 168 pass and 7 skip of 175.
+
+Not done yet: P7's stress gate, which builds `std/` and the big programs
+many times at once.
