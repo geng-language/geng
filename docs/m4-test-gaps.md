@@ -363,3 +363,53 @@ images. The checks can fail:
 - `session.sh`'s `expect` fails a step whose output has a Node.js
   deprecation or an `erlc` warning.
 
+
+### TG6.5 · 0.1.1's fixes, ported to `main` (2026-12-27, on gmktec7)
+
+Measuring P11 (a release rehearsal) found two of §TG1's bugs still on
+`main`. `release/set-version.py 0.1.7` was run in a scratch tree, and there
+`resolve` failed `bootstrap.js`'s check with bug 11, and `simulation` failed
+with bug 12. Bugs 11 and 12 had been fixed only in `0.1_fixes`'s version
+commit. A check that reverse-applied each `0.1_fixes` commit to `main` then
+found six more fixes missing. Their decision numbers (Dgmk132 to Dgmk135,
+Dnene197, Dgmk114) were nowhere in `main`'s code. Gilbert asked for all six
+before `main` moves to 0.2.0.
+
+They are three-way applied from `0.1_fixes`, without its `CHANGELOG.md`,
+`docs/releasing.md` and `release/notes/` edits. `main`'s own lines are
+in its `CHANGELOG.md`:
+
+| `0.1_fixes` | Fix | `0.1_fixes`'s section |
+|---|---|---|
+| bedc955d2 | stable names made under one lock (bug 7) | §RL23 item 7, Dgmk132 |
+| ccd198aac | `geng package diff` compares instances and classes (bug 8) | Dgmk133 |
+| f0cf7a42e | five faults of the package commands (bug 9) | Dgmk134 |
+| cf2f432bd | four faults of the front end (bug 10) | Dgmk135 |
+| 7bdf9e94d | the weak list read only when a minor needs it (bug 3) | `m3-remset.md` RS21, Dnene197 |
+| 9bd9bd474 | a nested array literal is one table (bug 2) | `m3-sweep.md` §SW46, Dgmk114 |
+| fc4d4e685, in part | `bootstrap.js`'s range is the front end's, and the simulated install's cache path is `Meta.version` (bugs 11, 12) | §RL23 item 11 |
+
+Four conflicts, each resolved by hand:
+- `Json/Encode.hs` and `harness/README.md`: `main`'s versions kept. P12
+  (§TG6.3) had already made `main`'s encoder escape control characters, and
+  `main`'s README has P7's, P12's and P4's sections.
+- `docs/m3-sweep.md`: the branch's §SW46 goes before `main`'s §SW47 to §SW49.
+- The `hello-native` recording's binary: re-recorded. The runtime's
+  `geng.c` changed (Dnene197), so the program it links changed too.
+  Nothing else in the recording moved.
+
+`open-items.md`'s nested-literal item, held open on `main` until now, is
+closed. `release/set-version.py` is new. It makes every edit of a version
+commit: `compiler/package.json`, `gren.cabal`, `Meta.geng`, core's
+`Geng.version`, each standard and internal `geng.toml`, and the tracked
+`geng.lock` entries for them. Run against `fc4d4e685^` on `0.1_fixes`, it
+makes every version edit 0.1.1 made. It also updates two benchmark locks
+that 0.1.1 left at 0.1.0.
+
+Measured with the ports: 19 of 21 gates passed in the full sweep. `run` had
+11,569 case-runs, `docs` 91, `refine` 145 and `resolve` 37, with
+`bootstrap.js`'s command matching the front end's. `simulation` failed on
+the `hello-native` binary and on one search that ran out of time under
+load (681 runs, where alone it covers all 729 paths). `scaling` failed one
+native build at 64,000 that timed out under load. Run alone after the
+re-recording, both pass.

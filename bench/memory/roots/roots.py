@@ -173,8 +173,8 @@ ATTR_KEPT_NEW = """        if (N.pins[k]) {
             rt_kept_chunks++;
             neutralize(k, &cursor);"""
 
-ATTR_STATS_OLD = """    fprintf(out, "weak_dropped %llu\\ncells_most %llu\\n", N.weak_dropped, N.cells_most);"""
-ATTR_STATS_NEW = """    fprintf(out, "weak_dropped %llu\\ncells_most %llu\\n", N.weak_dropped, N.cells_most);
+ATTR_STATS_OLD = """    fprintf(out, "weak_dropped %llu\\ncells_most %llu\\nweak_most %llu\\nweak_read %llu\\n", N.weak_dropped, N.cells_most, N.weak_most, N.weak_read);"""
+ATTR_STATS_NEW = """    fprintf(out, "weak_dropped %llu\\ncells_most %llu\\nweak_most %llu\\nweak_read %llu\\n", N.weak_dropped, N.cells_most, N.weak_most, N.weak_read);
     fprintf(out, "stack_pinned %llu\\nstack_pinned_bytes %llu\\nstack_reached_bytes %llu\\nstatic_pinned %llu\\nkept_chunks %llu\\ncleared_bytes %llu\\n",
             rt_stack_pinned, rt_stack_pinned_bytes, rt_stack_reached, rt_static_pinned, rt_kept_chunks, rt_cleared);"""
 
@@ -224,8 +224,8 @@ def patch_runtime(source: str, variant: str) -> str:
     source = swap(source, anchor, extra + "\n" + anchor)
     if variant == "clear":
         # the slow path comes before the pinning code: declared ahead of it
-        source = swap(source, "static void *alloc_slow(size_t bytes, geng_header header, int atomic) {\n#ifdef GENG_GC_STRESS",
-                      "static void rt_clear_dead_hook(void);\nstatic void *alloc_slow(size_t bytes, geng_header header, int atomic) {\n#ifdef GENG_GC_STRESS")
+        source = swap(source, "static void *alloc_slow(size_t bytes, geng_header header, int atomic) {\n",
+                      "static void rt_clear_dead_hook(void);\nstatic void *alloc_slow(size_t bytes, geng_header header, int atomic) {\n")
     for old, new in ((ATTR_STEP1_OLD, ATTR_STEP1_NEW), (ATTR_PIN_OLD, ATTR_PIN_NEW), (ATTR_SCAN_OLD, ATTR_SCAN_NEW),
                      (ATTR_KEPT_OLD, ATTR_KEPT_NEW), (ATTR_STATS_OLD, ATTR_STATS_NEW)):
         source = swap(source, old, new)

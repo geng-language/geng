@@ -32,6 +32,24 @@ Each release's notes, with what it adds and what it breaks, are in
   credits code inlined or specialized from another module to that module's
   lines; a module of a project's own with a standard module's name is a source
   of its own. A JSON report or source map escapes a control character.
+- Fixed: natively, a large nested array literal compiles quickly, and a deep
+  walk that holds pinned objects collects quickly.
+- Fixed: a build no longer stops, rarely, with no message, when the
+  compiler's backend crashed of a fault in the Haskell runtime.
+- Fixed: `geng package diff`, `bump` and `validate` compare a type's
+  instances and a package's classes, so taking `@derive(Eq)` off a type is a
+  MAJOR change, and a type given another parameter is MAJOR.
+- Fixed: `docs.json` keeps a class method's own constraint.
+- Fixed: `geng package validate` refuses a first version with an ownership
+  violation, as `geng make` does; `geng package bump` refuses a version
+  already published; two package commands at once no longer stop each other
+  with `CANNOT CHECK OWNERSHIP`.
+- Fixed: `geng make` and `geng generate docs` refuse a package that exposes a
+  dependency's module; an executable with no `main` is refused with a message
+  about an executable; a package with no externs whose declared `target` is
+  refused is no longer told about JavaScript externs.
+- Fixed: `bootstrap.js` gives a standard dependency the front end's range, at
+  any version, not only at x.y.0.
 
 ## 0.1.0
 

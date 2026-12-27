@@ -288,7 +288,12 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  *      since a pinned object can stay pinned for the whole run (a top-level
  *      parser, a local a long fold reads after it), and an old copy of an
  *      array that held it would otherwise live as long (D766,
- *      m3-remset.md). A chunk holding a pinned object is kept, everything
+ *      m3-remset.md). It is listed under each pinned object it points at,
+ *      and read again only by a collection that does not pin one of them:
+ *      until then a pinned object has not moved, and reading it would
+ *      change nothing, where a deep walk keeps hundreds of thousands of them
+ *      pointing at a few pinned objects (Dnene197, m3-remset.md §RS21).
+ *      A chunk holding a pinned object is kept, everything
  *      else in it made a filler; every other chunk is free.
  *
  * Objects are laid end to end in a chunk, header first, and never cross into
@@ -373,8 +378,8 @@ typedef struct {
     void **slot;
 } old_slot;
 
-/* What is remembered weakly (D766): `cell` names a disappearing link to the
- * object, in malloc's memory, which Boehm clears when a full collection finds
+/* An old array's slot remembered weakly (D766): `cell` names a disappearing
+ * link to the array, in malloc's memory, which Boehm clears when a full collection finds
  * the object dead, so that the lists keep nothing alive; a slot is its offset
  * in the object, tagged as the barrier tags a `geng_slot`. */
 typedef struct {
@@ -382,10 +387,29 @@ typedef struct {
     uint32_t at;
 } weak_slot;
 
+/* An old object still pointing at a pinned one after a collection, weakly
+ * (D766): `link` is a disappearing link to it, cleared as a cell is. It is
+ * listed under each pinned object it points at, its targets, and read again
+ * only by a collection that does not pin one of them, which moves it; while
+ * they stay pinned, reading it would change nothing (Dnene197, m3-remset.md
+ * §RS21). `read` is the collection that last read it, or WEAK_FREE. */
 typedef struct {
-    uint32_t cell;
+    void *link;
     geng_header header;
-} weak_object;
+    uint64_t read;
+} weak_entry;
+
+#define WEAK_FREE UINT64_MAX
+
+typedef struct {
+    char *target;
+    VECTOR(uint32_t) entries;
+} weak_target;
+
+typedef struct {
+    char *target;
+    uint32_t entry;
+} weak_listing;
 
 #define CELL_CHUNK 4096
 
@@ -413,10 +437,23 @@ static struct {
     VECTOR(old_slot) slots, slots_next;
     VECTOR(old_object) remembered;
     VECTOR(old_object) copied;
-    /* An old array's slots and an old object still pointing at a pinned one
-     * after a collection, weakly, each with its twin (D766). */
+    /* An old array's slots still pointing at a pinned object after a
+     * collection, weakly, with the next collection's twin (D766). */
     VECTOR(weak_slot) weak_slots, weak_slots_next;
-    VECTOR(weak_object) weak_objects, weak_objects_next;
+    /* The weak objects (Dnene197): the entries, in chunks of CELL_CHUNK never
+     * moved, since Boehm holds their links' addresses; the pinned objects
+     * they point at, each with the entries under it, and an index of those
+     * by address, open, each slot a target's place plus one; the young
+     * objects the scan of an old one found, which it is listed under; and
+     * the entries read again that are listed again. */
+    weak_entry **weak;
+    size_t weak_used, weak_chunks, weak_live;
+    VECTOR(uint32_t) weak_free;
+    VECTOR(weak_target) targets;
+    uint32_t *target_index;
+    size_t target_slots;
+    VECTOR(char *) found;
+    VECTOR(weak_listing) relisted;
     /* The links: chunks of CELL_CHUNK never moved, since Boehm holds their
      * addresses. A cell is taken for an object when a collection first
      * remembers it, kept by every collection that carries an entry of it
@@ -437,7 +474,7 @@ static struct {
     int full;
     /* For GENG_NURSERY_STATS. */
     unsigned long long minors, old_minors, promoted, pinned_total, scanned_roots, large, any_bytes;
-    unsigned long long weak_dropped, cells_most;
+    unsigned long long weak_dropped, cells_most, weak_most, weak_read;
     /* Bytes allocated in the nursery's chunks, counted as each closes, and
      * old from the start by the runtime's choice (geng_alloc_old). */
     unsigned long long young_bytes, old_bytes;
@@ -550,6 +587,58 @@ static void cells_release(void) {
     N.held = N.held_next;
     N.held_next = t;
     N.held_next.count = 0;
+}
+
+static inline weak_entry *weak_at(uint32_t i) { return &N.weak[i / CELL_CHUNK][i % CELL_CHUNK]; }
+
+static size_t target_hash(const char *target) {
+    return (size_t) ((((uintptr_t) target >> 3) * 0x9E3779B97F4A7C15ull) >> 32) & (N.target_slots - 1);
+}
+
+/* The index made again for the targets there are, at most half full. */
+static void targets_index(void) {
+    size_t slots = 64;
+    while (slots < 2 * N.targets.count + 2) slots *= 2;
+    if (slots > N.target_slots || 4 * slots < N.target_slots) {
+        free(N.target_index);
+        N.target_index = malloc(slots * sizeof *N.target_index);
+        if (N.target_index == NULL) geng_crash("out of memory");
+        N.target_slots = slots;
+    }
+    memset(N.target_index, 0, N.target_slots * sizeof *N.target_index);
+    for (size_t i = 0; i < N.targets.count; i++) {
+        size_t h = target_hash(N.targets.items[i].target);
+        while (N.target_index[h] != 0) h = (h + 1) & (N.target_slots - 1);
+        N.target_index[h] = (uint32_t) (i + 1);
+    }
+}
+
+/* `entry` listed under `target`, a pinned object. An entry listed twice
+ * under one is read once a collection all the same (`read`). */
+static void target_list(char *target, uint32_t entry) {
+    if (N.target_slots == 0) targets_index();
+    size_t h = target_hash(target);
+    for (uint32_t i; (i = N.target_index[h]) != 0; h = (h + 1) & (N.target_slots - 1)) {
+        if (N.targets.items[i - 1].target == target) {
+            PUSH(N.targets.items[i - 1].entries, entry);
+            return;
+        }
+    }
+    if (N.targets.count >= UINT32_MAX - 1) geng_crash("the nursery: too many remembered objects");
+    weak_target fresh = {target, {NULL, 0, 0}};
+    PUSH(fresh.entries, entry);
+    PUSH(N.targets, fresh);
+    if (2 * N.targets.count + 2 > N.target_slots) targets_index();
+    else N.target_index[h] = (uint32_t) N.targets.count;
+}
+
+static void weak_drop(uint32_t i) {
+    weak_entry *e = weak_at(i);
+    if (e->link != NULL) GC_unregister_disappearing_link(&e->link);
+    e->link = NULL;
+    e->read = WEAK_FREE;
+    PUSH(N.weak_free, i);
+    N.weak_live--;
 }
 
 /* ALLOCATING */
@@ -1038,11 +1127,19 @@ static void *forward(void *p) {
     return copy;
 }
 
+/* A young object an old one still points at, a pinned one, which the old
+ * one is listed under if it is remembered weakly (Dnene197). */
+#define TARGET(p)                           \
+    do {                                    \
+        young = 1;                          \
+        if (old) PUSH(N.found, (char *) (p)); \
+    } while (0)
+
 #define FORWARD(slot)                       \
     do {                                    \
         void *moved = forward(slot);        \
         (slot) = moved;                     \
-        young |= geng_young(moved);         \
+        if (geng_young(moved)) TARGET(moved); \
     } while (0)
 
 /* A slot of the old array `object` still young after a collection,
@@ -1091,8 +1188,11 @@ static int scan(char *object, geng_header h, int old) {
                 if (link->form == GENG_ARRAY_VIEW) {
                     geng_array_view *v = (geng_array_view *) link;
                     if (geng_young(v->block)) {
-                        char *was = (char *) v->block;
-                        items = (char *) forward(was) + ((char *) v->a.data - was);
+                        char *was = (char *) v->block, *now = forward(was);
+                        items = now + ((char *) v->a.data - was);
+                        /* The block is this object's target as much as the
+                         * view is, which may be old (Dnene197). */
+                        if (geng_young(now)) TARGET(now);
                     }
                 }
                 *(char **) (object + (at & ~(uint32_t) 7)) = items;
@@ -1117,7 +1217,7 @@ static int scan(char *object, geng_header h, int old) {
                 char *now = forward(was);
                 v->a.data = now + (v->a.data - was);
                 v->block = (geng_array *) now;
-                young |= geng_young(now);
+                if (geng_young(now)) TARGET(now);
             }
             break;
         }
@@ -1161,11 +1261,12 @@ static int scan(char *object, geng_header h, int old) {
         if (geng_young(b->data) && !in_itself) {
             char *block = b->buffer ? (char *) b->buffer : (char *) b->block;
             if (block == NULL || !geng_young(block)) geng_crash("the nursery: a String's bytes outside its block");
+            /* Into `buffer` or `block`, which are targets below. */
             b->data = (uint8_t *) (b->buffer ? forward_buffer(block) : forward(block)) + (data - (uintptr_t) block);
             young |= geng_young(b->data);
         }
         b->buffer = forward_buffer(b->buffer);
-        young |= geng_young(b->buffer);
+        if (geng_young(b->buffer)) TARGET(b->buffer);
         FORWARD(b->block);
         break;
     }
@@ -1224,10 +1325,94 @@ static void take_stock(void) {
 }
 
 /* An old object still pointing at a pinned one after `scan`, remembered for
- * the next collection weakly (D766). */
+ * the next collections weakly (D766), under each pinned object the scan found
+ * (Dnene197). */
 static void remember_again(void *object, geng_header header) {
-    PUSH(N.weak_objects_next, ((weak_object) {cell_take(object), header}));
+#ifdef GENG_GC_STRESS
+    if (GC_base(object) != object) geng_crash("the nursery: a remembered object that is not Boehm's");
+#endif
+    if (N.found.count == 0) geng_crash("the nursery: an old object still young with no young object in it");
+    uint32_t i;
+    if (N.weak_free.count) {
+        i = N.weak_free.items[--N.weak_free.count];
+    } else {
+        if (N.weak_used >= UINT32_MAX) geng_crash("the nursery: too many remembered objects");
+        i = (uint32_t) N.weak_used++;
+        if (i / CELL_CHUNK >= N.weak_chunks) {
+            N.weak = realloc(N.weak, (N.weak_chunks + 1) * sizeof *N.weak);
+            if (N.weak == NULL || (N.weak[N.weak_chunks] = calloc(CELL_CHUNK, sizeof(weak_entry))) == NULL) geng_crash("out of memory");
+            N.weak_chunks++;
+        }
+    }
+    weak_entry *e = weak_at(i);
+    /* Plainly: malloc's memory is not scanned, so this keeps nothing. */
+    e->link = object;
+    e->header = header;
+    e->read = N.minors;
+    if (GC_general_register_disappearing_link(&e->link, object) == GC_NO_MEMORY) geng_crash("out of memory");
+    if (++N.weak_live > N.weak_most) N.weak_most = N.weak_live;
+    for (size_t k = 0; k < N.found.count; k++) target_list(N.found.items[k], i);
+    N.found.count = 0;
 }
+
+/* A weak entry read again, by a collection that moves one of its targets:
+ * dropped if its object is dead or no longer points at a pinned one, and
+ * otherwise listed again under those it does, after the targets this
+ * collection moved are taken out. */
+static void weak_read(uint32_t i) {
+    weak_entry *e = weak_at(i);
+    if (e->read == WEAK_FREE || e->read == N.minors) return;
+    e->read = N.minors;
+    char *object = e->link;
+    if (object == NULL) {
+        N.weak_dropped++;
+        weak_drop(i);
+        return;
+    }
+    N.weak_read++;
+#ifdef GENG_GC_STRESS
+    scanning_from = "remembered";
+#endif
+    N.found.count = 0;
+    reading = object;
+    int young = scan(object, e->header, 1);
+    reading = NULL;
+    if (young) {
+        for (size_t k = 0; k < N.found.count; k++) PUSH(N.relisted, ((weak_listing) {N.found.items[k], i}));
+    } else {
+        weak_drop(i);
+    }
+    N.found.count = 0;
+}
+
+#ifdef GENG_GC_STRESS
+/* That an entry left unread, every target of it pinned, would be read to the
+ * same bytes: what Dnene197 skips is nothing. A store into it since the last
+ * collection went through the barrier, whose lists this one has read. */
+static void weak_check(void) {
+    static char *copy;
+    static size_t room;
+    for (size_t i = 0; i < N.weak_used; i++) {
+        weak_entry *e = weak_at((uint32_t) i);
+        if (e->read == WEAK_FREE || e->read == N.minors || e->link == NULL) continue;
+        char *object = e->link;
+        size_t body = body_of(e->header, object), size = GC_size(object);
+        if (body > size) body = size;
+        if (body > room) {
+            room = 2 * body;
+            copy = realloc(copy, room);
+            if (copy == NULL) geng_crash("out of memory");
+        }
+        memcpy(copy, object, body);
+        scanning_from = "remembered, held";
+        reading = object;
+        scan(object, e->header, 1);
+        reading = NULL;
+        N.found.count = 0;
+        if (memcmp(copy, object, body) != 0) geng_crash("the nursery: a weak object left unread had something moved under it");
+    }
+}
+#endif
 
 /* The static slots of the program's top-level values of a pointer shape
  * (`GENG_CAF`, Print.geng's defineCaf), a section of their own: precise
@@ -1275,7 +1460,6 @@ static __attribute__((noinline)) void minor_scan(void) {
      * remembered slots and old objects; then what was copied, until nothing
      * is left. */
     N.weak_slots_next.count = 0;
-    N.weak_objects_next.count = 0;
     size_t pinned_bytes = 0;
     for (size_t i = 0; i < N.pinned.count; i++) {
         char *object = N.pinned.items[i];
@@ -1327,29 +1511,29 @@ static __attribute__((noinline)) void minor_scan(void) {
         *at = forward(*at);
         if (geng_young(*at)) PUSH(N.slots_next, s);
     }
-    for (size_t i = 0; i < N.weak_objects.count; i++) {
-        weak_object w = N.weak_objects.items[i];
-        char *object = *cell_at(w.cell);
-        if (object == NULL) {
-            N.weak_dropped++;
+    /* The weak objects (Dnene197): a target this collection pins has not
+     * moved, and its entries are not read; one it does not pin moves, and
+     * every entry under it is read, once whatever else it is under. */
+    size_t kept = 0;
+    for (size_t t = 0; t < N.targets.count; t++) {
+        weak_target g = N.targets.items[t];
+        if (pinned(g.target)) {
+            N.targets.items[kept++] = g;
             continue;
         }
-#ifdef GENG_GC_STRESS
-        scanning_from = "remembered";
-#endif
-        reading = object;
-        int young = scan(object, w.header, 1);
-        reading = NULL;
-        if (young) {
-            PUSH(N.weak_objects_next, w);
-            cell_keep(w.cell);
-        }
+        for (size_t k = 0; k < g.entries.count; k++) weak_read(g.entries.items[k]);
+        free(g.entries.items);
     }
+    N.targets.count = kept;
+    targets_index();
+    for (size_t k = 0; k < N.relisted.count; k++) target_list(N.relisted.items[k].target, N.relisted.items[k].entry);
+    N.relisted.count = 0;
     for (size_t i = 0; i < N.remembered.count; i++) {
         old_object o = N.remembered.items[i];
 #ifdef GENG_GC_STRESS
         scanning_from = "remembered";
 #endif
+        N.found.count = 0;
         if (scan(o.object, o.header, 1)) remember_again(o.object, o.header);
     }
     N.remembered.count = 0;
@@ -1362,11 +1546,17 @@ static __attribute__((noinline)) void minor_scan(void) {
 #ifdef GENG_GC_STRESS
         scanning_from = "copied";
 #endif
+        N.found.count = 0;
         reading = o.object;
         int young = scan(o.object, o.header, 1);
         reading = NULL;
         if (young) remember_again(o.object, o.header);
     }
+#ifdef GENG_GC_STRESS
+    /* Last, since an object left unread may be one the barrier remembered
+     * whole, which the steps above read (Dnene197). */
+    weak_check();
+#endif
 
     /* 3. The chunks: one with a pinned object kept, the rest of it a filler,
      * and every other free. */
@@ -1397,10 +1587,8 @@ static __attribute__((noinline)) void minor_scan(void) {
     } while (0)
     SWAP(N.slots, N.slots_next);
     SWAP(N.weak_slots, N.weak_slots_next);
-    SWAP(N.weak_objects, N.weak_objects_next);
     N.slots_next.count = 0;
     N.weak_slots_next.count = 0;
-    N.weak_objects_next.count = 0;
     cells_release();
 
     /* What a collection scans whatever it frees, the roots and the pinned
@@ -1669,7 +1857,7 @@ static void write_stats(void) {
     unsigned long long young = N.young_bytes + (geng_nursery_next != NULL ? (unsigned long long) (geng_nursery_next - (geng_nursery_limit - CHUNK)) : 0);
     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
-    fprintf(out, "weak_dropped %llu\ncells_most %llu\n", N.weak_dropped, N.cells_most);
+    fprintf(out, "weak_dropped %llu\ncells_most %llu\nweak_most %llu\nweak_read %llu\n", N.weak_dropped, N.cells_most, N.weak_most, N.weak_read);
     fprintf(out, "fulls_after_minor %llu\nearly_minors %llu\n", fulls_after_minor, early_minors);
     fprintf(out, "dropped_buffers %llu\ndropped_bytes %llu\n", dropped_buffers, dropped_bytes);
     fprintf(out, "dropped_owned %llu\ndropped_owned_bytes %llu\n", dropped_owned, dropped_owned_bytes);

@@ -11962,7 +11962,7 @@ the way to build the first Geng-written compiler from source.
       names often do, meets it. The message should say that a name is
       letters and that the text may be decomposed, in both parsers, with a
       reject case.
-- [ ] **A nested array literal is code, not a table, in the C backend**
+- [x] **A nested array literal is code, not a table, in the C backend**
       (`m4-unicode.md` UN16, Dgmk112): a literal of sixteen or more constants
       is a static table and a loop (D664), but an array of arrays is an
       allocation and a store for each inner array's items, in one function.
@@ -11971,8 +11971,9 @@ the way to build the first Geng-written compiler from source.
       and 6 GB over the program. The package now holds them flat (1.9 s).
       Gilbert wants the fix in 0.1.1, so it is made on the branch
       `0.1_fixes` (its `releasing.md` §RL23, Dgmk113, and `m3-sweep.md`
-      §SW46, Dgmk114), which is not merged into `main`: on `main` the item
-      stays open.
+      §SW46, Dgmk114), which is not merged into `main`. Ported to `main`
+      on 2026-12-27 with 0.1.1's other fixes (`m4-test-gaps.md` §TG6.5),
+      with §SW46 in `main`'s `m3-sweep.md`.
 
 ### M7 — before the public release (D439)
 
