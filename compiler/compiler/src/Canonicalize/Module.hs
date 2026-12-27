@@ -265,15 +265,17 @@ ctorDocs unions =
     trim = List.dropWhileEnd Char.isSpace . List.dropWhile Char.isSpace
 
 -- | This module's own measures, in the environment its predicates are read
--- in (geng-lang @m4-refine-t1.md@ TO14): each with whether its annotation
--- answers a 'Bool', read from the annotation as written, since its rules are
--- checked once its definition is canonical.
+-- in (geng-lang @m4-refine-t1.md@ TO14): each with what its annotation
+-- answers, read from the annotation as written, since its rules are checked
+-- once its definition is canonical, where an answer other than these three is
+-- refused.
 withOwnMeasures :: ModuleName.Canonical -> [A.Located Name.Name] -> [A.Located Src.Value] -> Env.Env -> Env.Env
 withOwnMeasures home measures values env =
   let named = Set.fromList (map A.toValue measures)
+      int = Can.TType ModuleName.basics Name.int []
       own =
         Map.fromList
-          [ ((home, name), maybe (False, []) (\(Src.Annotation _ tipe _) -> (writesBool tipe, measuredNames tipe)) annotation)
+          [ ((home, name), maybe (int, []) (\(Src.Annotation _ tipe _) -> (writtenAnswer tipe, measuredNames tipe)) annotation)
             | A.At _ (Src.Value (A.At _ name) _ _ annotation _) <- values,
               Set.member name named
           ]
@@ -296,16 +298,31 @@ measuredNames (A.At _ tipe) =
         Src.TNamed _ _ inner _ -> typeName inner
         _ -> Nothing
 
--- | Whether a type as written answers a 'Bool': its last arrow's result.
-writesBool :: Src.Type -> Bool
-writesBool (A.At _ tipe) =
+-- | What a type as written answers, its last arrow's result: a 'Bool', a
+-- sequence, @Bytes@ or an @Array@ of an integer type (geng-lang
+-- @m4-lemmas.md@ §LM44), or otherwise an 'Int'.
+writtenAnswer :: Src.Type -> Can.Type
+writtenAnswer (A.At _ tipe) =
   case tipe of
-    Src.TLambda _ result _ -> writesBool result
-    Src.TParens inner _ -> writesBool inner
-    Src.TNamed _ _ inner _ -> writesBool inner
-    Src.TType _ name [] -> name == Name.bool
-    Src.TTypeQual _ _ name [] -> name == Name.bool
-    _ -> False
+    Src.TLambda _ result _ -> writtenAnswer result
+    Src.TParens inner _ -> writtenAnswer inner
+    Src.TNamed _ _ inner _ -> writtenAnswer inner
+    Src.TType _ name args -> named name (map snd args)
+    Src.TTypeQual _ _ name args -> named name (map snd args)
+    _ -> basics Name.int
+  where
+    basics n = Can.TType ModuleName.basics n []
+    named name args
+      | name == Name.bool && null args = basics Name.bool
+      | Name.toChars name == "Bytes" && null args = Can.TType ModuleName.bytes name []
+      | Name.toChars name == "Array", [A.At _ element] <- args, Just n <- integer element = Can.TType ModuleName.array name [basics n]
+      | otherwise = basics Name.int
+    integer t =
+      case t of
+        Src.TType _ n [] | Name.toChars n `elem` integers -> Just n
+        Src.TTypeQual _ _ n [] | Name.toChars n `elem` integers -> Just n
+        _ -> Nothing
+    integers = ["Int", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64", "BigInt"]
 
 -- | Every member of a closed class this module declares has an instance here.
 --

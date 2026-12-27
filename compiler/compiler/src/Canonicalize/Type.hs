@@ -1502,7 +1502,7 @@ canonicalizePredicate env scope (A.At region expression) =
                 Result.throw (Error.RefinementNotMeasure funcRegion prefix name)
     Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) args
       | Just (Env.TopLevel _) <- Map.lookup name (Env._vars env),
-        Just (answersBool, measured) <- Map.lookup (Env._home env, name) (Env._measures env),
+        Just (answer, measured) <- Map.lookup (Env._home env, name) (Env._measures env),
         length args == max 1 (length measured),
         all (\(slot, (_, arg)) -> isPath arg || slot == Just Name.int) (zip (measured ++ repeat Nothing) args) ->
           -- This module's own measure, by its own name (geng-lang
@@ -1526,8 +1526,7 @@ canonicalizePredicate env scope (A.At region expression) =
                         Result.ok (carg, Can.TType ModuleName.basics Name.int [])
                 )
                 (zip (measured ++ repeat Nothing) args)
-            let answer = if answersBool then Name.bool else Name.int
-                annotation = Can.Forall Map.empty (foldr (Can.TLambda . snd) (Can.TType ModuleName.basics answer []) cargs)
+            let annotation = Can.Forall Map.empty (foldr (Can.TLambda . snd) answer cargs)
             Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign (Env._home env) name annotation)) (map fst cargs)))
     Src.Call (A.At funcRegion (Src.Var Src.LowVar name)) args
       | Just (Env.Foreign home annotation) <- Map.lookup name (Env._vars env),
@@ -1872,17 +1871,23 @@ sequenceArity home name =
 
 -- | Whether a predicate's term is a sequence: a path of 'isSequence''s type,
 -- by the names its scope sees, or one of 'Predicate.sequenceFunctions' that
--- makes one (all but @getProven@).
+-- makes one (all but @getProven@), or a measure that answers one, folding
+-- an @Array@ (geng-lang @m4-lemmas.md@ §LM44).
 scopeSequence :: Scope -> Can.Expr -> Bool
 scopeSequence scope e@(Can.Expr _ _ expr) =
   case expr of
-    Can.Call (Can.Expr _ _ (Can.VarForeign home name _)) _ ->
-      Maybe.isJust (sequenceArity home name) && Name.toChars name /= "getProven"
+    Can.Call (Can.Expr _ _ (Can.VarForeign home name (Can.Forall _ tipe))) _ ->
+      (Maybe.isJust (sequenceArity home name) && Name.toChars name /= "getProven")
+        || (Maybe.isNothing (sequenceArity home name) && isSequence (finalType tipe))
     _ ->
       case root e of
         Just name | Seen t <- lookupName scope name -> maybe False isSequence (pathTypeIn (Map.singleton name t) e)
         _ -> False
   where
+    finalType t =
+      case t of
+        Can.TLambda _ result -> finalType result
+        _ -> t
     root (Can.Expr _ _ x) =
       case x of
         Can.VarLocal n -> Just n

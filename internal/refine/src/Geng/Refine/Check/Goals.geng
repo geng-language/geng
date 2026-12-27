@@ -1303,6 +1303,19 @@ gatherFrom index { sums, defined, readers, measureDefs, sequenceDefs } goal =
         reachedDefined =
             Array.keepIf (\a -> Dict.member a defined) atoms
 
+        sequenceHeld =
+            sequenceLemmas sequenceDefs atoms
+
+        -- an atom the sequences' lemmas name that the cone did not reach,
+        -- with what defines it: the length of a fold measure's sequence of
+        -- the array a push was put onto, what its fold starts from
+        -- (`m4-lemmas.md` §LM44)
+        sequenceDefined =
+            sequenceHeld
+                |> Array.foldl (\f acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (F.atoms f)) Dict.empty
+                |> Dict.keys
+                |> Array.keepIf (\a -> Dict.member a defined && Basics.not (Dict.member a grown.reached))
+
         -- the chosen parts in the order of their facts, and of each fact's
         -- conjuncts
         chosen =
@@ -1330,7 +1343,8 @@ gatherFrom index { sums, defined, readers, measureDefs, sequenceDefs } goal =
             ++ Array.mapAndKeepJust (\a -> Atom.foldAtomParts a |> Maybe.andThen (\parts -> Dict.get parts.measure measureDefs |> Maybe.andThen .fold |> Maybe.map (\fm -> foldBase fm parts.key))) atoms
             -- what sequences hold, of the equalities and reads reached
             -- (`m4-lemmas.md` §LM44)
-            ++ sequenceLemmas sequenceDefs atoms
+            ++ sequenceHeld
+            ++ Array.mapAndKeepJust definitionOf sequenceDefined
             ++ powLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
             ++ bigIntBitLemmas atoms (Array.mapAndFlatten formulaConstants ([ goal ] ++ Array.map .formula chosen))
     , facts =

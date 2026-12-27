@@ -617,11 +617,16 @@ keyDisplay state key =
             shown
 
         Nothing ->
-            when String.split "." (Width.strip key) is
-                [ only ] ->
+            when { fold = Atom.foldAtomParts key, parts = String.split "." (Width.strip key) } is
+                -- a fold measure's of an array, `flat xss` (`m4-lemmas.md`
+                -- §LM44), whose sequence is named by it
+                { fold = Just f } ->
+                    (String.split "." f.measure |> Array.last |> Maybe.withDefault f.measure) ++ " " ++ asArgument (keyDisplay state f.key)
+
+                { parts = [ only ] } ->
                     only
 
-                parts ->
+                { parts } ->
                     let
                         record =
                             Array.dropLast 1 parts |> String.join "."

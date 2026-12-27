@@ -2468,13 +2468,13 @@ measureRuleText rule =
     MeasureNotOwnType ->
       "A measure is declared in the module of the type it measures, a custom type or a record alias, so that what it says is known wherever that type is matched. Each of its arguments is such a type or an `Int`, or it takes one `Array` and folds it."
     MeasureAnswer ->
-      "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition."
+      "A measure answers an `Int`, which a refinement compares, or a `Bool`, which is a condition. One that folds an `Array` may answer a `Bytes` or an `Array` of integers, which a refinement compares with another by `==` or `/=`."
     MeasureTerm ->
       "A measure's body is one `when` over its argument whose every branch is a refinement's term or an `if` of them, or such a term over the argument itself: an `Int`, `True`, `False`, a name the pattern binds or its field, a measure applied to one, `not`, and the arithmetic and comparisons a refinement may use."
     MeasureRecursion ->
       "A measure may call itself, and the checker asks that its recursion end. One of an `Int` may call itself on any term, `twice (n - 1)`, and one of a custom type on a name its pattern binds, `size rest`, not on anything else. One of an `Array` is a fold, and its step does not call it."
     MeasureFold ->
-      "A measure of an `Array` is `Array.foldl` or `Array.foldr` of a lambda over the array it is given, from a term: `total xs = Array.foldl (\\x n -> n + x) 0 xs`. The lambda names the element and what the fold has made so far, and its body is a refinement's term over them, or an `if` of such terms."
+      "A measure of an `Array` is `Array.foldl` or `Array.foldr` of a lambda over the array it is given, from a term: `total xs = Array.foldl (\\x n -> n + x) 0 xs`. The lambda names the element and what the fold has made so far, and its body is a refinement's term over them, or an `if` of such terms. A fold to a `Bytes` or an `Array` of integers starts from `Bytes.empty` or `[]`, and its step is `Array.append`, `Array.pushLast`, `Bytes.fromUInt8s` or `Bytes.flatten` of two, of those names and their fields: `text runs = Array.foldl (\\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs`."
 
 -- | An exposing list as words to fill a line with: @(a,@ @b,@ @C(..))@.
 listed :: [String] -> [String]

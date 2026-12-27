@@ -50,11 +50,17 @@ checkDef home known operators def =
               -- a measure of an `Array`, `core`'s fold of it (geng-lang
               -- @m4-lemmas.md@ §LM43): what a fold answers, which the
               -- checker keeps wherever an array is built
+              -- An `Int`, or a sequence, `Bytes` or an `Array` of an
+              -- integer type, that the fold appends to (§LM44).
               do
-                if isBasics Name.int result
-                  then Result.ok ()
-                  else Result.throw (Error.MeasureBroken region name Error.MeasureAnswer)
-                checkFold home known operators name param body
+                toSequence <-
+                  if isBasics Name.int result
+                    then Result.ok False
+                    else
+                      if isSequenceType result
+                        then Result.ok True
+                        else Result.throw (Error.MeasureBroken region name Error.MeasureAnswer)
+                checkFold home known operators name toSequence param body
         Just params@(_ : _) ->
           do
             -- a measure of an `Int`, which no module declares, is a function
@@ -100,9 +106,12 @@ checkBody home known operators self ofInt params body =
 -- two names, the element and what the fold has made so far, over the
 -- measure's argument, from a term (geng-lang @m4-lemmas.md@ §LM43). The
 -- lambda's body is an arm over its two names, and calls no measure of the
--- module's that is the measure itself.
-checkFold :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Name.Name -> Can.Expr -> Result i w ()
-checkFold home known operators self param body@(Can.Expr _ bodyRegion _) =
+-- module's that is the measure itself. One that answers a sequence starts
+-- from the empty one, and its step is a sequence made of the two names
+-- (§LM44): @Array.append acc x@, @Array.pushLast x acc@ or @Bytes.flatten [
+-- acc, r.bytes ]@.
+checkFold :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Bool -> Name.Name -> Can.Expr -> Result i w ()
+checkFold home known operators self toSequence param body@(Can.Expr _ bodyRegion _) =
   case body of
     Can.Expr _ _ (Can.Call (Can.Expr _ _ (Can.VarForeign fnHome fnName _)) [step, start, Can.Expr _ _ (Can.VarLocal over)])
       | fnHome == ModuleName.array,
@@ -111,8 +120,13 @@ checkFold home known operators self param body@(Can.Expr _ bodyRegion _) =
           case step of
             Can.Expr _ _ (Can.Lambda [A.At _ (Can.PVar element), A.At _ (Can.PVar made)] stepBody) ->
               do
-                term home known operators self Set.empty start
-                armTerm home known operators self (Set.fromList [element, made]) stepBody
+                if toSequence
+                  then do
+                    emptySequence self start
+                    sequenceStep home known operators self (Set.fromList [element, made]) stepBody
+                  else do
+                    term home known operators self Set.empty start
+                    armTerm home known operators self (Set.fromList [element, made]) stepBody
                 case selfCall home self stepBody of
                   Just region -> Result.throw (Error.MeasureBroken region self Error.MeasureRecursion)
                   Nothing -> Result.ok ()
@@ -120,6 +134,33 @@ checkFold home known operators self param body@(Can.Expr _ bodyRegion _) =
               Result.throw (Error.MeasureBroken stepRegion self Error.MeasureFold)
     _ ->
       Result.throw (Error.MeasureBroken bodyRegion self Error.MeasureFold)
+
+-- | What a fold to a sequence starts from: @[]@ or @Bytes.empty@ (geng-lang
+-- @m4-lemmas.md@ §LM44).
+emptySequence :: Name.Name -> Can.Expr -> Result i w ()
+emptySequence self (Can.Expr _ region expression) =
+  case expression of
+    Can.Array [] -> Result.ok ()
+    Can.VarForeign h n _ | h == ModuleName.bytes && Name.toChars n == "empty" -> Result.ok ()
+    _ -> Result.throw (Error.MeasureBroken region self Error.MeasureFold)
+
+-- | A fold to a sequence's step: @core@'s @Array.append@, @Array.pushLast@,
+-- @Bytes.fromUInt8s@ and @Bytes.flatten@ of two, of the
+-- step's names and their fields, an element pushed any term (geng-lang
+-- @m4-lemmas.md@ §LM44).
+sequenceStep :: ModuleName.Canonical -> (ModuleName.Canonical -> Name.Name -> Bool) -> [String] -> Name.Name -> Set.Set Name.Name -> Can.Expr -> Result i w ()
+sequenceStep home known operators self locals expr@(Can.Expr _ region expression) =
+  case expression of
+    Can.Call (Can.Expr _ _ (Can.VarForeign h n _)) args
+      | h == ModuleName.array, Name.toChars n == "append", [a, b] <- args -> step a >> step b
+      | h == ModuleName.array, Name.toChars n == "pushLast", [x, a] <- args -> term home known operators self locals x >> step a
+      | h == ModuleName.bytes, Name.toChars n == "flatten", [Can.Expr _ _ (Can.Array [a, b])] <- args -> step a >> step b
+      | h == ModuleName.bytes, Name.toChars n == "fromUInt8s", [a] <- args -> step a
+    _
+      | isPath locals expr -> Result.ok ()
+      | otherwise -> Result.throw (Error.MeasureBroken region self Error.MeasureFold)
+  where
+    step = sequenceStep home known operators self locals
 
 -- | Where an expression calls the measure @self@ of @home@, if it does.
 selfCall :: ModuleName.Canonical -> Name.Name -> Can.Expr -> Maybe A.Region
@@ -235,6 +276,19 @@ measuresOwn home tipe =
     Can.TType typeHome _ _ -> typeHome == home
     Can.TAlias typeHome _ _ _ -> typeHome == home
     _ -> False
+
+-- | Whether a type is a sequence: @Bytes@, or an @Array@ of an integer type
+-- (geng-lang @m4-lemmas.md@ §LM44).
+isSequenceType :: Can.Type -> Bool
+isSequenceType tipe =
+  case tipe of
+    Can.TType home n [] -> home == ModuleName.bytes && Name.toChars n == "Bytes"
+    Can.TType home n [element] -> home == ModuleName.array && Name.toChars n == "Array" && isInteger element
+    Can.TAlias _ _ _ (Can.Filled _ inner) -> isSequenceType inner
+    Can.TAlias _ _ _ (Can.Holey _ inner) -> isSequenceType inner
+    _ -> False
+  where
+    isInteger t = any (`isBasics` t) (map Name.fromChars ["Int", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64", "BigInt"])
 
 -- | Whether a type is @core@'s @Array@ of anything, or an alias of one.
 isArray :: Can.Type -> Bool

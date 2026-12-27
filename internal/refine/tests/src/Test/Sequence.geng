@@ -168,6 +168,20 @@ suites =
                 , pure "a chain past readDepth is not" <| \_ ->
                     Expect.equal False (S.lemmas len (chain (S.readDepth + 2)) [ { seq = "s0", index = v "i" } ]).complete
                 ]
+            , group "a fold measure's step (m4-lemmas.md LM44)"
+                [ pure "Bytes.flatten of two Bytes is an append of Bytes" <| \_ ->
+                    let
+                        bytes k =
+                            Atom.seqName (Atom.SeqNamed { bytes = True, key = k })
+                    in
+                    Expect.equal True (Atom.seqIsBytes (Atom.seqName (Atom.SeqAppend { left = bytes "a", right = bytes "b" })))
+                , pure "an append of arrays is no Bytes" <| \_ ->
+                    let
+                        array k =
+                            Atom.seqName (Atom.SeqNamed { bytes = False, key = k })
+                    in
+                    Expect.equal False (Atom.seqIsBytes (Atom.seqName (Atom.SeqAppend { left = array "a", right = array "b" })))
+                ]
             ]
         }
     ]

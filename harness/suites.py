@@ -345,8 +345,9 @@ SUITES = [
     # `proofs` since §LM42: a binder named as a fold's turns is the checker's
     # (m4-lemmas.md). 335 since §LM44: `Test.Sequence`, 16, what a sequence
     # holds reduced to Omega; 342 with its step 2, an equality's atom defined
-    # both ways, seven; 344 with step 3, `pushFirst`'s reads, two.
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 344, "failed": 0})], beam=True, native=True),
+    # both ways, seven; 344 with step 3, `pushFirst`'s reads, two; 346 with
+    # step 4, an append's being `Bytes` or not, two.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 346, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

@@ -12,6 +12,8 @@ module Geng.Refine.Check.Values exposing
     , foldBase
     , foldKey
     , foldMeasuresOf
+    , foldSequence
+    , foldSequenceKey
     , freshIntKey
     , freshKey
     , freshKeyAs
@@ -734,10 +736,39 @@ userMeasureKey q type_ keys =
     intKeyFor type_ (Atom.userMeasureName (qualKey q) keys)
 
 
-{-| A fold measure's atom of the array `key` names (`m4-lemmas.md` §LM43). -}
+{-| A fold measure's atom of the array `key` names (`m4-lemmas.md` §LM43):
+of one that folds to a sequence (§LM44), the sequence's length, which
+`foldSequence` names. -}
 foldKey : FoldMeasure -> String -> String
 foldKey fm key =
-    userMeasureKey fm.measure fm.resultType [ key ]
+    when fm.sequence is
+        Just bytes ->
+            Atom.measureKey
+                (if bytes then
+                    "Bytes.length"
+
+                 else
+                    "Array.length"
+                )
+                (foldSequenceKey fm key)
+
+        Nothing ->
+            userMeasureKey fm.measure fm.resultType [ key ]
+
+
+{-| The key of a fold measure's sequence of the array `key` names
+(`m4-lemmas.md` §LM44): a container's, so that a predicate reads it as any
+sequence it names. -}
+foldSequenceKey : FoldMeasure -> String -> String
+foldSequenceKey fm key =
+    Atom.userMeasureName (qualKey fm.measure) [ key ]
+
+
+{-| A fold measure's sequence of the array `key` names, `Atom.seqName`'s
+(`m4-lemmas.md` §LM44). -}
+foldSequence : FoldMeasure -> String -> String
+foldSequence fm key =
+    Atom.seqName (Atom.SeqNamed { bytes = fm.sequence == Just True, key = foldSequenceKey fm key })
 
 
 {-| What a fold measure is of any array: what the fold starts from, when the

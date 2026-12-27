@@ -906,6 +906,31 @@ Array.pushLast 1 acc) [] xs` keeps `total acc == the turns`, so its
 `total` is `Array.length xs`. Of an array the checker does not see built,
 `Array.map`'s or a `filter`'s, nothing is known.
 
+A measure may also fold an array to a sequence, a `Bytes` or an `Array` of
+integers, from the empty one, by a step that appends to what the fold has
+made: `Array.append`, `Array.pushLast`, `Bytes.fromUInt8s`, or
+`Bytes.flatten` of two, since `core` has no `Bytes.append`. A predicate
+compares what it answers as any sequence (see "What a sequence holds"
+below):
+
+```geng
+@measure
+text : Array Run -> Bytes
+text runs =
+    Array.foldl (\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs
+
+
+-- proved: the run's bytes are the text
+textOne : (b : Bytes) -> (r : Array Run where text r == b)
+textOne b =
+    Array.pushLast { control = False, bytes = b } []
+```
+
+A push defines the new array's sequence as the step's of the old one's,
+and an empty array's is empty. `Bytes.length (text r)` is refused, as any
+measure of a call is; `Bytes.slice 0 (Bytes.length a) (text r) == a` says
+where `a` is.
+
 ### `Int` is 32 bits
 
 Where the program's `+` or `-` feeds a refined fact, the checker must also

@@ -29,13 +29,14 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom
 import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, know, qualKey)
 import Geng.Refine.Check.Ops exposing (measureCallAtom)
-import Geng.Refine.Check.Predicate exposing (isPlainCtor, nameBitCalls, pathValue, patternMatch, predicate, simplify, term)
+import Geng.Refine.Check.Predicate exposing (isPlainCtor, nameBitCalls, pathValue, patternMatch, predicate, seqTerm, simplify, term)
 import Geng.Refine.Check.Show exposing (callShown, pathShown, tagShown)
 import Geng.Refine.Check.Types exposing (FoldMeasure, Identity(..), Integral(..), Kind(..), MeasureDef, MeasureDefined, Operation(..), State, SumUse(..), Unfolding, Value(..))
-import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, fieldValue, foldBase, foldKey, knowElements, userMeasureKey, valueKeys)
+import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, fieldValue, foldBase, foldKey, foldSequence, foldSequenceKey, knowElements, userMeasureKey, valueKeys)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Sequence as Sequence
 
 
 {-| What an element refinement says of the elements of `container`: its
@@ -508,10 +509,19 @@ foldMeasure acc fm arg e inside =
 
                 key =
                     foldKey fm k
+
+                -- a sequence's is the sequence, its length `key` (§LM44)
+                value =
+                    when fm.sequence is
+                        Just _ ->
+                            VContainer (foldSequenceKey fm k)
+
+                        Nothing ->
+                            VInt (Lin.variable key)
             in
             { expr = { e | node = EVar name }
             , acc =
-                { names = Dict.set name (VInt (Lin.variable key)) acc.names
+                { names = Dict.set name value acc.names
                 , defined = Array.pushLast { key = key, formula = foldBase fm k, origin = "from the measure `" ++ fm.measure.name ++ "`", shown = fm.measure.name ++ " " ++ pathShown arg } acc.defined
                 , count = acc.count + 1
                 }
@@ -555,26 +565,67 @@ foldPushed atLast value onto key measures shownOnto state =
                     step =
                         { params = [ fm.element, fm.made ], body = fm.step, recursive = False, atomic = False, fold = Nothing }
                 in
-                when measureValue st.measureDefs [ qualKey fm.measure ] fm.measure step [ value, VInt (Lin.variable ontoAtom) ] fm.resultType shown [] (Just resultAtom) is
-                    Just measured ->
-                        let
-                            stepFacts =
-                                Array.keepIf (\d -> d.key == resultAtom) measured.defined |> Array.map .formula
-                        in
-                        if Array.isEmpty stepFacts then
-                            withOnto
-
-                        else
-                            define resultAtom (F.all (stepFacts ++ [ foldBase fm key ])) origin withOnto
+                when fm.sequence is
+                    Just bytes ->
+                        sequencePushed fm bytes value onto key withOnto
 
                     Nothing ->
-                        withOnto
+                        foldStepped fm step value key ontoAtom resultAtom shown origin withOnto
 
             else
                 st
         )
         state
         measures
+
+
+{-| An `Int` fold measure's step at an element put at an end: the measure of
+the new array the step's of the element and the old one's
+(`m4-lemmas.md` §LM43). -}
+foldStepped : FoldMeasure -> MeasureDef -> Value -> String -> String -> String -> String -> String -> State -> State
+foldStepped fm step value key ontoAtom resultAtom shown origin withOnto =
+    when measureValue withOnto.measureDefs [ qualKey fm.measure ] fm.measure step [ value, VInt (Lin.variable ontoAtom) ] fm.resultType shown [] (Just resultAtom) is
+        Just measured ->
+            let
+                stepFacts =
+                    Array.keepIf (\d -> d.key == resultAtom) measured.defined |> Array.map .formula
+            in
+            if Array.isEmpty stepFacts then
+                withOnto
+
+            else
+                define resultAtom (F.all (stepFacts ++ [ foldBase fm key ])) origin withOnto
+
+        Nothing ->
+            withOnto
+
+
+{-| A fold to a sequence's step at an element put at an end
+(`m4-lemmas.md` §LM44): the new array's sequence is the one the step makes
+of the element and the old array's, `Sequence.Same` with it, whose
+definitions give its length and its reads. A step the checker cannot read
+as a sequence leaves it what any array's is.
+-}
+sequencePushed : FoldMeasure -> Bool -> Value -> String -> String -> State -> State
+sequencePushed fm bytes value onto key withOnto =
+    let
+        names =
+            Dict.empty
+                |> Dict.set fm.element value
+                |> Dict.set fm.made (VContainer (foldSequenceKey fm onto))
+
+        made =
+            foldSequence fm key
+    in
+    when seqTerm names bytes fm.step is
+        Just stepped ->
+            { withOnto | sequenceDefs = withOnto.sequenceDefs ++ Sequence.defsOfName stepped ++ [ Sequence.Same { made = made, from = stepped } ] }
+                -- the old array's base filed with the new one's, where a
+                -- question about the new one reaches it
+                |> define (foldKey fm key) (F.all [ foldBase fm key, foldBase fm onto ]) ("from the measure `" ++ fm.measure.name ++ "`")
+
+        Nothing ->
+            withOnto
 
 
 plainMeasure : Dict String MeasureDef -> Array String -> Unfolding -> Core.QualName -> MeasureDef -> Expr -> Expr -> { expr : Expr, acc : Unfolding } -> { expr : Expr, acc : Unfolding }

@@ -7,6 +7,7 @@ module Geng.Refine.Check.Predicate exposing
     , patternMatch
     , predicate
     , predicateOver
+    , seqTerm
     , simplify
     , term
     )
@@ -26,7 +27,7 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (heldToType, isMeasure, isProduct, measureKey)
 import Geng.Refine.Bits as Bits
 import Geng.Refine.Check.Arith exposing (multiply, remainder, retypeLin, truncatedQuotient, wideLiteral)
-import Geng.Refine.Check.Facts exposing (headOf, isCore, isJust, isTruth)
+import Geng.Refine.Check.Facts exposing (headOf, isCore, isJust, isTruth, stripTypes)
 import Geng.Refine.Check.Ops exposing (bigTest, equivalent, nameCall, numMethod, operation, pureCallAtom)
 import Geng.Refine.Check.Types exposing (Identity(..), Integral(..), Kind(..), Operation(..), State, SumUse(..), TagName, Value(..))
 import Geng.Refine.Check.Values exposing (boolAtom, containerKey, containerOrInt, customAt, customPart, fieldValue, keysOf, lazyValue, memberFormula, memberIdentity, payloadOf, recordPart, widthOf)
@@ -664,6 +665,20 @@ seqTerm names bytes e =
 
                 { m = "Bytes", f = "fromUInt8s", args = [ a ] } ->
                     seqTerm names False a |> Maybe.map (\from -> Atom.SeqOf { from = from })
+
+                -- two `Bytes` joined, a fold measure's step's (§LM44)
+                { m = "Bytes", f = "flatten", args = [ pieces ] } ->
+                    when (stripTypes pieces).node is
+                        EArray { items = [ a, b ] } ->
+                            when { left = seqTerm names True a, right = seqTerm names True b } is
+                                { left = Just left, right = Just right } ->
+                                    Just (Atom.SeqAppend { left = left, right = right })
+
+                                _ ->
+                                    Nothing
+
+                        _ ->
+                            Nothing
 
                 _ ->
                     Nothing

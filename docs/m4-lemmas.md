@@ -2521,7 +2521,9 @@ element, which a sum does not say.
 ## LM44 · Content: what an array or bytes hold, element by element
 
 A plan, 2026-12-26, its first step's solver layer (below, **Built
-first**) and its second step, the predicate's side (**Built second**). §LM42 and §LM43 count: how many
+first**) and its second step, the predicate's side (**Built second**), a fold's
+element (**Built third**) and measures that fold to a sequence (**Built
+fourth**). §LM42 and §LM43 count: how many
 elements, and a sum over them. TK3.4 asks what they are, in order.
 `deliver27 (sendBytesPlain b) == b` is a fact about every byte tmux
 writes, and a count says nothing about which.
@@ -2777,6 +2779,63 @@ accumulator's prefix:
   the other gates of `gates.py` (`run` on every target, `native`, `beam`,
   `suites`, `simulation` and the rest), which this step's change to the
   checker alone does not reach.
+
+**Built fourth: step 4, measures that fold to a sequence.** §LM43's
+measure of an `Array` may answer a `Bytes` or an `Array` of integers:
+- **What is allowed** (`Canonicalize.Measure.checkFold`): a fold from the
+  empty sequence, `[]` or `Bytes.empty`, whose step is `Array.append`,
+  `Array.pushLast`, `Bytes.fromUInt8s` or `Bytes.flatten` of two, of the
+  step's names and their fields. `core` has no `Bytes.append`, and
+  `Bytes.flatten [ acc, r.bytes ]` is the one `core` writes. Anything
+  else is `NOT A MEASURE`, at the start or the step
+  (`reject/measure-fold-sequence`, `reject/measure-step-sequence`), and
+  `reject/measure-answer` and `measure-fold` are recorded again for the
+  texts that say so.
+- **The predicate's side.** The environment keeps each measure's answer as
+  a type, not whether it is a `Bool` (`Env._measures`), so a module's own
+  measure's call is typed as it answers, and `scopeSequence` takes a call
+  of a measure that answers a sequence for one: `flat r ==
+  Array.append (flat xss) ys` is a sequence's equality. A measure of such
+  a call, `Bytes.length (text r)`, stays refused, as any measure of a call
+  is.
+- **The atom.** A fold measure's sequence of the array `k` is the named
+  sequence `s[a/u:<measure>@k]` (`Values.foldSequence`), whose length is
+  the fold atom (`foldKey`), from 0: `foldBase` says an empty array's is
+  empty, as §LM43's says its sum is the start.
+- **A push** (`Invariants.sequencePushed`) reads the step as a predicate's
+  sequence term, the element its value and what the fold has made the old
+  array's sequence, and defines the new one `Same` as it. `Bytes.flatten`
+  of two is `Atom.SeqAppend`, of `Bytes` when its first part is.
+- **The cone** keeps the definitions of atoms that only the sequences'
+  lemmas name (`Goals.gatherFrom`'s `sequenceDefined`): the old array's
+  measure's length, which the goal does not name and its base fixes.
+- **Shown.** A fold measure's key is shown as code writes it, `flat xss`,
+  in a model and a sequence (`Show.keyDisplay`).
+- **Not built.** A fold to a sequence through a loop's turns: no candidate
+  names the measure of an accumulator against a prefix of what is folded,
+  which step 5 needs. A step under an `if`. `pushFirst` and `foldr` of
+  such a measure.
+
+**Measured, step 4** (`refine/fold-sequence`, 8 goals):
+- proved: a push's flattening the old one's and the element appended;
+  one pushed onto the empty array, the element; through two calls of the
+  first; an empty array's `text` empty; one run's `text` its bytes; of
+  two runs, the first's bytes first;
+- refuted: a push's flattening the old one's, at `flat xss` empty and
+  the new one's of length 1;
+- undecided: two runs' `text` the first's bytes, false where the second
+  run's are not empty, its reads not ending within the bounds;
+- the refine suite 346/346, `Test.Sequence` 27, an append's being `Bytes`
+  or not;
+- the gates, on the dev copy: refine 156/156 (969 s), oracle 140/140
+  with 19,516 questions (495 s), docs 64/64, fmt 272 items with no Core
+  changed, run-hs 444 pass and 57 skip of 501 with the two new reject
+  cases, cabal 571 examples with no failure; no other recording moved
+  beyond `reject/measure-answer` and `reject/measure-fold`, whose rules'
+  texts grew. Not run: the other gates of `gates.py` (`run` on the other
+  targets, `native`, `beam`, `suites`, `simulation` and the rest). The
+  canonicalizer's change reaches only measures, which emit no code, and
+  run-hs holds their reject cases.
 
 - **Dbee28 · Content is the checker's own reasoning, reduced to Omega.**
   Gilbert's, 2026-12-26. Z3 checks it in the oracle gate and is never

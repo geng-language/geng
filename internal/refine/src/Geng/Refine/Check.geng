@@ -84,7 +84,7 @@ import Geng.Refine.Atom
 import Geng.Refine.Check.Arith
 import Geng.Refine.Check.Calls exposing (stripLambda)
 import Geng.Refine.Check.Elements exposing (Asked(..), askedAt, hasPredicate)
-import Geng.Refine.Check.Facts exposing (binderKey, headOf, newGoal, qualKey, spanText, stripTypes)
+import Geng.Refine.Check.Facts exposing (binderKey, headOf, isCore, newGoal, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
 import Geng.Refine.Check.Lemmas exposing (misused)
@@ -95,7 +95,7 @@ import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
 import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
 import Geng.Refine.Check.Types exposing (Constant, CtorContract, FoldMeasure, MeasureDef, Operation(..), PrimWrapper, Walker(..))
-import Geng.Refine.Check.Values exposing (measureNames)
+import Geng.Refine.Check.Values exposing (measureNames, widthOf)
 import Geng.Refine.Check.Walk exposing (definition, emptyEnv, emptyState, eval)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), Query, TypeInvariant, aboutText)
@@ -655,11 +655,18 @@ foldMeasureOf prims q lam =
                             , element = element.name
                             , made = made.name
                             , step = stepLam.body
-                            , start = Geng.Refine.Check.Predicate.term Dict.empty start
+                            , start =
+                                -- a sequence's from empty, its length 0 (§LM44)
+                                if Maybe.isJust (sequenceOf lam.body.type_) then
+                                    Just (Lin.fromInt 0)
+
+                                else
+                                    Geng.Refine.Check.Predicate.term Dict.empty start
                             , left = f.name == "foldl"
                             , elementType = elementType
                             , resultType = lam.body.type_
                             , additive = additiveStep prims made.name stepLam.body
+                            , sequence = sequenceOf lam.body.type_
                             }
 
                     else
@@ -667,6 +674,30 @@ foldMeasureOf prims q lam =
 
                 _ ->
                     Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Whether a fold measure's answer is a sequence (`m4-lemmas.md` §LM44): a
+`Bytes`, `Just True`, or an `Array` of an integer type, `Just False`.
+-}
+sequenceOf : Core.Type -> Maybe Bool
+sequenceOf type_ =
+    when type_ is
+        Core.TCon { name, args = [] } ->
+            if isCore "Bytes" "Bytes" name then
+                Just True
+
+            else
+                Nothing
+
+        Core.TCon { name, args = [ element ] } ->
+            if isCore "Array" "Array" name && Maybe.isJust (widthOf element) then
+                Just False
+
+            else
+                Nothing
 
         _ ->
             Nothing
