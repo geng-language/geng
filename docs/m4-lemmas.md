@@ -2882,7 +2882,8 @@ and merges are disjunctions: at `branchBudget` 1024 it stops undecided,
 and at 65536 it did not prove the probe in 9 minutes. What would decide
 it is a solver that learns from a refuted branch which choices made it,
 clause learning over the Omega tests, or questions split so each is
-small; neither is built. The `Bytes` form needs more:
+small; the first is built in §LM45, which proves it. The `Bytes` form
+needs more:
 `Bytes.flatten [ a, b ]` in a predicate, and `Bytes.length` of a
 measure's call, are refused.
 
@@ -2919,6 +2920,67 @@ measure's call, are refused.
   `getProven` in predicates, and measures that fold to a sequence (step
   4). `==` of two sequences is a `Bool` atom of its own, defined both ways
   (step 2, below), so that no goal is rewritten for it.
+
+## LM45 · The solver learns which choices a failed branch failed by
+
+§LM44's step 5 stopped at `runsOf`'s loop step: Z3 found the checker's
+question unsat, and the checker's solver did not, at a budget of 1024 tests
+or of 65536. `Formula.decide` splits the `or`s the Omega test's values
+break, one at a time, each alternative under the ones before, and a branch
+that failed said only that it failed. A failure that does not depend on the
+last `or` split was found again under each of its alternatives, and under
+each alternative of every `or` split before it: the appends', slices' and
+merges' lemmas are `or`s, and a question with a dozen of them that its
+contradiction does not need walked their combinations.
+
+- **Dbee30 · The solver learns from a failed branch.** Gilbert's,
+  2026-12-27, of three ways on: clause learning in the solver, splitting
+  the step's question by branch, or step 6. It stays the checker's own,
+  inside Geng (Dbee28).
+
+**Built** (`Formula.decide`, `test`, `conflict`, `contradicts`):
+- **Which choices.** Each branch knows its path, the alternatives chosen
+  above it. When it fails, `conflict` leaves each choice out in turn, from
+  the last, and keeps it out where the rest still contradict the start, by
+  propagation or one Omega test with no split (`contradicts`). What is left
+  is the branch's core. A test the budget does not allow leaves a choice
+  in, which is sound: any set of choices that contradicts is one.
+- **Backjumping.** When the core of a branch does not hold the alternative
+  just tried, every other alternative of that `or` fails by the same
+  choices, and the `or` fails at once with that core, untried. When it
+  does, the `or`'s core is its alternatives' cores without them.
+- **Learning.** A core of at most `learnedLength`, 6, choices is learned as
+  the `or` of their negations, which follows from the start alone; the
+  latest `learnedMost`, 64, are kept, and the `or`s split after it are
+  tried with them. They go before the problem's own `or`s, so that a split
+  takes those first and the search's order is what it was.
+- **Propagation reads an inequality** (`knownOf`, `settle`): an alternative
+  `l >= 0` that the comparisons hold is true, and one whose negation, `-l -
+  1 >= 0`, they hold is false, so a learned clause whose choices are on the
+  path settles with no test.
+
+**Measured:**
+- `refine/sequence-sources`' `runsOf` is proved: the loop's invariant
+  adds the contents candidate, `items acc.runs ++ acc.text ==
+  Array.slice 0 (the turns) xs`, inferred, and the result follows, at the
+  budget of 1024 tests. The case alone takes 88 s, 25 s before. Its comment
+  and recording say so; no other case moved.
+- `Test.Formula` gains one: twelve `or`s a contradiction does not need,
+  each broken by the first values, put after the one it does, is proved in
+  at most 100 tests, where the old search answered undecided. The chain of
+  60 names of §WR18 takes 5 tests, not 4, the core's test; its bound is 6.
+  The refine suite is 352/352.
+- the gates: refine 157/157 in 1160 s (1028 s at step 5); oracle 141/141,
+  19,587 questions against Z3, in 596 s; suite-refine 352/352; docs 71/71;
+  fmt 277 items with no Core changed; run on geng-hs 454 pass, 60 skip of
+  514; the compiler's cabal tests 571 examples, 0 failures. The rest are
+  not run here: the change is the checker's solver alone, and no other
+  gate reads it.
+
+What it does not do: a core is found by leaving choices out one at a time,
+a test each, where an Omega test that named the comparisons it used would
+give it at once; and a learned clause is read only by propagation's
+syntactic match, not as a comparison the Omega test takes.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

@@ -31,8 +31,11 @@ To decide one, negation is pushed down to the comparisons, where it is
 exact over the integers (`not (a < b)` is `a >= b`). The comparisons go to
 the Omega test (§RF9.2, `Geng.Refine.Omega`), and an `or`, or a `/=` as the
 `or` of `<` and `>`, is split only when the values the test gives break it,
-one branch at a time, each branch put to the test again. More tests than
-`branchBudget` answer undecided, as a grey shadow past its budget does.
+one branch at a time, each branch put to the test again. A branch that
+fails says which choices it failed by, so an `or` the failure does not
+depend on is not tried again, and what those choices cannot all be is
+learned as an `or` of its own (geng-lang `m4-lemmas.md` §LM45). More tests
+than `branchBudget` answer undecided, as a grey shadow past its budget does.
 
 @docs Formula, lt, le, gt, ge, eq, ne, all, any, not
 @docs Verdict, valid, validCounted, satisfiable, branchBudget
@@ -261,7 +264,7 @@ satisfiableCounted fs =
         Just { conj, ors } ->
             let
                 decided =
-                    decide conj ors branchBudget
+                    decide { conj = conj, ors = ors } [] [] conj ors branchBudget
             in
             { answer = decided.answer, tests = branchBudget - decided.left }
 
@@ -385,75 +388,238 @@ gather fs start =
         fs
 
 
-{-| The comparisons `conj` with the `or`s `ors`: the comparisons alone go to
-the Omega test, and when the values it gives meet every `or` as well, those
-values are the answer. Otherwise the last `or` they break is split, each
-alternative tried in order with the rest, and each try is one more of the
-`left` tests. A split is made only where the values so far break an `or`,
-so a problem whose `or`s its comparisons already settle is one test, where
-splitting each `or` in turn walked every combination of them and a goal
-with twelve ran past the budget (`m4-refine-t1.md` TO19.3). The last is the
-goal's negation, put after the hypotheses, and then the `or`s a split
-brought: splitting the goal first is what a proof needs, where the first
-`or` broken was a hypothesis the goal may not depend on.
+{-| What a search started from: the comparisons and the `or`s of the problem
+itself, before any split. Every clause it learns follows from them. -}
+type alias Start =
+    { conj : Conjunction, ors : Array (Array Formula) }
+
+
+{-| A branch's answer and the tests left; where it is `Unsat`, `core` is the
+positions on its path of the choices it depends on, and `learned` the
+clauses it learned on the way, each an `or` that follows from the start.
 -}
-decide : Conjunction -> Array (Array Formula) -> Int -> { answer : Answer, left : Int }
-decide conj0 ors0 left =
+type alias Outcome =
+    { answer : Answer, left : Int, core : Array Int, learned : Array (Array Formula) }
+
+
+{-| The longest clause learned, and the most kept: a short clause settles
+an `or` that propagation reads, where a long one is rarely met again. -}
+learnedLength : Int
+learnedLength =
+    6
+
+
+learnedMost : Int
+learnedMost =
+    64
+
+
+{-| The comparisons `conj` with the `or`s `ors`, reached by the choices
+`path` from `start`: the comparisons alone go to the Omega test, and when
+the values it gives meet every `or` as well, those values are the answer.
+Otherwise the last `or` they break is split, each alternative tried in order
+with the rest, and each try is one more of the `left` tests. A split is made
+only where the values so far break an `or`, so a problem whose `or`s its
+comparisons already settle is one test, where splitting each `or` in turn
+walked every combination of them and a goal with twelve ran past the budget
+(`m4-refine-t1.md` TO19.3). The last is the goal's negation, put after the
+hypotheses, and then the `or`s a split brought: splitting the goal first is
+what a proof needs, where the first `or` broken was a hypothesis the goal
+may not depend on.
+
+A branch that fails says which of the choices on its path it failed by
+(`conflict`): when that is not the alternative just tried, every other
+alternative of that `or` fails by the same choices, and they are not tried,
+the `or` failing at once with them. What the failed choices cannot all be
+is learned as a clause, the `or` of their negations, and the `or`s after it
+are tried with it, where propagation settles it (geng-lang `m4-lemmas.md`
+§LM45). `learned` is what was learned before this branch, which `conflict`
+reads.
+-}
+decide : Start -> Array (Array Formula) -> Array Formula -> Conjunction -> Array (Array Formula) -> Int -> Outcome
+decide start learned path conj0 ors0 left =
     if left <= 0 then
-        { answer = Unknown Splits, left = 0 }
+        { answer = Unknown Splits, left = 0, core = [], learned = [] }
 
     else
         when propagate conj0 ors0 is
             Nothing ->
-                { answer = Unsat, left = left }
+                conflict start learned path left
 
             Just settled ->
-                test settled.conj settled.ors left
+                test start learned path settled.conj settled.ors left
 
 
 {-| `decide`'s one Omega test, and the split that follows when its values
 break an `or`. -}
-test : Conjunction -> Array (Array Formula) -> Int -> { answer : Answer, left : Int }
-test conj ors left =
+test : Start -> Array (Array Formula) -> Array Formula -> Conjunction -> Array (Array Formula) -> Int -> Outcome
+test start learned path conj ors left =
     when Omega.satisfiable conj.eqs conj.ineqs is
         Sat m ->
             when Array.findLast (\alternatives -> Basics.not (Array.any (holds m) alternatives)) ors is
                 Nothing ->
-                    { answer = Sat m, left = left - 1 }
+                    { answer = Sat m, left = left - 1, core = [], learned = [] }
 
                 Just { index, value } ->
                     let
                         rest =
                             Array.takeFirst index ors ++ Array.dropFirst (index + 1) ors
+
+                        -- the position on the path of the choice made here
+                        here =
+                            Array.length path
+
+                        tryOne alternative acc =
+                            if acc.done then
+                                acc
+
+                            else
+                                let
+                                    so =
+                                        acc.outcome
+
+                                    known =
+                                        learned ++ so.learned
+
+                                    chosen =
+                                        Array.pushLast alternative path
+
+                                    tried =
+                                        -- the clauses learned go first, so
+                                        -- that a split takes the problem's
+                                        -- own `or`s before them
+                                        when gather [ alternative ] { conj = conj, ors = so.learned ++ rest } is
+                                            Nothing ->
+                                                conflict start known chosen so.left
+
+                                            Just next ->
+                                                decide start known chosen next.conj next.ors so.left
+
+                                    learnedNow =
+                                        capped (so.learned ++ tried.learned)
+                                in
+                                when tried.answer is
+                                    Unsat ->
+                                        if Array.member here tried.core then
+                                            { done = False
+                                            , outcome =
+                                                { answer = Unsat
+                                                , left = tried.left
+                                                , core = union so.core (Array.keepIf (\i -> i /= here) tried.core)
+                                                , learned = learnedNow
+                                                }
+                                            }
+
+                                        else
+                                            -- the failure is not this
+                                            -- choice's: the others fail by it
+                                            { done = True, outcome = { tried | learned = learnedNow } }
+
+                                    _ ->
+                                        { done = True, outcome = tried }
                     in
-                    Array.foldl
-                        (\alternative acc ->
-                            when acc.answer is
-                                Sat _ ->
-                                    acc
+                    (Array.foldl tryOne { done = False, outcome = { answer = Unsat, left = left - 1, core = [], learned = [] } } value).outcome
 
-                                _ ->
-                                    when gather [ alternative ] { conj = conj, ors = rest } is
-                                        Nothing ->
-                                            acc
-
-                                        Just next ->
-                                            let
-                                                tried =
-                                                    decide next.conj next.ors acc.left
-                                            in
-                                            when tried.answer is
-                                                Unsat ->
-                                                    { answer = acc.answer, left = tried.left }
-
-                                                _ ->
-                                                    tried
-                        )
-                        { answer = Unsat, left = left - 1 }
-                        value
+        Unsat ->
+            conflict start learned path (left - 1)
 
         other ->
-            { answer = other, left = left - 1 }
+            { answer = other, left = left - 1, core = [], learned = [] }
+
+
+{-| A path whose choices contradict the start: the fewest of them that still
+do, found by leaving each out in turn from the last, kept out where the rest
+still contradict, one test each while `left` lasts, and, when they are few,
+the clause that says they cannot all hold. Any set of the choices that
+contradicts is a sound answer, the whole path among them, so a test the
+budget does not allow leaves a choice in.
+-}
+conflict : Start -> Array (Array Formula) -> Array Formula -> Int -> Outcome
+conflict start learned path left =
+    let
+        everything =
+            Array.range 0 (Array.length path - 1)
+
+        chosen indices =
+            Array.mapAndKeepJust (\i -> Array.get i path) indices
+
+        shrunk =
+            Array.foldr
+                (\i acc ->
+                    if acc.left <= 0 then
+                        acc
+
+                    else
+                        let
+                            without =
+                                Array.keepIf (\j -> j /= i) acc.core
+                        in
+                        if contradicts start learned (chosen without) then
+                            { core = without, left = acc.left - 1 }
+
+                        else
+                            { core = acc.core, left = acc.left - 1 }
+                )
+                { core = everything, left = left }
+                everything
+
+        clause =
+            if Array.isEmpty shrunk.core || Array.length shrunk.core > learnedLength then
+                []
+
+            else
+                [ Array.map (normal False) (chosen shrunk.core) ]
+    in
+    { answer = Unsat, left = shrunk.left, core = shrunk.core, learned = clause }
+
+
+{-| Whether the choices `lits` contradict the start and what was learned,
+as one test settles it: by propagation, or by the Omega test of the
+comparisons that are left, with no split. Adding a choice only adds to what
+contradicts, so leaving one out is sound wherever this says the rest do.
+-}
+contradicts : Start -> Array (Array Formula) -> Array Formula -> Bool
+contradicts start learned lits =
+    when gather lits { conj = start.conj, ors = learned ++ start.ors } is
+        Nothing ->
+            True
+
+        Just g ->
+            when propagate g.conj g.ors is
+                Nothing ->
+                    True
+
+                Just p ->
+                    when Omega.satisfiable p.conj.eqs p.conj.ineqs is
+                        Unsat ->
+                            True
+
+                        _ ->
+                            False
+
+
+union : Array Int -> Array Int -> Array Int
+union a b =
+    Array.foldl
+        (\i acc ->
+            if Array.member i acc then
+                acc
+
+            else
+                Array.pushLast i acc
+        )
+        a
+        b
+
+
+{-| The clauses learned, the latest `learnedMost` of them. -}
+capped : Array (Array Formula) -> Array (Array Formula)
+capped clauses =
+    if Array.length clauses > learnedMost then
+        Array.dropFirst (Array.length clauses - learnedMost) clauses
+
+    else
+        clauses
 
 
 {-| Whether `f` holds for the values `m`, a name `m` leaves out being 0: what
@@ -528,11 +694,13 @@ type alias Known =
     { values : Dict String BigInt
     , zero : Dict String {}
     , nonzero : Dict String {}
+    , atLeastZero : Dict String {}
     }
 
 
 {-| What `conj` says outright: each form it has equal to 0 or not 0, either
-way round, and each name an equality of that name alone fixes. -}
+way round, each it has at least 0, and each name an equality of that name
+alone fixes. -}
 knownOf : Conjunction -> Known
 knownOf conj =
     let
@@ -569,6 +737,7 @@ knownOf conj =
     { values = Array.foldl fixed Dict.empty conj.eqs
     , zero = Array.foldl both Dict.empty conj.eqs
     , nonzero = Array.foldl both Dict.empty conj.nonzero
+    , atLeastZero = Array.foldl (\l acc -> Dict.set (Lin.toString l) {} acc) Dict.empty conj.ineqs
     }
 
 
@@ -597,8 +766,12 @@ settle known f =
                     Truth (Basics.not (BigInt.isNegative v))
 
                 Nothing ->
-                    if isZero l then
+                    if isZero l || Dict.member (Lin.toString l) known.atLeastZero then
                         Truth True
+
+                    else if Dict.member (Lin.toString (Lin.sub (Lin.negate l) (Lin.fromInt 1))) known.atLeastZero then
+                        -- `conj` holds its negation, `-l - 1 >= 0`
+                        Truth False
 
                     else
                         f

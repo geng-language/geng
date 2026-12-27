@@ -110,7 +110,24 @@ suites =
                         asked =
                             F.validCounted hypotheses (F.ge (name 59) zero)
                     in
-                    Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 4 }
+                    -- five since m4-lemmas.md LM45: a failed branch's
+                    -- choices are shrunk, a test each
+                    Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 6 }
+                , pure "twelve ors a failure does not depend on are split once, not under each other (m4-lemmas.md LM45)" <| \_ ->
+                    let
+                        -- each a /= 0, which the first values, 0, break
+                        apart i =
+                            F.any [ F.ge (v ("a" ++ String.fromInt i)) (n 1), F.le (v ("a" ++ String.fromInt i)) (n -1) ]
+
+                        -- split last, under every one of the others: y is
+                        -- within 3 of 0 and at least 5 from it
+                        hypotheses =
+                            [ F.ge y (n -3), F.le y (n 3), F.any [ F.ge y (n 5), F.le y (n -5) ] ] ++ Array.map apart (Array.range 1 12)
+
+                        asked =
+                            F.validCounted hypotheses (F.Truth False)
+                    in
+                    Expect.equal { verdict = "proved", few = True } { verdict = verdictText asked.verdict, few = asked.tests <= 100 }
                 , pure "a name its own bounds alone hold takes the value nearest 0" <| \_ ->
                     when
                         F.satisfiable
