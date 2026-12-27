@@ -24,6 +24,14 @@ Each release's notes, with what it adds and what it breaks, are in
 - A `let` without arguments whose right side may write in place or call
   `Debug.log` has one type, so it runs once on every target (the effect
   restriction). A program that used such a value at two types is refused.
+- Fixed: a crashed compiler backend is reported as a crash, with its signal,
+  and not as a refused program.
+- Fixed: messages that named `geng diff` and `geng bump` name `geng package
+  diff` and `geng package bump`.
+- Fixed: a source map holds each source's text exactly, past ASCII too, and
+  credits code inlined or specialized from another module to that module's
+  lines; a module of a project's own with a standard module's name is a source
+  of its own. A JSON report or source map escapes a control character.
 
 ## 0.1.0
 

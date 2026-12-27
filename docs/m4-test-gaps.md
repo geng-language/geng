@@ -272,3 +272,64 @@ With `geng docs` put back, the check fails and names `Own.geng:88`.
 
 Gates: `docs.py -f help` 12 of 12, `refine.py -f semver` 11 of 11,
 `own.py -f semver` 4 of 4.
+
+### TG6.3 · P12: what the compiler writes for other programs, read back strictly (2026-12-27, on gmktec7)
+
+A twenty-second gate, `outputs` (`harness/outputs.py`, `harness/README.md`).
+It builds every accept case on `geng-hs` with `--sourcemaps` and reads the
+map the way a debugger does. The map must be base64 of UTF-8 and strict JSON
+with no lone surrogate. It must be version 3, with one `sourcesContent` per
+source, and each source's text must be its file's, byte for byte. Every
+mapping must be well-formed VLQ and fall inside its source's lines. The gate
+also builds every reject case with `--report=json` and parses standard error
+as strict JSON. `accept/source-text-past-ascii` is the odd input: names,
+strings and comments past ASCII, a character past the BMP, and a tab, BEL, US
+and DEL in a comment. `run` holds it on all 23 targets.
+
+Its first run on `main` found five faults beyond the gate's own:
+- **Bug 9's escape and bug 10's encoding, not yet on `main`.** A control
+  character went into JSON as itself (`string-raw-controls`'s map), and
+  `sourcesContent` had each character past ASCII encoded twice (`₃₂` as
+  `â\x82\x83â\x82\x82`). Both now carry `0.1_fixes`'s fixes, in its words
+  (`Json/Encode.hs`, `Make.hs`'s `gatherSources`).
+- **Positions credited to the wrong module.** This fault is new. `0.1_fixes`
+  has the same code, for it and for the next three, and none is fixed there.
+  The JS backend took every mapping's module from the definition being
+  generated. Code that Inline or FoldSpec copied in from
+  `core` was credited to the caller, at `core`'s line numbers. In
+  `string-join-sized`, `Case.foldlHelp$q101` mapped to line 293 of a
+  89-line `Case`. Node's own `SourceMap` agreed: 448 of 44,942 sampled
+  positions were past the end of their source. The file tables those passes
+  keep now reach the backend (`Program._progFiles`). Each node's module is
+  its span's file, read in its definition's table.
+- **The same, through Specialize.** A copy lives in the generic binding's
+  module, but a witness built at the call site (§G38) kept the call site's
+  spans. Their file numbers were read in the wrong table, so
+  `eq-at-a-record` credited `Case`'s line 53 to an 18-line `Helper`. A copy's
+  witness now takes the parameter's span throughout, as `canonical` already
+  said a copy's witness does ("a copy is a function of its key alone").
+- **Two sources under one name.** `local-module-over-core` has its own
+  `Dict`, and `core`'s modules still use `core`'s. The map named both
+  `Dict`, with one text for the two. A name two packages share is now written
+  with its package, `core/Dict`.
+- **No position, written as line −1.** In the `nested-type-*` cases, code made
+  with no source (row 0) was written as line −1 of `Array`. A mapping with no
+  position is now left out, as the format allows.
+
+The gate's flaw was reading `sources` as paths. They are module names, and it
+now reads each in the case's `src` or the one standard package that has it.
+With `Make.hs`'s old decode put back, `source-text-past-ascii` fails, naming
+`Basics` and `String`.
+
+Two recordings move with the Specialize change: `hello-beam`'s and
+`hello-native`'s staged Core of `core`'s `Array`, `Inspect`, `Maybe` and
+`String.Parser.Advanced`, whose copies' built witnesses now have the
+parameter's span. So do the wire reports, which also count the new case's
+module. The new case has its Core goldens.
+
+Gates: the sweep of all but `fmt-fuzz` passed 17 of 21. `outputs` gave 274 of
+274 maps and 168 of 168 reports. Of the four that failed, `fmt` lacked the new
+case's goldens and `simulation` the two recordings. `scaling` timed out on one
+native build at full load, and `run` timed out on one case,
+`os-terminal-windows`, under Wine. Run alone, `fmt`, `simulation` and
+`scaling` pass, and the case is back to its recorded divergence.

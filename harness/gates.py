@@ -105,9 +105,13 @@ GATES = {
     # beyond what a corpus case can hold (m4-simulation.md §SM12-§SM24;
     # releasing.md Dgmk93).
     "simulation": ["simulation.py"],
+    # What the compiler writes for other programs: every accept case's source
+    # map and every reject case's JSON report, read back strictly
+    # (m4-test-gaps.md §TG6.3).
+    "outputs": ["outputs.py"],
     "fmt-fuzz": ["fmt-fuzz.py"],
 }
-TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "fmt-fuzz"}
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "outputs", "fmt-fuzz"}
 
 
 # Gates that measure wall-clock time, and so run alone before the rest.
@@ -126,7 +130,7 @@ FIRST_WALL = {
     "run": 5080, "optimize": 2229, "core-golden": 1699, "fmt": 2092, "native": 520,
     "wire": 1182, "cache": 1692, "proto": 16, "resolve": 62, "refine": 211,
     "oracle": 214, "own": 207, "quad": 50, "browser": 310, "docs": 120, "suites": 135,
-    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "fmt-fuzz": 2100,
+    "beam": 1080, "embed": 2137, "scaling": 2113, "simulation": 600, "outputs": 600, "fmt-fuzz": 2100,
 }  # fmt: skip
 
 # The two gates split into a job per target: `run.py` runs its targets one
