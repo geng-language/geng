@@ -318,14 +318,14 @@ multiString src pos end sr sc =
                 P.byteAt src pos
         in
         if word == 0x0A then
-            dropIndentation 0 indent src (pos + 1) end (sr + 1) 1 start []
+            multiStringStart indent src (pos + 1) end (sr + 1) start
 
         else if word == 0x0D then
             if pos + 1 >= end then
                 Err { row = sr, col = sc, problem = E.StringEndless_Multi }
 
             else if P.byteAt src (pos + 1) == 0x0A then
-                dropIndentation 0 indent src (pos + 2) end (sr + 1) 1 start []
+                multiStringStart indent src (pos + 2) end (sr + 1) start
 
             else
                 Err { row = sr, col = sc, problem = E.StringInvalidNewline }
@@ -334,13 +334,37 @@ multiString src pos end sr sc =
             Err { row = sr, col = sc, problem = E.StringMultilineWithoutLeadingNewline }
 
 
+{-| The body from the start of its first line. -}
+multiStringStart : Int -> Bytes -> Int -> Int -> Int -> Start -> StringResult
+multiStringStart indent src pos end row start =
+    when dropIndentation 0 indent src pos end 1 is
+        Dropped line ->
+            multiStringBody indent src line.pos end row line.col line.pos start []
+
+        DroppedEnd ->
+            Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
+
+        DroppedMisaligned col ->
+            Err { row = row, col = col, problem = E.StringMultilineMisaligned }
+
+
+{-| Where a line goes on after its indentation. `multiStringBody` is the only
+one that recurs, and so a loop: a call back to it was a frame for each line,
+and 4 million of them ended the compiler's stack (geng-lang `m4-self-host.md`
+§SH78). -}
+type Indentation
+    = Dropped { pos : Int, col : Int }
+    | DroppedEnd
+    | DroppedMisaligned Int
+
+
 {-| A line starts with as many spaces as there are columns before the
 opening quotes, which are not part of the string (D603); a blank line may
 have fewer. -}
-dropIndentation : Int -> Int -> Bytes -> Int -> Int -> Int -> Int -> Start -> Chunks -> StringResult
-dropIndentation count indent src pos end row col start revChunks =
+dropIndentation : Int -> Int -> Bytes -> Int -> Int -> Int -> Indentation
+dropIndentation count indent src pos end col =
     if pos >= end then
-        Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
+        DroppedEnd
 
     else
         let
@@ -348,13 +372,13 @@ dropIndentation count indent src pos end row col start revChunks =
                 P.byteAt src pos
         in
         if count < indent && word == 0x20 then
-            dropIndentation (count + 1) indent src (pos + 1) end row (col + 1) start revChunks
+            dropIndentation (count + 1) indent src (pos + 1) end (col + 1)
 
         else if count == indent || word == 0x0A || word == 0x0D then
-            multiStringBody indent src pos end row col pos start revChunks
+            Dropped { pos = pos, col = col }
 
         else
-            Err { row = row, col = col, problem = E.StringMultilineMisaligned }
+            DroppedMisaligned col
 
 
 multiStringBody : Int -> Bytes -> Int -> Int -> Int -> Int -> Int -> Start -> Chunks -> StringResult
@@ -377,18 +401,32 @@ multiStringBody indent src pos end row col initialPos start revChunks =
         else if word == 0x27 then
             multiStringBody indent src (pos + 1) end row (col + 1) (pos + 1) start (addEscape singleQuote src initialPos pos revChunks)
 
-        else if word == 0x0A then
-            dropIndentation 0 indent src (pos + 1) end (row + 1) 1 start (addEscape newline src initialPos pos revChunks)
+        else if word == 0x0D && pos + 1 >= end then
+            Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
 
-        else if word == 0x0D then
-            if pos + 1 >= end then
-                Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
+        else if word == 0x0D && P.byteAt src (pos + 1) /= 0x0A then
+            Err { row = row, col = col, problem = E.StringInvalidNewline }
 
-            else if P.byteAt src (pos + 1) == 0x0A then
-                dropIndentation 0 indent src (pos + 2) end (row + 1) 1 start (addEscape newline src initialPos pos revChunks)
+        else if word == 0x0A || word == 0x0D then
+            when dropIndentation 0
+                indent
+                src
+                (if word == 0x0A then
+                    pos + 1
 
-            else
-                Err { row = row, col = col, problem = E.StringInvalidNewline }
+                 else
+                    pos + 2
+                )
+                end
+                1 is
+                Dropped line ->
+                    multiStringBody indent src line.pos end (row + 1) line.col line.pos start (addEscape newline src initialPos pos revChunks)
+
+                DroppedEnd ->
+                    Err { row = start.row, col = start.col, problem = E.StringEndless_Multi }
+
+                DroppedMisaligned at ->
+                    Err { row = row + 1, col = at, problem = E.StringMultilineMisaligned }
 
         else if word == 0x5C then
             when eatEscape src (pos + 1) end row col is

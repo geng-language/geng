@@ -552,13 +552,13 @@ def population(source: str, package: str) -> str:
     return package
 
 
-def report(verbose: bool, passed: bool) -> int:
+def report(verbose: bool, passed: bool, only: str = "") -> int:
     schema = wire.parse_schema(wire.SCHEMA)
     seen: dict[str, str] = {}
     groups: list[Group] = []
     instances: list[Group] = []
     modules = Counter()
-    for source in ("corpus", "suites", "compiler"):
+    for source in ("corpus", "suites", "compiler") if not only else (only,):
         root = WORK / source
         if not root.exists():
             print(f"{root} is missing: run ./census.py dump")
@@ -646,7 +646,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "dump":
         return dump(args.only)
-    return report(args.verbose, args.passed)
+    return report(args.verbose, args.passed, args.only)
 
 
 if __name__ == "__main__":

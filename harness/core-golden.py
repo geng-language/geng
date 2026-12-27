@@ -220,6 +220,7 @@ class Runner:
         self.env["GENG_HOME"] = str(harness.geng_home(home))
         if geng_bin:
             self.env["GENG_BIN"] = geng_bin
+            self.env["GENG_FRONT"] = "binary"
         self.dir = work / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.target.write_manifest(self.dir)

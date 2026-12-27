@@ -25,23 +25,32 @@ resolve units i acc =
             acc
 
         Just 92 ->
-            escape units (i + 1) acc
+            when escape units (i + 1) is
+                Just { code, next } ->
+                    resolve units next (Array.pushLast code acc)
+
+                Nothing ->
+                    acc
 
         Just c ->
             resolve units (i + 1) (Array.pushLast c acc)
 
 
-escape : Array Int -> Int -> Array Int -> Array Int
-escape units i acc =
+{-| The code point an escape spells, whose backslash is before `i`, and where
+the text goes on after it. `resolve` is the only one that recurs, and so a
+loop: a call back from here was a frame for each escape, and 4 million of them
+ended the compiler's stack (§SH78). -}
+escape : Array Int -> Int -> Maybe { code : Int, next : Int }
+escape units i =
     when Array.get i units is
         Just 110 ->
-            resolve units (i + 1) (Array.pushLast 10 acc)
+            Just { code = 10, next = i + 1 }
 
         Just 114 ->
-            resolve units (i + 1) (Array.pushLast 13 acc)
+            Just { code = 13, next = i + 1 }
 
         Just 116 ->
-            resolve units (i + 1) (Array.pushLast 9 acc)
+            Just { code = 9, next = i + 1 }
 
         Just 117 ->
             let
@@ -58,20 +67,20 @@ escape units i acc =
             when low is
                 Just l ->
                     if 0xD800 <= code && code <= 0xDBFF && 0xDC00 <= l && l <= 0xDFFF then
-                        resolve units (i + 11) (Array.pushLast (0x00010000 + (code - 0xD800) * 0x0400 + (l - 0xDC00)) acc)
+                        Just { code = 0x00010000 + (code - 0xD800) * 0x0400 + (l - 0xDC00), next = i + 11 }
 
                     else
-                        resolve units (i + 5) (Array.pushLast code acc)
+                        Just { code = code, next = i + 5 }
 
                 Nothing ->
-                    resolve units (i + 5) (Array.pushLast code acc)
+                    Just { code = code, next = i + 5 }
 
         Just c ->
             -- `"`, `'` and `\` stand for themselves.
-            resolve units (i + 1) (Array.pushLast c acc)
+            Just { code = c, next = i + 1 }
 
         Nothing ->
-            acc
+            Nothing
 
 
 hex : Array Int -> Int -> Int

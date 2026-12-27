@@ -78,6 +78,7 @@ def measure(shape: str, n: int, timeout: float) -> dict[str, str]:
     e = env(
         GENG_BIN=str(REPO / "bench" / "refine-build" / "wrap.sh"),
         REAL_GENG_BIN=str(FORK / "geng"),
+        GENG_FRONT="binary",
         PROBE_LOG=str(out / "probe.log"),
         KEEP_STAGE=str(stage),
         GENG_REFINE_REPORT=str(out / "report.txt"),

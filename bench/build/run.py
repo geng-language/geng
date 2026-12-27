@@ -40,6 +40,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
+# The oracle is the compiler binary, which only this asks for (m4-self-host.md
+# §SH78); `cache` reads it when it is imported.
+os.environ["GENG_FRONT"] = "binary"
 sys.path.insert(0, str(REPO / "harness"))
 sys.path.insert(1, str(HERE))
 import cache  # noqa: E402

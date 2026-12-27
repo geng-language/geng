@@ -81,7 +81,7 @@ def front_end(cwd: Path, output: str, flags: list[str], env: dict[str, str]) -> 
 def base_env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GENG_")}
     env.update({"PATH": f"{DEVBOX}{os.pathsep}{env.get('PATH', '')}", "GENG_BIN": str(COMPILER / "geng"),
-                "GENG_STD": str(REPO / "std"), "NO_COLOR": "1"})  # fmt: skip
+                "GENG_STD": str(REPO / "std"), "NO_COLOR": "1", "GENG_FRONT": "binary"})  # fmt: skip
     return env
 
 

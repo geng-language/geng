@@ -38,7 +38,7 @@ chosen by `choose` from a `measure` run (or `bench/scaling/survey.py`'s
 results): the largest three sizes in a row whose largest point took at most
 0.5 s (2 s for `front` and `passes`, 4 s for `native-passes` and 8 s for the
 native build, whose smallest point must also be clear of its baseline: 1% of
-its bytes for `front`, 0.05% for the passes, 5% of its instructions for
+its bytes for `front`, 0.05% for the passes, 8% of its instructions for
 `native-make`), or the smallest three when none is that fast.
 A probe may give a target a cap of its own (`chosen_seconds`, `m3-scaling.md`
 §SG14), where the target's chooses sizes its growth has not settled at.
@@ -107,10 +107,13 @@ CAP_DEFAULT = 0.5
 # be, by the count it is judged on. The driver's bytes repeat exactly, and the
 # passes' are mostly `core`'s (2.7 GB, natively 10.6), hence 0.05%; its
 # instructions vary by 0.3%, more than a probe adds to the passes, which are
-# judged on bytes alone. A whole native build's instructions vary by 1.7%,
-# hence 5% (D780).
-COMPILE_FLOOR = {"front": ("allocated", 0.01), "passes": ("allocated", 0.0005), "native-passes": ("allocated", 0.0005), "native-make": ("instructions", 0.05)}
-POINT_LIMIT = 120.0
+# judged on bytes alone. A whole native build runs on node, whose instructions
+# drift by up to 10 G of 172 G between sizes that add nothing, hence 8%
+# (`m4-self-host.md` §SH78).
+COMPILE_FLOOR = {"front": ("allocated", 0.01), "passes": ("allocated", 0.0005), "native-passes": ("allocated", 0.0005), "native-make": ("instructions", 0.08)}
+# Seconds, for a build that hangs. The slowest `native-make` point takes 91 s
+# with only this running, and longer beside the other gates (§SH78).
+POINT_LIMIT = 300.0
 BASE_SIZE = {"fmt": 1, "compile": 2}
 
 # A `GENG_BIN` that keeps the command the command line gives the compiler

@@ -94,13 +94,14 @@ def build(only: set[str]) -> None:
             continue
         p = mem.BY_NAME[name]
         where = p.project("node", js)
-        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": dumping(name)})
+        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": dumping(name), "GENG_FRONT": "binary"})
         print(f"{name}: {builds(name)} builds", flush=True)
     if want("puritty"):
         env = {
             **os.environ,
             "PATH": f"{DEVBOX_BIN}:{os.environ['PATH']}",
             "GENG_BIN": dumping("puritty"),
+            "GENG_FRONT": "binary",
             "GENG_CORE": str(REPO / "std/core"),
             "GENG_CC": str(DEVBOX_BIN / "clang"),
             "NIX_HARDENING_ENABLE": "",
@@ -113,7 +114,7 @@ def build(only: set[str]) -> None:
         name = f"suite-{suite.name}"
         if suite.kind == "beam" or not want(name):
             continue
-        suites.env = lambda report=None, geng=dumping(name): {**plain(report), "GENG_BIN": geng}
+        suites.env = lambda report=None, geng=dumping(name): {**plain(report), "GENG_BIN": geng, "GENG_FRONT": "binary"}
         _, ok, lines, secs = suites.run_suite(suite, False)
         print(f"suite {suite.name}: {'ok' if ok else 'FAILED'} in {secs:.0f} s, {builds(name)} builds", flush=True)
         if not ok:

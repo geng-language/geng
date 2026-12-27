@@ -27,7 +27,10 @@ variables, and are not listed.
 
 **Who reads it.** *FE* is the Geng front end (`compiler/src`, run by node);
 *BE* is the Haskell backend (`compiler/geng`), which the front end starts as a
-child with its own environment plus what it adds. *Program* is a program Geng
+child with its own environment plus what it adds, and since the cut starts only
+for `GENG_FRONT=binary` (§EV7; `m4-self-host.md` §SH78): what a variable marked
+*BE* does is done by the front end in Geng, but for those `GENG_FRONT`'s row
+says it ignores. *Program* is a program Geng
 built, at run time.
 
 **Set or empty.** Since Dnene178 (§EV10), **an empty value is unset**, for
@@ -40,7 +43,7 @@ say so. The exceptions are the platform's own variables in §EV5 (`TZ`,
 
 | variable | read by | value | what it does |
 |---|---|---|---|
-| `GENG_BIN` | FE | path | The backend binary. When it is unset, the front end looks for the backend in the cache root, and nothing is downloaded. The install's launcher sets it to `lib/geng/bin/geng-backend` (`release/tree/build.sh`). In a checkout, it points at `compiler/geng`. |
+| `GENG_BIN` | FE | path | The backend binary, which only `GENG_FRONT=binary` starts. When it is unset, the front end looks for the backend in the cache root, and nothing is downloaded. The install's launcher sets it to `lib/geng/bin/geng-backend` (`release/tree/build.sh`). In a checkout, it points at `compiler/geng`. |
 | `GENG_STD` | FE, `bootstrap.js`, `build_front_end.sh` | directory | The standard library. When it is unset, the front end uses the `std` beside the directory it runs from. The launcher sets it. `core` is found here, as are the packages that no manifest lists. |
 | `GENG_HELP` | FE | directory | Where `geng help`'s pages are. When it is unset, the front end uses the `help` beside it. The launcher sets it. |
 | `GENG_HOME` | FE, BE | directory | The compiler's home: package sources, the backend and the build caches. When it is unset, it is the platform's cache directory plus `geng`. The front end always passes its choice to the backend, so both keep one home (Dgmk95). The site's docs mention it. |
@@ -211,7 +214,7 @@ harness and `geng profile` set some.
 | `GENG_DUMP_JS_REQUEST` | directory | What a JavaScript build asked the backend for besides the program: `request.txt` (shape, root module, simulate or real, and `bodies` or `externs` as `GENG_EXTERN_BODIES` says), `externs/` (each extern file it used, as `<n>.js`, with `index.tsv` naming its package and module) and, with `--sourcemaps`, `sources/` (each module's text, the same way) (`m4-self-host.md` §SH15, §SH16). |
 | `GENG_JS_HANDOFF` | directory | Set by the front end on every build, not by hand: where the binary's JavaScript backend leaves the `passed` stage, the request, the target path and the report, and writes no JavaScript; the front end's backend in Geng writes the file (`m4-self-host.md` §SH17, Dnene190). |
 | `GENG_JS_BACKEND` | `binary` | Read by the front end: set no `GENG_JS_HANDOFF`, so the binary writes the JavaScript itself, as before the cut. `bench/js` sets it for the side it holds the backend in Geng to (§SH17). |
-| `GENG_FRONT` | `geng` | Read by the front end: `geng make` and the checks before it are made by the front end in Geng, in the command line's own process, and the compiler binary is not started (`m4-self-host.md` §SH73); so are `geng generate docs`, `geng doc` and `geng package diff`, `bump`, `validate` and `preview` (§SH74). Until the cut's last step the default is the binary; `binary` always asks for it, and after the cut that is the only way to it (Dnene226). The front in Geng answers `GENG_DUMP_IR`, `_PROGRAM_IR`, `_WIRE`, `_PASSED`, `_TYPES`, `_LINK`, `_PRIMS`, `_LINK_ORDER`, `_SYNTAX`, the errors of `_CANONICAL`, `_PRIM_JS`, `GENG_CORE_FINGERPRINT`, `GENG_STAGE_WRITE`, `GENG_STAGE_READ` (§SH75) and every variable of the passes; it ignores the others in this table. |
+| `GENG_FRONT` | `binary` | Read by the front end: the compiler binary compiles, as it did before the cut, for holding the front end in Geng to it until P5 (`m4-self-host.md` §SH78, Dnene226). With anything else, or unset, `geng make` and the checks before it (§SH73), `geng generate docs`, `geng doc` and `geng package diff`, `bump`, `validate` and `preview` (§SH74) are made by the front end in Geng, in the command line's own process; the binary is not started, or looked for. The front in Geng answers `GENG_DUMP_IR`, `_PROGRAM_IR`, `_WIRE`, `_PASSED`, `_TYPES`, `_LINK`, `_PRIMS`, `_LINK_ORDER`, `_SYNTAX`, the errors of `_CANONICAL`, `_PRIM_JS`, `GENG_CORE_FINGERPRINT`, `GENG_STAGE_WRITE`, `GENG_STAGE_READ` (§SH75) and every variable of the passes; it ignores the others in this table. |
 | `GENG_DUMP_CANONICAL` | directory | Each module's canonical form, numbered, as Haskell's `show` writes it, `<author>/<project>/<Module>.can.txt`; a module canonicalize refuses writes its errors' tree instead, `.can-errors.txt` (`m4-self-host.md` §SH39; goes with P4). |
 | `GENG_DUMP_INTERFACE` | directory | Each module about to be compiled writes the interfaces it is given, in `schema/geng/interface/v1.proto` (Dnene199): `<package>/<Module>.imports.pb`, the names and their packages, each `<home>/<Module>.iface.pb`, and `<package>/<Module>.source.geng`, the bytes the module was parsed from (`m4-self-host.md` §SH40; goes with P4). |
 | `GENG_DUMP_SOLVE` | directory | Each module's constraint before the solve, and the result as text, for the solver in Geng (`m4-self-host.md` §SH12; goes with P4). |

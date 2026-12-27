@@ -765,7 +765,7 @@ def doc_kept() -> list[str]:
                 problems.append(f"{where.name}: an installed answer differs from the tree's:\n{second[:300]}")
         if list((tmp / "plain").rglob("standard-*.json")):
             problems.append("the tree's own standard library kept a lookup")
-        compiler = lib / "bin" / ("app" if env().get("GENG_FRONT", os.environ.get("GENG_FRONT")) == "geng" else "geng-backend")
+        compiler = lib / "bin" / ("geng-backend" if env().get("GENG_FRONT") == "binary" else "app")
         changed = compiler.stat().st_mtime + 10
         os.utime(compiler, (changed, changed))
         stamp = next(home.rglob("standard-all.json")).read_bytes().split(b"\n", 1)[0]

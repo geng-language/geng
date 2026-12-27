@@ -11,6 +11,7 @@ def env(report=None):
     e = orig(report)
     e["REAL_GENG_BIN"] = e["GENG_BIN"]
     e["GENG_BIN"] = str(HERE / "wrap.sh")
+    e["GENG_FRONT"] = "binary"
     e["PROBE_LOG"] = str(OUT / "suites.log")
     return e
 s.env = env

@@ -1,0 +1,33 @@
+module Case exposing (results)
+
+{-| `Bytes.toStringLossy` of many bytes that are not UTF-8 (D547). Each
+replacement was a call the compiler made no loop of, since two functions called
+each other for it, and ten thousand of them ended the stack on node in 0.1.0
+(`m4-self-host.md` §SH78). The bytes are all wrong, or every other one, or two
+that begin a character of three.
+-}
+
+import Bytes
+import UInt8
+
+
+lossy : Array Int -> Int -> String
+lossy octets times =
+    Array.repeat times octets
+        |> Array.flatten
+        |> Array.map UInt8.fromInt
+        |> Bytes.fromUInt8s
+        |> Bytes.toStringLossy
+
+
+show : String -> String
+show text =
+    String.fromInt (String.count text) ++ " " ++ String.fromInt (String.foldl (\c n -> if Char.toCode c == 0xFFFD then n + 1 else n) 0 text)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "every byte", value = show (lossy [ 0xFF ] 100000) }
+    , { name = "every other byte", value = show (lossy [ 0x61, 0xFF ] 100000) }
+    , { name = "two bytes of three", value = show (lossy [ 0xE2, 0x82 ] 100000) }
+    ]

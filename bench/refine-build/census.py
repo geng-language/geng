@@ -14,6 +14,7 @@ class Probe(run.GengHaskell):
         e = super().env()
         e["REAL_GENG_BIN"] = e["GENG_BIN"]
         e["GENG_BIN"] = str(HERE / "wrap.sh")
+        e["GENG_FRONT"] = "binary"
         e["PROBE_LOG"] = str(LOG)
         return e
 

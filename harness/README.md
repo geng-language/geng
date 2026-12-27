@@ -15,15 +15,17 @@ platform" has a definition rather than a vibe.
 
 Exit status is non-zero if any case-run is `FAIL` or `STALE`.
 
-Any gate runs with the front end in Geng instead of the compiler binary when
-`GENG_FRONT=geng` is set for it (`docs/m4-self-host.md` §SH73):
+Every gate builds with the front end in Geng, as a user's build does. One runs
+with the compiler binary, the oracle until P5, when `GENG_FRONT=binary` is set
+for it (`docs/m4-self-host.md` §SH78):
 
 ```bash
-GENG_FRONT=geng ./harness/gates.py -g core-golden -g refine
+GENG_FRONT=binary ./harness/gates.py -g core-golden -g refine
 ```
 
-The builds that ask for something only the binary has set `GENG_FRONT=binary`
-themselves.
+The builds that ask for something only the binary has (`js`, `resolve`'s
+`bootstrap.js` command, `scaling`'s driver and the benches that hold the front
+to it) set `GENG_FRONT=binary` themselves.
 
 `--optimize` compiles every accept case with `--optimize`. It is a different
 backend in the ways that matter — an unboxed constructor becomes
@@ -1114,10 +1116,10 @@ were the same bytes as the `compiler/app` of `v0.1.0`.
 
 Since the cut (`docs/m4-self-host.md` §SH17, Dnene190) every JavaScript
 build's file is written by the backend in Geng (`internal/js-backend`), on
-the front end's backend worker, from the `passed` stage and the request the
-compiler binary leaves in `GENG_JS_HANDOFF`; the other gates hold it there.
-`js.py` holds it to the binary's own JavaScript backend, which still writes
-the file under `GENG_JS_BACKEND=binary`: it runs `bench/js/run.py` in dev and
+the front end's backend worker, and since the front was cut over too (§SH78)
+from the Core in memory; the other gates hold it there. `js.py` holds it to the
+binary's own JavaScript backend, which still writes the file under
+`GENG_FRONT=binary` and `GENG_JS_BACKEND=binary`: it runs `bench/js/run.py` in dev and
 under `--optimize`, which stages every accept case and every `corpus/browser`
 case, emits each variant from the stage with the binary (a bare `.js`, a
 Node script with a source map, a simulation where every extern has one, a

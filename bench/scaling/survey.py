@@ -85,6 +85,7 @@ def one(cmd: list[str], cap: str, limit: float, native: bool, cwd: Path | None =
         del env["GHCRTS"]
         env["GENG_REAL_BIN"] = env["GENG_BIN"]
         env["GENG_BIN"] = str(ghc_wrapper())
+        env["GENG_FRONT"] = "binary"
         env["GENG_GHC_LOG"] = str(ghc)
     if native:
         env["GENG_NURSERY_STATS"] = str(stats)

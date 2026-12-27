@@ -163,14 +163,36 @@ eatSpaces src indent pos end row col =
 
         else if word == 0x7B then
             if col > indent then
-                eatMultiComment src indent pos end row col
+                let
+                    eaten =
+                        eatMultiComment src pos end row col
+                in
+                when eaten.status is
+                    Good ->
+                        if eaten.pos > pos then
+                            eatSpaces src indent eaten.pos end eaten.row eaten.col
+
+                        else
+                            eaten
+
+                    _ ->
+                        eaten
 
             else
                 { status = Good, pos = pos, row = row, col = col }
 
         else if word == 0x2D then
             if pos + 1 < end && col > indent && P.byteAt src (pos + 1) == 0x2D then
-                eatLineComment src indent (pos + 2) end row (col + 2)
+                let
+                    eaten =
+                        eatLineComment src (pos + 2) end row (col + 2)
+                in
+                when eaten.status is
+                    Good ->
+                        eatSpaces src indent eaten.pos end eaten.row eaten.col
+
+                    _ ->
+                        eaten
 
             else
                 { status = Good, pos = pos, row = row, col = col }
@@ -185,8 +207,13 @@ eatSpaces src indent pos end row col =
             { status = Good, pos = pos, row = row, col = col }
 
 
-eatLineComment : Bytes -> Int -> Int -> Int -> Int -> Int -> Eaten
-eatLineComment src indent pos end row col =
+{-| A line comment, to its newline or the end. The two kinds of comment answer
+where they end and `eatSpaces` goes on from there, so that it is the only one
+that recurs, and so a loop: a call back to it was a frame for each comment, and
+4 million of them ended the compiler's stack (geng-lang `m4-self-host.md`
+§SH78). -}
+eatLineComment : Bytes -> Int -> Int -> Int -> Int -> Eaten
+eatLineComment src pos end row col =
     if pos >= end then
         { status = Good, pos = pos, row = row, col = col }
 
@@ -196,7 +223,7 @@ eatLineComment src indent pos end row col =
                 P.byteAt src pos
         in
         if word == 0x0A then
-            eatSpaces src indent (pos + 1) end (row + 1) 1
+            { status = Good, pos = pos, row = row, col = col }
 
         else
             when P.bidiControl src pos end is
@@ -204,11 +231,13 @@ eatLineComment src indent pos end row col =
                     { status = HasBidiControl code, pos = pos, row = row, col = col }
 
                 Nothing ->
-                    eatLineComment src indent (pos + P.getCharWidth word) end row (col + 1)
+                    eatLineComment src (pos + P.getCharWidth word) end row (col + 1)
 
 
-eatMultiComment : Bytes -> Int -> Int -> Int -> Int -> Int -> Eaten
-eatMultiComment src indent pos end row col =
+{-| A comment in braces, or `pos` itself where there is none: a documentation
+comment, or a brace that is not a comment's. -}
+eatMultiComment : Bytes -> Int -> Int -> Int -> Int -> Eaten
+eatMultiComment src pos end row col =
     if pos + 2 >= end then
         { status = Good, pos = pos, row = row, col = col }
 
@@ -223,7 +252,7 @@ eatMultiComment src indent pos end row col =
             in
             when multi.status is
                 MultiGood ->
-                    eatSpaces src indent multi.pos end multi.row multi.col
+                    { status = Good, pos = multi.pos, row = multi.row, col = multi.col }
 
                 MultiTab ->
                     { status = HasTab, pos = multi.pos, row = multi.row, col = multi.col }

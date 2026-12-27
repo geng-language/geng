@@ -47,6 +47,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
+# The oracle is the compiler binary, which only this asks for (m4-self-host.md
+# §SH78).
+os.environ["GENG_FRONT"] = "binary"
 sys.path.insert(0, str(REPO / "harness"))
 import run  # noqa: E402
 
@@ -267,7 +270,7 @@ def stage_front_end(upto: int, sides: list[tuple[str, str]], passes: list[str], 
     `where` and `cwd`, the application in `cwd`."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GENG_")}
     env.update({"PATH": f"{run.devbox_bin()}{os.pathsep}{env.get('PATH', '')}", "GENG_BIN": str(REPO / "compiler" / "geng"),
-                "GENG_STD": str(REPO / "std"), "GENG_JS_BACKEND": "binary"})  # fmt: skip
+                "GENG_STD": str(REPO / "std"), "GENG_JS_BACKEND": "binary", "GENG_FRONT": "binary"})  # fmt: skip
     # No GENG_CORE_LINT here: the binary's own float breaks Lint's rule on
     # shadowing in two of the front end's definitions (§SH20).
     cmd = ["node", str(REPO / "compiler" / "app"), "make", "Main", f"--output={where / 'unused.js'}"]

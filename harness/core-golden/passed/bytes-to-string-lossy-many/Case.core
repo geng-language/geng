@@ -1,0 +1,220 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes
+  5 String
+
+-- typed
+  lossy
+  show
+  results
+
+lossy : (Array.Array Basics.Int, Basics.Int -> String.String)
+lossy =
+  \octets, times ->
+    app
+      Bytes.toStringLossy
+      let
+        $n4 =
+          UInt8.fromInt
+        $n2 =
+          let
+            $m0 =
+              prim i32_lt
+                times
+                1i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                array
+              Basics.False#1 ->
+                let
+                  $n0 =
+                    prim tr_new
+                      times
+                  $n1 =
+                    prim tr_fill
+                      $n0
+                      0i32
+                      times
+                      octets
+                in
+                  prim tr_to_array
+                    $n1
+
+        $n3 =
+          app
+            Array.flattenHelp
+            $n2
+            0i32
+            prim arr_length
+              $n2
+            prim tr_new
+              0i32
+        $n5 =
+          prim tr_to_array
+            $n3
+        $n6 =
+          prim arr_length
+            $n5
+        $n7 =
+          app
+            Array.mapHelp
+            $n4
+            $n5
+            0i32
+            $n6
+            prim tr_new
+              $n6
+        $n8 =
+          prim tr_to_array
+            $n7
+      in
+        prim bytes_from_array
+          $n8
+
+show : (String.String -> String.String)
+show =
+  \text ->
+    let
+      $n0 =
+        app
+          String.count
+          text
+      $n6 =
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
+                    $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
+
+    in
+      let
+        $n3 =
+          prim str_foldl
+            text
+            0i32
+            \c, n ->
+              let
+                $n2 =
+                  prim char_to_i32
+                    c
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n2
+                      65533i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      prim i32_add
+                        n
+                        1i32
+                    Basics.False#1 ->
+                      n
+
+        $n5 =
+          let
+            $m2 =
+              prim i32_lt
+                $n3
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      String.intDigits
+                      $n3
+                in
+                  prim str_append
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n3
+
+        $n7 =
+          prim str_append
+            " "
+            $n5
+      in
+        prim str_append
+          $n6
+          $n7
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "every byte"
+      .value =
+        app
+          Case.show
+          app
+            Case.lossy
+            array
+              255i32
+            100000i32
+    record
+      .name =
+        "every other byte"
+      .value =
+        app
+          Case.show
+          app
+            Case.lossy
+            array
+              97i32
+              255i32
+            100000i32
+    record
+      .name =
+        "two bytes of three"
+      .value =
+        app
+          Case.show
+          app
+            Case.lossy
+            array
+              226i32
+              130i32
+            100000i32
+

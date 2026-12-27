@@ -121,7 +121,7 @@ WORK = REPO / ".harness-work" / "cache"
 # What a project's own cache names its files: the record of the last finished
 # build, and each module's Core. The front end in Geng and the compiler binary
 # each have their own (`docs/m4-self-host.md` §SH50).
-IN_GENG = os.environ.get("GENG_FRONT") == "geng"
+IN_GENG = os.environ.get("GENG_FRONT") != "binary"
 RECORD = "details.pb" if IN_GENG else "d.dat"
 
 
