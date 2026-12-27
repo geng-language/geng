@@ -1,5 +1,6 @@
 module Geng.Refine.Atom exposing
     ( Kind(..)
+    , Seq(..)
     , bigIntBitLemmas
     , boolKey
     , branchKey
@@ -40,6 +41,16 @@ module Geng.Refine.Atom exposing
     , remainderLemmas
     , remainderOperands
     , remainderParts
+    , seqAtomOperands
+    , seqIsBytes
+    , seqLength
+    , seqName
+    , seqOf
+    , seqOperands
+    , seqRead
+    , seqReadParts
+    , seqSame
+    , seqSameParts
     , sumKey
     , tagKey
     , unescapeAtom
@@ -61,6 +72,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
 @docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
 @docs foldAtom, foldAtomParts, foldAtomRekeyed, foldOperands
+@docs Seq, seqName, seqOf, seqIsBytes, seqLength, seqRead, seqReadParts, seqSame, seqSameParts, seqOperands, seqAtomOperands
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
 -}
@@ -898,6 +910,11 @@ atom's type after `^` (`Width.typed`) is not part of its kind.
     escaped, `userMeasureName`.
   - `Element`: a placeholder for any one element, `an element` and a
     number, `elementKey`.
+  - `SeqSame`: two sequences holding the same elements, `same[` their
+    names `]`, `seqSame`; a `Bool`.
+  - `SeqRead`: a sequence's element at an index, `at[`, `seqRead`; its
+    length, when made, `len[`, `seqLength`; and the index where an
+    equality's two differ, `w[` (`m4-lemmas.md` §LM44).
 
 Each part of a name that is itself a name is escaped (`escapeAtom`), so
 no `^`, space, dot, bracket or separator inside reads as the outer name's.
@@ -917,6 +934,8 @@ type Kind
     | Measure
     | UserMeasure
     | Element
+    | SeqSame
+    | SeqRead
     | Value
 
 
@@ -928,6 +947,12 @@ classify atom =
     in
     if String.startsWith "r[" name then
         Remainder
+
+    else if String.startsWith "same[" name then
+        SeqSame
+
+    else if String.startsWith "at[" name || String.startsWith "len[" name || String.startsWith "w[" name then
+        SeqRead
 
     else if String.startsWith "u[" name then
         IntCall
@@ -1015,6 +1040,9 @@ isBool atom =
             True
 
         Membership ->
+            True
+
+        SeqSame ->
             True
 
         _ ->
@@ -1204,6 +1232,238 @@ foldOperands atom =
 
         Nothing ->
             Dict.empty
+
+
+{-| A sequence a predicate compares or reads (`m4-lemmas.md` §LM44,
+Dbee29), by what it is: a `Bytes` or an `Array` the checker knows by its
+key, or one a predicate makes of others, as `Array.pushLast`,
+`Array.append`, `Array.slice` and `Bytes.slice`, and `Bytes.fromUInt8s`
+make it. Its name holds it written out, so that its definition needs no
+state, as a call's atom holds its arguments. -}
+type Seq
+    = SeqNamed { bytes : Bool, key : String }
+    | SeqPush { value : Lin, onto : String }
+    | SeqAppend { left : String, right : String }
+    | SeqSlice { bytes : Bool, lo : Lin, hi : Lin, from : String }
+    | SeqOf { from : String }
+
+
+{-| A sequence's name: `s[`, its form, its parts `]`, each part a
+sequence's name escaped or a `Lin` encoded. -}
+seqName : Seq -> String
+seqName s =
+    let
+        kind bytes =
+            if bytes then
+                "b"
+
+            else
+                "a"
+    in
+    when s is
+        SeqNamed n ->
+            "s[" ++ kind n.bytes ++ "/" ++ escapeAtom n.key ++ "]"
+
+        SeqPush p ->
+            "s[push/" ++ encodeLin p.value ++ "/" ++ escapeAtom p.onto ++ "]"
+
+        SeqAppend p ->
+            "s[append/" ++ escapeAtom p.left ++ "/" ++ escapeAtom p.right ++ "]"
+
+        SeqSlice p ->
+            "s[slice" ++ kind p.bytes ++ "/" ++ encodeLin p.lo ++ "/" ++ encodeLin p.hi ++ "/" ++ escapeAtom p.from ++ "]"
+
+        SeqOf p ->
+            "s[of/" ++ escapeAtom p.from ++ "]"
+
+
+{-| A sequence's name read back. -}
+seqOf : String -> Maybe Seq
+seqOf name =
+    if String.startsWith "s[" name && String.endsWith "]" name then
+        when String.split "/" (name |> String.dropFirst 2 |> String.dropLast 1) is
+            [ "a", key ] ->
+                Just (SeqNamed { bytes = False, key = unescapeAtom key })
+
+            [ "b", key ] ->
+                Just (SeqNamed { bytes = True, key = unescapeAtom key })
+
+            [ "push", value, onto ] ->
+                decodeLin value |> Maybe.map (\v -> SeqPush { value = v, onto = unescapeAtom onto })
+
+            [ "append", left, right ] ->
+                Just (SeqAppend { left = unescapeAtom left, right = unescapeAtom right })
+
+            [ kind, lo, hi, from ] ->
+                when { kind = kind, lo = decodeLin lo, hi = decodeLin hi } is
+                    { kind = "slicea", lo = Just l, hi = Just h } ->
+                        Just (SeqSlice { bytes = False, lo = l, hi = h, from = unescapeAtom from })
+
+                    { kind = "sliceb", lo = Just l, hi = Just h } ->
+                        Just (SeqSlice { bytes = True, lo = l, hi = h, from = unescapeAtom from })
+
+                    _ ->
+                        Nothing
+
+            [ "of", from ] ->
+                Just (SeqOf { from = unescapeAtom from })
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| Whether a sequence's name is a `Bytes`'s: its elements are `UInt8`s. -}
+seqIsBytes : String -> Bool
+seqIsBytes name =
+    when seqOf name is
+        Just (SeqNamed n) ->
+            n.bytes
+
+        Just (SeqSlice p) ->
+            p.bytes
+
+        Just (SeqOf _) ->
+            True
+
+        _ ->
+            False
+
+
+{-| A sequence's length: a named one's measure atom, `Array.length k` or
+`Bytes.length k`, so that what is known of it is known here, and a made
+one's atom of its own, `len[` its name `]`, which its definition says. -}
+seqLength : String -> Lin
+seqLength name =
+    when seqOf name is
+        Just (SeqNamed n) ->
+            Lin.variable
+                (measureKey
+                    (if n.bytes then
+                        "Bytes.length"
+
+                     else
+                        "Array.length"
+                    )
+                    n.key
+                )
+
+        _ ->
+            Lin.variable ("len[" ++ escapeAtom name ++ "]")
+
+
+{-| The atom of a sequence's element at an index: `at[` the sequence's name,
+`/`, the index encoded `]`, held to `UInt8`'s range for a `Bytes`'s. -}
+seqRead : String -> Lin -> String
+seqRead name index =
+    "at["
+        ++ escapeAtom name
+        ++ "/"
+        ++ encodeLin index
+        ++ "]"
+        ++ (if seqIsBytes name then
+                "^UInt8"
+
+            else
+                ""
+           )
+
+
+{-| A read's sequence and index, read back. -}
+seqReadParts : String -> Maybe { seq : String, index : Lin }
+seqReadParts atom =
+    let
+        name =
+            Width.strip atom
+    in
+    if String.startsWith "at[" name && String.endsWith "]" name then
+        when String.split "/" (name |> String.dropFirst 3 |> String.dropLast 1) is
+            [ seq, index ] ->
+                decodeLin index |> Maybe.map (\i -> { seq = unescapeAtom seq, index = i })
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| The condition that two sequences hold the same elements, a `Bool`'s
+atom: `same[` their names `]`, in order, so that `a == b` and `b == a` are
+one atom. -}
+seqSame : String -> String -> String
+seqSame left right =
+    if right < left then
+        seqSame right left
+
+    else
+        "same[" ++ escapeAtom left ++ "/" ++ escapeAtom right ++ "]"
+
+
+{-| The two sequences of a `seqSame` atom, read back. -}
+seqSameParts : String -> Maybe { left : String, right : String }
+seqSameParts atom =
+    if String.startsWith "same[" atom && String.endsWith "]" atom then
+        when String.split "/" (atom |> String.dropFirst 5 |> String.dropLast 1) is
+            [ left, right ] ->
+                Just { left = unescapeAtom left, right = unescapeAtom right }
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| The atoms a sequence's name reads: the lengths of it and of what it is
+made of, and the integers a push or a slice holds, which the cone follows
+a sequence's atom to. -}
+seqOperands : String -> Dict String {}
+seqOperands name =
+    let
+        lengthOf n =
+            Lin.variables (seqLength n) |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty
+
+        ints l =
+            Lin.variables l |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty
+
+        parts =
+            when seqOf name is
+                Just (SeqPush p) ->
+                    Dict.union (ints p.value) (seqOperands p.onto)
+
+                Just (SeqAppend p) ->
+                    Dict.union (seqOperands p.left) (seqOperands p.right)
+
+                Just (SeqSlice p) ->
+                    Dict.union (Dict.union (ints p.lo) (ints p.hi)) (seqOperands p.from)
+
+                Just (SeqOf p) ->
+                    seqOperands p.from
+
+                _ ->
+                    Dict.empty
+    in
+    Dict.union (lengthOf name) parts
+
+
+{-| What a sequence's atom, a `same[` or an `at[`, opens to (`seqOperands`
+of its sequences, and a read's index), and nothing for another atom. -}
+seqAtomOperands : String -> Dict String {}
+seqAtomOperands atom =
+    when seqSameParts atom is
+        Just parts ->
+            Dict.union (seqOperands parts.left) (seqOperands parts.right)
+
+        Nothing ->
+            when seqReadParts atom is
+                Just r ->
+                    Dict.union (seqOperands r.seq) (Lin.variables r.index |> Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty)
+
+                Nothing ->
+                    Dict.empty
 
 
 {-| A user measure's atom of one key, read back: the measure and the key.

@@ -3,6 +3,7 @@ module Geng.Refine.Check.Walk.Effects exposing
     , elementTable
     , evalAll
     , evalHanded
+    , sequenceMade
     )
 
 {-| What a call of one of `core`'s functions does with elements, by its row of
@@ -18,7 +19,7 @@ reached through the `Context` (`Types.evalWith`, `definitionWith`).
 
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
-import Geng.Refine.Atom exposing (measureKey)
+import Geng.Refine.Atom as Atom exposing (measureKey)
 import Geng.Refine.Check.Arith exposing (remainder, retypeLin, truncatedQuotient)
 import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, asLambda, callbacksAt, handedCallback, handedKeys, handedOf, justTag, knowPayload, knowWithin, madeOf, madeOfRecords, payloadKnown, resultTail)
 import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere, spanText)
@@ -30,6 +31,7 @@ import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, ar
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
+import Geng.Refine.Sequence as Sequence
 import Geng.Refine.Width as Width exposing (Width)
 
 
@@ -89,6 +91,79 @@ evalHanded ctx env e args state =
             { values = plain.values
             , state = callbackLambda ctx env "" Dict.empty [] (handedKeys handed c.i plain.values) c.arg plain.state
             }
+
+
+{-| What a call of `core`'s makes of a sequence (`m4-lemmas.md` §LM44): an
+array `pushLast` or `append` made, a slice, the `Bytes` `fromUInt8s` made,
+the element `getProven` read, a definition `Geng.Refine.Sequence` reads where a question reaches it. -}
+sequenceMade : Expr -> Array Value -> Value -> State -> State
+sequenceMade e args result state =
+    let
+        named bytes v =
+            containerKey v |> Maybe.map (\key -> Atom.seqName (Atom.SeqNamed { bytes = bytes, key = key }))
+
+        int v =
+            when v is
+                VInt l ->
+                    Just l
+
+                _ ->
+                    Nothing
+
+        def =
+            when e.node is
+                EApp app ->
+                    when { head = (headOf app.fn).fn.node, args = args } is
+                        { head = EGlobal q, args = [ a0, a1 ] } ->
+                            when { package = q.home.package, m = q.home.module_, f = q.name } is
+                                { package = "core", m = "Array", f = "pushLast" } ->
+                                    Maybe.map3 (\made onto value -> Sequence.Pushed { made = made, onto = onto, value = value }) (named False result) (named False a1) (int a0)
+
+                                { package = "core", m = "Array", f = "append" } ->
+                                    Maybe.map3 (\made left right -> Sequence.Appended { made = made, left = left, right = right }) (named False result) (named False a0) (named False a1)
+
+                                { package = "core", m = "Array", f = "getProven" } ->
+                                    Maybe.map2 (\seq index -> Sequence.ReadAs { seq = seq, index = index, value = Maybe.withDefault index (int result) }) (named False a1) (int a0)
+                                        |> Maybe.andThen (\d -> int result |> Maybe.map (\_ -> d))
+
+                                { package = "core", m = "Bytes", f = "getProven" } ->
+                                    Maybe.map2 (\seq index -> Sequence.ReadAs { seq = seq, index = index, value = Maybe.withDefault index (int result) }) (named True a1) (int a0)
+                                        |> Maybe.andThen (\d -> int result |> Maybe.map (\_ -> d))
+
+                                _ ->
+                                    Nothing
+
+                        { head = EGlobal q, args = [ a0 ] } ->
+                            if q.home.package == "core" && q.home.module_ == "Bytes" && q.name == "fromUInt8s" then
+                                Maybe.map2 (\made from -> Sequence.Same { made = made, from = from }) (named True result) (named False a0)
+
+                            else
+                                Nothing
+
+                        { head = EGlobal q, args = [ lo, hi, a2 ] } ->
+                            if q.home.package == "core" && q.name == "slice" && (q.home.module_ == "Array" || q.home.module_ == "Bytes") then
+                                let
+                                    bytes =
+                                        q.home.module_ == "Bytes"
+                                in
+                                Maybe.map2 (\l h -> { lo = l, hi = h }) (int lo) (int hi)
+                                    |> Maybe.andThen (\range -> Maybe.map2 (\made from -> Sequence.Sliced { made = made, from = from, lo = range.lo, hi = range.hi }) (named bytes result) (named bytes a2))
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+    in
+    when def is
+        Just d ->
+            { state | sequenceDefs = Array.pushLast d state.sequenceDefs }
+
+        Nothing ->
+            state
 
 
 {-| What `core`'s array functions do with elements, which no signature can

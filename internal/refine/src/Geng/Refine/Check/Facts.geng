@@ -144,7 +144,20 @@ notChecked env span about source reason state =
 
 withFactors : Dict String {} -> Dict String {}
 withFactors atoms =
-    Dict.foldl (\a _ acc -> Dict.union (factorSet a) acc) atoms atoms
+    Dict.foldl (\a _ acc -> Dict.union (factorSet a) (Dict.union (sameFiledUnder a) acc)) atoms atoms
+
+
+{-| An equality of sequences is filed under their lengths too
+(`m4-lemmas.md` §LM44), so that a question about what is made of one, which
+reaches its length, takes in what is known of it: `b == a` where a goal
+compares `Array.pushLast x b`. -}
+sameFiledUnder : String -> Dict String {}
+sameFiledUnder atom =
+    if Atom.classify atom == Atom.SeqSame then
+        Atom.seqAtomOperands atom
+
+    else
+        Dict.empty
 
 
 {-| A product's two factors, and a remainder's divisor and dividend, which

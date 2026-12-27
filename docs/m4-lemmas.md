@@ -2520,8 +2520,8 @@ element, which a sum does not say.
 
 ## LM44 · Content: what an array or bytes hold, element by element
 
-A plan, 2026-12-26, and its first step's solver layer (below, **Built
-first**). §LM42 and §LM43 count: how many
+A plan, 2026-12-26, its first step's solver layer (below, **Built
+first**) and its second step, the predicate's side (**Built second**). §LM42 and §LM43 count: how many
 elements, and a sum over them. TK3.4 asks what they are, in order.
 `deliver27 (sendBytesPlain b) == b` is a fact about every byte tmux
 writes, and a count says nothing about which.
@@ -2577,7 +2577,9 @@ checker's own terms:
   of fewer reads need not be one of sequences, and what instantiation
   misses is undecided.
 
-**The predicate's side** (Dbee29, proposed, for Gilbert to see):
+**The predicate's side** (Dbee29, as proposed; built in step 2, below,
+without `Bytes.append`, which `core` does not have, and with
+`Bytes.fromUInt8s`):
 - `==` and `/=` between two arrays of integers, or two `Bytes`, of the
   names a predicate may hold already;
 - `Bytes.append`, `Array.append`, `Array.pushLast`, `Bytes.slice` and
@@ -2613,11 +2615,12 @@ The oracle checks every step's questions against Z3 as it does now, with
 reads as Z3's own arrays, so that the reduction is held to a solver that
 does not share it.
 
-**Built first: step 1's solver layer** (`Geng.Refine.Sequence`, not yet
-called by the checker):
+**Built first: step 1's solver layer** (`Geng.Refine.Sequence`, called
+by the checker since step 2):
 - `Def`: `Pushed`, `Appended`, `Sliced`, `Same` and `ReadAs`, each naming
   the sequence it made by its key; `readAtom` names a read,
-  `at:<key>@<index>`, the index as `Lin.toString` prints it.
+  `at:<key>@<index>`, the index as `Lin.toString` prints it (since step 2,
+  `Atom.seqRead`'s `at[...]`, the index encoded).
 - `lemmas length defs asked`: from the reads asked, breadth first, every
   read reached down a definition and up to what a sequence is part of,
   each once by its atom; their lengths, their values, and each two reads
@@ -2649,14 +2652,99 @@ called by the checker):
 - the bounds: a chain of 6 pushes is reached whole, one of 8 is not;
 - the suite 335/335 (319 before), on geng-hs, BEAM and native (below).
 
+**Built second: step 2, the predicate's side** (Dbee29), in the
+canonicalizer, the checker's reading of a predicate, its walk and its cone:
+- **The canonicalizer.** `AST/Predicate.hs`'s `sequenceFunctions` lists
+  `Array.append`, `pushLast`, `slice` and `getProven`, and `Bytes.slice`,
+  `fromUInt8s` and `getProven`, with their arities. `Canonicalize/Type.hs`
+  takes a call of one as a call (`RefinementSequenceArguments`, "SEQUENCE
+  FUNCTION'S ARGUMENTS", for other arguments), lets a name of a `Bytes` or
+  an `Array` of an integer type be read directly, and refuses a sequence
+  anywhere but `==` and `/=` against another (`RefinementSequenceOperand`,
+  "SEQUENCE IN ARITHMETIC"). The type checker holds both sides to one
+  type, so an `Array Int` against `Bytes` is its `TYPE MISMATCH`, and an
+  `Array String` read directly is still `REFINEMENT READS A NON-INTEGER`,
+  whose text now says what sequences may do.
+- **Names.** `Atom.Seq` is a sequence a predicate names: a key the walk
+  knows (`s[a/<key>]`, `s[b/<key>]` for `Bytes`), or `pushLast`, `append`,
+  a slice or `fromUInt8s` of others, written out in its name
+  (`s[push/<x>/<s>]`), so a made sequence's definitions are read off its
+  name with no state, as a call's atom is (`Sequence.defsOfName`). A
+  named sequence's length is its measure's atom, `Array.length k`; a made
+  one's is `len[<s>]`. A read is `at[<s>/<index>]`, `^UInt8` for `Bytes`.
+- **`==` is a `Bool` atom.** `a == b` is `same[<a>/<b>]`, the pair in
+  order, so that `b == a` is the same atom. `Sequence.Equal` defines it
+  both ways: where it is 1 the lengths agree and every read reached of
+  one is the other's; where it is not, the lengths differ or the two
+  differ at `w[<atom>]`, an index of its own in range. Both are true of
+  any two sequences, so the atom means the same as a goal, a fact, under
+  `not` or in a `Bool` result, and no goal is rewritten for it: the goal
+  `S == 1` is refuted only where the reads can differ at the witness.
+- **The walk** (`Walk.Effects.sequenceMade`) records what `core`'s calls
+  make, by the keys of their values: `Pushed` at `Array.pushLast` of an
+  integer, `Appended` at `Array.append`, `Sliced` at `Array.slice` and
+  `Bytes.slice`, `Same` at `Bytes.fromUInt8s`, and `ReadAs` at
+  `getProven`, whose result is the read. A `ReadAs` is asked only once its
+  sequence is reached, so a function's every read does not enter every
+  question.
+- **The cone.** An equality's and a read's atoms open to their sequences'
+  lengths and integers, and a fact about an equality is filed under the
+  lengths too (`Facts.sameFiledUnder`), so that a question about
+  `Array.pushLast x b`, which reaches `Array.length b`, takes in `b == a`.
+  `Goals.sequenceLemmas` gives the lemmas of the equalities and reads a
+  question holds, through the walk's definitions and the names' own.
+- **Bounds.** A refutation whose reads stopped at `readDepth` or
+  `readBudget` is undecided, with that reason, as a product's is when the
+  model is not one of products: `commuted`, `Array.append a b` against
+  `Array.append b a`.
+- **A slice in range.** A `Sliced` definition holds only where
+  `0 <= lo <= hi <= length`, since `core` clamps a slice past the ends.
+- **What is not built.** A predicate's `getProven` does not owe its index
+  in range, as the plan had it. A read out of range is an atom no lemma
+  constrains, so it proves nothing of the sequence, and as a goal it is
+  refuted. `Bytes.get` and `Array.get` answering `Just` are step 3's.
+- **Shown.** An equality is shown as code writes it, `xs ==
+  Array.pushLast x xs`, in parentheses in a model, `(xs == r) = False`; a
+  read as `Array.getProven 0 r`, and a made sequence's length as
+  `Array.length (Array.pushLast x b)`.
+
+**Measured, step 2** (`refine/sequence-content`, 14 goals):
+- proved: an array the same as itself; a result equal to `pushLast x xs`
+  as code made it; an append's halves, the first a slice of the whole; the
+  first element read as `getProven 0`; the element a push put last and
+  one below; a known `b == a` carried to `pushLast x b`; a `Bytes` equal
+  to its whole slice and to `fromUInt8s` of its bytes; `a /= b` as a
+  `Bool` from `b /= a`; an array pushed `/=` the array;
+- refuted: an array pushed equal to itself; the first element of a push
+  being the value pushed;
+- undecided: an append against the commuted append;
+- the refusals, `reject/refinement-sequence`: an order and arithmetic on
+  a sequence, `pushLast` of one argument, an `Array String` compared;
+  `reject/refinement-content` and `refinement-fields` re-recorded, the
+  second now `SEQUENCE IN ARITHMETIC` for `m.items > 0`;
+- the refine suite 342/342, `Test.Sequence` 23 with seven of an
+  equality's atom: as a goal, refuted, its negation, a read carried,
+  pushed alike, a known difference saying nothing of one read, and a
+  predicate's name defining what it names;
+- the gates, in the WSL dev copy: refine 154/154 in 961 s (153 and this
+  case), its `predicate-grammar` case agreeing; oracle 138/138, 19,271
+  questions (19,254 before); docs 64/64, once the help's example was split
+  below 80 columns; fmt 272 items, no Core changed; `run` on geng-hs 442
+  pass and 57 skip of 499; the compiler's tests 571 examples, 0 failures.
+  Not run: suites but refine's, simulation, the other targets' `run`,
+  native, beam and browser, none of whose inputs changed but the
+  compiler's predicate grammar.
+
 - **Dbee28 · Content is the checker's own reasoning, reduced to Omega.**
   Gilbert's, 2026-12-26. Z3 checks it in the oracle gate and is never
   called by the checker. Reads are atoms, instantiated at the index terms
   a question reaches; a goal's equality is proved at a fresh index.
 - **Dbee29 · What a predicate may say of content.** Claude's, proposed,
-  for Gilbert to see: sequence `==` and `/=`, the appends, `pushLast`,
-  the slices and `getProven` in predicates, and measures that fold to a
-  sequence. Nothing of it is built before step 2.
+  and Gilbert's "you may proceed", 2026-12-26: sequence `==` and `/=`,
+  `Array.append`, `pushLast`, the slices, `Bytes.fromUInt8s` and
+  `getProven` in predicates, and measures that fold to a sequence (step
+  4). `==` of two sequences is a `Bool` atom of its own, defined both ways
+  (step 2, below), so that no goal is rewritten for it.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

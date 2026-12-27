@@ -16,6 +16,7 @@ module AST.Predicate
     bigIntFunctions,
     bigIntTests,
     containerMember,
+    sequenceFunctions,
     qualifiedArities,
   )
 where
@@ -68,6 +69,18 @@ bigIntTests =
 containerMember :: String
 containerMember =
   "member"
+
+-- | @core@'s functions of a sequence a predicate may call (geng-lang
+-- @m4-lemmas.md@ §LM44, Dbee29), by module and name, with their operand
+-- counts: those that make a sequence of others, and @getProven@, an
+-- element. A sequence is a @Bytes@ or an @Array@ of an integer type, and two
+-- are compared with @==@ or @/=@. The parser reads each as any other
+-- module's measure, its operands while one follows.
+sequenceFunctions :: [(String, String, Int)]
+sequenceFunctions =
+  [ ("Array", "append", 2), ("Array", "pushLast", 2), ("Array", "slice", 3), ("Array", "getProven", 2),
+    ("Bytes", "slice", 3), ("Bytes", "fromUInt8s", 1), ("Bytes", "getProven", 2)
+  ]
 
 -- | Every qualified function a predicate may call, by name, with its operand
 -- count: what the parser reads before the canonicalizer knows the module. A

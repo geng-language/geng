@@ -1,12 +1,14 @@
 module Geng.Refine.Sequence exposing
     ( Def(..)
     , Read
+    , defsOfName
     , differ
     , equal
     , lemmas
     , readAtom
     , readBudget
     , readDepth
+    , witnessOf
     )
 
 {-| What a sequence holds, element by element, said to Omega in integers
@@ -33,14 +35,21 @@ property fragment.
 
 The reads a question can reach are bounded (`readDepth`, `readBudget`):
 past them the lemmas are what was reached, and a question that needed
-more is undecided, never refuted by a model of a real program, since a
-model is checked as the checker checks any.
+more is undecided: `lemmas` says when the bounds were met, and a model of
+fewer reads need not be one of sequences.
 
-@docs Def, Read, readAtom, lemmas, equal, differ, readDepth, readBudget
+A predicate's `a == b` is the `Bool` atom `Atom.seqSame a b`, defined by
+`Equal` both ways: where it holds the sequences agree at every read
+reached, and where it does not they differ at its witness, an index the
+lemma asks to exist. Both are true facts, so the atom is read the same as
+a goal and as a fact, and no goal is rewritten for it.
+
+@docs Def, Read, readAtom, lemmas, equal, differ, readDepth, readBudget, defsOfName, witnessOf
 
 -}
 
 import Dict exposing (Dict)
+import Geng.Refine.Atom as Atom exposing (Seq(..))
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 
@@ -50,11 +59,14 @@ import Geng.Refine.Lin as Lin exposing (Lin)
 - `Pushed`: `pushLast value onto`;
 - `Appended`: `append left right`, `left` first;
 - `Sliced`: the elements of `from` from `lo` up to, not including, `hi`,
-  where `0 <= lo <= hi <= length from` (a slice out of range is not this);
-- `Same`: the same elements as `from`, as `Bytes.fromUInt8s` makes, or as
-  a fact `made == from` says;
+  said only where `0 <= lo <= hi <= length from`, since a slice out of
+  range is clamped, which this does not say;
+- `Same`: the same elements as `from`, as `Bytes.fromUInt8s` makes;
 - `ReadAs`: `seq`'s element at `index` is `value`, as `Bytes.get`'s
-  `Just` says.
+  `Just` says;
+- `Equal`: where the `Bool` atom `atom` is 1, `left` and `right` hold the
+  same elements, and where it is not, they differ at an index of their own,
+  `witnessOf atom`, or in length: a predicate's `left == right`.
 -}
 type Def
     = Pushed { made : String, onto : String, value : Lin }
@@ -62,6 +74,36 @@ type Def
     | Sliced { made : String, from : String, lo : Lin, hi : Lin }
     | Same { made : String, from : String }
     | ReadAs { seq : String, index : Lin, value : Lin }
+    | Equal { atom : String, left : String, right : String }
+
+
+{-| The index at which two sequences an `Equal` names differ, when they do:
+an atom of the equality's own. -}
+witnessOf : String -> String
+witnessOf atom =
+    "w[" ++ Atom.escapeAtom atom ++ "]"
+
+
+{-| What a sequence a predicate made is made of (`Atom.Seq`), as
+definitions of it and of each part it was made of in turn: none for a
+named one, whose definitions are what the walk saw. -}
+defsOfName : String -> Array Def
+defsOfName name =
+    when Atom.seqOf name is
+        Just (SeqPush p) ->
+            Array.pushLast (Pushed { made = name, onto = p.onto, value = p.value }) (defsOfName p.onto)
+
+        Just (SeqAppend p) ->
+            Array.pushLast (Appended { made = name, left = p.left, right = p.right }) (defsOfName p.left ++ defsOfName p.right)
+
+        Just (SeqSlice p) ->
+            Array.pushLast (Sliced { made = name, from = p.from, lo = p.lo, hi = p.hi }) (defsOfName p.from)
+
+        Just (SeqOf p) ->
+            Array.pushLast (Same { made = name, from = p.from }) (defsOfName p.from)
+
+        _ ->
+            []
 
 
 {-| One read: a sequence's key, and the index. -}
@@ -81,12 +123,11 @@ readBudget =
     96
 
 
-{-| The atom of `seq`'s element at `index`: `at:` and the key, `@` and the
-index as `Lin.toString` prints it, which is the same for the same form.
--}
+{-| The atom of `seq`'s element at `index`, `Atom.seqRead`'s: the index
+encoded, so the same form names the same atom and reads back. -}
 readAtom : String -> Lin -> String
-readAtom seq index =
-    "at:" ++ seq ++ "@" ++ Lin.toString index
+readAtom =
+    Atom.seqRead
 
 
 read : String -> Lin -> Lin
@@ -108,8 +149,8 @@ lemmas length defs asked =
             reach length defs asked
 
         lengths =
-            Array.keepIf (\d -> Dict.member (madeOf d) reached.seqs) defs
-                |> Array.mapAndKeepJust (lengthLemma length)
+            Array.keepIf (\d -> Array.any (\s -> Dict.member s reached.seqs) (seqsOf d)) defs
+                |> Array.mapAndFlatten (lengthLemmas length)
 
         values =
             Array.foldl
@@ -119,8 +160,13 @@ lemmas length defs asked =
 
         agree =
             congruence reached.reads
+
+        -- every length at least 0: a made sequence's own atom has no other
+        -- bound
+        nonNegative =
+            Dict.keys reached.seqs |> Array.map (\s -> F.ge (length s) (Lin.fromInt 0))
     in
-    { lemmas = lengths ++ values ++ agree, complete = reached.complete }
+    { lemmas = nonNegative ++ lengths ++ values ++ agree, complete = reached.complete }
 
 
 {-| The goal that `a` and `b` hold the same elements: their lengths agree,
@@ -169,43 +215,71 @@ differ length a b witness =
     }
 
 
-madeOf : Def -> String
-madeOf d =
+{-| The sequences a definition is about: a reached one brings its lengths
+in. -}
+seqsOf : Def -> Array String
+seqsOf d =
     when d is
         Pushed p ->
-            p.made
+            [ p.made ]
 
         Appended p ->
-            p.made
+            [ p.made ]
 
         Sliced p ->
-            p.made
+            [ p.made ]
 
         Same p ->
-            p.made
+            [ p.made ]
 
         ReadAs p ->
-            p.seq
+            [ p.seq ]
+
+        Equal p ->
+            [ p.left, p.right ]
 
 
-{-| A definition's length, when it says one. -}
-lengthLemma : (String -> Lin) -> Def -> Maybe Formula
-lengthLemma length d =
+{-| A slice's range, where `Sliced` says what it holds. -}
+sliceInRange : (String -> Lin) -> { made : String, from : String, lo : Lin, hi : Lin } -> Formula
+sliceInRange length p =
+    F.all [ F.le (Lin.fromInt 0) p.lo, F.le p.lo p.hi, F.le p.hi (length p.from) ]
+
+
+{-| What a definition says of lengths, and an `Equal` of where its
+sequences differ. -}
+lengthLemmas : (String -> Lin) -> Def -> Array Formula
+lengthLemmas length d =
     when d is
         Pushed p ->
-            Just (F.eq (length p.made) (Lin.add (length p.onto) (Lin.fromInt 1)))
+            [ F.eq (length p.made) (Lin.add (length p.onto) (Lin.fromInt 1)) ]
 
         Appended p ->
-            Just (F.eq (length p.made) (Lin.add (length p.left) (length p.right)))
+            [ F.eq (length p.made) (Lin.add (length p.left) (length p.right)) ]
 
         Sliced p ->
-            Just (F.eq (length p.made) (Lin.sub p.hi p.lo))
+            [ F.any [ F.not (sliceInRange length p), F.eq (length p.made) (Lin.sub p.hi p.lo) ] ]
 
         Same p ->
-            Just (F.eq (length p.made) (length p.from))
+            [ F.eq (length p.made) (length p.from) ]
 
         ReadAs _ ->
-            Nothing
+            []
+
+        Equal p ->
+            let
+                holds =
+                    F.eq (Lin.variable p.atom) (Lin.fromInt 1)
+
+                w =
+                    Lin.variable (witnessOf p.atom)
+            in
+            [ F.any [ F.not holds, F.eq (length p.left) (length p.right) ]
+            , F.any
+                [ holds
+                , F.ne (length p.left) (length p.right)
+                , F.all [ F.ge w (Lin.fromInt 0), F.lt w (length p.left), F.ne (read p.left w) (read p.right w) ]
+                ]
+            ]
 
 
 outside : (String -> Lin) -> String -> Lin -> Array Formula
@@ -254,7 +328,7 @@ valueLemma length d r =
 
         Sliced p ->
             if p.made == r.seq then
-                Just (F.any (outside length p.made t ++ [ F.eq here (read p.from (Lin.add t p.lo)) ]))
+                Just (F.any ([ F.not (sliceInRange length p) ] ++ outside length p.made t ++ [ F.eq here (read p.from (Lin.add t p.lo)) ]))
 
             else
                 Nothing
@@ -272,6 +346,28 @@ valueLemma length d r =
 
             else
                 Nothing
+
+        Equal p ->
+            let
+                other =
+                    if r.seq == p.left then
+                        Just p.right
+
+                    else if r.seq == p.right then
+                        Just p.left
+
+                    else
+                        Nothing
+            in
+            other
+                |> Maybe.map
+                    (\o ->
+                        F.any
+                            ([ F.ne (Lin.variable p.atom) (Lin.fromInt 1) ]
+                                ++ outside length r.seq t
+                                ++ [ F.eq here (read o t) ]
+                            )
+                    )
 
 
 {-| The reads one read asks of others through `d`: down, of what made its
@@ -326,14 +422,31 @@ nextReads length d r =
             else
                 []
 
-        ReadAs _ ->
-            []
+        ReadAs p ->
+            -- a value read of a sequence reached, at its own index, so that
+            -- the reads' agreement meets it
+            if p.seq == r.seq then
+                [ { seq = p.seq, index = p.index } ]
+
+            else
+                []
+
+        Equal p ->
+            if p.left == r.seq then
+                [ { seq = p.right, index = t } ]
+
+            else if p.right == r.seq then
+                [ { seq = p.left, index = t } ]
+
+            else
+                []
 
 
 {-| Every read `asked` reaches, each once by its atom, breadth first,
 within `readDepth` steps and `readBudget` reads, with the sequences they
-read, and whether the reads ran out before the bounds did. `ReadAs`'s
-reads are asked too, since they say a value. -}
+read, and whether the reads ran out before the bounds did. An `Equal`'s
+two reads at its witness are asked too, and a `ReadAs`'s once its
+sequence is reached. -}
 reach : (String -> Lin) -> Array Def -> Array Read -> { reads : Array Read, seqs : Dict String {}, complete : Bool }
 reach length defs asked =
     let
@@ -341,13 +454,14 @@ reach length defs asked =
             Array.mapAndKeepJust
                 (\d ->
                     when d is
-                        ReadAs p ->
-                            Just { seq = p.seq, index = p.index }
+                        Equal p ->
+                            Just [ { seq = p.left, index = Lin.variable (witnessOf p.atom) }, { seq = p.right, index = Lin.variable (witnessOf p.atom) } ]
 
                         _ ->
                             Nothing
                 )
                 defs
+                |> Array.foldl (\rs acc -> acc ++ rs) []
 
         go depth asking seen found =
             let

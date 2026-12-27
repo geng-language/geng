@@ -32,7 +32,7 @@ import Geng.Refine.Check.Show exposing (callArgShown, displayOf, writtenShown)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Callable, Constant(..), Context, Env, Integral(..), MeasureDef, Operation(..), State, Value(..), Walked, evalWith)
 import Geng.Refine.Check.Values exposing (elementTypeOf, freshIntKey, freshKey, keysOf, payloadOfCtor)
-import Geng.Refine.Check.Walk.Effects exposing (callbackLambda, elementTable, evalAll, evalHanded)
+import Geng.Refine.Check.Walk.Effects exposing (callbackLambda, elementTable, evalAll, evalHanded, sequenceMade)
 import Geng.Refine.Check.Walk.Let exposing (callInline)
 import Geng.Refine.Check.Walk.Read exposing (askInvariant, bindFresh, escape, genericLiteral, isFunctionType, knowResult, owesElements, readElement, unnamedType, updateAlias, usedAsValue)
 import Geng.Refine.Formula as F
@@ -896,7 +896,7 @@ callUnknown ctx env e head args state =
         noted =
             noteRecursion ctx env e False walked.values made.state
     in
-    { made | state = elementTable ctx env e args walked.values made.value noted }
+    { made | state = elementTable ctx env e args walked.values made.value noted |> sequenceMade e walked.values made.value }
 
 
 {-| A call of a function with names: its plain arguments walked first, then
@@ -1145,7 +1145,7 @@ callRefined ctx env e callable args state =
         noted =
             noteRecursion ctx env e (Array.any promisesResult callable.named) plain.values withElements
     in
-    { made | state = elementTable ctx env e args plain.values made.value noted }
+    { made | state = elementTable ctx env e args plain.values made.value noted |> sequenceMade e plain.values made.value }
 
 
 {-| A call of a function of a recursive group the termination report follows,

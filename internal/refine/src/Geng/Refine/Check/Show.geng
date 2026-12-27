@@ -464,6 +464,104 @@ factorShown shown =
 
 displayOfAtom : State -> String -> String
 displayOfAtom state atom =
+    when sequenceDisplay state atom is
+        Just shown ->
+            shown
+
+        Nothing ->
+            displayOfAtomAsMember state atom
+
+
+{-| A sequence's atom (`m4-lemmas.md` §LM44) as a predicate writes it: an
+equality `a == b`, a read `Array.getProven i a`, a made sequence's length
+`Array.length (Array.pushLast x a)`, and an equality's witness as the index
+where its two differ. -}
+sequenceDisplay : State -> String -> Maybe String
+sequenceDisplay state atom =
+    let
+        lengthOf name =
+            (if Atom.seqIsBytes name then
+                "Bytes.length "
+
+             else
+                "Array.length "
+            )
+                ++ asArgument (sequenceShown state name)
+
+        inner =
+            Width.strip atom
+    in
+    when { same = Atom.seqSameParts atom, read = Atom.seqReadParts atom } is
+        { same = Just p } ->
+            Just (sequenceShown state p.left ++ " == " ++ sequenceShown state p.right)
+
+        { read = Just r } ->
+            Just
+                ((if Atom.seqIsBytes r.seq then
+                    "Bytes.getProven "
+
+                  else
+                    "Array.getProven "
+                 )
+                    ++ asArgument (renderLin state r.index)
+                    ++ " "
+                    ++ asArgument (sequenceShown state r.seq)
+                )
+
+        _ ->
+            if String.startsWith "len[" inner && String.endsWith "]" inner then
+                Just (lengthOf (Atom.unescapeAtom (inner |> String.dropFirst 4 |> String.dropLast 1)))
+
+            else if String.startsWith "w[" inner && String.endsWith "]" inner then
+                Atom.seqSameParts (Atom.unescapeAtom (inner |> String.dropFirst 2 |> String.dropLast 1))
+                    |> Maybe.map (\p -> "the index where " ++ sequenceShown state p.left ++ " and " ++ sequenceShown state p.right ++ " differ")
+
+            else
+                Nothing
+
+
+{-| A sequence by its name (`Atom.seqName`), as code writes it. -}
+sequenceShown : State -> String -> String
+sequenceShown state name =
+    let
+        arg n =
+            asArgument (sequenceShown state n)
+
+        lin l =
+            asArgument (renderLin state l)
+    in
+    when Atom.seqOf name is
+        Just (Atom.SeqNamed n) ->
+            keyDisplay state n.key
+
+        Just (Atom.SeqPush p) ->
+            "Array.pushLast " ++ lin p.value ++ " " ++ arg p.onto
+
+        Just (Atom.SeqAppend p) ->
+            "Array.append " ++ arg p.left ++ " " ++ arg p.right
+
+        Just (Atom.SeqSlice p) ->
+            (if p.bytes then
+                "Bytes.slice "
+
+             else
+                "Array.slice "
+            )
+                ++ lin p.lo
+                ++ " "
+                ++ lin p.hi
+                ++ " "
+                ++ arg p.from
+
+        Just (Atom.SeqOf p) ->
+            "Bytes.fromUInt8s " ++ arg p.from
+
+        Nothing ->
+            name
+
+
+displayOfAtomAsMember : State -> String -> String
+displayOfAtomAsMember state atom =
     when memberParts atom is
         Just m ->
             -- a dictionary's keys are a container of their own, its key

@@ -131,14 +131,21 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - `Array.member`, `Set.member` and `Dict.member` of two names or fields, a
   value and its container: `(x : a where Array.member x items)`, that the
   value was read out of the container (below);
+- a `Bytes` or an `Array` of integers compared with another by `==` or
+  `/=`, element by element, `r == Array.pushLast x xs`; each side a name or
+  field, or `core`'s `Array.pushLast`, `Array.append`, `Array.slice`,
+  `Bytes.slice` or `Bytes.fromUInt8s` of one, and `Array.getProven i xs`
+  or `Bytes.getProven i b` an element, an integer (below);
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
 
 Nothing else: no call of a function of your own that is not a measure
 (`NOT A MEASURE`), no record built in a predicate and no floats (`BAD
-REFINEMENT`), no product of five values (`NONLINEAR REFINEMENT`), and no
-`^` but those above (`EXPONENT IN A REFINEMENT`). The compiler refuses
+REFINEMENT`), no product of five values (`NONLINEAR REFINEMENT`), no
+`^` but those above (`EXPONENT IN A REFINEMENT`), no sequence in
+arithmetic or an order (`SEQUENCE IN ARITHMETIC`), and a sequence's
+function with its own arguments only (`SEQUENCE FUNCTION'S ARGUMENTS`). The compiler refuses
 anything outside the list where it stands.
 
 A predicate's arithmetic is exact. It is never run, so
@@ -1109,6 +1116,45 @@ see inside, one whose result carries no refinement, is still known to give
 the same answer to the same question: `mix k == mix k` is proved, and so is
 `modBy 64 (mix a) == modBy 64 (mix b)` when `b == a` is known. Geng's
 functions are pure, which is what makes it so.
+
+### What a sequence holds
+
+A `Bytes`, or an `Array` of integers, may be compared with another in a
+refinement, element by element: `r == xs` says `r` has `xs`'s length and,
+at each index, its element. Either side may be what `core` makes of one,
+`Array.pushLast x xs`, `Array.append a b`, `Array.slice lo hi xs`,
+`Bytes.slice lo hi b` or `Bytes.fromUInt8s us`, and an element is
+`Array.getProven i xs` or `Bytes.getProven i b`, an integer:
+
+```geng
+pushed :
+    (x : Int)
+    -> (xs : Array Int)
+    -> (r : Array Int where r == Array.pushLast x xs)
+pushed x xs =
+    Array.pushLast x xs
+
+
+lastOf :
+    (x : Int)
+    -> (xs : Array Int)
+    -> (r : Array Int where Array.getProven (Array.length xs) r == x)
+lastOf x xs =
+    Array.pushLast x xs
+```
+
+The checker knows what `pushLast`, `append`, a slice and `fromUInt8s` hold
+where code calls them, and where a predicate names them. It proves an
+equality at one index nothing else constrains, so that it holds at every
+index, and reads each sequence at the few indices a question reaches. A
+known `b == a` carries to what is made of each alike: `Array.pushLast x a`
+is then `Array.pushLast x b`. A slice holds its part only in range,
+`0 <= lo <= hi <= length`, since `core` clamps one past the ends.
+
+A question that needs more reads than a few, as `Array.append a b` against
+`Array.append b a`, is not decided, and the checker says so rather than
+guess. A sequence is not a number: `xs < ys` and `xs + 1` are refused
+(`SEQUENCE IN ARITHMETIC`).
 
 ### What the checker can see
 

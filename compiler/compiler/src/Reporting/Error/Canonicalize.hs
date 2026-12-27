@@ -86,6 +86,13 @@ data Error
     -- @m4-refine-wrap.md@ §WR37, §WR38): the operand at fault, and why.
     RefinementExponent A.Region ExponentProblem
   | RefinementComparesConditions A.Region
+  | -- | A sequence where a predicate reads a number, or compared by an
+    -- operator but @==@ and @/=@, or with what is not one (geng-lang
+    -- @m4-lemmas.md@ §LM44, Dbee29): the sequence.
+    RefinementSequenceOperand A.Region
+  | -- | A sequence's function given another count of operands than it
+    -- takes (§LM44): where, its module's prefix and name, and the count.
+    RefinementSequenceArguments A.Region Name.Name Name.Name Int
   | -- | A @\@measure@ that breaks one of its rules (geng-lang
     -- @m4-refine-t1.md@ TO14): where, the measure's name, and the rule.
     MeasureBroken A.Region Name.Name MeasureRule
@@ -633,7 +640,7 @@ toReport source err =
           ( D.reflow $
               "This refinement reads `" ++ Name.toChars name ++ "` directly, and it is not an integer or a `Bool`:",
             D.reflow $
-              "A refinement's arithmetic and comparisons are on integers, `Int` or one of `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`, and a `Bool` is a condition. An argument of any other type is read through a measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or `Set.count`."
+              "A refinement's arithmetic and comparisons are on integers, `Int` or one of `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `Int64`, `UInt64` and `BigInt`, and a `Bool` is a condition. An argument of any other type is read through a measure, `Array.length`, `Bytes.length`, `String.count`, `Dict.count` or `Set.count`, and a `Bytes` or an `Array` of integers may be compared with another by `==` or `/=`."
           )
     RefinementNotMeasure region prefix name ->
       Report.Report "NOT A MEASURE" region [] $
@@ -863,6 +870,28 @@ toReport source err =
               "This refinement compares a condition:",
             D.reflow $
               "A comparison in a refinement compares two `Int`s, or with `==` and `/=` two conditions, never a condition and an `Int`. Conditions are joined with `&&`, `||` and `not`."
+          )
+    RefinementSequenceOperand region ->
+      Report.Report "SEQUENCE IN ARITHMETIC" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement reads a sequence where it can use only a number or a condition:",
+            D.reflow $
+              "A `Bytes` or an `Array` of integers in a refinement is compared with another by `==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`, `Bytes.slice`, `Bytes.fromUInt8s`, `getProven` or a measure. Its size is `Array.length` or `Bytes.length` of it."
+          )
+    RefinementSequenceArguments region prefix name count ->
+      Report.Report "SEQUENCE FUNCTION'S ARGUMENTS" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement calls `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "` with " ++ (if count == 1 then "other than one argument" else "other than " ++ show count ++ " arguments") ++ ":",
+            D.reflow $
+              "It takes " ++ (if count == 1 then "one" else show count) ++ ", as code calls it: each an integer term where its annotation takes a number, and a sequence, a name of a `Bytes` or an `Array` of integers or another such call, where it takes one."
           )
     RefinementNonlinear region ->
       Report.Report "NONLINEAR REFINEMENT" region [] $

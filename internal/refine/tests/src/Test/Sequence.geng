@@ -8,6 +8,7 @@ proved at a free index, on cases whose answers are known.
 import BigInt
 import Dict
 import Expect
+import Geng.Refine.Atom as Atom
 import Geng.Refine.Formula as F exposing (Formula, Verdict(..))
 import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Sequence as S exposing (Def(..), Read)
@@ -109,6 +110,47 @@ suites =
                     , Same { made = "c", from = "f" }
                     ]
                     []
+                ]
+            , group "an equality's atom, defined both ways"
+                [ atomProves "a push of the same value onto the same, as a goal"
+                    [ Pushed { made = "c", onto = "a", value = v "x" }
+                    , Pushed { made = "d", onto = "a", value = v "x" }
+                    , Equal { atom = "S", left = "c", right = "d" }
+                    ]
+                    []
+                    (holdsS True)
+                , atomRefutes "a sequence against itself pushed, as a goal"
+                    [ Pushed { made = "c", onto = "a", value = v "x" }
+                    , Equal { atom = "S", left = "a", right = "c" }
+                    ]
+                    []
+                    (holdsS True)
+                , atomProves "the same, its negation as a goal"
+                    [ Pushed { made = "c", onto = "a", value = v "x" }
+                    , Equal { atom = "S", left = "a", right = "c" }
+                    ]
+                    []
+                    (holdsS False)
+                , atomProves "known equal, a read of one is the other's"
+                    [ Equal { atom = "S", left = "a", right = "b" } ]
+                    [ holdsS True, F.le (n 0) (v "i"), F.lt (v "i") (len "a") ]
+                    (F.eq (v (S.readAtom "a" (v "i"))) (v (S.readAtom "b" (v "i"))))
+                , atomProves "known equal, then equal pushed the same"
+                    [ Equal { atom = "S", left = "a", right = "b" }
+                    , Pushed { made = "c", onto = "a", value = v "x" }
+                    , Pushed { made = "d", onto = "b", value = v "x" }
+                    , Equal { atom = "T", left = "c", right = "d" }
+                    ]
+                    [ holdsS True ]
+                    (F.eq (v "T") (n 1))
+                , atomRefutes "known unequal, nothing follows of a read"
+                    [ Equal { atom = "S", left = "a", right = "b" } ]
+                    [ holdsS False, F.le (n 0) (v "i"), F.lt (v "i") (len "a") ]
+                    (F.ne (v (S.readAtom "a" (v "i"))) (v (S.readAtom "b" (v "i"))))
+                , atomProves "the name of a push a predicate made defines it"
+                    (S.defsOfName pushName ++ [ Pushed { made = "c", onto = Atom.seqName (Atom.SeqNamed { bytes = False, key = "a" }), value = v "x" }, Equal { atom = "S", left = "c", right = pushName } ])
+                    []
+                    (holdsS True)
                 ]
             , group "the reads' bounds"
                 [ pure "a chain within readDepth is reached whole" <| \_ ->
@@ -267,6 +309,70 @@ differing defs facts =
         ++ facts
         ++ [ d.fact ]
         ++ (S.lemmas len defs d.reads).lemmas
+
+
+{-| `Array.pushLast x a` as a predicate names it, of a named `a`. -}
+pushName : String
+pushName =
+    Atom.seqName (Atom.SeqPush { value = v "x", onto = Atom.seqName (Atom.SeqNamed { bytes = False, key = "a" }) })
+
+
+holdsS : Bool -> Formula
+holdsS yes =
+    if yes then
+        F.eq (v "S") (n 1)
+
+    else
+        F.ne (v "S") (n 1)
+
+
+{-| `goal` from `facts` and the lemmas of `defs`, its reads none but those
+the definitions ask (an `Equal`'s at its witness), the lengths given by
+`Atom.seqLength` for a predicate's names and `len` for the rest. -}
+atomVerdict : Array Def -> Array Formula -> Formula -> { verdict : Verdict, complete : Bool }
+atomVerdict defs facts goal =
+    let
+        -- the reads the question names, as the checker takes them from
+        -- the atoms it reaches
+        asked =
+            Array.mapAndFlatten F.atoms (Array.pushLast goal facts)
+                |> Array.mapAndKeepJust Atom.seqReadParts
+
+        l =
+            S.lemmas lengthOf defs asked
+    in
+    { verdict = F.valid (facts ++ l.lemmas) goal, complete = l.complete }
+
+
+lengthOf : String -> Lin
+lengthOf s =
+    if String.startsWith "s[" s then
+        Atom.seqLength s
+
+    else
+        len s
+
+
+atomProves : String -> Array Def -> Array Formula -> Formula -> Test {}
+atomProves name defs facts goal =
+    pure name <| \_ ->
+        when (atomVerdict defs facts goal).verdict is
+            Proved ->
+                Expect.pass
+
+            other ->
+                Expect.fail (verdictText other)
+
+
+atomRefutes : String -> Array Def -> Array Formula -> Formula -> Test {}
+atomRefutes name defs facts goal =
+    pure name <| \_ ->
+        when atomVerdict defs facts goal is
+            { verdict = Refuted _, complete = True } ->
+                Expect.pass
+
+            other ->
+                Expect.fail (verdictText other.verdict)
 
 
 nonNegative : Array String -> Array Formula

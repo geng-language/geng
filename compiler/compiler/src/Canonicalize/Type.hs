@@ -1632,6 +1632,19 @@ canonicalizePredicate env scope (A.At region expression) =
                     Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) cargs))
             _ ->
               Result.throw (Error.RefinementBigIntFunction funcRegion prefix name)
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) args
+      | Just (Env.Specific home annotation) <- Map.lookup name =<< Map.lookup prefix (Env._q_vars env),
+        Just arity <- sequenceArity home name ->
+          -- A sequence made of others, or an element of one (geng-lang
+          -- @m4-lemmas.md@ §LM44, Dbee29): @Array.pushLast x a@,
+          -- @Bytes.slice 0 n b@, @Array.getProven i a@. Its own annotation
+          -- types it, so the type checker holds its operands to it; each is
+          -- a predicate's term, a sequence among them ('checkShape').
+          if arity /= length args
+            then Result.throw (Error.RefinementSequenceArguments funcRegion prefix name arity)
+            else do
+              cargs <- traverse (canonicalizePredicate env scope . snd) args
+              Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) cargs))
     Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) _
       | Map.notMember prefix (Env._q_vars env),
         ModuleName.Canonical _ own <- Env._home env,
@@ -1669,7 +1682,7 @@ canonicalizePredicate env scope (A.At region expression) =
                     <*> canonicalizePredicate env scope final
                 )
         folded <- foldExponents env tree
-        checkShape (scopeBool scope) folded
+        checkShape (scopeBool scope) (scopeSequence scope) folded
         Result.ok folded
     Src.Call (A.At funcRegion function) args
       | Just (prefix, name) <- calledName function ->
@@ -1689,7 +1702,7 @@ canonicalizePredicate env scope (A.At region expression) =
     intPath =
       do
         (cexpr, tipe) <- predicatePath scope (A.At region expression)
-        if isInteger tipe || isBool tipe
+        if isInteger tipe || isBool tipe || isSequence tipe
           then Result.ok cexpr
           else Result.throw (Error.RefinementNameNotInt region (Name.fromChars (pathText expression)))
 
@@ -1838,6 +1851,43 @@ isInteger tipe =
       home == ModuleName.basics
         && Name.toChars name `elem` ["Int", "Int8", "UInt8", "Int16", "UInt16", "UInt32", "Int64", "UInt64", "BigInt"]
     _ -> False
+
+-- | A sequence, which a predicate may compare with another by @==@ or @/=@
+-- (geng-lang @m4-lemmas.md@ §LM44, Dbee29): a @Bytes@, or an @Array@ of one
+-- of the integer types, whose elements the checker reads as integers.
+isSequence :: Can.Type -> Bool
+isSequence tipe =
+  case Type.iteratedDealias tipe of
+    Can.TType home name [] -> home == ModuleName.bytes && Name.toChars name == "Bytes"
+    Can.TType home name [element] -> home == ModuleName.array && Name.toChars name == "Array" && isInteger element
+    _ -> False
+
+-- | The operand count of one of 'Predicate.sequenceFunctions', by its module
+-- and name.
+sequenceArity :: ModuleName.Canonical -> Name.Name -> Maybe Int
+sequenceArity home name =
+  case [arity | (m, n, arity) <- Predicate.sequenceFunctions, ModuleName.Canonical Pkg.core (Name.fromChars m) == home, n == Name.toChars name] of
+    arity : _ -> Just arity
+    [] -> Nothing
+
+-- | Whether a predicate's term is a sequence: a path of 'isSequence''s type,
+-- by the names its scope sees, or one of 'Predicate.sequenceFunctions' that
+-- makes one (all but @getProven@).
+scopeSequence :: Scope -> Can.Expr -> Bool
+scopeSequence scope e@(Can.Expr _ _ expr) =
+  case expr of
+    Can.Call (Can.Expr _ _ (Can.VarForeign home name _)) _ ->
+      Maybe.isJust (sequenceArity home name) && Name.toChars name /= "getProven"
+    _ ->
+      case root e of
+        Just name | Seen t <- lookupName scope name -> maybe False isSequence (pathTypeIn (Map.singleton name t) e)
+        _ -> False
+  where
+    root (Can.Expr _ _ x) =
+      case x of
+        Can.VarLocal n -> Just n
+        Can.Access inner _ -> root inner
+        _ -> Nothing
 
 -- | A 'Bool' read directly is a condition: @not keep || room > 0@ (Dnene29).
 isBool :: Can.Type -> Bool
@@ -2032,21 +2082,31 @@ remainders =
 -- side was a literal, D808), and a comparison compares
 -- two sums, never two conditions, but that @==@ and @/=@ may compare two
 -- conditions, as @Maybe.isJust r == (Array.length a > 0)@ does (Dnene17).
-checkShape :: (Can.Expr -> Bool) -> Can.Expr -> Result i w ()
-checkShape boolAt (Can.Expr _ region expr) =
+checkShape :: (Can.Expr -> Bool) -> (Can.Expr -> Bool) -> Can.Expr -> Result i w ()
+checkShape boolAt seqAt (Can.Expr _ region expr) =
   case expr of
     Can.Binop op _ _ left right ->
       do
-        checkShape boolAt left
-        checkShape boolAt right
+        checkShape boolAt seqAt left
+        checkShape boolAt seqAt right
         if Name.toChars op == "*" && degree left + degree right > 4
           then Result.throw (Error.RefinementNonlinear region)
           else Result.ok ()
-        if Name.toChars op `elem` comparisons && not (equatesConditions boolAt op left right)
-          then traverse_ checkSum [left, right]
-          else Result.ok ()
-    Can.Negate inner -> checkShape boolAt inner
-    Can.Call _ args -> traverse_ (checkShape boolAt) args
+        -- a sequence only on both sides of @==@ or @/=@ (geng-lang
+        -- @m4-lemmas.md@ §LM44, Dbee29)
+        if seqAt left || seqAt right
+          then
+            if Name.toChars op `elem` ["==", "/="] && seqAt left && seqAt right
+              then Result.ok ()
+              else Result.throw (Error.RefinementSequenceOperand (Can.exprRegion (if seqAt left then left else right)))
+          else
+            if Name.toChars op `elem` comparisons && not (equatesConditions boolAt op left right)
+              then traverse_ checkSum [left, right]
+              else Result.ok ()
+    Can.Negate inner -> checkShape boolAt seqAt inner
+    -- a measure's sequence argument is its own, and one given to anything
+    -- else is the type checker's to refuse
+    Can.Call _ args -> traverse_ (checkShape boolAt seqAt) args
     _ -> Result.ok ()
   where
     checkSum operand =
