@@ -5411,12 +5411,14 @@ definition prog facts allExclusive w =
 
 
 {-| A definition ready to walk: its name, its value, and what each of its
-nodes reads (`mentionsOf`), which no round of the facts changes. -}
+nodes reads (`mentionsOf`), which no round of the facts changes, and the
+globals it names. -}
 type alias W =
     { q : QualName
     , key : String
     , value : Expr
     , mt : MT
+    , uses : Set String
     }
 
 
@@ -5448,7 +5450,7 @@ prepare prog d =
             , paramCount = n
             }
     in
-    { q = d.q, key = d.key, value = d.value, mt = mentionsOf env0 found.body }
+    { q = d.q, key = d.key, value = d.value, mt = mentionsOf env0 found.body, uses = Walk.globalsIn d.value }
 
 
 rewrap : Expr -> Expr -> Expr
@@ -5515,18 +5517,41 @@ type alias Walked =
     }
 
 
+{-| A round of the facts: what it was given, and each definition walked with
+that. -}
+type alias Round =
+    { facts : Facts
+    , walked : Dict String Walked
+    }
+
+
+{-| The rounds of a run over almost the same program, and the definitions
+that differ from its. -}
+type alias Prior =
+    { rounds : Array Round
+    , changed : Set String
+    }
+
+
 {-| The facts every definition's walk gives, until they stop changing, and
 each definition walked with them. A round walks again only the definitions
-one of its callees' or its own parameters' facts changed for. -}
-fixFacts : Prog -> Array W -> Facts -> { facts : Facts, final : Dict String Def }
-fixFacts prog ws start =
+one of its callees' or its own parameters' facts changed for.
+
+A walk reads its definition, its own parameters' facts and its callees'
+(`knownCall`), and nothing else a round changes. So a definition whose facts
+are the ones the same round of `prior` was given, and which is the same
+there, is not walked: its walk is `prior`'s (`m4-self-host.md` §SH87).
+
+`rounds` is every round, for such a run to follow, when `keep` asks. -}
+fixFacts : Prog -> { keep : Bool, prior : Maybe Prior } -> Array W -> Facts -> { facts : Facts, final : Dict String Def, rounds : Array Round }
+fixFacts prog how ws start =
     let
         defMap =
             dictFrom (Array.map (\w -> { key = w.key, value = w }) ws)
 
         readers =
             Array.foldl
-                (\w acc -> Set.foldl (\c inner -> Dict.update c (\old -> Just (Set.set w.key (Maybe.withDefault Set.empty old))) inner) acc (Walk.globalsIn w.value))
+                (\w acc -> Set.foldl (\c inner -> Dict.update c (\old -> Just (Set.set w.key (Maybe.withDefault Set.empty old))) inner) acc w.uses)
                 Dict.empty
                 ws
 
@@ -5553,10 +5578,71 @@ fixFacts prog ws start =
                     False
             }
 
-        walkAll facts =
-            Dict.map (\_ w -> walkOne facts w) defMap
+        -- the names whose facts are not the same in both
+        changed old new field same =
+            Dict.foldl
+                (\q a acc ->
+                    when Dict.get q (field old) is
+                        Just b ->
+                            if same a b then
+                                acc
 
-        go facts walked rounds =
+                            else
+                                Set.set q acc
+
+                        Nothing ->
+                            Set.set q acc
+                )
+                Set.empty
+                (field new)
+
+        -- what the walks of a round may take from `prior`'s same round
+        priorWalk rounds facts =
+            when how.prior is
+                Nothing ->
+                    \_ -> Nothing
+
+                Just p ->
+                    when Array.get (Basics.min rounds (Array.length p.rounds - 1)) p.rounds is
+                        Nothing ->
+                            \_ -> Nothing
+
+                        Just r ->
+                            let
+                                freshChanged =
+                                    changed r.facts facts .fresh (\a b -> a == b)
+
+                                differs =
+                                    readersOf
+                                        (freshChanged
+                                            |> Set.union (changed r.facts facts .stash (\a b -> a == b))
+                                            |> Set.union (changed r.facts facts .freshParts (\a b -> a == b))
+                                            |> Set.union (changed r.facts facts .answers (\a b -> a == b))
+                                        )
+                                        |> Set.union freshChanged
+                                        |> Set.union (changed r.facts facts .excl (\a b -> a == b))
+                                        |> Set.union p.changed
+                            in
+                            \q ->
+                                if Set.member q differs then
+                                    Nothing
+
+                                else
+                                    Dict.get q r.walked
+
+        walkAll taken facts =
+            Dict.map
+                (\q w ->
+                    when taken q is
+                        Just before ->
+                            before
+
+                        Nothing ->
+                            walkOne facts w
+                )
+                defMap
+
+        go facts walked before rounds =
             let
                 calls =
                     Dict.foldl (\_ d acc -> unionWith (Array.map2 meetExcl) d.def.out.calls.d acc) Dict.empty walked
@@ -5568,52 +5654,58 @@ fixFacts prog ws start =
                     , answers = facts.answers
                     , freshParts = Dict.map (\q old -> Maybe.withDefault old (Maybe.map (\d -> meetExcl old d.def.parts) (Dict.get q walked))) facts.freshParts
                     }
+
+                kept =
+                    if how.keep then
+                        Array.pushLast { facts = facts, walked = walked } before
+
+                    else
+                        before
             in
             if rounds >= 100 then
                 let
                     f =
                         nothingExclusive facts
                 in
-                { facts = f, final = Dict.map (\_ d -> d.def) (walkAll f) }
+                { facts = f, final = Dict.map (\_ d -> d.def) (walkAll (\_ -> Nothing) f), rounds = [] }
 
             else if factsEq next facts then
-                { facts = facts, final = Dict.map (\_ d -> d.def) walked }
+                { facts = facts, final = Dict.map (\_ d -> d.def) walked, rounds = kept }
 
             else
                 let
-                    changed field same =
-                        Dict.foldl
-                            (\q a acc ->
-                                when Dict.get q (field facts) is
-                                    Just b ->
-                                        if same a b then
-                                            acc
-
-                                        else
-                                            Set.set q acc
-
-                                    Nothing ->
-                                        Set.set q acc
-                            )
-                            Set.empty
-                            (field next)
-
                     byCallee =
-                        readersOf (Set.union (changed .fresh (\a b -> a == b)) (Set.union (changed .stash (\a b -> a == b)) (changed .freshParts (\a b -> a == b))))
+                        readersOf (Set.union (changed facts next .fresh (\a b -> a == b)) (Set.union (changed facts next .stash (\a b -> a == b)) (changed facts next .freshParts (\a b -> a == b))))
 
                     -- the walk that asks for the result's freshness takes
                     -- every parameter as exclusive, so reads no `excl`
                     byParams =
-                        changed .excl (\a b -> a == b)
+                        changed facts next .excl (\a b -> a == b)
+
+                    taken =
+                        priorWalk (rounds + 1) next
 
                     rewalk q old =
                         when Dict.get q defMap is
                             Just w ->
                                 if Set.member q byCallee then
-                                    walkOne next w
+                                    when taken q is
+                                        Just t ->
+                                            t
+
+                                        Nothing ->
+                                            walkOne next w
 
                                 else if Set.member q byParams then
-                                    { def = definition prog next False w, fresh = old.fresh }
+                                    { def =
+                                        when taken q is
+                                            Just t ->
+                                                t.def
+
+                                            Nothing ->
+                                                definition prog next False w
+                                    , fresh = old.fresh
+                                    }
 
                                 else
                                     old
@@ -5621,9 +5713,9 @@ fixFacts prog ws start =
                             Nothing ->
                                 old
                 in
-                go next (Dict.map rewalk walked) (rounds + 1)
+                go next (Dict.map rewalk walked) kept (rounds + 1)
     in
-    go start (walkAll start) 0
+    go start (walkAll (priorWalk 0 start) start) [] 0
 
 
 rewriteModules : Dict String Expr -> Array Core.Module -> Array Core.Module
@@ -5676,7 +5768,7 @@ runMarks cs rep roots modules =
                 Array.map (prepare prog) defs
 
             done =
-                fixFacts prog ws (startFacts prog (answersBy (holdsRec prog) prog defs))
+                fixFacts prog { keep = False, prior = Nothing } ws (startFacts prog (answersBy (holdsRec prog) prog ws))
 
             lines _ =
                 let
@@ -5747,7 +5839,7 @@ runDrops cs rep roots modules =
                 Array.map (prepare prog) defs
 
             done =
-                fixFacts prog ws (startFacts prog (answersBy (canHoldTransient prog) prog defs))
+                fixFacts prog { keep = False, prior = Nothing } ws (startFacts prog (answersBy (canHoldTransient prog) prog ws))
 
             rewritten =
                 dictFrom
@@ -5825,7 +5917,7 @@ runAppends cs rep roots modules =
     else
         let
             first =
-                appendFacts cs rep roots modules
+                appendFacts cs rep roots Nothing modules
 
             -- D1059: a loop's accumulator its function's callers hand it
             -- shared, copied where they call it when that makes an append in
@@ -5871,10 +5963,30 @@ runAppends cs rep roots modules =
                         copiedMap =
                             dictFrom (Array.map (\c -> { key = c.key, value = c.value }) copied)
 
+                        -- the definitions that call one of them
+                        changed =
+                            Array.foldl
+                                (\w acc ->
+                                    if Dict.any (\q _ -> Set.member q w.uses) copiedMap then
+                                        Set.set w.key acc
+
+                                    else
+                                        acc
+                                )
+                                Set.empty
+                                first.ws
+
+                        copyIn m b =
+                            if Set.member (Walk.qualKey { home = m.name, name = b.binder.name }) changed then
+                                { b | value = copyAtCalls cs copiedMap b.value }
+
+                            else
+                                b
+
                         modules2 =
-                            Array.map (\m -> { m | defs = Array.map (\b -> { b | value = copyAtCalls cs copiedMap b.value }) m.defs }) modules
+                            Array.map (\m -> { m | defs = Array.map (copyIn m) m.defs }) modules
                     in
-                    { modules = modules2, run = appendFacts cs rep roots modules2 }
+                    { modules = modules2, run = appendFacts cs rep roots (Just { run = first, changed = changed }) modules2 }
 
             lines _ =
                 let
@@ -5954,22 +6066,69 @@ runAppends cs rep roots modules =
         }
 
 
-appendFacts : Codes -> Rep -> Array QualName -> Array Core.Module -> { prog : Prog, ws : Array W, facts : Facts, final : Dict String Def }
-appendFacts cs rep roots modules =
+{-| A run of the appends' walk, with its rounds for the next (`fixFacts`). -}
+type alias AppendRun =
+    { prog : Prog
+    , ws : Array W
+    , facts : Facts
+    , final : Dict String Def
+    , rounds : Array Round
+    }
+
+
+{-| `before` is the run over the program before the copies, and the
+definitions they changed. The others are ready to walk already, and their
+walks are taken from it where the facts are the same. -}
+appendFacts : Codes -> Rep -> Array QualName -> Maybe { run : AppendRun, changed : Set String } -> Array Core.Module -> AppendRun
+appendFacts cs rep roots before modules =
     let
         prog =
             program Appends cs rep roots modules
 
-        defs =
-            defsOf modules
+        ready =
+            when before is
+                Nothing ->
+                    Dict.empty
+
+                Just b ->
+                    Array.foldl
+                        (\w acc ->
+                            if Set.member w.key b.changed then
+                                acc
+
+                            else
+                                Dict.set w.key w acc
+                        )
+                        Dict.empty
+                        b.run.ws
 
         ws =
-            Array.map (prepare prog) defs
+            Array.map
+                (\d ->
+                    when Dict.get d.key ready is
+                        Just w ->
+                            w
+
+                        Nothing ->
+                            prepare prog d
+                )
+                (defsOf modules)
 
         done =
-            fixFacts prog ws (startFacts prog (answersBy (canHoldBuffer prog) prog defs))
+            fixFacts prog
+                { keep =
+                    when before is
+                        Nothing ->
+                            True
+
+                        Just _ ->
+                            False
+                , prior = Maybe.map (\b -> { rounds = b.run.rounds, changed = b.changed }) before
+                }
+                ws
+                (startFacts prog (answersBy (canHoldBuffer prog) prog ws))
     in
-    { prog = prog, ws = ws, facts = done.facts, final = done.final }
+    { prog = prog, ws = ws, facts = done.facts, final = done.final, rounds = done.rounds }
 
 
 -- COPIES AT A LOOP'S ENTRY (D1059)
@@ -6568,29 +6727,52 @@ isArg path =
 
 {-| Whether each function's result may hold a part of each parameter the
 walk follows: read off each body, to a fixed point over the program, from
-false. -}
-answersBy : (Type -> Bool) -> Prog -> Array D -> Dict String (Array Bool)
-answersBy follows prog defs =
+false. A round reads again only the bodies that name a function whose answer
+the last one changed, since a body reads no other. -}
+answersBy : (Type -> Bool) -> Prog -> Array W -> Dict String (Array Bool)
+answersBy follows prog ws =
     let
         fnDefs =
-            Array.keepIf (\d -> Dict.member d.key prog.fns) defs
+            Array.keepIf (\w -> Dict.member w.key prog.fns) ws
 
-        go known rounds =
+        go known asked rounds =
             if rounds >= 100 then
                 Dict.map (\_ bs -> Array.map (\_ -> True) bs) known
 
             else
                 let
-                    next =
-                        unionWith (Array.map2 (\a b -> a || b)) known (dictFrom (Array.map (\d -> { key = d.key, value = answersOf follows prog known d.value }) fnDefs))
+                    grown =
+                        Array.mapAndKeepJust
+                            (\w ->
+                                let
+                                    old =
+                                        Maybe.withDefault [] (Dict.get w.key known)
+
+                                    new =
+                                        Array.map2 (\a b -> a || b) old (answersOf follows prog known w.value)
+                                in
+                                if new == old then
+                                    Nothing
+
+                                else
+                                    Just { key = w.key, value = new }
+                            )
+                            asked
                 in
-                if dictEq (\a b -> a == b) next known then
+                if Array.isEmpty grown then
                     known
 
                 else
-                    go next (rounds + 1)
+                    let
+                        names =
+                            Set.fromArray (Array.map .key grown)
+                    in
+                    go
+                        (Array.foldl (\g acc -> Dict.set g.key g.value acc) known grown)
+                        (Array.keepIf (\w -> Set.any (\q -> Set.member q names) w.uses) fnDefs)
+                        (rounds + 1)
     in
-    go (Dict.map (\_ n -> Array.repeat n False) prog.fns) 0
+    go (Dict.map (\_ n -> Array.repeat n False) prog.fns) fnDefs 0
 
 
 answersOf : (Type -> Bool) -> Prog -> Dict String (Array Bool) -> Expr -> Array Bool

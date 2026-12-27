@@ -6933,4 +6933,81 @@ runtime's 4 MiB.
 **It builds itself.** The executable node's build makes, the one that makes,
 and the one that makes in turn are the same 25,218,384 bytes. Node takes 580 s
 for it and 8.8 GB was its peak for less (§SH80); the native compiler takes 195
-and 205 s, most of it clang on the one C file, and 7.9 and 8.8 GB.
+and 205 s, about half of it clang on the one C file (§SH87), and 7.9 and 8.8
+GB.
+
+## SH87 · Where a native build's time goes (2026-12-27, on nene)
+
+The native compiler building itself took 186 s (one run). clang on `program.c`
+was 91 of them, on one core. The file is 193.5 MB, 3.2 million lines. Would
+writing less of it help?
+
+### The C
+
+Not much. 83.0 MB of it is `#line`, 74.4 of them the line before's again.
+Without any, `.text` is byte for byte the same and clang parses 0.4 s sooner.
+Shorter names gained nothing either. What clang's time follows is the code:
+13.4 MB of it, from 229,000 lines of Geng.
+
+Each candidate was then left out whole, declared and not defined, which is
+the most that writing less of it could save. The machine was busy, and the
+whole file took 119 s beside them:
+
+| left out | machine code | clang, less |
+|---|---:|---:|
+| partial applications' makers and callers, 10,502 | 1.1 MB | 12 s |
+| the front end's reports and its errors' `show`, 550 | 1.3 MB | 10 s |
+| five tables a `when` or a literal builds when first asked | 0.5 MB | 6 s |
+
+Specialized copies are 9% of the code. None of these is begun.
+
+`#line` in every build was D511's, so that `perf` and `addr2line` need no
+rebuild. They do need one: without `--debug-info` the executable has no
+`.debug_line`, and `addr2line` answers `program.c:?`.
+
+### `InPlace`
+
+Of the time outside clang, `Geng.Pass.InPlace` was 79%. Its appends' walk ran
+whole twice: once to choose the copies at a loop's entry (D1059), and again
+from the start over the program with the copies in it. Almost every walk of
+the second was the first's again.
+
+A walk reads its definition, its own parameters' facts and its callees'
+(`knownCall`), and nothing else a round changes. So the first run keeps its
+rounds, and round *n* of the second takes a definition's walk from round *n*
+of the first where the definition is the same and those facts are equal.
+Only the definitions that call a copied function are rewritten, and the rest
+are not made ready to walk again. `answersBy`, which read every body in every
+round, now reads again only those that name a function whose answer the last
+round changed.
+
+With clang left out and the front end's cache warm, the compiler building
+itself takes 66 s where it took 94. The C is the same, all 193,699,333 bytes.
+
+### The C in parts
+
+`program.c` was cut into 8 parts by a script, compiled at once and linked,
+to see what the backend could do. Every type, declaration and small function
+goes in a header each part includes, and each larger function in one part.
+The program timed is the compiler building itself, clang left out, warm, the
+second and third of three rounds:
+
+| | clang and link | the program, CPU |
+|---|---:|---:|
+| one file | 91 s | 67.5, 68.1 s |
+| 8 parts, functions under 2,500 bytes of C in each | 24 s | 71.2, 71.4 s |
+| 8 parts, under 700 | 18 s | 72.7, 72.6 s |
+| `llvm-split`, 8 parts | 24 s | 99.6 s |
+
+So parts cost the program 5% or 7%. `llvm-split`'s cost about half as much
+again, since a helper is in one part and called from the others.
+
+**`geng_prim.h` holds one counter that must be the program's only one**:
+`owners`, which numbers each `Dict` edited in place. With one in each part,
+two dictionaries had the same number and one wrote in the other's nodes: the
+700-byte compiler refused a valid module. The 2,500-byte one wrote the right
+C all the same, so a right answer alone would not have shown it. Parts in the
+backend need that counter in `geng.c` first, and a gate that runs the corpus
+in parts. Today's builds include the header once and are not affected.
+
+Whether the backend writes parts, and when, is open.
