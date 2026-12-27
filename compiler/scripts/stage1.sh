@@ -13,6 +13,6 @@ grep -q '^source-directories = .*"browse"' "$compiler/geng.toml" || {
     exit 1
 }
 sed -e 's#"\.\./#"../../#g' \
-    -e '/^source-directories = /{s#"src"#"../src"#;s#"cli"#"../cli"#;s#"browse"#"src"#;}' \
+    -e '/^source-directories = /{s#"src"#"../src"#;s#"cli"#"../cli"#;s#"node"#"../node"#;s#"browse"#"src"#;}' \
     "$compiler/geng.toml" > "$compiler/stage1/geng.toml"
 sed -e 's#"\.\./#"../../#g' "$compiler/geng.lock" > "$compiler/stage1/geng.lock"

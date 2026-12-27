@@ -43,6 +43,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
+import Terminal.Machine as Machine
 import Terminal.Passes as Passes
 import WebStream
 import WebStream.Log
@@ -325,7 +326,7 @@ writeProgram fs asked text =
 
             executable =
                 if asked.executable then
-                    makeExecutable (asked.toString probe)
+                    Machine.makeExecutable (asked.toString probe)
                         |> Task.mapError (\why -> { what = "I cannot write the JavaScript", why = why })
 
                 else
@@ -337,10 +338,6 @@ writeProgram fs asked text =
             |> Task.andThen (\_ -> write fs dir asked.path text)
             |> Task.andThen (\_ -> abandon fs dir)
             |> Task.onError (\t -> abandon fs dir |> Task.andThen (\_ -> Task.fail t))
-
-
-@extern(js, "Executable", "make")
-makeExecutable : String -> Task String {}
 
 
 written : FileSystem.Permission -> (String -> Path) -> Path -> String -> String -> Task Trouble String

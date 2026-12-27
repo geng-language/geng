@@ -7,10 +7,6 @@ module Compiler.Backend exposing
     , PackageDiffFlags
     , PackageValidateFlags
     , SourceFile
-    --
-    , UnsupportedPlatform(..)
-    , download
-    , downloadUrl
     , encodeCommand
     , run
     )
@@ -23,8 +19,6 @@ written in Haskell.
 The end goal is to have everything written in Gren, and to have as
 much code as possible shared with the community through `gren-lang/compiler-node` and
 `gren-lang/compiler-common`.
-
-@docs UnsupportedPlatform, downloadUrl, download
 
 @docs Command, MakeFlags, MakeOutput, DocsFlags, DocsOutput, PackageValidateFlags, PackageDiffFlags, SourceFile, encodeCommand, run
 
@@ -39,70 +33,9 @@ import Compiler.Platform as Platform exposing (Platform)
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
-import HttpClient
 import Json.Encode as Json
-import Node
 import SemanticVersion exposing (SemanticVersion)
 import Task exposing (Task)
-import WebStream
-
-
-{-| Type used to signal that the given platform isn't supported. Meaning that there doesn't exist
-a pre-built compiler blob.
--}
-type UnsupportedPlatform
-    = UnsupportedPlatform
-
-
-{-| Construct a URL from which you can download a compiler blob compatible with the given
-platform and cpu architecture.
--}
-downloadUrl : SemanticVersion -> Node.Platform -> Node.CpuArchitecture -> Result UnsupportedPlatform String
-downloadUrl version platform cpuArch =
-    let
-        maybeFilename =
-            when { platform = platform, cpuArch = cpuArch } is
-                { platform = Node.Win32, cpuArch = Node.X64 } ->
-                    Just "gren.exe"
-
-                { platform = Node.Darwin, cpuArch = Node.X64 } ->
-                    Just "gren_mac"
-
-                { platform = Node.Darwin, cpuArch = Node.Arm64 } ->
-                    Just "gren_mac_aarch64"
-
-                { platform = Node.Linux, cpuArch = Node.X64 } ->
-                    Just "gren_linux"
-
-                { platform = Node.Linux, cpuArch = Node.Arm64 } ->
-                    Just "gren_linux_aarch64"
-
-                _ ->
-                    Nothing
-    in
-    when maybeFilename is
-        Just filename ->
-            Ok <|
-                String.join "/"
-                    [ "https://github.com/gren-lang/compiler/releases/download"
-                    , SemanticVersion.toString version
-                    , filename
-                    ]
-
-        Nothing ->
-            Err UnsupportedPlatform
-
-
-{-| Downlod the compiler blob.
--}
-download : HttpClient.Permission -> String -> Task HttpClient.Error (HttpClient.Response (WebStream.Readable Bytes))
-download permission url =
-    HttpClient.get url
-        |> HttpClient.expectStream
-        |> HttpClient.send permission
-
-
--- Compiler Commands
 
 
 {-| Commands supported by the compiler blob.
