@@ -49,6 +49,7 @@ module Geng.Refine.Atom exposing
     , seqOperands
     , seqRead
     , seqReadParts
+    , seqRewrite
     , seqSame
     , seqSameParts
     , sumKey
@@ -72,7 +73,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
 @docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
 @docs foldAtom, foldAtomParts, foldAtomRekeyed, foldOperands
-@docs Seq, seqName, seqOf, seqIsBytes, seqLength, seqRead, seqReadParts, seqSame, seqSameParts, seqOperands, seqAtomOperands
+@docs Seq, seqName, seqOf, seqIsBytes, seqLength, seqRead, seqReadParts, seqSame, seqSameParts, seqOperands, seqAtomOperands, seqRewrite
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
 -}
@@ -1447,6 +1448,56 @@ seqOperands name =
                     Dict.empty
     in
     Dict.union (lengthOf name) parts
+
+
+{-| A sequence's atom, a `same[`, an `at[` or a `len[`, with each named
+sequence's key given by `key` and each integer inside by `lin`, as a loop's
+invariant is carried to a call's arguments (`m4-lemmas.md` §LM44). Another
+atom is itself. -}
+seqRewrite : (String -> String) -> (Lin -> Lin) -> String -> String
+seqRewrite key lin atom =
+    let
+        name s =
+            when seqOf s is
+                Just (SeqNamed n) ->
+                    seqName (SeqNamed { n | key = key n.key })
+
+                Just (SeqPush p) ->
+                    seqName (SeqPush { value = lin p.value, onto = name p.onto })
+
+                Just (SeqAppend p) ->
+                    seqName (SeqAppend { left = name p.left, right = name p.right })
+
+                Just (SeqSlice p) ->
+                    seqName (SeqSlice { p | lo = lin p.lo, hi = lin p.hi, from = name p.from })
+
+                Just (SeqOf p) ->
+                    seqName (SeqOf { from = name p.from })
+
+                Nothing ->
+                    s
+
+        inner =
+            Width.strip atom
+    in
+    when { same = seqSameParts atom, read = seqReadParts atom } is
+        { same = Just p } ->
+            seqSame (name p.left) (name p.right)
+
+        { read = Just r } ->
+            seqRead (name r.seq) (lin r.index)
+
+        _ ->
+            if String.startsWith "len[" inner && String.endsWith "]" inner then
+                when Lin.variables (seqLength (name (unescapeAtom (inner |> String.dropFirst 4 |> String.dropLast 1)))) is
+                    [ v ] ->
+                        v
+
+                    _ ->
+                        atom
+
+            else
+                atom
 
 
 {-| What a sequence's atom, a `same[` or an `at[`, opens to (`seqOperands`

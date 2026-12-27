@@ -39,6 +39,16 @@ suites =
                     [ ReadAs { seq = "b", index = v "i", value = v "u" }, Same { made = "s", from = "b" } ]
                     [ "b", "s" ]
                     (readGoal "s" (v "i") (v "u") |> withRange "i" "b")
+                , proves "pushFirst x a holds x first"
+                    [ PushedFirst { made = "c", onto = "a", value = v "x" } ]
+                    [ "a", "c" ]
+                    (readGoal "c" (n 0) (v "x"))
+                , proves "pushFirst x a holds a's elements one later"
+                    [ PushedFirst { made = "c", onto = "a", value = v "x" } ]
+                    [ "a", "c" ]
+                    (readGoal "c" (Lin.add (v "i") (n 1)) (S.readAtom "a" (v "i") |> Lin.variable)
+                        |> withRange "i" "a"
+                    )
                 , refutes "pushLast x a holds no element at a's length plus one"
                     [ Pushed { made = "c", onto = "a", value = v "x" } ]
                     [ "a", "c" ]

@@ -6,6 +6,8 @@ module Geng.Refine.Check.Table exposing
     , aKey
     , aValue
     , anElement
+    , anElementAtTheIndex
+    , anElementFromTheEnd
     , anIndex
     , find
     , isCheckers
@@ -183,6 +185,20 @@ anElement =
     "an element"
 
 
+{-| An `Array` `foldr`'s element, the turns' from the end, so that the walk
+reads it at its index (`m4-lemmas.md` §LM44): `foldl`'s is `anElement`,
+at the turns. -}
+anElementFromTheEnd : String
+anElementFromTheEnd =
+    "an element from the end"
+
+
+{-| An `Array` indexed fold's element, read at its turn's index. -}
+anElementAtTheIndex : String
+anElementAtTheIndex =
+    "an element at the index"
+
+
 {-| -}
 aKey : String
 aKey =
@@ -337,9 +353,9 @@ rows =
     , row "Array" "all" [ Callback, Container ] Value |> hands one
     , row "Array" "partition" [ Callback, Container ] Value |> hands one
     , row "Array" "foldl" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = False }
-    , row "Array" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = False }
-    , row "Array" "indexedFoldl" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = True }
-    , row "Array" "indexedFoldr" [ Callback, Value, Container ] Value |> folds { elements = [ anElement ], indexed = True }
+    , row "Array" "foldr" [ Callback, Value, Container ] Value |> folds { elements = [ anElementFromTheEnd ], indexed = False }
+    , row "Array" "indexedFoldl" [ Callback, Value, Container ] Value |> folds { elements = [ anElementAtTheIndex ], indexed = True }
+    , row "Array" "indexedFoldr" [ Callback, Value, Container ] Value |> folds { elements = [ anElementAtTheIndex ], indexed = True }
 
     -- Array.Builder
     , row "Array.Builder" "getProven" [ Value, Container ] Value |> does (Gives 1)

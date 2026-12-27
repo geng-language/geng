@@ -2735,6 +2735,49 @@ canonicalizer, the checker's reading of a predicate, its walk and its cone:
   native, beam and browser, none of whose inputs changed but the
   compiler's predicate grammar.
 
+**Built third: step 3, a fold's element by its turn**, and the
+accumulator's prefix:
+- **The element is a read.** An `Array` fold's element is
+  `Walk.Call.foldElementRead`'s `ReadAs`: `foldl`'s at `the turns`,
+  `foldr`'s at `Array.length - 1 - the turns`, and an indexed fold's at
+  `the index`. Each fold's element has a name of its own in `Table`
+  (`an element`, `an element from the end`, `an element at the index`), so
+  that a fold inside an indexed one reads at its own turn, never at the
+  outer index that is still bound.
+- **The candidate.** `Loops.candidates` offers, for each accumulator
+  array, `acc == Array.slice 0 (the turns) (the folded value)` in a
+  `foldl` and `acc == Array.slice (Array.length (the folded value) - the
+  turns) (Array.length (the folded value)) (the folded value)` in a
+  `foldr`. Each fold gets one: both assumed together read each other at
+  new indices without end, and the step's question was undecided.
+- **At a call.** `Calls.substitute`, which carries a candidate to a call's
+  arguments, refused any atom naming a parameter inside it; a sequence's
+  atom is now rewritten whole (`Atom.seqRewrite`), each key and integer
+  inside it the argument's, so `acc`'s prefix at `the turns` is, at the
+  recursive call, the pushed array's at `the turns + 1`.
+- **`pushFirst`** defines its reads (`Sequence.PushedFirst`): `x` at 0,
+  the array's at `t - 1` after.
+- **Not built.** An accumulator that starts other than empty, `foldl
+  (\x acc -> Array.pushLast x acc) start xs`, would need `acc ==
+  Array.append start (Array.slice 0 (the turns) xs)`, a candidate naming
+  the entry's argument; it is refuted today, by an invariant too weak, as
+  a loop's result is wherever its invariant is. An indexed fold's copy is
+  not proved: its index is a fresh value each turn, not the turns.
+
+**Measured, step 3** (`refine/fold-content`, 5 goals):
+- proved: a copy by `foldl` and `pushLast`, and by `foldr` and
+  `pushFirst`, equal to what it copied; a copy's first and last elements
+  the copied array's;
+- refuted: a copy of `Array.dropFirst 1 xs` equal to `xs`;
+- the refine suite 344/344, two of `pushFirst`'s reads;
+- the gates, on the dev copy: refine 155/155 (963 s), oracle 139/139
+  with 19,508 questions (485 s), docs 64/64, fmt 272 items with no Core
+  changed, run-hs 442 pass and 57 skip of 499, cabal 571 examples with no
+  failure; renaming the folds' element names moved no recording. Not run:
+  the other gates of `gates.py` (`run` on every target, `native`, `beam`,
+  `suites`, `simulation` and the rest), which this step's change to the
+  checker alone does not reach.
+
 - **Dbee28 · Content is the checker's own reasoning, reduced to Omega.**
   Gilbert's, 2026-12-26. Z3 checks it in the oracle gate and is never
   called by the checker. Reads are atoms, instantiated at the index terms

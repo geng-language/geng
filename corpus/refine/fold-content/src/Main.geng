@@ -1,0 +1,41 @@
+module Main exposing (copied, copiedFromTheEnd, copiedWrong, firstKept, lastKept, main)
+
+{-| What a fold puts in an array, element by element (`m4-lemmas.md` §LM44,
+step 3): a fold's element is the folded array's at its turn, from the start
+for `foldl` and from the end for `foldr`, and the accumulator's candidates
+include its being the folded array's first or last `the turns` elements, so
+that a copy by a fold is proved the same as what it copied.
+-}
+
+import Task exposing (Task)
+
+
+copied : (xs : Array Int) -> (r : Array Int where r == xs)
+copied xs =
+    Array.foldl (\x acc -> Array.pushLast x acc) [] xs
+
+
+{-| Refuted: the first element is dropped before the copy. -}
+copiedWrong : (xs : Array Int) -> (r : Array Int where r == xs)
+copiedWrong xs =
+    Array.foldl (\x acc -> Array.pushLast x acc) [] (Array.dropFirst 1 xs)
+
+
+copiedFromTheEnd : (xs : Array Int) -> (r : Array Int where r == xs)
+copiedFromTheEnd xs =
+    Array.foldr (\x acc -> Array.pushFirst x acc) [] xs
+
+
+firstKept : (xs : Array Int where Array.length xs > 0) -> (r : Array Int where Array.getProven 0 r == Array.getProven 0 xs)
+firstKept xs =
+    Array.foldl (\x acc -> Array.pushLast x acc) [] xs
+
+
+lastKept : (xs : Array Int where Array.length xs > 0) -> (r : Array Int where Array.getProven (Array.length xs - 1) r == Array.getProven (Array.length xs - 1) xs)
+lastKept xs =
+    Array.foldl (\x acc -> Array.pushLast x acc) [] xs
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

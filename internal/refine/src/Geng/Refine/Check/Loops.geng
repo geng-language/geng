@@ -476,9 +476,55 @@ candidates probed key params captured =
                             else
                                 []
                     in
-                    each ++ together
+                    each ++ together ++ prefixes t
 
                 Nothing ->
+                    []
+
+        -- an accumulator array the same as what was folded so far
+        -- (`m4-lemmas.md` §LM44): the folded value's first `the turns`
+        -- elements, or its last, as a copy by `foldl` or `foldr` keeps
+        prefixes t =
+            when Array.findFirst (\v -> v.name == Table.theFoldedValue) tagged |> Maybe.map .value is
+                Just { value = VContainer f } ->
+                    if Dict.get f probed.measures == Just "Array.length" then
+                        let
+                            whole =
+                                Atom.seqName (Atom.SeqNamed { bytes = False, key = f })
+
+                            size =
+                                Lin.variable (measureKey "Array.length" f)
+
+                            arrays =
+                                (Array.keepIf .param containers ++ recordFields)
+                                    |> Array.keepIf (\c -> Dict.get c.key probed.measures == Just "Array.length")
+
+                            same c lo hi =
+                                F.eq (Lin.variable (Atom.seqSame (Atom.seqName (Atom.SeqNamed { bytes = False, key = c.key })) (Atom.seqName (Atom.SeqSlice { bytes = False, lo = lo, hi = hi, from = whole })))) (Lin.fromInt 1)
+
+                            name c =
+                                String.dropFirst (String.count "Array.length ") c.name
+
+                            -- the end the fold starts from: both, assumed
+                            -- together, read each other at new indices
+                            -- without end
+                            fromTheEnd =
+                                String.contains (Table.stepOf "foldr") key || String.contains (Table.stepOf "indexedFoldr") key
+                        in
+                        arrays
+                            |> Array.map
+                                (\c ->
+                                    if fromTheEnd then
+                                        { formula = same c (Lin.sub size t.lin) size, text = name c ++ " == Array.slice (Array.length (" ++ Table.theFoldedValue ++ ") - " ++ t.name ++ ") (Array.length (" ++ Table.theFoldedValue ++ ")) (" ++ Table.theFoldedValue ++ ")" }
+
+                                    else
+                                        { formula = same c (Lin.fromInt 0) t.lin, text = name c ++ " == Array.slice 0 (" ++ t.name ++ ") (" ++ Table.theFoldedValue ++ ")" }
+                                )
+
+                    else
+                        []
+
+                _ ->
                     []
 
         zero =

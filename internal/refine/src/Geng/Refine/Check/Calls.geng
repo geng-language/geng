@@ -1189,8 +1189,74 @@ substitute params args f =
                             else
                                 Just plan
 
+        -- a sequence's atom rewritten whole, each key and integer inside it
+        -- the argument's (`m4-lemmas.md` §LM44): `acc == Array.slice 0
+        -- (the turns) xs` at a call
+        seqKey k =
+            Array.foldl
+                (\pair found ->
+                    if found /= k then
+                        found
+
+                    else
+                        when { p = pair.p, a = pair.a } is
+                            { p = VContainer pk, a = VContainer ak } ->
+                                if pk == k then
+                                    ak
+
+                                else
+                                    found
+
+                            { p = VRecord pr, a = VRecord ar } ->
+                                if String.startsWith (pr.from ++ ".") k then
+                                    let
+                                        field =
+                                            String.dropFirst (String.count pr.from + 1) k
+                                    in
+                                    when Dict.get field ar.known is
+                                        Just (VContainer fk) ->
+                                            fk
+
+                                        _ ->
+                                            ar.from ++ "." ++ field
+
+                                else
+                                    found
+
+                            _ ->
+                                found
+                )
+                k
+                pairs
+
+        intPairs =
+            pairs
+                |> Array.mapAndKeepJust
+                    (\pair ->
+                        when { p = pair.p, a = pair.a } is
+                            { p = VInt pl, a = VInt al } ->
+                                when Lin.variables pl is
+                                    [ atom ] ->
+                                        Just { from = atom, temp = "#i" ++ String.fromInt pair.i, to = al }
+
+                                    _ ->
+                                        Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        seqLin l =
+            Array.foldl (\r acc -> Lin.substitute r.temp r.to acc) (Array.foldl (\r acc -> Lin.substitute r.from (Lin.variable r.temp) acc) l intPairs) intPairs
+
+        seqPlan =
+            atoms
+                |> Array.keepIf (\atom -> Atom.classify atom == Atom.SeqSame || Atom.classify atom == Atom.SeqRead)
+                |> Array.indexedMap (\i atom -> { from = atom, temp = "#s" ++ String.fromInt i, to = Lin.variable (Atom.seqRewrite seqKey seqLin atom) })
+
         planned =
             Array.foldl step (Just []) pairs
+                |> Maybe.map (\plan -> plan ++ seqPlan)
     in
     planned
         |> Maybe.andThen

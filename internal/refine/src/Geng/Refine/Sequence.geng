@@ -57,6 +57,7 @@ import Geng.Refine.Lin as Lin exposing (Lin)
 {-| How a sequence was made, each by the key of what it made (`made`):
 
 - `Pushed`: `pushLast value onto`;
+- `PushedFirst`: `pushFirst value onto`;
 - `Appended`: `append left right`, `left` first;
 - `Sliced`: the elements of `from` from `lo` up to, not including, `hi`,
   said only where `0 <= lo <= hi <= length from`, since a slice out of
@@ -70,6 +71,7 @@ import Geng.Refine.Lin as Lin exposing (Lin)
 -}
 type Def
     = Pushed { made : String, onto : String, value : Lin }
+    | PushedFirst { made : String, onto : String, value : Lin }
     | Appended { made : String, left : String, right : String }
     | Sliced { made : String, from : String, lo : Lin, hi : Lin }
     | Same { made : String, from : String }
@@ -223,6 +225,9 @@ seqsOf d =
         Pushed p ->
             [ p.made ]
 
+        PushedFirst p ->
+            [ p.made ]
+
         Appended p ->
             [ p.made ]
 
@@ -251,6 +256,9 @@ lengthLemmas : (String -> Lin) -> Def -> Array Formula
 lengthLemmas length d =
     when d is
         Pushed p ->
+            [ F.eq (length p.made) (Lin.add (length p.onto) (Lin.fromInt 1)) ]
+
+        PushedFirst p ->
             [ F.eq (length p.made) (Lin.add (length p.onto) (Lin.fromInt 1)) ]
 
         Appended p ->
@@ -305,6 +313,20 @@ valueLemma length d r =
                         (outside length p.made t
                             ++ [ F.all [ F.lt t (length p.onto), F.eq here (read p.onto t) ]
                                , F.all [ F.eq t (length p.onto), F.eq here p.value ]
+                               ]
+                        )
+                    )
+
+            else
+                Nothing
+
+        PushedFirst p ->
+            if p.made == r.seq then
+                Just
+                    (F.any
+                        (outside length p.made t
+                            ++ [ F.all [ F.eq t (Lin.fromInt 0), F.eq here p.value ]
+                               , F.all [ F.gt t (Lin.fromInt 0), F.eq here (read p.onto (Lin.sub t (Lin.fromInt 1))) ]
                                ]
                         )
                     )
@@ -385,6 +407,16 @@ nextReads length d r =
 
             else if p.onto == r.seq then
                 [ { seq = p.made, index = t } ]
+
+            else
+                []
+
+        PushedFirst p ->
+            if p.made == r.seq then
+                [ { seq = p.onto, index = Lin.sub t (Lin.fromInt 1) } ]
+
+            else if p.onto == r.seq then
+                [ { seq = p.made, index = Lin.add t (Lin.fromInt 1) } ]
 
             else
                 []
