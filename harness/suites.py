@@ -515,6 +515,10 @@ SUITES = [
         [Run("Main", {"passed": 227, "failed": 0})],
         kind="unit-node",
     ),
+    # The package's own suite on every target, and then its answers against
+    # zlib's: 25,625 questions on node and natively (m4-self-host.md §SH84).
+    Suite("compression", "std/compression/tests", [Run("Main", {"passed": 59, "failed": 0})], beam=True, native=True),
+    Suite("compression-zlib", "std/compression/tests/zlib", [Run("run.py", {"questions": 25625, "wrong": 0})], kind="zlib"),
     Suite(
         "toml",
         "std/toml/tests",
@@ -831,6 +835,10 @@ def counts(kind: str, output: str) -> dict[str, int]:
     elif kind == "simulate":
         found["passed"] = len(re.findall(r"^.*: passed, .*$", output, re.M))
         found["failed"] = len(re.findall(r"^-- SIMULATION FAILED: ", output, re.M))
+    elif kind == "zlib":
+        m = re.search(r"compression: (\d+) questions, (\d+) wrong", output)
+        if m:
+            found["questions"], found["wrong"] = int(m[1]), int(m[2])
     elif kind == "toml-test":
         for m in re.finditer(r"^\s*(\w+) tests: (\d+) passed,\s+(\d+) failed", output, re.M):
             found[f"{m.group(1)} passed"] = int(m.group(2))
@@ -878,6 +886,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         return run_geng_test(suite, project, verbose, start)
     if suite.kind == "pty":
         return run_pty(suite, project, work, verbose, start)
+    if suite.kind == "zlib":
+        return run_zlib(suite, project, verbose, start)
     if suite.kind == "simulate":
         return run_simulate(suite, project, verbose, start)
     for run in suite.runs:
@@ -993,6 +1003,24 @@ def run_pty(suite: Suite, project: Path, work: Path, verbose: bool, start: float
             lines.append(f"{run.module}: {shown}")
             if verbose:
                 lines += ["    " + l for l in output.splitlines()]
+    return suite, ok, lines, time.monotonic() - start
+
+
+def run_zlib(suite: Suite, project: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
+    """A `zlib` suite: the project's own `run.py`, which builds its programs and
+    says how many answers were wrong."""
+    run = suite.runs[0]
+    cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", sys.executable, run.module]
+    # clang under UBSan as a native suite's, and not GENG_MONO_STRICT, which the
+    # node program would be held to as well
+    asked = native_env(env())
+    del asked["GENG_MONO_STRICT"]
+    result = subprocess.run(cmd, cwd=project, env=asked, capture_output=True, text=True, timeout=600)
+    output = result.stdout + result.stderr
+    ok = result.returncode == 0 and counts(suite.kind, output) == run.expected
+    lines = [f"{run.module}: " + ", ".join(f"{k} {n}" for k, n in counts(suite.kind, output).items())]
+    if verbose or not ok:
+        lines += ["    " + l for l in output.splitlines()[-60:]]
     return suite, ok, lines, time.monotonic() - start
 
 

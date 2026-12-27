@@ -1,0 +1,182 @@
+module Test.Compression exposing (suites)
+
+{-| Packing and unpacking on every target. `../zlib/run.py` compares many more
+bytes with zlib's; what zlib packed is written out here.
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import Compression exposing (Error(..))
+import Expect
+import Test exposing (Test, group, pure)
+import UInt8
+
+
+text : String
+text =
+    "to be, or not to be, that is to be asked"
+
+
+{-| Bytes from pairs of hexadecimal digits. -}
+hex : String -> Bytes
+hex digits =
+    let
+        value c =
+            Char.toCode c
+                - (if Char.toCode c >= 97 then
+                    87
+
+                   else
+                    48
+                  )
+
+        all =
+            Array.map value (String.toArray digits)
+
+        half offset =
+            Array.keepIf (\d -> d.at == offset) (Array.indexedMap (\i n -> { at = modBy 2 i, n = n }) all)
+    in
+    Array.map2 (\a b -> UInt8.fromIntWrap (16 * a.n + b.n)) (half 0) (half 1)
+        |> Bytes.fromUInt8s
+
+
+big : { limit : Int }
+big =
+    { limit = 10000000 }
+
+
+gives : String -> (Bytes -> Result Error Bytes) -> String -> String -> Test {}
+gives name unpack packed wanted =
+    pure name (\{} -> Expect.equal (Ok (Just wanted)) (unpack (hex packed) |> Result.map Bytes.toString))
+
+
+refuses : String -> (Bytes -> Result Error Bytes) -> Bytes -> Error -> Test {}
+refuses name unpack packed error =
+    pure name (\{} -> Expect.equal (Err error) (unpack packed))
+
+
+{-| Bytes with no pattern, the same each time. -}
+noise : Int -> Bytes
+noise n =
+    noiseFrom n 1 []
+
+
+noiseFrom : Int -> Int -> Array UInt8 -> Bytes
+noiseFrom n state made =
+    if n <= 0 then
+        Bytes.fromUInt8s made
+
+    else
+        let
+            a =
+                Bitwise.xor state (Bitwise.shiftLeftBy 13 state)
+
+            b =
+                Bitwise.xor a (Bitwise.shiftRightZfBy 17 a)
+
+            next =
+                Bitwise.xor b (Bitwise.shiftLeftBy 5 b)
+        in
+        noiseFrom (n - 1) next (Array.pushLast (UInt8.fromIntWrap next) made)
+
+
+samples : Array { name : String, bytes : Bytes }
+samples =
+    [ { name = "nothing", bytes = Bytes.empty }
+    , { name = "one byte", bytes = Bytes.fromString "a" }
+    , { name = "words", bytes = Bytes.fromString text }
+    , { name = "one byte 100,000 times", bytes = Bytes.fromString (String.repeat 100000 "a") }
+    , { name = "words 5,000 times", bytes = Bytes.fromString (String.repeat 5000 text) }
+    , { name = "noise longer than a stored block", bytes = noise 70000 }
+    , { name = "noise twice, farther apart than a copy reaches", bytes = Bytes.flatten [ noise 33000, noise 33000 ] }
+    , { name = "every byte", bytes = Array.range 0 255 |> Array.map UInt8.fromIntWrap |> Bytes.fromUInt8s }
+    ]
+
+
+forms : Array { name : String, pack : Bytes -> Bytes, unpack : { limit : Int } -> Bytes -> Result Error Bytes }
+forms =
+    [ { name = "gzip", pack = Compression.gzip, unpack = Compression.gunzip }
+    , { name = "zlib", pack = Compression.zlib, unpack = Compression.unzlib }
+    , { name = "deflate", pack = Compression.deflate, unpack = Compression.inflate }
+    ]
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Compression"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ group "there and back"
+                (forms
+                    |> Array.mapAndFlatten
+                        (\form ->
+                            Array.map
+                                (\sample ->
+                                    pure (form.name ++ ", " ++ sample.name)
+                                        (\{} -> Expect.equal True (form.unpack { limit = Bytes.length sample.bytes } (form.pack sample.bytes) == Ok sample.bytes))
+                                )
+                                samples
+                        )
+                )
+            , group "packed bytes"
+                [ pure "gzip" (\{} -> Expect.equal "1f 8b 08 00 00 00 00 00 00 ff 2b c9 57 48 4a d5 51 c8 2f 52 c8 cb 2f 51 80 f2 4a 32 12 4b 14 32 8b 21 5c 85 c4 e2 ec d4 14 00 f7 4b a3 47 28 00 00 00" (Bytes.toHexString { padding = True } (Compression.gzip (Bytes.fromString text))))
+                , pure "zlib" (\{} -> Expect.equal "78 9c 2b c9 57 48 4a d5 51 c8 2f 52 c8 cb 2f 51 80 f2 4a 32 12 4b 14 32 8b 21 5c 85 c4 e2 ec d4 14 00 0d 86 0d 5e" (Bytes.toHexString { padding = True } (Compression.zlib (Bytes.fromString text))))
+                , pure "nothing" (\{} -> Expect.equal "03 00" (Bytes.toHexString { padding = True } (Compression.deflate Bytes.empty)))
+                , pure "noise grows by its headers alone" (\{} -> Expect.equal (70000 + 5 * 5) (Bytes.length (Compression.deflate (noise 70000))))
+                , pure "a long run is short" (\{} -> Expect.equal True (Bytes.length (Compression.deflate (Bytes.fromString (String.repeat 100000 "a"))) < 150))
+                ]
+            , group "what zlib packed"
+                [ gives "gzip" (Compression.gunzip big) "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000" text
+                , gives "zlib" (Compression.unzlib big) "789c2bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd414000d860d5e" text
+                , gives "deflate" (Compression.inflate big) "2bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400" text
+                , gives "a stored block" (Compression.inflate big) "012800d7ff746f2062652c206f72206e6f7420746f2062652c207468617420697320746f2062652061736b6564" text
+                , gives "a gzip header with every part" (Compression.gunzip big) "1f8b081e0000000000ff03006162636e616d650077687900923b2bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000" text
+                , gives "two gzips, one after the other" (Compression.gunzip big) "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba347280000001f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000" (text ++ text)
+                , gives "gzip, and zeros" (Compression.gunzip big) "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba3472800000000000000" text
+                , gives "nothing" (Compression.gunzip big) "1f8b080000000000000303000000000000000000" ""
+                ]
+            , group "the limit"
+                [ gives "just enough" (Compression.gunzip { limit = 40 }) "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000" text
+                , refuses "one too few" (Compression.gunzip { limit = 39 }) (hex "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000") TooLarge
+                , refuses "none" (Compression.gunzip { limit = 0 }) (hex "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000") TooLarge
+                , refuses "below none" (Compression.gunzip { limit = -5 }) (hex "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000") TooLarge
+                , refuses "over two gzips" (Compression.gunzip { limit = 79 }) (hex "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba347280000001f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000") TooLarge
+                , refuses "a million from a thousand" (Compression.gunzip { limit = 100000 }) (Compression.gzip (Bytes.fromString (String.repeat 1000000 "a"))) TooLarge
+                ]
+            , group "refused"
+                [ refuses "another format" (Compression.gunzip big) (Bytes.fromString text) WrongFormat
+                , refuses "zlib as gzip" (Compression.gunzip big) (hex "789c2bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd414000d860d5e") WrongFormat
+                , refuses "gzip as zlib" (Compression.unzlib big) (hex "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000") WrongFormat
+                , refuses "no bytes as gzip" (Compression.gunzip big) Bytes.empty CutShort
+                , refuses "no bytes as zlib" (Compression.unzlib big) Bytes.empty CutShort
+                , refuses "no bytes as deflate" (Compression.inflate big) Bytes.empty CutShort
+                , pure "gzip cut anywhere"
+                    (\{} ->
+                        let
+                            packed =
+                                hex "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34728000000"
+                        in
+                        Array.range 0 (Bytes.length packed - 1)
+                            |> Array.map (\n -> Compression.gunzip big (Bytes.slice 0 n packed))
+                            |> Array.keepIf (\answer -> answer /= Err CutShort)
+                            |> Expect.equal []
+                    )
+                , refuses "a wrong checksum" (Compression.gunzip big) (hex "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400074ba34728000000") WrongChecksum
+                , refuses "a wrong length" (Compression.gunzip big) (hex "1f8b08000000000000032bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd41400f74ba34708000000") WrongChecksum
+                , refuses "a wrong zlib checksum" (Compression.unzlib big) (hex "789c2bc957484ad551c82f52c8cb2f512881f04a32124b14328b215c85c4e2ecd414000d860d50") WrongChecksum
+                , refuses "a dictionary" (Compression.unzlib big) (hex "78bb173003f32b01317514f28b14f2f24b14a0bc928cc41285cc620817a20e000d860d5e") (Damaged { at = 1, why = "it needs a dictionary" })
+                , refuses "more after the end" (Compression.inflate big) (hex "0300ff") (Damaged { at = 2, why = "there is more after the end" })
+                , refuses "a block of no known kind" (Compression.inflate big) (hex "07") (Damaged { at = 1, why = "a block of no known kind" })
+                , refuses "a copy from before the start" (Compression.inflate big) (hex "0302000000") (Damaged { at = 2, why = "a copy from before the start" })
+                ]
+            , group "in words"
+                [ pure "damaged" (\{} -> Expect.equal "the data is damaged near byte 1: a block of no known kind" (Compression.errorToString (Damaged { at = 1, why = "a block of no known kind" })))
+                , pure "cut short" (\{} -> Expect.equal "the data is cut short" (Compression.errorToString CutShort))
+                ]
+            ]
+        }
+    ]

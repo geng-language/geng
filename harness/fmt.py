@@ -159,6 +159,7 @@ PACKAGE_SRCS = {
     "civil-time": "std/civil-time/src",
     "toml": "std/toml/src",
     "unicode": "std/unicode/src",
+    "compression": "std/compression/src",
     "simulation": "std/simulation/src",
     "ansi": "std/ansi/src",
     "termui-screen": "std/termui-screen/src",

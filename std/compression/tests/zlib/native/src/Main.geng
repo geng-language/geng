@@ -1,0 +1,15 @@
+module Main exposing (main)
+
+import Answer
+import Console
+import Os.File as File
+import Os.Path as Path
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.await File.initialize <| \fs ->
+        File.readFile fs (Path.fromString "questions")
+            |> Task.andThen (\questions -> File.writeFile fs (Answer.all questions) (Path.fromString "answers"))
+            |> Task.onError (\e -> Console.writeErr (e.detail ++ "\n"))

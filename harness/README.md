@@ -827,6 +827,10 @@ The `simulate` kind runs `geng simulate` on a module and counts its report's
 `record.py --check` holds the module of recorded sessions to their logs:
 `terminal-inbox-simulate` replays TermUi's inbox on a scripted terminal,
 nine simulations with 10 s each, held to 9 passing (§TU35, §TU36).
+The `zlib` kind runs a project's own `run.py` and reads its count:
+`compression-zlib` asks `Compression` 25,625 questions on node and natively,
+packing, unpacking and damaged data, and holds each answer to Python's zlib
+(`docs/m4-self-host.md` §SH84).
 
 ```bash
 ./harness/suites.py

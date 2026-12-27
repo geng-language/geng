@@ -145,6 +145,8 @@ import Cli.Report as Report exposing (Report)
 import Compiler.Backend
 import Compiler.Outline as Outline exposing (Outline)
 import Compiler.Runtime as Runtime
+import Compression
+import Compression
 import Dict exposing (Dict)
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
@@ -1502,19 +1504,18 @@ libraryName exe =
 decoded only by a native build, and not each time the compiler starts. -}
 boehmSources : {} -> Task Report (Array { name : String, text : String })
 boehmSources {} =
-    WebStream.fromArray [ Build.base64 Carried.boehm ]
-        |> Task.andThen (WebStream.awaitAndPipeThrough WebStream.gzipDecompression)
-        |> Task.andThen (WebStream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [])
-        |> Task.mapError (\_ -> "it would not decompress")
-        |> Task.andThen
-            (\chunks ->
-                when Bytes.toString (Bytes.flatten chunks) |> Result.fromMaybe "it is not UTF-8" |> Result.andThen Build.boehm is
-                    Ok files ->
-                        Task.succeed files
+    (when
+        Compression.gunzip { limit = 16777216 } (Build.base64 Carried.boehm)
+            |> Result.mapError Compression.errorToString
+            |> Result.andThen (\bytes -> Bytes.toString bytes |> Result.fromMaybe "it is not UTF-8")
+            |> Result.andThen Build.boehm
+     is
+        Ok files ->
+            Task.succeed files
 
-                    Err why ->
-                        Task.fail why
-            )
+        Err why ->
+            Task.fail why
+    )
         |> Task.mapError
             (\why ->
                 Report.create

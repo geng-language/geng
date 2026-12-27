@@ -112,6 +112,7 @@ STANDARD = {
     "argparse-os": REPO / "std/argparse-os",
     "argparse-beam": REPO / "std/argparse-beam",
     "unicode": REPO / "std/unicode",
+    "compression": REPO / "std/compression",
     "ansi": REPO / "std/ansi",
     "termui-screen": REPO / "std/termui-screen",
     "termui": REPO / "std/termui",
@@ -496,7 +497,7 @@ LLM_BUDGET = 48_000
 
 # The node packages of the standard library: the project that reaches the most
 # of them, for the budget.
-NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node", "unicode", "ansi", "termui-screen", "termui", "termui-node"]
+NODE_STANDARD = ["node", "web-streams", "url", "log", "crypto", "protobuf", "test", "test-runner-node", "simulation", "argparse", "argparse-node", "unicode", "compression", "ansi", "termui-screen", "termui", "termui-node"]
 
 
 # The pages whose examples are whole declarations, compiled (Dgmk54): the

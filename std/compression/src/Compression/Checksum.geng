@@ -1,0 +1,98 @@
+module Compression.Checksum exposing (adler32, crc32, crc32From)
+
+{-| gzip's checksum and zlib's. Not exposed. -}
+
+import Array.Builder as Builder exposing (Builder)
+import Bitwise
+import Bytes exposing (Bytes)
+import UInt8
+
+
+table : Array Int
+table =
+    Array.initialize 256 0 (\n -> entry 8 n)
+
+
+entry : Int -> Int -> Int
+entry n sum =
+    if n <= 0 then
+        sum
+
+    else if Bitwise.and sum 1 == 1 then
+        -- 0xEDB88320, the polynomial with its bits reversed
+        entry (n - 1) (Bitwise.xor -306674912 (Bitwise.shiftRightZfBy 1 sum))
+
+    else
+        entry (n - 1) (Bitwise.shiftRightZfBy 1 sum)
+
+
+step : Array Int -> Int -> Int -> Int
+step entries byte sum =
+    let
+        i =
+            Bitwise.and 255 (Bitwise.xor sum byte)
+    in
+    if i < Array.length entries then
+        Bitwise.xor (Array.getProven i entries) (Bitwise.shiftRightZfBy 8 sum)
+
+    else
+        sum
+
+
+{-| The CRC-32 of the bytes, as the `Int` of the same 32 bits. -}
+crc32 : Bytes -> Int
+crc32 bytes =
+    crcBytes table bytes 0 -1
+
+
+crcBytes : Array Int -> Bytes -> Int -> Int -> Int
+crcBytes entries bytes i sum =
+    if i < 0 || i >= Bytes.length bytes then
+        Bitwise.complement sum
+
+    else
+        crcBytes entries bytes (i + 1) (step entries (UInt8.toInt (Bytes.getProven i bytes)) sum)
+
+
+{-| The CRC-32 of what a builder holds from this index on. -}
+crc32From : Int -> Builder UInt8 -> Int
+crc32From from builder =
+    crcBuilder table builder from -1
+
+
+crcBuilder : Array Int -> Builder UInt8 -> Int -> Int -> Int
+crcBuilder entries builder i sum =
+    if i < 0 || i >= Builder.length builder then
+        Bitwise.complement sum
+
+    else
+        crcBuilder entries builder (i + 1) (step entries (UInt8.toInt (Builder.getProven i builder)) sum)
+
+
+{-| The Adler-32 of the bytes: two sums modulo 65,521, the largest prime below
+2^16. -}
+adler32 : Bytes -> Int
+adler32 bytes =
+    adlerFrom bytes 0 1 0
+
+
+adlerFrom : Bytes -> Int -> (a : Int where 0 <= a && a < 65521) -> (b : Int where 0 <= b && b < 65521) -> Int
+adlerFrom bytes i a b =
+    if i < 0 || i >= Bytes.length bytes then
+        Bitwise.or (Bitwise.shiftLeftBy 16 b) a
+
+    else
+        let
+            a1 =
+                within (a + Bitwise.and 255 (UInt8.toInt (Bytes.getProven i bytes)))
+        in
+        adlerFrom bytes (i + 1) a1 (within (b + a1))
+
+
+within : (sum : Int where 0 <= sum && sum < 131042) -> (r : Int where 0 <= r && r < 65521)
+within sum =
+    if sum >= 65521 then
+        sum - 65521
+
+    else
+        sum
