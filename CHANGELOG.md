@@ -3,6 +3,11 @@
 Each release's notes, with what it adds and what it breaks, are in
 `release/notes/` and on the release's page.
 
+## 0.1.2 (not yet released)
+
+- Fixed: `Bytes.toStringLossy` of many bytes that are not UTF-8, such as a
+  binary file read as text, no longer runs out of stack on node.
+
 ## 0.1.1
 
 - JavaScript: a name with a letter newer than the engine's Unicode no longer

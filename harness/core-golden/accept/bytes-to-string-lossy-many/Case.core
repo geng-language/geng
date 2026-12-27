@@ -1,0 +1,111 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  lossy
+  show
+  results
+
+lossy : (Array.Array Basics.Int, Basics.Int -> String.String)
+lossy =
+  \octets, times ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Array.repeat
+              times
+              octets
+            Array.flatten
+          app
+            Array.map
+            UInt8.fromInt
+        Bytes.fromUInt8s
+      Bytes.toStringLossy
+
+show : (String.String -> String.String)
+show =
+  \text ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          String.count
+          text
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            String.foldl
+            \c, n ->
+              case
+                app
+                  Basics.$i$Eq$Int$eq
+                  app
+                    Char.toCode
+                    c
+                  65533i32
+              of
+                Basics.True#0 ->
+                  app
+                    Basics.$i$Num$Int$add
+                    n
+                    1i32
+                Basics.False#1 ->
+                  n
+
+            0i32
+            text
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "every byte"
+      .value =
+        app
+          Case.show
+          app
+            Case.lossy
+            array
+              255i32
+            100000i32
+    record
+      .name =
+        "every other byte"
+      .value =
+        app
+          Case.show
+          app
+            Case.lossy
+            array
+              97i32
+              255i32
+            100000i32
+    record
+      .name =
+        "two bytes of three"
+      .value =
+        app
+          Case.show
+          app
+            Case.lossy
+            array
+              226i32
+              130i32
+            100000i32
+

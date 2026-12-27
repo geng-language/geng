@@ -5947,3 +5947,39 @@ What is on the branch, in order:
       `cache` 273, `browser` 280, `embed` 196 pass and 8 skip of 204.
       The suites' five test projects' `geng.lock` name the internal
       packages at 0.1.1.
+12. **Dgmk136, `Bytes.toStringLossy` ran out of stack on node** (for the
+    release after 0.1.1; found and fixed on nene's `compiler` branch,
+    `c1dec0770`, and sent as a patch). Of 10,000 bytes in a row that are not
+    UTF-8, `Array.repeat n 0xFF` as bytes, a node program stopped with
+    `RangeError: Maximum call stack size exceeded`. Reading a binary file as
+    text is enough to meet it, and 0.1.0 and 0.1.1 both have it. In
+    `std/core/src/Bytes.geng`, `lossyFrom` called `replaced` in tail
+    position and `replaced` called `lossyFrom` back. A definition that calls
+    itself last becomes a loop, but two top-level definitions that call each
+    other do not (`Core.Pass.Mutual` takes only local groups, D479), so each
+    replacement was a JavaScript frame.
+    - **Dgmk136 · `replaced` answers the builder with its two pieces pushed,
+      and `lossyFrom` calls itself.** It is then the only one that recurs,
+      and so a loop. The answers do not change.
+    - `accept/bytes-to-string-lossy-many` holds it: 100,000 bytes all
+      wrong, every other byte wrong, and a character of three bytes cut to
+      two. Its `divergence.txt` is for `geng-hs-nopasses` and
+      `geng-hs-spec`, which leave the tail call pass out on purpose.
+    - Without the fix the case fails 15 of its 22 runs, out of stack in
+      `replaced` and `lossyFrom`.
+    - Recorded again here: `core`'s refinement goals are all still proved.
+      The goals that moved are `lossyFrom` calling itself, where `replaced`
+      called it, so `corpus/refine/core/expected.txt` and
+      `compiler/core-proved` change. `core-golden`'s fingerprints, the new
+      case and the two `link/` goldens that hold `Bytes` change too.
+      So do `wire`'s two records, and the five simulation recordings'
+      `core.Bytes` Core and the files that depend on it.
+    - Gates: 18 of 20 passed in the full sweep (fmt-fuzz left out, since the
+      syntax did not change). `run` had 10,758 case-runs, `refine` 145 of 145
+      and `core-golden` 272 items. `simulation` failed on the stale
+      recordings, and on one search that ran out of time under load.
+      `scaling` failed on one native build at 64,000 that timed out under
+      load. Run alone after the re-recording, both pass.
+    - The fix is not ported to `main`: it comes there from the `compiler`
+      branch (Gilbert, 2026-12-27).
+
