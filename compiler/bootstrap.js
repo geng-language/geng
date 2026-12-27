@@ -153,6 +153,15 @@ function nextMinor(version) {
   return major === 0 ? `0.${minor + 1}.0` : `${major + 1}.0.0`;
 }
 
+// The range a standard dependency is given, as the front end's
+// SemanticVersionRange.compatibleWith gives it: from the version's series,
+// patch 0, so that 0.1.1's packages ask for 0.1.0 <= v < 0.2.0, as the
+// front end's do (releasing.md §RL23 item 11).
+function compatibleWith(version) {
+  const [major, minor] = version.split(".").map(Number);
+  return `${major}.${minor}.0 <= v < ${nextMinor(version)}`;
+}
+
 // --- sources ------------------------------------------------------------------
 
 // Every module under a source directory, by name: `.geng` files, and the `.js`
@@ -288,7 +297,7 @@ function main() {
     const deps = Object.assign({}, pkg.listed);
     for (const s of pkg.standard) {
       const v = packages[s].manifest.package.version;
-      deps[s] = `${v} <= v < ${nextMinor(v)}`;
+      deps[s] = compatibleWith(v);
     }
     const o = {
       type: "package",

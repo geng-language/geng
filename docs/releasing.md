@@ -5907,4 +5907,43 @@ What is on the branch, in order:
     6, `own.py -f semver` 4 of 4, and `run.py -t geng-hs -k reject` 164 pass
     and 7 skip of 171, as on nene.
 
-The version stays 0.1.0 on the branch until 0.1.1 is cut, by RL22's steps.
+11. **0.1.1 is cut** (2026-12-26, on gmktec7; Gilbert asked for it to be
+    built from this branch and published). The sweep over items 7 to 10
+    passed every gate but fmt-fuzz, which no syntax change calls for:
+    `simulation` (one every-path search that fell back to seeds) and
+    `scaling` (the `declarations` chain at 64000, natively) failed under
+    the sweep's load and passed alone, as in §RL21.9. Then the version, as
+    §RL21.9 set 0.1.0:
+    - **0.1.1:** `Meta.geng`, `package.json`, `gren.cabal`, core's
+      `Geng.version`, and the 32 manifests under `std/` and `internal/`
+      (the docs gate holds every standard one to the toolchain's, §RL22.20,
+      and caught `Geng.version`, which the first pass missed). Every
+      `geng = "0.1.0 <= v"` stays: it takes 0.1.1.
+    - **`bootstrap.js` ranged a standard dependency from the exact
+      version**, `0.1.1 <= v < 0.2.0`, where the front end's
+      `SemanticVersionRange.compatibleWith` starts at the series' patch 0,
+      `0.1.0 <= v < 0.2.0`. The two agreed at 0.1.0 by coincidence;
+      `resolve`'s bootstrap check found eight ranges apart at 0.1.1.
+      `bootstrap.js` now ranges it as `compatibleWith` does.
+    - **The simulated install's cache path is made from `Meta.version`**,
+      where it was written out as `0.1.0`, so the next version does not
+      move it; with the old path two of its simulations fail.
+    - **Re-recorded, each diff a version or a cache path:** five `resolve`
+      reports, three `geng doc` cases, `compiler/core-proved` (core's
+      version is in its fingerprint), and `check.sh`'s five backend
+      recordings, whose stages carry core's modules.
+    - The notes (`release/notes/0.1.1.md`) gain an Install section and
+      say what upgrading from 0.1.0 means; the CHANGELOG's heading loses
+      "not yet released".
+    - **The gates at 0.1.1:** every one but fmt-fuzz. In the sweep, 16 of
+      20: `core-golden` and `fmt` failed on `core.Geng`'s digest in the
+      three `deps.sha256`, which `Geng.version`'s text moves and which are
+      re-recorded; `simulation` and `scaling` failed on the same two load
+      checks as before. Alone, `core-golden` 271 items, `fmt` no Core
+      changed, `simulation` 74 of 74 and `scaling` 0 failures. In the
+      sweep: `run` 10736 case-runs (9079 pass, 64 diverges, 1593 skip),
+      `optimize` 951 (757 pass, 4 diverges, 190 skip), `suites` 53 of 53,
+      `refine` 145 of 145, `docs` 82, `resolve` 36 and the bootstrap check,
+      `cache` 273, `browser` 280, `embed` 196 pass and 8 skip of 204.
+      The suites' five test projects' `geng.lock` name the internal
+      packages at 0.1.1.

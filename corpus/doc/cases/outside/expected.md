@@ -1,5 +1,5 @@
 exit 0
-## Basics.identity  (core 0.1.0)
+## Basics.identity  (core 0.1.1)
 
 Builds for every target.
 

@@ -13,20 +13,20 @@ A package that depends on doc-inner
 
 - Outer: A module over doc-inner's.
 
-## argparse 0.1.0  (standard)
+## argparse 0.1.1  (standard)
 
 Declarative command-line argument parsing, on any platform
 
 - Argparse.Parser: A module for parsing arguments from the command line.
 - Argparse.PrettyPrinter: This module lets you define how text should be formatted before printing it to the terminal.
 
-## argparse-node 0.1.0  (standard)
+## argparse-node 0.1.1  (standard)
 
 Argparse.Program for node: parse the command line, run it, set the exit status
 
 - Argparse.Program [js, wasm]: A convenience wrapper that turns a Argparse.Parser.App into a ready-to-run Node program, a `main : Task Never {}`, ha...
 
-## civil-time 0.1.0  (standard)
+## civil-time 0.1.1  (standard)
 
 Calendar dates and clock times, with or without an offset from UTC
 
@@ -35,7 +35,7 @@ Calendar dates and clock times, with or without an offset from UTC
 - Civil.Offset: A fixed offset from UTC, as written in a date-time.
 - Civil.Time: A time of day, with no date and no time zone.
 
-## compiler 0.1.0  (standard)
+## compiler 0.1.1  (standard)
 
 The Geng compiler's parser, syntax tree, names and versions, on any platform
 
@@ -62,7 +62,7 @@ The Geng compiler's parser, syntax tree, names and versions, on any platform
 - SemanticVersionRange: A module for working with ranges of semantic versions, like `1.0.0 <= v < 2.0.0`, or `1.0.0 <= v` for a range with no...
 - String.EditDistance: Functions for working with Levenshtein distance on `String`s.
 
-## compiler-node 0.1.0  (standard)
+## compiler-node 0.1.1  (standard)
 
 Node specific functionality of the Geng compiler
 
@@ -71,25 +71,25 @@ Node specific functionality of the Geng compiler
 - Compiler.Package [js, wasm]: A module for loading and saving the outline and source code of packages (projects whose `geng.toml` has a `[package]`...
 - Compiler.Paths [js, wasm]: Paths commonly used by the compiler.
 
-## crypto 0.1.0  (standard)
+## crypto 0.1.1  (standard)
 
 Keys, encryption, signatures, key derivation and digests over WebCrypto
 
 - Crypto [js, wasm]: This module gives access to various cryptographic functions provided by the Web Crypto API.
 
-## format 0.1.0  (standard)
+## format 0.1.1  (standard)
 
 The Geng formatter library
 
 - Formatter: The Formatter package takes a parsed Geng source file and produces a canonically formatted string.
 
-## log 0.1.0  (standard)
+## log 0.1.1  (standard)
 
 Logging everywhere: OTP's logger on the BEAM, standard error elsewhere
 
 - Log: Diagnostics about a program, for whoever runs it.
 
-## node 0.1.0  (standard)
+## node 0.1.1  (standard)
 
 Run Geng on Node.js
 
@@ -105,7 +105,7 @@ Run Geng on Node.js
 - WebSocketServer [js, wasm]: Create a WebSocket server that can accept connections and exchange messages.
 - WebSocketServer.Connection [js, wasm]: Read from, send to, and close WebSocket connections.
 
-## protobuf 0.1.0  (standard)
+## protobuf 0.1.1  (standard)
 
 The protobuf runtime that code from geng generate protobuf is written against
 
@@ -114,13 +114,13 @@ The protobuf runtime that code from geng generate protobuf is written against
 - Protobuf.Rule: Why a decode failed.
 - Protobuf.Unknown: The fields a message holds that its schema does not name.
 
-## simulation 0.1.0  (standard)
+## simulation 0.1.1  (standard)
 
 Task programs on a simulated clock, every path and by seed: geng simulate
 
 - Simulation [js, wasm]: Tasks run on a simulated clock, for `geng simulate`.
 
-## test 0.1.0  (standard)
+## test 0.1.1  (standard)
 
 Write unit and fuzz tests for Geng code.
 
@@ -133,13 +133,13 @@ Write unit and fuzz tests for Geng code.
 - Test.Runner.Failure: The reason a test failed.
 - Test.Scaling: Hold a function to how its work grows: linear, n log n or quadratic.
 
-## test-runner-node 0.1.0  (standard)
+## test-runner-node 0.1.1  (standard)
 
 For running geng-language/test suites on Node
 
 - Test.Runner.Node [js, wasm]: Run test suites on Node and write the results to the terminal.
 
-## toml 0.1.0  (standard)
+## toml 0.1.1  (standard)
 
 A TOML 1.1 parser that preserves comments and formatting
 
@@ -151,7 +151,7 @@ A TOML 1.1 parser that preserves comments and formatting
 - Toml.Literal: Writing a value that was not read from a file.
 - Toml.Table: The other layer: a TOML document as the data it describes.
 
-## url 0.1.0  (standard)
+## url 0.1.1  (standard)
 
 Create and parse URLs.
 
@@ -160,7 +160,7 @@ Create and parse URLs.
 - Url.Parser: Parsing a URL's path, and its query and fragment, into your own types.
 - Url.Parser.Query: Parsing a URL's query, its `?name=value` pairs, for `Url.Parser`.
 
-## web-streams 0.1.0  (standard)
+## web-streams 0.1.1  (standard)
 
 Web Streams: readable, writable and transforming streams of values
 

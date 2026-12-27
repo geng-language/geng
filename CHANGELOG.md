@@ -3,7 +3,7 @@
 Each release's notes, with what it adds and what it breaks, are in
 `release/notes/` and on the release's page.
 
-## 0.1.1 (not yet released)
+## 0.1.1
 
 - JavaScript: a name with a letter newer than the engine's Unicode no longer
   stops the program loading.

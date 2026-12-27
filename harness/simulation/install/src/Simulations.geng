@@ -22,6 +22,7 @@ import Int64
 import Meta
 import Node
 import Process
+import SemanticVersion
 import Simulation
 import Task exposing (Task)
 import Terminal.PackageInstall as PackageInstall
@@ -329,9 +330,12 @@ twoAtOnce fs cp =
         expect "the lock" wantedLock lock
 
 
+{-| Where the front end clones the hosted package: its cache is named by the
+compiler's version, so the path follows Meta's (releasing.md §RL23 item 11).
+-}
 cache : Path
 cache =
-    Path.fromPosixString "/home/simulation/.cache/geng/0.1.0/packages/github_dcom-example-c"
+    Path.fromPosixString ("/home/simulation/.cache/geng/" ++ SemanticVersion.toString Meta.version ++ "/packages/github_dcom-example-c")
 
 
 {-| The checkouts in the cache: 1.0.0's and 1.1.0's, and no clone left
