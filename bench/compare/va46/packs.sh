@@ -18,7 +18,7 @@ make_() { # SRC OUT
     NIX_HARDENING_ENABLE= \
     GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace \
     systemd-run --user --scope -q -p MemoryMax=12G -- \
-    node $C/app make Hot --output=$2 >$2.log 2>&1)
+    $C/app make Hot --output=$2 >$2.log 2>&1)
 }
 fresh() { rm -rf $W/$1; mkdir -p $W/$1; cp $P/geng.toml $P/geng.lock $W/$1/; cp -r $P/src $W/$1/; }
 edit() { # FILE, then python list of (old, new) pairs

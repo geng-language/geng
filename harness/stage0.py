@@ -9,21 +9,22 @@ outside the tree (`scripts/stage0.sh`). From a copy of the tree's compiler
 sources, each build cold, with an empty project cache and a `GENG_HOME` of
 its own:
 
-    stage 1   stage 0 builds the compiler, with its own backend and standard
-              library (`GENG_BIN`, `GENG_STD` and `GENG_HELP` cleared)
-    stage 2   stage 1 builds it, with this tree's backend and `std/`
-    stage 3   stage 2 builds it, the same way
+    stage 1   stage 0 builds the compiler for node, with its own backend and
+              standard library (`GENG_BIN`, `GENG_STD` and `GENG_HELP` cleared)
+    stage 2   stage 1 builds it, natively and for node, with this tree's
+              backend and `std/`
+    stage 3   the native stage 2 builds both, the same way
 
-and stage 3 has to be stage 2 byte for byte. Stage 1 is compared with stage 2
-too, and the answer printed, but it is not held: the two agree only while
-this tree's backend and standard library compile the compiler as 0.1.0's do.
+and each stage 3 has to be stage 2 byte for byte (§SH89). So the native
+program is one the released compiler can lead to, and it writes what the same
+sources write on node.
 
-`compiler/build_front_end.sh` makes the same three builds, warm, in the tree,
-and keeps stage 2 as `compiler/app`. This gate is that build made cold and
-kept apart, so that it never touches `compiler/.geng` or `compiler/app`
-while other gates run, and so that no stage reads what another one cached.
-The copy is the compiler's sources, `std/` and `internal/`, since the
-compiler's manifest reaches both by relative path.
+`compiler/build_front_end.sh` starts from the last build's `app`, and from
+stage 0 only when there is none. This gate is what holds that the way from
+stage 0 is still there, and it is kept apart, so that it never touches
+`compiler/.geng` or `compiler/app` while other gates run, and so that no stage
+reads what another one cached. The copy is the compiler's sources, `std/` and
+`internal/`, since the compiler's manifests reach both by relative path.
 """
 from __future__ import annotations
 
@@ -33,12 +34,13 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / ".harness-work" / "stage0"
 DEVBOX = ROOT / ".devbox" / "nix" / "profile" / "default" / "bin"
-SKIP = shutil.ignore_patterns(".geng", "node_modules", ".harness-work")
+SKIP = shutil.ignore_patterns(".geng", "node_modules", ".harness-work", "geng-native", "out-*")
 
 
 def stage0_dir() -> Path:
@@ -55,7 +57,7 @@ def copy_tree(dest: Path) -> Path:
     compiler.mkdir(parents=True)
     for name in ("geng.toml", "geng.lock"):
         shutil.copy2(ROOT / "compiler" / name, compiler / name)
-    for name in ("src", "cli", "node", "browse", "browse-node", "stage1"):
+    for name in ("src", "cli", "node", "browse", "browse-node", "stage1", "native"):
         shutil.copytree(ROOT / "compiler" / name, compiler / name, ignore=SKIP)
     for name in ("std", "internal"):
         shutil.copytree(ROOT / name, dest / name, ignore=SKIP, symlinks=True)
@@ -65,7 +67,7 @@ def copy_tree(dest: Path) -> Path:
     return compiler
 
 
-def build(n: int, command: list[str], env: dict[str, str], cwd: Path) -> tuple[bool, str]:
+def build(n: str, command: list[str], env: dict[str, str], cwd: Path) -> tuple[bool, str]:
     """One stage, cold: no project cache and an empty home."""
     shutil.rmtree(cwd / ".geng", ignore_errors=True)
     home = WORK / f"home{n}"
@@ -105,29 +107,36 @@ def main() -> int:
             if k not in ("GENG_BIN", "GENG_STD", "GENG_HELP", "GENG_BOOTSTRAP", "GENG_HOME")}
     base["PATH"] = f"{DEVBOX}{os.pathsep}{base.get('PATH', '')}"
     tree = {**base, "GENG_BIN": str(ROOT / "compiler" / "geng"), "GENG_STD": str(WORK / "tree" / "std")}
-    node = str(DEVBOX / "node")
+    tree["GENG_C_PARTS"] = "8"
+    node, native = compiler, compiler / "native"
 
+    # Each stage's builds: a name, who builds, the command, where. Those of one
+    # stage run at once, each in a project and a home of its own.
     stages = [
-        (1, f"Geng {version}", [str(stage0 / "bin" / "geng"), "make", "Main"], base, compiler / "stage1"),
-        (2, "stage 1", [node, str(WORK / "stage1"), "make", "Main"], tree, compiler),
-        (3, "stage 2", [node, str(WORK / "stage2"), "make", "Main"], tree, compiler),
+        [("1", f"Geng {version}", str(stage0 / "bin" / "geng"), base, compiler / "stage1")],
+        [("2", "stage 1", str(WORK / "stage1"), tree, native), ("2-node", "stage 1", str(WORK / "stage1"), tree, node)],
+        [("3", "stage 2", str(WORK / "stage2"), tree, native), ("3-node", "stage 2", str(WORK / "stage2"), tree, node)],
     ]
-    for n, by, command, env, cwd in stages:
-        out = WORK / f"stage{n}"
-        out.unlink(missing_ok=True)
-        ok, said = build(n, command + [f"--output={out}"], env, cwd)
-        print(f"stage {n}, built by {by}: {said}")
-        if not ok:
-            print(f"stage0: FAIL, stage {n} did not build")
-            return 1
-        print(f"  {digest(out)}")
+    for stage in stages:
+        with ThreadPoolExecutor() as pool:
+            made = []
+            for n, by, command, env, cwd in stage:
+                out = WORK / f"stage{n}"
+                out.unlink(missing_ok=True)
+                made.append((n, by, out, pool.submit(build, n, [command, "make", "Main", f"--output={out}"], env, cwd)))
+        for n, by, out, built in made:
+            ok, said = built.result()
+            print(f"stage {n}, built by {by}: {said}")
+            if not ok:
+                print(f"stage0: FAIL, stage {n} did not build")
+                return 1
+            print(f"  {digest(out)}")
 
-    same12 = (WORK / "stage1").read_bytes() == (WORK / "stage2").read_bytes()
-    print(f"stage 1 and stage 2 {'agree' if same12 else 'differ'} (not held)")
-    if (WORK / "stage2").read_bytes() != (WORK / "stage3").read_bytes():
-        print("stage0: FAIL, stage 3 is not stage 2 byte for byte")
-        return 1
-    print(f"stage0: PASS, built from Geng {version}, stage 3 is stage 2 byte for byte")
+    for kind in ("", "-node"):
+        if (WORK / f"stage2{kind}").read_bytes() != (WORK / f"stage3{kind}").read_bytes():
+            print(f"stage0: FAIL, stage 3{kind} is not stage 2{kind} byte for byte")
+            return 1
+    print(f"stage0: PASS, built from Geng {version}, stage 3 is stage 2 byte for byte, natively and for node")
     return 0
 
 

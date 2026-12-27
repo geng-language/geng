@@ -16,7 +16,7 @@ elixir_bin="${ELIXIR_BIN:-$(dirname "$(ls /nix/store/*-elixir-1.*/bin/elixir 2>/
 capped() { local mem=$1; shift; systemd-run --user --scope -q -p MemoryMax="$mem" -p MemorySwapMax=0 "$@"; }
 
 build() { # directory module output
-  (cd "$1" && capped 8G node "$repo/compiler/app" make "$2" --output="$3" > "build-$2.txt" 2>&1) \
+  (cd "$1" && capped 8G "$repo/compiler/app" make "$2" --output="$3" > "build-$2.txt" 2>&1) \
     || { echo "build of $2 failed:"; grep -v '^Compiling' "$1/build-$2.txt" | head -20; return 1; }
 }
 

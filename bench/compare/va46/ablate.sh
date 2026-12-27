@@ -24,7 +24,7 @@ open(p,'w').write(s)"
     NIX_HARDENING_ENABLE= \
     GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,mono,inline,float,floatin,mutual,case,tailcall,inplace \
     systemd-run --user --scope -q -p MemoryMax=12G -- \
-    node $C/app make Hot --output=$W/prog-$1 >$W/build-$1.log 2>&1)
+    $C/app make Hot --output=$W/prog-$1 >$W/build-$1.log 2>&1)
 }
 PO='{ screen = { s | hist = s.hist - pageRows }, back = pushPage page back }'
 NOPAGE='pageOut s t.back\n'

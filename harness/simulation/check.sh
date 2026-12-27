@@ -16,7 +16,7 @@ export PATH=$R/.devbox/nix/profile/default/bin:$PATH
 work=$(mktemp -d "${TMPDIR:-/tmp}/geng-simulation-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 failed=0
-geng() { GENG_BIN=$C/geng GENG_STD=$R/std node "$C/app" "$@"; }
+geng() { GENG_BIN=$C/geng GENG_STD=$R/std "$C/app" "$@"; }
 want() { # what, expected, actual
     if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "     want: $2"; echo "     got:  $3"; failed=1; fi
 }

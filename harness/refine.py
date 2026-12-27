@@ -151,7 +151,7 @@ def report(case: Path) -> tuple[str | None, str]:
     shutil.copytree(case / "src", work / "src")
     (work / "geng.toml").write_text(MANIFEST.format(src="src"))
     proc = subprocess.run(
-        ["node", str(FORK / "app"), "make", "Main", "--output=app"],
+        [str(FORK / "app"), "make", "Main", "--output=app"],
         cwd=work,
         env=env(work, (case / "checks-core").exists(), (case / "explain").exists()),
         capture_output=True,
@@ -193,7 +193,7 @@ def every_module(case: Path) -> str | None:
     e = env(work, (case / "checks-core").exists(), (case / "explain").exists())
     e["GENG_REFINE_EVERY_MODULE"] = "1"
     proc = subprocess.run(
-        ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+        [str(FORK / "app"), "make", "Main", "--output=out.js"],
         cwd=work,
         env=e,
         capture_output=True,
@@ -221,7 +221,7 @@ def bootstrap_refused() -> str | None:
         e.pop("GENG_UNCHECKED_REFINEMENTS", None)
         e["GENG_BOOTSTRAP"] = value
         proc = subprocess.run(
-            ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+            [str(FORK / "app"), "make", "Main", "--output=out.js"],
             cwd=work,
             env=e,
             capture_output=True,
@@ -325,7 +325,7 @@ def semver(
     def geng(*command: str, refusing: bool = False) -> str:
         try:
             proc = subprocess.run(
-                ["node", str(FORK / "app"), *command],
+                [str(FORK / "app"), *command],
                 cwd=repo,
                 env=e,
                 stdin=subprocess.DEVNULL,
@@ -392,7 +392,7 @@ def unproved_core() -> str | None:
         e.pop("GENG_UNCHECKED_REFINEMENTS")
         e["GENG_STD"] = str(core.parent if label == "copy" else REPO / "std")
         proc = subprocess.run(
-            ["node", str(FORK / "app"), "make", "Main", "--output=/dev/null"],
+            [str(FORK / "app"), "make", "Main", "--output=/dev/null"],
             cwd=app,
             env=e,
             capture_output=True,
@@ -478,7 +478,7 @@ def package(case: Path, queries: Path | None = None, root: Path = WORK) -> tuple
 
     def geng(where: Path, *command: str, extra: dict[str, str] | None = None) -> str:
         proc = subprocess.run(
-            ["node", str(FORK / "app"), *command],
+            [str(FORK / "app"), *command],
             cwd=where,
             env={**e, **(extra or {})},
             stdin=subprocess.DEVNULL,
@@ -548,7 +548,7 @@ def checks(case: Path) -> tuple[str | None, str]:
     e.pop("GENG_UNCHECKED_REFINEMENTS", None)
     e.pop("GENG_REFINE_REPORT", None)
     e.pop("GENG_REFINE_ERRORS", None)
-    command = ["node", str(FORK / "app"), "report", "proofs", "Main", "--json", "out.json", "--html", "page"]
+    command = [str(FORK / "app"), "report", "proofs", "Main", "--json", "out.json", "--html", "page"]
     if (work / "baseline.tsv").exists():
         command += ["--baseline", "../baseline.tsv"]
     try:

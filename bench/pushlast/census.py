@@ -44,7 +44,7 @@ def build(geng: str) -> None:
         out.unlink(missing_ok=True)
         p = mem.BY_NAME[name]
         where = p.project("node", js)
-        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": geng, "GENG_FRONT": "binary", "GENG_ARRAY_CENSUS": str(out)})
+        mem.sh(js.gren(binary=True) + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": geng, "GENG_FRONT": "binary", "GENG_ARRAY_CENSUS": str(out)})
         print(f"{name}: {sum(1 for l in out.read_text().splitlines() if l.startswith('loop'))} loop parameters", flush=True)
     suites = load("suites", REPO / "harness" / "suites.py")
     plain = suites.env

@@ -70,7 +70,7 @@ def build(case: Path, reporting: bool = True) -> tuple[Path | None, str]:
     (work / "geng.toml").write_text(MANIFEST)
     report = work / "report.tsv"
     proc = subprocess.run(
-        ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
+        [str(FORK / "app"), "make", "Main", "--output=out.js"],
         cwd=work,
         env=env(report if reporting else None),
         capture_output=True,

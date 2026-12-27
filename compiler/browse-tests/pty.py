@@ -15,7 +15,7 @@ the standard library is what it shows. tmux runs on a socket in WORK, with
 so a tmux the person running this is in is not touched.
 """
 
-import os, re, shutil, subprocess, sys, time
+import os, re, subprocess, sys, time
 
 S = os.path.abspath(sys.argv[1])
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -25,7 +25,6 @@ SOCK = os.path.join(S, "tmux.sock")
 RAW = os.path.join(S, "raw.out")
 os.makedirs(OUTSIDE, exist_ok=True)
 env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
-NODE = shutil.which("node", path=env.get("PATH"))
 
 
 def tm(*a, check=True):
@@ -78,7 +77,7 @@ def start(args, raw=False):
         if os.path.exists(RAW):
             os.remove(RAW)
         tm("pipe-pane", "-o", "-t", "t", "cat >> " + RAW)
-    cmd = " ".join([NODE, APP, "doc", "--browse"] + args) + '; echo "status $?"'
+    cmd = " ".join([APP, "doc", "--browse"] + args) + '; echo "status $?"'
     tm("send-keys", "-t", "t", cmd, "Enter")
 
 
@@ -229,7 +228,7 @@ def ctrl_c():
 
 
 def no_terminal():
-    p = subprocess.run([NODE, APP, "doc", "--browse"], cwd=OUTSIDE, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+    p = subprocess.run([APP, "doc", "--browse"], cwd=OUTSIDE, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
     assert p.returncode == 1, (p.returncode, p.stdout, p.stderr)
     assert "standard input and output are not one" in p.stderr, p.stderr
     assert p.stdout == "", p.stdout

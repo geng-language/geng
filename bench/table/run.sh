@@ -13,7 +13,7 @@ trap 'rm -rf "$build"' EXIT
 mkdir -p "$build/bench/table"
 cp -r "$here/app" "$build/bench/table/"
 ln -s "$repo/packages" "$build/packages"
-(cd "$build/bench/table/app" && node "$repo/compiler/app" make Bench --output=lib >/dev/null)
+(cd "$build/bench/table/app" && "$repo/compiler/app" make Bench --output=lib >/dev/null)
 erlc -o "$build/bench/table/app/lib.otp/ebin" "$here/driver.erl" "$here/checkcost.erl"
 erl -noshell +S 1 -pa "$build/bench/table/app/lib.otp/ebin" -s driver main -s init stop
 erl -noshell +S 1 -pa "$build/bench/table/app/lib.otp/ebin" -s checkcost main

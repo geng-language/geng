@@ -18,8 +18,8 @@ runtime = "beam"
 target = "beam"
 TOML
 cp "$here/Closed.geng" "$work/src/"
-(cd "$work" && cap node "$repo/compiler/app" make Parked --output=app >/dev/null)
-(cd "$work" && cap node "$repo/compiler/app" make Closed --output=closed >/dev/null)
+(cd "$work" && cap "$repo/compiler/app" make Parked --output=app >/dev/null)
+(cd "$work" && cap "$repo/compiler/app" make Closed --output=closed >/dev/null)
 erlc -o "$work" "$here/beam_parked.erl"
 
 for probe in "${@:-split trace procs refc closed}"; do

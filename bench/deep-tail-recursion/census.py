@@ -82,7 +82,7 @@ def dump_env(out: Path) -> dict[str, str]:
 def make(project: Path, module: str, out: Path) -> str | None:
     out.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
-        [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={out / 'program'}"],
+        [str(FORK / "app"), "make", module, f"--output={out / 'program'}"],
         cwd=project,
         env=dump_env(out),
         capture_output=True,

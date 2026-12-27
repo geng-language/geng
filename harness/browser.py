@@ -100,7 +100,7 @@ def build(case: Path) -> tuple[dict[str, Path], str]:
     root = "Main"
     for where, args in ((work, []), (work, ["--output=main.js"]), (optimized, ["--optimize"])):
         proc = subprocess.run(
-            ["node", str(FORK / "app"), "make", root, *args],
+            [str(FORK / "app"), "make", root, *args],
             cwd=where,
             env=env(),
             capture_output=True,

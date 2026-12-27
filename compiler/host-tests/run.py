@@ -26,7 +26,7 @@ def output(host: str, program: str) -> bytes:
     out = where / f"out-{program}"
     out.unlink(missing_ok=True)
     env = {**os.environ, "GENG_BIN": str(COMPILER / "geng"), "GENG_STD": str(COMPILER.parent / "std")}
-    built = subprocess.run(["node", str(COMPILER / "app"), "make", program, f"--output={out.name}"],
+    built = subprocess.run([str(COMPILER / "app"), "make", program, f"--output={out.name}"],
                            cwd=where, env=env, capture_output=True, text=True)
     if built.returncode != 0:
         raise SystemExit(f"{program} does not build for {host}:\n{built.stdout}{built.stderr}")

@@ -10,7 +10,7 @@ TOOLS="${TOOLS:-$HOME/prj/beam-experiment/.devbox/nix/profile/default/bin}"
 cd "$here"
 (cd geng && PATH="$root/.devbox/nix/profile/default/bin:$PATH" \
   GENG_BIN="$root/compiler/geng" GENG_STD="$root/std" \
-  node "$root/compiler/app" make Bench --output=lib >/dev/null)
+  "$root/compiler/app" make Bench --output=lib >/dev/null)
 export PATH="$TOOLS:$PATH"
 (cd gleam && gleam build >/dev/null)
 mkdir -p erlang/ebin elixir/ebin driver-ebin

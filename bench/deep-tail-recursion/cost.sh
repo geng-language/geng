@@ -15,8 +15,8 @@ runs=${RUNS:-6}
 roots=("$@")
 [ ${#roots[@]} -gt 0 ] || roots=(CostPairOriginal CostPairIndexed CostAccOriginal CostAccIndexed CostAccSum)
 for m in "${roots[@]}"; do
-  (cd "$here/js" && node "$app" make "$m" --output="app-$m" >/dev/null) || exit 1
-  (cd "$here/beam" && node "$app" make "$m" --output="app-$m" >/dev/null) || exit 1
+  (cd "$here/js" && "$app" make "$m" --output="app-$m" >/dev/null) || exit 1
+  (cd "$here/beam" && "$app" make "$m" --output="app-$m" >/dev/null) || exit 1
 done
 for m in "${roots[@]}"; do
   for side in js beam; do

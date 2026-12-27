@@ -7055,3 +7055,68 @@ The executable is 27.6 MB, and 25.3 in one. Both write the same C.
 Tried once, and held by no gate: five of the corpus's cases about `Dict` in
 three parts for Windows, under Wine, and the same five as libraries
 (`harness/embed.py`), all right.
+
+## SH89 · The native geng is the checkout's (2026-12-27, on nene)
+
+§SH80's step 3, for a checkout. What an install and the tarballs have is the
+next section's.
+
+### Dnene241 · `compiler/app` is a program, and everything runs it as one
+
+`compiler/app` is the native build, and `compiler/app-node` is node's.
+Everything here said `node compiler/app`, in about 110 places; now they run
+`compiler/app`, which was always executable and names node in its first line,
+so the same line runs either kind. puritty, the saloon, Oh No! Type! and the
+two packages in `vendor/gilramir` are changed the same way, and work with a
+checkout from before this too.
+
+What compares the front end in Geng with the one in Haskell runs `app-node`,
+since only node's build can start the Haskell (§SH86): `bench/front`, `solve`,
+`passes`, `build` and `js`, the command `scaling` keeps, and the check of
+`bootstrap.js` in `resolve`. It goes in step 5.
+
+### Dnene242 · The last build's `app` makes the next, and stage 0 the first
+
+`build_front_end.sh` always began with stage 0, the released compiler, which
+runs on node. Node takes 369 s and 9.3 GB to make the native program, cold,
+where the native program takes 107 s to make itself. So the script begins with the
+`app` that is there, and with stage 0 when there is none or when told to
+(`--stage0`), which is the way out of an `app` that is itself broken. It does
+not go to stage 0 by itself after a failure: most failures are the sources',
+and would then be told twice, minutes apart.
+
+The new program builds itself and the two have to be the same bytes. They are
+not when the backend, a pass or the runtime changed since the last build; the
+second then takes the first's place and is asked once more. Node's build is
+made beside it. The native program's C is compiled in eight parts (§SH88).
+
+| `build_front_end.sh` | |
+|---|---:|
+| from stage 0 | 494.7 s |
+| from the `app` there | 211.5 s |
+
+It leaves the same two files both ways, and node's is the one the old script
+made, byte for byte.
+
+**The `stage0` gate holds what the script no longer does each time**: that the
+released compiler still leads here. It builds stage 1 with stage 0, the native
+program and node's with stage 1, and both again with the native one, all cold.
+Each has to come out the same bytes.
+
+### The checks that assumed node
+
+Given to the gates as `compiler/app` before this, §SH86's program failed two
+checks. `resolve`'s of `bootstrap.js` now asks `app-node`, and `docs`' of a changed compiler
+was at fault only for the script that stood in for the program. The `native`
+gate runs `compiler/host-tests/run.py`: the native host's modules against
+node's, five programs.
+
+### What `scaling` said of §SH87
+
+The gate was not among the ones run for §SH87's change to `InPlace`, and has
+one new flag: the bytes the native passes allocate for lambdas nested n deep
+grow by 6.17 and 9.50 for each fourfold n, over the bound of 6. They grew by
+5.72 and 8.81 before, as the passes for JavaScript do (Dnene231). What
+changed is the rest: at n = 2 the passes allocate 7.64 GB where they did 10.60,
+and at 1,024, 8.80 GB where they did 11.85. What the nesting itself adds
+is less too, 1,159 MB for 1,252. It is recorded with the others of Dnene231.

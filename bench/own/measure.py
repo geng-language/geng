@@ -94,7 +94,7 @@ def build(only: set[str]) -> None:
             continue
         p = mem.BY_NAME[name]
         where = p.project("node", js)
-        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": dumping(name), "GENG_FRONT": "binary"})
+        mem.sh(js.gren(binary=True) + ["make", p.module, "--output=program"], where, {**js.env(), "GENG_BIN": dumping(name), "GENG_FRONT": "binary"})
         print(f"{name}: {builds(name)} builds", flush=True)
     if want("puritty"):
         env = {
@@ -106,7 +106,7 @@ def build(only: set[str]) -> None:
             "GENG_CC": str(DEVBOX_BIN / "clang"),
             "NIX_HARDENING_ENABLE": "",
         }
-        subprocess.run(["node", str(FORK / "app"), "make", "Hot", f"--output={OUT / 'puritty-probe'}"], cwd=PURITTY, env=env, check=True)
+        subprocess.run([str(FORK / "app-node"), "make", "Hot", f"--output={OUT / 'puritty-probe'}"], cwd=PURITTY, env=env, check=True)
         print(f"puritty: {builds('puritty')} builds", flush=True)
     suites = load("suites", REPO / "harness" / "suites.py")
     plain = suites.env

@@ -11,6 +11,6 @@ export GENG_BIN="$repo/compiler/geng"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 cp -r "$here/app" "$here/proto" "$build/"
-(cd "$build/app" && node "$repo/compiler/app" make Bench --output=lib >/dev/null)
+(cd "$build/app" && "$repo/compiler/app" make Bench --output=lib >/dev/null)
 erlc -o "$build/app/lib.otp/ebin" "$here/driver.erl"
 erl -noshell -pa "$build/app/lib.otp/ebin" -s driver main -s init stop

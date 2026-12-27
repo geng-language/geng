@@ -10,5 +10,5 @@ export GENG_BIN="$repo/compiler/geng"
 export GENG_DEP_ERRORS=1
 export GENG_STD="${GENG_STD:-$repo/std}"
 cd "$here"
-node "$repo/compiler/app" make Sorts --optimize --output=app > build.log 2>&1 || { cat build.log; exit 1; }
+"$repo/compiler/app" make Sorts --optimize --output=app > build.log 2>&1 || { cat build.log; exit 1; }
 node app | diff -u expected.txt -

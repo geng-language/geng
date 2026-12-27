@@ -221,6 +221,8 @@ class Runner:
         if geng_bin:
             self.env["GENG_BIN"] = geng_bin
             self.env["GENG_FRONT"] = "binary"
+            # and `run.py`'s targets start node's build, which can start it
+            os.environ["GENG_FRONT"] = "binary"
         self.dir = work / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.target.write_manifest(self.dir)

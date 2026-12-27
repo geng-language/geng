@@ -16,5 +16,5 @@ if [ ! -f "$compiler/app" ]; then
     exit 1
 fi
 PATH="$geng_lang/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$compiler/geng" GENG_STD="${GENG_STD:-$geng_lang/std}" \
-    node "$compiler/app" make Main --output=app
+    "$compiler/app" make Main --output=app
 chmod +x app

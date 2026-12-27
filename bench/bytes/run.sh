@@ -52,8 +52,8 @@ for v in kernel built; do
     cp "$here/src/Bench.geng" "$work/micro-$v/src/"
     project "$work/wire-$v" "$core" "${wire[@]}"
     cp "$repo/harness/wire-codec/Main.geng" "$work/wire-$v/src/"
-    (cd "$work/micro-$v" && GENG_CORE="$core" node "$app" make Bench --optimize --output=app > build.log 2>&1) || { cat "$work/micro-$v/build.log"; exit 1; }
-    (cd "$work/wire-$v" && GENG_CORE="$core" node "$app" make Main --optimize --output=app > build.log 2>&1) || { cat "$work/wire-$v/build.log"; exit 1; }
+    (cd "$work/micro-$v" && GENG_CORE="$core" "$app" make Bench --optimize --output=app > build.log 2>&1) || { cat "$work/micro-$v/build.log"; exit 1; }
+    (cd "$work/wire-$v" && GENG_CORE="$core" "$app" make Main --optimize --output=app > build.log 2>&1) || { cat "$work/wire-$v/build.log"; exit 1; }
 done
 
 inputs="${WIRE_INPUTS:-}"

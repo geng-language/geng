@@ -28,5 +28,5 @@ source-directories = ["src"]
 [dependencies]
 T
 cd "$case" && rm -f report.txt errors.txt queries.txt out.js
-systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 600 node $FORK/app make Main --output=out.js
+systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 600 $FORK/app make Main --output=out.js
 echo "exit=$?"

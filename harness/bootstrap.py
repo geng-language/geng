@@ -9,7 +9,7 @@ reading the manifests, the standard library and the sources itself, so it is
 a second reader of what the front end reads: a manifest key it does not know,
 a standard package it would not find, or a source it would not send is a
 bootstrap that builds something else, or nothing. This holds its command to
-the one `compiler/app make Main` gives the backend for the same tree, value
+the one `compiler/app-node make Main` gives the backend for the same tree, value
 for value, but for where the output goes. The front end's is caught by a
 `GENG_BIN` that keeps what it is handed and passes it to the real backend,
 in a build by the binary: only it is handed anything (`GENG_FRONT`,
@@ -73,7 +73,7 @@ def check():
             f"exec '{COMPILER / 'geng'}' \"$@\" < '{fifo}' 3<&-\n"
         )
         catcher.chmod(0o755)
-        made = subprocess.run([str(devbox / "node"), str(COMPILER / "app"), "make", "Main", f"--output={Path(tmp) / 'app'}"],
+        made = subprocess.run([str(devbox / "node"), str(COMPILER / "app-node"), "make", "Main", f"--output={Path(tmp) / 'app'}"],
                               cwd=COMPILER, capture_output=True, text=True,
                               env={**env, "GENG_BIN": str(catcher), "GENG_FRONT": "binary"})
         if not kept.exists() or kept.stat().st_size == 0:

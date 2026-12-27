@@ -224,7 +224,7 @@ def build(program: Program) -> tuple[str | None, str, float]:
     proc = subprocess.run(
         [
             "systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0",
-            str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", program.root, "--output=/dev/null",
+            str(FORK / "app"), "make", program.root, "--output=/dev/null",
         ],
         cwd=work,
         env=env(work, program),

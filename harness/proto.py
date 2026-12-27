@@ -88,7 +88,7 @@ def env() -> dict[str, str]:
 
 def geng(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [str(DEVBOX_BIN / "node"), str(FORK / "app"), "generate", "protobuf", *args],
+        [str(FORK / "app"), "generate", "protobuf", *args],
         cwd=cwd,
         env=env(),
         capture_output=True,
@@ -290,7 +290,7 @@ def main() -> int:
     if generated:
         checked += 1
         fmt = subprocess.run(
-            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "fmt", "--check", *map(str, generated)],
+            [str(FORK / "app"), "fmt", "--check", *map(str, generated)],
             cwd=project,
             env=env(),
             capture_output=True,

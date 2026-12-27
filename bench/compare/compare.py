@@ -173,7 +173,7 @@ def build(spec, v, check=False):
     if spec.passes:
         env["GENG_CORE_PASSES"] = spec.passes
     env.update(v.get("env", {}))
-    run(["node", str(app), "make", spec.main, "--debug-info", f"--output={prog}"], cwd=project, env=env)
+    run([str(app), "make", spec.main, "--debug-info", f"--output={prog}"], cwd=project, env=env)
     kept = out / "prog.native-build"
     if "script" in v:
         run([sys.executable, "-I", str(v["script"]), str(kept)])

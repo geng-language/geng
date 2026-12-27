@@ -14,7 +14,7 @@ for m in base m1 m2 m3 m4 m5; do
   cp $M $D/RestoreMachine.$m.geng
   echo "-- $m" >> $M   # a change of its own, so it compiles and dumps
   rm -rf $D/ir-$m; mkdir -p $D/ir-$m
-  (cd $P/app/tests && GENG_DUMP_IR=$D/ir-$m GENG_BIN=$C/geng GENG_STD=$R/std node $C/app make RestoreWalks --output=$D/rw.out >/dev/null 2>&1)
+  (cd $P/app/tests && GENG_DUMP_IR=$D/ir-$m GENG_BIN=$C/geng GENG_STD=$R/std $C/app make RestoreWalks --output=$D/rw.out >/dev/null 2>&1)
   sed -i '$d' $M
   python3 $R/harness/machine-report/machine_report.py $D/ir-$m/app.RestoreMachine.core $M next --place Pc --effect Op --outcome Outcome > $D/reports/$m.txt
   [ $m = base ] && continue

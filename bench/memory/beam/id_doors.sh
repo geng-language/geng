@@ -29,7 +29,7 @@ TOML
 cd "$work"
 for p in Spawns Sets Bracketed KilledLater Kept; do
   l=$(echo $p | tr A-Z a-z)
-  cap node "$repo/compiler/app" make $p --output=$l >/dev/null
+  cap "$repo/compiler/app" make $p --output=$l >/dev/null
   rm -rf $l.counted $l.walk
   cp -r $l.otp/ebin $l.counted
   cp $l.otp/src/geng_rt.erl $l.counted/

@@ -524,7 +524,7 @@ def capture_standard(package: tuple[str, Path]) -> str:
     where = CAPTURES / "std" / name
     env = {**docs.env(), "GENG_HOME": str(run.geng_home(home)), **capture_env(where, home)}
     done = subprocess.run(
-        capped(["node", str(docs.FORK / "app"), "generate", "docs", f"--output={work / 'docs.json'}"]),
+        capped([str(docs.FORK / "app-node"), "generate", "docs", f"--output={work / 'docs.json'}"]),
         cwd=work, env=env, capture_output=True, text=True, timeout=1800,
     )
     keep_docs(work / "docs.json", where)
@@ -544,7 +544,7 @@ def capture_tree(name: str, tree: bytes, project: str, memory: str) -> str:
     where = CAPTURES / name
     env = {**docs.env(), "GENG_HOME": str(run.geng_home(home)), **capture_env(where, home)}
     done = subprocess.run(
-        capped(["node", str(docs.FORK / "app"), "make", "Main", "--output=/dev/null"], memory),
+        capped([str(docs.FORK / "app-node"), "make", "Main", "--output=/dev/null"], memory),
         cwd=work / project, env=env, capture_output=True, text=True, timeout=3600,
     )
     kept = keep_details(work / project, where)

@@ -273,7 +273,7 @@ def stage_front_end(upto: int, sides: list[tuple[str, str]], passes: list[str], 
                 "GENG_STD": str(REPO / "std"), "GENG_JS_BACKEND": "binary", "GENG_FRONT": "binary"})  # fmt: skip
     # No GENG_CORE_LINT here: the binary's own float breaks Lint's rule on
     # shadowing in two of the front end's definitions (§SH20).
-    cmd = ["node", str(REPO / "compiler" / "app"), "make", "Main", f"--output={where / 'unused.js'}"]
+    cmd = [str(REPO / "compiler" / "app-node"), "make", "Main", f"--output={where / 'unused.js'}"]
     if not (where / "front" / DONE).exists():
         shutil.rmtree(where, ignore_errors=True)
         (where / "front").mkdir(parents=True)

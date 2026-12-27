@@ -851,6 +851,14 @@ def main() -> int:
             print(indent(failure))
         else:
             print(f"[  ok  ] the scheduler's loop, under all three: {', '.join(LOOP_SCENARIOS)}, {', '.join(LOOP_STALLS)}")
+        # the native host's modules against node's (m4-self-host.md §SH89)
+        host = subprocess.run([sys.executable, str(REPO / "compiler" / "host-tests" / "run.py")], env={**os.environ, "PATH": run.TARGETS["geng-c"].env()["PATH"]}, capture_output=True, text=True)
+        if host.returncode != 0:
+            failures += 1
+            print("[ FAIL ] the native host's modules against node's")
+            print(indent(host.stdout + host.stderr))
+        else:
+            print("[  ok  ] the native host's modules against node's: " + host.stdout.strip().splitlines()[-1])
         failure = builder_limit()
         if failure:
             failures += 1

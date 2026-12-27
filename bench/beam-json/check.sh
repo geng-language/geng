@@ -12,12 +12,12 @@ if [ -z "$dir" ]; then
   dir="$here/texts"; rm -rf "$dir"; mkdir -p "$dir"
   cp "$repo"/vendor/JSONTestSuite/test_parsing/* "$repo"/vendor/JSONTestSuite/test_transform/* extra/* "$dir"/
 fi
-"$node" "$compiler/app" make Bench --output=app >/dev/null
+"$compiler/app" make Bench --output=app >/dev/null
 # The reference: `core` before the rows (CORE_REF), its Geng code on the BEAM.
 # Not GENG_EXTERN_BODIES=1, which the beam backend does not read.
 ref="$here/ref-core"; rm -rf "$ref"; mkdir -p "$ref"
 git -C "$GENG_CORE" archive "${CORE_REF:-6dee4df}" | tar -x -C "$ref"
-GENG_CORE="$ref" "$node" "$compiler/app" make Bench --output=before >/dev/null
+GENG_CORE="$ref" "$compiler/app" make Bench --output=before >/dev/null
 erlc check.erl
 erl -noshell -pa app.otp/ebin -pa . -eval "check:dump([\"$dir\", \"fast.out\"])."
 erl -noshell -pa before.otp/ebin -pa . -eval "check:dump([\"$dir\", \"before.out\"])."

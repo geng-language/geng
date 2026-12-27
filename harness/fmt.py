@@ -216,7 +216,7 @@ class Formatter:
         """
         env = self.env()
         proc = subprocess.run(
-            [str(devbox_bin() / "node"), str(self.app), "fmt", str(path)],
+            [str(self.app), "fmt", str(path)],
             capture_output=True,
             env=env,
             timeout=300,
@@ -234,7 +234,7 @@ class Formatter:
         """
         env = self.env()
         proc = subprocess.run(
-            [str(devbox_bin() / "node"), str(self.app), "fmt", "--check", str(path)],
+            [str(self.app), "fmt", "--check", str(path)],
             capture_output=True,
             env=env,
             timeout=300,
@@ -473,7 +473,7 @@ def own_sources(fmt: Formatter, only: str | None) -> list[str]:
     if not files:
         return []
     proc = subprocess.run(
-        [str(devbox_bin() / "node"), str(fmt.app), "fmt", "--check", *files],
+        [str(fmt.app), "fmt", "--check", *files],
         capture_output=True,
         env=fmt.env(),
         cwd=REPO,

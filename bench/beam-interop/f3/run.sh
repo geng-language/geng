@@ -11,6 +11,6 @@ rm -rf "$work"; mkdir -p "$work/src"
 cp -r "$root/corpus/interop/library-roots/src/." "$root/corpus/interop/normalize/src/." "$work/src/"
 printf '[application]\ngeng = "0.1.0 <= v"\nruntime = "beam"\ntarget = "beam"\n\n[dependencies]\n' > "$work/geng.toml"
 cd "$work"
-node "$root/compiler/app" make Library Boundary --output=lib > /dev/null
+"$root/compiler/app" make Library Boundary --output=lib > /dev/null
 erlc -o "$work" "$here/f3.erl"
 erl -noshell -pa lib.otp/ebin -pa "$work" -s f3 main

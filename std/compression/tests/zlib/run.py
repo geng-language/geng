@@ -32,7 +32,7 @@ def build(host: str) -> None:
     env = {**os.environ,
            "GENG_BIN": os.environ.get("GENG_BIN", str(REPO / "compiler/geng")),
            "GENG_STD": str(REPO / "std")}
-    made = subprocess.run(["node", str(REPO / "compiler/app"), "make", "Main", "--optimize", "--output=out"],
+    made = subprocess.run([str(REPO / "compiler/app"), "make", "Main", "--optimize", "--output=out"],
                           cwd=HERE / host, env=env, capture_output=True, text=True)
     if made.returncode != 0:
         sys.exit(f"the {host} program does not build:\n{made.stdout}{made.stderr}")

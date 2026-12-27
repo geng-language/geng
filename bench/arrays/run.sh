@@ -48,7 +48,7 @@ project() { # DIR CORE EXTRA-PACKAGES...
 }
 
 build() { # DIR MODULE CORE
-    (cd "$1" && GENG_CORE="$3" node "$app" make "$2" --optimize --output=app > build.log 2>&1) || { cat "$1/build.log"; exit 1; }
+    (cd "$1" && GENG_CORE="$3" "$app" make "$2" --optimize --output=app > build.log 2>&1) || { cat "$1/build.log"; exit 1; }
 }
 
 out="$work/runs" && rm -rf "$out" && mkdir -p "$out"

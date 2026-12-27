@@ -24,9 +24,13 @@ scripts/stage0.sh install geng-0.1.0-linux-x64.tar.xz /opt/geng-0.1.0
 
 `build_front_end.sh` looks for it at `/opt/geng-<version>`, or at
 `$GENG_STAGE0`, and refuses to build if it is missing or is not the pinned
-release. Stage 0 builds stage 1, stage 1 builds the new `app`, and that `app`
-builds itself again; the build stops unless the last two agree byte for byte
-(`docs/m4-self-host.md` §SH11).
+release. This first build takes about 8 minutes and 9 GB of memory: stage
+0 builds stage 1, which runs on node, and stage 1 builds the new `app`, a
+native program. Later builds are made by the `app` of the one before, and take
+about three and a half minutes. Either way the new `app` builds itself again, and is kept only when
+the two agree byte for byte (`docs/m4-self-host.md` §SH89).
+
+`compiler/app-node` is made beside it: the same command line, run by node.
 
 On `main`, and in a source tarball, the first `app` is built instead by
 `compiler/bootstrap.js`, a short Node script (`GENG_STAGE0=none`).
@@ -57,6 +61,7 @@ You need:
   `ghcup install ghc 9.10.3` and `ghcup install cabal 3.12.1.0`
 - the development files of GMP, libffi and ncurses, which GHC links against
 - Node.js 22 or later
+- a C compiler, clang or gcc
 
 Then:
 
@@ -81,7 +86,7 @@ beside itself, so from a checkout it needs only to be told where the backend
 is:
 
 ```sh
-GENG_BIN=$PWD/compiler/geng node compiler/app --version
+GENG_BIN=$PWD/compiler/geng compiler/app --version
 ```
 
 To have a `geng` command, put a script like this on your `PATH`, with the
@@ -90,7 +95,7 @@ path to your checkout in it:
 ```sh
 #!/bin/sh
 C=$HOME/src/geng/compiler
-GENG_BIN=${GENG_BIN:-$C/geng} exec node "$C/app" "$@"
+GENG_BIN=${GENG_BIN:-$C/geng} exec "$C/app" "$@"
 ```
 
 What you need beside the compiler depends on what you build:

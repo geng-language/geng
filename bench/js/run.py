@@ -163,7 +163,7 @@ def stage_browser(jobs: int, only: list[str]) -> list[str]:
 
     cases = sorted(p for p in (REPO / "corpus" / "browser").iterdir() if (p / "src").is_dir() and (not only or f"browser/{p.name}" in only))
     env = {**browser.env(), "GENG_HOME": os.environ["GENG_HOME"]}
-    app = REPO / "compiler" / "app"
+    app = REPO / "compiler" / "app-node"
 
     def one(case: Path) -> str:
         project = WORK / "browser" / case.name

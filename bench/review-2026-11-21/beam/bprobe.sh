@@ -21,5 +21,5 @@ target = "beam"
 "github.com/geng-language/beam" = { path = "/home/gram/prj/geng-lang/std/beam" }
 T
 cd "$case" && rm -rf app app.otp
-systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 600 node $FORK/app make Main --output=app ${OPT:-}
+systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 -- timeout 600 $FORK/app make Main --output=app ${OPT:-}
 echo "exit=$?"

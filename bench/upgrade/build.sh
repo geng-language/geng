@@ -16,7 +16,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
 export GENG_BIN="$root/compiler/geng" GENG_STD="$root/std"
-geng() { node "$root/compiler/app" "$@"; }
+geng() { "$root/compiler/app" "$@"; }
 cd "$here"
 
 variant() { # variant <dir>: a second project beside this one, at 0.2.0

@@ -114,7 +114,7 @@ def dump_puritty(checkout: Path) -> str:
     # compared brief.
     env = {**docs.env(), "GENG_HOME": str(run.geng_home(home)), **dump_env(where, brief=True)}
     done = subprocess.run(
-        capped(["node", str(docs.FORK / "app"), "make", "Main", "--output=/dev/null"], "28G"),
+        capped([str(docs.FORK / "app-node"), "make", "Main", "--output=/dev/null"], "28G"),
         cwd=work / "app" / "linux", env=env, capture_output=True, text=True, timeout=3600,
     )
     return "" if done.returncode == 0 else f"puritty: {(done.stdout + done.stderr)[-600:]}"
@@ -191,7 +191,7 @@ def dump_standard(package: tuple[str, Path]) -> str:
     shutil.rmtree(home, ignore_errors=True)
     env = {**docs.env(), "GENG_HOME": str(run.geng_home(home)), **dump_env(where)}
     done = subprocess.run(
-        capped(["node", str(docs.FORK / "app"), "generate", "docs", f"--output={work / 'docs.json'}"]),
+        capped([str(docs.FORK / "app-node"), "generate", "docs", f"--output={work / 'docs.json'}"]),
         cwd=work, env=env, capture_output=True, text=True, timeout=1800,
     )
     return "" if done.returncode == 0 else f"std/{name}: {(done.stdout + done.stderr)[-600:]}"

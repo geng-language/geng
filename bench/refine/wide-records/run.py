@@ -57,7 +57,7 @@ def env(**extra: str) -> dict[str, str]:
 def build_driver() -> None:
     if CHECK.exists():
         return
-    subprocess.run(CAP + ["node", str(FORK / "app"), "make", "Main", "--output=check"], cwd=DRIVER, env=env(), check=True)
+    subprocess.run(CAP + [str(FORK / "app"), "make", "Main", "--output=check"], cwd=DRIVER, env=env(), check=True)
 
 
 def timed(command: list[str], cwd: Path, e: dict[str, str], timeout: float) -> tuple[float, subprocess.CompletedProcess]:
@@ -85,7 +85,7 @@ def measure(shape: str, n: int, timeout: float) -> dict[str, str]:
     )
     row = {"shape": shape, "fields": str(n)}
     try:
-        node_s, proc = timed(["node", str(FORK / "app"), "make", "Main", "--output=out.js"], out, e, timeout)
+        node_s, proc = timed([str(FORK / "app-node"), "make", "Main", "--output=out.js"], out, e, timeout)
     except subprocess.TimeoutExpired:
         return {**row, "node_s": f">{timeout:.0f}"}
     files = sorted(str(p) for p in stage.glob("*.corepb"))

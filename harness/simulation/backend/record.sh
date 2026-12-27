@@ -27,7 +27,7 @@ mkdir "$work/cache" "$work/rec"
 (cd "$work/project" && XDG_CACHE_HOME=$work/cache REC_DIR=$work/rec GENG_FRONT=geng GENG_BIN=$C/geng \
     REAL_ERLC=$(command -v erlc) REAL_ESCRIPT=$(command -v escript) REAL_CC=$(command -v clang) \
     GENG_ERLC=$here/../record-erlc GENG_ESCRIPT=$here/../record-escript GENG_CC=$here/../record-cc \
-    GENG_STD=$R/std node "$C/app" make Main --output=app >"$work/said" 2>&1) || { cat "$work/said" >&2; exit 1; }
+    GENG_STD=$R/std "$C/app" make Main --output=app >"$work/said" 2>&1) || { cat "$work/said" >&2; exit 1; }
 python3 - "$work" "$(realpath "$R/std/core")" "$out" <<'PY'
 import io, json, os, shutil, sys, zipfile
 work, core, out = sys.argv[1:4]

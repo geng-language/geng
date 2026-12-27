@@ -75,7 +75,7 @@ def best(costs: list[Cost]) -> Cost:
 
 
 def front_end(cwd: Path, output: str, flags: list[str], env: dict[str, str]) -> list[str]:
-    return ["node", str(COMPILER / "app"), "make", "Main", f"--output={output}", *flags]
+    return [str(COMPILER / "app-node"), "make", "Main", f"--output={output}", *flags]
 
 
 def base_env() -> dict[str, str]:

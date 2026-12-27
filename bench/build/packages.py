@@ -65,7 +65,7 @@ def capture(jobs: int) -> None:
         project, where = WORK / "projects" / "doc" / name, CAPTURES / f"doc-{name}"
         make(project)
         env = {**docs.env(), **environment(where)}
-        done = subprocess.run(["node", str(docs.FORK / "app"), "doc"], cwd=project, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900)
+        done = subprocess.run([str(docs.FORK / "app-node"), "doc"], cwd=project, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900)
         return "" if done.returncode == 0 else f"{where.name}: {(done.stdout + done.stderr)[-600:]}"
 
     works = [lambda w=w, c=c: semver(w, c) for w, c in cases]

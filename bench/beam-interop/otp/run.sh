@@ -11,6 +11,6 @@ rm -rf "$work"; mkdir -p "$work"
 cp -r "$here/src" "$work/src"
 printf '[application]\ngeng = "0.1.0 <= v"\nruntime = "beam"\ntarget = "beam"\n\n[dependencies]\n"github.com/geng-language/beam" = "0.1.0 <= v < 0.2.0"\n\n[sources]\n"github.com/geng-language/beam" = { path = "%s" }\n' "$root/std/beam" > "$work/geng.toml"
 cd "$work"
-node "$root/compiler/app" make Bench --output=lib > /dev/null
+"$root/compiler/app" make Bench --output=lib > /dev/null
 erlc -o "$work" "$here/otp.erl"
 erl -noshell -pa lib.otp/ebin -pa "$work" -s otp main

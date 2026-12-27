@@ -178,6 +178,10 @@ and runs a real compiler), then gcc and cc, then cc alone, and each build has
 to run the first and only it; with no compiler the build has to be refused as
 `I CANNOT FIND A C COMPILER`.
 
+It also runs `compiler/host-tests/run.py`: the modules the native command line
+has in place of node's, each asked the same on both (`docs/m4-self-host.md`
+§SH82, §SH89).
+
 ```bash
 ./harness/native.py                     # every program
 ./harness/native.py -f closures         # one
@@ -1128,25 +1132,22 @@ SHA-256 and by a hash of the tree it unpacks to (`docs/m4-self-host.md`
 looked for at `$GENG_STAGE0`, or `/opt/geng-<version>`.
 
 `stage0.py` copies the compiler's sources, `std/` and `internal/` into
-`.harness-work/stage0/tree/` and makes three builds there, each cold, with an
-empty `.geng/` and a `GENG_HOME` of its own:
+`.harness-work/stage0/tree/` and builds there, each build cold, with an
+empty `.geng/` and a `GENG_HOME` of its own (§SH89):
 
-| stage | built by | backend and standard library |
-|---|---|---|
-| 1 | stage 0 | stage 0's own (`GENG_BIN`, `GENG_STD`, `GENG_HELP` cleared) |
-| 2 | stage 1 | this tree's `compiler/geng` and `std/` |
-| 3 | stage 2 | the same |
+| stage | built by | what | backend and standard library |
+|---|---|---|---|
+| 1 | stage 0 | for node | stage 0's own (`GENG_BIN`, `GENG_STD`, `GENG_HELP` cleared) |
+| 2 | stage 1 | natively, and for node | this tree's |
+| 3 | the native stage 2 | natively, and for node | this tree's |
 
-It passes when stage 3 is stage 2 byte for byte. It prints whether stage 1
-is stage 2 too, without holding it: the two agree only while this tree's
-backend and `std/` compile the compiler as the release's do, which the port
-will change. `compiler/build_front_end.sh` makes the same three builds, warm,
-in the tree; this gate is the cold one, kept apart from `compiler/.geng` and
+It passes when each stage 3 is stage 2 byte for byte: the native program
+reproduces itself, and it writes what the same sources write on node. The two
+builds of a stage run at once. `compiler/build_front_end.sh` starts from
+`compiler/app` and not from the release, so this gate is what holds that the
+release can still be started from. It is kept apart from `compiler/.geng` and
 `compiler/app`, so it can run beside the others. A machine without stage 0
 fails the gate with how to install it.
-
-On nene, 2026-12-19, each stage took about 21 s and 1.4 GiB, and all three
-were the same bytes as the `compiler/app` of `v0.1.0`.
 
 ## The JavaScript backend in Geng against the binary's: `js.py`
 

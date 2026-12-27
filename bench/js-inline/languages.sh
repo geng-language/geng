@@ -21,7 +21,7 @@ for spec in "$@"; do
   cols+=("$name"); rm -rf "$work/$name"; mkdir -p "$work/$name"; cp -r "$here/geng/src" "$here/geng/geng.toml" "$work/$name/"
   for w in "${workloads[@]}"; do
     (cd "$work/$name" && env GENG_BIN="${GENG_BIN:-$root/compiler/geng}" GENG_STD="$root/std" $(echo "$settings" | tr ',' ' ' | sed 's/;/,/g') \
-      node "$app" make "$w" --output="app-$w" >/dev/null) || exit 1
+      "$app" make "$w" --output="app-$w" >/dev/null) || exit 1
   done
 done
 for w in "${workloads[@]}"; do (cd "$here/stock" && env -u GREN_BIN -u GENG_BIN gren make "$w" --output="app-$w" >/dev/null) || exit 1; done

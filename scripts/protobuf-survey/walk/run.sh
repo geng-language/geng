@@ -21,7 +21,7 @@ done
 echo "$(ls files | wc -l) distinct modules, $(cat files/* | wc -c) bytes"
 
 GENG_BIN="$REPO/compiler/geng" \
-  node "$REPO/compiler/app" make Main --output=app >/dev/null
+  "$REPO/compiler/app" make Main --output=app >/dev/null
 
 python3 - <<'PY'
 s = open("app").read()

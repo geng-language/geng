@@ -36,7 +36,7 @@ mkdir -p "${OUT}"
 echo "==> building the test harness with sourcemaps (output NOT *.js)"
 # Build Main from inside tests/ (its own gren app); never name the output *.js
 # or it will define the program without starting it (see PLAN.md).
-( cd tests && node "${COMPILER}/app" make Main --sourcemaps --output=cov-app ) >/dev/null 2>&1
+( cd tests && "${COMPILER}/app" make Main --sourcemaps --output=cov-app ) >/dev/null 2>&1
 
 echo "==> running the harness under V8 coverage"
 rm -rf "${COVDIR}" && mkdir -p "${COVDIR}"

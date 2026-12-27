@@ -33,7 +33,7 @@ EOF
 
 (cd "$work/project" &&
   GENG_BIN="$fork/geng" GENG_DUMP_IR="$work/dump" GENG_HOME="$work/home" \
-    node "$fork/app" make Case --output=/dev/null >/dev/null 2>&1)
+    "$fork/app" make Case --output=/dev/null >/dev/null 2>&1)
 
 if [[ "${1:-}" == "--check" ]]; then
   diff -u "$here/lowered/Case.core" "$work/dump/app.Case.core"

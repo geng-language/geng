@@ -39,7 +39,7 @@ def build() -> None:
         out.unlink(missing_ok=True)
         p = mem.BY_NAME[name]
         where = p.project("node", js)
-        mem.sh(js.gren() + ["make", p.module, "--output=program"], where, {**js.env(), **extra(out)})
+        mem.sh(js.gren(binary=True) + ["make", p.module, "--output=program"], where, {**js.env(), **extra(out)})
         print(f"{name}: {len(out.read_text().splitlines()) if out.exists() else 0} lines", flush=True)
     suites = census.load("suites", census.REPO / "harness" / "suites.py")
     plain = suites.env

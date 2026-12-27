@@ -832,8 +832,11 @@ class GengHaskell(GrenJsTarget):
         e["GENG_STD"] = str(FORK_STD)
         return e
 
-    def gren(self) -> list[str]:
-        return ["node", str(self.root / "app")]
+    def gren(self, binary: bool = False) -> list[str]:
+        """The command line, `compiler/app`. For the front end in Haskell it is
+        node's build of it, which alone can start that (m4-self-host.md §SH89)."""
+        binary = binary or os.environ.get("GENG_FRONT") == "binary"
+        return [str(self.root / ("app-node" if binary else "app"))]
 
     def core(self) -> str:
         return f"local:{FORK_CORE}"

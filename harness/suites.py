@@ -867,7 +867,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         # A native application is built as a native suite is.
         native = 'target = "native"' in (REPO / where / "geng.toml").read_text()
         build = subprocess.run(
-            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={output}"],
+            [str(FORK / "app"), "make", module, f"--output={output}"],
             cwd=REPO / where,
             env=native_env(env(report)) if native else env(report),
             capture_output=True,
@@ -902,7 +902,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         report = work / f"{run.module}.unspecialized"
         report.unlink(missing_ok=True)
         build = subprocess.run(
-            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", run.module, f"--output={exe}"],
+            [str(FORK / "app"), "make", run.module, f"--output={exe}"],
             cwd=project,
             env=native_env(env(report)) if suite.kind in ("native", "unit-node-native") else env(report),
             capture_output=True,
@@ -1045,7 +1045,7 @@ def run_simulate(suite: Suite, project: Path, verbose: bool, start: float) -> tu
         cmd = [
             "systemd-run", "--user", "--scope", "-q",
             "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",
-            str(DEVBOX_BIN / "node"), str(FORK / "app"), "simulate", run.module, *run.args,
+            str(FORK / "app"), "simulate", run.module, *run.args,
         ]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr
@@ -1070,7 +1070,7 @@ def run_geng_test(suite: Suite, project: Path, verbose: bool, start: float) -> t
     lines: list[str] = []
     ok = True
     for run in suite.runs:
-        cmd = [str(DEVBOX_BIN / "node"), str(FORK / "app"), "test", *run.args]
+        cmd = [str(FORK / "app"), "test", *run.args]
         if suite.name.endswith(("-beam", "-native")):
             cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", *cmd]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)

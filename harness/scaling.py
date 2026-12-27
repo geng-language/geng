@@ -196,7 +196,7 @@ def driven(project: Path, target: str, cap: str, stage: str, checks: bool) -> di
     if stage == "front":
         t = sweep.run.TARGETS[target]
         asked = {**os.environ, **t.env(), "GENG_BIN": str(script("keep-command", KEEP_COMMAND)), "GENG_FRONT": "binary", "SCALING_COMMAND": str(command)}
-        subprocess.run(t.gren() + ["make", "Main"], cwd=project, env=asked, capture_output=True, timeout=POINT_LIMIT)
+        subprocess.run(t.gren(binary=True) + ["make", "Main"], cwd=project, env=asked, capture_output=True, timeout=POINT_LIMIT)
         if not command.exists():
             raise sweep.BuildFailed(f"the command line gave no command in {project}")
         with _driver_lock:

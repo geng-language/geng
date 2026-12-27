@@ -29,10 +29,14 @@ the same checkouts and only reports: behind, ahead or diverged, with nothing
 moved.
 
 `devbox run build` inside `compiler/` builds the compiler, which the
-`geng-*` harness targets need. On the `compiler` branch its front end is
-built by stage 0, the released Geng that `compiler/stage0.env` pins,
-installed at `/opt/geng-<version>` or `$GENG_STAGE0` by `scripts/stage0.sh`
-(`docs/m4-self-host.md` §SH11). The front end finds `std/` beside the
+`geng-*` harness targets need. On the `compiler` branch `compiler/app` is a
+native program (`docs/m4-self-host.md` §SH89): run it as one, not with node.
+`build_front_end.sh` builds it with the `app` that is there, or, when there
+is none or with `--stage0`, from stage 0, the released Geng that
+`compiler/stage0.env` pins, installed at `/opt/geng-<version>` or
+`$GENG_STAGE0` by `scripts/stage0.sh` (§SH11). `compiler/app-node` is the
+same command line for node, which the comparisons with the Haskell front end
+start. The front end finds `std/` beside the
 directory it runs from, as an install's does.
 
 Documents and benchmark records written before the fold name the old paths:
@@ -144,7 +148,7 @@ observable output. Twenty-three gates in all, each with its section in
 | `optimize` | the accept cases with `--optimize` on geng-hs, geng-beam, geng-c |
 | `core-golden` | the Core the fork emits |
 | `fmt` | the formatter changes no case |
-| `native` | the kernel's primitives and the C backend, under clang, gcc, UBSan |
+| `native` | the kernel's primitives and the C backend, under clang, gcc, UBSan; the native host's modules against node's |
 | `wire` | the Core wire format, against a second codec from the schema |
 | `cache` | every case built twice gives the same bytes |
 | `proto`, `resolve` | `geng generate protobuf`; the resolver and `geng.lock`, and `bootstrap.js`'s command |
@@ -158,7 +162,7 @@ observable output. Twenty-three gates in all, each with its section in
 | `embed` | every pure case as a host library, from C and Go |
 | `scaling` | how instructions and bytes grow over three sizes (D726) |
 | `simulation` | `harness/simulation/check.sh`: seeds, faults, `geng simulate`'s search and replay, `geng make` itself with `erlc`, `escript` and `clang` recorded |
-| `stage0` | the compiler built cold from the pinned release, stage 0, and stage 3 is stage 2 byte for byte |
+| `stage0` | the compiler built cold from the pinned release, stage 0, natively and for node, and stage 3 is stage 2 byte for byte |
 | `js` | the JavaScript backend in Geng writes the binary's JavaScript byte for byte, every shape, dev and `--optimize` |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
 
