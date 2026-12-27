@@ -1,0 +1,101 @@
+module Case exposing (results)
+
+import Dict exposing (Dict)
+
+
+-- Each function's loop takes an owner of its own and updates in place only the
+-- nodes that have it. The owners are numbered by one count for the whole
+-- program: with one for each part the C is compiled in (`geng-c-parts`), two
+-- loops had the same number and the later wrote in the earlier's Dict. Each
+-- function calls itself so that it stays a function, in a part of its own, and
+-- is not copied into `results`; the parts take them by name, and these names put
+-- each in another part than the one before.
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        d1 =
+            apart1 1 Dict.empty
+
+        d2 =
+            step1 1 d1
+
+        d3 =
+            apart2 1 d2
+
+        d4 =
+            step2 1 d3
+
+        d5 =
+            apart3 1 d4
+
+        d6 =
+            step3 1 d5
+    in
+    [ { name = "apart1", value = total d1 }
+    , { name = "step1", value = total d2 }
+    , { name = "apart2", value = total d3 }
+    , { name = "step2", value = total d4 }
+    , { name = "apart3", value = total d5 }
+    , { name = "step3", value = total d6 }
+    ]
+
+
+total : Dict Int Int -> String
+total d =
+    String.fromInt (Dict.foldl (\_ v acc -> v + acc) 0 d)
+
+
+apart1 : Int -> Dict Int Int -> Dict Int Int
+apart1 times d =
+    if times <= 0 then
+        d
+
+    else
+        apart1 (times - 1) (Array.foldl (\k acc -> Dict.set k 1 acc) d (Array.range 1 40))
+
+
+step1 : Int -> Dict Int Int -> Dict Int Int
+step1 times d =
+    if times <= 0 then
+        d
+
+    else
+        step1 (times - 1) (Array.foldl (\k acc -> Dict.set k 10 acc) d (Array.range 1 40))
+
+
+apart2 : Int -> Dict Int Int -> Dict Int Int
+apart2 times d =
+    if times <= 0 then
+        d
+
+    else
+        apart2 (times - 1) (Array.foldl (\k acc -> Dict.set k 100 acc) d (Array.range 1 40))
+
+
+step2 : Int -> Dict Int Int -> Dict Int Int
+step2 times d =
+    if times <= 0 then
+        d
+
+    else
+        step2 (times - 1) (Array.foldl (\k acc -> Dict.set k 1000 acc) d (Array.range 1 40))
+
+
+apart3 : Int -> Dict Int Int -> Dict Int Int
+apart3 times d =
+    if times <= 0 then
+        d
+
+    else
+        apart3 (times - 1) (Array.foldl (\k acc -> Dict.set k 10000 acc) d (Array.range 1 40))
+
+
+step3 : Int -> Dict Int Int -> Dict Int Int
+step3 times d =
+    if times <= 0 then
+        d
+
+    else
+        step3 (times - 1) (Array.foldl (\k acc -> Dict.set k 100000 acc) d (Array.range 1 40))

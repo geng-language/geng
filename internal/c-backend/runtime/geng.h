@@ -255,6 +255,10 @@ static inline void geng_write_barrier(void *object, void *slot, void *value) {
  * and scanned again at each collection until it moved (m3-sweep.md §SW13). */
 void *geng_alloc_old(size_t bytes, geng_header header);
 
+/* The last owner `geng_prim_dict_owner` numbered: one count for the whole
+ * program, however many parts its C is compiled in (m4-self-host.md §SH88). */
+extern uint64_t geng_owners;
+
 /* A crash: the message, and exit 1 (P8). */
 GENG_NORETURN void geng_crash(const char *message);
 GENG_NORETURN void geng_crash_todo(const char *where, void *message);

@@ -1670,6 +1670,28 @@ class GengCGcc(GengC):
         return super().available() or (None if shutil.which("gcc") else "no gcc on PATH")
 
 
+class GengCParts(GengC):
+    """`geng-c` with the program's C compiled in three parts
+    (`m4-self-host.md` §SH88, Dnene240), every function in one of them alone.
+
+    `GENG_C_PARTS=3:0`: a case is small, and with the 2,500 characters a
+    build asks for when it says no size, hardly a function of it would be
+    called from another part. What this holds is that nothing the C or the
+    runtime's headers define is one for the program only because the program
+    was one file, as `geng_prim.h`'s count of a `Dict`'s owners was.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-c-parts"
+        self.description = "geng-c with its C compiled in three parts and linked (GENG_C_PARTS=3:0)"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_C_PARTS"] = "3:0"
+        return e
+
+
 # The JavaScript passes (`Core.Pass.defaultNames`), and the ones a
 # `geng-hs-without-<pass>` target takes out alone: all but `specialize`, and
 # but `mutual` and `tailcall`, whose constant stack for a tail call is a
@@ -1876,6 +1898,7 @@ TARGETS: dict[str, Target] = {
         GengC(),
         GengCGc(),
         GengCGcc(),
+        GengCParts(),
         GengCWindows(),
         *[GengWithout(p) for p in ABLATED],
     ]

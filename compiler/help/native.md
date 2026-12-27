@@ -55,6 +55,13 @@ it is the one the compiler takes.
 at `-O0`, since their build is scratch and run once. `--optimize` changes
 what Geng emits, not the C compiler's level.
 
+*A quicker build of a large program.* The program's C is one file, which the
+C compiler works through on one core. `GENG_C_PARTS=8` has it compiled in
+eight parts at the same time, for a program that is a little slower, since
+the C compiler no longer sees all of it at once: this compiler, built so,
+took 2% longer over its own work. A small program gains nothing. It is for
+builds while you work, and not for the one you release.
+
 *Build time.* Every build compiles the collector, Boehm, from the source
 the compiler carries, so the machine needs no Boehm of its own. That is
 about 1.4 s of every `-O2` build; a one-line program takes about 4.4 s to

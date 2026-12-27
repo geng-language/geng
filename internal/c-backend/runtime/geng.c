@@ -28,6 +28,9 @@
 
 #include "geng.h"
 #include "geng_sys.h"
+
+uint64_t geng_owners;
+
 #ifdef GENG_LIBRARY
 #include "geng_embed.h"
 #ifdef GENG_NO_NURSERY

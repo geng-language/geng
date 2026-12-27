@@ -69,7 +69,7 @@ default:
 ## EV2 · Building native programs
 
 All of these are read by the front end. The table under `geng help native`
-documents the first six.
+documents the first six and `GENG_C_PARTS`.
 
 | variable | value | what it does |
 |---|---|---|
@@ -78,6 +78,7 @@ documents the first six.
 | `GENG_CFLAGS` | words | Added after the optimization level, so an `-O` in it wins. Split on spaces, with no quoting. |
 | `GENG_CXXFLAGS` | words | Added after the C flags for C++. |
 | `GENG_LDFLAGS` | words | Added to the link. |
+| `GENG_C_PARTS` | `N` or `N:SIZE` | Compile the program's C in N parts at the same time, 1 to 64. SIZE is the characters of C from which a function is in one part alone, 2,500 when not given. Unset or empty, one part (`m4-self-host.md` §SH88, Dnene240). |
 | `GENG_PKG_CONFIG` | program | The `pkg-config` for a package's system libraries. |
 | `GENG_LLVM_PROFDATA` | program | `llvm-profdata` for profile-guided builds (`geng help profile`). |
 | `PATH` | | Searched for the C compiler when `GENG_CC` is unset (not on Windows). |

@@ -1,0 +1,1241 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Dict
+  3 Basics
+  4 String
+
+-- typed
+  results
+  total
+  apart1
+  step1
+  apart2
+  step2
+  apart3
+  step3
+
+foldl$q163 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Basics.Int)
+foldl$q163 =
+  \acc, dict ->
+    join
+      $t0 =
+        \acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { left = left, right = right, value = value }) ->
+                  let
+                    $q168 =
+                      value
+                    $q169 =
+                      app
+                        Case.foldl$q163
+                        acc
+                        left
+                    $q173 =
+                      prim i32_add
+                        $q168
+                        $q169
+                  in
+                    jump $t0
+                      $q173
+                      right
+
+
+    in
+      jump $t0
+        acc
+        dict
+
+foldlHelp$q101$tr : (Basics.Int, Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q101$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q104 =
+                    prim arr_get
+                      array
+                      index
+                  $q105 =
+                    acc
+                  $n0 =
+                    app
+                      Dict.setHelpT$s1dd9e6c4$kI4
+                      $owner
+                      $q104
+                      1i32
+                      $q105
+                  $q106 =
+                    join
+                      $j0 =
+                        $n0
+                    in
+                      case
+                        $n0
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n1, right = $n2 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n0
+                                        Dict.Black#1
+                                        $n1
+                                        $n2
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q107 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q106
+                    array
+                    $q107
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+apart1 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+apart1 =
+  \times, d ->
+    join
+      $t0 =
+        \times, d ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                times
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_sub
+                    times
+                    1i32
+                  let
+                    $n1 =
+                      app
+                        Array.range
+                        1i32
+                        40i32
+                  in
+                    let
+                      $n2 =
+                        prim arr_length
+                          $n1
+                    in
+                      app
+                        Case.foldlHelp$q101$tr
+                        prim dict_owner
+                          record
+                        d
+                        $n1
+                        0i32
+                        $n2
+              Basics.False#1 ->
+                d
+
+    in
+      jump $t0
+        times
+        d
+
+foldlHelp$q101 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q101 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q101$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+foldlHelp$q112$tr : (Basics.Int, Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q112$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q115 =
+                    prim arr_get
+                      array
+                      index
+                  $q116 =
+                    acc
+                  $n0 =
+                    app
+                      Dict.setHelpT$s1dd9e6c4$kI4
+                      $owner
+                      $q115
+                      100i32
+                      $q116
+                  $q117 =
+                    join
+                      $j0 =
+                        $n0
+                    in
+                      case
+                        $n0
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n1, right = $n2 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n0
+                                        Dict.Black#1
+                                        $n1
+                                        $n2
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q118 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q117
+                    array
+                    $q118
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+apart2 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+apart2 =
+  \times, d ->
+    join
+      $t0 =
+        \times, d ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                times
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_sub
+                    times
+                    1i32
+                  let
+                    $n1 =
+                      app
+                        Array.range
+                        1i32
+                        40i32
+                  in
+                    let
+                      $n2 =
+                        prim arr_length
+                          $n1
+                    in
+                      app
+                        Case.foldlHelp$q112$tr
+                        prim dict_owner
+                          record
+                        d
+                        $n1
+                        0i32
+                        $n2
+              Basics.False#1 ->
+                d
+
+    in
+      jump $t0
+        times
+        d
+
+foldlHelp$q112 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q112 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q112$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+foldlHelp$q123$tr : (Basics.Int, Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q123$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q126 =
+                    prim arr_get
+                      array
+                      index
+                  $q127 =
+                    acc
+                  $n0 =
+                    app
+                      Dict.setHelpT$s1dd9e6c4$kI4
+                      $owner
+                      $q126
+                      10000i32
+                      $q127
+                  $q128 =
+                    join
+                      $j0 =
+                        $n0
+                    in
+                      case
+                        $n0
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n1, right = $n2 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n0
+                                        Dict.Black#1
+                                        $n1
+                                        $n2
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q129 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q128
+                    array
+                    $q129
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+apart3 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+apart3 =
+  \times, d ->
+    join
+      $t0 =
+        \times, d ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                times
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_sub
+                    times
+                    1i32
+                  let
+                    $n1 =
+                      app
+                        Array.range
+                        1i32
+                        40i32
+                  in
+                    let
+                      $n2 =
+                        prim arr_length
+                          $n1
+                    in
+                      app
+                        Case.foldlHelp$q123$tr
+                        prim dict_owner
+                          record
+                        d
+                        $n1
+                        0i32
+                        $n2
+              Basics.False#1 ->
+                d
+
+    in
+      jump $t0
+        times
+        d
+
+foldlHelp$q123 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q123 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q123$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+foldlHelp$q134$tr : (Basics.Int, Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q134$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q137 =
+                    prim arr_get
+                      array
+                      index
+                  $q138 =
+                    acc
+                  $n0 =
+                    app
+                      Dict.setHelpT$s1dd9e6c4$kI4
+                      $owner
+                      $q137
+                      10i32
+                      $q138
+                  $q139 =
+                    join
+                      $j0 =
+                        $n0
+                    in
+                      case
+                        $n0
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n1, right = $n2 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n0
+                                        Dict.Black#1
+                                        $n1
+                                        $n2
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q140 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q139
+                    array
+                    $q140
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+foldlHelp$q134 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q134 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q134$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+foldlHelp$q145$tr : (Basics.Int, Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q145$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q148 =
+                    prim arr_get
+                      array
+                      index
+                  $q149 =
+                    acc
+                  $n0 =
+                    app
+                      Dict.setHelpT$s1dd9e6c4$kI4
+                      $owner
+                      $q148
+                      1000i32
+                      $q149
+                  $q150 =
+                    join
+                      $j0 =
+                        $n0
+                    in
+                      case
+                        $n0
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n1, right = $n2 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n0
+                                        Dict.Black#1
+                                        $n1
+                                        $n2
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q151 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q150
+                    array
+                    $q151
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+foldlHelp$q145 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q145 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q145$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+foldlHelp$q156$tr : (Basics.Int, Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q156$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q159 =
+                    prim arr_get
+                      array
+                      index
+                  $q160 =
+                    acc
+                  $n0 =
+                    app
+                      Dict.setHelpT$s1dd9e6c4$kI4
+                      $owner
+                      $q159
+                      100000i32
+                      $q160
+                  $q161 =
+                    join
+                      $j0 =
+                        $n0
+                    in
+                      case
+                        $n0
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n1, right = $n2 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n0
+                                        Dict.Black#1
+                                        $n1
+                                        $n2
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q162 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q161
+                    array
+                    $q162
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+foldlHelp$q156 : (Dict.Dict Basics.Int Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+foldlHelp$q156 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q156$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
+
+step1 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+step1 =
+  \times, d ->
+    join
+      $t0 =
+        \times, d ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                times
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_sub
+                    times
+                    1i32
+                  let
+                    $n1 =
+                      app
+                        Array.range
+                        1i32
+                        40i32
+                  in
+                    let
+                      $n2 =
+                        prim arr_length
+                          $n1
+                    in
+                      app
+                        Case.foldlHelp$q134$tr
+                        prim dict_owner
+                          record
+                        d
+                        $n1
+                        0i32
+                        $n2
+              Basics.False#1 ->
+                d
+
+    in
+      jump $t0
+        times
+        d
+
+step2 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+step2 =
+  \times, d ->
+    join
+      $t0 =
+        \times, d ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                times
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_sub
+                    times
+                    1i32
+                  let
+                    $n1 =
+                      app
+                        Array.range
+                        1i32
+                        40i32
+                  in
+                    let
+                      $n2 =
+                        prim arr_length
+                          $n1
+                    in
+                      app
+                        Case.foldlHelp$q145$tr
+                        prim dict_owner
+                          record
+                        d
+                        $n1
+                        0i32
+                        $n2
+              Basics.False#1 ->
+                d
+
+    in
+      jump $t0
+        times
+        d
+
+step3 : (Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+step3 =
+  \times, d ->
+    join
+      $t0 =
+        \times, d ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                times
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  prim i32_sub
+                    times
+                    1i32
+                  let
+                    $n1 =
+                      app
+                        Array.range
+                        1i32
+                        40i32
+                  in
+                    let
+                      $n2 =
+                        prim arr_length
+                          $n1
+                    in
+                      app
+                        Case.foldlHelp$q156$tr
+                        prim dict_owner
+                          record
+                        d
+                        $n1
+                        0i32
+                        $n2
+              Basics.False#1 ->
+                d
+
+    in
+      jump $t0
+        times
+        d
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    d1 =
+      app
+        Case.apart1
+        1i32
+        Dict.RBEmpty_gren_builtin#1
+  in
+    let
+      d2 =
+        app
+          Case.step1
+          1i32
+          d1
+    in
+      let
+        d3 =
+          app
+            Case.apart2
+            1i32
+            d2
+      in
+        let
+          d4 =
+            app
+              Case.step2
+              1i32
+              d3
+        in
+          let
+            d5 =
+              app
+                Case.apart3
+                1i32
+                d4
+          in
+            let
+              d6 =
+                app
+                  Case.step3
+                  1i32
+                  d5
+            in
+              array
+                record
+                  .name =
+                    "apart1"
+                  .value =
+                    let
+                      $n0 =
+                        app
+                          Case.foldl$q163
+                          0i32
+                          d1
+                    in
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n0
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n1 =
+                                app
+                                  String.intDigits
+                                  $n0
+                            in
+                              prim str_append_uu
+                                "-"
+                                $n1
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n0
+
+                record
+                  .name =
+                    "step1"
+                  .value =
+                    let
+                      $n2 =
+                        app
+                          Case.foldl$q163
+                          0i32
+                          d2
+                    in
+                      let
+                        $m1 =
+                          prim i32_lt
+                            $n2
+                            0i32
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n3 =
+                                app
+                                  String.intDigits
+                                  $n2
+                            in
+                              prim str_append_uu
+                                "-"
+                                $n3
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n2
+
+                record
+                  .name =
+                    "apart2"
+                  .value =
+                    let
+                      $n4 =
+                        app
+                          Case.foldl$q163
+                          0i32
+                          d3
+                    in
+                      let
+                        $m2 =
+                          prim i32_lt
+                            $n4
+                            0i32
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n5 =
+                                app
+                                  String.intDigits
+                                  $n4
+                            in
+                              prim str_append_uu
+                                "-"
+                                $n5
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n4
+
+                record
+                  .name =
+                    "step2"
+                  .value =
+                    let
+                      $n6 =
+                        app
+                          Case.foldl$q163
+                          0i32
+                          d4
+                    in
+                      let
+                        $m3 =
+                          prim i32_lt
+                            $n6
+                            0i32
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n7 =
+                                app
+                                  String.intDigits
+                                  $n6
+                            in
+                              prim str_append_uu
+                                "-"
+                                $n7
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n6
+
+                record
+                  .name =
+                    "apart3"
+                  .value =
+                    let
+                      $n8 =
+                        app
+                          Case.foldl$q163
+                          0i32
+                          d5
+                    in
+                      let
+                        $m4 =
+                          prim i32_lt
+                            $n8
+                            0i32
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n9 =
+                                app
+                                  String.intDigits
+                                  $n8
+                            in
+                              prim str_append_uu
+                                "-"
+                                $n9
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n8
+
+                record
+                  .name =
+                    "step3"
+                  .value =
+                    let
+                      $n10 =
+                        app
+                          Case.foldl$q163
+                          0i32
+                          d6
+                    in
+                      let
+                        $m5 =
+                          prim i32_lt
+                            $n10
+                            0i32
+                      in
+                        case
+                          $m5
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n11 =
+                                app
+                                  String.intDigits
+                                  $n10
+                            in
+                              prim str_append_uu
+                                "-"
+                                $n11
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n10
+
+
+total : (Dict.Dict Basics.Int Basics.Int -> String.String)
+total =
+  \d ->
+    let
+      $n0 =
+        app
+          Case.foldl$q163
+          0i32
+          d
+    in
+      let
+        $m0 =
+          prim i32_lt
+            $n0
+            0i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            let
+              $n1 =
+                app
+                  String.intDigits
+                  $n0
+            in
+              prim str_append_uu
+                "-"
+                $n1
+          Basics.False#1 ->
+            app
+              String.intDigits
+              prim i32_neg
+                $n0
+
+

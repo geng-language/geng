@@ -7010,4 +7010,48 @@ C all the same, so a right answer alone would not have shown it. Parts in the
 backend need that counter in `geng.c` first, and a gate that runs the corpus
 in parts. Today's builds include the header once and are not affected.
 
-Whether the backend writes parts, and when, is open.
+Gilbert took them as an option, off by default (§SH88).
+
+## SH88 · The C in parts, an option (2026-12-27, on nene)
+
+### Dnene240 · `GENG_C_PARTS=8` compiles a native program's C in eight parts
+
+Off unless it is set: a program is worth more fast than built soon, and one
+file is the faster program. It is for a large program's builds while it is
+worked on, this compiler's first. It is a variable beside `GENG_CC` and
+`GENG_CFLAGS`, since it is the build's and not the program's, and works for an
+executable, a library and a build with C++.
+
+There is still one `program.c`. With parts, a function whose C is 2,500
+characters or more, and every top-level value, is declared without `static`,
+hidden, and defined between `#if GENG_PART == n` and `#endif`; the functions
+come in the order they did, cut into parts of about one size. All else, the
+literals, the structs, the makers and the small functions, is in every part,
+so the C compiler inlines it as it did. The build compiles the file once for
+each part with `-DGENG_PART=n`, all at once, and links. `compile.sh` of a
+`--debug-info` build does them in turn. `GENG_C_PARTS=N:SIZE` gives another
+size than 2,500. Without the variable the C is byte for byte what the backend
+wrote before.
+
+The count of a `Dict`'s owners (§SH87) is `geng_owners`, in `geng.c`.
+
+**What holds it**: the corpus target `geng-c-parts`, `GENG_C_PARTS=3:0`, every
+function in one part alone, under `geng-c`'s sanitizer and warnings; and
+`accept/dict-owners-apart`, which fails there with a count in each part
+(tried: the first `Dict` answers 400 for 40) and passes everywhere else.
+
+The compiler building itself, front end warm, one run each, and then each
+result doing the same work with clang left out, two runs each:
+
+| | the build | the program, CPU |
+|---|---:|---:|
+| one file | 159.6 s | 67.4, 67.1 s |
+| `GENG_C_PARTS=8` | 88.0 s | 68.0, 68.8 s |
+
+So the program is 2% slower, where §SH87's script made it 5%: there each
+literal and static closure was in one part, and here each part has its own.
+The executable is 27.6 MB, and 25.3 in one. Both write the same C.
+
+Tried once, and held by no gate: five of the corpus's cases about `Dict` in
+three parts for Windows, under Wine, and the same five as libraries
+(`harness/embed.py`), all right.

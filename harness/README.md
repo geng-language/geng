@@ -75,7 +75,11 @@ Windows' compiler and was given only `native`'s twelve programs, and it
 evaluates a call's arguments right to left, so a program whose C depends on
 the order answers differently there. It passes over gcc's "no return
 statement" for a function that loops forever (`Basics.never`), which clang
-does not say and `geng-c` holds the backend to. The eight
+does not say and `geng-c` holds the backend to. `geng-c-parts` is `geng-c`
+with the C compiled in three parts and linked, each function in one alone
+(`GENG_C_PARTS=3:0`, `docs/m4-self-host.md` §SH88): it fails where the C or
+the runtime's headers hold something that is one for the program only while
+the program is one file (`accept/dict-owners-apart`). The eight
 `geng-hs-without-<pass>` targets each run the corpus with one of the
 JavaScript passes taken out (review §8.7): `foldspec`, `transient`,
 `arraypop`, `inlinematch`, `float`, `floatin`, `case` and `inplace`, so a pass

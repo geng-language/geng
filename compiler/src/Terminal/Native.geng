@@ -193,6 +193,8 @@ type alias Toolchain =
     , includes : Array String
     , search : Maybe (Array String)
     , cxxNamed : Bool
+    -- `GENG_C_PARTS`, as it was given (`partsOf`)
+    , parts : String
     }
 
 
@@ -368,7 +370,58 @@ toolchain platform envVars =
                 |> Array.keepIf (\directory -> directory /= "")
                 |> Just
     , cxxNamed = Dict.get "GENG_CXX" envVars /= Nothing
+    , parts = Maybe.withDefault "" (Dict.get "GENG_C_PARTS" envVars)
     }
+
+
+{-| What `GENG_C_PARTS` asks (geng-lang `m4-self-host.md` §SH88, Dnene240):
+`N`, how many parts the program's C is compiled in, each by a C compiler of its
+own at the same time; or `N:SIZE`, SIZE being the characters of C from which a
+function is in one part alone, 2,500 when it is not given. Half as much made
+the compile quicker and the program slower (§SH87), and 0, which the corpus is
+built with, puts every function in one. One part when it is unset or empty. -}
+partsOf : String -> Maybe { parts : Int, smallest : Int }
+partsOf text =
+    let
+        within n =
+            if n >= 1 && n <= 64 then
+                Just n
+
+            else
+                Nothing
+    in
+    when String.split ":" text is
+        [ "" ] ->
+            Just { parts = 1, smallest = 2500 }
+
+        [ n ] ->
+            String.toInt n
+                |> Maybe.andThen within
+                |> Maybe.map (\parts -> { parts = parts, smallest = 2500 })
+
+        [ n, size ] ->
+            Maybe.map2 (\parts smallest -> { parts = parts, smallest = smallest })
+                (String.toInt n |> Maybe.andThen within)
+                (String.toInt size)
+
+        _ ->
+            Nothing
+
+
+{-| How many parts, for a build that `build` has let past. -}
+partCount : Config -> Int
+partCount config =
+    partsOf config.tools.parts
+        |> Maybe.map .parts
+        |> Maybe.withDefault 1
+
+
+partsRefused : String -> Report
+partsRefused text =
+    Report.create
+        "GENG_C_PARTS IS NOT A NUMBER OF PARTS"
+        Nothing
+        (PP.words ("It says how many parts the program's C is compiled in, at the same time, from 1 to 64, and it is " ++ text ++ ". A size may follow it, N:SIZE. Unset it for one part."))
 
 
 {-| The C compilers a build for Linux looks for on `PATH` when `GENG_CC`
@@ -1057,7 +1110,11 @@ build config thePlan =
         |> Task.onError (\_ -> Task.succeed False)
         |> Task.andThen
             (\staged ->
-                if staged then
+                if staged && partsOf config.tools.parts == Nothing then
+                    abandon config.fs thePlan
+                        |> Task.andThen (\_ -> Task.fail (partsRefused config.tools.parts))
+
+                else if staged then
                     findCompiler config.fs config.tools
                         |> Task.andThen (\tools -> buildStage { config | tools = tools } thePlan)
 
@@ -1075,7 +1132,7 @@ buildStage config thePlan =
         (Encode.object
             [ { key = "target", value = Encode.string "native" }
             , { key = "exe", value = Encode.string (config.toString thePlan.exe) }
-            , { key = "env", value = Encode.dict (\name -> name) Encode.string (passesEnv config thePlan) }
+            , { key = "env", value = Encode.dict (\name -> name) Encode.string (Dict.set "GENG_C_PARTS" config.tools.parts (passesEnv config thePlan)) }
             ]
         )
         printedDecoder
@@ -1348,6 +1405,11 @@ serve fs fromString request =
             let
                 thePlan =
                     paths (fromString exe)
+
+                asked =
+                    Dict.get "GENG_C_PARTS" (requestEnv request)
+                        |> Maybe.andThen partsOf
+                        |> Maybe.withDefault { parts = 1, smallest = 0 }
             in
             readStage fs thePlan.stage
                 |> Task.andThen (\files -> Passes.passed fs (requestEnv request) files)
@@ -1358,7 +1420,7 @@ serve fs fromString request =
                     )
                 |> Task.andThen
                     (\linked ->
-                        when Build.generate { primPrototypes = False } linked is
+                        when Build.generate { primPrototypes = False, parts = asked.parts, smallest = asked.smallest } linked is
                             Err why ->
                                 Task.succeed (answer "refused" (Encode.string why))
 
@@ -2015,6 +2077,7 @@ compile config thePlan compiled =
 {-| One run of a compiler: the C one or the C++ one (Dgmk70). -}
 type alias Step =
     { cxx : Bool
+    , link : Bool
     , args : Array String
     }
 
@@ -2024,7 +2087,8 @@ type alias Step =
 since §NA25; or, where a package has C++ (Dgmk70), each C source compiled
 to an object by the C compiler, with the flags less the link's own, and the
 objects linked by the C++ compiler, so that its runtime is linked as it
-links it. The C is not handed to the C++ compiler, whose C may be another
+links it; or, with `GENG_C_PARTS` (§SH88, Dnene240), `program.c` compiled once
+for each part, all at once, and linked. The C is not handed to the C++ compiler, whose C may be another
 compiler's (mingw's g++ beside clang) and which reads `-x c` as g++ and
 clang++ do not agree on. -}
 steps : Config -> Plan -> Compiled -> Array String -> Array String -> Array String -> Array Step
@@ -2032,42 +2096,71 @@ steps config thePlan compiled flags sources after =
     let
         exe =
             [ "-o", config.toString thePlan.exe ]
+
+        parts =
+            partCount config
     in
-    if compiled.cxx then
+    if compiled.cxx || parts > 1 then
         let
-            objectOf index source =
+            objectOf name source =
                 config.toString
                     (Path.append
-                        (Path.fromPosixString ("program-" ++ String.fromInt index ++ "-" ++ Path.filenameWithExtension (Path.fromPosixString source) ++ ".o"))
+                        (Path.fromPosixString ("program-" ++ name ++ "-" ++ Path.filenameWithExtension (Path.fromPosixString source) ++ ".o"))
                         thePlan.work
                     )
 
-            objects =
-                Array.indexedMap objectOf sources
+            compileFlags =
+                Array.keepIf (\flag -> not (linkOnly flag)) flags
+
+            one more object source =
+                { object = object
+                , step = { cxx = False, link = False, args = [ "-c" ] ++ compileFlags ++ more ++ [ "-o", object, source ] }
+                }
+
+            compiles =
+                sources
+                    |> Array.indexedMap
+                        (\index source ->
+                            if parts > 1 && Path.filenameWithExtension (Path.fromPosixString source) == "program.c" then
+                                Array.initialize parts 0 (\part -> one [ "-DGENG_PART=" ++ String.fromInt part ] (objectOf (String.fromInt index ++ "." ++ String.fromInt part) source) source)
+
+                            else
+                                [ one [] (objectOf (String.fromInt index) source) source ]
+                        )
+                    |> Array.flatten
+
+            link =
+                if compiled.cxx then
+                    { cxx = True, link = True, args = cxxFlagsOf config flags ++ exe ++ Array.map .object compiles ++ after }
+
+                else
+                    { cxx = False, link = True, args = flags ++ exe ++ Array.map .object compiles ++ after }
         in
-        Array.indexedMap (\index source -> { cxx = False, args = [ "-c" ] ++ Array.keepIf (\flag -> not (linkOnly flag)) flags ++ [ "-o", objectOf index source, source ] }) sources
-            |> Array.pushLast { cxx = True, args = cxxFlagsOf config flags ++ exe ++ objects ++ after }
+        Array.pushLast link (Array.map .step compiles)
 
     else
-        [ { cxx = False, args = flags ++ exe ++ sources ++ after } ]
+        [ { cxx = False, link = True, args = flags ++ exe ++ sources ++ after } ]
 
 
 runSteps : Config -> Array Step -> Task Report {}
 runSteps config theSteps =
-    Array.foldl
-        (\step acc ->
-            acc
-                |> Task.andThen
-                    (\_ ->
-                        if step.cxx then
-                            cxxLink config step.args
+    let
+        runStep step =
+            if step.cxx then
+                cxxLink config step.args
 
-                        else
-                            cc config step.args
-                    )
-        )
-        (Task.succeed {})
-        theSteps
+            else
+                cc config step.args
+
+        inOrder =
+            Array.foldl (\step acc -> Task.andThen (\_ -> runStep step) acc) (Task.succeed {})
+    in
+    if partCount config == 1 then
+        inOrder theSteps
+
+    else
+        Task.concurrent (Array.map runStep (Array.keepIf (\step -> not step.link) theSteps))
+            |> Task.andThen (\_ -> inOrder (Array.keepIf .link theSteps))
 
 
 {-| Each `[native]` table's system libraries (Dnene36), `-l` each, in the

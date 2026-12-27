@@ -1675,8 +1675,7 @@ static inline void *geng_prim_source_close(void *source) { return geng_source_cl
  * are written by the printer, one per layout of a `Dict` node
  * (`Geng.C.Print.dictHelper`). */
 static inline int32_t geng_prim_dict_owner(void) {
-    static uint64_t owners;
-    uint64_t n = __atomic_add_fetch(&owners, 1, __ATOMIC_RELAXED);
+    uint64_t n = __atomic_add_fetch(&geng_owners, 1, __ATOMIC_RELAXED);
     return n <= 0x7fffffffu ? (int32_t) n : 0;
 }
 
