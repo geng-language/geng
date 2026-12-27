@@ -402,6 +402,12 @@ SUITES = [
     Suite("browse-pty", "compiler/browse-tests", [Run("pty.py", {"passed": 11, "failed": 0})], kind="pty"),
     Suite("node", "std/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
+        "node-console",
+        "std/node/integration-tests/console",
+        [Run("Main", {"passed": 3, "failed": 0}, output="bin/app", script="test/requests.mjs")],
+        kind="node-test",
+    ),
+    Suite(
         "node-file-system",
         "std/node/integration-tests/file-system",
         [Run("Main", {"passed": 13, "failed": 0}, output="bin/app", script="test/requests.mjs")],

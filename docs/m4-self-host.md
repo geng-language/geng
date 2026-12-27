@@ -6815,3 +6815,11 @@ One run of each, the whole program with its reading and writing.
 are gone, with the JSON only they read and wrote. Stage 0's standard library
 has no `compression`, so stage 1 is built with the package's sources as a
 source directory (`compiler/scripts/stage1.sh`).
+
+**`Console` on node ended a program whose reader went away.** Found by asking
+what the command line's output would do on `Console` (Dnene238): `program |
+head -1` wrote a stack trace and ended with 1, since node ends a program whose
+stream has an error and no listener. `Node.getEnvironment` gives the streams
+one, which is why the command line never did. `Console` gives them one of its
+own now, held by the `node-console` suite. Natively such a program is ended by
+`SIGPIPE`, quietly, as Unix's own are (m3-os.md).

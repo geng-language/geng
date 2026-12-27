@@ -3,6 +3,7 @@
 set -e
 
 test_dirs=(
+  "console"
   "http-server"
   "http-client"
   "signals"
