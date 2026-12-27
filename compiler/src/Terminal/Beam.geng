@@ -79,9 +79,8 @@ import SemanticVersion
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Ending as Ending
+import Terminal.Output as Output exposing (Output)
 import Terminal.Passes as Passes
-import WebStream
-import WebStream.Log
 
 
 {-| Whether this project is built for the `beam` target, which is what sends
@@ -525,7 +524,7 @@ implementation is `src/Ext/<module>.erl` in the package that declares it
 type alias Config =
     { fs : FileSystem.Permission
     , cp : ChildProcess.Permission
-    , stderr : WebStream.Writable Bytes
+    , stderr : Output
     , toString : Path -> String
     , tools : Toolchain
     , packages : Array Path
@@ -631,7 +630,7 @@ buildStage config thePlan =
             (\emitted ->
                 when emitted is
                     Refused why ->
-                        WebStream.Log.string config.stderr why
+                        Output.string config.stderr why
                             |> Task.onError (\_ -> Task.succeed {})
                             |> Task.andThen (\_ -> abandon config.fs thePlan)
                             |> Task.map (\_ -> 1)

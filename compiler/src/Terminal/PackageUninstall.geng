@@ -17,10 +17,10 @@ import FileSystem.Path as Path exposing (Path)
 import SemanticVersion
 import Task exposing (Task)
 import Terminal.Help as Help
+import Terminal.Input as Input exposing (Input)
+import Terminal.Output as Output exposing (Output)
 import Terminal.PackageInstall
 import Terminal.WriteWhole as WriteWhole
-import WebStream
-import WebStream.Log
 
 
 type alias Config =
@@ -30,8 +30,8 @@ type alias Config =
     , corePath : Path
     , interactive : Bool
     , useColor : Bool
-    , stdout : WebStream.Writable Bytes
-    , stdin : WebStream.Readable Bytes
+    , stdout : Output
+    , stdin : Input
     }
 
 
@@ -44,7 +44,7 @@ type alias Options =
 type Error
     = PackageNotInstalled
     | PackageInstallError Terminal.PackageInstall.PackageInstallError
-    | PromptError WebStream.Error
+    | PromptError String
     | UserCancelled
     | OutlineWriteError FileSystem.Error
     | OutlineEditError String
@@ -87,7 +87,7 @@ run config { projectPath, outline } requestedPackage =
         Task.fail PackageNotInstalled
 
     else
-        WebStream.Log.line config.stdout ("Removing " ++ packageNameStr)
+        Output.line config.stdout ("Removing " ++ packageNameStr)
             |> Task.andThen
                 (\_ ->
                     Terminal.PackageInstall.resolve installConfig { projectPath = projectPath, outline = outline }
@@ -194,7 +194,7 @@ prettifyError error =
                     , PP.empty
                     , PP.words "The error is:"
                     , PP.empty
-                    , PP.words (WebStream.errorToString streamErr)
+                    , PP.words streamErr
                         |> PP.indent
                     , PP.empty
                     , PP.words "This is most definetly a bug. Please report it."

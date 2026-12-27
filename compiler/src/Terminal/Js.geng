@@ -44,9 +44,8 @@ import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Machine as Machine
+import Terminal.Output as Output exposing (Output)
 import Terminal.Passes as Passes
-import WebStream
-import WebStream.Log
 
 
 {-| The directory a build hands its JavaScript over in, made afresh. -}
@@ -73,7 +72,7 @@ would have printed; the directory goes either way.
 -}
 finish :
     { fs : FileSystem.Permission
-    , stdout : WebStream.Writable Bytes
+    , stdout : Output
     , toString : Path -> String
     , report : Bool
     }
@@ -106,7 +105,7 @@ finish config dir code =
                 )
 
 
-emitted : { fs : FileSystem.Permission, stdout : WebStream.Writable Bytes, toString : Path -> String, report : Bool } -> Path -> Task Report {}
+emitted : { fs : FileSystem.Permission, stdout : Output, toString : Path -> String, report : Bool } -> Path -> Task Report {}
 emitted config dir =
     BackendWorker.call "backend"
         (Encode.object
@@ -123,7 +122,7 @@ emitted config dir =
 
                     Printed text ->
                         if config.report then
-                            WebStream.Log.string config.stdout text
+                            Output.string config.stdout text
 
                         else
                             Task.succeed {}
@@ -141,7 +140,7 @@ emitted config dir =
                     Task.succeed {}
 
                 else
-                    WebStream.Log.string config.stdout report
+                    Output.string config.stdout report
             )
 
 

@@ -36,9 +36,10 @@ import Task exposing (Task)
 import Terminal.Beam
 import Terminal.Ending as Ending
 import Terminal.Help as Help
+import Terminal.Input as Input
 import Terminal.Native
+import Terminal.Output as Output
 import Terminal.PackageInstall as PackageInstall exposing (PackageResolution)
-import WebStream
 
 
 type Error
@@ -177,8 +178,8 @@ makeProjectWith config build projectOutline =
                         |> config.pathToString
                         |> outputType
 
-                installPackages : WebStream.Transformation Bytes Bytes -> Task Error PackageResolution
-                installPackages nullStream =
+                installPackages : Task Error PackageResolution
+                installPackages =
                     PackageInstall.run
                         { fsPermission = config.fsPermission
                         , cpPermission = config.cpPermission
@@ -186,8 +187,8 @@ makeProjectWith config build projectOutline =
                         , corePath = config.corePath
                         , useColor = config.useColor
                         , interactive = False
-                        , stdout = nullStream |> WebStream.writable
-                        , stdin = nullStream |> WebStream.readable
+                        , stdout = Output.Nowhere
+                        , stdin = Input.none
                         }
                         projectOutline
                         |> Task.mapError PackageInstallError
@@ -222,8 +223,7 @@ makeProjectWith config build projectOutline =
                     , native = Terminal.Native.isTarget projectOutline.outline
                     }
             in
-            Help.getNullStream
-                |> Task.andThen installPackages
+            installPackages
                 |> Task.andThen build.prepare
                 |> Task.andThen (inProject build.entryPoints)
                 |> Task.map compiling

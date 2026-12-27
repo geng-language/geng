@@ -26,7 +26,6 @@ problem in the banner.
 
 -}
 
-import Bytes exposing (Bytes)
 import Cli.PrettyPrinter as PP
 import Cli.Report as Report exposing (Report)
 import Dict exposing (Dict)
@@ -44,9 +43,8 @@ import SemanticVersion
 import Source exposing (Source)
 import Task exposing (Task)
 import Terminal.Doc as Doc
+import Terminal.Output as Output exposing (Output)
 import Url
-import WebStream
-import WebStream.Log
 
 
 {-| What a run of the binary said: its exit status and its standard error,
@@ -72,7 +70,7 @@ type alias Built =
 
 type alias Config =
     { http : HttpServer.Permission
-    , stdout : WebStream.Writable Bytes
+    , stdout : Output
     , projectPath : Path
     , toString : Path -> String
     , host : String
@@ -524,7 +522,7 @@ problemsFrom config text =
 
 say : Config -> String -> Task x {}
 say config text =
-    WebStream.Log.line config.stdout text
+    Output.line config.stdout text
         |> Task.onError (\_ -> Task.succeed {})
 
 

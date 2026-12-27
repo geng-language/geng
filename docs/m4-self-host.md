@@ -6823,3 +6823,38 @@ stream has an error and no listener. `Node.getEnvironment` gives the streams
 one, which is why the command line never did. `Console` gives them one of its
 own now, held by the `node-console` suite. Natively such a program is ended by
 `SIGPIPE`, quietly, as Unix's own are (m3-os.md).
+
+## SH85 · What the command line writes and reads (2026-12-27, on nene)
+
+The first of Dnene238's changes to the command line itself. Its modules no
+longer hold streams for its output and its questions, so they need no
+`WebStream` for them, and native has none to give.
+
+`Terminal.Output` (`compiler/src`) is where a command writes: `Stdout`,
+`Stderr` or `Nowhere`, by `core`'s `Console`. `Nowhere` is for a step whose
+words are not the command's to show, such as resolving packages for
+`geng run`; a stream that dropped what it was given was made for that before.
+`Terminal.Input` is what a question reads: `Input.none`, or the standard
+input. It is node's over `WebStream` (`compiler/node`), and native will have
+its own of the same name.
+
+What the Haskell binary writes reaches the command line as bytes, in chunks
+that can end inside a character, and `Console` takes text. `Output.relay`
+writes what is whole and answers the rest, for the next chunk to complete.
+
+**A write that fails is ignored**, where the streams answered an error that
+most callers dropped. The relay did not: with its reader gone it said that
+something went wrong with the backend. It now goes on, and the exit status is
+the build's.
+
+**Checked against the command line from before**, output, errors, exit status
+and files: 35 runs of 24 commands, some on a pseudo-terminal, with a report
+of 60,000 bytes in Korean and emoji; `geng help` in three forms, and with a
+reader that closed early; and the binary's relay on 53 programs of
+`corpus/refine` and 8 of `corpus/accept`, each a third time with the binary's
+output passed on five bytes at a time, which splits characters and the staged
+line. None differed.
+
+What still holds streams is `Main`'s talk with the binary, which goes with the
+Haskell (P5 step 5), and `geng doc --browse`, which hands node's standard input
+to the terminal packages.

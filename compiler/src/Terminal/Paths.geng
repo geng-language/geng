@@ -6,21 +6,19 @@ module Terminal.Paths exposing
     , run
     )
 
-import Bytes exposing (Bytes)
 import Compiler.Paths
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Json.Encode as Json
 import Task exposing (Task)
-import WebStream
-import WebStream.Log
+import Terminal.Output as Output exposing (Output)
 
 
 type alias Config =
     { pathToString : (Path -> String)
     , cacheRoot : Compiler.Paths.CacheRoot
     , backendPath : Path
-    , stdout : WebStream.Writable Bytes
+    , stdout : Output
     , fsPermission : FileSystem.Permission
     }
 
@@ -50,7 +48,7 @@ run config opts =
                         , "backend: " ++ config.pathToString config.backendPath
                         ]
                             |> String.join "\n"
-                            |> WebStream.Log.line config.stdout
+                            |> Output.line config.stdout
                     )
                 |> Task.mapError (\_ -> NoProject)
 
@@ -64,7 +62,7 @@ run config opts =
                             , { key = "backend", value = Json.string (config.pathToString config.backendPath) }
                             ]
                             |> Json.encode 4
-                            |> WebStream.Log.line config.stdout
+                            |> Output.line config.stdout
                     )
                 |> Task.mapError (\_ -> NoProject)
 
@@ -72,7 +70,7 @@ run config opts =
             Compiler.Paths.projectRoot config.fsPermission
                 |> Task.andThen
                     (\project ->
-                        WebStream.Log.line config.stdout (config.pathToString project)
+                        Output.line config.stdout (config.pathToString project)
                     )
                 |> Task.mapError (\_ -> NoProject)
 
@@ -83,29 +81,29 @@ run config opts =
                         Json.object
                             [ { key = "project", value = Json.string (config.pathToString project) } ]
                             |> Json.encode 4
-                            |> WebStream.Log.line config.stdout
+                            |> Output.line config.stdout
                     )
                 |> Task.mapError (\_ -> NoProject)
 
         -- the cache is the machine's, not a project's: no project needed
         { project = False, cache = True, backend = False, json = False } ->
             config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)
-                |> WebStream.Log.line config.stdout
+                |> Output.line config.stdout
 
         { project = False, cache = True, backend = False, json = True } ->
             Json.object
                 [ { key = "cache", value = Json.string (config.pathToString (Compiler.Paths.cacheRootToPath config.cacheRoot)) } ]
                 |> Json.encode 4
-                |> WebStream.Log.line config.stdout
+                |> Output.line config.stdout
 
         { project = False, cache = False, backend = True, json = False } ->
-            WebStream.Log.line config.stdout (config.pathToString config.backendPath)
+            Output.line config.stdout (config.pathToString config.backendPath)
 
         { project = False, cache = False, backend = True, json = True } ->
             Json.object
                 [ { key = "backend", value = Json.string (config.pathToString config.backendPath) } ]
                 |> Json.encode 4
-                |> WebStream.Log.line config.stdout
+                |> Output.line config.stdout
 
         _ ->
             Task.fail InvalidOptions

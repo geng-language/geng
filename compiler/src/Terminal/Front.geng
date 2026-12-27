@@ -46,18 +46,17 @@ import Terminal.FrontCache as FrontCache
 import Terminal.FrontPackage as FrontPackage
 import Terminal.FrontWork exposing (Answer(..), Module, Trouble, Work, cannot, checks, compiledIn, dependencyModules, dumpCompiled, dumpDependencyErrors, dumpErrors, dumpProgram, files, freshDependencies, freshModules, moduleKey, ownModules, progress, refuse, refuseIf, say, stageName)
 import Terminal.Js as Js
+import Terminal.Output as Output exposing (Output)
 import Terminal.Passes as Passes
 import Terminal.Refine as Refine
-import WebStream
-import WebStream.Log
 
 
 -- THE MAIN THREAD
 
 
 type alias Config =
-    { stdout : WebStream.Writable Bytes
-    , stderr : WebStream.Writable Bytes
+    { stdout : Output
+    , stderr : Output
     , useColor : Bool
     -- whether what the build prints is shown: `geng run`'s and `geng test`'s
     -- is not
@@ -169,7 +168,7 @@ heard : Config -> Judge -> String -> Task Report {}
 heard config judge text =
     let
         written stream line =
-            WebStream.Log.string stream line
+            Output.string stream line
                 |> Task.onError (\_ -> Task.succeed {})
     in
     when Decode.decodeString saidDecoder text is

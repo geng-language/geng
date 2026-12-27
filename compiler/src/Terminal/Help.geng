@@ -1,21 +1,19 @@
 module Terminal.Help exposing
     ( confirm
-    , getNullStream
     , makeLink
     )
 
-import Bytes exposing (Bytes)
 import Cli.PrettyPrinter as PP
 import Cli.Report
 import FileSystem.Path as Path exposing (Path)
 import Task exposing (Task)
-import WebStream
-import WebStream.Log
+import Terminal.Input as Input exposing (Input)
+import Terminal.Output as Output exposing (Output)
 
 
 type alias ConfirmConfig =
-    { stdout : WebStream.Writable Bytes
-    , stdin : WebStream.Readable Bytes
+    { stdout : Output
+    , stdin : Input
     , useColor : Bool
     , interactive : Bool
     , question : PP.Document
@@ -23,7 +21,7 @@ type alias ConfirmConfig =
     }
 
 
-confirm : ConfirmConfig -> Task WebStream.Error Bool
+confirm : ConfirmConfig -> Task String Bool
 confirm { stdout, stdin, useColor, interactive, question, defaultValue } =
     if not interactive then
         Task.succeed defaultValue
@@ -39,22 +37,13 @@ confirm { stdout, stdin, useColor, interactive, question, defaultValue } =
         in
         PP.block [ question, PP.text legend ]
             |> Cli.Report.prettyPrint { useColor = useColor }
-            |> WebStream.Log.string stdout
+            |> Output.string stdout
             |> Task.andThen
                 (\_ ->
-                    WebStream.readBytesAsString stdin
-                        -- Input that ends before an answer (Ctrl-D, or a
-                        -- closed pipe) is a "no": nothing is done that the
-                        -- person did not agree to.
-                        |> Task.onError
-                            (\err ->
-                                when err is
-                                    WebStream.Closed ->
-                                        Task.succeed "n"
-
-                                    _ ->
-                                        Task.fail err
-                            )
+                    -- Input that ends before an answer (Ctrl-D, or a closed
+                    -- pipe) is a "no": nothing is done that the person did
+                    -- not agree to.
+                    Input.read stdin |> Task.map (Maybe.withDefault "n")
                 )
             |> Task.map
                 (\answer ->
@@ -75,10 +64,3 @@ confirm { stdout, stdin, useColor, interactive, question, defaultValue } =
 makeLink : String -> PP.Document
 makeLink filename =
     PP.text ("`geng help hint " ++ filename ++ "`")
-
-
-getNullStream : Task x (WebStream.Transformation Bytes Bytes)
-getNullStream =
-    WebStream.customTransformation
-        (\state _ -> WebStream.UpdateState state)
-        Bytes.empty

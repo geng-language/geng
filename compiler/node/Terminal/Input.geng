@@ -1,0 +1,58 @@
+module Terminal.Input exposing (Input, none, read, standard, stream)
+
+{-| What a person types at the command line's questions, on node (geng-lang
+`docs/m4-self-host.md` §SH85). The native host has a module of this name.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+import WebStream
+
+
+type Input
+    = None
+    | Standard (WebStream.Readable Bytes)
+
+
+{-| For a step that asks nothing. -}
+none : Input
+none =
+    None
+
+
+standard : WebStream.Readable Bytes -> Input
+standard =
+    Standard
+
+
+{-| What comes next, a line where a person types it, or `Nothing` when there is
+no more. The error is why it could not be read. -}
+read : Input -> Task String (Maybe String)
+read input =
+    when input is
+        None ->
+            Task.succeed Nothing
+
+        Standard readable ->
+            WebStream.readBytesAsString readable
+                |> Task.map Just
+                |> Task.onError
+                    (\error ->
+                        when error is
+                            WebStream.Closed ->
+                                Task.succeed Nothing
+
+                            _ ->
+                                Task.fail (WebStream.errorToString error)
+                    )
+
+
+{-| Node's own stream, for what only node's build does with it. -}
+stream : Input -> Maybe (WebStream.Readable Bytes)
+stream input =
+    when input is
+        None ->
+            Nothing
+
+        Standard readable ->
+            Just readable

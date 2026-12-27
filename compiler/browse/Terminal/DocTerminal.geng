@@ -6,18 +6,22 @@ packages, so stage 1 is built with `stage1/src`'s module of this name in its
 place, which only says so (geng-lang `m4-self-host.md` §SH79).
 -}
 
-import Bytes exposing (Bytes)
 import Task exposing (Task)
 import TermUi.Node
 import Terminal
 import Terminal.Doc as Doc
 import Terminal.DocBrowse as DocBrowse
-import WebStream
+import Terminal.Input as Input exposing (Input)
 
 
 {-| The packages' documentation, from its index or from the name given, until
 the reader leaves; answers the exit status. -}
-run : { terminal : Terminal.Configuration, stdin : WebStream.Readable Bytes } -> Array Doc.Package -> Maybe String -> Task Never Int
+run : { terminal : Terminal.Configuration, stdin : Input } -> Array Doc.Package -> Maybe String -> Task Never Int
 run given packages name =
-    TermUi.Node.element given (DocBrowse.program packages name)
-        |> Task.map (\_ -> 0)
+    when Input.stream given.stdin is
+        Just stdin ->
+            TermUi.Node.element { terminal = given.terminal, stdin = stdin } (DocBrowse.program packages name)
+                |> Task.map (\_ -> 0)
+
+        Nothing ->
+            Task.succeed 1

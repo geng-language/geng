@@ -158,10 +158,9 @@ import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.BackendWorker as BackendWorker
 import Terminal.Ending as Ending
+import Terminal.Output as Output exposing (Output)
 import Terminal.Passes as Passes
 import Toml.Decode
-import WebStream
-import WebStream.Log
 
 
 {-| Whether this project is built for the `native` target. -}
@@ -223,7 +222,7 @@ type alias Linked =
 type alias Config =
     { fs : FileSystem.Permission
     , cp : ChildProcess.Permission
-    , stderr : WebStream.Writable Bytes.Bytes
+    , stderr : Output
     , toString : Path -> String
     , tools : Toolchain
     , platform : Runtime.Runtime
@@ -1084,7 +1083,7 @@ buildStage config thePlan =
             (\printed ->
                 when printed is
                     Refused why ->
-                        WebStream.Log.string config.stderr why
+                        Output.string config.stderr why
                             |> Task.onError (\_ -> Task.succeed {})
                             |> Task.andThen (\_ -> abandon config.fs thePlan)
                             |> Task.map (\_ -> 1)

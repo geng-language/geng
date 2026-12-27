@@ -35,9 +35,9 @@ import Json.Decode as Decode
 import Task exposing (Task)
 import Terminal.FrontCache as FrontCache
 import Terminal.FrontWork as FrontWork exposing (Answer(..), Module, Work)
+import Terminal.Input as Input exposing (Input)
+import Terminal.Output as Output
 import Terminal.Refine as Refine
-import WebStream
-import WebStream.Log
 
 
 -- THE REQUEST
@@ -634,8 +634,8 @@ written if the answer is yes. An input that ends before it answers is a no, as
 it is for every other question of the command line's. -}
 ask :
     { fs : FileSystem.Permission
-    , stdout : WebStream.Writable Bytes
-    , stdin : WebStream.Readable Bytes
+    , stdout : Output.Output
+    , stdin : Input
     , useColor : Bool
     , interactive : Bool
     , manifest : Path
@@ -645,7 +645,7 @@ ask :
 ask config { question, next } =
     let
         put text =
-            WebStream.Log.string config.stdout text
+            Output.string config.stdout text
 
         show doc =
             put
@@ -682,7 +682,7 @@ ask config { question, next } =
 
 {-| The first line that is an answer; `held` is what was read past the last
 one. -}
-answered : WebStream.Readable Bytes -> (String -> Task x {}) -> String -> Task x Bool
+answered : Input -> (String -> Task x {}) -> String -> Task x Bool
 answered stdin put held =
     let
         judged line rest =
@@ -698,8 +698,7 @@ answered stdin put held =
             Task.succeed False
 
         [ part ] ->
-            WebStream.readBytesAsString stdin
-                |> Task.map Just
+            Input.read stdin
                 |> Task.onError (\_ -> Task.succeed Nothing)
                 |> Task.andThen
                     (\read ->

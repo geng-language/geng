@@ -40,14 +40,13 @@ import Geng.Refine.Goal as Goal
 import Json.Encode as Encode
 import Task exposing (Task)
 import Terminal.ChecksPage
+import Terminal.Output as Output exposing (Output)
 import UInt32
-import WebStream
-import WebStream.Log
 
 
 type alias Config =
     { fs : FileSystem.Permission
-    , stdout : WebStream.Writable Bytes.Bytes
+    , stdout : Output
     , fromString : String -> Path
     , toString : Path -> String
     , program : String
@@ -269,7 +268,7 @@ report config goals =
         text =
             render config.program items
     in
-    WebStream.Log.string config.stdout text
+    Output.string config.stdout text
         |> Task.onError (\_ -> Task.succeed {})
         |> Task.andThen (\_ -> writeJson config items)
         |> Task.andThen (\_ -> writeHtml config items)
@@ -1275,7 +1274,7 @@ total d =
 
 say : Config -> String -> Task Report {}
 say config text =
-    WebStream.Log.string config.stdout text
+    Output.string config.stdout text
         |> Task.onError (\_ -> Task.succeed {})
 
 

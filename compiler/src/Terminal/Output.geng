@@ -1,0 +1,77 @@
+module Terminal.Output exposing (Output(..), line, relay, relayEnd, string)
+
+{-| Where a command writes: the program's own output and errors, by `core`'s
+`Console`, which every host has (geng-lang `docs/m4-self-host.md` §SH83), or
+nowhere, for a step whose words are not the command's to show. A write that
+fails is ignored, since there is nobody left to tell.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Task exposing (Task)
+
+
+type Output
+    = Stdout
+    | Stderr
+    | Nowhere
+
+
+string : Output -> String -> Task x {}
+string output text =
+    when output is
+        Stdout ->
+            Console.write text
+
+        Stderr ->
+            Console.writeErr text
+
+        Nowhere ->
+            Task.succeed {}
+
+
+line : Output -> String -> Task x {}
+line output text =
+    string output (text ++ "\n")
+
+
+{-| Write a chunk of another program's UTF-8, after what was `held` of the one
+before, and answer what to hold for the next: a chunk may end inside a
+character, whose first bytes wait for the rest. Bytes that are no character's
+are written as U+FFFD.
+-}
+relay : Output -> { held : Bytes, chunk : Bytes } -> Task x Bytes
+relay output { held, chunk } =
+    let
+        bytes =
+            Bytes.flatten [ held, chunk ]
+
+        total =
+            Bytes.length bytes
+
+        split back =
+            when Bytes.toString (Bytes.slice 0 (total - back) bytes) is
+                Just text ->
+                    { text = text, rest = Bytes.slice (total - back) total bytes }
+
+                Nothing ->
+                    if back >= 3 || back >= total then
+                        { text = Bytes.toStringLossy bytes, rest = Bytes.empty }
+
+                    else
+                        split (back + 1)
+
+        parts =
+            split 0
+    in
+    string output parts.text |> Task.map (\_ -> parts.rest)
+
+
+{-| What was held when the other program's output ended. -}
+relayEnd : Output -> Bytes -> Task x {}
+relayEnd output held =
+    if Bytes.isEmpty held then
+        Task.succeed {}
+
+    else
+        string output (Bytes.toStringLossy held)
