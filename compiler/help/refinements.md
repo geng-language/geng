@@ -134,8 +134,9 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 - a `Bytes` or an `Array` of integers compared with another by `==` or
   `/=`, element by element, `r == Array.pushLast x xs`; each side a name or
   field, or `core`'s `Array.pushLast`, `Array.append`, `Array.slice`,
-  `Bytes.slice` or `Bytes.fromUInt8s` of one, and `Array.getProven i xs`
-  or `Bytes.getProven i b` an element, an integer (below);
+  `Bytes.slice` or `Bytes.fromUInt8s` of one, or `Bytes.flatten [ a, b ]`
+  of two, and `Array.getProven i xs` or `Bytes.getProven i b` an element,
+  an integer (below);
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
@@ -1148,7 +1149,9 @@ A `Bytes`, or an `Array` of integers, may be compared with another in a
 refinement, element by element: `r == xs` says `r` has `xs`'s length and,
 at each index, its element. Either side may be what `core` makes of one,
 `Array.pushLast x xs`, `Array.append a b`, `Array.slice lo hi xs`,
-`Bytes.slice lo hi b` or `Bytes.fromUInt8s us`, and an element is
+`Bytes.slice lo hi b` or `Bytes.fromUInt8s us`, or two `Bytes` joined as
+code joins them, `Bytes.flatten [ a, b ]`, an array of two written in
+place, since `core` has no `Bytes.append`; and an element is
 `Array.getProven i xs` or `Bytes.getProven i b`, an integer:
 
 ```geng

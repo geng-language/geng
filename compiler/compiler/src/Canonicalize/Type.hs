@@ -638,6 +638,7 @@ throughField from record field region (Can.Expr nid _ expr) =
               Can.at region (Can.Access (Can.at region (Can.VarLocal record)) (A.At region field))
         Can.Negate inner -> Can.Expr nid region (Can.Negate (go inner))
         Can.Call func args -> Can.Expr nid region (Can.Call (go func) (map go args))
+        Can.Array items -> Can.Expr nid region (Can.Array (map go items))
         Can.Binop op target annotation left right -> Can.Expr nid region (Can.Binop op target annotation (go left) (go right))
         Can.Access inner f -> Can.Expr nid region (Can.Access (go inner) f)
         other -> Can.Expr nid region other
@@ -693,6 +694,7 @@ bareNames (A.At region expr) =
     Src.Negate inner -> bareNames inner
     Src.Binops segments final -> concatMap (\(e, _, _) -> bareNames e) segments ++ bareNames final
     Src.Call _ args -> concatMap (bareNames . snd) args
+    Src.Array entries -> concatMap (bareNames . fst) entries
     Src.Access inner _ -> bareNames inner
     Src.Parens _ inner _ -> bareNames inner
     _ -> []
@@ -732,6 +734,7 @@ throughRecord base names (A.At region expr) =
           Src.Negate inner -> Src.Negate (go inner)
           Src.Binops segments final -> Src.Binops [(go e, op, c) | (e, op, c) <- segments] (go final)
           Src.Call func args -> Src.Call (go func) [(c, go a) | (c, a) <- args]
+          Src.Array entries -> Src.Array [(go e, c) | (e, c) <- entries]
           Src.Access inner field -> Src.Access (go inner) field
           Src.Parens before inner after -> Src.Parens before (go inner) after
           other -> other
@@ -1284,6 +1287,7 @@ renamePredicate from to region (Can.Expr nid _ expr) =
           Can.VarLocal name | name == from -> Can.VarLocal to
           Can.Negate inner -> Can.Negate (go inner)
           Can.Call func args -> Can.Call (go func) (map go args)
+          Can.Array items -> Can.Array (map go items)
           Can.Binop op target annotation left right -> Can.Binop op target annotation (go left) (go right)
           Can.Access record field -> Can.Access (go record) field
           other -> other
@@ -1335,6 +1339,7 @@ predicateLocals (Can.Expr _ _ expr) =
     Can.Negate inner -> predicateLocals inner
     Can.Binop _ _ _ left right -> predicateLocals left ++ predicateLocals right
     Can.Call func args -> concatMap predicateLocals (func : args)
+    Can.Array items -> concatMap predicateLocals items
     Can.Access record _ -> predicateLocals record
     _ -> []
 
@@ -1639,7 +1644,18 @@ canonicalizePredicate env scope (A.At region expression) =
           -- @Bytes.slice 0 n b@, @Array.getProven i a@. Its own annotation
           -- types it, so the type checker holds its operands to it; each is
           -- a predicate's term, a sequence among them ('checkShape').
-          if arity /= length args
+          if home == ModuleName.bytes && Name.toChars name == "flatten"
+            then case args of
+              -- two `Bytes` joined, as code writes it: `core` has no
+              -- `Bytes.append` (geng-lang @m4-lemmas.md@ §LM46)
+              [(_, A.At arrayRegion (Src.Array [(a, _), (b, _)]))] ->
+                do
+                  ca <- canonicalizePredicate env scope a
+                  cb <- canonicalizePredicate env scope b
+                  Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) [Can.at arrayRegion (Can.Array [ca, cb])]))
+              _ ->
+                Result.throw (Error.RefinementFlattenArguments funcRegion prefix)
+          else if arity /= length args
             then Result.throw (Error.RefinementSequenceArguments funcRegion prefix name arity)
             else do
               cargs <- traverse (canonicalizePredicate env scope . snd) args
@@ -2022,6 +2038,8 @@ foldExponents env e@(Can.Expr info region expr) =
       Can.Expr info region . Can.Negate <$> foldExponents env inner
     Can.Call func args ->
       Can.Expr info region . Can.Call func <$> traverse (foldExponents env) args
+    Can.Array items ->
+      Can.Expr info region . Can.Array <$> traverse (foldExponents env) items
     _ ->
       Result.ok e
 
@@ -2112,6 +2130,7 @@ checkShape boolAt seqAt (Can.Expr _ region expr) =
     -- a measure's sequence argument is its own, and one given to anything
     -- else is the type checker's to refuse
     Can.Call _ args -> traverse_ (checkShape boolAt seqAt) args
+    Can.Array items -> traverse_ (checkShape boolAt seqAt) items
     _ -> Result.ok ()
   where
     checkSum operand =

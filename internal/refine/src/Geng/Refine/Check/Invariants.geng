@@ -195,6 +195,10 @@ assumeRead names e state =
         EApp { fn, args } ->
             Array.foldl (assumeRead names) (assumeRead names fn state) args
 
+        -- `Bytes.flatten [ a, b ]`'s parts (`m4-lemmas.md` §LM46)
+        EArray { items } ->
+            Array.foldl (assumeRead names) state items
+
         ECase { scrutinee, alts, fallback } ->
             let
                 bodies =
@@ -295,6 +299,15 @@ rewriteMeasures defs visiting acc e =
             { expr = { e | node = ECase { scrutinee = s.expr, alts = Array.map2 (\alt body -> { alt | body = body }) alts bodies.exprs, fallback = fb.expr } }
             , acc = fb.acc
             }
+
+        -- an array written in a predicate, `Bytes.flatten [ runText runs, t ]`'s
+        -- (`m4-lemmas.md` §LM46): each part's measures
+        EArray { items } ->
+            let
+                walked =
+                    many items acc
+            in
+            { expr = { e | node = EArray { items = walked.exprs } }, acc = walked.acc }
 
         _ ->
             { expr = e, acc = acc }

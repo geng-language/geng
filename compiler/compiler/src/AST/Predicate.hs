@@ -75,11 +75,13 @@ containerMember =
 -- counts: those that make a sequence of others, and @getProven@, an
 -- element. A sequence is a @Bytes@ or an @Array@ of an integer type, and two
 -- are compared with @==@ or @/=@. The parser reads each as any other
--- module's measure, its operands while one follows.
+-- module's measure, its operands while one follows. @Bytes.flatten@'s one
+-- operand is an array of two written in place, @Bytes.flatten [ a, b ]@,
+-- the join @core@ has in place of an append (§LM46).
 sequenceFunctions :: [(String, String, Int)]
 sequenceFunctions =
   [ ("Array", "append", 2), ("Array", "pushLast", 2), ("Array", "slice", 3), ("Array", "getProven", 2),
-    ("Bytes", "slice", 3), ("Bytes", "fromUInt8s", 1), ("Bytes", "getProven", 2)
+    ("Bytes", "slice", 3), ("Bytes", "fromUInt8s", 1), ("Bytes", "flatten", 1), ("Bytes", "getProven", 2)
   ]
 
 -- | Every qualified function a predicate may call, by name, with its operand

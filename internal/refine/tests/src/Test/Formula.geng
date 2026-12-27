@@ -39,6 +39,18 @@ suites =
                 , sat "x + y == 3, x - y == 1" [ F.eq (Lin.add x y) (n 3), F.eq (Lin.sub x y) (n 1) ]
                 , unsat "x /= x" [ F.ne x x ]
                 , sat "x /= 0 or y < 0, x == 0" [ F.any [ F.ne x zero, F.lt y zero ], F.eq x zero ]
+                , -- found by the random problems below (seed 952006333): an `or`
+                  -- whose alternative propagation dropped, by a choice above
+                  -- it, failed by its other alternatives' cores alone, and the
+                  -- search jumped back past that choice; x = 1, y = -1, z = 0
+                  -- (m4-lemmas.md LM46)
+                  sat "an or's dropped alternative keeps the choice that dropped it in its core"
+                    (bounds ++ [ Or [ And [ AtLeastZero y, Zero (Lin.sub (Lin.negate y) (n 1)) ], And [ AtLeastZero (Lin.negate (Lin.add x y)), AtLeastZero x ] ]
+                    , Or [ And [ AtLeastZero (Lin.negate (Lin.add x y)), AtLeastZero y ], And [ AtLeastZero (Lin.sub (Lin.add x y) z), Zero (Lin.add (Lin.add (Lin.sub y x) z) (n 2)) ] ]
+                    , Or [ And [ AtLeastZero y, AtLeastZero (Lin.negate (Lin.add x y)) ], And [ NonZero (Lin.negate y), AtLeastZero (Lin.add x y) ] ]
+                    , Or [ And [ AtLeastZero zero, AtLeastZero y ], And [ AtLeastZero (Lin.add x y), AtLeastZero (Lin.add x y) ] ]
+                    , Or [ And [ NonZero (Lin.add (Lin.sub z x) (n 1)), NonZero (Lin.negate x) ], And [ AtLeastZero zero, AtLeastZero (Lin.sub x (n 1)) ] ]
+                    ])
                 , unsat "not (x <= y || y <= x)" [ F.not (F.any [ F.le x y, F.le y x ]) ]
                 ]
             , group "validity"
@@ -185,6 +197,11 @@ x =
 y : Lin
 y =
     v "y"
+
+
+z : Lin
+z =
+    v "z"
 
 
 at : Lin

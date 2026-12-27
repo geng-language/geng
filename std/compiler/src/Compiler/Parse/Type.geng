@@ -542,8 +542,9 @@ lowerOperand start name =
             )
 
 
-{-| A measure's arguments, each a name and its fields, a literal or a chain in
-parentheses, one after another while one follows. -}
+{-| A measure's arguments, each a name and its fields, a literal, a chain in
+parentheses or an array written in place, `Bytes.flatten [ a, b ]`
+(geng-lang `m4-lemmas.md` §LM46), one after another while one follows. -}
 callArguments : Array AST.Expression -> Parser Context Error (Array AST.Expression)
 callArguments args =
     Parser.oneOf
@@ -562,6 +563,7 @@ callArgument =
                     [ nameOperand start
                     , unsigned |> Parser.andThen (\_ -> numberOperand start)
                     , parenthesizedOperand start
+                    , arrayOperand start
                     ]
             )
 
@@ -619,6 +621,30 @@ numberOperand start =
         |> Parser.keep integer
         |> Parser.keep Parser.getPosition
         |> Parser.skip spaceParser
+
+
+{-| An array written in place, each entry a chain, and the space after it. -}
+arrayOperand : SourcePosition.Position -> Parser Context Error AST.Expression
+arrayOperand start =
+    Parser.succeed (\first rest end -> SourcePosition.at start end (AST.ArrayLiteral (Array.pushFirst first rest)))
+        |> Parser.skip (Parser.chompChar '[' (ExpectedChar '['))
+        |> Parser.skip spaceParser
+        |> Parser.keep (Parser.lazy (\_ -> predicate))
+        |> Parser.keep (Parser.loop [] arrayEntries)
+        |> Parser.skip (Parser.chompChar ']' (ExpectedChar ']'))
+        |> Parser.keep Parser.getPosition
+        |> Parser.skip spaceParser
+
+
+arrayEntries : Array AST.Expression -> Parser Context Error (Parser.Step (Array AST.Expression) (Array AST.Expression))
+arrayEntries entries =
+    Parser.oneOf
+        [ Parser.succeed (\entry -> Parser.Loop (Array.pushLast entry entries))
+            |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+            |> Parser.skip spaceParser
+            |> Parser.keep (Parser.lazy (\_ -> predicate))
+        , Parser.succeed (Parser.Done entries)
+        ]
 
 
 parenthesizedOperand : SourcePosition.Position -> Parser Context Error AST.Expression

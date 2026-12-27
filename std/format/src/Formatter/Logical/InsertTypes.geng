@@ -10,7 +10,8 @@ import Compiler.Ast.Source as Src
 import Compiler.Parse.Number as PN
 
 import Formatter.Logical.LPTHelpers exposing
-    ( fixupParensChildrenNodesAt
+    ( authoredBracketList
+    , fixupParensChildrenNodesAt
     , itemsSpanRows
     , mkText
     , mkTextFromLocString
@@ -450,6 +451,18 @@ predicateNodes locExpr =
             -- a name's fields, glued: one leaf (geng-lang m4-refine-t1.md TO5)
             fieldPath locExpr
                 |> Result.map (\text -> [ lpnLeaf (mkText locExpr.start text) ])
+
+        Src.ArrayLiteral items ->
+            -- `Bytes.flatten [ a, b ]`'s array (geng-lang `m4-lemmas.md`
+            -- §LM46), on the signature's line as an array written on one is,
+            -- each entry its own flow
+            resultConcatMap
+                (\item ->
+                    predicateNodes item
+                        |> Result.map (\nodes -> [ plainAcross nodes ])
+                )
+                items
+                |> Result.map (\nodes -> [ authoredBracketList ListSquare False locExpr.start locExpr.end (lpnBracketNode (EmptyBracketed { start = locExpr.start, end = locExpr.end, value = ListSquare }) locExpr.end []) nodes ])
 
         _ ->
             Err "a refinement holds an expression its grammar does not read"

@@ -2885,7 +2885,8 @@ clause learning over the Omega tests, or questions split so each is
 small; the first is built in §LM45, which proves it. The `Bytes` form
 needs more:
 `Bytes.flatten [ a, b ]` in a predicate, and `Bytes.length` of a
-measure's call, are refused.
+measure's call, are refused; the first is built in §LM46, which proves
+puritty's.
 
 **Measured, step 5** (`refine/sequence-sources`, 14 lines):
 - proved: both branches of `closed`, the runs' items the old ones' and the
@@ -2948,7 +2949,9 @@ contradiction does not need walked their combinations.
 - **Backjumping.** When the core of a branch does not hold the alternative
   just tried, every other alternative of that `or` fails by the same
   choices, and the `or` fails at once with that core, untried. When it
-  does, the `or`'s core is its alternatives' cores without them.
+  does, the `or`'s core is its alternatives' cores without them. (Not
+  always: an `or` a choice brought or cut down fails by that choice too,
+  which §LM46 found and fixed.)
 - **Learning.** A core of at most `learnedLength`, 6, choices is learned as
   the `or` of their negations, which follows from the start alone; the
   latest `learnedMost`, 64, are kept, and the `or`s split after it are
@@ -2981,6 +2984,135 @@ What it does not do: a core is found by leaving choices out one at a time,
 a test each, where an Omega test that named the comparisons it used would
 give it at once; and a learned clause is read only by propagation's
 syntactic match, not as a comparison the Omega test takes.
+
+## LM46 · `runsOf` on `Bytes`: a predicate joins two by `Bytes.flatten`
+
+§LM45 proved `refine/sequence-sources`' `runsOf`, on an `Array Int`.
+puritty's own (`Tmux.Command.runsOf`, `docs/tmux-checks.md` TK3.4) is on
+`Bytes`, and §LM44 named what it lacked: a predicate could not say that a
+run's bytes follow the ones before, since `core` has no `Bytes.append` and
+the join code writes, `Bytes.flatten [ a, b ]`, holds an array, which no
+predicate read. Gilbert asked for it on 2026-12-27, after §LM45.
+
+**Built:**
+- **The grammar** (`AST/Predicate.hs`, `Parse/Type.hs`,
+  `Canonicalize/Type.hs`). `Bytes.flatten` is one of
+  `sequenceFunctions`, of one operand, and a measure's argument may be an
+  array written in place, each entry a chain (`callOperand`,
+  `arrayOperand`). The canonicalizer reads the array only as
+  `Bytes.flatten`'s, of exactly two, each a predicate's term: `[ a ]`, a
+  name, or three are `SEQUENCE FUNCTION'S ARGUMENTS`
+  (`RefinementFlattenArguments`), and an array anywhere else is `NOT READ
+  IN A REFINEMENT`, as before (`reject/refinement-sequence` records the
+  three). The walks over a predicate (`bareNames`, `throughRecord`,
+  `throughField`, `renamePredicate`, `predicateLocals`, `foldExponents`,
+  `checkShape`, and the type checker's `renameLocal` and `atInt`) go
+  into an array. The formatter's parser (`Compiler.Parse.Type`,
+  `arrayOperand`) reads it as a call's argument, and its printer
+  (`Formatter.Logical.InsertTypes.predicateNodes`) lays it out as an array
+  written on one line.
+- **The checker.** `seqTerm` read `Bytes.flatten` of two already, for a
+  fold measure's step (§LM44, step 4). `unfoldMeasures`
+  (`Check/Invariants.geng`, `rewriteMeasures` and `assumeRead`) now goes
+  into an array, so `runText runs` inside one is the measure's sequence; it
+  was left a call, and the predicate unread ("not checked"). A join of two
+  `Bytes` is shown as code writes it, `Bytes.flatten [ a, b ]`
+  (`Show.sequenceShown`), where it was shown `Array.append a b`.
+- **Dbee31 · The branch budget is 2048.** Claude's, 2026-12-27, measured.
+  With §LM45, `runsOf`'s step on `Bytes` (`refine/sequence-bytes`) is
+  proved at 1536 tests and undecided at 1024; Z3 says the question is
+  unsat. The read limits are not what stops it: at a read depth of 8 and a
+  budget of 384 reads it was still undecided at 1024 tests, and at the
+  standard 6 and 96 it is proved at 1536. Each `Bytes` term is one layer
+  deeper than an `Array`'s, `Bytes.fromUInt8s` of the text, and §LM45's
+  shrinking spends a test for each choice of a failed branch. `branchBudget`
+  is 2048, the power of two above what was measured; only a question the
+  checker does not decide spends more. Measured first on §LM45's search,
+  with the soundness bug below, and again after its fix: the same, undecided
+  at 1024 and proved at 1536. `refine/sequence-sources`' `runsOf` is still
+  proved at 1024, as §LM45 measured.
+- **puritty** (`Tmux.Command`): a control run carries its byte,
+  `Bytes.fromUInt8s [ u ]`, where it carried `Bytes.empty`; the measure
+  `runText` folds the runs to the bytes they send,
+  `Bytes.flatten [ acc, r.bytes ]`, in place of `runBytes`, which counted
+  them; and `runsOf` promises `runText r == bytes && Array.length r <=
+  Bytes.length bytes`, through two functions with promises of their own,
+  `closedRuns` and `controlRun`, as `refine/sequence-sources` has.
+  `sendBytesPlain` sends the same commands: a control run is still sent by
+  its key's name.
+- **A soundness bug in §LM45, fixed** (`Formula.Marked`, `propagateMarked`,
+  `test`). The refine suite's random problems (§WR18's, of several `or`s
+  of `and`s, each answer held to a search of the box) found, at seed
+  952006333, five `or`s answered unsat that `x = 1, y = -1, z = 0`
+  solves. §LM45 took an `or` whose alternatives all failed to fail by
+  their cores alone, the choice just made taken out. That holds of an `or`
+  of the start, or one learned, which hold by the start. It does not hold
+  of two others:
+  - an `or` a chosen alternative brought, a `/=`'s two sides or an `or`
+    inside it, which holds only by that choice;
+  - an `or` propagation cut down, an alternative dropped because the
+    choices above made it false.
+  Either fails by choices its alternatives' cores do not name, and the
+  search jumped back past one of them, leaving its other alternatives
+  untried: a solution was missed, and an unsat answer is a proof. Each
+  `or` of the search now carries what it holds by (`Marked`): `deps`, the
+  choice that brought it, and `dropped`, the alternatives propagation took
+  out. An `or` whose alternatives all fail fails by their cores, its
+  `deps`, and, for each alternative dropped, the choices that make it false,
+  found as `conflict` finds a core, leaving each out where the rest with
+  the alternative still contradict (`reasonOf`). What the one alternative
+  left of an `or` brings, taken into the comparisons, is put down to every
+  choice above, as nothing finer is kept. A single alternative's core
+  without the choice just made is still a jump back, which is sound of any
+  `or`, and the clauses learned are still the negations of cores
+  `contradicts` showed. Putting every exhausted `or` down to every choice
+  above, the first fix tried, is sound too, and lost both `runsOf` proofs,
+  `refine/sequence-sources`' and `refine/sequence-bytes`', at 2048 tests:
+  §LM45's proof of the first leaned on the unsound jumps. With the reasons
+  found, both are proved again, and puritty's; `sequence-bytes`' probe
+  takes 104 s (63 s before the fix), `sequence-sources`' 132 s (88 s), and
+  `Tmux.Command` 112 s (87 s). The problem is a known answer
+  in `Test.Formula`, answered unsat before the fix and solved after; the
+  suite, 353/353, passed seven runs at seven seeds. The oracle had not met
+  it: its 142 programs agree with Z3 before the fix and after.
+
+**Measured:**
+- puritty's `runsOf` is proved, with the invariant `the turns <=
+  Bytes.length bytes && Array.length acc.runs <= the turns &&
+  Array.length acc.text <= the turns && Array.length acc.runs +
+  Array.length acc.text <= the turns && Bytes.flatten [ runText acc.runs,
+  Bytes.fromUInt8s acc.text ] == Bytes.slice 0 (the turns) bytes`,
+  inferred; `closedRuns`, `controlRun` and `sendBytesPlain` are proved.
+  `Tmux.Command`'s report is 23 lines, 17 proved and the rest inferred, in
+  112 s; puritty's tmux tests pass, 171; `geng fmt` leaves the file as it
+  is.
+- `refine/sequence-bytes`, new: `closed`, `control` and `runsOf` proved,
+  `controlDropped`, whose control run sends nothing, refuted.
+- Written inline, as one step with no `control` of its own, the same loop is
+  still undecided at 2048 tests (measured before the fix below; it can only
+  decide less after it): Z3 finds the inline question sat, so what
+  it lacks is facts, not search. A step's call with a promise names the
+  sequence the step makes; inline, the push of a run onto `closed`'s
+  result is two layers the reads do not reach together.
+- the gates, after the soundness fix: refine 158/158 in 1337 s (1160 s at
+  §LM45, 1222 s at this step before the fix), `sequence-bytes` new and
+  `errors` re-recorded, its message naming the budget, 2048; oracle
+  142/142, 19,651 questions against Z3, in 754 s; suite-refine 353/353,
+  four runs at four seeds after the fix and seven of the coarser fix;
+  run on geng-hs 454 pass, 60 skip of 514, with `reject/refinement-fields`
+  and `reject/refinement-sequence` re-recorded, the message on a sequence
+  naming `Bytes.flatten [ a, b ]`. Before the fix, which changes
+  `Formula.geng` alone: docs 71/71 in 793 s; fmt 277 items with no Core
+  changed, in 2287 s; the compiler's cabal tests 571 examples, 0 failures.
+  The rest are not run: the change is the predicate's grammar, the
+  checker and the formatter's reading of a predicate, which no other gate
+  reads.
+
+What it does not do: an array in a predicate is read only as
+`Bytes.flatten`'s, of two; `Bytes.length` of a measure's call,
+`Bytes.length (runText r)`, is still refused, so `runText r == bytes` and
+`Bytes.length bytes` are related only through the equality's own length
+lemma.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

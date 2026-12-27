@@ -348,8 +348,9 @@ SUITES = [
     # both ways, seven; 344 with step 3, `pushFirst`'s reads, two; 346 with
     # step 4, an append's being `Bytes` or not, two; 351 with step 5, `get`'s
     # answer, five; 352 with §LM45, ors a failure does not depend on split
-    # once, one.
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 352, "failed": 0})], beam=True, native=True),
+    # once, one; 353 with §LM46, an or a choice cut down failing by that
+    # choice, one.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 353, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

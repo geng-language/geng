@@ -538,7 +538,13 @@ sequenceShown state name =
             "Array.pushLast " ++ lin p.value ++ " " ++ arg p.onto
 
         Just (Atom.SeqAppend p) ->
-            "Array.append " ++ arg p.left ++ " " ++ arg p.right
+            -- two `Bytes` joined are shown as code joins them, `core`
+            -- having no `Bytes.append` (`m4-lemmas.md` §LM46)
+            if Atom.seqIsBytes p.left then
+                "Bytes.flatten [ " ++ sequenceShown state p.left ++ ", " ++ sequenceShown state p.right ++ " ]"
+
+            else
+                "Array.append " ++ arg p.left ++ " " ++ arg p.right
 
         Just (Atom.SeqSlice p) ->
             (if p.bytes then

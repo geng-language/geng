@@ -407,6 +407,7 @@ callArgumentFollows =
               E.TParenthesisPredicate
               [ Var.lower E.TParenthesisPredicate >> return (),
                 word1 0x28 {-(-} E.TParenthesisPredicate,
+                word1 0x5B {-[-} E.TParenthesisPredicate,
                 literal start >> return ()
               ]
         )
@@ -420,12 +421,46 @@ callArguments :: [([Src.Comment], Src.Expr)] -> Parser E.TParenthesis ([([Src.Co
 callArguments revArgs =
   do
     comments <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
-    (arg, argEnd) <- remainderOperand
+    (arg, argEnd) <- callOperand
     let args = (comments, arg) : revArgs
     more <- callArgumentFollows
     if more
       then callArguments args
       else return (reverse args, argEnd)
+
+-- | A measure's argument: a remainder's operand, or an array written in
+-- place, each entry a chain, @Bytes.flatten [ a, b ]@ (geng-lang
+-- @m4-lemmas.md@ §LM46), which the canonicalizer allows only there.
+callOperand :: Parser E.TParenthesis (Src.Expr, A.Position)
+callOperand =
+  do
+    start <- getPosition
+    oneOf
+      E.TParenthesisPredicate
+      [ arrayOperand start,
+        remainderOperand
+      ]
+
+arrayOperand :: A.Position -> Parser E.TParenthesis (Src.Expr, A.Position)
+arrayOperand start =
+  do
+    word1 0x5B {-[-} E.TParenthesisPredicate
+    let entries revEntries =
+          do
+            before <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisPredicate
+            (entry, entryEnd) <- chain
+            after <- Space.chompAndCheckIndent E.TParenthesisSpace E.TParenthesisIndentEnd
+            Space.checkIndent entryEnd E.TParenthesisIndentEnd
+            let made = (entry, SC.ArrayEntryComments before after) : revEntries
+            oneOf
+              E.TParenthesisEnd
+              [ word1 0x2C {-,-} E.TParenthesisEnd >> entries made,
+                do
+                  word1 0x5D {-]-} E.TParenthesisEnd
+                  end <- getPosition
+                  return (A.at start end (Src.Array (reverse made)), end)
+              ]
+    entries []
 
 -- | A name's fields, each @.field@ glued to what it reads, as the expression
 -- parser's @accessible@ reads them (Dnene13).

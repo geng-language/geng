@@ -144,7 +144,7 @@ type Verdict
 {-| The most Omega tests one decision makes before it is `Undecided`. -}
 branchBudget : Int
 branchBudget =
-    1024
+    2048
 
 
 {-| Whether `goal` follows from `hypotheses`: whether the hypotheses with the
@@ -264,7 +264,7 @@ satisfiableCounted fs =
         Just { conj, ors } ->
             let
                 decided =
-                    decide { conj = conj, ors = ors } [] [] conj ors branchBudget
+                    decide { conj = conj, ors = ors } [] [] conj (whole ors) branchBudget
             in
             { answer = decided.answer, tests = branchBudget - decided.left }
 
@@ -402,6 +402,27 @@ type alias Outcome =
     { answer : Answer, left : Int, core : Array Int, learned : Array (Array Formula) }
 
 
+{-| An `or` of the search, with what it holds by beyond the start: `deps`,
+the positions on the path of the choices that brought it (a chosen
+alternative's `/=`, its two sides, or an `or` inside it), and `dropped`, the
+alternatives propagation took out because the choices made them false. When
+the alternatives it has all fail, it fails by those choices too, which their
+cores do not name (`test`, geng-lang `m4-lemmas.md` §LM46). One of the start,
+or learned, holds by the start alone. -}
+type alias Marked =
+    { alternatives : Array Formula, deps : Array Int, dropped : Array Formula }
+
+
+whole : Array (Array Formula) -> Array Marked
+whole ors =
+    dependingOn [] ors
+
+
+dependingOn : Array Int -> Array (Array Formula) -> Array Marked
+dependingOn deps ors =
+    Array.map (\alternatives -> { alternatives = alternatives, deps = deps, dropped = [] }) ors
+
+
 {-| The longest clause learned, and the most kept: a short clause settles
 an `or` that propagation reads, where a long one is rarely met again. -}
 learnedLength : Int
@@ -436,13 +457,13 @@ are tried with it, where propagation settles it (geng-lang `m4-lemmas.md`
 §LM45). `learned` is what was learned before this branch, which `conflict`
 reads.
 -}
-decide : Start -> Array (Array Formula) -> Array Formula -> Conjunction -> Array (Array Formula) -> Int -> Outcome
+decide : Start -> Array (Array Formula) -> Array Formula -> Conjunction -> Array Marked -> Int -> Outcome
 decide start learned path conj0 ors0 left =
     if left <= 0 then
         { answer = Unknown Splits, left = 0, core = [], learned = [] }
 
     else
-        when propagate conj0 ors0 is
+        when propagateMarked (Array.range 0 (Array.length path - 1)) conj0 ors0 is
             Nothing ->
                 conflict start learned path left
 
@@ -452,11 +473,11 @@ decide start learned path conj0 ors0 left =
 
 {-| `decide`'s one Omega test, and the split that follows when its values
 break an `or`. -}
-test : Start -> Array (Array Formula) -> Array Formula -> Conjunction -> Array (Array Formula) -> Int -> Outcome
+test : Start -> Array (Array Formula) -> Array Formula -> Conjunction -> Array Marked -> Int -> Outcome
 test start learned path conj ors left =
     when Omega.satisfiable conj.eqs conj.ineqs is
         Sat m ->
-            when Array.findLast (\alternatives -> Basics.not (Array.any (holds m) alternatives)) ors is
+            when Array.findLast (\marked -> Basics.not (Array.any (holds m) marked.alternatives)) ors is
                 Nothing ->
                     { answer = Sat m, left = left - 1, core = [], learned = [] }
 
@@ -488,12 +509,12 @@ test start learned path conj ors left =
                                         -- the clauses learned go first, so
                                         -- that a split takes the problem's
                                         -- own `or`s before them
-                                        when gather [ alternative ] { conj = conj, ors = so.learned ++ rest } is
+                                        when gather [ alternative ] { conj = conj, ors = [] } is
                                             Nothing ->
                                                 conflict start known chosen so.left
 
                                             Just next ->
-                                                decide start known chosen next.conj next.ors so.left
+                                                decide start known chosen next.conj (whole so.learned ++ rest ++ dependingOn [ here ] next.ors) so.left
 
                                     learnedNow =
                                         capped (so.learned ++ tried.learned)
@@ -517,8 +538,35 @@ test start learned path conj ors left =
 
                                     _ ->
                                         { done = True, outcome = tried }
+
+                        folded =
+                            Array.foldl tryOne { done = False, outcome = { answer = Unsat, left = left - 1, core = [], learned = [] } } value.alternatives
                     in
-                    (Array.foldl tryOne { done = False, outcome = { answer = Unsat, left = left - 1, core = [], learned = [] } } value).outcome
+                    if Basics.not folded.done && folded.outcome.answer == Unsat then
+                        -- every alternative left failed: the `or` fails by
+                        -- their cores, the choices that brought it, and the
+                        -- ones that made each it dropped false (m4-lemmas.md
+                        -- LM46)
+                        let
+                            known =
+                                learned ++ folded.outcome.learned
+
+                            reasons =
+                                Array.foldl
+                                    (\d acc ->
+                                        let
+                                            r =
+                                                reasonOf start known path d acc.left
+                                        in
+                                        { core = union acc.core r.core, left = r.left }
+                                    )
+                                    { core = union folded.outcome.core value.deps, left = folded.outcome.left }
+                                    value.dropped
+                        in
+                        { answer = Unsat, left = reasons.left, core = reasons.core, learned = folded.outcome.learned }
+
+                    else
+                        folded.outcome
 
         Unsat ->
             conflict start learned path (left - 1)
@@ -571,6 +619,39 @@ conflict start learned path left =
                 [ Array.map (normal False) (chosen shrunk.core) ]
     in
     { answer = Unsat, left = shrunk.left, core = shrunk.core, learned = clause }
+
+
+{-| The choices of `path` that make `d` false, an alternative propagation
+dropped: the fewest that, with `d`, still contradict the start, found as
+`conflict` finds a core, `d` kept in. A test the budget does not allow
+leaves a choice in, which is sound. -}
+reasonOf : Start -> Array (Array Formula) -> Array Formula -> Formula -> Int -> { core : Array Int, left : Int }
+reasonOf start learned path d left =
+    let
+        everything =
+            Array.range 0 (Array.length path - 1)
+
+        chosen indices =
+            Array.mapAndKeepJust (\i -> Array.get i path) indices
+    in
+    Array.foldr
+        (\i acc ->
+            if acc.left <= 0 then
+                acc
+
+            else
+                let
+                    without =
+                        Array.keepIf (\j -> j /= i) acc.core
+                in
+                if contradicts start learned (Array.pushLast d (chosen without)) then
+                    { core = without, left = acc.left - 1 }
+
+                else
+                    { core = acc.core, left = acc.left - 1 }
+        )
+        { core = everything, left = left }
+        everything
 
 
 {-| Whether the choices `lits` contradict the start and what was learned,
@@ -645,21 +726,32 @@ the one the splits alone would give; only the tests are fewer.
 -}
 propagate : Conjunction -> Array (Array Formula) -> Maybe { conj : Conjunction, ors : Array (Array Formula) }
 propagate conj ors =
+    propagateMarked [] conj (whole ors)
+        |> Maybe.map (\p -> { conj = p.conj, ors = Array.map .alternatives p.ors })
+
+
+{-| `propagate`, each `or` marked when an alternative of it is dropped. -}
+propagateMarked : Array Int -> Conjunction -> Array Marked -> Maybe { conj : Conjunction, ors : Array Marked }
+propagateMarked above conj ors =
     let
         known =
             knownOf conj
 
-        step alternatives acc =
+        step marked acc =
             when acc is
                 Nothing ->
                     Nothing
 
                 Just state ->
                     let
+                        settled =
+                            Array.map (\f -> { f = f, now = settle known f }) marked.alternatives
+
                         left =
-                            alternatives
-                                |> Array.map (settle known)
-                                |> Array.keepIf (\f -> f /= Truth False)
+                            settled |> Array.map .now |> Array.keepIf (\f -> f /= Truth False)
+
+                        dropped =
+                            settled |> Array.keepIf (\p -> p.now == Truth False) |> Array.map .f
                     in
                     -- only an `or` taken into `conj` adds to what is
                     -- known, and so is worth another pass
@@ -672,11 +764,13 @@ propagate conj ors =
                                 Nothing
 
                             [ only ] ->
-                                gather [ only ] { conj = state.conj, ors = state.ors }
-                                    |> Maybe.map (\g -> { conj = g.conj, ors = g.ors, changed = True })
+                                gather [ only ] { conj = state.conj, ors = [] }
+                                    -- what the one alternative left brings holds by
+                                    -- every choice above, as far as is kept
+                                    |> Maybe.map (\g -> { conj = g.conj, ors = state.ors ++ dependingOn above g.ors, changed = True })
 
                             _ ->
-                                Just { state | ors = Array.pushLast left state.ors }
+                                Just { state | ors = Array.pushLast { alternatives = left, deps = marked.deps, dropped = marked.dropped ++ dropped } state.ors }
     in
     when Array.foldl step (Just { conj = conj, ors = [], changed = False }) ors is
         Nothing ->
@@ -684,7 +778,7 @@ propagate conj ors =
 
         Just done ->
             if done.changed then
-                propagate done.conj done.ors
+                propagateMarked above done.conj done.ors
 
             else
                 Just { conj = done.conj, ors = done.ors }

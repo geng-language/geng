@@ -93,6 +93,10 @@ data Error
   | -- | A sequence's function given another count of operands than it
     -- takes (§LM44): where, its module's prefix and name, and the count.
     RefinementSequenceArguments A.Region Name.Name Name.Name Int
+  | -- | @Bytes.flatten@ in a refinement given other than an array of two
+    -- written in place (geng-lang @m4-lemmas.md@ §LM46): where, and the
+    -- prefix written.
+    RefinementFlattenArguments A.Region Name.Name
   | -- | A @\@measure@ that breaks one of its rules (geng-lang
     -- @m4-refine-t1.md@ TO14): where, the measure's name, and the rule.
     MeasureBroken A.Region Name.Name MeasureRule
@@ -880,7 +884,7 @@ toReport source err =
           ( D.reflow $
               "This refinement reads a sequence where it can use only a number or a condition:",
             D.reflow $
-              "A `Bytes` or an `Array` of integers in a refinement is compared with another by `==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`, `Bytes.slice`, `Bytes.fromUInt8s`, `getProven` or a measure. Its size is `Array.length` or `Bytes.length` of it."
+              "A `Bytes` or an `Array` of integers in a refinement is compared with another by `==` or `/=`, or given to `Array.append`, `Array.pushLast`, `Array.slice`, `Bytes.slice`, `Bytes.fromUInt8s`, `Bytes.flatten [ a, b ]`, `getProven` or a measure. Its size is `Array.length` or `Bytes.length` of it."
           )
     RefinementSequenceArguments region prefix name count ->
       Report.Report "SEQUENCE FUNCTION'S ARGUMENTS" region [] $
@@ -892,6 +896,17 @@ toReport source err =
               "This refinement calls `" ++ Name.toChars prefix ++ "." ++ Name.toChars name ++ "` with " ++ (if count == 1 then "other than one argument" else "other than " ++ show count ++ " arguments") ++ ":",
             D.reflow $
               "It takes " ++ (if count == 1 then "one" else show count) ++ ", as code calls it: each an integer term where its annotation takes a number, and a sequence, a name of a `Bytes` or an `Array` of integers or another such call, where it takes one."
+          )
+    RefinementFlattenArguments region prefix ->
+      Report.Report "SEQUENCE FUNCTION'S ARGUMENTS" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement calls `" ++ Name.toChars prefix ++ ".flatten` with other than an array of two:",
+            D.reflow $
+              "In a refinement it joins two `Bytes`, each a name or another such call, in an array written in place: `" ++ Name.toChars prefix ++ ".flatten [ a, b ]`."
           )
     RefinementNonlinear region ->
       Report.Report "NONLINEAR REFINEMENT" region [] $
