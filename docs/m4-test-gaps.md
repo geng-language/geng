@@ -1,0 +1,209 @@
+# What 0.1.1's fixes say the gates miss
+
+Status: **survey, 2026-12-27, on gmktec7.** Nothing here is built. §TG3's
+proposals wait for Gilbert's answers. No decision is numbered yet.
+
+Gilbert, after 0.1.1 was released (`releasing.md` §RL23 on `0.1_fixes`):
+look at each bug fixed for it, work out how development missed it, and
+recommend tests for `main` that would flush out more like it, the compiler's
+above all. He is worried there are more. §TG1 goes through the bugs, §TG2
+says what they have in common, §TG3 proposes tests, §TG4 an order, and §TG5
+answers the worry.
+
+## TG1 · The bugs, and how each got past the gates
+
+There are twelve. Ten groups were fixed on the branch (§RL23 items 1 to 10).
+Two more turned up while 0.1.1 was being cut (item 11).
+
+| # | Bug | Where | Found by | Why no gate saw it |
+|---|---|---|---|---|
+| 1 | A name with a letter past the engine's Unicode stopped the JavaScript loading (Dgmk109) | JS backend | `main`'s move to Unicode 18 | Every JS run uses the harness's one Node.js, whose Unicode was the compiler's. The engines the notes promise (Node.js 20, Chrome 111, Firefox 119, Safari 16.4) were never run. |
+| 2 | A nested array literal became a statement per item in C: 126 s and 6 GB in clang (Dgmk114) | C backend, compile cost | writing `std/unicode` | `scaling` grows chosen shapes, and nesting literals is not one of them. The corpus's literals are small. |
+| 3 | Every minor collection read the whole weak list, 723,652 entries 11,390 times, 99.97% to no effect (Dnene197) | native runtime, cost | the self-hosted compiler's `drop` pass, on nene | No gate counts a collection's work. Corpus programs are short, and the cost needs a long deep walk. |
+| 4 | `erlc` warned "expression updates a literal" after inlining | BEAM emitter | puritty's `vt`, built for the BEAM | `suites.py` failed a build that `erlc` warned about, and `run.py` did not. The shape only exists after inlining, which a hand-written case seldom sets up. Failing on warnings found two more cases that warn. |
+| 5 | `.f` on a field holding a function crashed Core's lowering | Core lowering | the self-hosted compiler (`\|> .gen`) | One combination: an accessor whose field is a function, with Core's arrows flattening a curried one. No case wrote it. |
+| 6 | A generalized `let` whose value writes in place wrote twice, natively (Dgmk123) | `Core.Pass.Mono`, native | a TermUi property test against `vt`, failing only natively | Three features at once: generalization, writing in place, monomorphizing. JavaScript and the BEAM were right, so `run`'s comparison of targets would have flagged it, had any case had the shape. |
+| 7 | The backend died of SIGSEGV making a stable name (GHC #28003, Dgmk132) | the toolchain's runtime | one silent stop in a `suites` run on nene | It is rare: the report's program died in 51 of 2,000 runs. The build stopped with no message, and one failed build reads as a flake. |
+| 8 | `geng package diff` compared no instances and no classes, so a lost `Eq` was a PATCH (Dgmk133) | package commands | nene, porting the commands | `packaging.md` K4 says the commands compare a type's instances. No case was written from that sentence. |
+| 9 | Five faults of the package commands (Dgmk134) | package commands | nene, porting the commands | `validate` and `make` reach a verdict by two paths. `bump` never asked what was published. Messages named `geng bump` and `geng diff`, which do not exist. Two commands at once shared one temporary file. A JSON writer did not escape control characters. |
+| 10 | Four faults of the front end (Dgmk135) | front end | nene, porting the commands | No case is built with `--sourcemaps` and has its map read back: `coverage.py` builds with maps, and nothing compares `sourcesContent` with the source. The exposed-module check covered a missing module, not a dependency's. The text for an executable with no `main` was the HTML one, and only the HTML kind had a case. |
+| 11 | `bootstrap.js` gave a standard dependency the range `0.1.1 <= v`, where the front end gives `0.1.0 <= v` | the first build's script | cutting 0.1.1 | The two ways of writing that range agree at x.y.0. Every gate had only ever run at 0.1.0. |
+| 12 | Two hard-coded `0.1.0`s: core's `Geng.version`, and the simulated install's cache path | core, the simulation gate | cutting 0.1.1 | Same as 11: the version never changed under the gates. |
+
+## TG2 · What they have in common
+
+- **No gate found any of them.** Most were found on nene's `compiler`
+  branch, the port of the compiler to Geng:
+  - 3 and 5 by the self-hosted compiler, the largest Geng program;
+  - 7 in a `suites` run there;
+  - 8 to 10 by porting the package commands, which meant reading every
+    command's code line by line. Three were found by other real programs:
+  puritty's `vt`, TermUi and `std/unicode` (2, 4, 6). One came from a
+  language change (1), and two from cutting the release (11, 12).
+- **The corpus tests one feature at a time, and the bugs are in
+  combinations or at scale.** Bugs 4, 5 and 6 are combinations; bugs 2 and 3
+  only appear at scale. The 326 accept cases are each written by hand to
+  show one thing.
+- **For the combinations, the gates had the oracle and lacked the input.**
+  Every case runs on every target, and the targets must agree. Bugs 5 and 6
+  break that agreement or crash, and bug 4 fails `geng-beam` now. Any program
+  with the shape would have been caught. So the cheapest new tests are new
+  *programs* fed to the comparison that already exists.
+- **Two implementations of one rule drifted, and nothing compared them.**
+  `validate` and `make` disagreed (9), `bootstrap.js` and the front end (11),
+  and `run.py` and `suites.py` on warnings (4).
+- **The environment was held at one value.** One Node.js (1), one version
+  number (11, 12), and thread schedules that seldom hit the race (7).
+- **Some sentences of the spec had no case.** Packaging K4 (8) said the
+  commands compare instances, and none did.
+
+## TG3 · Proposed tests for `main`
+
+Each proposal names the bugs above it would have found.
+
+**P1 · A generator of well-typed programs, run on every target (5, 6, and
+likely 4).** The largest proposal, and the one that grows with the language.
+- Generate Geng programs typed by construction, from a grammar that knows
+  the types: records, extensible ones too, accessors, constructors used as
+  values, partial application, `let` that generalizes, `when`, closures,
+  `Array` builders and the operations that write in place, classes and
+  instances. Each program prints a deterministic answer.
+- The oracle is three checks: every target gives the same answer (`geng-hs`,
+  `geng-js`, `geng-beam`, `geng-c`, `geng-c-gc` under stress, and
+  `--optimize`), the compiler never crashes, and `Core.Lint` passes after
+  every pass.
+- A failure is shrunk (`std/test` already has `Fuzz` and `Simplify`) and
+  becomes a corpus case.
+- Pairs of features are listed and weighted, so that every pair appears
+  together, since that is where 4 to 6 were.
+- As a gate: a fixed set of seeds inside `run`'s time, and a long run on new
+  seeds, as `fmt-fuzz` is.
+- Like any milestone piece, it starts as a survey: of the generators other
+  compilers use (Csmith's kind, QuickCheck's for typed lambda calculi), and
+  of what a generated Geng program can and cannot hold.
+
+**P2 · Each expression form at each type shape (5, directly).** P1's
+cheapest slice, and buildable now.
+- The forms: an accessor, a constructor used as a value, an operator
+  section, a record update, a partially applied function, `|>` and `<|`.
+- The type shapes: `Int`, a function of one argument and of two, a record,
+  an extensible record, a type variable, `Maybe` of a function, and a nested
+  record.
+- The cases are generated, then held by `run` and `core-golden`.
+
+**P3 · Real programs as gates, on every target (in practice 2 to 6).**
+- `suites.py` holds some already. The big ones (puritty's `vt`, TermUi,
+  `std/unicode`) should be built on every target with and without
+  `--optimize`, and their tests compared.
+- Once the `compiler` branch merges, the strongest oracle there is becomes
+  possible: compile the standard library and the corpus with the
+  self-hosted front end and with the Haskell one, and compare their Core.
+
+**P4 · One warning policy for every tool and every harness (4).**
+- emitted C already builds with `-Werror` in `run`.
+- Write the policy down in `harness/README.md`. It covers `erlc`, the C
+  compiler, Node.js's warnings on standard error, and the backend's.
+- Add a check that `run.py`, `suites.py` and `release/gate.sh` apply the
+  same set.
+
+**P5 · The oldest engines the notes promise (1).**
+- Add a target that runs the JS corpus under Node.js 20, the floor the notes
+  name. `0.1_fixes`'s `older-engine` flag does this for one case, under the
+  compiler's own pin.
+- On `main`, with Unicode 18, more letters are past Node.js 20's 15.1.
+- The browser floors, Chrome 111, Firefox 119 and Safari 16.4, are harder to
+  pin. Recording which versions Playwright ran is the least to do.
+
+**P6 · Cost cliffs: shapes from the grammar, and collection work (2, 3).**
+- `scaling` gains every literal and data form nested two and three deep: an
+  array of arrays, a record of arrays, an array of tuples, string tables. The
+  sizes run to 10⁴ and 10⁵, judged on compile time and memory as now.
+- Natively, a counting build reports the objects read per minor collection.
+  A deep-walk canary is held to a bound on those reads per live object, as
+  `canary/remembered-pinned` is held on memory.
+
+**P7 · Crashes found by repetition, and never taken for flakes (7).**
+- A stress gate builds `std/` and the big programs many times at once, with
+  every core. Any backend death by signal, or exit with no report, fails it.
+- Across every gate, `gates.py` reports an exit by signal (139, 134) as its
+  own kind of failure, so that it is never retried in silence.
+
+**P8 · Every normative sentence has a case (8).**
+- In `packaging.md` and the command help pages, each sentence that says what
+  a command does names the case that holds it.
+- A script lists the sentences that name none.
+
+**P9 · A semver oracle made of the compiler (8, 9's `bump`).**
+- Generate changes to a package's API: values, types, constructors,
+  instances, classes and parameters, each added, removed or changed.
+- Generate a consumer that uses every exposed thing every way it can: as a
+  `Dict` key, in a pattern, through an instance, by constructing it.
+- Then `geng package diff` must say MAJOR exactly when the consumer stops
+  building, and MINOR when the change only adds.
+
+**P10 · Two paths, one verdict (9's `validate`, 11).**
+- For every `refine` and `own` case set up as a package, `validate` refuses
+  exactly when `make` refuses.
+- `resolve` already compares `bootstrap.js` with the front end. P11 makes
+  that comparison happen at more than one version.
+
+**P11 · A version rehearsal (11, 12).**
+- A gate step sets the version to other values, such as 0.1.7 and 1.2.3, in
+  a scratch tree. Then it builds and runs `resolve`, `docs`, `simulation`
+  and `cache` there.
+- A check that the current version is written out only in a list of
+  allowed files.
+- Both bugs found while cutting 0.1.1 would have shown up here first.
+
+**P12 · Odd inputs everywhere, and every machine-readable output parsed
+strictly (9's JSON, 10's source map).**
+- A metamorphic pass over the accept cases rewrites identifiers, strings and
+  comments past ASCII, and adds control characters in comments, CRLF line
+  ends, tabs and a BOM. The program must behave the same.
+- Every machine-readable output must parse with a strict parser and keep the
+  source's text exactly: `--sourcemaps`, `--report=json`, `docs.json`, and
+  `geng doc`'s JSON.
+- At the least, build every case once with `--sourcemaps` and check the map.
+
+**P13 · Every command that writes, run twice at once (9's temporary
+file).**
+- `simulation` runs two installs at once already. Extend it to `make`,
+  `package validate`, `bump` and `diff`, `generate docs` and `cache clean`:
+  two at once in one project, under `geng simulate`'s every-path search.
+
+**P14 · The messages, by kind of build (10's two texts).**
+- For each refusal and each `--output` kind (JavaScript, HTML, executable,
+  library, BEAM application), a reject case.
+- A check that every `geng <command>` a message or help page names is a
+  command the command line knows.
+
+## TG4 · The order proposed
+
+By what each should find, against what it costs:
+
+1. **Cheap and certain, a day or less each:** P4, P11, P14's command-name
+   check, P12's strict parse of source maps and JSON, and P7's own class of
+   failure for a signal.
+2. **Days:** P2, P5's Node.js 20 target, P13 and P10.
+3. **Large, each a survey first:** P1, P9, P3's comparison of the two
+   compilers once the `compiler` branch merges, and P6.
+
+`main` does not have items 2 and 7 to 10 yet. They are fixed on the
+`compiler` branch, or only on `0.1_fixes`, and item 2 stays open in
+`open-items.md`. Until the `compiler` branch merges, `main` has those bugs.
+When it merges, check that their cases come with it.
+
+## TG5 · Are there more?
+
+Yes, very likely.
+- Twelve faults came to light in about a week of new uses, and no gate found
+  any of them. The first large program to reach an area found most.
+- More are most likely where real programs have reached least:
+  - the package commands (`validate`, `bump`, `diff`, `upgrade`);
+  - the BEAM after inlining;
+  - native writes in place under generalization;
+  - Windows;
+  - JSON outputs and source maps.
+- P1 and P3 are the two proposals whose reach grows by itself. P1 makes
+  combinations no one would write, and P3 brings real programs' scale. The
+  rest close the particular holes this release showed.
