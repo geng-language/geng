@@ -1,0 +1,129 @@
+module Watching exposing (main)
+
+{-| What a recursive watch says of each change below a directory (geng-lang
+`docs/m4-self-host.md` §SH82). What one change is told as is a set: a system
+may tell a write once or twice.
+-}
+
+import Bytes
+import Console
+import FileSystem exposing (Error, Permission)
+import FileSystem.Path as Path exposing (Path)
+import Process
+import Set
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+p : String -> Path
+p =
+    Path.fromPosixString
+
+
+name : FileSystem.WatchEvent -> String
+name event =
+    when event is
+        FileSystem.Changed path ->
+            "changed:" ++ (Maybe.map Path.toPosixString path |> Maybe.withDefault "?")
+
+        FileSystem.Moved path ->
+            "moved:" ++ (Maybe.map Path.toPosixString path |> Maybe.withDefault "?")
+
+
+{-| What arrives until nothing has for a while. -}
+drain : Source String -> Array String -> Task x (Array String)
+drain events seen =
+    Task.race
+        (Source.next events)
+        [ Process.sleep 250 |> Task.map (\_ -> Nothing) ]
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just event ->
+                        drain events (Array.pushLast event seen)
+
+                    Nothing ->
+                        Task.succeed (Set.fromArray seen |> Set.toArray)
+            )
+
+
+steps : Permission -> Array { does : String, run : Task Error Path }
+steps fs =
+    let
+        write to =
+            { does = "write " ++ to, run = FileSystem.writeFile fs (Bytes.fromString "text") (p to) }
+
+        mkdir at =
+            { does = "mkdir " ++ at, run = FileSystem.makeDirectory fs { recursive = False } (p at) }
+
+        mv from to =
+            { does = "mv " ++ from ++ " " ++ to, run = FileSystem.move fs (p to) (p from) }
+
+        rm at =
+            { does = "rm " ++ at, run = FileSystem.remove fs { recursive = False } (p at) }
+    in
+    [ write "w/a"
+    , write "w/a"
+    , write "w/old/b"
+    , write "w/old/deep/c"
+    , mkdir "w/new"
+    , write "w/new/d"
+    , mkdir "w/new/er"
+    , write "w/new/er/e"
+    , write "outside"
+    , mv "outside" "w/a"
+    , write "outside"
+    , mv "outside" "w/a"
+    , write "w/a"
+    , mv "w/new/d" "w/old/d"
+    , mv "w/old" "w/older"
+    , write "w/older/b"
+    , write "w/older/deep/c"
+    , rm "w/new/er/e"
+    , { does = "rm -r w/older", run = FileSystem.remove fs { recursive = True } (p "w/older") }
+    , mkdir "w/older"
+    , write "w/older/again"
+    , write "elsewhere"
+    ]
+
+
+{-| When a directory goes, node also tells of each file that was in it, and of
+the directory as if it were in itself. The native host tells of the directory.
+-}
+told : String -> Array String -> Array String
+told does seen =
+    if does == "mv w/old w/older" || String.startsWith "rm -r" does then
+        Array.keepIf (\event -> not (String.contains "/" event)) seen
+
+    else
+        seen
+
+
+runAll : Source String -> Array { does : String, run : Task Error Path } -> Task Error {}
+runAll events all =
+    when Array.popFirst all is
+        Nothing ->
+            Task.succeed {}
+
+        Just { first, rest } ->
+            first.run
+                |> Task.andThen (\_ -> drain events [])
+                |> Task.andThen (\seen -> Console.write (first.does ++ " => " ++ String.join " " (told first.does seen) ++ "\n"))
+                |> Task.andThen (\_ -> runAll events rest)
+
+
+watching : Permission -> Task Error {}
+watching fs =
+    Task.await Source.new <| \events ->
+    Task.await (FileSystem.makeDirectory fs { recursive = True } (p "w/old/deep")) <| \_ ->
+    Task.await (FileSystem.watchRecursive fs events name (p "w")) <| \watcher ->
+    Task.await (runAll events (steps fs)) <| \_ ->
+    Task.await (FileSystem.unwatch watcher) <| \_ ->
+    Task.await (runAll events [ { does = "unwatched", run = FileSystem.writeFile fs (Bytes.fromString "x") (p "w/a") } ]) <| \_ ->
+        FileSystem.watchRecursive fs events name (p "none") |> Task.map (\_ -> {})
+
+
+main : Task Never {}
+main =
+    Task.await FileSystem.initialize <| \fs ->
+        watching fs |> Task.onError (\e -> Console.write (FileSystem.errorToString e ++ "\n"))

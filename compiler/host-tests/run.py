@@ -11,6 +11,7 @@ natively, where it gets `compiler/native`'s, and has to write the same text.
 import os
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -27,7 +28,30 @@ def output(host: str, program: str) -> bytes:
                            cwd=where, env=env, capture_output=True, text=True)
     if built.returncode != 0:
         sys.exit(f"{program} does not build for {host}:\n{built.stdout}{built.stderr}")
-    return subprocess.run([str(out)], cwd=where, capture_output=True, check=True).stdout
+    with tempfile.TemporaryDirectory(prefix="geng-host-") as made:
+        prepare(Path(made))
+        ran = subprocess.run([str(out)], cwd=made, capture_output=True, timeout=60)
+        for shut in ("shut", "locked"):
+            (Path(made) / shut).chmod(0o700)
+    if ran.returncode != 0:
+        sys.exit(f"{program} ended with {ran.returncode} on {host}:\n{ran.stderr.decode(errors='replace')}")
+    return ran.stdout.replace(made.encode(), b"{HERE}")
+
+
+def prepare(made: Path) -> None:
+    """What a program finds in the directory it runs in that it cannot make
+    itself: links, a script, and what its user may not open."""
+    links = made / "links"
+    links.mkdir()
+    (links / "file").symlink_to("../script")
+    (links / "dir").symlink_to("../e")
+    (links / "broken").symlink_to("nowhere")
+    (links / "loop").symlink_to("loop")
+    (made / "script").write_text("#!/bin/sh\n")
+    (made / "script").chmod(0o755)
+    (made / "locked").write_text("")
+    (made / "locked").chmod(0)
+    (made / "shut").mkdir(mode=0)
 
 
 def main() -> int:

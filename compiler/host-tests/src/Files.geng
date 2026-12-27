@@ -1,0 +1,310 @@
+module Files exposing (main)
+
+{-| What the command line does with files, done and refused, each step's answer
+written (geng-lang `docs/m4-self-host.md` §SH82). `run.py` gives it an empty
+directory to run in.
+-}
+
+import Bytes
+import Console
+import FileSystem exposing (AccessPermission(..), Error, Permission)
+import FileSystem.Path as Path exposing (Path)
+import Task exposing (Task)
+
+
+type alias Step =
+    { name : String, run : Permission -> Task Error String }
+
+
+p : String -> Path
+p =
+    Path.fromPosixString
+
+
+path : Path -> String
+path =
+    Path.toPosixString
+
+
+entries : Array { path : Path, entityType : FileSystem.EntityType } -> String
+entries all =
+    Array.map (\e -> path e.path ++ kind e.entityType) all |> String.join " "
+
+
+kind : FileSystem.EntityType -> String
+kind t =
+    if t == FileSystem.File then
+        ""
+
+    else if t == FileSystem.Directory then
+        "/"
+
+    else if t == FileSystem.Symlink then
+        "@"
+
+    else
+        "?"
+
+
+step : String -> (Permission -> Task Error String) -> Step
+step name run =
+    { name = name, run = run }
+
+
+write : String -> String -> Step
+write name to =
+    step ("write " ++ to) (\fs -> FileSystem.writeFile fs (Bytes.fromString name) (p to) |> Task.map path)
+
+
+append : String -> String -> Step
+append name to =
+    step ("append " ++ to) (\fs -> FileSystem.appendToFile fs (Bytes.fromString name) (p to) |> Task.map path)
+
+
+read : String -> Step
+read from =
+    step ("read " ++ from) (\fs -> FileSystem.readFile fs (p from) |> Task.map (\b -> Bytes.toString b |> Maybe.withDefault "not text"))
+
+
+mkdir : Bool -> String -> Step
+mkdir recursive at =
+    step ("mkdir " ++ at) (\fs -> FileSystem.makeDirectory fs { recursive = recursive } (p at) |> Task.map path)
+
+
+rm : Bool -> String -> Step
+rm recursive at =
+    step ("rm " ++ at) (\fs -> FileSystem.remove fs { recursive = recursive } (p at) |> Task.map path)
+
+
+ls : String -> Step
+ls at =
+    step ("ls " ++ at) (\fs -> FileSystem.listDirectory fs (p at) |> Task.map entries)
+
+
+mv : String -> String -> Step
+mv from to =
+    step ("mv " ++ from ++ " " ++ to) (\fs -> FileSystem.move fs (p to) (p from) |> Task.map path)
+
+
+cp : String -> String -> Step
+cp from to =
+    step ("cp " ++ from ++ " " ++ to) (\fs -> FileSystem.copyFile fs (p to) (p from) |> Task.map path)
+
+
+real : String -> Step
+real at =
+    step ("real " ++ at) (\fs -> FileSystem.realPath fs (p at) |> Task.map path)
+
+
+access : Array AccessPermission -> String -> Step
+access asked at =
+    step ("access " ++ String.fromInt (Array.length asked) ++ " " ++ at) (\fs -> FileSystem.checkAccess fs asked (p at) |> Task.map path)
+
+
+stat : Bool -> String -> Step
+stat resolve at =
+    step ("stat " ++ at)
+        (\fs ->
+            FileSystem.metadata fs { resolveLink = resolve } (p at)
+                |> Task.map
+                    (\m ->
+                        kind m.entityType
+                            ++ (if m.entityType == FileSystem.File then
+                                    String.fromInt64 m.byteSize
+
+                                else
+                                    ""
+                               )
+                    )
+        )
+
+
+steps : Array Step
+steps =
+    [ write "one" "a.txt"
+    , write "two" "a.txt"
+    , append "+three" "a.txt"
+    , append "new" "b.txt"
+    , read "a.txt"
+    , read "b.txt"
+    , read "none"
+    , read "none/x"
+    , read "a.txt/x"
+    , read "."
+    , read "/"
+    , read ""
+    , write "x" "."
+    , write "x" "none/x"
+    , write "x" "a.txt/x"
+    , append "x" "none/x"
+    , append "x" "."
+    , write "" "empty"
+    , read "empty"
+    , read "/proc/self/mem"
+    , write "x" "/proc/version"
+    , write "x" "/dev/full"
+    , append "x" "/dev/full"
+    , read "/dev/null"
+    , mkdir False "d"
+    , mkdir False "d"
+    , mkdir False "a.txt"
+    , mkdir False "none/d"
+    , mkdir False "a.txt/d"
+    , mkdir True "d"
+    , mkdir True "e/f/g"
+    , mkdir True "a.txt"
+    , mkdir True "a.txt/x/y"
+    , mkdir False "/proc/x"
+    , write "x" "e/f/x"
+    , write "x" "e/f/.hidden"
+    , write "x" "e/f/Zed"
+    , write "x" "e/f/é.tar.gz"
+    , write "x" "e/f/a b"
+    , ls "."
+    , ls "e/f"
+    , ls "d"
+    , ls "none"
+    , ls "a.txt"
+    , ls "a.txt/x"
+    , ls "links"
+    , stat True "a.txt"
+    , stat True "d"
+    , stat True "none"
+    , stat False "none"
+    , stat True "a.txt/x"
+    , stat True "links/file"
+    , stat False "links/file"
+    , stat True "links/dir"
+    , stat True "links/broken"
+    , stat False "links/broken"
+    , stat True "links/loop"
+    , stat True "/dev/null"
+    , access [] "a.txt"
+    , access [ Read ] "a.txt"
+    , access [ Read, Write ] "a.txt"
+    , access [ Execute ] "a.txt"
+    , access [ Execute ] "script"
+    , access [ Execute ] "d"
+    , access [] "none"
+    , access [] "a.txt/x"
+    , access [] "links/broken"
+    , access [ Write ] "/etc/passwd"
+    , access [ Read, Write, Execute ] "locked"
+    , read "locked"
+    , write "x" "locked"
+    , ls "shut"
+    , write "x" "shut/x"
+    , mkdir False "shut/x"
+    , rm False "shut/x"
+    , real "a.txt"
+    , real "."
+    , real ""
+    , real "e/../e/f/./x"
+    , real "none"
+    , real "none/x/y"
+    , real "e/none/y"
+    , real "a.txt/x"
+    , real "links/file"
+    , real "links/dir/f"
+    , real "links/broken"
+    , real "links/dir/none"
+    , real "links/loop"
+    , real "/"
+    , real "/none/x"
+    , cp "a.txt" "copy.txt"
+    , read "copy.txt"
+    , cp "script" "a.txt"
+    , access [ Execute ] "a.txt"
+    , read "a.txt"
+    , cp "copy.txt" "script"
+    , access [ Execute ] "script"
+    , cp "none" "copy2"
+    , cp "none" "copy.txt"
+    , cp "copy.txt" "none/x"
+    , cp "copy.txt" "d"
+    , cp "d" "copy2"
+    , mv "copy.txt" "moved.txt"
+    , read "copy.txt"
+    , read "moved.txt"
+    , mv "moved.txt" "b.txt"
+    , read "b.txt"
+    , mv "none" "x"
+    , mv "b.txt" "none/x"
+    , mv "b.txt" "d"
+    , mv "d" "b.txt"
+    , mv "e" "e/inside"
+    , mv "d" "e/moved"
+    , mv "d" "e/f"
+    , rm False "b.txt"
+    , rm False "b.txt"
+    , rm False "e"
+    , rm False "a.txt/x"
+    , rm False "links/broken"
+    , rm True "links/dir"
+    , rm True "links"
+    , ls "e"
+    , rm True "e"
+    , rm True "e"
+    , rm True "empty"
+    , rm True "none/x"
+    , rm False "/proc/version"
+    , ls "."
+    ]
+
+
+shown : Step -> Result Error String -> String
+shown s result =
+    s.name
+        ++ " => "
+        ++ (when result is
+                Ok answer ->
+                    "ok " ++ answer
+
+                Err e ->
+                    "ERR "
+                        ++ path (FileSystem.errorPath e)
+                        ++ " | "
+                        ++ FileSystem.errorToString e
+                        ++ (if FileSystem.errorIsNoSuchFileOrDirectory e then
+                                " (missing)"
+
+                            else
+                                ""
+                           )
+           )
+
+
+runAll : Permission -> Array Step -> Task Never {}
+runAll fs all =
+    when Array.popFirst all is
+        Nothing ->
+            Task.succeed {}
+
+        Just { first, rest } ->
+            first.run fs
+                |> Task.map Ok
+                |> Task.onError (\e -> Task.succeed (Err e))
+                |> Task.andThen (\result -> Console.write (shown first result ++ "\n"))
+                |> Task.andThen (\_ -> runAll fs rest)
+
+
+temporary : Permission -> Task Never {}
+temporary fs =
+    FileSystem.makeTempDirectory fs "host-test-"
+        |> Task.andThen
+            (\made ->
+                FileSystem.listDirectory fs made
+                    |> Task.andThen (\inside -> FileSystem.remove fs { recursive = True } made |> Task.map (\_ -> "ok " ++ path { made | filename = String.dropLast 6 made.filename } ++ entries inside))
+            )
+        |> Task.onError (\e -> Task.succeed ("ERR " ++ FileSystem.errorToString e))
+        |> Task.andThen (\said -> Console.write ("temporary => " ++ said ++ "\n"))
+
+
+main : Task Never {}
+main =
+    Task.await FileSystem.initialize <| \fs ->
+    Task.await (runAll fs steps) <| \_ ->
+    Task.await (temporary fs) <| \_ ->
+    Task.await (FileSystem.homeDirectory fs) <| \home ->
+    Task.await (FileSystem.currentWorkingDirectory fs) <| \here ->
+        Console.write ("home " ++ path home ++ "\nhere " ++ path here ++ "\n")
