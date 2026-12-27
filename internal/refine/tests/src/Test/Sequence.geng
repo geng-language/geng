@@ -162,6 +162,28 @@ suites =
                     []
                     (holdsS True)
                 ]
+            , group "get's answer (m4-lemmas.md LM44)"
+                [ proves "Array.get's Just at an index not negative is the element there"
+                    [ got True ]
+                    [ "a" ]
+                    (ReadIs { seq = "a", index = v "i", value = v "u", range = [ F.eq (v "t") (n 0), F.le (n 0) (v "i") ] })
+                , refutes "Array.get's Just at a negative index says nothing of the read there"
+                    [ got True ]
+                    [ "a" ]
+                    (ReadIs { seq = "a", index = v "i", value = v "u", range = [ F.eq (v "t") (n 0), F.lt (v "i") (n 0) ] })
+                , atomProves "get's Just is an index below the length"
+                    [ got True ]
+                    [ F.eq (v "t") (n 0) ]
+                    (F.any [ F.lt (v "i") (len "a"), F.eq (Lin.variable (S.readAtom "a" (v "i"))) (n 0) ])
+                , atomRefutes "Array.get's Just may be at a negative index, which counts from the end"
+                    [ got True ]
+                    [ F.eq (v "t") (n 0) ]
+                    (F.any [ F.le (n 0) (v "i"), F.eq (Lin.variable (S.readAtom "a" (v "i"))) (n 0) ])
+                , atomProves "Bytes.get's Just is at an index not negative"
+                    [ got False ]
+                    [ F.eq (v "t") (n 0) ]
+                    (F.any [ F.le (n 0) (v "i"), F.eq (Lin.variable (S.readAtom "a" (v "i"))) (n 0) ])
+                ]
             , group "the reads' bounds"
                 [ pure "a chain within readDepth is reached whole" <| \_ ->
                     Expect.equal True (S.lemmas len (chain S.readDepth) [ { seq = "s0", index = v "i" } ]).complete
@@ -288,6 +310,13 @@ unproved name defs seqs goal =
 
             _ ->
                 Expect.pass
+
+
+{-| `get i a`'s answer `t`, whose tag for `Just` is 0 and payload `u`;
+`fromEnd` as `Array.get`'s, a negative index counting from the end. -}
+got : Bool -> Def
+got fromEnd =
+    Got { seq = "a", index = v "i", tag = v "t", just = 0, payload = v "u", fromEnd = fromEnd }
 
 
 {-| A chain of pushes longer than `readDepth` reaches past it: what it

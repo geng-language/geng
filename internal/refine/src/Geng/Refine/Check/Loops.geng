@@ -476,7 +476,17 @@ candidates probed key params captured =
                             else
                                 []
                     in
-                    each ++ together ++ prefixes t
+                    each
+                        ++ together
+                        -- one sequence candidate a fold: two, assumed
+                        -- together, read each other without end
+                        ++ (when contents t is
+                                [] ->
+                                    prefixes t
+
+                                offered ->
+                                    offered
+                           )
 
                 Nothing ->
                     []
@@ -526,6 +536,189 @@ candidates probed key params captured =
 
                 _ ->
                     []
+
+        -- what the accumulator has made so far, a prefix of a sequence the
+        -- loop reads around it (`m4-lemmas.md` §LM44): each array a measure
+        -- folds to a sequence, by that measure, then each other array, a
+        -- `Bytes`'s by `Bytes.fromUInt8s`, appended in order, the same as
+        -- that sequence's first `the turns` elements, as `runsOf` keeps of
+        -- the bytes it reads by a range's indices; offered only where such a
+        -- measure of the accumulator is met
+        contents t =
+            let
+                shown k =
+                    paramKeys
+                        |> Array.findFirst (\pk -> k == pk.key || String.startsWith (pk.key ++ ".") k)
+                        |> Maybe.map (\found -> found.value.name ++ String.dropFirst (String.count found.value.key) k)
+                        |> Maybe.withDefault k
+
+                direct k =
+                    Array.any (\pk -> k == pk.key || (String.startsWith (pk.key ++ ".") k && Basics.not (String.contains "." (String.dropFirst (String.count pk.key + 1) k)))) paramKeys
+
+                -- each sequence measure's length the body defines, of a
+                -- parameter's array or a record parameter's array field
+                -- each sequence a measure folds a parameter's array to, or a
+                -- record parameter's array field, that the body defined or
+                -- learned of: by its length, or by an equality it is in
+                measured =
+                    let
+                        ofLength atom =
+                            when String.split " " atom is
+                                [ m, k ] ->
+                                    if m == "Bytes.length" || m == "Array.length" then
+                                        [ { bytes = m == "Bytes.length", key = k } ]
+
+                                    else
+                                        []
+
+                                _ ->
+                                    []
+
+                        ofSame atom =
+                            when Atom.seqSameParts atom is
+                                Just parts ->
+                                    [ parts.left, parts.right ]
+                                        |> Array.mapAndKeepJust
+                                            (\name ->
+                                                when Atom.seqOf name is
+                                                    Just (Atom.SeqNamed n) ->
+                                                        Just { bytes = n.bytes, key = n.key }
+
+                                                    _ ->
+                                                        Nothing
+                                            )
+
+                                Nothing ->
+                                    []
+
+                        atoms =
+                            Dict.keys probed.defined
+                                ++ Array.mapAndFlatten (\k -> F.atoms k.formula) probed.known
+                                ++ Array.mapAndFlatten (\d -> F.atoms d.formula) (Dict.values probed.defined)
+                    in
+                    atoms
+                        |> Array.mapAndFlatten (\atom -> ofLength atom ++ ofSame atom)
+                        |> Array.foldl (\found acc -> Dict.set found.key found.bytes acc) Dict.empty
+                        |> Dict.foldl
+                            (\k bytes acc ->
+                                when Atom.foldAtomParts k is
+                                    Just parts ->
+                                        if direct parts.key then
+                                            Array.pushLast
+                                                { bytes = bytes
+                                                , seq = Atom.seqName (Atom.SeqNamed { bytes = bytes, key = k })
+                                                , of_ = parts.key
+                                                , name = (String.split "." parts.measure |> Array.last |> Maybe.withDefault parts.measure) ++ " " ++ shown parts.key
+                                                }
+                                                acc
+
+                                        else
+                                            acc
+
+                                    Nothing ->
+                                        acc
+                            )
+                            []
+
+                held =
+                    Array.keepIf .param containers ++ recordFields
+
+                terms bytes =
+                    let
+                        byMeasure =
+                            measured |> Array.keepIf (\m -> m.bytes == bytes)
+
+                        ownBytes =
+                            if bytes then
+                                held
+                                    |> Array.keepIf (\c -> Dict.get c.key probed.measures == Just "Bytes.length")
+                                    |> Array.map (\c -> { seq = Atom.seqName (Atom.SeqNamed { bytes = True, key = c.key }), name = shown c.key })
+
+                            else
+                                []
+
+                        arrays =
+                            held
+                                |> Array.keepIf (\c -> Dict.get c.key probed.measures == Just "Array.length" && Basics.not (Array.any (\m -> m.of_ == c.key) measured))
+                                |> Array.map
+                                    (\c ->
+                                        let
+                                            whole =
+                                                Atom.seqName (Atom.SeqNamed { bytes = False, key = c.key })
+                                        in
+                                        if bytes then
+                                            { seq = Atom.seqName (Atom.SeqOf { from = whole }), name = "Bytes.fromUInt8s " ++ shown c.key }
+
+                                        else
+                                            { seq = whole, name = shown c.key }
+                                    )
+                    in
+                    Array.map (\m -> { seq = m.seq, name = m.name }) byMeasure ++ ownBytes ++ arrays
+
+                together bytes parts =
+                    when Array.popFirst parts is
+                        Just { first, rest } ->
+                            if Array.isEmpty rest then
+                                Just first
+
+                            else
+                                Just
+                                    { seq = Array.foldl (\p acc -> Atom.seqName (Atom.SeqAppend { left = acc, right = p.seq })) first.seq rest
+                                    , name =
+                                        if bytes then
+                                            "Bytes.flatten [ " ++ String.join ", " (Array.map .name parts) ++ " ]"
+
+                                        else
+                                            String.join " ++ " (Array.map .name parts)
+                                    }
+
+                        Nothing ->
+                            Nothing
+            in
+            if Array.isEmpty measured then
+                []
+
+            else
+                tagged
+                    |> Array.keepIf (\v -> Basics.not v.param && v.name /= Table.theFoldedValue)
+                    |> Array.mapAndKeepJust
+                        (\v ->
+                            when v.value is
+                                VContainer k ->
+                                    when Dict.get k probed.measures is
+                                        Just "Bytes.length" ->
+                                            Just { key = k, name = v.name, bytes = True }
+
+                                        Just "Array.length" ->
+                                            Just { key = k, name = v.name, bytes = False }
+
+                                        _ ->
+                                            Nothing
+
+                                _ ->
+                                    Nothing
+                        )
+                    |> Array.mapAndKeepJust
+                        (\target ->
+                            together target.bytes (terms target.bytes)
+                                |> Maybe.map
+                                    (\made ->
+                                        let
+                                            prefix =
+                                                Atom.seqName (Atom.SeqSlice { bytes = target.bytes, lo = Lin.fromInt 0, hi = t.lin, from = Atom.seqName (Atom.SeqNamed { bytes = target.bytes, key = target.key }) })
+
+                                            slice =
+                                                if target.bytes then
+                                                    "Bytes.slice"
+
+                                                else
+                                                    "Array.slice"
+                                        in
+                                        { formula = F.eq (Lin.variable (Atom.seqSame made.seq prefix)) (Lin.fromInt 1)
+                                        , text = made.name ++ " == " ++ slice ++ " 0 (" ++ t.name ++ ") " ++ target.name
+                                        }
+                                    )
+                        )
 
         zero =
             Lin.fromInt 0

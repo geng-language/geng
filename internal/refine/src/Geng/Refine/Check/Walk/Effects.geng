@@ -26,7 +26,7 @@ import Geng.Refine.Check.Facts exposing (enter, factOf, headOf, knowHere, spanTe
 import Geng.Refine.Check.Invariants exposing (foldPushed)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Kind(..), Operation(..), State, Value(..), evalWith)
-import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, elementTypeOf, elementsAs, foldMeasuresOf, intKeyFor, keysOf, knowElements, nameTag, recordElementsAs, recordFormula)
+import Geng.Refine.Check.Values exposing (containerKey, containerOrInt, elementAtom, elementTypeOf, elementsAs, foldMeasuresOf, intKeyFor, keysOf, knowElements, lazyValue, nameTag, recordElementsAs, recordFormula)
 import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, argumentMembers, bindFresh, readElement, walkMade)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
@@ -122,6 +122,12 @@ sequenceMade e args result state =
                                 { package = "core", m = "Array", f = "pushFirst" } ->
                                     Maybe.map3 (\made onto value -> Sequence.PushedFirst { made = made, onto = onto, value = value }) (named False result) (named False a1) (int a0)
 
+                                -- each element its index past `lo`, so that a
+                                -- fold over a range reads its turn's index
+                                -- (`m4-lemmas.md` §LM44)
+                                { package = "core", m = "Array", f = "range" } ->
+                                    Maybe.map2 (\made lo -> Sequence.Ranged { made = made, lo = lo }) (named False result) (int a0)
+
                                 { package = "core", m = "Array", f = "append" } ->
                                     Maybe.map3 (\made left right -> Sequence.Appended { made = made, left = left, right = right }) (named False result) (named False a0) (named False a1)
 
@@ -160,13 +166,38 @@ sequenceMade e args result state =
 
                 _ ->
                     Nothing
+
+        -- `get i s`'s answer, as `Sequence.Got` says it: a definition of
+        -- `s`, so that only a question that reaches `s`'s elements asks it
+        -- (`m4-lemmas.md` §LM44)
+        got st =
+            when { node = e.node, args = args, result = result, type_ = e.type_ } is
+                { node = EApp app, args = [ VInt i, from ], result = VCustom c, type_ = Core.TCon { args = [ element ] } } ->
+                    when (headOf app.fn).fn.node is
+                        EGlobal q ->
+                            if q.home.package == "core" && q.name == "get" && (q.home.module_ == "Array" || q.home.module_ == "Bytes") then
+                                when { seq = named (q.home.module_ == "Bytes") from, payload = lazyValue (c.key ++ ".Just.0") element } is
+                                    { seq = Just seq, payload = VInt payload } ->
+                                        { st | sequenceDefs = Array.pushLast (Sequence.Got { seq = seq, index = i, tag = c.tag, just = justTag, payload = payload, fromEnd = q.home.module_ == "Array" }) st.sequenceDefs }
+
+                                    _ ->
+                                        st
+
+                            else
+                                st
+
+                        _ ->
+                            st
+
+                _ ->
+                    st
     in
     when def is
         Just d ->
-            { state | sequenceDefs = Array.pushLast d state.sequenceDefs }
+            got { state | sequenceDefs = Array.pushLast d state.sequenceDefs }
 
         Nothing ->
-            state
+            got state
 
 
 {-| What `core`'s array functions do with elements, which no signature can

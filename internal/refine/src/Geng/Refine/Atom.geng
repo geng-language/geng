@@ -52,6 +52,7 @@ module Geng.Refine.Atom exposing
     , seqRewrite
     , seqSame
     , seqSameParts
+    , sequenceMeasureParts
     , sumKey
     , tagKey
     , unescapeAtom
@@ -72,7 +73,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 @docs encodeLin, decodeLin, escapeAtom, unescapeAtom, intArgument, keyArgument
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
 @docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
-@docs foldAtom, foldAtomParts, foldAtomRekeyed, foldOperands
+@docs foldAtom, foldAtomParts, foldAtomRekeyed, foldOperands, sequenceMeasureParts
 @docs Seq, seqName, seqOf, seqIsBytes, seqLength, seqRead, seqReadParts, seqSame, seqSameParts, seqOperands, seqAtomOperands, seqRewrite
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
@@ -1227,12 +1228,29 @@ which says whether the array is empty and so whether the measure is what its
 fold starts from (`m4-lemmas.md` §LM43). -}
 foldOperands : String -> Dict String {}
 foldOperands atom =
-    when foldAtomParts atom is
+    when Maybe.orElseLazy (\_ -> sequenceMeasureParts atom) (foldAtomParts atom) is
         Just parts ->
             Dict.singleton (measureKey "Array.length" parts.key) {}
 
         Nothing ->
             Dict.empty
+
+
+{-| The length of a fold measure's sequence (`m4-lemmas.md` §LM44),
+`Bytes.length u:…@k` or `Array.length u:…@k`, read back as the measure and
+the key of the array it folds. -}
+sequenceMeasureParts : String -> Maybe { measure : String, key : String }
+sequenceMeasureParts atom =
+    when String.split " " atom is
+        [ m, k ] ->
+            if m == "Bytes.length" || m == "Array.length" then
+                foldAtomParts k
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 {-| A sequence a predicate compares or reads (`m4-lemmas.md` §LM44,

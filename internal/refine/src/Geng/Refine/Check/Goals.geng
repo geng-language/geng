@@ -1086,11 +1086,64 @@ bounds: when not, a model of them need not be one of sequences. -}
 sequenceReach : Array Sequence.Def -> Array String -> { lemmas : Array Formula, complete : Bool }
 sequenceReach walked atoms =
     let
+        -- a `case`'s choice is an `Agree`, with no index of its own
+        -- (`m4-lemmas.md` §LM44)
+        agreed =
+            Array.foldl
+                (\d acc ->
+                    when d is
+                        Sequence.Agree p ->
+                            Dict.set p.atom {} acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                walked
+
         sames =
-            Array.mapAndKeepJust (\a -> Atom.seqSameParts a |> Maybe.map (\p -> { atom = a, left = p.left, right = p.right })) atoms
+            atoms
+                |> Array.keepIf (\a -> Basics.not (Dict.member a agreed))
+                |> Array.mapAndKeepJust (\a -> Atom.seqSameParts a |> Maybe.map (\p -> { atom = a, left = p.left, right = p.right }))
+
+        reached =
+            Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty atoms
+
+        -- a value the question reaches that is a read, a fold's element
+        -- that is what it folds at the turns (`m4-lemmas.md` §LM44)
+        readValues =
+            walked
+                |> Array.mapAndKeepJust
+                    (\d ->
+                        when d is
+                            Sequence.ReadAs p ->
+                                if Array.any (\v -> Dict.member v reached) (Lin.variables p.value) then
+                                    Just { seq = p.seq, index = p.index }
+
+                                else
+                                    Nothing
+
+                            Sequence.Got p ->
+                                if Array.any (\v -> Dict.member v reached) (Lin.variables p.payload ++ Lin.variables p.tag) then
+                                    Just { seq = p.seq, index = p.index }
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        -- only in a question about sequences already
+        asked =
+            Array.mapAndKeepJust Atom.seqReadParts atoms
 
         reads =
-            Array.mapAndKeepJust Atom.seqReadParts atoms
+            if Array.isEmpty sames && Array.isEmpty asked then
+                []
+
+            else
+                asked ++ readValues
     in
     if Array.isEmpty sames && Array.isEmpty reads then
         { lemmas = [], complete = True }
@@ -1127,7 +1180,7 @@ gatherFrom index { sums, defined, readers, measureDefs, sequenceDefs } goal =
                         |> Maybe.map (\l -> F.eq (Lin.variable key) l)
 
         opens a =
-            isSum a || isProduct a || isRemainder a || isJust (callParts a) || isJust (Atom.foldAtomParts a) || isSequenceAtom a || Dict.member a defined
+            isSum a || isProduct a || isRemainder a || isJust (callParts a) || isJust (Atom.foldAtomParts a) || isJust (Atom.sequenceMeasureParts a) || isSequenceAtom a || Dict.member a defined
 
         highGoal =
             Array.any (\a -> Array.length (factorsOf a) > 2) (F.atoms goal)
@@ -1284,7 +1337,7 @@ gatherFrom index { sums, defined, readers, measureDefs, sequenceDefs } goal =
                     in
                     grow withOpened
 
-        grown =
+        grownFirst =
             Dict.foldl (\_ h acc -> choosePart h acc)
                 (Dict.foldl (\_ h acc -> choosePart h acc)
                     (reachAll (Dict.keys (atomSet goal)) { reached = Dict.empty, chosen = Dict.empty, queue = [], kept = Dict.empty })
@@ -1293,8 +1346,72 @@ gatherFrom index { sums, defined, readers, measureDefs, sequenceDefs } goal =
                 index.known.tagged
                 |> grow
 
+        reachedAtoms g =
+            Dict.keys g.reached |> Array.keepIf (\a -> Basics.not (isMembersOf a))
+
+        -- the sequences' equalities the facts here hold
+        factSames =
+            (Dict.keys index.own.byAtom ++ Dict.keys index.known.byAtom)
+                |> Array.mapAndKeepJust (\a -> Atom.seqSameParts a |> Maybe.map (\p -> { atom = a, left = p.left, right = p.right }))
+
+        -- the sequences' lemmas name atoms the cone did not reach, the
+        -- length of an array a read passed through, a value read: the cone
+        -- grown from them as well, twice, so that what is known of them is
+        -- (`m4-lemmas.md` §LM44)
+        regrow n g =
+            if n <= 0 then
+                g
+
+            else
+                let
+                    -- not the reads, the witnesses and made lengths the
+                    -- lemmas name, which the lemmas give again
+                    named =
+                        sequenceLemmas sequenceDefs (reachedAtoms g)
+                            |> Array.mapAndFlatten F.atoms
+
+                    -- and a fact's equality of a sequence read, a refined
+                    -- call's `items r == …`, which the cone meets only by
+                    -- its own atom
+                    readSeqs =
+                        named
+                            |> Array.mapAndKeepJust (\a -> Atom.seqReadParts a |> Maybe.map .seq)
+                            |> Array.foldl (\s acc -> Dict.set s {} acc) Dict.empty
+
+                    equated =
+                        factSames
+                            |> Array.keepIf (\e -> Dict.member e.left readSeqs || Dict.member e.right readSeqs)
+                            |> Array.map .atom
+
+                    more =
+                        (named ++ equated)
+                            |> Array.keepIf (\a -> Basics.not (Dict.member a g.reached) && Atom.seqReadParts a == Nothing && Basics.not (String.startsWith "w[" a) && Basics.not (String.startsWith "len[" a))
+                in
+                if Array.isEmpty more then
+                    g
+
+                else
+                    regrow (n - 1) (reachAll more g |> grow)
+
+        grown =
+            regrow 2 grownFirst
+
+        -- a goal about sequences, its own atoms first, so that the reads
+        -- it asks are reached before the bounds run out on its facts'
+        -- (`m4-lemmas.md` §LM44)
         atoms =
-            Dict.keys grown.reached |> Array.keepIf (\a -> Basics.not (isMembersOf a))
+            let
+                reached =
+                    reachedAtoms grown
+
+                own =
+                    F.atoms goal
+            in
+            if Array.any isSequenceAtom own then
+                Array.keepIf (\a -> Dict.member a grown.reached) own ++ Array.keepIf (\a -> Basics.not (Array.member a own)) reached
+
+            else
+                reached
 
         -- a sum, or a power code wrote (§WR45), kept with the sums
         reachedSums =
@@ -1340,7 +1457,8 @@ gatherFrom index { sums, defined, readers, measureDefs, sequenceDefs } goal =
             ++ callLemmas atoms
             -- a fold measure of an empty array, what its fold starts from
             -- (`m4-lemmas.md` §LM43)
-            ++ Array.mapAndKeepJust (\a -> Atom.foldAtomParts a |> Maybe.andThen (\parts -> Dict.get parts.measure measureDefs |> Maybe.andThen .fold |> Maybe.map (\fm -> foldBase fm parts.key))) atoms
+            -- and of one that folds to a sequence, its length (§LM44)
+            ++ Array.mapAndKeepJust (\a -> Maybe.orElseLazy (\_ -> Atom.sequenceMeasureParts a) (Atom.foldAtomParts a) |> Maybe.andThen (\parts -> Dict.get parts.measure measureDefs |> Maybe.andThen .fold |> Maybe.map (\fm -> foldBase fm parts.key))) atoms
             -- what sequences hold, of the equalities and reads reached
             -- (`m4-lemmas.md` §LM44)
             ++ sequenceHeld

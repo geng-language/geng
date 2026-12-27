@@ -1191,8 +1191,17 @@ substitute params args f =
 
         -- a sequence's atom rewritten whole, each key and integer inside it
         -- the argument's (`m4-lemmas.md` §LM44): `acc == Array.slice 0
-        -- (the turns) xs` at a call
+        -- (the turns) xs` at a call; a measure's sequence, `runText acc.runs`,
+        -- the measure's of the argument's array
         seqKey k =
+            when Atom.foldAtomParts k is
+                Just parts ->
+                    Atom.foldAtomRekeyed k (seqKeyOf parts.key)
+
+                Nothing ->
+                    seqKeyOf k
+
+        seqKeyOf k =
             Array.foldl
                 (\pair found ->
                     if found /= k then

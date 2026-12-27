@@ -65,6 +65,15 @@ import Geng.Refine.Lin as Lin exposing (Lin)
 - `Same`: the same elements as `from`, as `Bytes.fromUInt8s` makes;
 - `ReadAs`: `seq`'s element at `index` is `value`, as `Bytes.get`'s
   `Just` says;
+- `Ranged`: each element `lo` and its index, as `Array.range lo hi` makes;
+- `Got`: `get index seq`'s answer, whose tag is `just` exactly where
+  `index` is in range, `fromEnd` also counting a negative index from the
+  end as `Array.get` does, and whose payload is `seq`'s element at `index`
+  where it is `Just` and `index` is not negative; a negative index's
+  payload is not said;
+- `Agree`: where the `Bool` atom `atom` is 1, `left` and `right` hold the
+  same elements, and where it is not nothing is said: a branch's value and
+  the value a `case` chose, with no index of its own to read;
 - `Equal`: where the `Bool` atom `atom` is 1, `left` and `right` hold the
   same elements, and where it is not, they differ at an index of their own,
   `witnessOf atom`, or in length: a predicate's `left == right`.
@@ -76,6 +85,9 @@ type Def
     | Sliced { made : String, from : String, lo : Lin, hi : Lin }
     | Same { made : String, from : String }
     | ReadAs { seq : String, index : Lin, value : Lin }
+    | Ranged { made : String, lo : Lin }
+    | Got { seq : String, index : Lin, tag : Lin, just : Int, payload : Lin, fromEnd : Bool }
+    | Agree { atom : String, left : String, right : String }
     | Equal { atom : String, left : String, right : String }
 
 
@@ -240,6 +252,15 @@ seqsOf d =
         ReadAs p ->
             [ p.seq ]
 
+        Ranged p ->
+            [ p.made ]
+
+        Got p ->
+            [ p.seq ]
+
+        Agree p ->
+            [ p.left, p.right ]
+
         Equal p ->
             [ p.left, p.right ]
 
@@ -272,6 +293,26 @@ lengthLemmas length d =
 
         ReadAs _ ->
             []
+
+        Ranged _ ->
+            []
+
+        Got p ->
+            let
+                isJust =
+                    F.eq p.tag (Lin.fromInt p.just)
+
+                within =
+                    if p.fromEnd then
+                        F.all [ F.le (Lin.fromInt 0) (Lin.add p.index (length p.seq)), F.lt p.index (length p.seq) ]
+
+                    else
+                        F.all [ F.le (Lin.fromInt 0) p.index, F.lt p.index (length p.seq) ]
+            in
+            [ F.any [ F.all [ isJust, within ], F.all [ F.not isJust, F.not within ] ] ]
+
+        Agree p ->
+            [ F.any [ F.ne (Lin.variable p.atom) (Lin.fromInt 1), F.eq (length p.left) (length p.right) ] ]
 
         Equal p ->
             let
@@ -369,27 +410,25 @@ valueLemma length d r =
             else
                 Nothing
 
+        Ranged p ->
+            if p.made == r.seq then
+                Just (F.any (outside length p.made t ++ [ F.eq here (Lin.add p.lo t) ]))
+
+            else
+                Nothing
+
+        Got p ->
+            if p.seq == r.seq && Lin.toString p.index == Lin.toString t then
+                Just (F.any [ F.ne p.tag (Lin.fromInt p.just), F.lt t (Lin.fromInt 0), F.eq here p.payload ])
+
+            else
+                Nothing
+
+        Agree p ->
+            agreeing length p r
+
         Equal p ->
-            let
-                other =
-                    if r.seq == p.left then
-                        Just p.right
-
-                    else if r.seq == p.right then
-                        Just p.left
-
-                    else
-                        Nothing
-            in
-            other
-                |> Maybe.map
-                    (\o ->
-                        F.any
-                            ([ F.ne (Lin.variable p.atom) (Lin.fromInt 1) ]
-                                ++ outside length r.seq t
-                                ++ [ F.eq here (read o t) ]
-                            )
-                    )
+            agreeing length { atom = p.atom, left = p.left, right = p.right } r
 
 
 {-| The reads one read asks of others through `d`: down, of what made its
@@ -463,15 +502,23 @@ nextReads length d r =
             else
                 []
 
-        Equal p ->
-            if p.left == r.seq then
-                [ { seq = p.right, index = t } ]
+        Ranged _ ->
+            []
 
-            else if p.right == r.seq then
-                [ { seq = p.left, index = t } ]
+        Got p ->
+            -- as a `ReadAs`'s: the read at its index, once its sequence is
+            -- reached
+            if p.seq == r.seq then
+                [ { seq = p.seq, index = p.index } ]
 
             else
                 []
+
+        Agree p ->
+            across p r
+
+        Equal p ->
+            across { atom = p.atom, left = p.left, right = p.right } r
 
 
 {-| Every read `asked` reaches, each once by its atom, breadth first,
@@ -536,7 +583,7 @@ reach length defs asked =
                     go (depth + 1) out.next out.seen out.found
 
         reached =
-            go 0 (asked ++ given) Dict.empty []
+            go 0 (given ++ asked) Dict.empty []
     in
     { reads = reached.found
     , seqs = Array.foldl (\r acc -> Dict.set r.seq {} acc) Dict.empty reached.found
@@ -565,3 +612,42 @@ congruence reads =
                 |> Array.foldl (\xs acc -> acc ++ xs) []
     in
     Dict.foldl (\seq indices acc -> acc ++ pairs seq indices) [] bySeq
+
+
+{-| What two sequences that hold the same elements where `atom` is 1 say of
+a read of either: the other's read at the same index. -}
+agreeing : (String -> Lin) -> { atom : String, left : String, right : String } -> Read -> Maybe Formula
+agreeing length p r =
+    let
+        other =
+            if r.seq == p.left then
+                Just p.right
+
+            else if r.seq == p.right then
+                Just p.left
+
+            else
+                Nothing
+    in
+    other
+        |> Maybe.map
+            (\o ->
+                F.any
+                    ([ F.ne (Lin.variable p.atom) (Lin.fromInt 1) ]
+                        ++ outside length r.seq r.index
+                        ++ [ F.eq (read r.seq r.index) (read o r.index) ]
+                    )
+            )
+
+
+{-| The read across two sequences that may hold the same elements. -}
+across : { atom : String, left : String, right : String } -> Read -> Array Read
+across p r =
+    if p.left == r.seq then
+        [ { seq = p.right, index = r.index } ]
+
+    else if p.right == r.seq then
+        [ { seq = p.left, index = r.index } ]
+
+    else
+        []

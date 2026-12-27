@@ -446,6 +446,25 @@ leaf ctx env e state =
                                                 st
                                    )
                                 |> literalElements key walked.values
+                                -- each integer its read at its index
+                                -- (`m4-lemmas.md` §LM44)
+                                |> (\st ->
+                                        let
+                                            reads =
+                                                walked.values
+                                                    |> Array.indexedMap
+                                                        (\i v ->
+                                                            when v is
+                                                                VInt l ->
+                                                                    Just (Sequence.ReadAs { seq = Atom.seqName (Atom.SeqNamed { bytes = False, key = key }), index = Lin.fromInt i, value = l })
+
+                                                                _ ->
+                                                                    Nothing
+                                                        )
+                                                    |> Array.mapAndKeepJust identity
+                                        in
+                                        { st | sequenceDefs = st.sequenceDefs ++ reads }
+                                   )
                     }
 
                 _ ->

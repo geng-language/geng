@@ -2837,6 +2837,78 @@ measure of an `Array` may answer a `Bytes` or an `Array` of integers:
   canonicalizer's change reaches only measures, which emit no code, and
   run-hs holds their reject cases.
 
+**Built fifth: step 5, where reads come from, and where it stopped.** The
+goal was puritty's `runsOf`, `runText r == bytes`; it is not proved, and
+what it needed beyond step 4 is built:
+- **`Array.range`** (`Sequence.Ranged`): its element at `t` is `lo + t`.
+- **An array written in place** (`Walk.Call`'s `EArray`): each integer
+  element a `ReadAs` at its index, `[ u ]` holding `u` at 0.
+- **`get`** (`Sequence.Got`): `Bytes.get i b` is `Just` exactly where `0 <=
+  i < Bytes.length b`, and `Array.get i a` also where `-length <= i < 0`,
+  since a negative index counts from the end, as each one's refinement
+  says; the payload is the element at `i` where `i` is not negative. A
+  negative index's payload, the element at `i + length`, is not said. It
+  is a definition of the sequence, so only a question that reaches its
+  elements asks it: stated as two facts at every `get`, it had moved four
+  `checks` recordings and left a product in `checks/products-in-context`
+  open, and, said only for `0 <= i`, it proved `is-just`'s `wrong`, which
+  is wrong, a case the corpus caught.
+- **A `case`'s merge keeps content** (`Cases.sequenceMerged`,
+  `Sequence.Agree`): where a container measure's or a fold measure's
+  branches make it two ways, the value chosen agrees with the branch's
+  under its condition. `Agree` has no witness of its own: merges as
+  `Equal`s, each read at the other's witness, ran past the reads' bounds.
+- **What a branch learned stays** (`Cases.leaveBranch`): a refined call's
+  sequence result, and a fold measure's length, are kept under the
+  branch's condition when it is left, as a measure's facts were.
+- **Through a call** (`Calls.substitute`): a fold measure's sequence of a
+  parameter is the argument's, `items acc.runs` the caller's.
+- **The loop's candidate** (`Loops.contents`): for an accumulator whose
+  fields a measure or a sequence equality names, `items acc.runs ++
+  acc.text == Array.slice 0 (the turns) xs`, against each container the
+  step reads that has a length measure.
+- **The cone** (`Goals.regrow`): a question with sequence atoms takes the
+  facts of the sequences its lemmas name, and of the equalities that name
+  a sequence it reads, and a fold element's read whose value it reaches.
+- **The reads' order** (`Sequence.reach`): what the definitions give, an
+  `Equal`'s witnesses, is reached before what the question asks, so that
+  the bound on reads is not spent first on the question's own.
+
+**Why `runsOf` stops.** With all of it, the loop's step for the contents
+candidate is still undecided. Z3, given the question the checker asks
+(`z3q.py`, query 34), says unsat: the facts are there. The checker's
+solver splits each disjunction in turn, and the lemmas of appends, slices
+and merges are disjunctions: at `branchBudget` 1024 it stops undecided,
+and at 65536 it did not prove the probe in 9 minutes. What would decide
+it is a solver that learns from a refuted branch which choices made it,
+clause learning over the Omega tests, or questions split so each is
+small; neither is built. The `Bytes` form needs more:
+`Bytes.flatten [ a, b ]` in a predicate, and `Bytes.length` of a
+measure's call, are refused.
+
+**Measured, step 5** (`refine/sequence-sources`, 14 lines):
+- proved: both branches of `closed`, the runs' items the old ones' and the
+  text; `control`, through `closed`'s promise and `[ u ]`; `controlField`,
+  the same through a record's fields and a `let`; `literalRead`, an array
+  written in place; `rangeRead`, `Array.range`'s third element; `atIndex`,
+  `Array.get` in range answering the element, both branches; the branch
+  of `closedWrong` that pushes an empty run;
+- refuted: `closedWrong` where it drops the text; `runsOf`, its invariant
+  only the lengths' (`the turns <= Array.length xs && Array.length
+  acc.text <= the turns`, inferred), the contents candidate's step
+  undecided;
+- moved: `fold-content`, `fold-sequence` and `sequence-content`, each a
+  refutation still, with a larger model: the question's cone now holds the
+  facts of the sequences its lemmas name, a `case`'s agreement in
+  `copiedWrong`, `ys`'s length and `x`'s value in the others;
+- the refine suite 351/351, `Test.Sequence` 32, five of `get`'s answer;
+- the gates, on the dev copy after main's merge: refine 157/157 (1028 s,
+  969 s at step 4); oracle 141/141, 19,581 questions (542 s); docs 71/71;
+  fmt 277 items, no Core changed (2216 s), once `geng fmt` had sorted
+  `Atom.geng`'s exports and spaced `Effects.geng`; run-hs 454 pass and 60
+  skip of 514; cabal 571 examples, 0 failures. Not run: the other gates of `gates.py`, which a change to the
+  checker alone does not reach.
+
 - **Dbee28 · Content is the checker's own reasoning, reduced to Omega.**
   Gilbert's, 2026-12-26. Z3 checks it in the oracle gate and is never
   called by the checker. Reads are atoms, instantiated at the index terms

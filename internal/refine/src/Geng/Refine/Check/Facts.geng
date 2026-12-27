@@ -299,14 +299,15 @@ reads it: `measure k.f` under `k`, `k.f`. -}
 define : String -> Formula -> String -> State -> State
 define key f origin state =
     let
-        -- a fold measure's atom is about its array (`m4-lemmas.md` §LM43)
+        -- a fold measure's atom is about its array (`m4-lemmas.md` §LM43),
+        -- and so is the length of one that folds to a sequence (§LM44)
         about =
             when { parts = Atom.foldAtomParts key, split = String.split " " key } is
                 { parts = Just parts } ->
                     parts.key
 
                 { split = [ _, k ] } ->
-                    k
+                    Atom.foldAtomParts k |> Maybe.map .key |> Maybe.withDefault k
 
                 _ ->
                     key
