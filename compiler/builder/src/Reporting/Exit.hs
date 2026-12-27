@@ -88,18 +88,18 @@ diffToReport diff =
         "DIFF WHAT?"
         Nothing
         "I cannot find a geng.toml so I am not sure what you want me to diff.\
-        \ Normally you run `geng diff` from within a project!"
+        \ Normally you run `geng package diff` from within a project!"
         [ D.reflow $ "If you are just curious to see a diff, try running this command:",
-          D.indent 4 $ D.green $ "geng diff gren/http 1.0.0 2.0.0"
+          D.indent 4 $ D.green $ "geng package diff gren/http 1.0.0 2.0.0"
         ]
     DiffApplication ->
       Help.report
         "CANNOT DIFF APPLICATIONS"
         (Just "geng.toml")
-        "Your geng.toml says this project is an application, but `geng diff` only works\
+        "Your geng.toml says this project is an application, but `geng package diff` only works\
         \ with packages."
         [ D.reflow $ "If you are just curious to see a diff, try running this command:",
-          D.indent 4 $ D.dullyellow $ "geng diff gren/json 1.0.0 1.1.2"
+          D.indent 4 $ D.dullyellow $ "geng package diff gren/json 1.0.0 1.1.2"
         ]
     DiffNoExposed ->
       Help.report
@@ -490,10 +490,10 @@ validateToReport validate =
               "by",
               "running:"
             ],
-          D.indent 4 $ D.green "geng bump",
+          D.indent 4 $ D.green "geng package bump",
           D.reflow $
             "If you want more insight on the API changes Geng detects, you\
-            \ can run `geng diff` at this point as well."
+            \ can run `geng package diff` at this point as well."
         ]
     ValidateBadBump old new magnitude realNew realMagnitude ->
       Help.docReport
@@ -530,7 +530,7 @@ validateToReport validate =
         )
         [ D.indent 4 $
             D.fromChars $
-              "geng diff " ++ V.toChars old,
+              "geng package diff " ++ V.toChars old,
           D.fillSep $
             [ "This",
               "command",
@@ -549,7 +549,7 @@ validateToReport validate =
               D.green (D.fromVersion realNew) <> "."
             ],
           D.reflow $
-            "Also, next time use `geng bump` and I'll figure all this out for you!"
+            "Also, next time use `geng package bump` and I'll figure all this out for you!"
         ]
     ValidateNoSummary ->
       Help.docReport

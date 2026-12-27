@@ -680,6 +680,12 @@ not what the standard packages' manifests make. `help/found` checks that
 `geng help` finds its pages on disk: beside the front end through a link to
 it, in the directory `GENG_HELP` names (a page added there is listed), and
 refused with exit 1 when `GENG_HELP` names nothing.
+`help/commands` holds every `geng X` a help page, a message or a comment
+names, in the front end's and the backend's sources and the help pages, to a
+command `geng --help` lists. It holds `geng X Y` to a subcommand that
+`geng X --help` lists, `geng help X` to a topic `geng help` lists, and `geng
+help hint X` to a page `geng help hint` lists. 0.1.0 named `geng diff` and
+`geng bump`, which do not exist (`m4-test-gaps.md` §TG6.2).
 `help/examples` compiles every `geng` block of the language guide, the
 testing and simulation pages (the latter's with the simulation package,
 `m4-simulation.md` §SM25), `--llm`'s page and the hints, each wrapped in a module exposing its names and built

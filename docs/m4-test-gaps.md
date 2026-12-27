@@ -245,3 +245,30 @@ reject` 168 pass and 7 skip of 175.
 
 Not done yet: P7's stress gate, which builds `std/` and the big programs
 many times at once.
+
+### TG6.2 · P14: every command a message names exists (2026-12-27, on gmktec7)
+
+`docs.py` gains `help/commands`. It reads the command line's own lists:
+`geng --help`'s commands, each command's own `--help` for subcommands,
+`geng help`'s topics and `geng help hint`'s pages. Then it holds every
+`geng X`, `geng X Y`, `geng help X` and `geng help hint X` in the help
+pages and in the front end's, the backend's and `std/compiler`'s sources to
+those lists. A "geng" that ends a word (`src/Main.geng`) is skipped, and so
+is one followed by a word of English ("the geng repository"). So is
+`Terminal/Unknown.geng`, whose misspellings are its examples.
+
+It found eleven places on `main`:
+- `geng diff` and `geng bump` in eight messages of `Reporting/Exit.hs` and
+  one of `Package/Bump.hs`. This is bug 9's third fault, which `0.1_fixes`
+  fixed and `main` had not yet.
+- `geng docs` in two doc comments of `Terminal/Own.geng`, for `geng generate
+  docs`.
+
+The messages now say `geng package diff` and `geng package bump`, in the
+words `0.1_fixes` used, so the `compiler` branch's merge meets the same
+change. Nine recorded outputs under `corpus/refine/semver/` and
+`corpus/own/semver/` move by those two lines; no line wraps differently.
+With `geng docs` put back, the check fails and names `Own.geng:88`.
+
+Gates: `docs.py -f help` 12 of 12, `refine.py -f semver` 11 of 11,
+`own.py -f semver` 4 of 4.

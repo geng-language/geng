@@ -104,7 +104,7 @@ suggest flags root vsn changes =
               <> " => "
               <> new
               <> ")\n"
-              <> "Bail out of this command and run 'geng diff' for a full explanation.\n"
+              <> "Bail out of this command and run 'geng package diff' for a full explanation.\n"
               <> "\n"
               <> "Should I perform the update ("
               <> old
