@@ -55,7 +55,7 @@ def copy_tree(dest: Path) -> Path:
     compiler.mkdir(parents=True)
     for name in ("geng.toml", "geng.lock"):
         shutil.copy2(ROOT / "compiler" / name, compiler / name)
-    for name in ("src", "cli", "node", "browse", "stage1"):
+    for name in ("src", "cli", "node", "browse", "browse-node", "stage1"):
         shutil.copytree(ROOT / "compiler" / name, compiler / name, ignore=SKIP)
     for name in ("std", "internal"):
         shutil.copytree(ROOT / name, dest / name, ignore=SKIP, symlinks=True)

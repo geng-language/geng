@@ -1,0 +1,88 @@
+module Serving exposing (main)
+
+{-| The server of `geng package preview`, asked by `run.py` (geng-lang
+`docs/m4-self-host.md` §SH86). It answers with the path it was asked for, and
+ends when asked for `/end`.
+-}
+
+import Bytes
+import Console
+import FileSystem
+import FileSystem.Path as Path
+import HttpServer exposing (Request, ServerError(..))
+import HttpServer.Response as Response exposing (Response)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type alias Asked =
+    { request : Request, response : Response }
+
+
+main : Task Never {}
+main =
+    Task.await FileSystem.initialize <| \fs ->
+    Task.await HttpServer.initialize <| \http ->
+    Task.await Source.new <| \source ->
+    Task.await (FileSystem.readFile fs (Path.fromPosixString "port") |> Task.map (Bytes.toString >> Maybe.andThen String.toInt >> Maybe.withDefault 0) |> Task.onError (\_ -> Task.succeed 0)) <| \port ->
+        HttpServer.createServer http { host = "127.0.0.1", port = port }
+            |> Task.andThen
+                (\server ->
+                    HttpServer.onRequest server source (\request response -> { request = request, response = response })
+                        |> Task.andThen (\_ -> HttpServer.createServer http { host = "127.0.0.1", port = port })
+                        |> Task.map (\_ -> "it listened twice\n")
+                        |> Task.onError (\(ServerError e) -> Task.succeed (e.code ++ " " ++ e.message ++ "\n"))
+                        |> Task.andThen Console.write
+                        |> Task.andThen (\_ -> loop source)
+                )
+            |> Task.onError (\(ServerError e) -> Console.write (e.code ++ "\n"))
+
+
+loop : Source Asked -> Task x {}
+loop source =
+    Source.next source
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just { request, response } ->
+                        let
+                            path =
+                                request.url.path
+
+                            answer =
+                                if path == "/moved" then
+                                    response
+                                        |> Response.setStatus 302
+                                        |> Response.setHeader "location" "/there/"
+                                        |> Response.setBody ""
+
+                                else if path == "/none" then
+                                    response
+                                        |> Response.setStatus 404
+                                        |> Response.setHeader "content-type" "text/plain; charset=utf-8"
+                                        |> Response.setBody "nothing here: 없음\n"
+
+                                else if path == "/large" then
+                                    response
+                                        |> Response.setHeader "content-type" "text/plain"
+                                        |> Response.setBody (String.repeat 3000000 "x")
+
+                                else
+                                    response
+                                        |> Response.setHeader "content-type" "text/plain"
+                                        |> Response.setHeader "cache-control" "no-store"
+                                        |> Response.setBody path
+                        in
+                        Response.send answer
+                            |> Task.andThen
+                                (\_ ->
+                                    if path == "/end" then
+                                        Task.succeed {}
+
+                                    else
+                                        loop source
+                                )
+            )

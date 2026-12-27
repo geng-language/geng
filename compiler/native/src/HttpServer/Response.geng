@@ -1,0 +1,42 @@
+module HttpServer.Response exposing (Response, send, setBody, setHeader, setStatus, to)
+
+{-| Node's `HttpServer.Response`, as `geng package preview` uses it (geng-lang
+`docs/m4-self-host.md` §SH86).
+-}
+
+import Host.Answer as Answer exposing (Answer)
+import Os.Net as Net
+import Process
+import Task exposing (Task)
+
+
+type Response
+    = Response Answer
+
+
+{-| The answer to a request that came by this connection. -}
+to : Net.Socket -> { bodyless : Bool } -> Response
+to socket { bodyless } =
+    Response { socket = socket, bodyless = bodyless, status = 200, headers = [], body = "" }
+
+
+setStatus : Int -> Response -> Response
+setStatus status (Response given) =
+    Response { given | status = status }
+
+
+setHeader : String -> String -> Response -> Response
+setHeader name value (Response given) =
+    Response { given | headers = Array.pushLast { name = name, value = value } given.headers }
+
+
+setBody : String -> Response -> Response
+setBody body (Response given) =
+    Response { given | body = body }
+
+
+{-| Written in a process of its own, so that a client that reads slowly keeps
+only itself waiting. -}
+send : Response -> Task x {}
+send (Response given) =
+    Process.spawn (Answer.send given) |> Task.map (\_ -> {})

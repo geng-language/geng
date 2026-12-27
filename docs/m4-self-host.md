@@ -6676,9 +6676,9 @@ program built both ways has to write the same text.
 | module | state |
 |---|---|
 | `FileSystem.Path`, `FileSystem` | in |
-| `ChildProcess`, `Node`, `Terminal`, `HttpServer` | to do |
+| `ChildProcess`, `Node`, `Terminal`, `HttpServer` | §SH86 |
 | `WebStream`, `WebStream.Log` | not to be written (§SH83, Dnene238) |
-| `Terminal.BackendWorker`, `Terminal.Machine`, `Terminal.DocTerminal` | to do |
+| `Terminal.BackendWorker`, `Terminal.Machine`, `Terminal.DocTerminal` | §SH86 |
 
 **`FileSystem.Path`** is node's `path.posix` and `path.win32` written in Geng,
 from the source of the node in use, since `Os.Path` is another type and keeps
@@ -6858,3 +6858,79 @@ line. None differed.
 What still holds streams is `Main`'s talk with the binary, which goes with the
 Haskell (P5 step 5), and `geng doc --browse`, which hands node's standard input
 to the terminal packages.
+
+## SH86 · The command line is a native program (2026-12-27, on nene)
+
+`compiler/native/geng.toml` builds the whole of `geng` natively. It has the
+command line's own sources (`compiler/src`, `compiler/cli`, `compiler/browse`),
+`std/compiler-node`'s as a source directory, since its manifest says
+`runtime = "node"`, and `compiler/native/src` in place of what only node's
+build has. An application's C is compiled only from `src/Ext` beside its
+manifest (§SH82), so §SH82's modules moved from `compiler/native` to there.
+
+| | natively |
+|---|---|
+| `ChildProcess` | `Os.Process`, which has nearly its shape; no shell and no pipes to a running child |
+| `Node` | `Os.Env`; the first two arguments are the executable, where node has itself and the script |
+| `Terminal`, `Terminal.DocTerminal` | `Os.Terminal`, `TermUi.Os` |
+| `Terminal.Input` | standard input's handle |
+| `Terminal.Machine` | also how the program starts itself again, which a workspace's root does for each member |
+| `HttpServer`, `HttpServer.Response` | a small server on `Os.Net` for `geng package preview` (Dnene237): `GET` and `HEAD`, one request to a connection |
+| `Terminal.BackendWorker` | the request is served in this program |
+| `Terminal.Binary` | a report that there is no Haskell here |
+
+**`Terminal.BackendWorker` needs no thread**, since a native `main` has the
+stack of 1 GiB that node's worker was for (Dnene203). The modules that make a
+request cannot name the function that serves it, which is made of all of them.
+So the request goes into a source that C holds, as it goes through one held in
+JavaScript under `geng simulate` (§SM23).
+
+**`Terminal.Binary`** is `Main`'s talk with the Haskell binary, moved out of
+it. It was all that read a running child's output, and only node's build does
+it, for `GENG_FRONT=binary`. It goes in step 5.
+
+**`compiler/browse` is two directories now.** `DocBrowse` is any host's, and
+node's way to run it is in `compiler/browse-node`.
+
+**`geng doc` and `geng help --llm` still started the Haskell binary**, when
+they had no answer kept, whatever front end was asked for. §SH80 said that
+nothing did. They ask the front end in Geng now. 22 questions, six outside a
+project and one each in `compiler/` and `std/core`, answer the same as with the
+binary; the other 14, in standard packages, are refused in the same words.
+
+### Held to node's
+
+`compiler/host-tests/run.py` has two more programs. `Children` runs and starts
+programs in 31 ways: statuses, signals, limits of time and output,
+directories, variables, and each way one does not start. `Serving` is asked ten
+requests, whole and in pieces, beside a client that says nothing and one that
+goes away. Both write the same on node and natively. Two differences are kept
+out of them:
+
+- a script with no `#!` line is refused, `ENOEXEC`, where node's library gives
+  it to `/bin/sh`;
+- a program that `run` starts has an empty standard input, where node's is a
+  pipe that never ends.
+
+The two command lines were then given 33 runs of 25 commands, some on a
+pseudo-terminal. Output, errors, exit status and the bytes of every file were
+the same.
+
+### Measured
+
+`geng make` of `compiler/` itself, each host on its own copy of the tree with
+its own cache, one run each:
+
+| | cold | nothing changed | peak memory |
+|---|---:|---:|---:|
+| on node | 141.6 s | 81.5 s | 6.5 GB; 7.1 GB |
+| natively | 37.5 s | 19.5 s | 4.1 GB; 3.8 GB |
+
+Both write the same 16,670,070 bytes. §SH80's sum was 32 s and 22 s.
+`geng --version` takes 2 ms, where node's takes 170. The nursery is the
+runtime's 4 MiB.
+
+**It builds itself.** The executable node's build makes, the one that makes,
+and the one that makes in turn are the same 25,218,384 bytes. Node takes 580 s
+for it and 8.8 GB was its peak for less (§SH80); the native compiler takes 195
+and 205 s, most of it clang on the one C file, and 7.9 and 8.8 GB.

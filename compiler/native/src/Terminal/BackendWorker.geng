@@ -1,0 +1,147 @@
+module Terminal.BackendWorker exposing
+    ( answer
+    , call
+    , callTelling
+    , request
+    , serveInProcess
+    , tell
+    )
+
+{-| The parts of a build that node gives a thread with a stack of its own (its
+`Terminal.BackendWorker`), natively (geng-lang `docs/m4-self-host.md` §SH86).
+A native `main` has that stack already, so each request is served in this
+program, by the function `main` gives `serveInProcess`. The modules that ask
+cannot name that function, which is made of all of them, so the request goes
+through a source held in C, as a simulation's goes through one held in
+JavaScript (§SM23).
+-}
+
+import Cli.PrettyPrinter as PP
+import Cli.Report as Report exposing (Report)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type alias Asked =
+    { text : String
+    , said : Source Said
+    }
+
+
+type Said
+    = Told String
+    | Answered String
+
+
+{-| The request, served, and its answer read. The name is what ran, for the
+report of an answer that does not read. -}
+call : String -> Encode.Value -> Decode.Decoder a -> Task Report a
+call name request_ decoder =
+    callTelling name (\_ -> Task.succeed {}) (Encode.encode 0 request_) decoder
+
+
+{-| `call`, of work that says things before it answers: each is given to
+`told`, in the order they were said, and all of them before the answer is. A
+`told` that fails ends the call with its report.
+-}
+callTelling : String -> (String -> Task Report {}) -> String -> Decode.Decoder a -> Task Report a
+callTelling name told text decoder =
+    Task.await Source.new <| \said ->
+    Task.await requests <| \asked ->
+        Source.emit asked { text = text, said = said }
+            |> Task.andThen (\_ -> hear name told said)
+            |> Task.andThen
+                (\answered ->
+                    when Decode.decodeString decoder answered is
+                        Ok value ->
+                            Task.succeed value
+
+                        Err why ->
+                            Task.fail (stopped name ("its answer was not one I read: " ++ Decode.errorToString why))
+                )
+
+
+hear : String -> (String -> Task Report {}) -> Source Said -> Task Report String
+hear name told said =
+    Source.next said
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just (Told text) ->
+                        told text |> Task.andThen (\_ -> hear name told said)
+
+                    Just (Answered text) ->
+                        Task.succeed text
+
+                    Nothing ->
+                        Task.fail (stopped name "it ended with no answer")
+            )
+
+
+stopped : String -> String -> Report
+stopped name why =
+    Report.create
+        ("THE " ++ String.toUpper name ++ " STOPPED")
+        Nothing
+        (PP.words ("The " ++ name ++ " ran, and " ++ why ++ ". That is a defect in this compiler."))
+
+
+{-| From here on, each request is served by the function given, in a process of
+its own. -}
+serveInProcess : ((String -> Task Never {}) -> String -> Task Never String) -> Task Never {}
+serveInProcess serve =
+    Task.await Source.new <| \asked ->
+    Task.await (keepRequests asked) <| \_ ->
+        Process.spawn (serveEach serve asked) |> Task.map (\_ -> {})
+
+
+serveEach : ((String -> Task Never {}) -> String -> Task Never String) -> Source Asked -> Task Never {}
+serveEach serve asked =
+    Source.next asked
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Nothing ->
+                        Task.succeed {}
+
+                    Just one ->
+                        Process.spawn
+                            (serve (\text -> say one.said (Told text)) one.text
+                                |> Task.andThen (\text -> say one.said (Answered text))
+                            )
+                            |> Task.andThen (\_ -> serveEach serve asked)
+            )
+
+
+say : Source Said -> Said -> Task x {}
+say said one =
+    Source.emit said one |> Task.map (\_ -> {})
+
+
+{-| Never a request: this program is never started to serve one. -}
+request : Task x String
+request =
+    Task.succeed ""
+
+
+{-| Nobody started this program to hear it. -}
+tell : String -> Task x {}
+tell _ =
+    Task.succeed {}
+
+
+answer : String -> Task x {}
+answer _ =
+    Task.succeed {}
+
+
+@extern(c, "geng_host_keepRequests")
+keepRequests : Source Asked -> Task x {}
+
+
+{-| The source `keepRequests` was given. -}
+@extern(c, "geng_host_requests")
+requests : Task x (Source Asked)

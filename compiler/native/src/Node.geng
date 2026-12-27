@@ -1,0 +1,74 @@
+module Node exposing (Environment, Platform(..), getEnvironment, getEnvironmentVariables, getPlatform, setExitCode)
+
+{-| Node's `Node` for the native command line, over `os`: what the command line
+uses of it, by the same names (geng-lang `docs/m4-self-host.md` §SH81, §SH86).
+-}
+
+import Bytes
+import Dict exposing (Dict)
+import Os.Env
+import Os.File
+import Os.Path
+import Task exposing (Task)
+import UInt8
+
+
+type Platform
+    = Win32
+    | Darwin
+    | Linux
+
+
+{-| `args` are as node's are: the first two are what runs the program and the
+program, here both this executable, and the ones it was given follow. The
+output streams are left out, since the command line writes with `Console`. -}
+type alias Environment =
+    { platform : Platform
+    , args : Array String
+    , stdin : Os.File.Handle
+    }
+
+
+@capability
+getEnvironment : Task x Environment
+getEnvironment =
+    Task.await Os.Env.getEnvironment <| \environment ->
+    Task.await getPlatform <| \platform ->
+    Task.await (Os.File.initialize |> Task.andThen Os.File.standardInput) <| \stdin ->
+    Task.await (Os.Env.executable |> Task.map Os.Path.toString |> Task.onError (\_ -> Task.succeed "geng")) <| \executable ->
+        Task.succeed
+            { platform = platform
+            , args = Array.append environment.args [ executable, executable ]
+            , stdin = stdin
+            }
+
+
+getEnvironmentVariables : Task x (Dict String String)
+getEnvironmentVariables =
+    Os.Env.getEnvironmentVariables
+
+
+getPlatform : Task x Platform
+getPlatform =
+    getPlatformWith
+        |> Task.map
+            (\number ->
+                when number is
+                    1 ->
+                        Win32
+
+                    2 ->
+                        Darwin
+
+                    _ ->
+                        Linux
+            )
+
+
+setExitCode : UInt8 -> Task x {}
+setExitCode =
+    Os.Env.setExitCode
+
+
+@extern(c, "geng_host_platform")
+getPlatformWith : Task x Int

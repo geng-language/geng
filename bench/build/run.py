@@ -570,7 +570,7 @@ def capture(jobs: int, only: list[str], puritty: Path | None, compiler: bool) ->
         # files as they are, so that a change not yet committed is measured.
         stash = subprocess.run(["git", "-C", str(REPO), "stash", "create"], capture_output=True, text=True, check=True).stdout.strip() or "HEAD"
         tree = subprocess.run(
-            ["git", "-C", str(REPO), "archive", stash, "compiler/src", "compiler/cli", "compiler/node", "compiler/browse", "compiler/geng.toml", "compiler/stage0.env", "std", "internal"],
+            ["git", "-C", str(REPO), "archive", stash, "compiler/src", "compiler/cli", "compiler/node", "compiler/browse", "compiler/browse-node", "compiler/geng.toml", "compiler/stage0.env", "std", "internal"],
             capture_output=True, check=True,
         ).stdout
         problems += [p for p in [capture_tree("compiler", tree, "compiler", "24G")] if p]

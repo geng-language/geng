@@ -1,0 +1,157 @@
+module HttpServer exposing (Permission, Request, Server, ServerError(..), createServer, initialize, onRequest)
+
+{-| Node's `HttpServer` for `geng package preview` natively, over `Os.Net`
+(geng-lang `docs/m4-self-host.md` §SH86, Dnene237). It is what that page needs
+and not a server for anything else: it answers `GET` and `HEAD`, one request to
+a connection, and reads no body.
+-}
+
+import Bytes exposing (Bytes)
+import Host.Answer as Answer
+import Host.Failure as Failure
+import HttpServer.Response exposing (Response)
+import Os.Net as Net
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import Url exposing (Url)
+
+
+type Permission
+    = Permission Net.Permission
+
+
+type Server
+    = Server Net.Listener
+
+
+type ServerError
+    = ServerError { code : String, message : String }
+
+
+type alias Request =
+    { url : Url }
+
+
+@capability
+initialize : Task x Permission
+initialize =
+    Task.map Permission Net.initialize
+
+
+createServer : Permission -> { host : String, port : Int } -> Task ServerError Server
+createServer (Permission permission) at =
+    Net.listen permission at
+        |> Task.map Server
+        |> Task.mapError
+            (\error ->
+                let
+                    failure =
+                        Failure.ofOs error
+                in
+                ServerError
+                    { code = failure.code
+                    , message = "listen " ++ failure.code ++ ": " ++ failure.words ++ " " ++ at.host ++ ":" ++ String.fromInt at.port
+                    }
+            )
+
+
+{-| Each request made a message of the source, with the response that answers
+it. -}
+onRequest : Server -> Source msg -> (Request -> Response -> msg) -> Task x {}
+onRequest (Server listener) source toMsg =
+    Process.spawn (acceptEach listener source toMsg) |> Task.map (\_ -> {})
+
+
+acceptEach : Net.Listener -> Source msg -> (Request -> Response -> msg) -> Task Never {}
+acceptEach listener source toMsg =
+    Net.accept listener
+        |> Task.map Just
+        |> Task.onError (\_ -> Task.succeed Nothing)
+        |> Task.andThen
+            (\made ->
+                when made is
+                    Just socket ->
+                        Process.spawn (hear socket source toMsg)
+
+                    Nothing ->
+                        -- out of descriptors, or a connection given up before
+                        -- it was taken: the next is waited for
+                        Process.sleep 50
+                            |> Task.andThen (\_ -> Process.spawn (Task.succeed {}))
+            )
+        |> Task.andThen (\_ -> acceptEach listener source toMsg)
+
+
+hear : Net.Socket -> Source msg -> (Request -> Response -> msg) -> Task Never {}
+hear socket source toMsg =
+    let
+        refuse status =
+            Answer.send { socket = socket, bodyless = False, status = status, headers = [], body = "" }
+    in
+    -- a browser opens connections it may never use
+    Task.race (readHead socket Bytes.empty) [ Process.sleep 60000 |> Task.map (\_ -> Gone) ]
+        |> Task.andThen
+            (\read ->
+                when read is
+                    Gone ->
+                        Answer.close socket
+
+                    TooLong ->
+                        refuse 431
+
+                    Head text ->
+                        when String.split "\r\n" text |> Array.first |> Maybe.withDefault "" |> String.split " " is
+                            [ method, target, _ ] ->
+                                if method /= "GET" && method /= "HEAD" then
+                                    refuse 405
+
+                                else
+                                    when Url.fromString ("http://localhost" ++ target) is
+                                        Just url ->
+                                            HttpServer.Response.to socket { bodyless = method == "HEAD" }
+                                                |> toMsg { url = url }
+                                                |> Source.emit source
+                                                |> Task.map (\_ -> {})
+
+                                        Nothing ->
+                                            refuse 400
+
+                            _ ->
+                                refuse 400
+            )
+
+
+type Read
+    = Head String
+    | TooLong
+    | Gone
+
+
+{-| The request up to the blank line after its headers. Node refuses a head
+past 16 KiB, with 431. -}
+readHead : Net.Socket -> Bytes -> Task x Read
+readHead socket before =
+    Net.read socket
+        |> Task.onError (\_ -> Task.succeed Bytes.empty)
+        |> Task.andThen
+            (\more ->
+                let
+                    all =
+                        Bytes.flatten [ before, more ]
+
+                    text =
+                        Bytes.toStringLossy all
+                in
+                if Bytes.isEmpty more then
+                    Task.succeed Gone
+
+                else if Bytes.length all > 16384 then
+                    Task.succeed TooLong
+
+                else if String.contains "\r\n\r\n" text then
+                    Task.succeed (Head text)
+
+                else
+                    readHead socket all
+            )

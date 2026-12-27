@@ -1,0 +1,81 @@
+module Host.Answer exposing (Answer, close, send)
+
+{-| An HTTP answer, written to its connection, which is then closed. -}
+
+import Bytes
+import Os.Net as Net
+import Task exposing (Task)
+
+
+type alias Answer =
+    { socket : Net.Socket
+    , bodyless : Bool
+    , status : Int
+    , headers : Array { name : String, value : String }
+    , body : String
+    }
+
+
+{-| A client that has gone gets nothing, and nobody is told. -}
+send : Answer -> Task x {}
+send given =
+    let
+        body =
+            Bytes.fromString given.body
+
+        head =
+            [ [ "HTTP/1.1 " ++ String.fromInt given.status ++ " " ++ reason given.status ]
+            , Array.map (\header -> header.name ++ ": " ++ header.value) given.headers
+            , [ "content-length: " ++ String.fromInt (Bytes.length body)
+              , "connection: close"
+              , ""
+              , ""
+              ]
+            ]
+                |> Array.flatten
+                |> String.join "\r\n"
+                |> Bytes.fromString
+    in
+    Net.write
+        (if given.bodyless then
+            head
+
+         else
+            Bytes.flatten [ head, body ]
+        )
+        given.socket
+        |> Task.onError (\_ -> Task.succeed {})
+        |> Task.andThen (\_ -> close given.socket)
+
+
+close : Net.Socket -> Task x {}
+close socket =
+    Net.close socket |> Task.onError (\_ -> Task.succeed {})
+
+
+reason : Int -> String
+reason status =
+    when status is
+        200 ->
+            "OK"
+
+        302 ->
+            "Found"
+
+        400 ->
+            "Bad Request"
+
+        404 ->
+            "Not Found"
+
+        405 ->
+            "Method Not Allowed"
+
+        431 ->
+            "Request Header Fields Too Large"
+
+        503 ->
+            "Service Unavailable"
+
+        _ ->
+            "Status"

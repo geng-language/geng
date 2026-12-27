@@ -8,7 +8,6 @@ module Compiler.Backend exposing
     , PackageValidateFlags
     , SourceFile
     , encodeCommand
-    , run
     )
 
 {-| Functions for working with the Haskell-based Gren compiler backend.
@@ -20,12 +19,11 @@ The end goal is to have everything written in Gren, and to have as
 much code as possible shared with the community through `gren-lang/compiler-node` and
 `gren-lang/compiler-common`.
 
-@docs Command, MakeFlags, MakeOutput, DocsFlags, DocsOutput, PackageValidateFlags, PackageDiffFlags, SourceFile, encodeCommand, run
+@docs Command, MakeFlags, MakeOutput, DocsFlags, DocsOutput, PackageValidateFlags, PackageDiffFlags, SourceFile, encodeCommand
 
 -}
 
 import Bytes exposing (Bytes)
-import ChildProcess exposing (Shell(..))
 import Compiler.ModuleName as ModuleName exposing (ModuleName)
 import Compiler.Outline as Outline exposing (Outline)
 import Compiler.PackageName as PackageName exposing (PackageName)
@@ -35,7 +33,6 @@ import FileSystem
 import FileSystem.Path as Path exposing (Path)
 import Json.Encode as Json
 import SemanticVersion exposing (SemanticVersion)
-import Task exposing (Task)
 
 
 {-| Commands supported by the compiler blob.
@@ -155,49 +152,6 @@ type alias PackageDiffFlags =
         , dependencies : Dict String { path : Path, outline : Outline.PkgOutline, sources : Dict String String, local : Bool }
         }
     }
-
-
-{-| `environment` is what the caller wants set in the backend's environment on
-top of this process's own, which is how a driver tells the backend something
-the JSON command has no field for. `GENG_STAGE_WRITE` is the one that matters:
-a build for a target whose backend is not in the binary stops at a stage and
-the driver takes it from there, and the stage switches are environment
-variables rather than command fields ("Core.Stage", geng-lang `m2-seam.md`
-§DS5).
--}
-type alias RunOptions =
-    { useColor : Bool
-    , compilerPath : Path
-    , pathToString : (Path -> String)
-    , environment : Dict String String
-    }
-
-
-{-| Start the compiler backend, connected by its three streams: the caller
-writes the command to its input and reads what it writes. The task completes
-once the backend has started, and [`ChildProcess.waitForExit`](ChildProcess#waitForExit)
-waits for it to finish.
--}
-run : ChildProcess.Permission -> RunOptions -> Task ChildProcess.SpawnError ChildProcess.Child
-run permission options =
-    let
-        colorEnvVar =
-            if options.useColor then
-                Dict.singleton "FORCE_COLOR" "1"
-
-            else
-                Dict.singleton "NO_COLOR" "1"
-    in
-    ChildProcess.spawn
-        permission
-        (options.pathToString options.compilerPath)
-        []
-        { (ChildProcess.defaultSpawnOptions ChildProcess.External)
-            | shell = NoShell
-            , environmentVariables =
-                ChildProcess.MergeWithEnvironmentVariables
-                    (Dict.union options.environment colorEnvVar)
-        }
 
 
 {-| Encode a backend command to JSON. This should be fed to the compiler backend upon
