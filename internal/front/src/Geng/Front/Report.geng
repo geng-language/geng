@@ -13,6 +13,7 @@ module Geng.Front.Report exposing
     , titledDoc
     , toAnsi
     , toPlain
+    , withHint
     )
 
 {-| A report, and the frame the binary prints a build's reports in
@@ -27,7 +28,7 @@ each with its absolute path. The text is colored when the binary writes to
 a terminal or `FORCE_COLOR` is set and not `0` (`toAnsi`), and plain
 otherwise (`toPlain`).
 
-@docs Report, Region, Module
+@docs Report, Region, Module, withHint
 
 @docs compileErrorsToDoc, compileErrorsJson, toPlain, toAnsi
 
@@ -46,6 +47,12 @@ type alias Report =
     , region : Region
     , message : Doc
     }
+
+
+{-| The report with a paragraph more at its end. -}
+withHint : Report -> Doc -> Report
+withHint report hint =
+    { report | message = RD.stack [ report.message, hint ] }
 
 
 {-| -}

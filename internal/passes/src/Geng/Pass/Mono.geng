@@ -452,7 +452,7 @@ instance_ prog bind key =
             pairs vars (Array.map shapeType key.shapes)
 
         o =
-            walk prog { sub = sub, env = Dict.empty } { nextId = 0, localAsked = Dict.empty, asked = [], locals = Dict.empty } bind.value
+            walk prog { sub = sub, env = Dict.empty } { nextId = 0, localAsked = Dict.empty, localOpen = Dict.empty, asked = [], locals = Dict.empty } bind.value
     in
     { bind =
         { binder = { name = (copyName key).name, type_ = fixT sub (Specialize.unquantified bind.binder.type_), span = bind.binder.span }
@@ -543,6 +543,9 @@ type alias Ctx =
 type alias St =
     { nextId : Int
     , localAsked : Dict Int (Dict String (Array Shape))
+    -- asked for by a use that leaves some of the local's variables open,
+    -- `Nothing` at each (`settle`)
+    , localOpen : Dict Int (Dict String (Array (Maybe Shape)))
     , asked : Array Key
     , locals : Dict Int Local
     }
@@ -566,20 +569,51 @@ walk prog ctx st e =
 
         hide names =
             { ctx | env = Array.foldl Dict.remove ctx.env names }
+
+        inside =
+            \_ ->
+                let
+                    r =
+                        Walk.mapChildrenWith
+                            (\s child ->
+                                let
+                                    o =
+                                        walk prog ctx s child
+                                in
+                                { state = o.st, expr = o.expr }
+                            )
+                            st
+                            e
+                in
+                node r.expr.node r.state
     in
     when e.node is
         Core.EVar name ->
             when Dict.get name ctx.env |> Maybe.andThen (\i -> Dict.get i st.locals) is
                 Just l ->
-                    let
-                        shapes =
-                            instantiate prog l.vars l.type_ ty
-                    in
-                    node (Core.EVar (suffixed name shapes))
-                        { st | localAsked = Dict.update l.id (\was -> Just (Dict.set (shapesKey shapes) shapes (Maybe.withDefault Dict.empty was))) st.localAsked }
+                    useLocal prog ctx Nothing name l st e
 
                 Nothing ->
                     node e.node st
+
+        -- A field read of a local reads no more of it than the field, which
+        -- is why `mergeable` is told which.
+        Core.EAccess a ->
+            when a.base.node is
+                Core.EVar name ->
+                    when Dict.get name ctx.env |> Maybe.andThen (\i -> Dict.get i st.locals) is
+                        Just l ->
+                            let
+                                base =
+                                    useLocal prog ctx (Just a.field) name l st a.base
+                            in
+                            node (Core.EAccess { a | base = base.expr }) base.st
+
+                        Nothing ->
+                            inside {}
+
+                _ ->
+                    inside {}
 
         Core.EGlobal q ->
             when Dict.get (Walk.qualKey q) prog.generics is
@@ -664,20 +698,55 @@ walk prog ctx st e =
             node (Core.ECase { scrutinee = scrut.expr, alts = alts.out, fallback = fallback.expr }) fallback.st
 
         _ ->
+            inside {}
+
+
+{-| A use of a generic local, asked for as `settle` reads it: by its shapes,
+or, if it leaves a variable open and could take another copy's, by its shapes
+where it has them. -}
+useLocal : Program -> Ctx -> Maybe String -> String -> Local -> St -> Expr -> Out
+useLocal prog ctx field name l st e =
+    let
+        ty =
+            fixT ctx.sub e.type_
+
+        shapes =
+            instantiate prog l.vars l.type_ ty
+
+        open =
+            openVars l.vars l.type_ (FoldSpec.rowSubst ctx.sub e.type_)
+    in
+    { st =
+        if Set.isEmpty open || Basics.not (mergeable l field open) then
+            ask l.id shapes st
+
+        else
             let
-                r =
-                    Walk.mapChildrenWith
-                        (\s child ->
-                            let
-                                o =
-                                    walk prog ctx s child
-                            in
-                            { state = o.st, expr = o.expr }
+                partial =
+                    Array.map2
+                        (\v s ->
+                            if Set.member v open then
+                                Nothing
+
+                            else
+                                Just s
                         )
-                        st
-                        e
+                        l.vars
+                        shapes
             in
-            node r.expr.node r.state
+            { st | localOpen = Dict.update l.id (\was -> Just (Dict.set (partialKey partial) partial (Maybe.withDefault Dict.empty was))) st.localOpen }
+    , expr = { node = Core.EVar (suffixed name shapes), type_ = ty, span = e.span }
+    }
+
+
+ask : Int -> Array Shape -> St -> St
+ask i shapes st =
+    { st | localAsked = Dict.update i (\was -> Just (Dict.set (shapesKey shapes) shapes (Maybe.withDefault Dict.empty was))) st.localAsked }
+
+
+partialKey : Array (Maybe Shape) -> String
+partialKey partial =
+    String.join ";" (Array.map (\m -> Maybe.withDefault "?" (Maybe.map shapeKey m)) partial)
 
 
 scope : Program -> Ctx -> St -> Bool -> Array Bind -> Expr -> Type -> Core.Span -> Out
@@ -762,7 +831,19 @@ scope prog ctx st recursive binds body tipe sp =
             Dict.values final |> Array.keepIf (\i -> i >= first && i < first + Array.length binds) |> Set.fromArray |> Set.toArray
 
         copies =
-            build prog ids walkedBody.st Dict.empty
+            settle prog ids walkedBody.st Dict.empty
+
+        -- A use `settle` sent to another copy is renamed in every place one
+        -- can be: the body, the group's other bindings and its copies.
+        renamed e =
+            if Dict.isEmpty copies.renamed then
+                e
+
+            else
+                rename copies.renamed e
+
+        finalBody =
+            renamed walkedBody.expr
 
         bound =
             Array.mapAndFlatten
@@ -778,19 +859,20 @@ scope prog ctx st recursive binds body tipe sp =
                                 |> Array.map .bind
                 )
                 plain.out
+                |> Array.map (\b -> { b | value = renamed b.value })
     in
     if Array.isEmpty bound then
-        { st = copies.st, expr = walkedBody.expr }
+        { st = copies.st, expr = finalBody }
 
     else
         { st = copies.st
         , expr =
             { node =
                 if recursive then
-                    Core.ELetRec { binds = bound, body = walkedBody.expr }
+                    Core.ELetRec { binds = bound, body = finalBody }
 
                 else
-                    Core.ELet { binds = bound, body = walkedBody.expr }
+                    Core.ELet { binds = bound, body = finalBody }
             , type_ = fixT sub tipe
             , span = sp
             }
@@ -799,6 +881,278 @@ scope prog ctx st recursive binds body tipe sp =
 
 type alias LocalCopy =
     { id : Int, shapes : Array Shape, bind : Bind }
+
+
+{-| Uses of one local under one name, since `walk` named each by its shapes
+with `{}` where open: `filled` is that name's shapes. -}
+type alias Group =
+    { id : Int, filled : Array Shape, uses : Array (Array (Maybe Shape)) }
+
+
+{-| The copies a group's locals need, and the uses to rename.
+
+A use that leaves one of a local's variables open (`next.term`, of a `next`
+whose `wrong` is `Maybe String` where the record is used whole) says nothing
+about that variable's shape, and asking for the `{}` copy (D493) is a second
+copy of the local: its right side evaluated twice, which is wrong for one that
+writes in place (geng-lang `m3-sweep.md` §SW47, Dgmk123). So such a use takes a
+copy the determined uses asked for, the first whose shapes agree with it, and
+only when there is none is the `{}` copy made. The answer maps each use to send
+elsewhere, by the name `walk` gave it, to the copy's name and type. -}
+settle : Program -> Array Int -> St -> Dict String LocalCopy -> { st : St, built : Dict String LocalCopy, renamed : Dict String { name : String, type_ : Type } }
+settle prog ids st0 built0 =
+    let
+        done =
+            build prog ids st0 built0
+
+        groups =
+            Array.mapAndFlatten
+                (\i ->
+                    Maybe.withDefault Dict.empty (Dict.get i done.st.localOpen)
+                        |> Dict.values
+                        |> Array.sortWith (compareList compareMaybe)
+                        |> Array.foldl (groupUse i) Dict.empty
+                        |> Dict.values
+                        |> Array.sortWith (\a b -> compareShapes a.filled b.filled)
+                )
+                ids
+    in
+    if Array.isEmpty groups then
+        { st = done.st, built = done.built, renamed = Dict.empty }
+
+    else
+        let
+            choices =
+                Array.map (\g -> { group = g, copy = choice done.built g }) groups
+
+            unfit =
+                Array.keepIf (\c -> c.copy == Nothing) choices |> Array.map .group
+
+            -- Keys that fit them, or, once those are made and a name's uses
+            -- still fit none together, the `{}` copy that name is.
+            joins =
+                joined ids unfit |> Array.keepIf (\k -> Basics.not (Dict.member (copyId k.id k.shapes) done.built))
+
+            lone =
+                if Array.isEmpty joins then
+                    Array.map (\g -> { id = g.id, shapes = g.filled }) unfit
+
+                else
+                    joins
+        in
+        if Array.isEmpty lone then
+            { st = done.st
+            , built = done.built
+            , renamed =
+                Array.foldl
+                    (\c acc ->
+                        when { copy = c.copy, local = Dict.get c.group.id done.st.locals } is
+                            { copy = Just copy, local = Just l } ->
+                                if compareShapes copy.shapes c.group.filled == EQ then
+                                    acc
+
+                                else
+                                    Dict.set (suffixed l.binder.name c.group.filled) { name = copy.bind.binder.name, type_ = copy.bind.binder.type_ } acc
+
+                            _ ->
+                                acc
+                    )
+                    Dict.empty
+                    choices
+            }
+
+        else
+            settle prog ids (Array.foldl (\k acc -> ask k.id k.shapes acc) done.st lone) done.built
+
+
+copyId : Int -> Array Shape -> String
+copyId i shapes =
+    String.fromInt i ++ "\u{0006}" ++ shapesKey shapes
+
+
+groupUse : Int -> Array (Maybe Shape) -> Dict String Group -> Dict String Group
+groupUse i use acc =
+    let
+        filled =
+            Array.map (Maybe.withDefault U) use
+    in
+    Dict.update (shapesKey filled)
+        (\was ->
+            when was is
+                Just g ->
+                    Just { g | uses = Array.pushFirst use g.uses }
+
+                Nothing ->
+                    Just { id = i, filled = filled, uses = [ use ] }
+        )
+        acc
+
+
+compareMaybe : Maybe Shape -> Maybe Shape -> Order
+compareMaybe a b =
+    when { a = a, b = b } is
+        { a = Nothing, b = Nothing } ->
+            EQ
+
+        { a = Nothing } ->
+            LT
+
+        { b = Nothing } ->
+            GT
+
+        { a = Just x, b = Just y } ->
+            compareShape x y
+
+
+sameShape : Shape -> Shape -> Bool
+sameShape a b =
+    compareShape a b == EQ
+
+
+{-| The copy a name's uses choose together: the `{}` copy if it is made
+anyway, or else the first that fits them all. -}
+choice : Dict String LocalCopy -> Group -> Maybe LocalCopy
+choice built g =
+    let
+        fits use shapes =
+            Array.all (\ok -> ok) (Array.map2 (\m s -> Maybe.withDefault True (Maybe.map (sameShape s) m)) use shapes)
+
+        mine =
+            Dict.values built
+                |> Array.keepIf (\c -> c.id == g.id && Array.all (\use -> fits use c.shapes) g.uses)
+                |> Array.sortWith (\a b -> compareShapes a.shapes b.shapes)
+    in
+    when Array.findFirst (\c -> compareShapes c.shapes g.filled == EQ) mine is
+        Just found ->
+            Just found.value
+
+        Nothing ->
+            Array.first mine
+
+
+{-| The keys to make for the open uses no copy fits: as few as fit them all.
+The most determined use first, and each later one joined to the first key whose
+shapes it agrees with. -}
+joined : Array Int -> Array Group -> Array { id : Int, shapes : Array Shape }
+joined ids unfit =
+    Array.mapAndFlatten
+        (\i ->
+            Array.keepIf (\g -> g.id == i) unfit
+                |> Array.mapAndFlatten .uses
+                |> Array.indexedMap (\at use -> { at = at, open = Array.length (Array.keepIf (\m -> m == Nothing) use), use = use })
+                |> Array.sortWith (\a b -> thenCompare (compare a.open b.open) (\_ -> compare a.at b.at))
+                |> Array.foldl (\u keys -> joinKey u.use keys) []
+                |> Array.map (\k -> { id = i, shapes = Array.map (Maybe.withDefault U) k })
+        )
+        ids
+
+
+joinKey : Array (Maybe Shape) -> Array (Array (Maybe Shape)) -> Array (Array (Maybe Shape))
+joinKey use keys =
+    let
+        agree m n =
+            when { m = m, n = n } is
+                { m = Just x, n = Just y } ->
+                    sameShape x y
+
+                _ ->
+                    True
+
+        agrees key =
+            Array.all (\ok -> ok) (Array.map2 agree use key)
+    in
+    when Array.findFirst agrees keys is
+        Just found ->
+            Array.set found.index
+                (Array.map2
+                    (\a b ->
+                        when b is
+                            Just _ ->
+                                b
+
+                            Nothing ->
+                                a
+                    )
+                    use
+                    found.value
+                )
+                keys
+
+        Nothing ->
+            Array.pushLast use keys
+
+
+{-| Whether a use that leaves these of a local's variables open can take
+another copy's shapes for them: a read of a field whose type has none of them,
+which reads the same whatever their shapes are. Any other use keeps the copy it
+asked for. -}
+mergeable : Local -> Maybe String -> Set String -> Bool
+mergeable l field open =
+    when Maybe.andThen (\f -> fieldType f l.type_) field is
+        Just t ->
+            Set.isEmpty (Set.intersect open (FoldSpec.tyVars t))
+
+        Nothing ->
+            False
+
+
+fieldType : String -> Type -> Maybe Type
+fieldType f tipe =
+    when tipe is
+        Core.TRecord r ->
+            Array.findFirst (\g -> g.field == f) r.fields |> Maybe.map (\g -> g.value.type_)
+
+        Core.TForall a ->
+            fieldType f a.body
+
+        _ ->
+            Nothing
+
+
+{-| The variables a use leaves open: those the match binds to a variable, or
+not at all. A row variable is never open here, since its record's fields are
+its key. -}
+openVars : Array String -> Type -> Type -> Set String
+openVars vars declared used =
+    let
+        bound =
+            match (Set.fromArray vars) declared used Dict.empty
+
+        rows =
+            rowVars declared
+    in
+    Array.keepIf
+        (\v ->
+            Basics.not (Set.member v rows)
+                && (when Dict.get v bound is
+                        Nothing ->
+                            True
+
+                        Just (Core.TVar _) ->
+                            True
+
+                        Just _ ->
+                            False
+                   )
+        )
+        vars
+        |> Set.fromArray
+
+
+{-| Each use of a local `settle` sent to another copy, renamed to it. -}
+rename : Dict String { name : String, type_ : Type } -> Expr -> Expr
+rename names e =
+    when e.node is
+        Core.EVar n ->
+            when Dict.get n names is
+                Just to ->
+                    { node = Core.EVar to.name, type_ = to.type_, span = e.span }
+
+                Nothing ->
+                    e
+
+        _ ->
+            Walk.mapChildren (rename names) e
 
 
 build : Program -> Array Int -> St -> Dict String LocalCopy -> { st : St, built : Dict String LocalCopy }

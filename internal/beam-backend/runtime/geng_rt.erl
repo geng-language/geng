@@ -51,6 +51,9 @@
 %% `main`, and how a program ends (§E18.7).
 -export([run_main/1, run_main/2, run_main/3, args/0, set_exit_code/1, setup_io/0, logger_geng/0]).
 
+%% Dgmk117 · what runs as the program ends, `Beam.Terminal`'s restore.
+-export([on_ending/1, ending/0]).
+
 %% A tree run from Erlang: a `gen_server` whose callback is Geng (§BM4), or a
 %% supervised `Task Never {}` (D368).
 -export([run/1, run/2, spawn_tree/2, kill_tree/1]).
@@ -2071,6 +2074,11 @@ run_main(Task, Args) -> run_main(Task, Args, undefined).
 %% shutdown runs `main`'s release handlers; `undefined` in the escript, whose
 %% node is the program's.
 run_main(Task, Args, Parent) ->
+    Status = run_main_tree(Task, Args, Parent),
+    ending(),
+    Status.
+
+run_main_tree(Task, Args, Parent) ->
     persistent_term:put({geng_rt, args}, Args),
     persistent_term:put({geng_rt, status}, 0),
     %% D376 · the process hosting a tree traps exits, so a foreign process an
@@ -2162,6 +2170,29 @@ setup_io() ->
     _ = io:setopts(standard_io, [{encoding, unicode}]),
     _ = io:setopts(standard_error, [{encoding, unicode}]),
     ok.
+
+%% Dgmk117 · a function of no arguments run once as the program ends: when
+%% `run_main` has its status, after a crash's report, and before
+%% `Beam.exitWithCode` halts. `Beam.Terminal` registers its restore here
+%% (geng-lang docs/m4-terminal.md §TU17). Registering one twice keeps one; a
+%% failure in one is caught, so the next still runs and the program still
+%% ends with its status. A release stopped by its supervisor does not end
+%% through either, and `Beam.Terminal`'s `SIGTERM` handler covers that.
+on_ending(Fun) when is_function(Fun, 0) ->
+    Was = persistent_term:get({geng_rt, ending}, []),
+    case lists:member(Fun, Was) of
+        true -> ok;
+        false -> persistent_term:put({geng_rt, ending}, Was ++ [Fun])
+    end.
+
+ending() ->
+    case persistent_term:get({geng_rt, ending}, []) of
+        [] ->
+            ok;
+        Funs ->
+            persistent_term:put({geng_rt, ending}, []),
+            lists:foreach(fun(F) -> catch F() end, Funs)
+    end.
 
 %% `Beam.setExitCode`, from whichever process of the program calls it.
 set_exit_code(N) -> persistent_term:put({geng_rt, status}, N), ok.

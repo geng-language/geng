@@ -525,6 +525,11 @@ generator joins them with a separator its language allows:
 
 An application's modules are `$app$$Main$main` and `app.Main.core`.
 
+The name itself goes into the JavaScript as it is when it is ASCII. A codepoint
+past ASCII is written `$u<hex>$` (`x꟝` is `$app$$Case$x$uA7DD$`), and a field
+past ASCII is a quoted key, because an engine knows the letters of its own
+Unicode and not the pinned version's (`unicode.md` U3, Dgmk109).
+
 **`core` is implied.** `Gren.Details.directDependencies` is a package's listed
 dependencies and `core`, except for `core` itself, and it is what the
 application's interfaces, a dependency's compile and the artifact fingerprint

@@ -1,5 +1,6 @@
 module Geng.Js.Name exposing
     ( dollar
+    , fromField
     , fromGlobal
     , fromGlobalDirectFn
     , fromGlobalHumanReadable
@@ -8,6 +9,7 @@ module Geng.Js.Name exposing
     , fromKernel
     , fromLocal
     , fromLocalHumanReadable
+    , isQuotedKey
     , makeA
     , makeF
     , makeLabel
@@ -35,7 +37,68 @@ fromLocal name =
         "_" ++ name
 
     else
+        escaped name
+
+
+{-| A record field in the development mode: an identifier when it is ASCII, as
+`fromLocal` makes it, and the field's own text as a quoted key when it is not
+(Dgmk109), so that the object's key is the field's name for `Debug.toString`
+and for an extern's JavaScript, whatever Unicode the engine knows. -}
+fromField : String -> String
+fromField name =
+    if isAscii name then
+        fromLocal name
+
+    else
         name
+
+
+{-| Whether a field's name here can only be a quoted property key: every other
+name is made ASCII (`escaped`), so it is one that is not. -}
+isQuotedKey : String -> Bool
+isQuotedKey name =
+    not (isAscii name)
+
+
+isAscii : String -> Bool
+isAscii name =
+    String.all (\c -> Char.toCode c < 0x80) name
+
+
+{-| A Geng name as a JavaScript identifier (Dgmk109). An ASCII name is itself.
+A letter past ASCII is written `$u`, its code in hexadecimal and `$`: an engine
+knows the letters of its own Unicode, which may be older than `core`'s, and one
+it does not know is a syntax error in the whole program. A Geng name has no
+`$`, so the escape cannot meet another name. -}
+escaped : String -> String
+escaped name =
+    if isAscii name then
+        name
+
+    else
+        String.foldl
+            (\c acc ->
+                if Char.toCode c < 0x80 then
+                    String.pushLast c acc
+
+                else
+                    acc ++ "$u" ++ hex (Char.toCode c) ++ "$"
+            )
+            ""
+            name
+
+
+hex : Int -> String
+hex n =
+    let
+        digit =
+            String.slice (modBy 16 n) (modBy 16 n + 1) "0123456789ABCDEF"
+    in
+    if n < 16 then
+        digit
+
+    else
+        hex (n // 16) ++ digit
 
 
 fromLocalHumanReadable : String -> String
@@ -45,12 +108,12 @@ fromLocalHumanReadable name =
 
 fromGlobal : Core.ModuleName -> String -> String
 fromGlobal home name =
-    homeName home ++ "$" ++ name
+    homeName home ++ "$" ++ escaped name
 
 
 fromGlobalDirectFn : Core.ModuleName -> String -> String
 fromGlobalDirectFn home name =
-    homeName home ++ "$" ++ name ++ "$"
+    homeName home ++ "$" ++ escaped name ++ "$"
 
 
 fromGlobalHumanReadable : Core.ModuleName -> String -> String
@@ -97,12 +160,12 @@ makeA n =
 
 makeLabel : String -> Int -> String
 makeLabel name index =
-    name ++ "$" ++ String.fromInt index
+    escaped name ++ "$" ++ String.fromInt index
 
 
 makeTemp : String -> String
 makeTemp name =
-    "$temp$" ++ name
+    "$temp$" ++ escaped name
 
 
 dollar : String

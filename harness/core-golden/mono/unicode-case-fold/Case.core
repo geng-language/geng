@@ -1,0 +1,550 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 String
+  6 Unicode.Case
+
+-- typed
+  hex
+  base16
+  fold
+  yes
+  results
+
+base16 : (Basics.Int -> String.String)
+base16 =
+  \n ->
+    let
+      $m2 =
+        prim i32_lt
+          n
+          16i32
+    in
+      case
+        $m2
+      of
+        Basics.True#0 ->
+          app
+            String.slice
+            n
+            prim i32_add
+              n
+              1i32
+            "0123456789ABCDEF"
+        Basics.False#1 ->
+          let
+            $n5 =
+              app
+                Case.base16
+                prim i32_div
+                  n
+                  16i32
+          in
+            let
+              $n6 =
+                app
+                  String.slice
+                  let
+                    $n1 =
+                      prim i32_rem
+                        n
+                        16i32
+                  in
+                    let
+                      $m0 =
+                        app
+                          Basics.signsDisagree
+                          $n1
+                          16i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          prim i32_add
+                            $n1
+                            16i32
+                        Basics.False#1 ->
+                          $n1
+
+                  let
+                    $n3 =
+                      prim i32_rem
+                        n
+                        16i32
+                    $n4 =
+                      let
+                        $m1 =
+                          app
+                            Basics.signsDisagree
+                            $n3
+                            16i32
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            prim i32_add
+                              $n3
+                              16i32
+                          Basics.False#1 ->
+                            $n3
+
+                  in
+                    prim i32_add
+                      $n4
+                      1i32
+                  "0123456789ABCDEF"
+            in
+              prim str_append_uu
+                $n5
+                $n6
+
+
+hex : (String.String -> String.String)
+hex =
+  \string ->
+    let
+      $n0 =
+        Array.Builder.pushLast$kI4
+      $n1 =
+        prim tr_new
+          0i32
+      $n2 =
+        prim str_foldl
+          string
+          $n1
+          $n0
+      $n3 =
+        prim tr_to_array
+          $n2
+      $n4 =
+        prim arr_length
+          $n3
+      $n5 =
+        app
+          Array.mapHelp$kI4P
+          \c ->
+            app
+              String.padLeft
+              4i32
+              char#48
+              app
+                Case.base16
+                prim char_to_i32
+                  c
+          $n3
+          0i32
+          $n4
+          prim tr_new
+            $n4
+      $n6 =
+        prim tr_to_array
+          $n5
+    in
+      app
+        String.join
+        " "
+        $n6
+
+fold : (String.String, String.String -> { name : String.String, value : String.String })
+fold =
+  \name, s ->
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          name
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            s
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "MASSE"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "MASSE"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "Maße"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "Maße"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "U+1E9E, the capital sharp s"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "ẞ"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "ΣΟΦΟΣ"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "ΣΟΦΟΣ"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "σοφος"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "σοφος"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "U+FB00, the ff ligature"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "ﬀ"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "U+0130, I with a dot above"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "İ"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "U+0131, the dotless i"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "ı"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "U+00B5, the micro sign"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "µ"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "U+AB70, a small Cherokee letter"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "ꭰ"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "U+13A0, its capital"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "Ꭰ"
+    record
+      .name =
+        prim str_append_uu
+          "fold "
+          "U+1F80, alpha with psili and ypogegrammeni"
+      .value =
+        app
+          Case.hex
+          app
+            Unicode.Case.fold
+            "ᾀ"
+    let
+      $n0 =
+        app
+          Unicode.Normalize.nfd
+          app
+            Unicode.Case.fold
+            app
+              Unicode.Normalize.nfd
+              "Straße"
+      $n1 =
+        app
+          Unicode.Normalize.nfd
+          app
+            Unicode.Case.fold
+            app
+              Unicode.Normalize.nfd
+              "STRASSE"
+      $n2 =
+        prim str_eq
+          $n0
+          $n1
+    in
+      record
+        .name =
+          "equal Straße STRASSE"
+        .value =
+          case
+            $n2
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n3 =
+        app
+          Unicode.Normalize.nfd
+          app
+            Unicode.Case.fold
+            app
+              Unicode.Normalize.nfd
+              "José"
+      $n4 =
+        app
+          Unicode.Normalize.nfd
+          app
+            Unicode.Case.fold
+            app
+              Unicode.Normalize.nfd
+              "JOSÉ"
+      $n5 =
+        prim str_eq
+          $n3
+          $n4
+    in
+      record
+        .name =
+          "equal José, composed and decomposed"
+        .value =
+          case
+            $n5
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n6 =
+        app
+          Unicode.Normalize.nfd
+          app
+            Unicode.Case.fold
+            app
+              Unicode.Normalize.nfd
+              "ᾳ"
+      $n7 =
+        app
+          Unicode.Normalize.nfd
+          app
+            Unicode.Case.fold
+            app
+              Unicode.Normalize.nfd
+              "ᾳ"
+      $n8 =
+        prim str_eq
+          $n6
+          $n7
+    in
+      record
+        .name =
+          "equal U+1FB3 and alpha with U+0345"
+        .value =
+          case
+            $n8
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n9 =
+        app
+          Unicode.Normalize.nfd
+          app
+            Unicode.Case.fold
+            app
+              Unicode.Normalize.nfd
+              "x²"
+      $n10 =
+        app
+          Unicode.Normalize.nfd
+          app
+            Unicode.Case.fold
+            app
+              Unicode.Normalize.nfd
+              "x2"
+      $n11 =
+        prim str_eq
+          $n9
+          $n10
+    in
+      record
+        .name =
+          "equal x² x2"
+        .value =
+          case
+            $n11
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n12 =
+        app
+          Unicode.Normalize.isNfc
+          "é"
+    in
+      record
+        .name =
+          "isNfc é"
+        .value =
+          case
+            $n12
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n13 =
+        app
+          Unicode.Normalize.isNfc
+          "é"
+    in
+      record
+        .name =
+          "isNfc e and an acute"
+        .value =
+          case
+            $n13
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n14 =
+        app
+          Unicode.Normalize.isNfc
+          "क़"
+    in
+      record
+        .name =
+          "isNfc U+0958, an excluded composite"
+        .value =
+          case
+            $n14
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n15 =
+        app
+          Unicode.Normalize.isNfc
+          "क́"
+    in
+      record
+        .name =
+          "isNfc ka and an acute, a maybe that is"
+        .value =
+          case
+            $n15
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n16 =
+        app
+          Unicode.Normalize.isNfc
+          "ạ́"
+    in
+      record
+        .name =
+          "isNfc marks out of order"
+        .value =
+          case
+            $n16
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+
+yes : (String.String, Basics.Bool -> { name : String.String, value : String.String })
+yes =
+  \name, b ->
+    record
+      .name =
+        name
+      .value =
+        case
+          b
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
+
+

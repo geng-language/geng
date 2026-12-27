@@ -14,6 +14,7 @@ module Geng.Interface.V1 exposing
     , ClassRef(..)
     , Ctor(..)
     , CtorOpts(..)
+    , EffectEntry(..)
     , FieldElement(..)
     , FieldType(..)
     , FreeVar(..)
@@ -61,6 +62,7 @@ module Geng.Interface.V1 exposing
     , decodeClassRef
     , decodeCtor
     , decodeCtorOpts
+    , decodeEffectEntry
     , decodeFieldElement
     , decodeFieldType
     , decodeFreeVar
@@ -103,6 +105,7 @@ module Geng.Interface.V1 exposing
     , defaultClassEntry
     , defaultClassRef
     , defaultCtor
+    , defaultEffectEntry
     , defaultFieldElement
     , defaultFieldType
     , defaultFreeVar
@@ -146,6 +149,7 @@ module Geng.Interface.V1 exposing
     , encodeClassRef
     , encodeCtor
     , encodeCtorOpts
+    , encodeEffectEntry
     , encodeFieldElement
     , encodeFieldType
     , encodeFreeVar
@@ -339,6 +343,7 @@ type Interface
         , instances : Array.Array InstanceEntry
         , capabilities : Array.Array String.String
         , measures : Array.Array String.String
+        , effects : Array.Array EffectEntry
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -355,6 +360,7 @@ defaultInterface =
         , instances = []
         , capabilities = []
         , measures = []
+        , effects = []
         , unknown_fields = []
         }
 
@@ -393,6 +399,9 @@ decodeInterface =
                     9 ->
                         Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.string (\(Interface m) -> m.measures) (\v (Interface m) -> Interface { m | measures = v }))
 
+                    10 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeEffectEntry (\(Interface m) -> m.effects) (\v (Interface m) -> Interface { m | effects = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Interface m) -> Interface { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -412,6 +421,78 @@ encodeInterface =
             , Protobuf.Encode.repeated encodeInstanceEntry 7 m.instances
             , Protobuf.Encode.repeated Protobuf.Encode.string 8 m.capabilities
             , Protobuf.Encode.repeated Protobuf.Encode.string 9 m.measures
+            , Protobuf.Encode.repeated encodeEffectEntry 10 m.effects
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type EffectEntry
+    = EffectEntry
+        { name : String.String
+        , own : Basics.Bool
+        , writes : Array.Array Basics.UInt32
+        , calls : Array.Array Basics.UInt32
+        , answersWriter : Basics.Bool
+        , takes : Basics.UInt32
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultEffectEntry : EffectEntry
+defaultEffectEntry =
+    EffectEntry
+        { name = ""
+        , own = Basics.False
+        , writes = []
+        , calls = []
+        , answersWriter = Basics.False
+        , takes = 0
+        , unknown_fields = []
+        }
+
+
+decodeEffectEntry : Protobuf.Decode.Decoder EffectEntry
+decodeEffectEntry =
+    Protobuf.Decode.message
+        { default = defaultEffectEntry
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.string (\v (EffectEntry m) -> EffectEntry { m | name = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (EffectEntry m) -> EffectEntry { m | own = v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(EffectEntry m) -> m.writes) (\v (EffectEntry m) -> EffectEntry { m | writes = v }))
+
+                    4 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(EffectEntry m) -> m.calls) (\v (EffectEntry m) -> EffectEntry { m | calls = v }))
+
+                    5 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (EffectEntry m) -> EffectEntry { m | answersWriter = v }))
+
+                    6 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (EffectEntry m) -> EffectEntry { m | takes = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (EffectEntry m) -> EffectEntry { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeEffectEntry : Protobuf.Encode.Encoder EffectEntry
+encodeEffectEntry =
+    Protobuf.Encode.message
+        (\(EffectEntry m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.string 1 m.name
+            , Protobuf.Encode.field Protobuf.Encode.bool 2 m.own
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 3 m.writes
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 4 m.calls
+            , Protobuf.Encode.field Protobuf.Encode.bool 5 m.answersWriter
+            , Protobuf.Encode.field Protobuf.Encode.uint32 6 m.takes
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

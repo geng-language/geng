@@ -27,6 +27,7 @@ compiled (`fromModule`, P4 step 4), with `toV1` to write it in the schema.
 
 import Dict exposing (Dict)
 import Geng.Front.Canonical as Can
+import Geng.Front.Effect as Effect
 import Geng.Interface.V1 as V1
 import Geng.Solve.Type as T
 import UInt32
@@ -43,6 +44,7 @@ type alias Interface =
     , instances : Array { key : Can.InstanceKey, value : Can.InstanceHead }
     , capabilities : Array String
     , measures : Array String
+    , effects : Dict String Effect.Summary
     }
 
 
@@ -134,7 +136,34 @@ fromV1 (V1.Interface i) =
     , instances = i.instances |> Array.map instanceEntry
     , capabilities = i.capabilities
     , measures = i.measures
+    , effects = i.effects |> Array.map effectEntry |> Dict.fromStringPairs
     }
+
+
+effectEntry : V1.EffectEntry -> { key : String, value : Effect.Summary }
+effectEntry (V1.EffectEntry e) =
+    { key = e.name
+    , value =
+        { own = e.own
+        , writes = Array.map UInt32.toInt e.writes
+        , calls = Array.map UInt32.toInt e.calls
+        , answersWriter = e.answersWriter
+        , takes = UInt32.toInt e.takes
+        }
+    }
+
+
+effectEntryV1 : String -> Effect.Summary -> V1.EffectEntry
+effectEntryV1 name s =
+    V1.EffectEntry
+        { name = name
+        , own = s.own
+        , writes = Array.map UInt32.fromInt s.writes
+        , calls = Array.map UInt32.fromInt s.calls
+        , answersWriter = s.answersWriter
+        , takes = UInt32.fromInt s.takes
+        , unknown_fields = []
+        }
 
 
 moduleRef : Maybe V1.ModuleRef -> Can.ModuleName
@@ -476,13 +505,14 @@ instanceEntry (V1.InstanceEntry e) =
 -- FROM A MODULE
 
 
-{-| `Gren.Interface.fromModule`: what the module exports, under its
+{-| `effects` are the module's `Effect.summaries`, which its compile made.
+`Gren.Interface.fromModule`: what the module exports, under its
 exports, with `annotations` the solver's, contexts put back
 (`Resolve.withContexts`), and the instances it can see, its own over its
 imports' (D122).
 -}
-fromModule : String -> Dict String Interface -> Can.Module -> Dict String T.Annotation -> Interface
-fromModule home imports modul annotations =
+fromModule : String -> Dict String Interface -> Can.Module -> Dict String Effect.Summary -> Dict String T.Annotation -> Interface
+fromModule home imports modul effects annotations =
     let
         exported =
             when modul.exports is
@@ -587,6 +617,7 @@ fromModule home imports modul annotations =
         modul.measures
             |> Array.keepIf (\m -> kept m.key)
             |> Array.map .key
+    , effects = effects
     }
 
 
@@ -735,6 +766,7 @@ toV1 i =
         , instances = Array.map instanceEntryV1 i.instances
         , capabilities = i.capabilities
         , measures = i.measures
+        , effects = Dict.foldl (\name s acc -> Array.pushLast (effectEntryV1 name s) acc) [] i.effects
         , unknown_fields = []
         }
 

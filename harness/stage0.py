@@ -55,10 +55,13 @@ def copy_tree(dest: Path) -> Path:
     compiler.mkdir(parents=True)
     for name in ("geng.toml", "geng.lock"):
         shutil.copy2(ROOT / "compiler" / name, compiler / name)
-    for name in ("src", "cli"):
+    for name in ("src", "cli", "browse", "stage1"):
         shutil.copytree(ROOT / "compiler" / name, compiler / name, ignore=SKIP)
     for name in ("std", "internal"):
         shutil.copytree(ROOT / name, dest / name, ignore=SKIP, symlinks=True)
+    # Stage 1 is built without `geng doc --browse`, whose packages stage 0 does
+    # not have (m4-self-host.md §SH79).
+    subprocess.run([str(ROOT / "compiler" / "scripts" / "stage1.sh"), str(compiler)], check=True)
     return compiler
 
 
@@ -105,14 +108,14 @@ def main() -> int:
     node = str(DEVBOX / "node")
 
     stages = [
-        (1, f"Geng {version}", [str(stage0 / "bin" / "geng"), "make", "Main"], base),
-        (2, "stage 1", [node, str(WORK / "stage1"), "make", "Main"], tree),
-        (3, "stage 2", [node, str(WORK / "stage2"), "make", "Main"], tree),
+        (1, f"Geng {version}", [str(stage0 / "bin" / "geng"), "make", "Main"], base, compiler / "stage1"),
+        (2, "stage 1", [node, str(WORK / "stage1"), "make", "Main"], tree, compiler),
+        (3, "stage 2", [node, str(WORK / "stage2"), "make", "Main"], tree, compiler),
     ]
-    for n, by, command, env in stages:
+    for n, by, command, env, cwd in stages:
         out = WORK / f"stage{n}"
         out.unlink(missing_ok=True)
-        ok, said = build(n, command + [f"--output={out}"], env, compiler)
+        ok, said = build(n, command + [f"--output={out}"], env, cwd)
         print(f"stage {n}, built by {by}: {said}")
         if not ok:
             print(f"stage0: FAIL, stage {n} did not build")

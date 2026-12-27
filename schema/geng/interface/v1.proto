@@ -36,6 +36,23 @@ message Interface {
   repeated InstanceEntry instances = 7;
   repeated string capabilities = 8;
   repeated string measures = 9;
+  // `_effects`: every top-level definition's, exposed or not (m3-sweep.md
+  // §SW48).
+  repeated EffectEntry effects = 10;
+}
+
+// `Type.Effect.Summary`, by the definition's name.
+message EffectEntry {
+  string name = 1;
+  // Whether calling it has an effect of its own.
+  bool own = 2;
+  // The positions of the parameters it writes, and of those it calls.
+  repeated uint32 writes = 3;
+  repeated uint32 calls = 4;
+  // Whether what it answers is a function that writes what it is handed.
+  bool answers_writer = 5;
+  // How many arguments it takes before it runs.
+  uint32 takes = 6;
 }
 
 // What one compiled module was given: the interface of each module it may

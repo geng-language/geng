@@ -22,6 +22,8 @@ import UInt32
 type alias Input =
     { home : T.ModuleName
     , variables : Array Content
+    -- the names the effect restriction holds to one type, in order
+    , held : Array T.Region
     , constraint : Constraint
     }
 
@@ -46,7 +48,7 @@ fromDump (V1.Dump dump) =
                         { strings = strings, modules = modules }
                 in
                 Result.map3
-                    (\home variables constraint -> { home = home, variables = variables, constraint = constraint })
+                    (\home variables constraint -> { home = home, variables = variables, held = Array.map (\r -> region (Just r)) dump.held, constraint = constraint })
                     (moduleRef tables dump.module_)
                     (Result.sequenceMap (variableOf tables) dump.variables)
                     (readAll tables dump)

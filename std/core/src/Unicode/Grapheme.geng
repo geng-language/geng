@@ -83,10 +83,9 @@ type State
 --              another one
 --   bits 9-10  pictographic: 1 after an Extended_Pictographic and any Extends after
 --              it, 2 once a ZWJ has closed that sequence, 0 otherwise (GB11)
---   bits 11-12 conjunct: 1 after an InCB=Consonant and any InCB=Extend or
---              InCB=Linker after it, 2 once one of those was a linker, 0 otherwise
+--   bit 11     linked: set after an InCB=Linker and any InCB=Extend after it
 --              (GB9c)
---   bit 13     there is a boundary before the previous character
+--   bit 12     there is a boundary before the previous character
 
 
 classBits : Int
@@ -121,26 +120,16 @@ pictographicJoined =
     0x0400
 
 
-{-| The two bits of the conjunct, and its two values: a consonant and marks,
-and that with a linker among the marks. -}
-conjunctBits : Int
-conjunctBits =
-    0x1800
-
-
-conjunctOpen : Int
-conjunctOpen =
+{-| The conjunct's bit: a linker and any marks after it, which the next
+consonant joins (GB9c). -}
+linkedBit : Int
+linkedBit =
     0x0800
-
-
-conjunctLinked : Int
-conjunctLinked =
-    0x1000
 
 
 boundaryBit : Int
 boundaryBit =
-    0x2000
+    0x1000
 
 
 {-| Before the first character. GB1 says a cluster begins there, so `step`
@@ -282,10 +271,10 @@ breaks bits class =
         False
 
     else if
-        Bitwise.and bits conjunctBits == conjunctLinked
+        Bitwise.and bits linkedBit == linkedBit
             && Bitwise.and class classes.incbMask == classes.incbConsonant
     then
-        -- GB9c: Consonant [Extend Linker]* Linker [Extend Linker]* × Consonant
+        -- GB9c: Linker Extend* × Consonant (InCB values)
         False
 
     else if
@@ -307,13 +296,16 @@ breaks bits class =
 {-| The walk's memory after this character, with no boundary bit.
 
 Each of the three context states is "extend it, restart it, or lose it", and
-the one worth reading twice is the conjunct: it is extended by `InCB=Extend` and
-`InCB=Linker`, not by `Grapheme_Cluster_Break`'s `Extend`, and at Unicode 17.0.0
-those two sets differ by exactly one codepoint — **U+200C ZERO WIDTH
-NON-JOINER**, which is `GCB=Extend` and has no `InCB` value at all. A ZWNJ is
-what an author writes to _stop_ a conjunct from forming, so a segmenter that
-asked the break class here would join across the one character whose job is to
-separate.
+the one worth reading twice is the conjunct. Since Unicode 18.0.0 (UAX #29
+revision 49) GB9c is `Linker Extend* × Consonant`: a linker needs no consonant
+before it, so the state is one bit, set by a linker and kept by `InCB=Extend`.
+That is `InCB`'s `Extend`, not `Grapheme_Cluster_Break`'s, and at 18.0.0 the
+second has exactly one codepoint the first does not — **U+200C ZERO WIDTH
+NON-JOINER**, which has no `InCB` value at all. A ZWNJ is what an author writes
+to _stop_ a conjunct from forming, so a segmenter that asked the break class
+here would join across the one character whose job is to separate. (The other
+way, four codepoints have an `InCB` value of `Extend` or `Linker` and are not
+`GCB=Extend`: U+200D, and the linkers U+1CF5, U+1CF6 and U+11A3A.)
 
 -}
 advance : Int -> Int -> Int
@@ -331,8 +323,8 @@ advance bits class =
         pictographic =
             Bitwise.and bits pictographicBits
 
-        conjunct =
-            Bitwise.and bits conjunctBits
+        linked =
+            Bitwise.and bits linkedBit
 
         oddIndicators =
             if this == classes.regionalIndicator && Bitwise.and bits oddIndicatorsBit == 0 then
@@ -354,18 +346,12 @@ advance bits class =
             else
                 0
 
-        nextConjunct =
-            if incb == classes.incbConsonant then
-                conjunctOpen
-
-            else if conjunct == 0 then
-                0
-
-            else if incb == classes.incbLinker then
-                conjunctLinked
+        nextLinked =
+            if incb == classes.incbLinker then
+                linkedBit
 
             else if incb == classes.incbExtend then
-                conjunct
+                linked
 
             else
                 0
@@ -373,4 +359,4 @@ advance bits class =
     class
         |> Bitwise.or oddIndicators
         |> Bitwise.or nextPictographic
-        |> Bitwise.or nextConjunct
+        |> Bitwise.or nextLinked

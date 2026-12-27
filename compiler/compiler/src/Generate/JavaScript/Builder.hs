@@ -595,10 +595,16 @@ fromExpr level@(Level indent nextLevel) grouping expression builder =
     Access expr field ->
       makeDot level expr field builder
     TrackedAccess expr moduleName position@(A.Position fieldLine fieldCol) field ->
-      builder
-        & fromExpr level Atomic expr
-        & addTrackedDot moduleName (A.Position fieldLine (fieldCol - 1))
-        & addName moduleName position field field
+      if Name.isQuotedKey field
+        then
+          builder
+            & fromExpr level Atomic expr
+            & addAccess field
+        else
+          builder
+            & fromExpr level Atomic expr
+            & addTrackedDot moduleName (A.Position fieldLine (fieldCol - 1))
+            & addName moduleName position field field
     Index expr bracketedExpr ->
       makeBracketed level expr bracketedExpr builder
     Prefix op expr ->
@@ -695,16 +701,27 @@ trackedNameFromExpr expr =
 fromField :: Level -> (Name, Expr) -> Builder -> Builder
 fromField level (field, expr) builder =
   builder
-    & addByteString (Name.toBuilder field)
+    & addKey field
     & addAscii ": "
     & fromExpr level Whatever expr
 
 trackedFromField :: Level -> ModuleName.Canonical -> (A.Located Name, Expr) -> Builder -> Builder
 trackedFromField level moduleName (A.At (A.Region start end) field, expr) builder =
   builder
-    & addName moduleName start field field
+    & ( if Name.isQuotedKey field
+          then addKey field
+          else addName moduleName start field field
+      )
     & addTrackedByteString moduleName end ": "
     & fromExpr level Whatever expr
+
+-- | A field's key in an object literal: the identifier, or the quoted text of a
+-- field that is not ASCII (Dgmk109).
+addKey :: Name -> Builder -> Builder
+addKey field builder =
+  if Name.isQuotedKey field
+    then builder & addAscii "\"" & addByteString (Name.toBuilder field) & addAscii "\""
+    else addByteString (Name.toBuilder field) builder
 
 -- VALUES
 
@@ -722,8 +739,14 @@ makeDot :: Level -> Expr -> Name -> Builder -> Builder
 makeDot level expr field builder =
   builder
     & fromExpr level Atomic expr
-    & addAscii "."
-    & addByteString (Name.toBuilder field)
+    & addAccess field
+
+-- | @.name@, or @["name"]@ for a field that is not ASCII (Dgmk109).
+addAccess :: Name -> Builder -> Builder
+addAccess field builder =
+  if Name.isQuotedKey field
+    then builder & addAscii "[\"" & addByteString (Name.toBuilder field) & addAscii "\"]"
+    else builder & addAscii "." & addByteString (Name.toBuilder field)
 
 makeBracketed :: Level -> Expr -> Expr -> Builder -> Builder
 makeBracketed level expr bracketedExpr builder =

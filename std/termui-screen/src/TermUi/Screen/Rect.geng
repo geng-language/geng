@@ -1,0 +1,87 @@
+module TermUi.Screen.Rect exposing
+    ( Rect
+    , bottom
+    , contains
+    , inner
+    , intersect
+    , isEmpty
+    , right
+    )
+
+{-| A rectangle of cells.
+
+A `Rect` is a record, so any `Rect` can be written, a negative width among
+them. Every function here reads a negative width or height as 0, and none
+makes one.
+
+@docs Rect, right, bottom, isEmpty, contains, intersect, inner
+
+-}
+
+
+{-| The column and row of the top-left cell, counted from 0, and the width
+and height in cells. -}
+type alias Rect =
+    { x : Int, y : Int, width : Int, height : Int }
+
+
+{-| The column just past the rectangle's last. -}
+right : Rect -> Int
+right r =
+    r.x + max 0 r.width
+
+
+{-| The row just past the rectangle's last. -}
+bottom : Rect -> Int
+bottom r =
+    r.y + max 0 r.height
+
+
+{-| Whether the rectangle holds no cell. -}
+isEmpty : Rect -> Bool
+isEmpty r =
+    r.width <= 0 || r.height <= 0
+
+
+{-| Whether the cell at a column and row is inside. -}
+contains : { column : Int, row : Int } -> Rect -> Bool
+contains at r =
+    at.column >= r.x && at.column < right r && at.row >= r.y && at.row < bottom r
+
+
+{-| The cells both rectangles hold; an empty rectangle where they do not
+meet. -}
+intersect : Rect -> Rect -> Rect
+intersect a b =
+    let
+        x =
+            max a.x b.x
+
+        y =
+            max a.y b.y
+    in
+    { x = x, y = y, width = max 0 (min (right a) (right b) - x), height = max 0 (min (bottom a) (bottom b) - y) }
+
+
+{-| The rectangle with a margin taken from each side. A margin wider than
+the rectangle leaves it empty, at its middle. -}
+inner : { top : Int, right : Int, bottom : Int, left : Int } -> Rect -> Rect
+inner margin r =
+    let
+        top =
+            max 0 margin.top
+
+        left =
+            max 0 margin.left
+
+        width =
+            max 0 r.width - left - max 0 margin.right
+
+        height =
+            max 0 r.height - top - max 0 margin.bottom
+    in
+    { x = r.x + min left (max 0 r.width)
+    , y = r.y + min top (max 0 r.height)
+    , width = max 0 width
+    , height = max 0 height
+    }

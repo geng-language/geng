@@ -22,6 +22,7 @@ import Data.Maybe qualified as Maybe
 import Data.Name qualified as Name
 import Data.NonEmptyList qualified as NE
 import Data.OneOrMore qualified as OneOrMore
+import Data.Set qualified as Set
 import Data.Word (Word16)
 import Environment qualified
 import Gren.FrontTimes qualified as FrontTimes
@@ -41,6 +42,7 @@ import Reporting.Render.Type.Localizer qualified as Localizer
 import Reporting.Result qualified as R
 import System.IO.Unsafe (unsafePerformIO)
 import Type.Constrain.Module qualified as Type
+import Type.Effect qualified as Effect
 import Type.Resolve qualified as Resolve
 import Type.Solve qualified as Type
 import Type.SolveDump qualified as SolveDump
@@ -203,29 +205,60 @@ canonicalize pkg ifaces modul =
 
 typeCheck :: Map.Map ModuleName.Raw I.Interface -> Src.Module -> Can.Module -> Either E.Error Type.Solved
 typeCheck ifaces modul canonical =
-  case unsafePerformIO (solve canonical) of
-    Right solved ->
-      Right solved
-    Left errors ->
-      Left (E.BadTypes (Localizer.fromModule modul) (nominals ifaces canonical) errors)
+  let held = Effect.fixed (Map.map I._effects ifaces) canonical
+   in case unsafePerformIO (solve held canonical) of
+        Right solved ->
+          case undecided held canonical solved of
+            [] -> Right solved
+            e : es -> Left (E.BadTypes (Localizer.fromModule modul) (nominals ifaces canonical) (NE.List e es))
+        Left errors ->
+          Left (E.BadTypes (Localizer.fromModule modul) (nominals ifaces canonical) errors)
+
+-- | Each exposed top-level definition the effect restriction holds to one type
+-- whose type the module left a variable in (geng-lang @m3-sweep.md@ §SW48,
+-- Dgmk124). Its interface would publish the variable as one each use of an
+-- importer chooses, which the definition, built once, cannot be.
+undecided :: Set.Set A.Region -> Can.Module -> Type.Solved -> [TypeError.Error]
+undecided held canonical solved =
+  [ TypeError.ComputedOpen region name tipe
+  | (name, region) <- topLevel (Can._decls canonical),
+    Set.member region held,
+    exposed name,
+    Just (Can.Forall free tipe) <- [Map.lookup name (Type._annotations solved)],
+    not (Map.null free)
+  ]
+  where
+    exposed name =
+      case Can._exports canonical of
+        Can.ExportEverything _ -> True
+        Can.Export names -> Map.member name names
+    topLevel ds =
+      case ds of
+        Can.Declare def rest -> named def : topLevel rest
+        Can.DeclareRec def defs rest -> map named (def : defs) ++ topLevel rest
+        Can.SaveTheEnvironment -> []
+    named def =
+      case def of
+        Can.Def _ (A.At region name) _ _ -> (name, region)
+        Can.TypedDef (A.At region name) _ _ _ _ _ -> (name, region)
 
 -- | The constraint solved, and under @GENG_DUMP_SOLVE@ written out with what
 -- the solve made of it, for the solver in Geng (geng-lang @m4-self-host.md@
 -- §SH12): the constraint before the solve, since the solve changes its
 -- variables.
-solve :: Can.Module -> IO (Either (NE.List TypeError.Error) Type.Solved)
-solve canonical =
+solve :: Set.Set A.Region -> Can.Module -> IO (Either (NE.List TypeError.Error) Type.Solved)
+solve held canonical =
   do
     constraint <- Type.constrain canonical
     case SolveDump.directory of
       Nothing ->
-        Type.run constraint
+        Type.run held constraint
       Just dir ->
         do
           if SolveDump.timesOnly
             then return ()
-            else SolveDump.writeConstraint dir (Can._name canonical) constraint
-          SolveDump.solveTimed dir (Can._name canonical) (Type.run constraint)
+            else SolveDump.writeConstraint dir (Can._name canonical) held constraint
+          SolveDump.solveTimed dir (Can._name canonical) (Type.run held constraint)
 
 -- | The nominal aliases a type error may be about (geng-lang
 -- @m4-refine-t1.md@ Dnene68): the module's own and its imports', each with

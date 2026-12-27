@@ -1,0 +1,311 @@
+module Test.Decode exposing (suites)
+
+{-| `Ansi.Decode` on inputs whose answer is known: pastes, text, the mouse,
+focus, what it cannot decode, and what it holds between reads, with the
+wait `pending` gives for it (geng-lang `docs/m4-terminal.md` §TU19.3).
+
+The last tests split one stream of many kinds of input at every place, and
+in pieces from a seeded generator, and require the events feeding it whole
+gives.
+-}
+
+import Ansi.Decode as Decode exposing (Wait(..))
+import Ansi.Event as Event exposing (Event(..), Key(..), MouseAction(..), MouseButton(..), Reply(..), Scheme(..), Why(..), noMods)
+import Bytes exposing (Bytes)
+import Expect
+import Random
+import Test exposing (Test, pure)
+import UInt32
+import UInt8
+
+
+suites : Array Test.Suite
+suites =
+    [ Test.suite
+        { name = "Ansi.Decode"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests =
+            [ pure "text, a character of UTF-8 at a time" <| \_ ->
+                Expect.equal [ "a", "é", "木", "🙈" ] (Array.map text (decodeAll "aé木🙈"))
+            , pure "7F is Backspace and 08 ctrl+H, and with DECBKM the other way round" <| \_ ->
+                -- the round trip cannot tell: each is a key that sends its bytes
+                Expect.equal
+                    { plain = [ Key (key Backspace), Key (withMods ctrl (key (Character 'h'))) ]
+                    , decbkm = [ Key (withMods ctrl (key Backspace)), Key (key Backspace) ]
+                    }
+                    { plain = decodeAll "\u{007F}\u{0008}"
+                    , decbkm = decodeWith { opts | backarrow = True } [ [ 0x7F, 0x08 ] ]
+                    }
+            , pure "an uppercase letter is its key with shift" <| \_ ->
+                Expect.equal [ Key (withText "A" (withMods shift (key (Character 'a')))) ] (decodeAll "A")
+            , pure "bytes that are not UTF-8 are one event, kept" <| \_ ->
+                Expect.equal
+                    [ Key (withText "x" (key (Character 'x'))), NotDecoded { bytes = bytes [ 0xB0, 0xA1, 0xFF ], why = NotUtf8 }, Key (withText "y" (key (Character 'y'))) ]
+                    (decodeBytes [ [ 0x78, 0xB0, 0xA1, 0xFF, 0x79 ] ])
+            , pure "a character split between reads is held, then whole" <| \_ ->
+                Expect.equal [ "木" ] (Array.map text (decodeBytes [ [ 0xE6 ], [ 0x9C ], [ 0xA8 ] ]))
+            , pure "a lone ESC waits short, and is Escape when flushed" <| \_ ->
+                Expect.equal { wait = Just Short, flushed = [ Key (key Escape) ] } (heldThenFlushed Decode.defaultOptions "\u{001B}")
+            , pure "ESC [ waits short, and is alt+[ when flushed" <| \_ ->
+                Expect.equal { wait = Just Short, flushed = [ Key (withMods alt (key (Character '['))) ] } (heldThenFlushed Decode.defaultOptions "\u{001B}[")
+            , pure "a sequence whose parameters have begun waits long" <| \_ ->
+                Expect.equal { wait = Just Long, flushed = [ NotDecoded { bytes = Bytes.fromString "\u{001B}[<35;1", why = Unfinished } ] } (heldThenFlushed Decode.defaultOptions "\u{001B}[<35;1")
+            , pure "with kitty's flags, a lone ESC waits long" <| \_ ->
+                Expect.equal (Just Long) (heldThenFlushed { opts | kittyFlags = 1 } "\u{001B}").wait
+            , pure "nothing held, no wait" <| \_ ->
+                Expect.equal Nothing (Decode.pending (Decode.feed (Bytes.fromString "ab") (Decode.new opts)).decoder)
+            , pure "alt and a key: ESC first" <| \_ ->
+                Expect.equal [ Key (withMods alt (key (Character 'x'))), Key (withMods alt (key Escape)) ] (decodeAll "\u{001B}x\u{001B}\u{001B}")
+            , pure "a cursor key with ctrl, and a kitty key with its event and text" <| \_ ->
+                Expect.equal
+                    [ Key (withMods ctrl (key Up)), Key (released (withShifted 'A' (withText "A" (withMods shift (key (Character 'a')))))) ]
+                    (decodeAll "\u{001B}[1;5A\u{001B}[97:65;2:3;65u")
+            , pure "a bracketed paste, whole, and ESC inside it is the paste's" <| \_ ->
+                Expect.equal [ Paste (Bytes.fromString "one\u{001B}two\u{000D}"), Key (withText "z" (key (Character 'z'))) ] (decodeAll "\u{001B}[200~one\u{001B}two\u{000D}\u{001B}[201~z")
+            , pure "a paste whose end is split between reads" <| \_ ->
+                Expect.equal [ Paste (Bytes.fromString "abc") ] (decodePieces [ "\u{001B}[20", "0~ab", "c\u{001B}[2", "01", "~" ])
+            , pure "an unfinished paste, flushed, keeps its bytes" <| \_ ->
+                Expect.equal [ NotDecoded { bytes = Bytes.fromString "\u{001B}[200~abc\u{001B}[2", why = Unfinished } ] (decodePieces [ "\u{001B}[200~abc\u{001B}[2" ])
+            , pure "SGR mouse: a press, a release and a wheel, counted from 0" <| \_ ->
+                Expect.equal
+                    [ Mouse { action = MousePressed, button = LeftButton, mods = noMods, x = 9, y = 4 }
+                    , Mouse { action = MouseReleased, button = LeftButton, mods = noMods, x = 9, y = 4 }
+                    , Mouse { action = MousePressed, button = WheelDown, mods = { noMods | ctrl = True }, x = 0, y = 0 }
+                    ]
+                    (decodeAll "\u{001B}[<0;10;5M\u{001B}[<0;10;5m\u{001B}[<81;1;1M")
+            , pure "X10 mouse, and its release that names no button" <| \_ ->
+                Expect.equal
+                    [ Mouse { action = MouseMoved, button = RightButton, mods = noMods, x = 2, y = 3 }
+                    , Mouse { action = MouseReleased, button = NoButton, mods = noMods, x = 2, y = 3 }
+                    ]
+                    (decodeWith { opts | mouse = Decode.MouseX10 } [ [ 0x1B, 0x5B, 0x4D, 32 + 34, 35, 36, 0x1B, 0x5B, 0x4D, 32 + 3, 35, 36 ] ])
+            , pure "focus in and out" <| \_ ->
+                Expect.equal [ FocusIn, FocusOut ] (decodeAll "\u{001B}[I\u{001B}[O")
+            , pure "tmux 3.4's replies, as m4-terminal.md §TU5.3 recorded them, are replies" <| \_ ->
+                Expect.equal
+                    [ Reply (PrimaryAttributes [ 1, 2, 4 ])
+                    , Reply (SecondaryAttributes [ 84, 0, 0 ])
+                    , Reply (Version "tmux 3.4")
+                    , Reply (TextAreaPixels { height = 960, width = 1600 })
+                    , Reply (CellPixels { height = 32, width = 16 })
+                    , Reply (TextAreaCells { rows = 30, columns = 100 })
+                    ]
+                    (decodeAll "\u{001B}[?1;2;4c\u{001B}[>84;0;0c\u{001B}P>|tmux 3.4\u{001B}\\\u{001B}[4;960;1600t\u{001B}[6;32;16t\u{001B}[8;30;100t")
+            , pure "DECRQM's, kitty's, the scheme's and the colours' replies" <| \_ ->
+                Expect.equal
+                    [ Reply (ModeState { mode = 2026, private = True, state = 2 })
+                    , Reply (ModeState { mode = 4, private = False, state = 1 })
+                    , Reply (KittyFlags 15)
+                    , Reply (ColorScheme Dark)
+                    , Reply (ColorScheme Light)
+                    , Reply (ColorIs { slot = Event.ForegroundSlot, color = { red = 0x12, green = 0x34, blue = 0x78 } })
+                    , Reply (ColorIs { slot = Event.BackgroundSlot, color = { red = 0, green = 0, blue = 0 } })
+                    , Reply (ColorIs { slot = Event.CursorSlot, color = { red = 255, green = 0x88, blue = 0x11 } })
+                    , Reply (ColorIs { slot = Event.PaletteSlot 200, color = { red = 255, green = 0, blue = 0xD7 } })
+                    ]
+                    (decodeAll
+                        ("\u{001B}[?2026;2$y\u{001B}[4;1$y\u{001B}[?15u\u{001B}[?997;1n\u{001B}[?997;2n"
+                            ++ "\u{001B}]10;rgb:1212/3434/7878\u{001B}\\\u{001B}]11;rgb:0000/0000/0000\u{0007}\u{001B}]12;rgb:f/8/1\u{001B}\\\u{001B}]4;200;rgb:ffff/0000/d7d7\u{001B}\\"
+                        )
+                    )
+            , pure "a colour of 3 or 4 hex digits a channel is rounded to 8 bits, not cut" <| \_ ->
+                -- 0x800 * 255 / 0xFFF is 127.53, 0x8000 * 255 / 0xFFFF is 127.50, 0x7FFF's is 127.498
+                Expect.equal
+                    [ Reply (ColorIs { slot = Event.ForegroundSlot, color = { red = 128, green = 128, blue = 127 } }) ]
+                    (decodeAll "\u{001B}]10;rgb:8000/800/7fff\u{001B}\\")
+            , pure "CSI 1 ; 1 R is F3 unless a position is expected, and another row is always a position" <| \_ ->
+                Expect.equal
+                    { unasked = [ Key (key (F 3)), Reply (Position { row = 1, column = 4 }) ]
+                    , asked = [ Reply (Position { row = 0, column = 0 }), Reply (Position { row = 1, column = 4 }) ]
+                    , f3 = [ Key (withMods { noMods | shift = True } (key (F 3))) ]
+                    }
+                    { unasked = decodeAll "\u{001B}[1;1R\u{001B}[2;5R"
+                    , asked = decodeWithBytes { opts | expectPosition = True } [ Bytes.fromString "\u{001B}[1;1R\u{001B}[2;5R" ]
+                    , f3 = decodeAll "\u{001B}[1;2R"
+                    }
+            , pure "a string that is not a reply is kept whole" <| \_ ->
+                Expect.equal
+                    [ NotDecoded { bytes = Bytes.fromString "\u{001B}_Gi=1;OK\u{001B}\\", why = NotKnown }
+                    , NotDecoded { bytes = Bytes.fromString "\u{001B}]52;c;aGk=\u{0007}", why = NotKnown }
+                    , NotDecoded { bytes = Bytes.fromString "\u{001B}]10;#123456\u{001B}\\", why = NotKnown }
+                    , NotDecoded { bytes = Bytes.fromString "\u{001B}P1+r524742\u{001B}\\", why = NotKnown }
+                    ]
+                    (decodeAll "\u{001B}_Gi=1;OK\u{001B}\\\u{001B}]52;c;aGk=\u{0007}\u{001B}]10;#123456\u{001B}\\\u{001B}P1+r524742\u{001B}\\")
+            , pure "a sequence broken by ESC is kept, and what follows is read" <| \_ ->
+                Expect.equal [ NotDecoded { bytes = Bytes.fromString "\u{001B}[12", why = Malformed }, Key (key Up) ] (decodeAll "\u{001B}[12\u{001B}[A")
+            , pure "a sequence past 256 bytes is cut off" <| \_ ->
+                Expect.equal [ TooLong ] (Array.map why (Array.takeFirst 1 (decodeAll ("\u{001B}[" ++ String.repeat 300 "1"))))
+            , pure "one stream split at every place gives the events it gives whole" <| \_ ->
+                let
+                    whole =
+                        decodeAll mixed
+                in
+                Expect.equal [] (Array.keepIf (\at -> decodePieces [ String.slice 0 at mixed, String.slice at (String.count mixed) mixed ] /= whole) (Array.range 0 (String.count mixed)))
+            , pure "and split into many pieces, for 200 seeds" <| \_ ->
+                let
+                    whole =
+                        decodeAll mixed
+                in
+                Expect.equal [] (Array.keepIf (\seed -> decodeBytes (randomPieces seed (byteList (Bytes.fromString mixed))) /= whole) (Array.range 1 200))
+            ]
+        }
+    ]
+
+
+{-| Text, keys of every encoding, the mouse, a paste, focus, a reply. -}
+mixed : String
+mixed =
+    "hé木\u{001B}[1;5A\u{001B}OP\u{001B}[15;2~\u{001B}[97;5u\u{001B}x\u{0003}\u{001B}[<0;10;5M\u{001B}[200~pasted\u{001B}[201~\u{001B}[I\u{001B}[?1;2c\u{001B}]11;rgb:0/0/0\u{0007}\u{001B}[27;5;13~🙈"
+
+
+opts : Decode.Options
+opts =
+    Decode.defaultOptions
+
+
+key : Key -> Event.KeyEvent
+key k =
+    { key = k, mods = noMods, action = Event.Pressed, text = "", shifted = Nothing, baseLayout = Nothing }
+
+
+shift : Event.Mods
+shift =
+    { noMods | shift = True }
+
+
+alt : Event.Mods
+alt =
+    { noMods | alt = True }
+
+
+ctrl : Event.Mods
+ctrl =
+    { noMods | ctrl = True }
+
+
+text : Event -> String
+text event =
+    when event is
+        Key k ->
+            k.text
+
+        _ ->
+            "(not a key)"
+
+
+why : Event -> Why
+why event =
+    when event is
+        NotDecoded n ->
+            n.why
+
+        _ ->
+            NotKnown
+
+
+bytes : Array Int -> Bytes
+bytes ns =
+    Bytes.fromUInt8s (Array.map UInt8.fromIntWrap ns)
+
+
+decodeAll : String -> Array Event
+decodeAll s =
+    decodePieces [ s ]
+
+
+decodePieces : Array String -> Array Event
+decodePieces pieces =
+    decodeWithBytes opts (Array.map Bytes.fromString pieces)
+
+
+decodeBytes : Array (Array Int) -> Array Event
+decodeBytes pieces =
+    decodeWith opts pieces
+
+
+decodeWith : Decode.Options -> Array (Array Int) -> Array Event
+decodeWith o pieces =
+    decodeWithBytes o (Array.map bytes pieces)
+
+
+decodeWithBytes : Decode.Options -> Array Bytes -> Array Event
+decodeWithBytes o pieces =
+    let
+        fed =
+            Array.foldl
+                (\piece acc ->
+                    let
+                        r =
+                            Decode.feed piece acc.decoder
+                    in
+                    { decoder = r.decoder, events = acc.events ++ r.events }
+                )
+                { decoder = Decode.new o, events = [] }
+                pieces
+
+        flushed =
+            Decode.flush fed.decoder
+    in
+    fed.events ++ flushed.events
+
+
+heldThenFlushed : Decode.Options -> String -> { wait : Maybe Wait, flushed : Array Event }
+heldThenFlushed o s =
+    let
+        fed =
+            Decode.feed (Bytes.fromString s) (Decode.new o)
+    in
+    { wait = Decode.pending fed.decoder, flushed = fed.events ++ (Decode.flush fed.decoder).events }
+
+
+{-| The bytes cut into pieces of 1 to 4, at places the seed chooses. -}
+randomPieces : Int -> Array Int -> Array (Array Int)
+randomPieces seed all =
+    let
+        sizes =
+            Random.step (Random.array (Array.length all) (Random.int 1 4)) (Random.initialSeed (UInt32.fromIntWrap seed))
+                |> .value
+    in
+    cut all sizes 0 []
+
+
+cut : Array Int -> Array Int -> Int -> Array (Array Int) -> Array (Array Int)
+cut all sizes i acc =
+    if i >= Array.length all then
+        acc
+
+    else
+        let
+            n =
+                Maybe.withDefault 1 (Array.first sizes)
+        in
+        cut all (Array.dropFirst 1 sizes) (i + n) (Array.pushLast (Array.slice i (i + n) all) acc)
+
+
+withMods : Event.Mods -> Event.KeyEvent -> Event.KeyEvent
+withMods m k =
+    { k | mods = m }
+
+
+withText : String -> Event.KeyEvent -> Event.KeyEvent
+withText t k =
+    { k | text = t }
+
+
+withShifted : Char -> Event.KeyEvent -> Event.KeyEvent
+withShifted c k =
+    { k | shifted = Just c }
+
+
+released : Event.KeyEvent -> Event.KeyEvent
+released k =
+    { k | action = Event.Released }
+
+
+byteList : Bytes -> Array Int
+byteList b =
+    Array.range 0 (Bytes.length b - 1)
+        |> Array.map (\i -> Maybe.withDefault 0 (Maybe.map UInt8.toInt (Bytes.get i b)))

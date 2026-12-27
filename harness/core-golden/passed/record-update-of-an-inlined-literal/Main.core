@@ -1,0 +1,159 @@
+module Main
+
+-- exports
+  Main.main
+
+-- aliases
+  Main.Entry = { decbkm : String.String, mods : Basics.Int, sequence : String.String }
+
+-- files
+  0 Main
+  1 Array
+  2 String
+
+-- typed
+  plainEntry
+  entries
+  show
+  main
+
+main task
+
+
+entries : Array.Array { decbkm : String.String, mods : Basics.Int, sequence : String.String }
+entries =
+  array
+    record
+      .decbkm =
+        ""
+      .mods =
+        0i32
+      .sequence =
+        "a"
+    update
+      record
+        .decbkm =
+          ""
+        .mods =
+          0i32
+        .sequence =
+          "b"
+      .mods =
+        2i32
+    update
+      record
+        .decbkm =
+          ""
+        .mods =
+          0i32
+        .sequence =
+          "c"
+      .decbkm =
+        "d"
+      .mods =
+        3i32
+
+plainEntry : (String.String -> { decbkm : String.String, mods : Basics.Int, sequence : String.String })
+plainEntry =
+  \sequence ->
+    record
+      .decbkm =
+        ""
+      .mods =
+        0i32
+      .sequence =
+        sequence
+
+show : ({ decbkm : String.String, mods : Basics.Int, sequence : String.String } -> String.String)
+show =
+  \e ->
+    let
+      $n4 =
+        let
+          $m0 =
+            prim i32_lt
+              access .mods
+                e
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .mods
+                      e
+              in
+                prim str_append
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .mods
+                    e
+
+    in
+      let
+        $n1 =
+          prim str_append
+            access .decbkm
+              e
+            "
+"
+        $n2 =
+          prim str_append
+            " "
+            $n1
+        $n3 =
+          prim str_append
+            access .sequence
+              e
+            $n2
+        $n5 =
+          prim str_append
+            " "
+            $n3
+      in
+        prim str_append
+          $n4
+          $n5
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Console.write
+    app
+      String.join
+      ""
+      let
+        $n0 =
+          Main.show
+      in
+        let
+          $n1 =
+            Main.entries
+        in
+          let
+            $n2 =
+              prim arr_length
+                $n1
+          in
+            let
+              $n3 =
+                app
+                  Array.mapHelp
+                  $n0
+                  $n1
+                  0i32
+                  $n2
+                  prim tr_new
+                    $n2
+            in
+              prim tr_to_array
+                $n3
+

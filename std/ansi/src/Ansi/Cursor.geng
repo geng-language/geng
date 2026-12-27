@@ -1,0 +1,158 @@
+module Ansi.Cursor exposing
+    ( Shape(..)
+    , back
+    , column
+    , down
+    , forward
+    , hide
+    , moveTo
+    , restore
+    , save
+    , shape
+    , show
+    , up
+    )
+
+{-| Where the cursor is and how it looks.
+
+Rows and columns are counted from 0 here, as `Ansi.Event`'s mouse reports
+are, and written as the terminal counts them, from 1. A move of 0 or fewer
+cells writes nothing: `ESC [ 0 A` would move one, since a terminal reads 0 as
+1.
+
+@docs Shape, back, column, down, forward, hide, moveTo, restore, save, shape
+@docs show, up
+
+-}
+
+
+esc : String
+esc =
+    "\u{001B}"
+
+
+csi : String
+csi =
+    "\u{001B}["
+
+
+{-| CUP: to a row and column, counted from 0. A negative one is taken as 0,
+and one past the screen stops at its edge, as the terminal does. -}
+moveTo : { row : Int, column : Int } -> String
+moveTo place =
+    if place.row <= 0 && place.column <= 0 then
+        csi ++ "H"
+
+    else
+        csi ++ String.fromInt (max 0 place.row + 1) ++ ";" ++ String.fromInt (max 0 place.column + 1) ++ "H"
+
+
+{-| CHA: to a column of the cursor's row, counted from 0. -}
+column : Int -> String
+column c =
+    if c <= 0 then
+        csi ++ "G"
+
+    else
+        csi ++ String.fromInt (c + 1) ++ "G"
+
+
+{-| CUU: up `n` rows, stopping at the top of the scroll region or screen. -}
+up : Int -> String
+up n =
+    move "A" n
+
+
+{-| CUD: down `n` rows. -}
+down : Int -> String
+down n =
+    move "B" n
+
+
+{-| CUF: right `n` columns. -}
+forward : Int -> String
+forward n =
+    move "C" n
+
+
+{-| CUB: left `n` columns. -}
+back : Int -> String
+back n =
+    move "D" n
+
+
+move : String -> Int -> String
+move final n =
+    if n <= 0 then
+        ""
+
+    else if n == 1 then
+        csi ++ final
+
+    else
+        csi ++ String.fromInt n ++ final
+
+
+{-| DECSC: keep the cursor's place, its style and its character set, for
+`restore`. -}
+save : String
+save =
+    esc ++ "7"
+
+
+{-| DECRC: back to what `save` kept. -}
+restore : String
+restore =
+    esc ++ "8"
+
+
+{-| DECTCEM: the cursor shown. -}
+show : String
+show =
+    csi ++ "?25h"
+
+
+{-| DECTCEM: the cursor hidden, as a program that draws a whole screen wants
+while it draws. -}
+hide : String
+hide =
+    csi ++ "?25l"
+
+
+{-| How the cursor is drawn. `TerminalShape` is the one the terminal's user
+chose. -}
+type Shape
+    = TerminalShape
+    | Block { blinking : Bool }
+    | Underscore { blinking : Bool }
+    | Bar { blinking : Bool }
+
+
+{-| DECSCUSR: the cursor's shape. -}
+shape : Shape -> String
+shape s =
+    let
+        code =
+            when s is
+                TerminalShape ->
+                    0
+
+                Block b ->
+                    blinkingOr b 1 2
+
+                Underscore b ->
+                    blinkingOr b 3 4
+
+                Bar b ->
+                    blinkingOr b 5 6
+    in
+    csi ++ String.fromInt code ++ " q"
+
+
+blinkingOr : { blinking : Bool } -> Int -> Int -> Int
+blinkingOr b blinking steady =
+    if b.blinking then
+        blinking
+
+    else
+        steady

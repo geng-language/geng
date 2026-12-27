@@ -60,6 +60,15 @@ toReport source localizer nominals err =
         E.AnnotationTooGeneral { region = region, name = name, var = variable } ->
             toTooGeneralReport source region name variable
 
+        E.ComputedTooGeneral { region = region, name = name, var = variable } ->
+            toComputedTooGeneralReport source region name variable
+
+        E.ComputedOpen { region = region, name = name, tipe = tipe } ->
+            toComputedOpenReport source localizer region name tipe
+
+        E.Held { name = name, error = inner } ->
+            Geng.Front.Report.withHint (toReport source localizer nominals inner) (heldHint name)
+
 
 toPatternReport : Code.Source -> RT.Localizer -> Region -> S.PCategory -> S.ErrorType -> E.PExpected S.ErrorType -> Report
 toPatternReport source localizer patternRegion category tipe expected =
@@ -2261,6 +2270,74 @@ toTooGeneralReport source region name variable =
                         )
                     , RD.toSimpleNote
                         "A type variable in an annotation inside a `let` is a new one: it is not the same as a variable of the same name in the enclosing annotation, so it cannot stand for a type that definition already fixed. Remove this annotation and I will work the type out, or write the type itself if it is a concrete one."
+                    ]
+            }
+    }
+
+
+heldHint : String -> Doc
+heldHint name =
+    RD.toSimpleHint
+        ("`"
+            ++ name
+            ++ "` has one type, whatever its uses want: its definition may write in place a value from outside it, or log, and a definition that may is not polymorphic, so that it happens once. If you meant to use it at two types, define the part that writes or logs on its own, or make `"
+            ++ name
+            ++ "` a function. Read `geng help hint effect-restriction` for more."
+        )
+
+
+toComputedTooGeneralReport : Code.Source -> Region -> String -> String -> Report
+toComputedTooGeneralReport source region name variable =
+    { title = "ANNOTATION TOO GENERAL"
+    , region = region
+    , message =
+        Code.toSnippet
+            source
+            region
+            Nothing
+            { before =
+                RD.reflow
+                    ("The type annotation for `" ++ name ++ "` says it works for any type `" ++ variable ++ "`:")
+            , after =
+                RD.stack
+                    [ RD.reflow
+                        ("But its definition may write in place a value from outside it, or log, and a definition that may has one type, so that it happens once: its uses cannot each choose `"
+                            ++ variable
+                            ++ "`."
+                        )
+                    , RD.toSimpleHint
+                        ("Write the type itself in the annotation, define the part that writes or logs on its own, or make `"
+                            ++ name
+                            ++ "` a function. Read `geng help hint effect-restriction` for more."
+                        )
+                    ]
+            }
+    }
+
+
+toComputedOpenReport : Code.Source -> RT.Localizer -> Region -> String -> S.CanType -> Report
+toComputedOpenReport source localizer region name tipe =
+    { title = "UNDECIDED TYPE"
+    , region = region
+    , message =
+        Code.toSnippet
+            source
+            region
+            Nothing
+            { before = RD.reflow ("The module exposes `" ++ name ++ "`, and leaves its type undecided:")
+            , after =
+                RD.stack
+                    [ D.indent 4 (D.dullyellow (RT.solvedToDoc localizer RT.None tipe))
+                    , RD.reflow
+                        ("Its definition may write in place a value from outside it, or log, and a definition that may has one type, so that it happens once. Nothing in this module decides the variable in it, and a module that imports `"
+                            ++ name
+                            ++ "` would read it as a type each of its uses could choose."
+                        )
+                    , RD.toSimpleHint
+                        ("Give `"
+                            ++ name
+                            ++ "` an annotation with the type itself, or make it a function. Read `geng help hint effect-restriction` for more."
+                        )
                     ]
             }
     }

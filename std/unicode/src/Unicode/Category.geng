@@ -1,0 +1,279 @@
+module Unicode.Category exposing
+    ( Category(..)
+    , category
+    , isLetter
+    , isMark
+    , isNumber
+    , isPunctuation
+    , isSeparator
+    , isSymbol
+    )
+
+{-| What kind of character a character is: its general category, from the
+Unicode Character Database at `Geng.unicodeVersion`.
+
+    category 'a' == LowercaseLetter
+
+    category '中' == OtherLetter
+
+    category '\u{0301}' == NonspacingMark -- a combining acute accent
+
+    isLetter 'é' == True
+
+    isPunctuation '«' == True
+
+`core`'s `Char.isAlpha`, `Char.isUpper` and the rest answer for ASCII only, so
+`Char.isAlpha 'é'` is `False`. The predicates here answer for every script.
+
+@docs Category, category
+
+
+## Families
+
+Each predicate is one family of categories, the first letter of its
+abbreviation: `isLetter` is `L`, `isMark` is `M`, and so on. `isLetter` is the
+letters by category, as Go's `unicode.IsLetter` and Python's `str.isalpha` are.
+It is not the derived `Alphabetic` property, which also counts the vowel signs
+inside a word in Hindi.
+
+@docs isLetter, isMark, isNumber, isPunctuation, isSymbol, isSeparator
+
+-}
+
+import Unicode.Category.Table as Table
+import Unicode.Ranges as Ranges
+
+
+{-| The thirty general categories, in the order
+[UAX #44](https://www.unicode.org/reports/tr44/#General_Category_Values) lists
+them, which is the order `compare` puts them in. Each is named for its long
+name in the Unicode Character Database, and its abbreviation is in the
+comment.
+
+Unicode's stability policy fixes this set of values, so a `when` over all
+thirty keeps compiling as Unicode grows.
+
+-}
+type Category
+    = UppercaseLetter
+    | LowercaseLetter
+    | TitlecaseLetter
+    | ModifierLetter
+    | OtherLetter
+    | NonspacingMark
+    | SpacingMark
+    | EnclosingMark
+    | DecimalNumber
+    | LetterNumber
+    | OtherNumber
+    | ConnectorPunctuation
+    | DashPunctuation
+    | OpenPunctuation
+    | ClosePunctuation
+    | InitialPunctuation
+    | FinalPunctuation
+    | OtherPunctuation
+    | MathSymbol
+    | CurrencySymbol
+    | ModifierSymbol
+    | OtherSymbol
+    | SpaceSeparator
+    | LineSeparator
+    | ParagraphSeparator
+    | Control
+    | Format
+    | Surrogate
+    | PrivateUse
+    | Unassigned
+
+
+{-| A character's general category. A codepoint Unicode has not assigned is
+`Unassigned`.
+-}
+category : Char -> Category
+category c =
+    fromIndex (indexOf (Char.toCode c))
+
+
+{-| `Lu`, `Ll`, `Lt`, `Lm` or `Lo`: a letter, in any script.
+
+    isLetter 'ß' == True
+
+    isLetter 'ㅎ' == True
+
+    isLetter '1' == False
+
+-}
+isLetter : Char -> Bool
+isLetter c =
+    indexOf (Char.toCode c) <= 4
+
+
+{-| `Mn`, `Mc` or `Me`: a mark, such as a combining accent or a vowel sign.
+-}
+isMark : Char -> Bool
+isMark c =
+    inFamily 5 7 c
+
+
+{-| `Nd`, `Nl` or `No`: a digit in any script, a Roman numeral, a fraction.
+
+    isNumber '٣' == True -- an Arabic-Indic three
+
+    isNumber 'Ⅻ' == True
+
+-}
+isNumber : Char -> Bool
+isNumber c =
+    inFamily 8 10 c
+
+
+{-| `Pc`, `Pd`, `Ps`, `Pe`, `Pi`, `Pf` or `Po`: punctuation.
+
+    isPunctuation '。' == True
+
+    isPunctuation '$' == False -- a currency symbol
+
+-}
+isPunctuation : Char -> Bool
+isPunctuation c =
+    inFamily 11 17 c
+
+
+{-| `Sm`, `Sc`, `Sk` or `So`: a symbol: mathematical, currency, modifier or
+other, emoji among them.
+-}
+isSymbol : Char -> Bool
+isSymbol c =
+    inFamily 18 21 c
+
+
+{-| `Zs`, `Zl` or `Zp`: a space, or the line and paragraph separators. A tab
+and a line feed are `Control`, not separators.
+-}
+isSeparator : Char -> Bool
+isSeparator c =
+    inFamily 22 24 c
+
+
+inFamily : Int -> Int -> Char -> Bool
+inFamily first last c =
+    let
+        i =
+            indexOf (Char.toCode c)
+    in
+    i >= first && i <= last
+
+
+{-| A codepoint's category as its index in `type Category`, which is what the
+table holds.
+-}
+indexOf : Int -> Int
+indexOf code =
+    if code < 0x80 then
+        Maybe.withDefault 29 (Array.get code Table.asciiCategories)
+
+    else
+        let
+            run =
+                Ranges.find code Table.categoryRuns 3
+        in
+        if run < 0 then
+            29
+
+        else
+            Maybe.withDefault 29 (Array.get (run * 3 + 2) Table.categoryRuns)
+
+
+fromIndex : Int -> Category
+fromIndex i =
+    when i is
+        0 ->
+            UppercaseLetter
+
+        1 ->
+            LowercaseLetter
+
+        2 ->
+            TitlecaseLetter
+
+        3 ->
+            ModifierLetter
+
+        4 ->
+            OtherLetter
+
+        5 ->
+            NonspacingMark
+
+        6 ->
+            SpacingMark
+
+        7 ->
+            EnclosingMark
+
+        8 ->
+            DecimalNumber
+
+        9 ->
+            LetterNumber
+
+        10 ->
+            OtherNumber
+
+        11 ->
+            ConnectorPunctuation
+
+        12 ->
+            DashPunctuation
+
+        13 ->
+            OpenPunctuation
+
+        14 ->
+            ClosePunctuation
+
+        15 ->
+            InitialPunctuation
+
+        16 ->
+            FinalPunctuation
+
+        17 ->
+            OtherPunctuation
+
+        18 ->
+            MathSymbol
+
+        19 ->
+            CurrencySymbol
+
+        20 ->
+            ModifierSymbol
+
+        21 ->
+            OtherSymbol
+
+        22 ->
+            SpaceSeparator
+
+        23 ->
+            LineSeparator
+
+        24 ->
+            ParagraphSeparator
+
+        25 ->
+            Control
+
+        26 ->
+            Format
+
+        27 ->
+            Surrogate
+
+        28 ->
+            PrivateUse
+
+        _ ->
+            Unassigned

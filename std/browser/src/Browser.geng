@@ -33,7 +33,6 @@ task and nothing is drawn until the first task finishes:
 -}
 
 import Command exposing (Command)
-import Command.Internal
 import Html exposing (Html)
 import Source
 import Task exposing (Task)
@@ -160,7 +159,7 @@ elementLoop :
     -> Task Never {}
 elementLoop program source mounted answer =
     VirtualDom.redraw mounted (program.view answer.model)
-        |> Task.andThen (\_ -> Command.Internal.run source answer.command)
+        |> Task.andThen (\_ -> Command.run source answer.command)
         |> Task.andThen (\_ -> Source.next source)
         |> Task.andThen
             (\next ->

@@ -27,7 +27,7 @@ import Geng.Front.Canonicalize.Error as Error
 import Geng.Front.Canonicalize.Module as Module
 import Geng.Front.Compile as Compile
 import Geng.Front.Constrain.Dump as Dump
-import Geng.Front.Constrain.Module as Constrain
+import Geng.Front.Effect as Effect
 import Geng.Front.Interface as I
 import Geng.Front.Lower.Module as Lower
 import Geng.Front.Lower.Type as LowerType
@@ -147,13 +147,13 @@ moduleRun io brief from to package name noElab =
                                             Task.await (out ".can.txt" (canonicalText canonical)) <| \_ ->
                                             Task.await io.now <| \t4 ->
                                                 let
-                                                    input =
-                                                        Constrain.constrain canonical
+                                                    { input, effects } =
+                                                        Compile.constrain m.ifaces canonical
                                                 in
                                                 Task.await io.now <| \t5 ->
                                                     let
                                                         result =
-                                                            Solve.run input.variables input.constraint
+                                                            Solve.run input.variables input.held input.constraint
                                                     in
                                                     Task.await io.now <| \t6 ->
                                                     Task.await (out ".solve.pb" (Dump.encode input)) <| \_ ->
@@ -175,7 +175,7 @@ moduleRun io brief from to package name noElab =
                                                                         lowerIf platform canonical result resolved checked
                                                                 in
                                                                 Task.await io.now <| \t10 ->
-                                                                Task.await (writeResolved out (after m noElab canonical resolved checked lowered)) <| \_ ->
+                                                                Task.await (writeResolved out (after m noElab canonical effects resolved checked lowered)) <| \_ ->
                                                                     out ".times.txt"
                                                                         (times
                                                                             [ { name = "parse", from = t0, to = t1 }
@@ -325,8 +325,8 @@ why the Core would not encode as `.core.txt`; and for a module that
 compiled, its own interface as `.iface.pb` (geng-lang `m4-self-host.md`
 §SH48).
 -}
-after : Module -> Bool -> Can.Module -> Resolution -> Maybe { phase : String, shown : S.Shows } -> Maybe (Result String Bytes) -> Array { suffix : String, data : Bytes }
-after m noElab canonical resolution refusal lowered =
+after : Module -> Bool -> Can.Module -> Dict String Effect.Summary -> Resolution -> Maybe { phase : String, shown : S.Shows } -> Maybe (Result String Bytes) -> Array { suffix : String, data : Bytes }
+after m noElab canonical effects resolution refusal lowered =
     let
         textFile suffix pieces =
             { suffix = suffix, data = Bytes.flatten (Array.map Bytes.fromString pieces) }
@@ -386,7 +386,7 @@ after m noElab canonical resolution refusal lowered =
                             [ { suffix = ".iface.pb"
                               , data =
                                     Resolve.withContexts canonical r.elaboration.inferred r.annotations
-                                        |> I.fromModule m.package m.ifaces canonical
+                                        |> I.fromModule m.package m.ifaces canonical effects
                                         |> I.toV1
                                         |> Encode.encode V1.encodeInterface
                               }

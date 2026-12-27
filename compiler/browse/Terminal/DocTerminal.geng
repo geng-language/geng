@@ -1,0 +1,23 @@
+module Terminal.DocTerminal exposing (run)
+
+{-| `geng doc --browse` in node's terminal, the one module by which the
+command line reaches the standard terminal packages. Stage 0 has no such
+packages, so stage 1 is built with `stage1/src`'s module of this name in its
+place, which only says so (geng-lang `m4-self-host.md` §SH79).
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+import TermUi.Node
+import Terminal
+import Terminal.Doc as Doc
+import Terminal.DocBrowse as DocBrowse
+import WebStream
+
+
+{-| The packages' documentation, from its index or from the name given, until
+the reader leaves; answers the exit status. -}
+run : { terminal : Terminal.Configuration, stdin : WebStream.Readable Bytes } -> Array Doc.Package -> Maybe String -> Task Never Int
+run given packages name =
+    TermUi.Node.element given (DocBrowse.program packages name)
+        |> Task.map (\_ -> 0)

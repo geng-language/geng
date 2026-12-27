@@ -1,0 +1,97 @@
+module Scripts exposing (scriptsSuite)
+
+{-| `Unicode.Script` against `Scripts.txt`, `ScriptExtensions.txt` and
+`PropertyValueAliases.txt` at the pinned version.
+
+The answers are read from the files, not from a run (D68). `docs/m4-unicode.md`
+UN15.
+
+@docs scriptsSuite
+
+-}
+
+import Expect
+import Task
+import Test
+import Unicode.Script as Script exposing (Script)
+
+
+{-| -}
+scriptsSuite : Test.Suite
+scriptsSuite =
+    Test.suite
+        { name = "Unicode.Script"
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = \_ -> Task.succeed {}
+        , tearDown = Test.noTearDown
+        , tests =
+            Array.map
+                (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal (Script.code row.want) (Script.code (Script.script row.char))))
+                scripts
+                ++ Array.map
+                    (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want row.got))
+                    extensions
+                ++ Array.map
+                    (\row -> Test.test row.name <| \_ -> Task.succeed (Expect.equal row.want row.got))
+                    names
+                ++ [ Test.test "the order is the codes': adlam < arabic" <| \_ -> Task.succeed (Expect.equal LT (compare Script.adlam Script.arabic))
+                   , Test.test "the order is the codes': latin > arabic" <| \_ -> Task.succeed (Expect.equal GT (compare Script.latin Script.arabic))
+                   , Test.test "fromCode \"Hani\" is han" <| \_ -> Task.succeed (Expect.equal (Just Script.han) (Script.fromCode "Hani"))
+                   , Test.test "fromCode matches exactly: \"hani\" is no script" <| \_ -> Task.succeed (Expect.equal Nothing (Script.fromCode "hani"))
+                   , Test.test "fromCode of a code Unicode does not use is Nothing" <| \_ -> Task.succeed (Expect.equal Nothing (Script.fromCode "Xxxx"))
+                   , Test.test "two characters of one script are equal scripts" <| \_ -> Task.succeed (Expect.equal (Script.script 'a') (Script.script 'z'))
+                   ]
+        }
+
+
+scripts : Array { name : String, char : Char, want : Script }
+scripts =
+    [ { name = "a is Latin", char = 'a', want = Script.latin }
+    , { name = "Z is Latin", char = 'Z', want = Script.latin }
+    , { name = "é is Latin", char = 'é', want = Script.latin }
+    , { name = "1 is Common", char = '1', want = Script.common }
+    , { name = "the space is Common", char = ' ', want = Script.common }
+    , { name = "an emoji is Common", char = '😀', want = Script.common }
+    , { name = "a combining acute accent is Inherited", char = '\u{0301}', want = Script.inherited }
+    , { name = "ж is Cyrillic", char = 'ж', want = Script.cyrillic }
+    , { name = "α is Greek", char = 'α', want = Script.greek }
+    , { name = "中 is Han", char = '中', want = Script.han }
+    , { name = "a compatibility ideograph is Han", char = '\u{F900}', want = Script.han }
+    , { name = "an extension B ideograph is Han", char = '\u{20BB7}', want = Script.han }
+    , { name = "あ is Hiragana", char = 'あ', want = Script.hiragana }
+    , { name = "ア is Katakana", char = 'ア', want = Script.katakana }
+    , { name = "the prolonged sound mark is Common", char = '\u{30FC}', want = Script.common }
+    , { name = "한 is Hangul", char = '한', want = Script.hangul }
+    , { name = "Thai ko kai is Thai", char = '\u{0E01}', want = Script.thai }
+    , { name = "a Jurchen character, a script new in Unicode 18.0", char = '\u{18E00}', want = Script.jurchen }
+    , { name = "an unassigned codepoint is Unknown", char = '\u{0378}', want = Script.unknown }
+    ]
+
+
+extensions : Array { name : String, got : Bool, want : Bool }
+extensions =
+    [ { name = "a is used with Latin", got = Script.hasScript Script.latin 'a', want = True }
+    , { name = "a is not used with Greek", got = Script.hasScript Script.greek 'a', want = False }
+    , { name = "the ideographic comma is used with Han", got = Script.hasScript Script.han '、', want = True }
+    , { name = "the ideographic comma is used with Hiragana", got = Script.hasScript Script.hiragana '、', want = True }
+    , { name = "the ideographic comma's extensions replace its Common", got = Script.hasScript Script.common '、', want = False }
+    , { name = "the prolonged sound mark is used with Katakana", got = Script.hasScript Script.katakana '\u{30FC}', want = True }
+    , { name = "the prolonged sound mark is not used with Han", got = Script.hasScript Script.han '\u{30FC}', want = False }
+    , { name = "a combining acute accent is used with Latin", got = Script.hasScript Script.latin '\u{0301}', want = True }
+    , { name = "a combining acute accent's extensions replace its Inherited", got = Script.hasScript Script.inherited '\u{0301}', want = False }
+    , { name = "a combining acute accent is not used with Han", got = Script.hasScript Script.han '\u{0301}', want = False }
+    , { name = "中, with no extensions, is used with its own script", got = Script.hasScript Script.han '中', want = True }
+    ]
+
+
+names : Array { name : String, got : String, want : String }
+names =
+    [ { name = "Han's code is Hani", got = Script.code Script.han, want = "Hani" }
+    , { name = "Latin's code is Latn", got = Script.code Script.latin, want = "Latn" }
+    , { name = "Common's code is Zyyy", got = Script.code Script.common, want = "Zyyy" }
+    , { name = "Inherited's code is Zinh", got = Script.code Script.inherited, want = "Zinh" }
+    , { name = "Unknown's code is Zzzz", got = Script.code Script.unknown, want = "Zzzz" }
+    , { name = "Old Italic's name has its underscore", got = Script.name Script.oldItalic, want = "Old_Italic" }
+    , { name = "Han's name", got = Script.name Script.han, want = "Han" }
+    ]

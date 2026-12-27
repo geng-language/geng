@@ -36,6 +36,9 @@ type Error
     | BadPattern { region : Can.Region, category : S.PCategory, tipe : S.ErrorType, expected : PExpected S.ErrorType }
     | InfiniteType { region : Can.Region, name : String, tipe : S.ErrorType }
     | AnnotationTooGeneral { region : Can.Region, name : String, var : String }
+    | ComputedTooGeneral { region : Can.Region, name : String, var : String }
+    | ComputedOpen { region : Can.Region, name : String, tipe : S.CanType }
+    | Held { name : String, region : Can.Region, error : Error }
 
 
 {-| -}
@@ -121,6 +124,15 @@ fromSolve err =
 
         S.AnnotationTooGeneral e ->
             AnnotationTooGeneral { region = region e.region, name = e.name, var = e.var }
+
+        S.ComputedTooGeneral e ->
+            ComputedTooGeneral { region = region e.region, name = e.name, var = e.var }
+
+        S.ComputedOpen e ->
+            ComputedOpen { region = region e.region, name = e.name, tipe = e.tipe }
+
+        S.Held e ->
+            Held { name = e.name, region = region e.region, error = fromSolve e.error }
 
 
 expected : S.Expected t -> Expected t

@@ -2,6 +2,7 @@
 
 module Reporting.Report
   ( Report (..),
+    withHint,
   )
 where
 
@@ -16,3 +17,8 @@ data Report = Report
     _sgstns :: [String],
     _message :: D.Doc
   }
+
+-- | The report with a paragraph more at its end.
+withHint :: Report -> D.Doc -> Report
+withHint report hint =
+  report {_message = D.stack [_message report, hint]}

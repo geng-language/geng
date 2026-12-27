@@ -41,6 +41,7 @@ Only the constructors the emitter uses are ported: the Haskell's `Json`,
 -}
 
 import Geng.Core as Core
+import Geng.Js.Name as JsName
 
 
 {-| A source position, as the Haskell's `A.Position`: both parts `Word16`s. -}
@@ -611,7 +612,7 @@ fromExpr level grouping expression b =
         ObjectLit fields ->
             b
                 |> addAscii "{ "
-                |> commaSep (\f acc -> acc |> addRaw f.name |> addAscii ": " |> fromExpr level Whatever f.value) fields
+                |> commaSep (\f acc -> acc |> addKey f.name |> addAscii ": " |> fromExpr level Whatever f.value) fields
                 |> addAscii " }"
 
         TrackedObject t ->
@@ -643,14 +644,19 @@ fromExpr level grouping expression b =
         Access a ->
             b
                 |> fromExpr level Atomic a.target
-                |> addAscii "."
-                |> addRaw a.field
+                |> addAccess a.field
 
         TrackedAccess a ->
-            b
-                |> fromExpr level Atomic a.target
-                |> addTrackedDot a.home (before a.pos)
-                |> addName a.home a.pos a.field a.field
+            if JsName.isQuotedKey a.field then
+                b
+                    |> fromExpr level Atomic a.target
+                    |> addAccess a.field
+
+            else
+                b
+                    |> fromExpr level Atomic a.target
+                    |> addTrackedDot a.home (before a.pos)
+                    |> addName a.home a.pos a.field a.field
 
         Prefix p ->
             parensFor grouping
@@ -754,9 +760,35 @@ fromExpr level grouping expression b =
 trackedField : Int -> Core.ModuleName -> { name : Located, value : Expr } -> Builder -> Builder
 trackedField level home f b =
     b
-        |> addName home f.name.region.start f.name.name f.name.name
+        |> (if JsName.isQuotedKey f.name.name then
+                addKey f.name.name
+
+            else
+                addName home f.name.region.start f.name.name f.name.name
+           )
         |> addTracked home f.name.region.end ": "
         |> fromExpr level Whatever f.value
+
+
+{-| A field's key in an object literal: the identifier, or the quoted text of a
+field that is not ASCII (Dgmk109). -}
+addKey : String -> Builder -> Builder
+addKey field b =
+    if JsName.isQuotedKey field then
+        b |> addAscii "\"" |> addRaw field |> addAscii "\""
+
+    else
+        addRaw field b
+
+
+{-| `.name`, or `["name"]` for a field that is not ASCII (Dgmk109). -}
+addAccess : String -> Builder -> Builder
+addAccess field b =
+    if JsName.isQuotedKey field then
+        b |> addAscii "[\"" |> addRaw field |> addAscii "\"]"
+
+    else
+        b |> addAscii "." |> addRaw field
 
 
 fromLValue : Int -> LValue -> Builder -> Builder
@@ -768,8 +800,7 @@ fromLValue level target b =
         LDot d ->
             b
                 |> fromExpr level Atomic d.target
-                |> addAscii "."
-                |> addRaw d.field
+                |> addAccess d.field
 
 
 {-| Whether a prefix operator's operand is a number literal that could print

@@ -6,24 +6,27 @@ itself. -}
 import Dict exposing (Dict)
 import Geng.Solve.Type exposing (Content(..), FlatType(..), Var)
 import Geng.Solve.UnionFind as UF
+import Set exposing (Set)
 
 
 {-| `Occurs.occurs`: a variable met again on the way down. The variables seen
-are compared as points, not as classes, as the Haskell compares them. -}
+are compared as points, not as classes, as the Haskell compares them. They are
+a set where the Haskell has a list, which an array copied and searched at every
+level of a type cannot stand for: a function of n parameters is n deep. -}
 occurs : Var -> UF.Store -> Bool
 occurs var store =
-    occursHelp [] var False store
+    occursHelp Set.empty var False store
 
 
-occursHelp : Array Var -> Var -> Bool -> UF.Store -> Bool
+occursHelp : Set Var -> Var -> Bool -> UF.Store -> Bool
 occursHelp seen var foundCycle store =
-    if Array.member var seen then
+    if Set.member var seen then
         True
 
     else
         let
             newSeen =
-                Array.pushLast var seen
+                Set.set var seen
 
             content =
                 (UF.get var store).content
@@ -55,7 +58,7 @@ occursHelp seen var foundCycle store =
 
 
 {-| `foldrM (occursHelp seen)`: from the `i`th variable back to the first. -}
-occursR : Array Var -> Array Var -> Int -> Bool -> UF.Store -> Bool
+occursR : Set Var -> Array Var -> Int -> Bool -> UF.Store -> Bool
 occursR seen vars i found store =
     when Array.get i vars is
         Nothing ->

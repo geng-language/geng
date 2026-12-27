@@ -445,6 +445,15 @@ type Error
     | BadPattern { region : Region, category : PCategory, tipe : ErrorType, expected : PExpected ErrorType }
     | InfiniteType { region : Region, name : String, tipe : ErrorType }
     | AnnotationTooGeneral { region : Region, name : String, var : String }
+    -- an annotation names a variable on a definition the effect restriction
+    -- holds to one type (`m3-sweep.md` §SW48, Dgmk124)
+    | ComputedTooGeneral { region : Region, name : String, var : String }
+    -- an exposed top-level definition it holds, whose type the module leaves
+    -- a variable in; the solve does not find it, the compile does after it
+    | ComputedOpen { region : Region, name : String, tipe : CanType }
+    -- a mismatch in the body of a `let` whose definition it kept from
+    -- generalizing, which may be why
+    | Held { name : String, region : Region, error : Error }
 
 
 -- THE RESULT

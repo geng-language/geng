@@ -10,6 +10,7 @@ module Data.Utf8
     empty,
     size,
     contains,
+    isAscii,
     startsWith,
     startsWithChar,
     endsWithWord8,
@@ -105,6 +106,22 @@ containsHelp word# ba# !offset# len# =
         then True
         else containsHelp word# ba# (offset# +# 1#) len#
     else False
+
+-- IS ASCII
+
+-- | Whether every byte is below 0x80, so the text is ASCII.
+isAscii :: Utf8 t -> Bool
+isAscii (Utf8 ba#) =
+  isAsciiHelp ba# 0# (sizeofByteArray# ba#)
+
+isAsciiHelp :: ByteArray# -> Int# -> Int# -> Bool
+isAsciiHelp ba# !offset# len# =
+  if isTrue# (offset# <# len#)
+    then
+      if W8# (indexWord8Array# ba# offset#) < 0x80
+        then isAsciiHelp ba# (offset# +# 1#) len#
+        else False
+    else True
 
 -- STARTS WITH
 

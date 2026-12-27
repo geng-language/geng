@@ -10,8 +10,10 @@ module Terminal exposing
     , onResize
     , removeListener
     , setProcessTitle
+    , setRestoreBytes
     --
     , setStdInRawMode
+    , suspend
     )
 
 {-| This lets you interact with the user's terminal, if an interactive
@@ -23,7 +25,27 @@ terminal is connected to this application.
 
 ## Commands
 
-@docs setStdInRawMode, setProcessTitle
+@docs setStdInRawMode, setRestoreBytes, suspend, setProcessTitle
+
+## Putting the terminal back
+
+However the program ends, what it last gave
+[`setRestoreBytes`](#setRestoreBytes) is written to standard output, and
+the terminal's modes are put back: when `main` completes, at
+[`Node.exit`](Node#exit) and [`Node.exitWithCode`](Node#exitWithCode), and
+at a crash. While stdin is raw it is done too for `SIGTERM`, `SIGHUP`,
+`SIGINT` and `SIGQUIT` that the program does not listen for
+([`Node.onSignalTerminate`](Node#onSignalTerminate) and its kin), which then
+end the program as they would have; a signal the program was started with
+ignored stays ignored. `SIGTSTP` while raw and not listened for stops the
+program as [`suspend`](#suspend) does. Only `SIGKILL` ends a program with
+nothing put back. A `Task.finally` is not the way: none of these endings
+runs it.
+
+The restore bytes are whatever undoes what the program turned on, such as the
+alternate screen, mouse reporting or the keyboard protocol: this module writes
+them as they are, and does not know what they mean (`docs/m4-terminal.md`
+§TU13, Dgmk116).
 
 ## Listening
 
@@ -31,6 +53,7 @@ terminal is connected to this application.
 
 -}
 
+import Bytes exposing (Bytes)
 import Extern exposing (Handle)
 import Source exposing (Source)
 import Task exposing (Task)
@@ -138,6 +161,29 @@ setStdInRawMode _ toggle =
     setStdInRawModeExtern toggle
 
 
+{-| What to write to standard output when the program ends, to undo what it
+turned on, in place of what was given before. `Bytes.empty` writes nothing.
+It is written at every ending, raw or not.
+-}
+setRestoreBytes : Permission -> Bytes -> Task x {}
+setRestoreBytes _ bytes =
+    setRestoreBytesExtern bytes
+
+
+{-| Stop the program as a shell's Ctrl-Z would, until it is continued: the
+restore bytes are written and stdin's raw mode put back first, and when the
+program is continued (`SIGCONT`, as a shell's `fg` sends) stdin is made raw
+again if it was, and this answers. The program then writes again whatever its
+restore bytes undid, and draws its screen again.
+
+A program that listens with [`Node.onSignalSuspend`](Node#onSignalSuspend)
+calls this when one comes.
+-}
+suspend : Permission -> Task x {}
+suspend _ =
+    suspendExtern
+
+
 {-| Set the title of the running process. This will usually display in
 activity monitors or in the title bar of your terminal emulator.
 -}
@@ -159,6 +205,14 @@ setStdInRawModeExtern : Bool -> Task x {}
 
 @extern(js, "Terminal", "setProcessTitle")
 setProcessTitleExtern : String -> Task x {}
+
+
+@extern(js, "Terminal", "setRestoreBytes")
+setRestoreBytesExtern : Bytes -> Task x {}
+
+
+@extern(js, "Terminal", "suspend")
+suspendExtern : Task x {}
 
 
 -- LISTENING

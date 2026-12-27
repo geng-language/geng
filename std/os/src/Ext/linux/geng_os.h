@@ -181,4 +181,13 @@ static inline geng_cancel geng_os_succeed(geng_wait *wait, geng_slot value) {
     char *name = geng_os_cpath(path);                                       \
     if (name == NULL) return geng_os_fail(wait, GENG_OS_NUL_IN_PATH)
 
+/* Between `Os.Signal` and `Os.Terminal` (geng-lang m4-terminal.md §TU13,
+ * Dgmk116). The terminal's size as `standardOutputTerminal` packs it, columns
+ * times 65536 and rows, for a resize listener's message; and a signal's
+ * disposition for when nobody listens for it, put in place now if nobody
+ * does, or kept for when the last listener stops if one does. */
+struct sigaction;
+int32_t geng_os_terminal_packed_size(void);
+void geng_os_signal_fallback(int signo, const struct sigaction *now, struct sigaction *was);
+
 #endif

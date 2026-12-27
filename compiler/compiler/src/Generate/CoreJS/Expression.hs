@@ -405,7 +405,7 @@ record env sp fields =
 generateField :: Mode.Mode -> Name -> JsName.Name
 generateField mode name =
   case mode of
-    Mode.Dev -> JsName.fromLocal name
+    Mode.Dev -> JsName.fromField name
     Mode.Prod fields -> fields ! name
 
 -- CONSTRUCTORS

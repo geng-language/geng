@@ -1092,15 +1092,8 @@ typeToBoth tipe w =
             in
             { w = done.w, both = appOf home name done.boths }
 
-        FunN { arg, result } ->
-            let
-                a =
-                    typeToBoth arg w
-
-                r =
-                    typeToBoth result a.w
-            in
-            { w = r.w, both = funOf a.both r.both }
+        FunN _ ->
+            typeSpine tipe [] w
 
         EmptyRecordN closure ->
             { w = w, both = emptyRecordOf closure }
@@ -1114,6 +1107,54 @@ typeToBoth tipe w =
                     typeToBoth ext done.w
             in
             { w = e.w, both = recordOf (Dict.keys fields) done.boths e.both }
+
+
+{-| A function's type, its arguments so far in `args`: walked to its result
+before anything is made of it. The type each argument leaves is written only
+when a node has it, since a type holds all its arguments, and one for each
+argument would be quadratic; the Haskell leaves those unevaluated. -}
+typeSpine : Type -> Array Both -> (taken w : W) -> { w : W, both : Both }
+typeSpine tipe args w =
+    when tipe is
+        FunN { arg, result } ->
+            let
+                a =
+                    typeToBoth arg w
+            in
+            typeSpine result (Array.pushLast a.both args) a.w
+
+        VarN var ->
+            variableSpine var args w
+
+        _ ->
+            let
+                end =
+                    typeToBoth tipe w
+            in
+            { w = end.w, both = funOf args end.both }
+
+
+variableSpine : Var -> Array Both -> (taken w : W) -> { w : W, both : Both }
+variableSpine var args w =
+    when Dict.get (UF.pointId var w.n.store) w.memo is
+        Just both ->
+            { w = w, both = funOf args both }
+
+        Nothing ->
+            when (UF.get var w.n.store).content is
+                Structure (Fun1 { arg, result }) ->
+                    let
+                        a =
+                            variableToBoth arg w
+                    in
+                    variableSpine result (Array.pushLast a.both args) a.w
+
+                _ ->
+                    let
+                        end =
+                            variableToBoth var w
+                    in
+                    { w = end.w, both = funOf args end.both }
 
 
 typeArgsToCan : Array T.AliasArg -> Int -> Array T.CanArg -> (taken w : W) -> { w : W, args : Array T.CanArg }
@@ -1191,15 +1232,8 @@ variableToBothOnce var w =
                     in
                     { w = done.w, both = appOf home name done.boths }
 
-                Fun1 { arg, result } ->
-                    let
-                        a =
-                            variableToBoth arg w
-
-                        r =
-                            variableToBoth result a.w
-                    in
-                    { w = r.w, both = funOf a.both r.both }
+                Fun1 _ ->
+                    variableSpine var [] w
 
                 EmptyRecord1 closure ->
                     { w = w, both = emptyRecordOf closure }
@@ -1297,18 +1331,22 @@ appOf home name args =
     }
 
 
-funOf : Both -> Both -> Both
-funOf a b =
+{-| A function of `args`, which are not none, whose result is `end`. -}
+funOf : Array Both -> Both -> Both
+funOf args end =
     let
+        cores =
+            Array.map .core args
+
         sig =
-            when b.fun is
+            when end.fun is
                 Just f ->
-                    { args = Array.pushFirst a.core f.args, result = f.result }
+                    { args = cores ++ f.args, result = f.result }
 
                 Nothing ->
-                    { args = [ a.core ], result = b.core }
+                    { args = cores, result = end.core }
     in
-    { can = TLambda { arg = a.can, result = b.can }
+    { can = Array.foldr (\a result -> TLambda { arg = a.can, result = result }) end.can args
     , core = Core.tFun sig
     , row = Nothing
     , fun = Just sig

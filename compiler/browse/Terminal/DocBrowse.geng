@@ -1,0 +1,1394 @@
+module Terminal.DocBrowse exposing
+    ( Model
+    , Msg
+    , done
+    , init
+    , program
+    , update
+    , view
+    )
+
+{-| `geng doc --browse [NAME]` (geng-lang `m4-terminal.md` §TU37, §TU40,
+Dgmk128): the documentation `geng doc` shows, read in the terminal as a
+`TermUi` program.
+
+The front end reads the lookup once, as `geng doc` does, and this program
+moves between its pages with no further run: the index of every module the
+project reaches, which a search narrows as it is typed and a platform
+narrows to the modules that build for it, and a module's page,
+its comment and then each entry in its `@docs` order, its markdown read by
+`Docs.Markdown`. A link in a comment, and a code span that names a module or
+an entry, can have focus and be followed; a web link is written as OSC 8,
+for the terminal to open. Backspace goes back, `i` goes to the index and
+`/` to its search, `o` shows a page's entries in a popup to go to one, and
+`j` and `k` move as Down and Up do, Ctrl-F and Ctrl-B as Page Down and Page
+Up.
+
+-}
+
+import Ansi.Event exposing (Key(..), KeyEvent)
+import Ansi.Style as Style exposing (Style)
+import Command
+import Dict exposing (Dict)
+import Docs.Markdown as Markdown
+import TermUi exposing (Position, Screen, Span, Ui)
+import Terminal.Doc as Doc
+
+
+{-| A module as the index lists it. -}
+type alias Listed =
+    { module_ : Doc.Module
+    , package : String
+    , version : String
+    , summary : String
+    }
+
+
+type Page
+    = Index
+    | Reading Listed
+
+
+type alias Model =
+    { modules : Array Listed
+    -- each module's name, with the names of its entries
+    , known : Dict String (Array String)
+    , search : String
+    -- the target the index lists the modules of, or all of them
+    , platform : Maybe String
+    , row : Int
+    , page : Page
+    , history : Array { page : Page, focus : Maybe String, position : Maybe Position }
+    -- where the page's scroll last was, as it was told
+    , position : Maybe Position
+    -- where the page's scroll is to go, given back by Back
+    , at : Maybe Position
+    , focus : Maybe String
+    , notice : Maybe String
+    -- the popup of the page's entries, when it is shown
+    , outline : Maybe Outline
+    , quit : Bool
+    }
+
+
+{-| The popup of a page's entries: its search, its highlight, and the focus
+the page had, given back when it closes. -}
+type alias Outline =
+    { search : String, row : Int, was : Maybe String }
+
+
+type Target
+    = ToModule { module_ : String, anchor : Maybe String }
+    | ToWeb String
+
+
+type Msg
+    = Searched String
+    | Selected Int
+    | Opened Int
+    | Submitted
+    | Follow Target
+    | Focused (Maybe String)
+    | Back
+    | ToIndex { search : Bool }
+    | NextPlatform
+    | CancelSearch
+    | OpenOutline
+    | CloseOutline
+    | OutlineSearched String
+    | OutlineSelected Int
+    | OutlineGo Int
+    | OutlineSubmitted
+    | OutlineCancelSearch
+    | Moved Position
+    | Move Int
+    | Quit
+
+
+{-| The program, over the lookup's packages, opened at a name when one is
+given: a module, or a module's entry, else the index searched for it. -}
+program : Array Doc.Package -> Maybe String -> TermUi.Program Model Msg {}
+program packages name =
+    { init = { model = init packages name, command = Command.none }
+    , update = \msg model -> { model = update msg model, command = Command.none }
+    , view = view
+    , done = done
+    }
+
+
+init : Array Doc.Package -> Maybe String -> Model
+init packages name =
+    let
+        modules =
+            Array.mapAndFlatten
+                (\p ->
+                    Array.map
+                        (\m -> { module_ = m, package = p.name, version = p.version, summary = Doc.firstSentence m.comment })
+                        p.modules
+                )
+                packages
+
+        known =
+            Array.foldl
+                (\l d ->
+                    if Dict.member l.module_.name d then
+                        d
+
+                    else
+                        Dict.set l.module_.name (Array.map .name l.module_.entries) d
+                )
+                Dict.empty
+                modules
+
+        atIndex =
+            { modules = modules
+            , known = known
+            , search = ""
+            , platform = Nothing
+            , row = 0
+            , page = Index
+            , history = []
+            , focus = Just listId
+            , notice = Nothing
+            , outline = Nothing
+            , position = Nothing
+            , at = Nothing
+            , quit = False
+            }
+    in
+    when name is
+        Nothing ->
+            atIndex
+
+        Just wanted ->
+            when targetOfName known wanted is
+                Just target ->
+                    follow target atIndex
+
+                Nothing ->
+                    { atIndex | search = wanted }
+
+
+{-| A name as `geng doc` takes it: a module, or a module's entry. -}
+targetOfName : Dict String (Array String) -> String -> Maybe Target
+targetOfName known wanted =
+    if Dict.member wanted known then
+        Just (ToModule { module_ = wanted, anchor = Nothing })
+
+    else
+        when String.lastIndexOf "." wanted is
+            Just dot ->
+                let
+                    home =
+                        String.takeFirst dot wanted
+
+                    entry =
+                        String.dropFirst (dot + 1) wanted
+                in
+                if Array.member entry (Maybe.withDefault [] (Dict.get home known)) then
+                    Just (ToModule { module_ = home, anchor = Just entry })
+
+                else
+                    Nothing
+
+            Nothing ->
+                Nothing
+
+
+done : Model -> Maybe {}
+done model =
+    if model.quit then
+        Just {}
+
+    else
+        Nothing
+
+
+{-| The index's modules that build for the platform chosen, as the search
+narrows them: a name that is the search first, then one that starts with
+it, one that holds it, and a package's name that holds it. A module whose
+targets are not known is listed only under all of them. -}
+filtered : Model -> Array Listed
+filtered model =
+    let
+        q =
+            String.toLower (String.trim model.search)
+
+        rank l =
+            let
+                n =
+                    String.toLower l.module_.name
+            in
+            if q == "" then
+                Just 0
+
+            else if n == q then
+                Just 0
+
+            else if String.startsWith q n then
+                Just 1
+
+            else if String.contains q n then
+                Just 2
+
+            else if String.contains q (String.toLower l.package) then
+                Just 3
+
+            else
+                Nothing
+
+        builds l =
+            when model.platform is
+                Nothing ->
+                    True
+
+                Just p ->
+                    Array.member p (Maybe.withDefault [] l.module_.targets)
+    in
+    model.modules
+        |> Array.keepIf builds
+        |> Array.mapAndKeepJust (\l -> Maybe.map (\r -> { rank = r, listed = l }) (rank l))
+        |> Array.sortBy .rank
+        |> Array.map .listed
+
+
+update : Msg -> Model -> Model
+update msg model =
+    when model.outline is
+        Just outline ->
+            updateOutline msg outline model
+
+        Nothing ->
+            updatePage msg model
+
+
+{-| While the popup is shown, only its messages are taken, and focus stays
+in it; a layer under it takes the clicks on the page around it. -}
+updateOutline : Msg -> Outline -> Model -> Model
+updateOutline msg outline model =
+    let
+        close =
+            { model | outline = Nothing, focus = outline.was }
+    in
+    when msg is
+        CloseOutline ->
+            close
+
+        OutlineSearched value ->
+            { model | outline = Just { outline | search = value, row = 0 } }
+
+        OutlineSelected i ->
+            { model | outline = Just { outline | row = i } }
+
+        OutlineGo i ->
+            goToEntry i outline model
+
+        OutlineSubmitted ->
+            goToEntry outline.row outline model
+
+        OutlineCancelSearch ->
+            { model | outline = Just { outline | search = "", row = 0 }, focus = Just outlineId }
+
+        Move step ->
+            { model | outline = Just { outline | row = max 0 (min (Array.length (outlineEntries model outline) - 1) (outline.row + step)) } }
+
+        Focused id ->
+            if id == Just outlineId || id == Just outlineSearchId then
+                { model | focus = id }
+
+            else
+                model
+
+        Quit ->
+            { model | quit = True }
+
+        -- the page does not move under the popup but by a width it wraps
+        -- again at, and a position kept from before it is the same place
+        _ ->
+            model
+
+
+{-| The page's entries the popup lists, as its search narrows them: by a
+name that holds it. -}
+outlineEntries : Model -> Outline -> Array Doc.Entry
+outlineEntries model outline =
+    let
+        q =
+            String.toLower (String.trim outline.search)
+    in
+    when model.page is
+        Reading listed ->
+            Doc.moduleSections listed.module_
+                |> Array.mapAndKeepJust
+                    (\section ->
+                        when section is
+                            Doc.Documented e ->
+                                Just e
+
+                            _ ->
+                                Nothing
+                    )
+                |> Array.keepIf (\e -> q == "" || String.contains q (String.toLower e.name))
+
+        Index ->
+            []
+
+
+goToEntry : Int -> Outline -> Model -> Model
+goToEntry i outline model =
+    when Array.get i (outlineEntries model outline) is
+        Just e ->
+            { model
+                | outline = Nothing
+                , focus = Just (entryId e.name)
+                , history = Array.pushLast { page = model.page, focus = outline.was, position = model.position } model.history
+                , at = Nothing
+                , notice = Nothing
+            }
+
+        Nothing ->
+            model
+
+
+updatePage : Msg -> Model -> Model
+updatePage msg model =
+    when msg is
+        Searched value ->
+            { model | search = value, row = 0, notice = Nothing }
+
+        Selected i ->
+            { model | row = i }
+
+        Move step ->
+            { model | row = clampRow model (model.row + step) }
+
+        Opened i ->
+            open i model
+
+        Submitted ->
+            open model.row model
+
+        Follow target ->
+            follow target model
+
+        Focused id ->
+            { model | focus = id, notice = Nothing }
+
+        Moved position ->
+            { model | position = Just position }
+
+        Back ->
+            when Array.last model.history is
+                Just was ->
+                    { model | page = was.page, focus = was.focus, history = Array.dropLast 1 model.history, at = was.position, position = was.position, notice = Nothing }
+
+                Nothing ->
+                    when model.page is
+                        Reading _ ->
+                            { model | page = Index, focus = Just listId, notice = Nothing }
+
+                        Index ->
+                            model
+
+        ToIndex to ->
+            { model
+                | page = Index
+                , focus =
+                    Just
+                        (if to.search then
+                            searchId
+
+                         else
+                            listId
+                        )
+                , history = Array.pushLast { page = model.page, focus = model.focus, position = model.position } model.history
+                , notice = Nothing
+            }
+
+        NextPlatform ->
+            { model | platform = nextPlatform model.platform, row = 0, notice = Nothing }
+
+        CancelSearch ->
+            { model | search = "", row = 0, focus = Just listId, notice = Nothing }
+
+        OpenOutline ->
+            when model.page is
+                Reading _ ->
+                    { model | outline = Just { search = "", row = 0, was = model.focus }, focus = Just outlineId, notice = Nothing }
+
+                Index ->
+                    model
+
+        Quit ->
+            { model | quit = True }
+
+        -- the popup's, when it is not shown
+        CloseOutline ->
+            model
+
+        OutlineSearched _ ->
+            model
+
+        OutlineSelected _ ->
+            model
+
+        OutlineGo _ ->
+            model
+
+        OutlineSubmitted ->
+            model
+
+        OutlineCancelSearch ->
+            model
+
+
+listId : String
+listId =
+    "modules"
+
+
+searchId : String
+searchId =
+    "search"
+
+
+outlineId : String
+outlineId =
+    "outline"
+
+
+outlineSearchId : String
+outlineSearchId =
+    "outline:search"
+
+
+{-| The platforms the index can be narrowed to, in the order `p` steps
+through them after all of them. -}
+platforms : Array String
+platforms =
+    [ "beam", "js", "native", "wasm" ]
+
+
+nextPlatform : Maybe String -> Maybe String
+nextPlatform platform =
+    when platform is
+        Nothing ->
+            Array.first platforms
+
+        Just p ->
+            let
+                i =
+                    Array.findIndex (\other -> other == p) platforms
+            in
+            if i < 0 then
+                Nothing
+
+            else
+                Array.get (i + 1) platforms
+
+
+clampRow : Model -> Int -> Int
+clampRow model row =
+    max 0 (min (Array.length (filtered model) - 1) row)
+
+
+open : Int -> Model -> Model
+open i model =
+    when Array.get i (filtered model) is
+        Just listed ->
+            { model
+                | page = Reading listed
+                , focus = Nothing
+                , history = Array.pushLast { page = model.page, focus = model.focus, position = model.position } model.history
+                , at = Nothing
+                , notice = Nothing
+            }
+
+        Nothing ->
+            model
+
+
+follow : Target -> Model -> Model
+follow target model =
+    when target is
+        ToWeb url ->
+            { model | notice = Just ("A web page, " ++ url ++ ": your terminal opens the link, often by a click with Ctrl or Shift held.") }
+
+        ToModule t ->
+            let
+                here =
+                    when model.page is
+                        Reading l ->
+                            Just l
+
+                        Index ->
+                            Nothing
+
+                -- the same module in the package being read, else the first
+                found =
+                    when Array.findFirst (\l -> l.module_.name == t.module_ && Maybe.map .package here == Just l.package) model.modules is
+                        Just f ->
+                            Just f.value
+
+                        Nothing ->
+                            Maybe.map .value (Array.findFirst (\l -> l.module_.name == t.module_) model.modules)
+            in
+            when found is
+                Just listed ->
+                    { model
+                        | page = Reading listed
+                        , focus = Maybe.map entryId t.anchor
+                        , history = Array.pushLast { page = model.page, focus = model.focus, position = model.position } model.history
+                        , at = Nothing
+                        , notice = Nothing
+                    }
+
+                Nothing ->
+                    { model | notice = Just ("No module named " ++ t.module_ ++ " is here.") }
+
+
+entryId : String -> String
+entryId name =
+    "entry:" ++ name
+
+
+-- VIEW
+
+
+plain : Style
+plain =
+    Style.plain
+
+
+bold : Style
+bold =
+    { plain | bold = True }
+
+
+faint : Style
+faint =
+    { plain | faint = True }
+
+
+code : Style
+code =
+    { plain | foreground = Style.cyan }
+
+
+heading : Style
+heading =
+    { plain | bold = True, foreground = Style.green }
+
+
+linkStyle : Style
+linkStyle =
+    { plain | underline = Style.Single }
+
+
+codeLinkStyle : Style
+codeLinkStyle =
+    { code | underline = Style.Single }
+
+
+view : Model -> Screen Msg
+view model =
+    let
+        framed =
+            when model.page is
+                Index ->
+                    { title =
+                        "Geng documentation · "
+                            ++ (when model.platform is
+                                    Nothing ->
+                                        String.fromInt (Array.length model.modules) ++ " modules"
+
+                                    Just p ->
+                                        p ++ ": " ++ String.fromInt (Array.length (filtered { model | search = "" })) ++ " of " ++ String.fromInt (Array.length model.modules) ++ " modules"
+                               )
+                    , body = indexBody model
+                    }
+
+                Reading listed ->
+                    { title = listed.module_.name ++ " · " ++ listed.package ++ " " ++ listed.version, body = moduleBody model listed }
+
+        help =
+            when model.page is
+                Index ->
+                    if model.focus == Just searchId then
+                        "Enter open   ↑↓ move   Esc cancel"
+
+                    else
+                        "j/k move   Enter open   / search   p platform   q quit"
+
+                Reading _ ->
+                    if model.outline == Nothing then
+                        "j/k ^F/^B scroll   Tab link   Enter follow   o outline   Backspace back   i index   / search   q quit"
+
+                    else if model.focus == Just outlineSearchId then
+                        "Enter go   ↑↓ move   Esc cancel"
+
+                    else
+                        "j/k move   Enter go   / search   Esc close"
+
+        footer =
+            when model.notice is
+                Just notice ->
+                    TermUi.styled bold (" " ++ notice)
+
+                Nothing ->
+                    TermUi.styled faint (" " ++ help)
+
+        main =
+            TermUi.column 0
+                [ TermUi.fill 1 (TermUi.block { title = Just framed.title, border = True, padding = 0, style = plain } framed.body)
+                , TermUi.length 1 footer
+                ]
+
+        screen =
+            TermUi.screen
+                (when model.outline is
+                    Just outline ->
+                        -- a layer between them takes every click on the page
+                        -- around the popup, and closes it
+                        TermUi.layers [ main, TermUi.onClick CloseOutline TermUi.empty, outlineUi model outline ]
+
+                    Nothing ->
+                        main
+                )
+    in
+    { screen
+        | mouse = True
+        , title = Just ("geng doc: " ++ framed.title)
+        , focus = model.focus
+        , onFocus = Just Focused
+        , onKey = keyOf model
+        , keyAlias = vi
+    }
+
+
+{-| `j` and `k` as Down and Up, `g` as Home and `G` as End, Ctrl-F and
+Ctrl-B as Page Down and Page Up, as vi has them; an input with focus still
+types them, and takes Ctrl-F and Ctrl-B as it would. Ansi.Decode reads a capital
+letter as its key with shift, so `G` is `g` with shift, and a shifted `j` or
+`k` is left alone. -}
+vi : KeyEvent -> KeyEvent
+vi key =
+    let
+        mods =
+            key.mods
+
+        standFor k =
+            { key | key = k, text = "", mods = { mods | shift = False, ctrl = False } }
+    in
+    if mods.alt || mods.super then
+        key
+
+    else if mods.ctrl then
+        if mods.shift then
+            key
+
+        else
+            when key.key is
+                Character 'f' ->
+                    standFor PageDown
+
+                Character 'b' ->
+                    standFor PageUp
+
+                _ ->
+                    key
+
+    else
+        when key.key is
+            Character 'j' ->
+                if mods.shift then
+                    key
+
+                else
+                    standFor Down
+
+            Character 'k' ->
+                if mods.shift then
+                    key
+
+                else
+                    standFor Up
+
+            Character 'g' ->
+                if mods.shift then
+                    standFor End
+
+                else
+                    standFor Home
+
+            _ ->
+                key
+
+
+keyOf : Model -> KeyEvent -> Maybe Msg
+keyOf model key =
+    if key.mods.ctrl || key.mods.alt || key.mods.super then
+        Nothing
+
+    else if model.outline /= Nothing then
+        when key.key is
+            Up ->
+                Just (Move -1)
+
+            Down ->
+                Just (Move 1)
+
+            Escape ->
+                if model.focus == Just outlineSearchId then
+                    Just OutlineCancelSearch
+
+                else
+                    Just CloseOutline
+
+            _ ->
+                if model.focus == Just outlineSearchId then
+                    Nothing
+
+                else
+                    when key.key is
+                        Character 'o' ->
+                            Just CloseOutline
+
+                        Character '/' ->
+                            Just (Focused (Just outlineSearchId))
+
+                        Character 'q' ->
+                            Just Quit
+
+                        _ ->
+                            Nothing
+
+    else
+        when model.page is
+            Index ->
+                when key.key is
+                    Up ->
+                        Just (Move -1)
+
+                    Down ->
+                        Just (Move 1)
+
+                    _ ->
+                        if model.focus == Just searchId then
+                            when key.key is
+                                Escape ->
+                                    Just CancelSearch
+
+                                _ ->
+                                    Nothing
+
+                        else
+                            when key.key is
+                                Escape ->
+                                    if model.search /= "" then
+                                        Just (Searched "")
+
+                                    else
+                                        Just Quit
+
+                                Backspace ->
+                                    Just Back
+
+                                Character '/' ->
+                                    Just (Focused (Just searchId))
+
+                                Character 'p' ->
+                                    Just NextPlatform
+
+                                Character 'q' ->
+                                    Just Quit
+
+                                _ ->
+                                    Nothing
+
+            Reading _ ->
+                when key.key is
+                    Escape ->
+                        Just Back
+
+                    Backspace ->
+                        Just Back
+
+                    Character '/' ->
+                        Just (ToIndex { search = True })
+
+                    Character 'i' ->
+                        Just (ToIndex { search = False })
+
+                    Character 'o' ->
+                        Just OpenOutline
+
+                    Character 'q' ->
+                        Just Quit
+
+                    _ ->
+                        Nothing
+
+
+indexBody : Model -> Ui Msg
+indexBody model =
+    let
+        shown =
+            filtered model
+
+        widest pick cap =
+            min cap (Array.foldl (\l w -> max w (String.count (pick l))) 0 shown)
+
+        nameWidth =
+            widest (\l -> l.module_.name) 32
+
+        packageWidth =
+            widest .package 20
+
+        pad n s =
+            if String.count s >= n then
+                String.takeFirst n s
+
+            else
+                s ++ String.repeat (n - String.count s) " "
+
+        item l =
+            TermUi.lines
+                [ TermUi.span bold (pad nameWidth l.module_.name ++ "  ")
+                , TermUi.span faint (pad packageWidth l.package ++ "  ")
+                , TermUi.span plain l.summary
+                ]
+
+        platformLabel =
+            "  p platform: " ++ Maybe.withDefault "all" model.platform ++ " "
+
+        listing =
+            if Array.isEmpty shown then
+                TermUi.styled faint "No module matches."
+
+            else
+                TermUi.scrollbar
+                    (TermUi.list listId
+                        { items = Array.map item shown
+                        , selected = Just (clampRow model model.row)
+                        , onSelect = Just Selected
+                        , onActivate = Just Opened
+                        , highlight = { plain | inverse = True }
+                        }
+                    )
+    in
+    TermUi.column 0
+        [ TermUi.length 1
+            (TermUi.row 0
+                [ TermUi.length 8 (TermUi.styled bold "Search: ")
+                , TermUi.fill 1
+                    (TermUi.input searchId
+                        { value = model.search
+                        , placeholder = "/ for a module or a package"
+                        , onInput = Searched
+                        , onSubmit = Just Submitted
+                        , style = plain
+                        }
+                    )
+                , TermUi.length (String.count platformLabel)
+                    (TermUi.onClick NextPlatform (TermUi.styled faint platformLabel))
+                ]
+            )
+        , TermUi.length 1 TermUi.empty
+        , TermUi.fill 1 listing
+        ]
+
+
+-- THE OUTLINE
+
+
+{-| The popup of the page's entries, over the page: each entry's first
+signature line, cut at the popup's edge, in `@docs` order, and a search
+that narrows them by name. -}
+outlineUi : Model -> Outline -> Ui Msg
+outlineUi model outline =
+    let
+        entries =
+            outlineEntries model outline
+
+        all =
+            outlineEntries model { outline | search = "" }
+
+        item e =
+            TermUi.lines [ TermUi.span code (Maybe.withDefault e.name (Array.first e.signature)) ]
+
+        listing =
+            if Array.isEmpty entries then
+                TermUi.styled faint "No entry matches."
+
+            else
+                TermUi.scrollbar
+                    (TermUi.list outlineId
+                        { items = Array.map item entries
+                        , selected = Just (max 0 (min (Array.length entries - 1) outline.row))
+                        , onSelect = Just OutlineSelected
+                        , onActivate = Just OutlineGo
+                        , highlight = { plain | inverse = True }
+                        }
+                    )
+    in
+    TermUi.centered { width = 76, height = Array.length all + 4 }
+        (TermUi.background plain
+            (TermUi.block { title = Just ("Outline · " ++ String.fromInt (Array.length all) ++ " entries"), border = True, padding = 0, style = plain }
+                (TermUi.column 0
+                    [ TermUi.length 1
+                        (TermUi.row 0
+                            [ TermUi.length 8 (TermUi.styled bold "Search: ")
+                            , TermUi.fill 1
+                                (TermUi.input outlineSearchId
+                                    { value = outline.search
+                                    , placeholder = "/ for an entry"
+                                    , onInput = OutlineSearched
+                                    , onSubmit = Just OutlineSubmitted
+                                    , style = plain
+                                    }
+                                )
+                            ]
+                        )
+                    , TermUi.fill 1 listing
+                    ]
+                )
+            )
+        )
+
+
+-- A MODULE'S PAGE
+
+
+{-| What a page's markdown is read against: the module shown, the modules
+there are, and the next link's number, since each link on a page has an id
+of its own. -}
+type alias Env =
+    { here : Listed
+    , known : Dict String (Array String)
+    -- the id with focus, so the entry with it is drawn so
+    , focus : Maybe String
+    }
+
+
+type alias Made =
+    { uis : Array (Ui Msg), next : Int }
+
+
+moduleBody : Model -> Listed -> Ui Msg
+moduleBody model listed =
+    let
+        env =
+            { here = listed, known = model.known, focus = model.focus }
+
+        m =
+            listed.module_
+
+        sections =
+            Array.foldl
+                (\section acc ->
+                    let
+                        made =
+                            sectionUis env section acc.next
+                    in
+                    { uis = acc.uis ++ made.uis, next = made.next }
+                )
+                { uis = [ TermUi.styled faint (Doc.targetsLine m) ], next = 0 }
+                (Doc.moduleSections m)
+    in
+    TermUi.scrollbar
+        (TermUi.scrollAt ("page:" ++ listed.package ++ "/" ++ m.name)
+            { at = model.at, onMove = Just Moved }
+            (TermUi.column 1 (Array.map TermUi.fit sections.uis))
+        )
+
+
+{-| A signature, each of its lines wrapped at the room's edge with its later
+rows four columns in from its own indent, so that a long record or function
+type is all shown, as a narrow terminal would wrap `geng doc`'s. -}
+signatureUi : Style -> Array String -> Ui msg
+signatureUi style lines =
+    TermUi.column 0
+        (Array.map
+            (\line ->
+                let
+                    text =
+                        String.trimLeft line
+
+                    indent =
+                        String.count line - String.count text
+                in
+                TermUi.fit
+                    (TermUi.hanging (indent + 4)
+                        (TermUi.paragraph [ TermUi.span style (String.repeat indent " " ++ text) ])
+                    )
+            )
+            lines
+        )
+
+
+sectionUis : Env -> Doc.Section -> Int -> Made
+sectionUis env section next =
+    when section is
+        Doc.Prose text ->
+            blocksUis env (Markdown.parse text) next
+
+        Doc.Unlisted ->
+            { uis = [ TermUi.paragraph [ TermUi.span heading "Not in the module's @docs" ] ], next = next }
+
+        Doc.Documented e ->
+            let
+                signature =
+                    TermUi.anchor (entryId e.name)
+                        (signatureUi
+                            (if env.focus == Just (entryId e.name) then
+                                { code | bold = True, inverse = True }
+
+                             else
+                                { code | bold = True }
+                            )
+                            e.signature
+                        )
+
+                comment =
+                    if String.trim e.comment == "" then
+                        { uis = [ TermUi.styled faint "(no comment)" ], next = next }
+
+                    else
+                        blocksUis env (Markdown.parse e.comment) next
+
+                notes =
+                    Array.map (\note -> TermUi.hanging 2 (TermUi.paragraph [ TermUi.span faint ("- " ++ note) ])) (Doc.entryNotes env.here.module_ e)
+            in
+            { uis =
+                [ TermUi.column 1
+                    [ TermUi.fit signature
+                    , TermUi.fit (indented 4 (TermUi.column 1 (Array.map TermUi.fit (comment.uis ++ notes))))
+                    ]
+                ]
+            , next = comment.next
+            }
+
+
+indented : Int -> Ui Msg -> Ui Msg
+indented n ui =
+    TermUi.row 0 [ TermUi.length n TermUi.empty, TermUi.fill 1 ui ]
+
+
+blocksUis : Env -> Array Markdown.Block -> Int -> Made
+blocksUis env blocks next =
+    Array.foldl
+        (\block acc ->
+            let
+                made =
+                    blockUi env block acc.next
+            in
+            { uis = Array.pushLast made.ui acc.uis, next = made.next }
+        )
+        { uis = [], next = next }
+        blocks
+
+
+blockUi : Env -> Markdown.Block -> Int -> { ui : Ui Msg, next : Int }
+blockUi env block next =
+    when block is
+        Markdown.Paragraph inlines ->
+            let
+                made =
+                    spansOf env plain inlines next
+            in
+            { ui = TermUi.paragraph made.spans, next = made.next }
+
+        Markdown.Heading h ->
+            let
+                made =
+                    spansOf env heading h.content next
+            in
+            { ui = TermUi.paragraph made.spans, next = made.next }
+
+        Markdown.Code c ->
+            { ui = TermUi.lines [ TermUi.span code (String.join "\n" (Array.map (\l -> "    " ++ l) (String.lines c.body))) ], next = next }
+
+        Markdown.Quote inner ->
+            let
+                made =
+                    blocksUis env inner next
+            in
+            { ui =
+                TermUi.row 0
+                    [ TermUi.length 2 (TermUi.styled faint "│")
+                    , TermUi.fill 1 (TermUi.column 1 (Array.map TermUi.fit made.uis))
+                    ]
+            , next = made.next
+            }
+
+        Markdown.List list ->
+            let
+                spacing =
+                    if list.loose then
+                        1
+
+                    else
+                        0
+
+                marker i =
+                    if list.ordered then
+                        String.fromInt (list.start + i) ++ ". "
+
+                    else
+                        "- "
+
+                width =
+                    Array.foldl max 2 (Array.indexedMap (\i _ -> String.count (marker i)) list.items)
+
+                item i it acc =
+                    let
+                        lead =
+                            when it.lead is
+                                Just inlines ->
+                                    let
+                                        made =
+                                            spansOf env plain inlines acc.next
+                                    in
+                                    { uis = [ TermUi.hanging width (TermUi.paragraph (Array.pushFirst (TermUi.span faint (marker i)) made.spans)) ], next = made.next }
+
+                                Nothing ->
+                                    { uis = [], next = acc.next }
+
+                        rest =
+                            blocksUis env it.blocks lead.next
+
+                        -- an item with no lead paragraph shows its marker
+                        -- beside its first block
+                        body =
+                            if Array.isEmpty lead.uis then
+                                [ TermUi.row 0
+                                    [ TermUi.length width (TermUi.styled faint (marker i))
+                                    , TermUi.fill 1 (TermUi.column spacing (Array.map TermUi.fit rest.uis))
+                                    ]
+                                ]
+
+                            else
+                                lead.uis ++ Array.map (indented width) rest.uis
+                    in
+                    { uis = Array.pushLast (TermUi.column spacing (Array.map TermUi.fit body)) acc.uis, next = rest.next }
+
+                items =
+                    Array.foldl (\entry acc -> item entry.index entry.value acc) { uis = [], next = next } (Array.indexedMap (\i it -> { index = i, value = it }) list.items)
+            in
+            { ui = TermUi.column spacing (Array.map TermUi.fit items.uis), next = items.next }
+
+        Markdown.Table t ->
+            let
+                rowUi style cells acc =
+                    let
+                        made =
+                            Array.foldl
+                                (\cell inner ->
+                                    let
+                                        cellMade =
+                                            spansOf env style cell inner.next
+                                    in
+                                    { spans =
+                                        if Array.isEmpty inner.spans then
+                                            cellMade.spans
+
+                                        else
+                                            inner.spans ++ [ TermUi.span faint " │ " ] ++ cellMade.spans
+                                    , next = cellMade.next
+                                    }
+                                )
+                                { spans = [], next = acc.next }
+                                cells
+                    in
+                    { uis = Array.pushLast (TermUi.paragraph made.spans) acc.uis, next = made.next }
+
+                header =
+                    rowUi bold t.header { uis = [], next = next }
+
+                rows =
+                    Array.foldl (rowUi plain) header t.rows
+            in
+            { ui = TermUi.column 0 (Array.map TermUi.fit rows.uis), next = rows.next }
+
+
+{-| Inline markdown as spans in a style, its links as links with ids from
+`next` on. -}
+spansOf : Env -> Style -> Array Markdown.Inline -> Int -> { spans : Array (Span Msg), next : Int }
+spansOf env style inlines next =
+    Array.foldl
+        (\inline acc ->
+            let
+                linked target text spanStyle =
+                    { spans =
+                        Array.pushLast
+                            (TermUi.link ("link:" ++ String.fromInt acc.next)
+                                { url =
+                                    when target is
+                                        ToWeb url ->
+                                            Just url
+
+                                        ToModule _ ->
+                                            Nothing
+                                , onActivate = Just (Follow target)
+                                }
+                                spanStyle
+                                text
+                            )
+                            acc.spans
+                    , next = acc.next + 1
+                    }
+
+                added spans =
+                    { spans = acc.spans ++ spans, next = acc.next }
+            in
+            when inline is
+                Markdown.Text t ->
+                    added [ TermUi.span style t ]
+
+                Markdown.LineBreak ->
+                    added [ TermUi.span style "\n" ]
+
+                Markdown.CodeSpan c ->
+                    when codeTarget env c is
+                        Just target ->
+                            linked target c codeLinkStyle
+
+                        Nothing ->
+                            added [ TermUi.span code c ]
+
+                Markdown.Link l ->
+                    let
+                        text =
+                            plainText l.label
+                    in
+                    when linkTarget env l.url is
+                        Just target ->
+                            linked target text { style | underline = Style.Single }
+
+                        Nothing ->
+                            added [ TermUi.span style text ]
+
+                Markdown.Url url ->
+                    linked (ToWeb url) url linkStyle
+
+                Markdown.Emphasis inner ->
+                    let
+                        made =
+                            spansOf env { style | italic = True } inner acc.next
+                    in
+                    { spans = acc.spans ++ made.spans, next = made.next }
+
+                Markdown.Strong inner ->
+                    let
+                        made =
+                            spansOf env { style | bold = True } inner acc.next
+                    in
+                    { spans = acc.spans ++ made.spans, next = made.next }
+        )
+        { spans = [], next = next }
+        inlines
+
+
+plainText : Array Markdown.Inline -> String
+plainText inlines =
+    String.join ""
+        (Array.map
+            (\inline ->
+                when inline is
+                    Markdown.Text t ->
+                        t
+
+                    Markdown.LineBreak ->
+                        " "
+
+                    Markdown.CodeSpan c ->
+                        c
+
+                    Markdown.Link l ->
+                        plainText l.label
+
+                    Markdown.Url url ->
+                        url
+
+                    Markdown.Emphasis inner ->
+                        plainText inner
+
+                    Markdown.Strong inner ->
+                        plainText inner
+            )
+            inlines
+        )
+
+
+{-| Where a link's address goes: the web; an entry of this module
+(`#name`); another module, or its entry (`Module#name`). -}
+linkTarget : Env -> String -> Maybe Target
+linkTarget env url =
+    if String.startsWith "https://" url || String.startsWith "http://" url then
+        Just (ToWeb url)
+
+    else
+        let
+            parts =
+                String.split "#" url
+
+            home =
+                Maybe.withDefault "" (Array.get 0 parts)
+
+            anchor =
+                Array.get 1 parts
+        in
+        if home == "" then
+            when anchor is
+                Just name ->
+                    entryTarget env env.here.module_.name name
+
+                Nothing ->
+                    Nothing
+
+        else if Dict.member home env.known then
+            when anchor is
+                Just name ->
+                    when entryTarget env home name is
+                        Just target ->
+                            Just target
+
+                        Nothing ->
+                            Just (ToModule { module_ = home, anchor = Nothing })
+
+                Nothing ->
+                    Just (ToModule { module_ = home, anchor = Nothing })
+
+        else
+            Nothing
+
+
+entryTarget : Env -> String -> String -> Maybe Target
+entryTarget env home name =
+    if Array.member name (Maybe.withDefault [] (Dict.get home env.known)) then
+        Just (ToModule { module_ = home, anchor = Just name })
+
+    else
+        Nothing
+
+
+{-| Where a code span goes when it names something documented: a module, a
+module's entry, or an entry of this module. -}
+codeTarget : Env -> String -> Maybe Target
+codeTarget env text =
+    if Dict.member text env.known then
+        Just (ToModule { module_ = text, anchor = Nothing })
+
+    else
+        when entryTarget env env.here.module_.name text is
+            Just target ->
+                Just target
+
+            Nothing ->
+                when String.lastIndexOf "." text is
+                    Just dot ->
+                        entryTarget env (String.takeFirst dot text) (String.dropFirst (dot + 1) text)
+
+                    Nothing ->
+                        Nothing

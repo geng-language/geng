@@ -1,0 +1,359 @@
+module Main exposing (main)
+
+{-| `Beam.Terminal`'s restore (`m4-terminal.md` §TU17, Dgmk117): `os-terminal`'s
+and `node-terminal`'s twin on the BEAM.
+
+Each row starts this escript again, with a mode as its argument, on a
+pseudo-terminal that `driver`, a few lines of python3, makes, since the BEAM
+has no pseudo-terminal of its own; `Pty`, the case's own package, starts the
+driver through a port. The child makes the terminal raw, sets `<R>` as its
+restore bytes, and ends the way its mode says. The driver prints what the
+child wrote, its status (128 and the signal's number for a signal, as a shell
+gives it) and the terminal's modes once it has ended, holding the terminal's
+other side open until then, so that the modes it reads are the ones the
+child left. The child reads its own modes through `/proc`, as
+`Beam.Terminal` sets them, since a child of the BEAM has no controlling
+terminal.
+
+The rows are the other two cases', less what the BEAM has no API for: a
+listened signal and one ignored from the start. Two read differently.
+`SIGTERM` and `SIGQUIT` end the program with status 0, since OTP's own
+handler ends it with `init:stop()` and `erlang:halt()`, as a plain escript
+does. And a row of its own: `SIGHUP` after `restore`, which is the
+signal's default again, ends the program by it without the restore bytes.
+There is no exhausted stack, since a process's stack grows on the heap; the
+crash is a `Debug.todo`. Bytes typed that are not UTF-8 are a row of their
+own: OTP decodes standard input as UTF-8, and a piece that is not all UTF-8
+as Latin-1, so `FF FE` and `é` arrive as `C3 BF C3 BE C3 83 C2 A9`, which is
+what the row holds, measured, not what is wanted (§TU17).
+
+A hangup is a row of its own: the driver closes its side of the terminal,
+as a closed window or a dropped connection does, and the program must end by
+`SIGHUP` and leave no crash dump, which writing the restore bytes to a
+terminal no longer there made the VM write (§TU32).
+
+A program waiting for nothing but a resize is told that `main` cannot
+complete, so the resize row waits with a timer beside it, as node's does.
+-}
+
+import Beam
+import Beam.Terminal as Terminal
+import Bytes exposing (Bytes)
+import Console
+import Process as Sleep
+import Pty
+import Source
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Beam.getEnvironment
+        |> Task.andThen
+            (\env ->
+                when Array.get 0 env.args is
+                    Just mode ->
+                        child mode
+
+                    Nothing ->
+                        Pty.scriptName |> Task.andThen rows
+            )
+
+
+
+-- THE CHILD
+
+
+{-| A line, with the `\r` a raw terminal no longer adds. -}
+say : String -> Task x {}
+say s =
+    Console.write (s ++ "\r\n")
+
+
+shell : String -> Task x String
+shell script =
+    Pty.run "sh" [ "-c", script ]
+
+
+kill : String -> Task x {}
+kill signal =
+    Pty.osPid
+        |> Task.andThen (\pid -> shell ("kill -" ++ signal ++ " " ++ pid))
+        |> Task.map (\_ -> {})
+
+
+{-| A shell, gone at once, whose child continues this program after a while.
+-}
+continueLater : Task x {}
+continueLater =
+    Pty.osPid
+        |> Task.andThen (\pid -> shell ("(sleep 0.5; kill -CONT " ++ pid ++ ") >/dev/null 2>&1 &"))
+        |> Task.map (\_ -> {})
+
+
+{-| The terminal made raw with `<R>` to restore, then the mode's body. -}
+raw : (Terminal.Permission -> Task String {}) -> Task x {}
+raw body =
+    Terminal.initialize
+        |> Task.andThen
+            (\got ->
+                when got is
+                    Just permission ->
+                        Terminal.makeRaw permission
+                            |> Task.andThen (\_ -> Terminal.setRestoreBytes permission (Bytes.fromString "<R>"))
+                            |> Task.andThen (\_ -> body permission)
+                            |> Task.onError (\reason -> say ("failed: " ++ reason))
+
+                    Nothing ->
+                        say "not a terminal"
+            )
+
+
+signalled : String -> Task x {}
+signalled name =
+    raw
+        (\_ ->
+            say "signalling"
+                |> Task.andThen (\_ -> kill name)
+                |> Task.andThen (\_ -> Sleep.sleep 2000)
+                |> Task.andThen (\_ -> say "not ended")
+        )
+
+
+child : String -> Task Never {}
+child mode =
+    when mode is
+        "returns" ->
+            raw (\_ -> Pty.modes |> Task.andThen (\m -> say ("during: " ++ m)))
+
+        "exit" ->
+            raw (\_ -> say "exiting" |> Task.andThen (\_ -> Beam.exitWithCode 3))
+
+        "crash" ->
+            raw (\_ -> say "crashing" |> Task.andThen (\_ -> Debug.todo "the child's crash"))
+
+        "term" ->
+            signalled "TERM"
+
+        "hup" ->
+            signalled "HUP"
+
+        "quit" ->
+            signalled "QUIT"
+
+        "hup-restored" ->
+            raw
+                (\permission ->
+                    Terminal.restore permission
+                        |> Task.andThen (\_ -> say "restored, signalling")
+                        |> Task.andThen (\_ -> kill "HUP")
+                        |> Task.andThen (\_ -> Sleep.sleep 2000)
+                        |> Task.andThen (\_ -> say "not ended")
+                )
+
+        "suspend" ->
+            raw
+                (\permission ->
+                    continueLater
+                        |> Task.andThen (\_ -> say "suspending")
+                        |> Task.andThen (\_ -> Terminal.suspend permission)
+                        |> Task.andThen (\_ -> Pty.modes)
+                        |> Task.andThen (\m -> say ("continued, during: " ++ m))
+                )
+
+        "tstp" ->
+            raw
+                (\_ ->
+                    continueLater
+                        |> Task.andThen (\_ -> say "stopping")
+                        |> Task.andThen (\_ -> kill "TSTP")
+                        |> Task.andThen (\_ -> Sleep.sleep 1500)
+                        |> Task.andThen (\_ -> Pty.modes)
+                        |> Task.andThen (\m -> say ("continued, during: " ++ m))
+                )
+
+        "resize" ->
+            raw
+                (\permission ->
+                    Source.new
+                        |> Task.andThen
+                            (\source ->
+                                Terminal.onResize permission source identity
+                                    |> Task.andThen (\_ -> say "ready")
+                                    |> Task.andThen (\_ -> Task.race (Source.next source) [ Sleep.sleep 5000 |> Task.map (\_ -> Nothing) ])
+                                    |> Task.andThen
+                                        (\got ->
+                                            when got is
+                                                Just s ->
+                                                    say ("resized to " ++ String.fromInt s.columns ++ " by " ++ String.fromInt s.rows)
+
+                                                Nothing ->
+                                                    say "no resize in 5 s"
+                                        )
+                                    |> Task.andThen (\_ -> Beam.exit)
+                            )
+                )
+
+        "bytes" ->
+            raw
+                (\permission ->
+                    Source.new
+                        |> Task.andThen
+                            (\source ->
+                                Terminal.onInput permission source identity
+                                    |> Task.andThen (\_ -> say "ready")
+                                    |> Task.andThen (\_ -> typed source Bytes.empty)
+                                    |> Task.andThen (\bytes -> say ("read " ++ Bytes.toHexString { padding = False } bytes))
+                                    |> Task.andThen (\_ -> Beam.exit)
+                            )
+                )
+
+        "restore" ->
+            raw
+                (\permission ->
+                    Terminal.restore permission
+                        |> Task.andThen (\_ -> Terminal.setRestoreBytes permission Bytes.empty)
+                        |> Task.andThen (\_ -> Pty.modes)
+                        |> Task.andThen (\m -> say ("after restore: " ++ m))
+                )
+
+        "size" ->
+            raw
+                (\permission ->
+                    Terminal.size permission
+                        |> Task.andThen (\s -> say (String.fromInt s.columns ++ " by " ++ String.fromInt s.rows))
+                )
+
+        "hangup" ->
+            raw
+                (\_ ->
+                    say "ready"
+                        |> Task.andThen (\_ -> Sleep.sleep 3000)
+                        |> Task.andThen (\_ -> say "not ended")
+                )
+
+        "initialize" ->
+            Terminal.initialize
+                |> Task.andThen
+                    (\got ->
+                        when got is
+                            Just _ ->
+                                Console.write "a terminal\n"
+
+                            Nothing ->
+                                Console.write "not a terminal\n"
+                    )
+
+        _ ->
+            say ("no such mode " ++ mode)
+
+
+{-| What is typed until six bytes have come, which may arrive in pieces, or
+until 5 s pass. -}
+typed : Source.Source Bytes -> Bytes -> Task x Bytes
+typed source sofar =
+    if Bytes.length sofar >= 6 then
+        Task.succeed sofar
+
+    else
+        Task.race (Source.next source) [ Sleep.sleep 5000 |> Task.map (\_ -> Nothing) ]
+            |> Task.andThen
+                (\got ->
+                    when got is
+                        Just more ->
+                            typed source (Bytes.flatten [ sofar, more ])
+
+                        Nothing ->
+                            Task.succeed sofar
+                )
+
+
+
+-- THE ROWS
+
+
+rows : String -> Task Never {}
+rows script =
+    [ row "a return" (onTerminal script "plain" "returns")
+    , row "exitWithCode 3" (onTerminal script "plain" "exit")
+    , row "a crash" (onTerminal script "plain" "crash")
+    , row "SIGTERM" (onTerminal script "plain" "term")
+    , row "SIGHUP" (onTerminal script "plain" "hup")
+    , row "SIGQUIT" (onTerminal script "plain" "quit")
+    , row "SIGHUP after restore" (onTerminal script "plain" "hup-restored")
+    , row "a hangup" (onTerminal script "hangup" "hangup")
+    , row "suspend, then continued" (onTerminal script "plain" "suspend")
+    , row "SIGTSTP" (onTerminal script "plain" "tstp")
+    , row "a resize" (onTerminal script "resize" "resize")
+    , row "Ctrl-C, Ctrl-Z, Ctrl-\\ and Up typed" (onTerminal script "type:031a1c1b5b41" "bytes")
+    , row "FF, FE and é typed, not all UTF-8" (onTerminal script "type:fffec3a9" "bytes")
+    , row "restore" (onTerminal script "plain" "restore")
+    , row "the size" (onTerminal script "plain" "size")
+    , row "initialize on pipes" (Pty.run script [ "initialize" ] |> Task.map shown)
+    ]
+        |> Array.foldl (\next acc -> acc |> Task.andThen (\_ -> next)) (Task.succeed {})
+
+
+row : String -> Task Never String -> Task Never {}
+row name task =
+    task |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+{-| The child on a terminal of 80 by 24, by the driver, with `action` done
+when it writes `ready`. Its output shown with its `\r` and `\n`. -}
+onTerminal : String -> String -> String -> Task Never String
+onTerminal script action mode =
+    Pty.run "python3" [ "-c", driver, action, script, mode ]
+        |> Task.map shown
+
+
+shown : String -> String
+shown s =
+    s |> String.replace "\u{000D}" "\\r" |> String.replace "\n" "\\n"
+
+
+{-| Runs a command on a new pseudo-terminal of 80 by 24 that is its
+controlling terminal, and prints what it wrote, then its status and the
+terminal's modes. Its first argument is what to do when the child writes
+`ready`: `resize` to 100 by 30, `type:` and the bytes in hex to type them,
+`hangup` to close its own side, which hangs the terminal up and sends the
+child `SIGHUP`, or `plain`. After a hangup it prints the status and whether
+the child left an `erl_crash.dump`, since there are no modes to read. The time
+in a report of OTP's logger is written `(when)`. -}
+driver : String
+driver =
+    String.join "\n"
+        [ "import os, sys, fcntl, termios, struct, select, re"
+        , "action, cmd = sys.argv[1], sys.argv[2:]"
+        , "m, s = os.openpty()"
+        , "fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('4H', 24, 80, 0, 0))"
+        , "pid = os.fork()"
+        , "if pid == 0:"
+        , "    os.close(m); os.setsid(); fcntl.ioctl(s, termios.TIOCSCTTY, 0)"
+        , "    for f in (0, 1, 2): os.dup2(s, f)"
+        , "    os.execvp(cmd[0], cmd)"
+        , "out, done, status = b'', False, None"
+        , "if os.path.exists('erl_crash.dump'): os.remove('erl_crash.dump')"
+        , "while True:"
+        , "    r, _, _ = select.select([m], [], [], 0.05)"
+        , "    if r:"
+        , "        try: out += os.read(m, 65536)"
+        , "        except OSError: r = []"
+        , "        if not done and b'ready' in out:"
+        , "            done = True"
+        , "            if action == 'resize': fcntl.ioctl(m, termios.TIOCSWINSZ, struct.pack('4H', 30, 100, 0, 0))"
+        , "            if action.startswith('type:'): os.write(m, bytes.fromhex(action[5:]))"
+        , "            if action == 'hangup':"
+        , "                os.close(m); st = os.waitpid(pid, 0)[1]; status = os.waitstatus_to_exitcode(st)"
+        , "                dump = os.path.exists('erl_crash.dump')"
+        , "                if dump: os.remove('erl_crash.dump')"
+        , "                sys.stdout.write(out.decode('utf-8', 'replace') + 'status ' + str(128 - status if status < 0 else status) + ', crash dump: ' + ('yes' if dump else 'no')); sys.exit(0)"
+        , "    if not r and status is not None: break"
+        , "    if status is None:"
+        , "        p, st = os.waitpid(pid, os.WNOHANG)"
+        , "        if p: status = os.waitstatus_to_exitcode(st)"
+        , "lflag = termios.tcgetattr(m)[3]"
+        , "after = ('icanon' if lflag & termios.ICANON else '-icanon') + ' ' + ('echo' if lflag & termios.ECHO else '-echo') + ' ' + ('isig' if lflag & termios.ISIG else '-isig') + ' ' + ('iexten' if lflag & termios.IEXTEN else '-iexten')"
+        , "out = re.sub(rb'REPORT==== [^=]* ===', b'REPORT==== (when) ===', out)"
+        , "sys.stdout.write(out.decode('utf-8', 'replace') + 'status ' + str(128 - status if status < 0 else status) + ', after: ' + after)"
+        ]

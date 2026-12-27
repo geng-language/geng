@@ -1,6 +1,11 @@
 module Docs.Markdown exposing
-    ( Options
+    ( Block(..)
+    , Inline(..)
+    , Item
+    , Options
     , inlineToHtml
+    , parse
+    , parseInline
     , slug
     , toHtml
     )
@@ -14,6 +19,10 @@ and numbered and nested, block quotes, tables with a `|---|` line, links
 inline and by reference, code spans, emphasis and strong emphasis, and
 backslash escapes. HTML in the text is shown as text, never passed through.
 
+`parse` reads it into `Block`s, which `toHtml` writes as HTML and the terminal's
+reader draws (geng-lang `m4-terminal.md` §TU39); references are resolved as it
+reads.
+
 Code indented four spaces is Geng, as in Elm's and Gren's comments, and is
 coloured; a fence says its language, and only `geng`, `elm` and `gren` are
 coloured.
@@ -24,6 +33,36 @@ import Char
 import Dict exposing (Dict)
 import Docs.Highlight
 import Docs.Html as H
+
+
+type Block
+    = Paragraph (Array Inline)
+    | Heading { level : Int, text : String, content : Array Inline }
+    -- a fence's language, or `geng` for indented code
+    | Code { lang : String, body : String }
+    | Quote (Array Block)
+    | List { ordered : Bool, start : Int, loose : Bool, items : Array Item }
+    | Table { header : Array (Array Inline), rows : Array (Array (Array Inline)) }
+
+
+{-| A list item: in a tight list, its first paragraph is `lead`, written
+without a paragraph of its own; the rest is `blocks`. -}
+type alias Item =
+    { lead : Maybe (Array Inline)
+    , blocks : Array Block
+    }
+
+
+type Inline
+    = Text String
+    | LineBreak
+    | CodeSpan String
+    -- a link's address as written; `Options.link` maps it when written as HTML
+    | Link { url : String, label : Array Inline }
+    -- `<https://...>`, its address its text
+    | Url String
+    | Emphasis (Array Inline)
+    | Strong (Array Inline)
 
 
 type alias Options =
@@ -37,6 +76,11 @@ type alias Options =
 
 toHtml : Options -> String -> String
 toHtml options source =
+    blocksHtml options (parse source)
+
+
+parse : String -> Array Block
+parse source =
     let
         lines =
             String.lines (String.replace "\t" "    " source)
@@ -57,18 +101,22 @@ toHtml options source =
         kept =
             Array.keepIf (\line -> referenceDefinition line == Nothing) lines
     in
-    blocks { options = options, refs = refs } kept
+    blocks { refs = refs } kept
 
 
 type alias Env =
-    { options : Options
-    , refs : Dict String String
-    }
+    { refs : Dict String String }
 
 
 inlineToHtml : Options -> String -> String
 inlineToHtml options source =
-    inline { options = options, refs = Dict.empty } source
+    inlinesHtml options False (parseInline source)
+
+
+{-| Markdown's inline part alone: no blocks, no references. -}
+parseInline : String -> Array Inline
+parseInline source =
+    inline { refs = Dict.empty } source
 
 
 referenceDefinition : String -> Maybe { label : String, url : String }
@@ -103,9 +151,9 @@ referenceDefinition line =
 -- BLOCKS
 
 
-blocks : Env -> Array String -> String
+blocks : Env -> Array String -> Array Block
 blocks env lines =
-    blocksFrom env lines 0 ""
+    blocksFrom env lines 0 []
 
 
 indentOf : String -> Int
@@ -290,7 +338,7 @@ startsBlock line =
            )
 
 
-blocksFrom : Env -> Array String -> Int -> String -> String
+blocksFrom : Env -> Array String -> Int -> Array Block -> Array Block
 blocksFrom env lines i out =
     if i >= Array.length lines then
         out
@@ -324,12 +372,12 @@ blocksFrom env lines i out =
                                 |> Array.map (dropIndent indent)
                                 |> String.join "\n"
                     in
-                    blocksFrom env lines (end + 1) (out ++ codeBlock lang body)
+                    blocksFrom env lines (end + 1) (Array.pushLast (Code { lang = lang, body = body }) out)
 
                 Nothing ->
                     when headingOf line is
                         Just h ->
-                            blocksFrom env lines (i + 1) (out ++ heading env h)
+                            blocksFrom env lines (i + 1) (Array.pushLast (Heading { level = h.level, text = h.text, content = inline env h.text }) out)
 
                         Nothing ->
                             if indentOf line >= 4 then
@@ -342,7 +390,7 @@ blocksFrom env lines i out =
                                             |> Array.map (dropIndent 4)
                                             |> String.join "\n"
                                 in
-                                blocksFrom env lines end (out ++ codeBlock "geng" body)
+                                blocksFrom env lines end (Array.pushLast (Code { lang = "geng", body = body }) out)
 
                             else if String.startsWith ">" (String.trimLeft line) then
                                 let
@@ -367,7 +415,7 @@ blocksFrom env lines i out =
                                                         l
                                                 )
                                 in
-                                blocksFrom env lines end (out ++ H.tag "blockquote" [] (blocks env inner))
+                                blocksFrom env lines end (Array.pushLast (Quote (blocks env inner)) out)
 
                             else
                                 when listMarkerOf line is
@@ -376,7 +424,7 @@ blocksFrom env lines i out =
                                             list =
                                                 listBlock env lines i marker
                                         in
-                                        blocksFrom env lines list.end (out ++ list.html)
+                                        blocksFrom env lines list.end (Array.pushLast list.block out)
 
                                     Nothing ->
                                         if String.contains "|" line && isTableSeparator (line_ lines (i + 1)) then
@@ -384,7 +432,7 @@ blocksFrom env lines i out =
                                                 end =
                                                     untilLine (\l -> isBlank l || not (String.contains "|" l)) lines (i + 2)
                                             in
-                                            blocksFrom env lines end (out ++ table env line (Array.slice (i + 2) end lines))
+                                            blocksFrom env lines end (Array.pushLast (table env line (Array.slice (i + 2) end lines)) out)
 
                                         else
                                             let
@@ -396,7 +444,7 @@ blocksFrom env lines i out =
                                                         |> Array.map String.trim
                                                         |> String.join "\n"
                                             in
-                                            blocksFrom env lines end (out ++ H.tag "p" [] (inline env text))
+                                            blocksFrom env lines end (Array.pushLast (Paragraph (inline env text)) out)
 
 
 {-| The first line from `i` on that `stop` accepts, or the end. -}
@@ -461,8 +509,8 @@ codeBlock lang body =
         (H.tag "code" [] html)
 
 
-heading : Env -> { level : Int, text : String } -> String
-heading env h =
+headingHtml : Options -> { level : Int, text : String, content : Array Inline } -> String
+headingHtml options h =
     let
         level =
             -- a comment's headings sit under the page's own and the entry's
@@ -474,11 +522,11 @@ heading env h =
         id =
             slug h.text
     in
-    if env.options.headingIds then
-        H.tag name [ H.attr "id" id ] (inline env h.text ++ " " ++ H.tag "a" [ H.attr "class" "anchor", H.attr "href" ("#" ++ id), H.attr "aria-label" "Link to this section" ] "#")
+    if options.headingIds then
+        H.tag name [ H.attr "id" id ] (inlinesHtml options False h.content ++ " " ++ H.tag "a" [ H.attr "class" "anchor", H.attr "href" ("#" ++ id), H.attr "aria-label" "Link to this section" ] "#")
 
     else
-        H.tag name [] (inline env h.text)
+        H.tag name [] (inlinesHtml options False h.content)
 
 
 {-| A heading's text as an anchor, as GitHub makes one: lower case, its words
@@ -509,7 +557,7 @@ slug text =
            )
 
 
-listBlock : Env -> Array String -> Int -> ListMarker -> { html : String, end : Int }
+listBlock : Env -> Array String -> Int -> ListMarker -> { block : Block, end : Int }
 listBlock env lines start first =
     let
         sameKind m =
@@ -564,30 +612,20 @@ listBlock env lines start first =
         end =
             trimBlankEnd lines found.end
 
-        itemHtml content =
+        toItem content =
             if found.loose then
-                H.tag "li" [] (blocks env content)
+                { lead = Nothing, blocks = blocks env content }
 
             else
-                H.tag "li" [] (tightItem env content)
-
-        attrs =
-            if first.ordered && first.start /= 1 then
-                [ H.attr "start" (String.fromInt first.start) ]
-
-            else
-                []
+                tightItem env content
     in
-    { html =
-        H.tag
-            (if first.ordered then
-                "ol"
-
-             else
-                "ul"
-            )
-            attrs
-            (String.join "" (Array.map itemHtml found.items))
+    { block =
+        List
+            { ordered = first.ordered
+            , start = first.start
+            , loose = found.loose
+            , items = Array.map toItem found.items
+            }
     , end = max end (start + 1)
     }
 
@@ -611,18 +649,19 @@ hasSecondParagraph content =
 
 {-| An item of a tight list: its first paragraph without `<p>`, the rest as
 blocks. -}
-tightItem : Env -> Array String -> String
+tightItem : Env -> Array String -> Item
 tightItem env content =
     let
         end =
             untilLine (\l -> isBlank l || startsBlock l || indentOf l >= 4) content 0
     in
     if end == 0 then
-        blocks env content
+        { lead = Nothing, blocks = blocks env content }
 
     else
-        inline env (String.join "\n" (Array.map String.trim (Array.slice 0 end content)))
-            ++ blocks env (Array.slice end (Array.length content) content)
+        { lead = Just (inline env (String.join "\n" (Array.map String.trim (Array.slice 0 end content))))
+        , blocks = blocks env (Array.slice end (Array.length content) content)
+        }
 
 
 {-| Where an item that starts before `i` ends: at a line that is not blank
@@ -655,7 +694,7 @@ itemEnd lines i contentIndent =
     { end = go i False }
 
 
-table : Env -> String -> Array String -> String
+table : Env -> String -> Array String -> Block
 table env header rows =
     let
         cells line =
@@ -683,17 +722,10 @@ table env header rows =
             splitCells inner
                 |> Array.map String.trim
 
-        row cellTag line =
-            H.tag "tr" [] (String.join "" (Array.map (\c -> H.tag cellTag [] (inline env c)) (cells line)))
+        row line =
+            Array.map (inline env) (cells line)
     in
-    H.tag "div"
-        [ H.attr "class" "table" ]
-        (H.tag "table"
-            []
-            (H.tag "thead" [] (row "th" header)
-                ++ H.tag "tbody" [] (String.join "" (Array.map (row "td") rows))
-            )
-        )
+    Table { header = row header, rows = Array.map row rows }
 
 
 {-| A table row's cells: split at `|`, but not at one escaped or inside a code
@@ -727,9 +759,35 @@ splitCells text =
 -- INLINE
 
 
-inline : Env -> String -> String
+inline : Env -> String -> Array Inline
 inline env text =
-    inlineFrom env (String.toArray text) 0 ""
+    inlineFrom env (String.toArray text) 0 { items = [], text = "" }
+
+
+{-| What is read so far: the pieces, and the text after the last of them. -}
+type alias Run =
+    { items : Array Inline
+    , text : String
+    }
+
+
+addText : String -> Run -> Run
+addText t run =
+    { run | text = run.text ++ t }
+
+
+addItem : Inline -> Run -> Run
+addItem item run =
+    { items = Array.pushLast item (flush run), text = "" }
+
+
+flush : Run -> Array Inline
+flush run =
+    if run.text == "" then
+        run.items
+
+    else
+        Array.pushLast (Text run.text) run.items
 
 
 at : Array Char -> Int -> Char
@@ -751,10 +809,10 @@ isPunctuation c =
     String.contains (String.fromChar c) "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
 
-inlineFrom : Env -> Array Char -> Int -> String -> String
+inlineFrom : Env -> Array Char -> Int -> Run -> Array Inline
 inlineFrom env chars i out =
     if i >= Array.length chars then
-        out
+        flush out
 
     else
         let
@@ -762,10 +820,10 @@ inlineFrom env chars i out =
                 at chars i
         in
         if c == '\\' && isPunctuation (at chars (i + 1)) then
-            inlineFrom env chars (i + 2) (out ++ H.escape (String.fromChar (at chars (i + 1))))
+            inlineFrom env chars (i + 2) (addText (String.fromChar (at chars (i + 1))) out)
 
         else if c == '\\' && at chars (i + 1) == '\n' then
-            inlineFrom env chars (i + 2) (out ++ "<br>\n")
+            inlineFrom env chars (i + 2) (addItem LineBreak out)
 
         else if c == '`' then
             let
@@ -789,60 +847,41 @@ inlineFrom env chars i out =
                             else
                                 content
                     in
-                    let
-                        code =
-                            H.tag "code" [] (H.escape trimmed)
-                    in
-                    inlineFrom env
-                        chars
-                        (end + run)
-                        (out
-                            ++ (when env.options.codeLink trimmed is
-                                    Just href ->
-                                        H.tag "a" [ H.attr "href" href, H.attr "class" "code" ] code
-
-                                    Nothing ->
-                                        code
-                               )
-                        )
+                    inlineFrom env chars (end + run) (addItem (CodeSpan trimmed) out)
 
                 Nothing ->
-                    inlineFrom env chars (i + run) (out ++ String.repeat run "`")
+                    inlineFrom env chars (i + run) (addText (String.repeat run "`") out)
 
         else if c == '[' then
             when link env chars i is
                 Just found ->
-                    inlineFrom env chars found.end (out ++ found.html)
+                    inlineFrom env chars found.end (addItem found.item out)
 
                 Nothing ->
-                    inlineFrom env chars (i + 1) (out ++ "[")
+                    inlineFrom env chars (i + 1) (addText "[" out)
 
         else if c == '*' || c == '_' then
             when emphasis env chars i is
                 Just found ->
-                    inlineFrom env chars found.end (out ++ found.html)
+                    inlineFrom env chars found.end (addItem found.item out)
 
                 Nothing ->
                     let
                         run =
                             runLength c chars i
                     in
-                    inlineFrom env chars (i + run) (out ++ String.repeat run (String.fromChar c))
+                    inlineFrom env chars (i + run) (addText (String.repeat run (String.fromChar c)) out)
 
         else if c == '<' && (startsWithAt "<https://" chars i || startsWithAt "<http://" chars i) then
             when findChar '>' chars i is
                 Just end ->
-                    let
-                        url =
-                            slice chars (i + 1) end
-                    in
-                    inlineFrom env chars (end + 1) (out ++ H.tag "a" [ H.attr "href" url ] (H.escape url))
+                    inlineFrom env chars (end + 1) (addItem (Url (slice chars (i + 1) end)) out)
 
                 Nothing ->
-                    inlineFrom env chars (i + 1) (out ++ "&lt;")
+                    inlineFrom env chars (i + 1) (addText "<" out)
 
         else
-            inlineFrom env chars (i + 1) (out ++ H.escape (String.fromChar c))
+            inlineFrom env chars (i + 1) (addText (String.fromChar c) out)
 
 
 startsWithAt : String -> Array Char -> Int -> Bool
@@ -933,7 +972,7 @@ closeBracket chars i depth =
             closeBracket chars (i + 1) depth
 
 
-link : Env -> Array Char -> Int -> Maybe { html : String, end : Int }
+link : Env -> Array Char -> Int -> Maybe { item : Inline, end : Int }
 link env chars i =
     when closeBracket chars (i + 1) 0 is
         Nothing ->
@@ -944,16 +983,9 @@ link env chars i =
                 label =
                     slice chars (i + 1) close
 
-                options =
-                    env.options
-
-                -- a code span in a link's text is not a link of its own
-                inLabel =
-                    { env | options = { options | codeLink = \_ -> Nothing } }
-
                 make url end =
                     Just
-                        { html = H.tag "a" [ H.attr "href" (env.options.link url) ] (inline inLabel label)
+                        { item = Link { url = url, label = inline env label }
                         , end = end
                         }
 
@@ -1002,7 +1034,7 @@ link env chars i =
                 byReference label (close + 1)
 
 
-emphasis : Env -> Array Char -> Int -> Maybe { html : String, end : Int }
+emphasis : Env -> Array Char -> Int -> Maybe { item : Inline, end : Int }
 emphasis env chars i =
     let
         c =
@@ -1062,15 +1094,15 @@ emphasis env chars i =
             Just close ->
                 let
                     inner =
-                        inlineFrom env (Array.slice (i + run) close chars) 0 ""
+                        inlineFrom env (Array.slice (i + run) close chars) 0 { items = [], text = "" }
                 in
                 Just
-                    { html =
+                    { item =
                         if run == 2 then
-                            H.tag "strong" [] inner
+                            Strong inner
 
                         else
-                            H.tag "em" [] inner
+                            Emphasis inner
                     , end = close + run
                     }
 
@@ -1081,3 +1113,118 @@ emphasis env chars i =
 isSpace : Char -> Bool
 isSpace c =
     c == ' ' || c == '\n' || c == '\t'
+
+
+-- HTML
+
+
+blocksHtml : Options -> Array Block -> String
+blocksHtml options bs =
+    String.join "" (Array.map (blockHtml options) bs)
+
+
+blockHtml : Options -> Block -> String
+blockHtml options block =
+    when block is
+        Paragraph content ->
+            H.tag "p" [] (inlinesHtml options False content)
+
+        Heading h ->
+            headingHtml options h
+
+        Code code ->
+            codeBlock code.lang code.body
+
+        Quote inner ->
+            H.tag "blockquote" [] (blocksHtml options inner)
+
+        List list ->
+            let
+                itemHtml item =
+                    H.tag "li"
+                        []
+                        ((when item.lead is
+                            Just lead ->
+                                inlinesHtml options False lead
+
+                            Nothing ->
+                                ""
+                         )
+                            ++ blocksHtml options item.blocks
+                        )
+
+                attrs =
+                    if list.ordered && list.start /= 1 then
+                        [ H.attr "start" (String.fromInt list.start) ]
+
+                    else
+                        []
+            in
+            H.tag
+                (if list.ordered then
+                    "ol"
+
+                 else
+                    "ul"
+                )
+                attrs
+                (String.join "" (Array.map itemHtml list.items))
+
+        Table t ->
+            let
+                row cellTag cells =
+                    H.tag "tr" [] (String.join "" (Array.map (\c -> H.tag cellTag [] (inlinesHtml options False c)) cells))
+            in
+            H.tag "div"
+                [ H.attr "class" "table" ]
+                (H.tag "table"
+                    []
+                    (H.tag "thead" [] (row "th" t.header)
+                        ++ H.tag "tbody" [] (String.join "" (Array.map (row "td") t.rows))
+                    )
+                )
+
+
+{-| `inLink` is whether these are a link's text, where a code span is not a
+link of its own. -}
+inlinesHtml : Options -> Bool -> Array Inline -> String
+inlinesHtml options inLink items =
+    String.join "" (Array.map (inlineHtml options inLink) items)
+
+
+inlineHtml : Options -> Bool -> Inline -> String
+inlineHtml options inLink item =
+    when item is
+        Text t ->
+            H.escape t
+
+        LineBreak ->
+            "<br>\n"
+
+        CodeSpan text ->
+            let
+                code =
+                    H.tag "code" [] (H.escape text)
+            in
+            if inLink then
+                code
+
+            else
+                when options.codeLink text is
+                    Just href ->
+                        H.tag "a" [ H.attr "href" href, H.attr "class" "code" ] code
+
+                    Nothing ->
+                        code
+
+        Link l ->
+            H.tag "a" [ H.attr "href" (options.link l.url) ] (inlinesHtml options True l.label)
+
+        Url url ->
+            H.tag "a" [ H.attr "href" url ] (H.escape url)
+
+        Emphasis inner ->
+            H.tag "em" [] (inlinesHtml options inLink inner)
+
+        Strong inner ->
+            H.tag "strong" [] (inlinesHtml options inLink inner)

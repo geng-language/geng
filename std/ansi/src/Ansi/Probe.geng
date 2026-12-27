@@ -1,0 +1,421 @@
+module Ansi.Probe exposing
+    ( Answer(..)
+    , Probe
+    , Query(..)
+    , attributes
+    , cellPixels
+    , color
+    , finished
+    , giveUp
+    , kittyKeyboard
+    , mode
+    , positionQuery
+    , read
+    , scheme
+    , secondaryAttributes
+    , start
+    , textAreaCells
+    , textAreaPixels
+    , version
+    )
+
+{-| Asking the terminal what it has.
+
+`start` gives the queries to write, and after them DA1, which every
+terminal answers. The program feeds what it reads to `Ansi.Decode` as
+always, and hands each event to `read`, which keeps the replies and gives
+back every other event untouched. When DA1's reply comes, every query is
+settled; a reply that has not come by then is not coming. A terminal that
+does not answer DA1 at all is given up on after the program's own wait
+(`giveUp`), and then everything is `Unknown`.
+
+## Yes, no, and unknown
+
+An answer is `Yes` with what the terminal said, `No`, or `Unknown`
+(geng-lang `m4-terminal.md` §TU5.3, §TU22). Only kitty's keyboard protocol
+says `No` for silence, as its specification does: a terminal with it
+answers before DA1. Every other silence is `Unknown`, since tmux 3.4,
+which implements bracketed paste, answers no DECRQM at all, and a program
+that took that as `No` would turn bracketed paste off inside tmux. A
+program gives its own default for `Unknown`.
+
+A mode's answer is DECRQM's: `Yes` when the terminal knows the mode, with
+whether it is set; `No` when it says it does not (0) or that the mode is
+always reset (4). alacritty and WezTerm answer "reset" for 2026 whatever its
+state (§TU4.1), so `Yes` says the mode is known, and `set` is a hint.
+
+@docs Answer, Probe, Query, attributes, cellPixels, color, finished, giveUp
+@docs kittyKeyboard, mode, positionQuery, read, scheme, secondaryAttributes
+@docs start, textAreaCells, textAreaPixels, version
+
+-}
+
+import Ansi.Event exposing (Event(..), Reply(..), Rgb, Scheme, Slot(..))
+import Ansi.Mode as Mode exposing (Mode)
+
+
+{-| What can be asked. -}
+type Query
+    -- DA2, `CSI > c`
+    = AskSecondaryAttributes
+    -- XTVERSION, `CSI > 0 q`
+    | AskVersion
+    -- kitty's keyboard flags, `CSI ? u`
+    | AskKittyKeyboard
+    -- DECRQM, `CSI ? n $ p`
+    | AskMode Mode
+    -- the colour scheme, `CSI ? 996 n`
+    | AskScheme
+    -- a colour, OSC 10, 11, 12 or 4 with `?`
+    | AskColor Slot
+    -- XTWINOPS 14t, 16t and 18t
+    | AskTextAreaPixels
+    | AskCellPixels
+    | AskTextAreaCells
+
+
+{-| What the terminal said, that it said it has not, or that nothing can
+be told. -}
+type Answer a
+    = Yes a
+    | No
+    | Unknown
+
+
+{-| The queries sent and the replies read so far. -}
+type Probe
+    = Probe { asked : Array Query, replies : Array Reply, finished : Bool, gaveUp : Bool }
+
+
+csi : String
+csi =
+    "\u{001B}["
+
+
+{-| The queries to write, and DA1 after them, and a probe waiting for the
+replies. -}
+start : Array Query -> { probe : Probe, send : String }
+start queries =
+    { probe = Probe { asked = queries, replies = [], finished = False, gaveUp = False }
+    , send = String.join "" (Array.map query queries) ++ csi ++ "c"
+    }
+
+
+query : Query -> String
+query q =
+    when q is
+        AskSecondaryAttributes ->
+            csi ++ ">c"
+
+        AskVersion ->
+            csi ++ ">0q"
+
+        AskKittyKeyboard ->
+            csi ++ "?u"
+
+        AskMode m ->
+            csi ++ "?" ++ String.fromInt (Mode.code m) ++ "$p"
+
+        AskScheme ->
+            csi ++ "?996n"
+
+        AskColor slot ->
+            "\u{001B}]" ++ colorNumber slot ++ ";?\u{001B}\\"
+
+        AskTextAreaPixels ->
+            csi ++ "14t"
+
+        AskCellPixels ->
+            csi ++ "16t"
+
+        AskTextAreaCells ->
+            csi ++ "18t"
+
+
+colorNumber : Slot -> String
+colorNumber slot =
+    when slot is
+        ForegroundSlot ->
+            "10"
+
+        BackgroundSlot ->
+            "11"
+
+        CursorSlot ->
+            "12"
+
+        PaletteSlot n ->
+            "4;" ++ String.fromInt (clamp 0 255 n)
+
+
+{-| CPR, `CSI 6 n`: where the cursor is. It is not among the queries,
+since its answer, `CSI r ; c R`, is F3 with a modifier when the row is 1
+(xterm's). A program that sends it sets `Ansi.Decode.Options`'
+`expectPosition` until the `Position` comes. -}
+positionQuery : String
+positionQuery =
+    csi ++ "6n"
+
+
+{-| One event the decoder gave. A reply is kept, and `taken` is True; any
+other event is the program's, and `taken` is False. DA1's reply finishes
+the probe. -}
+read : Event -> Probe -> { probe : Probe, taken : Bool }
+read event (Probe p) =
+    when event is
+        Reply reply ->
+            let
+                isDa1 =
+                    when reply is
+                        PrimaryAttributes _ ->
+                            True
+
+                        _ ->
+                            False
+            in
+            { probe = Probe { p | replies = Array.pushLast reply p.replies, finished = p.finished || isDa1 }, taken = True }
+
+        _ ->
+            { probe = Probe p, taken = False }
+
+
+{-| Whether DA1's reply has come, or the program gave up. -}
+finished : Probe -> Bool
+finished (Probe p) =
+    p.finished
+
+
+{-| The program waited long enough for DA1: the probe is finished, and
+what has not been answered is `Unknown`. -}
+giveUp : Probe -> Probe
+giveUp (Probe p) =
+    if p.finished then
+        Probe p
+
+    else
+        Probe { p | finished = True, gaveUp = True }
+
+
+-- ANSWERS
+
+
+{-| The last reply of a kind: `Yes` with it, or else what silence means
+for the query, `No` or `Unknown`. -}
+answer : (Reply -> Maybe a) -> Answer a -> Probe -> Answer a
+answer pick silence (Probe p) =
+    when Array.last (Array.mapAndKeepJust pick p.replies) is
+        Just a ->
+            Yes a
+
+        Nothing ->
+            if p.finished && not p.gaveUp then
+                silence
+
+            else
+                Unknown
+
+
+asked : Query -> Probe -> Bool
+asked q (Probe p) =
+    Array.member q p.asked
+
+
+{-| DA1's attributes: xterm's numbers for what the terminal has. `Unknown`
+until its reply has come. -}
+attributes : Probe -> Answer (Array Int)
+attributes probe =
+    answer
+        (\r ->
+            when r is
+                PrimaryAttributes a ->
+                    Just a
+
+                _ ->
+                    Nothing
+        )
+        Unknown
+        probe
+
+
+{-| DA2's numbers: the terminal's kind, its version and a third. -}
+secondaryAttributes : Probe -> Answer (Array Int)
+secondaryAttributes probe =
+    answer
+        (\r ->
+            when r is
+                SecondaryAttributes a ->
+                    Just a
+
+                _ ->
+                    Nothing
+        )
+        Unknown
+        probe
+
+
+{-| XTVERSION's name and version, as the terminal writes them. -}
+version : Probe -> Answer String
+version probe =
+    answer
+        (\r ->
+            when r is
+                Version v ->
+                    Just v
+
+                _ ->
+                    Nothing
+        )
+        Unknown
+        probe
+
+
+{-| kitty's keyboard protocol: `Yes` with the flags set now, or `No` when
+DA1's reply came first, as the protocol says. `Unknown` when it was not
+asked, or the program gave up. -}
+kittyKeyboard : Probe -> Answer Int
+kittyKeyboard probe =
+    answer
+        (\r ->
+            when r is
+                KittyFlags f ->
+                    Just f
+
+                _ ->
+                    Nothing
+        )
+        (if asked AskKittyKeyboard probe then
+            No
+
+         else
+            Unknown
+        )
+        probe
+
+
+{-| A mode, by DECRQM: `Yes` when the terminal knows it, with whether it is
+set; `No` when it says it does not know it, or that it is always reset. -}
+mode : Mode -> Probe -> Answer { set : Bool }
+mode m probe =
+    let
+        code =
+            Mode.code m
+
+        state =
+            answer
+                (\r ->
+                    when r is
+                        ModeState s ->
+                            if s.private && s.mode == code then
+                                Just s.state
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+                )
+                Unknown
+                probe
+    in
+    when state is
+        Yes s ->
+            if s == 1 || s == 3 then
+                Yes { set = True }
+
+            else if s == 2 then
+                Yes { set = False }
+
+            else
+                No
+
+        No ->
+            No
+
+        Unknown ->
+            Unknown
+
+
+{-| Whether the terminal's colours are dark or light. -}
+scheme : Probe -> Answer Scheme
+scheme probe =
+    answer
+        (\r ->
+            when r is
+                ColorScheme s ->
+                    Just s
+
+                _ ->
+                    Nothing
+        )
+        Unknown
+        probe
+
+
+{-| A colour: the default foreground, background or cursor colour, or a
+palette entry. -}
+color : Slot -> Probe -> Answer Rgb
+color slot probe =
+    answer
+        (\r ->
+            when r is
+                ColorIs c ->
+                    if c.slot == slot then
+                        Just c.color
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+        )
+        Unknown
+        probe
+
+
+{-| The text area's size in pixels, a hint: tmux makes one up when no
+client is attached (§TU5.3). -}
+textAreaPixels : Probe -> Answer { height : Int, width : Int }
+textAreaPixels probe =
+    answer
+        (\r ->
+            when r is
+                TextAreaPixels s ->
+                    Just s
+
+                _ ->
+                    Nothing
+        )
+        Unknown
+        probe
+
+
+{-| A cell's size in pixels, the same hint. -}
+cellPixels : Probe -> Answer { height : Int, width : Int }
+cellPixels probe =
+    answer
+        (\r ->
+            when r is
+                CellPixels s ->
+                    Just s
+
+                _ ->
+                    Nothing
+        )
+        Unknown
+        probe
+
+
+{-| The text area's size in cells. -}
+textAreaCells : Probe -> Answer { rows : Int, columns : Int }
+textAreaCells probe =
+    answer
+        (\r ->
+            when r is
+                TextAreaCells s ->
+                    Just s
+
+                _ ->
+                    Nothing
+        )
+        Unknown
+        probe

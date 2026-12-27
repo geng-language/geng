@@ -77,6 +77,8 @@ suites =
                 , pure "an emoji, a ZWJ and an emoji (GB11)" <| \{} -> Expect.equal [ True, False, False ] (boundaries "\u{1F468}\u{200D}\u{1F469}")
                 , pure "a letter, a ZWJ and an emoji" <| \{} -> Expect.equal [ True, False, True ] (boundaries "a\u{200D}\u{1F469}")
                 , pure "a consonant, a virama and a consonant (GB9c)" <| \{} -> Expect.equal [ True, False, False ] (boundaries "\u{0915}\u{094D}\u{0937}")
+                , pure "a virama with no consonant before it joins the next consonant (GB9c since Unicode 18)" <| \{} -> Expect.equal [ True, False ] (boundaries "\u{094D}\u{0915}")
+                , pure "a linker that is not an Extend starts a conjunct (U+1CF6, Unicode 18)" <| \{} -> Expect.equal [ True, False ] (boundaries "\u{1CF6}\u{09AA}")
                 , pure "a ZWNJ ends the conjunct" <| \{} -> Expect.equal [ True, False, False, True ] (boundaries "\u{0915}\u{094D}\u{200C}\u{0937}")
                 , pure "Thai SARA AM joins its consonant (GB9a)" <| \{} -> Expect.equal [ True, False ] (boundaries "\u{0E01}\u{0E33}")
                 ]

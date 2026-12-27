@@ -1,0 +1,718 @@
+module Test.Screen exposing (reference, suites, term, terminal, trimRow)
+
+{-| `TermUi.Screen` against puritty's terminal core (geng-lang
+`m4-terminal.md` §TU24).
+
+What `render` writes is held to a reference writer, which moves to each
+cell with CUP and writes its whole style from nothing: slow, and plainly
+right. Both are fed to their own `vt`, and the screens must be the same,
+cell by cell, style and link. A frame drawn over another must give the
+screen the second alone gives.
+-}
+
+import Ansi.Cursor as AnsiCursor
+import Ansi.Mode as Mode exposing (Mode(..))
+import Ansi.Osc as Osc
+import Ansi.Style as Style exposing (Style)
+import Bytes
+import Expect
+import Random
+import TermUi.Screen.Buffer as Buffer exposing (Buffer, Cell, Pen)
+import TermUi.Screen.Layout as Layout exposing (Constraint(..), Direction(..), Flex(..))
+import TermUi.Screen.Rect exposing (Rect)
+import TermUi.Screen.Render as Render exposing (Frame)
+import Test exposing (Test, pure)
+import UInt32
+import Vt
+
+
+suites : Array Test.Suite
+suites =
+    [ suite "TermUi.Screen.Buffer" bufferTests
+    , suite "TermUi.Screen.Render, against vt" renderTests
+    , suite "TermUi.Screen.Layout" layoutTests
+    ]
+
+
+suite : String -> Array (Test {}) -> Test.Suite
+suite name tests =
+    Test.suite
+        { name = name
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = tests
+        }
+
+
+-- THE TERMINAL
+
+
+term : { columns : Int, rows : Int } -> Vt.Term
+term size =
+    Vt.new
+        { cols = size.columns
+        , rows = size.rows
+        , scrollbackBytes = Vt.scrollbackBytesFor { cols = size.columns, rows = size.rows * 4 }
+        , pageRows = Vt.defaultPageRows
+        , checksums = False
+        , cellWidth = 9
+        , cellHeight = 18
+        }
+
+
+{-| What a terminal of a size shows after the bytes: its dump without the
+cursor's line, and each cell's link. -}
+screenAfter : { columns : Int, rows : Int } -> String -> { dump : Array String, links : Array (Maybe String) }
+screenAfter size bytes =
+    let
+        t =
+            Vt.feed (Bytes.fromString bytes) (term size)
+    in
+    { dump = Array.map trimRow (Array.keepIf (\line -> not (String.startsWith "cursor" line)) (String.split "\n" (Vt.dump t)))
+    , links =
+        Array.flatten
+            (Array.map
+                (\row -> Array.map (\col -> Vt.linkAt 0 { row = row, col = col } t) (Array.range 0 (size.columns - 1)))
+                (Array.range 0 (size.rows - 1))
+            )
+    }
+
+
+{-| A dump's row with the spaces at its end taken off: an erased cell and a
+space in the terminal's own colours look the same, and the dump writes the
+first as nothing. A space with a style is in the row's runs either way. -}
+trimRow : String -> String
+trimRow line =
+    if String.endsWith "|" line && String.contains " |" line then
+        let
+            open =
+                Maybe.withDefault 0 (Maybe.map .index (Array.findFirst (\c -> c == '|') (String.toArray line)))
+
+            inside =
+                String.slice (open + 1) (String.count line - 1) line
+        in
+        String.slice 0 (open + 1) line ++ String.trimRight inside ++ "|"
+
+    else
+        line
+
+
+{-| The slow writer the renderer is held to: every cell from its own CUP,
+with its whole style and link, the bottom-right one with autowrap off. -}
+reference : Buffer -> String
+reference buffer =
+    let
+        size =
+            Buffer.size buffer
+
+        all =
+            Buffer.cells buffer
+
+        cellText row column =
+            let
+                c =
+                    Maybe.withDefault Buffer.blank (Array.get (row * size.columns + column) all)
+            in
+            if c.width == 0 then
+                ""
+
+            else
+                AnsiCursor.moveTo { row = row, column = column }
+                    ++ Style.sgr c.style
+                    ++ (when c.link is
+                            Just l ->
+                                Osc.linkStart l
+
+                            Nothing ->
+                                Osc.linkEnd
+                       )
+                    ++ (if row == size.rows - 1 && column + c.width >= size.columns then
+                            Mode.reset [ Autowrap ] ++ c.text ++ Mode.set [ Autowrap ]
+
+                        else
+                            c.text
+                       )
+    in
+    String.join ""
+        (Array.flatten (Array.map (\row -> Array.map (cellText row) (Array.range 0 (size.columns - 1))) (Array.range 0 (size.rows - 1))))
+        ++ Osc.linkEnd
+        ++ Style.sgr Style.plain
+
+
+terminal : Render.Terminal
+terminal =
+    { synchronized = True, top = 0 }
+
+
+frame : (taken buffer : Buffer) -> Frame
+frame buffer =
+    { buffer = buffer, cursor = Nothing }
+
+
+-- RANDOM BUFFERS
+
+
+styles : Array Style
+styles =
+    let
+        p =
+            Style.plain
+    in
+    [ p
+    , { p | bold = True, foreground = Style.red }
+    , { p | background = Style.blue }
+    , { p | underline = Style.Curly, underlineColor = Style.rgb 1 2 3 }
+    , { p | inverse = True, italic = True }
+    , { p | background = Style.palette 200, foreground = Style.rgb 250 240 230 }
+    ]
+
+
+links : Array (Maybe Buffer.Link)
+links =
+    [ Nothing, Nothing, Nothing, Just { url = "https://example.com/a", id = Nothing }, Just { url = "https://example.com/b", id = Just "b" } ]
+
+
+pieces : Array String
+pieces =
+    [ "a", "b", " ", "xyz", "中", "界", "e\u{0301}", "\u{0301}", "👍", "🏽", "👨\u{200D}👩", "❤\u{FE0F}", "\u{0007}", "\t", "ｱ", "  " ]
+
+
+type alias Op =
+    { kind : Int, column : Int, row : Int, width : Int, height : Int, style : Int, link : Int, text : Array Int }
+
+
+opGenerator : { columns : Int, rows : Int } -> Random.Generator Op
+opGenerator size =
+    Random.int 0 9
+        |> Random.andThen
+            (\kind ->
+                Random.int -2 (size.columns + 1)
+                    |> Random.andThen
+                        (\column ->
+                            Random.int -1 size.rows
+                                |> Random.andThen
+                                    (\row ->
+                                        Random.int 0 (size.columns + 2)
+                                            |> Random.andThen
+                                                (\width ->
+                                                    Random.int 0 3
+                                                        |> Random.andThen
+                                                            (\height ->
+                                                                Random.int 0 (Array.length styles - 1)
+                                                                    |> Random.andThen
+                                                                        (\style ->
+                                                                            Random.int 0 (Array.length links - 1)
+                                                                                |> Random.andThen
+                                                                                    (\link ->
+                                                                                        Random.int 0 8
+                                                                                            |> Random.andThen (\n -> Random.array n (Random.int 0 (Array.length pieces - 1)))
+                                                                                            |> Random.map (\text -> { kind = kind, column = column, row = row, width = width, height = height, style = style, link = link, text = text })
+                                                                                    )
+                                                                        )
+                                                            )
+                                                )
+                                    )
+                        )
+            )
+
+
+apply : Op -> (taken buffer : Buffer) -> Buffer
+apply op buffer =
+    let
+        style =
+            Maybe.withDefault Style.plain (Array.get op.style styles)
+
+        text =
+            String.join "" (Array.mapAndKeepJust (\i -> Array.get i pieces) op.text)
+    in
+    if op.kind == 0 then
+        Buffer.fill { x = op.column, y = op.row, width = op.width, height = op.height } style buffer
+
+    else
+        Buffer.write { x = op.column, y = op.row, width = op.width, height = 1 } { style = style, link = Maybe.withDefault Nothing (Array.get op.link links) } text buffer
+
+
+bufferGenerator : { columns : Int, rows : Int } -> Random.Generator (Array Op)
+bufferGenerator size =
+    Random.int 0 14 |> Random.andThen (\n -> Random.array n (opGenerator size))
+
+
+build : { columns : Int, rows : Int } -> Array Op -> Buffer
+build size ops =
+    Array.foldl apply (Buffer.new size) ops
+
+
+sizes : Array { columns : Int, rows : Int }
+sizes =
+    [ { columns = 12, rows = 4 }, { columns = 1, rows = 1 }, { columns = 1, rows = 5 }, { columns = 9, rows = 1 }, { columns = 30, rows = 3 } ]
+
+
+{-| Seeded cases: a size, and the operations for two buffers. -}
+cases : Int -> Array { size : { columns : Int, rows : Int }, first : Array Op, second : Array Op }
+cases count =
+    let
+        one =
+            Random.int 0 (Array.length sizes - 1)
+                |> Random.andThen
+                    (\i ->
+                        let
+                            size =
+                                Maybe.withDefault { columns = 12, rows = 4 } (Array.get i sizes)
+                        in
+                        bufferGenerator size
+                            |> Random.andThen (\first -> Random.map (\second -> { size = size, first = first, second = second }) (bufferGenerator size))
+                    )
+    in
+    (Random.step (Random.array count one) (Random.initialSeed (UInt32.fromInt 20261223))).value
+
+
+{-| The first case whose screens differ, with its operations and the bytes
+the renderer wrote, or Nothing. -}
+firstWrong : (Case -> { expected : Screen, got : Screen, bytes : String }) -> Array Case -> Expect.Expectation
+firstWrong check all =
+    Expect.equal Nothing
+        (Array.findFirst (\r -> r.result.expected /= r.result.got) (Array.map (\c -> { case_ = c, result = check c }) all)
+            |> Maybe.map .value
+            |> Maybe.map (\r -> { size = r.case_.size, first = r.case_.first, second = r.case_.second, expected = r.result.expected.dump, got = r.result.got.dump, linksMatch = r.result.expected.links == r.result.got.links, bytes = r.result.bytes })
+        )
+
+
+type alias Case =
+    { size : { columns : Int, rows : Int }, first : Array Op, second : Array Op }
+
+
+type alias Screen =
+    { dump : Array String, links : Array (Maybe String) }
+
+
+-- BUFFER
+
+
+rowCells : Int -> Buffer -> Array Cell
+rowCells row buffer =
+    let
+        columns =
+            (Buffer.size buffer).columns
+    in
+    Array.slice (row * columns) ((row + 1) * columns) (Buffer.cells buffer)
+
+
+rowText : Int -> Buffer -> String
+rowText row buffer =
+    String.join "" (Array.map .text (rowCells row buffer))
+
+
+widths : Int -> Buffer -> Array Int
+widths row buffer =
+    Array.map .width (rowCells row buffer)
+
+
+plainPen : Pen
+plainPen =
+    Buffer.pen Style.plain
+
+
+small : {} -> Buffer
+small _ =
+    Buffer.new { columns = 6, rows = 1 }
+
+
+bufferTests : Array (Test {})
+bufferTests =
+    let
+        bold =
+            { plain | bold = True }
+
+        plain =
+            Style.plain
+    in
+    [ pure "a wide character takes two columns, the second a placeholder" <| \_ ->
+        let
+            b =
+                Buffer.writeAt { column = 0, row = 0 } plainPen "a中b" (small {})
+        in
+        Expect.equal { text = "a中b  ", widths = [ 1, 2, 0, 1, 1, 1 ] } { text = rowText 0 b, widths = widths 0 b }
+    , pure "half of a wide character overwritten leaves the other half a blank in its style" <| \_ ->
+        let
+            wide =
+                Buffer.writeAt { column = 0, row = 0 } (Buffer.pen bold) "中界" (small {})
+
+            left =
+                Buffer.writeAt { column = 0, row = 0 } plainPen "x" wide
+
+            right =
+                Buffer.writeAt { column = 1, row = 0 } plainPen "y" (Buffer.writeAt { column = 0, row = 0 } (Buffer.pen bold) "中界" (small {}))
+        in
+        Expect.equal
+            { left = "x 界  ", leftStyle = bold, right = " y界  ", rightStyle = bold }
+            { left = rowText 0 left
+            , leftStyle = (Buffer.cell { column = 1, row = 0 } left).style
+            , right = rowText 0 right
+            , rightStyle = (Buffer.cell { column = 0, row = 0 } right).style
+            }
+    , pure "a wide character over the left half of another blanks that one's right half" <| \_ ->
+        Expect.equal "x中 b "
+            (rowText 0 (Buffer.writeAt { column = 1, row = 0 } plainPen "中" (Buffer.writeAt { column = 0, row = 0 } plainPen "x 界b" (small {}))))
+    , pure "a wide character that does not fit is a blank in the pen's style, and writing stops" <| \_ ->
+        let
+            b =
+                Buffer.writeAt { column = 0, row = 0 } (Buffer.pen bold) "abcde中z" (small {})
+        in
+        Expect.equal { text = "abcde ", last = { text = " ", width = 1, style = bold, link = Nothing } } { text = rowText 0 b, last = Buffer.cell { column = 5, row = 0 } b }
+    , pure "controls are left out, and zero-width characters join the cell before" <| \_ ->
+        let
+            b =
+                Buffer.writeAt { column = 0, row = 0 } plainPen "a\u{0007}\te\u{0301}\u{0308}\u{001B}[1m" (small {})
+        in
+        Expect.equal "ae\u{0301}\u{0308}[1m " (rowText 0 b)
+    , pure "a zero-width character with nothing written before it is left out" <| \_ ->
+        Expect.equal "x\u{0301}     " (rowText 0 (Buffer.writeAt { column = 0, row = 0 } plainPen "\u{0301}x\u{0301}" (small {})))
+    , pure "a cell keeps at most 32 codepoints" <| \_ ->
+        Expect.equal 32 (String.count (Buffer.cell { column = 0, row = 0 } (Buffer.writeAt { column = 0, row = 0 } plainPen ("e" ++ String.repeat 40 "\u{0301}") (small {}))).text)
+    , pure "text from left of the buffer is cut, and a wide character across the edge leaves a blank" <| \_ ->
+        let
+            wide =
+                Buffer.write { x = -1, y = 0, width = 10, height = 1 } (Buffer.pen bold) "中b" (Buffer.writeAt { column = 0, row = 0 } plainPen "xxxxxx" (small {}))
+        in
+        Expect.equal { narrow = "cd    ", wide = " bxxxx", edge = { text = " ", width = 1, style = bold, link = Nothing } }
+            { narrow = rowText 0 (Buffer.write { x = -2, y = 0, width = 10, height = 1 } plainPen "abcd" (small {}))
+            , wide = rowText 0 wide
+            , edge = Buffer.cell { column = 0, row = 0 } wide
+            }
+    , pure "writing is cut at the rectangle's right edge, and nothing is written off the buffer's rows" <| \_ ->
+        Expect.equal { cut = "abc   ", below = "      " }
+            { cut = rowText 0 (Buffer.write { x = 0, y = 0, width = 3, height = 1 } plainPen "abcdef" (small {}))
+            , below = rowText 0 (Buffer.write { x = 0, y = 1, width = 6, height = 1 } plainPen "abcdef" (small {}))
+            }
+    , pure "fill over half a wide character mends the other half" <| \_ ->
+        let
+            b =
+                Buffer.fill { x = 2, y = 0, width = 2, height = 1 } Style.plain (Buffer.writeAt { column = 0, row = 0 } plainPen "a中b" (small {}))
+        in
+        Expect.equal { text = "a     ", widths = [ 1, 1, 1, 1, 1, 1 ] } { text = rowText 0 b, widths = widths 0 b }
+    , pure "measure is the width writing takes" <| \_ ->
+        Expect.equal [ 3, 4, 1, 0, 6 ] (Array.map Buffer.measure [ "abc", "中界", "e\u{0301}", "\u{0007}", "👨\u{200D}👩\u{200D}👧" ])
+    ]
+
+
+-- RENDER
+
+
+renderTests : Array (Test {})
+renderTests =
+    [ pure "a whole frame draws what the reference draws, cell by cell, style and link" <| \_ ->
+        firstWrong
+            (\c ->
+                let
+                    b =
+                        build c.size c.first
+
+                    expected =
+                        screenAfter c.size (reference b)
+
+                    bytes =
+                        Render.render terminal Nothing (frame b)
+                in
+                { expected = expected, got = screenAfter c.size bytes, bytes = bytes }
+            )
+            (cases 150)
+    , pure "a frame drawn over another gives what the second alone gives" <| \_ ->
+        firstWrong
+            (\c ->
+                let
+                    bytes =
+                        Render.render terminal (Just (frame (build c.size c.first))) (frame (build c.size c.second))
+                in
+                { expected = screenAfter c.size (reference (build c.size c.second))
+                , got = screenAfter c.size (Render.render terminal Nothing (frame (build c.size c.first)) ++ bytes)
+                , bytes = bytes
+                }
+            )
+            (cases 150)
+    , pure "a frame over the same frame writes nothing" <| \_ ->
+        Expect.equal []
+            (Array.keepIf (\c -> Render.render terminal (Just (frame (build c.size c.first))) (frame (build c.size c.first)) /= "") (cases 60))
+    , pure "the cursor ends where the frame puts it, shown, and hidden when it has none" <| \_ ->
+        let
+            size =
+                { columns = 10, rows = 3 }
+
+            b _ =
+                build size [ { kind = 1, column = 0, row = 1, width = 10, height = 1, style = 1, link = 0, text = [ 2, 4, 0 ] } ]
+
+            bar =
+                Just { column = 7, row = 2, shape = AnsiCursor.Bar { blinking = False } }
+
+            shown =
+                Render.render terminal Nothing { buffer = b {}, cursor = bar }
+
+            hidden =
+                shown ++ Render.render terminal (Just { buffer = b {}, cursor = bar }) { buffer = b {}, cursor = Nothing }
+        in
+        Expect.equal
+            { shown = { x = 7, y = 2, visible = True }, hidden = { x = 7, y = 2, visible = False } }
+            { shown = Vt.cursorOf (Vt.feed (Bytes.fromString shown) (term size)), hidden = Vt.cursorOf (Vt.feed (Bytes.fromString hidden) (term size)) }
+    , pure "moves start where the last frame left the cursor, and the cells between are written again when that is shortest" <| \_ ->
+        let
+            row _ =
+                Buffer.writeAt { column = 0, row = 1 } plainPen "abcdefgh" (Buffer.new { columns = 10, rows = 3 })
+
+            before =
+                { buffer = row {}, cursor = Just { column = 5, row = 1, shape = AnsiCursor.TerminalShape } }
+
+            after =
+                { buffer = Buffer.writeAt { column = 6, row = 1 } plainPen "G" (row {}), cursor = Nothing }
+        in
+        Expect.equal "\u{001B}[?25lfG" (Render.render { terminal | synchronized = False } (Just before) after)
+    , pure "without synchronized output, a shown cursor is hidden while the frame draws and shown after, where it goes" <| \_ ->
+        let
+            size =
+                { columns = 10, rows = 3 }
+
+            cursor =
+                Just { column = 2, row = 2, shape = AnsiCursor.TerminalShape }
+
+            first _ =
+                Buffer.writeAt { column = 0, row = 0 } plainPen "one" (Buffer.new size)
+
+            bytes =
+                Render.render { terminal | synchronized = False } (Just { buffer = first {}, cursor = cursor }) { buffer = Buffer.writeAt { column = 0, row = 0 } plainPen "two" (first {}), cursor = Just { column = 8, row = 1, shape = AnsiCursor.TerminalShape } }
+
+            t =
+                Vt.feed (Bytes.fromString (Render.render terminal Nothing { buffer = first {}, cursor = cursor } ++ bytes)) (term size)
+        in
+        Expect.equal { hides = True, shows = True, cursor = { x = 8, y = 1, visible = True } }
+            { hides = String.startsWith "\u{001B}[?25l" bytes, shows = String.endsWith "\u{001B}[?25h" bytes, cursor = Vt.cursorOf t }
+    , pure "drawn from nothing, a frame first erases what the screen showed" <| \_ ->
+        let
+            size =
+                { columns = 8, rows = 2 }
+
+            b _ =
+                Buffer.writeAt { column = 2, row = 1 } plainPen "hi" (Buffer.new size)
+        in
+        Expect.equal (screenAfter size (reference (b {})))
+            (screenAfter size ("old text\u{000D}\nmore old" ++ Render.render terminal Nothing (frame (b {}))))
+    , pure "the cursor goes back from the last column to where the frame puts it" <| \_ ->
+        let
+            size =
+                { columns = 20, rows = 2 }
+
+            before _ =
+                Buffer.writeAt { column = 0, row = 0 } plainPen (String.repeat 20 "a") (Buffer.new size)
+
+            cursor =
+                Just { column = 18, row = 0, shape = AnsiCursor.TerminalShape }
+
+            bytes =
+                Render.render terminal Nothing { buffer = before {}, cursor = cursor }
+                    ++ Render.render terminal (Just { buffer = before {}, cursor = cursor }) { buffer = Buffer.writeAt { column = 19, row = 0 } plainPen "Z" (before {}), cursor = cursor }
+        in
+        Expect.equal { x = 18, y = 0, visible = True } (Vt.cursorOf (Vt.feed (Bytes.fromString bytes) (term size)))
+    , pure "a frame is wrapped in synchronized output, and not when the terminal does not have it" <| \_ ->
+        let
+            b =
+                Buffer.writeAt { column = 0, row = 0 } plainPen "hi" (Buffer.new { columns = 4, rows = 1 })
+
+            with =
+                Render.render terminal Nothing (frame b)
+
+            without =
+                Render.render { terminal | synchronized = False } Nothing (frame (Buffer.writeAt { column = 0, row = 0 } plainPen "hi" (Buffer.new { columns = 4, rows = 1 })))
+        in
+        Expect.equal { starts = True, ends = True, plain = False }
+            { starts = String.startsWith "\u{001B}[?2026h" with, ends = String.endsWith "\u{001B}[?2026l" with, plain = String.contains "2026" without }
+    , pure "one cell changed is a move and the cell" <| \_ ->
+        let
+            size =
+                { columns = 40, rows = 10 }
+
+            before =
+                Buffer.writeAt { column = 0, row = 5 } plainPen "the quick brown fox" (Buffer.new size)
+
+            after =
+                Buffer.writeAt { column = 4, row = 5 } plainPen "Q" (Buffer.writeAt { column = 0, row = 5 } plainPen "the quick brown fox" (Buffer.new size))
+        in
+        Expect.equal "\u{001B}[6;5HQ" (Render.render { terminal | synchronized = False } (Just (frame before)) (frame after))
+    , pure "a blank tail is cleared with EL and a run of blanks with ECH" <| \_ ->
+        let
+            size =
+                { columns = 40, rows = 1 }
+
+            full =
+                Buffer.writeAt { column = 0, row = 0 } plainPen (String.repeat 40 "x") (Buffer.new size)
+
+            cleared =
+                Buffer.writeAt { column = 0, row = 0 } plainPen ("xx" ++ String.repeat 20 " " ++ "xx") (Buffer.new size)
+
+            bytes =
+                Render.render { terminal | synchronized = False } (Just (frame full)) (frame cleared)
+        in
+        Expect.equal { el = True, ech = True, short = True }
+            { el = String.contains "\u{001B}[K" bytes, ech = String.contains "\u{001B}[20X" bytes, short = String.count bytes < 20 }
+    , pure "a coloured blank is written as spaces, never erased" <| \_ ->
+        let
+            p =
+                Style.plain
+
+            size =
+                { columns = 20, rows = 1 }
+
+            bytes =
+                Render.render terminal Nothing (frame (Buffer.fill { x = 0, y = 0, width = 20, height = 1 } { p | background = Style.blue } (Buffer.new size)))
+        in
+        Expect.equal { el = False, ech = False } { el = String.contains "[K" bytes, ech = String.contains "X" bytes }
+    , pure "the bottom-right cell is written with autowrap off, and nothing scrolls" <| \_ ->
+        let
+            size =
+                { columns = 5, rows = 2 }
+
+            b =
+                Buffer.writeAt { column = 0, row = 1 } plainPen "abcde" (Buffer.writeAt { column = 0, row = 0 } plainPen "top" (Buffer.new size))
+
+            bytes =
+                Render.render terminal Nothing (frame (Buffer.writeAt { column = 0, row = 1 } plainPen "abcde" (Buffer.writeAt { column = 0, row = 0 } plainPen "top" (Buffer.new size))))
+        in
+        Expect.equal { rows = [ "top", "abcde" ], corner = True }
+            { rows = (Vt.rowTexts (Vt.rowsPushed (Vt.feed (Bytes.fromString bytes) (term size))) 2 (Vt.feed (Bytes.fromString bytes) (term size))).texts
+            , corner = String.contains "\u{001B}[?7le\u{001B}[?7h" (Render.render terminal Nothing (frame b))
+            }
+    , pure "inline: room is made below the prompt, and the frame is drawn there" <| \_ ->
+        let
+            size =
+                { columns = 10, rows = 5 }
+
+            prompt =
+                "$ one\u{000D}\n$ two\u{000D}\n$ three\u{000D}\n$ four\u{000D}\n"
+
+            room =
+                Render.makeRoom { rows = 2, cursorRow = 4, screenRows = 5 }
+
+            b =
+                Buffer.writeAt { column = 5, row = 1 } plainPen "B" (Buffer.writeAt { column = 0, row = 0 } plainPen "A" (Buffer.new { columns = 10, rows = 2 }))
+
+            t =
+                Vt.feed (Bytes.fromString (prompt ++ room.send ++ Render.render { terminal | top = room.top } Nothing (frame b))) (term size)
+        in
+        Expect.equal { top = 3, rows = [ "$ two", "$ three", "$ four", "A", "     B" ] } { top = room.top, rows = (Vt.rowTexts (Vt.rowsPushed t) 5 t).texts }
+    , pure "inline: a frame that fits below the cursor starts on its row" <| \_ ->
+        Expect.equal { send = "\u{000D}", top = 1 } (Render.makeRoom { rows = 2, cursorRow = 1, screenRows = 5 })
+    ]
+
+
+-- LAYOUT
+
+
+horizontal : Array Constraint -> Int -> Int -> Array Int
+horizontal constraints spacing width =
+    Array.map .width (Layout.split { direction = Horizontal, constraints = constraints, spacing = spacing, flex = Start } { x = 0, y = 0, width = width, height = 1 })
+
+
+layoutTests : Array (Test {})
+layoutTests =
+    [ pure "the example in m4-terminal.md: 80 wide, a gap of 1" <| \_ ->
+        Expect.equal [ 20, 13, 19, 25 ] (horizontal [ Length 20, Fill 1, Percentage 25, Fill 2 ] 1 80)
+    , pure "parts are placed side by side with their gaps" <| \_ ->
+        Expect.equal [ 0, 21, 35, 55 ]
+            (Array.map .x (Layout.split { direction = Horizontal, constraints = [ Length 20, Fill 1, Percentage 25, Fill 2 ], spacing = 1, flex = Start } { x = 0, y = 0, width = 80, height = 1 }))
+    , pure "percentages that do not divide take the leftover cell leftmost" <| \_ ->
+        Expect.equal [ 39, 38 ] (horizontal [ Percentage 50, Percentage 50 ] 0 77)
+    , pure "too little room: percentages shrink first, then lengths, then minimums, the last part first" <| \_ ->
+        Expect.equal
+            { pct = [ 10, 5, 0 ], len = [ 10, 2, 0 ], mins = [ 3, 0 ] }
+            { pct = horizontal [ Length 10, Min 5, Percentage 50 ] 0 15
+            , len = horizontal [ Length 10, Length 10, Percentage 50 ] 0 12
+            , mins = horizontal [ Min 5, Min 5 ] 0 3
+            }
+    , pure "ratatui's doubted case, Min 1, Length 0, Min 1, shares the room between the minimums" <| \_ ->
+        Expect.equal [ 5, 0, 5 ] (horizontal [ Min 1, Length 0, Min 1 ] 0 10)
+    , pure "a Fill of weight 0 grows only when every grower is 0" <| \_ ->
+        Expect.equal { mixed = [ 0, 10 ], zeros = [ 5, 5 ] } { mixed = horizontal [ Fill 0, Fill 1 ] 0 10, zeros = horizontal [ Fill 0, Fill 0 ] 0 10 }
+    , pure "flex places the room nothing grows into" <| \_ ->
+        let
+            xs flex =
+                Array.map .x (Layout.split { direction = Horizontal, constraints = [ Length 2, Length 2, Length 2 ], spacing = 0, flex = flex } { x = 0, y = 0, width = 11, height = 1 })
+        in
+        Expect.equal { start = [ 0, 2, 4 ], end = [ 5, 7, 9 ], center = [ 2, 4, 6 ], between = [ 0, 5, 9 ] }
+            { start = xs Start, end = xs End, center = xs Center, between = xs SpaceBetween }
+    , pure "vertical splits rows, and keep the rectangle's width" <| \_ ->
+        Expect.equal [ { x = 3, y = 1, width = 7, height = 1 }, { x = 3, y = 2, width = 7, height = 4 } ]
+            (Layout.split { direction = Vertical, constraints = [ Length 1, Fill 1 ], spacing = 0, flex = Start } { x = 3, y = 1, width = 7, height = 5 })
+    , pure "sizes never go negative and always add up to what was given, over random layouts" <| \_ ->
+        let
+            constraintOf k n =
+                when modBy 6 k is
+                    0 ->
+                        Length n
+
+                    1 ->
+                        Min n
+
+                    2 ->
+                        Max n
+
+                    3 ->
+                        Percentage (n * 7)
+
+                    4 ->
+                        Ratio { numerator = n, denominator = k + 1 }
+
+                    _ ->
+                        Fill (modBy 4 n)
+
+            layouts =
+                (Random.step
+                    (Random.array 400
+                        (Random.int 0 6
+                            |> Random.andThen
+                                (\count ->
+                                    Random.array count (Random.int 0 1000)
+                                        |> Random.andThen
+                                            (\ks ->
+                                                Random.int 0 200
+                                                    |> Random.andThen (\width -> Random.map (\gap -> { ks = ks, width = width, gap = gap }) (Random.int 0 3))
+                                            )
+                                )
+                        )
+                    )
+                    (Random.initialSeed (UInt32.fromInt 7))
+                ).value
+
+            broken l =
+                let
+                    constraints =
+                        Array.map (\k -> constraintOf k (modBy 40 (k // 6))) l.ks
+
+                    parts =
+                        horizontal constraints l.gap l.width
+
+                    count =
+                        Array.length constraints
+
+                    room =
+                        max 0 (l.width - l.gap * max 0 (count - 1))
+
+                    total =
+                        Array.foldl (+) 0 parts
+
+                    grows =
+                        Array.any
+                            (\c ->
+                                when c is
+                                    Fill _ ->
+                                        True
+
+                                    Min _ ->
+                                        True
+
+                                    _ ->
+                                        False
+                            )
+                            constraints
+                in
+                Array.any (\s -> s < 0) parts || Array.length parts /= count || total > room || (grows && total /= room && room >= 0 && l.gap * max 0 (count - 1) <= l.width)
+        in
+        Expect.equal [] (Array.keepIf broken layouts)
+    ]

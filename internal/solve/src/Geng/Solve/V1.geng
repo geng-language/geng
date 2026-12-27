@@ -334,6 +334,7 @@ type Dump
         , types : Array.Array Type
         , canTypes : Array.Array CanType
         , constraints : Array.Array Constraint
+        , held : Array.Array Region
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -348,6 +349,7 @@ defaultDump =
         , types = []
         , canTypes = []
         , constraints = []
+        , held = []
         , unknown_fields = []
         }
 
@@ -380,6 +382,9 @@ decodeDump =
                     7 ->
                         Maybe.Just (Protobuf.Decode.repeated decodeConstraint (\(Dump m) -> m.constraints) (\v (Dump m) -> Dump { m | constraints = v }))
 
+                    8 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeRegion (\(Dump m) -> m.held) (\v (Dump m) -> Dump { m | held = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Dump m) -> Dump { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -397,6 +402,7 @@ encodeDump =
             , Protobuf.Encode.repeated encodeType 5 m.types
             , Protobuf.Encode.repeated encodeCanType 6 m.canTypes
             , Protobuf.Encode.repeated encodeConstraint 7 m.constraints
+            , Protobuf.Encode.repeated encodeRegion 8 m.held
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

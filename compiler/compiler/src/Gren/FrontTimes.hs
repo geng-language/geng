@@ -53,6 +53,7 @@ import System.Directory qualified as Dir
 import System.FilePath ((<.>), (</>))
 import System.IO.Unsafe (unsafePerformIO)
 import Type.Constrain.Module qualified as Constrain
+import Type.Effect qualified as Effect
 import Type.Solve qualified as Solve
 import Type.SolveDump qualified as SolveDump
 
@@ -96,20 +97,21 @@ front pkg ifaces modul =
             write dir home "front" [("canonicalize", canonicalize)]
           Right canonical ->
             do
-              phases <- constrainAndSolve canonical
+              phases <- constrainAndSolve ifaces canonical
               write dir home "front" (("canonicalize", canonicalize) : phases)
 
--- | The constraint made and solved, timed together: the solve walks the
+-- | The effect restriction's definitions found, and the constraint made and
+-- solved, timed together: the solve walks the
 -- whole constraint, so it is what forces it. (Forced through its dump
 -- instead, the first walk is not the dump's walk: the encoder shares a
 -- value by its 'StableName', which an unevaluated thunk does not share with
 -- the value it becomes.)
-constrainAndSolve :: Can.Module -> IO [(String, Integer)]
-constrainAndSolve canonical =
+constrainAndSolve :: Map.Map ModuleName.Raw I.Interface -> Can.Module -> IO [(String, Integer)]
+constrainAndSolve ifaces canonical =
   do
     start <- getMonotonicTimeNSec
     constraint <- Constrain.constrain canonical
-    solved <- Solve.run constraint
+    solved <- Solve.run (Effect.fixed (Map.map I._effects ifaces) canonical) constraint
     _ <- evaluate (SolveDump.spine solved)
     end <- getMonotonicTimeNSec
     return [("constrain-solve", toInteger (end - start))]

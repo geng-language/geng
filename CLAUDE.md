@@ -49,6 +49,11 @@ is `std/format`, `vendor/gilramir/gren-coverage-node` is `tools/coverage`, and
 Since §RL22.27, the standard package `compiler-common` (`std/compiler-common`)
 is `compiler` (`std/compiler`); `gren-lang/compiler-common` and its issue
 numbers are still upstream's.
+Since `m4-terminal.md` §TU38 (Dgmk128), `vendor/geng-language/terminal`'s
+packages are standard: `ansi/` is `std/ansi`, `screen/` is
+`std/termui-screen`, `ui/` is `std/termui`, `ui-node/`, `ui-os/` and
+`ui-beam/` are `std/termui-node`, `std/termui-os` and `std/termui-beam`, and
+its `tests/` and `examples/` are under `std/termui`.
 
 **A dependency that will not build says why.** One whose modules cannot be
 found (an import nothing provides, a header naming another module) is reported
@@ -75,11 +80,15 @@ is reported with its errors, then `PROBLEM BUILDING DEPENDENCIES` naming it
 - The commit message says what changed and why, in the style of the log already
   there: a sentence, not a label. Section references (`§J8`, `D82`, `C4`) are
   how the log points at the documents.
+- **Its first line is short, under 100 characters**, as git's norm has it, and
+  is itself a short sentence of what changed. A blank line follows, then the
+  full sentence with its section references. The log before 2026-12-26 put
+  the whole sentence on the first line; new commits do not.
 
 ## After a commit: email it
 
 Email **gilbertr@gmail.com** with the commit message, using the Gmail tool. One
-mail per checkpoint. Subject is the commit's subject line; the body is the
+mail per checkpoint. Subject is the commit's short first line; the body is the
 message, plus which repository it landed in and whether anything is still
 unpushed.
 

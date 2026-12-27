@@ -44,6 +44,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe qualified as Maybe
 import Data.Name qualified as Name
 import Data.NonEmptyList qualified as NE
+import Data.Set qualified as Set
 import Data.StableName (StableName, hashStableName, makeStableName)
 import Data.Word (Word32, Word64)
 import Environment qualified
@@ -174,8 +175,8 @@ writeUtf8 path text =
 -- THE CONSTRAINT
 
 -- | The constraint as @Dump@, before the solve has changed a variable.
-writeConstraint :: FilePath -> ModuleName.Canonical -> Constraint -> IO ()
-writeConstraint dir home constraint =
+writeConstraint :: FilePath -> ModuleName.Canonical -> Set.Set A.Region -> Constraint -> IO ()
+writeConstraint dir home held constraint =
   do
     st <- execStateT (do m <- moduleRef home; root <- con constraint; modify' (\s -> s {_module = m, _root = root})) emptySt
     path <- fileOf dir home "solve.pb"
@@ -188,7 +189,8 @@ writeConstraint dir home constraint =
             mconcat (map (fieldMsg 4) (reverse (_varList st))),
             mconcat (map (fieldMsg 5) (reverse (_typeList st))),
             mconcat (map (fieldMsg 6) (reverse (_canList st))),
-            mconcat (map (fieldMsg 7) (reverse (_conList st)))
+            mconcat (map (fieldMsg 7) (reverse (_conList st))),
+            mconcat (map (fieldMsg 8 . region) (Set.toAscList held))
           ]
 
 data St = St
@@ -885,6 +887,12 @@ renderError err =
       "infinite " <> renderRegion r <> " " <> nameB n <> " " <> renderT t
     E.AnnotationTooGeneral r n v ->
       "too-general " <> renderRegion r <> " " <> nameB n <> " " <> nameB v
+    E.ComputedTooGeneral r n v ->
+      "computed-too-general " <> renderRegion r <> " " <> nameB n <> " " <> nameB v
+    E.ComputedOpen r n t ->
+      "computed-open " <> renderRegion r <> " " <> nameB n <> " " <> renderCan t
+    E.Held n r inner ->
+      "held " <> nameB n <> " " <> renderRegion r <> " " <> renderError inner
 
 -- | An error's type: @(-> A B C ...)@, @infinite@, @error@, @?a@,
 -- @?a[Num, ...]@, @!a@, @!a[...]@, @(home.Name A ...)@,

@@ -1,0 +1,278 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  category
+  yes
+  script
+  results
+
+category : (String.String, Char.Char -> { name : String.String, value : String.String })
+category =
+  \name, c ->
+    record
+      .name =
+        app
+          String.$i$Appendable$String$append
+          "category "
+          name
+      .value =
+        app
+          Unicode.Category.$i$Inspect$Category$inspect
+          app
+            Unicode.Category.category
+            c
+
+script : (String.String, Char.Char -> { name : String.String, value : String.String })
+script =
+  \name, c ->
+    record
+      .name =
+        app
+          String.$i$Appendable$String$append
+          "script "
+          name
+      .value =
+        app
+          Unicode.Script.code
+          app
+            Unicode.Script.script
+            c
+
+yes : (String.String, Basics.Bool -> { name : String.String, value : String.String })
+yes =
+  \name, b ->
+    record
+      .name =
+        name
+      .value =
+        case
+          b
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.category
+      "'a'"
+      char#97
+    app
+      Case.category
+      "'A'"
+      char#65
+    app
+      Case.category
+      "U+0000"
+      char#0
+    app
+      Case.category
+      "'~'"
+      char#126
+    app
+      Case.category
+      "U+007F"
+      char#127
+    app
+      Case.category
+      "U+0080, the table's first"
+      char#128
+    app
+      Case.category
+      "U+01C5 Dž"
+      char#453
+    app
+      Case.category
+      "U+0301"
+      char#769
+    app
+      Case.category
+      "U+0903 visarga"
+      char#2307
+    app
+      Case.category
+      "U+216B Roman twelve"
+      char#8555
+    app
+      Case.category
+      "'«'"
+      char#171
+    app
+      Case.category
+      "U+2029"
+      char#8233
+    app
+      Case.category
+      "U+00AD"
+      char#173
+    app
+      Case.category
+      "U+0378"
+      char#888
+    app
+      Case.category
+      "U+AC01, inside Hangul's block"
+      char#44033
+    app
+      Case.category
+      "U+F1234, plane 15"
+      char#987700
+    app
+      Case.category
+      "U+A7DD, new in 18.0"
+      char#42973
+    app
+      Case.category
+      "U+10FFFF, the last"
+      char#1114111
+    app
+      Case.yes
+      "isLetter 'é'"
+      app
+        Unicode.Category.isLetter
+        char#233
+    app
+      Case.yes
+      "isLetter '1'"
+      app
+        Unicode.Category.isLetter
+        char#49
+    app
+      Case.yes
+      "isMark U+0E31"
+      app
+        Unicode.Category.isMark
+        char#3633
+    app
+      Case.yes
+      "isNumber U+0663"
+      app
+        Unicode.Category.isNumber
+        char#1635
+    app
+      Case.yes
+      "isPunctuation '。'"
+      app
+        Unicode.Category.isPunctuation
+        char#12290
+    app
+      Case.yes
+      "isPunctuation '$'"
+      app
+        Unicode.Category.isPunctuation
+        char#36
+    app
+      Case.yes
+      "isSymbol '😀'"
+      app
+        Unicode.Category.isSymbol
+        char#128512
+    app
+      Case.yes
+      "isSeparator U+3000"
+      app
+        Unicode.Category.isSeparator
+        char#12288
+    app
+      Case.yes
+      "isSeparator TAB"
+      app
+        Unicode.Category.isSeparator
+        char#9
+    app
+      Case.script
+      "'z'"
+      char#122
+    app
+      Case.script
+      "'@'"
+      char#64
+    app
+      Case.script
+      "'ж'"
+      char#1078
+    app
+      Case.script
+      "U+0301"
+      char#769
+    app
+      Case.script
+      "U+20BB7"
+      char#134071
+    app
+      Case.script
+      "U+18E00 Jurchen, new in 18.0"
+      char#101888
+    app
+      Case.script
+      "U+0378"
+      char#888
+    app
+      Case.yes
+      "hasScript han '、'"
+      app
+        Unicode.Script.hasScript
+        Unicode.Script.han
+        char#12289
+    app
+      Case.yes
+      "hasScript common '、'"
+      app
+        Unicode.Script.hasScript
+        Unicode.Script.common
+        char#12289
+    app
+      Case.yes
+      "hasScript latin U+0301"
+      app
+        Unicode.Script.hasScript
+        Unicode.Script.latin
+        char#769
+    app
+      Case.yes
+      "hasScript inherited U+0301"
+      app
+        Unicode.Script.hasScript
+        Unicode.Script.inherited
+        char#769
+    record
+      .name =
+        "name oldItalic"
+      .value =
+        app
+          Unicode.Script.name
+          Unicode.Script.oldItalic
+    app
+      Case.yes
+      "fromCode "Thai" == Just thai"
+      app
+        witapp
+          Maybe.$i$Eq$Maybe$eq
+          Unicode.Script.$i$Eq$Script
+        app
+          Unicode.Script.fromCode
+          "Thai"
+        Maybe.Just#0
+          Unicode.Script.thai
+    app
+      Case.yes
+      "fromCode "thai" == Nothing"
+      app
+        witapp
+          Maybe.$i$Eq$Maybe$eq
+          Unicode.Script.$i$Eq$Script
+        app
+          Unicode.Script.fromCode
+          "thai"
+        Maybe.Nothing#1
+

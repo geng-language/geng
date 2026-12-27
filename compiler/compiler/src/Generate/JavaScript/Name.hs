@@ -4,6 +4,8 @@
 module Generate.JavaScript.Name
   ( Name,
     toBuilder,
+    isQuotedKey,
+    fromField,
     fromIndex,
     fromInt,
     fromLocal,
@@ -22,6 +24,7 @@ module Generate.JavaScript.Name
 where
 
 import Data.ByteString.Builder qualified as B
+import Data.Char qualified as Char
 import Data.Index qualified as Index
 import Data.Map qualified as Map
 import Data.Name qualified as Name
@@ -30,10 +33,20 @@ import Data.Utf8 qualified as Utf8
 import Data.Word (Word8)
 import Gren.ModuleName qualified as ModuleName
 import Gren.Package qualified as Pkg
+import Numeric (showHex)
 
 -- NAME
 
-newtype Name = Name {toBuilder :: B.Builder}
+-- | A name as the JavaScript has it, and whether it can only be a quoted
+-- property key (Dgmk109): a record field whose name is not ASCII. Its builder is
+-- then the field's own text, unquoted, which an object literal writes as
+-- @"x꟝": v@ and an access as @r["x꟝"]@.
+data Name = Name {toBuilder :: !B.Builder, isQuotedKey :: !Bool}
+
+-- | An identifier: every name but a non-ASCII field.
+ident :: B.Builder -> Name
+ident builder =
+  Name builder False
 
 -- CONSTRUCTORS
 
@@ -43,40 +56,50 @@ fromIndex index =
 
 fromInt :: Int -> Name
 fromInt n =
-  Name (Name.toBuilder (intToAscii n))
+  ident (Name.toBuilder (intToAscii n))
 
 fromLocal :: Name.Name -> Name
 fromLocal name =
   if Set.member name reservedNames
-    then Name ("_" <> Name.toBuilder name)
-    else Name (Name.toBuilder name)
+    then ident ("_" <> Name.toBuilder name)
+    else ident (nameBuilder name)
+
+-- | A record field in the development mode: an identifier when it is ASCII, as
+-- 'fromLocal' makes it, and the field's own text as a quoted key when it is not
+-- (Dgmk109), so that the object's key is the field's name for @Debug.toString@
+-- and for an extern's JavaScript, whatever Unicode the engine knows.
+fromField :: Name.Name -> Name
+fromField name =
+  if Utf8.isAscii name
+    then fromLocal name
+    else Name (Name.toBuilder name) True
 
 fromLocalHumanReadable :: Name.Name -> Name
 fromLocalHumanReadable name =
-  Name (Name.toBuilder name)
+  ident (Name.toBuilder name)
 
 fromGlobal :: ModuleName.Canonical -> Name.Name -> Name
 fromGlobal home name =
-  Name $ homeToBuilder home <> usd <> Name.toBuilder name
+  ident $ homeToBuilder home <> usd <> nameBuilder name
 
 fromGlobalDirectFn :: ModuleName.Canonical -> Name.Name -> Name
 fromGlobalDirectFn home name =
-  Name $ homeToBuilder home <> usd <> Name.toBuilder name <> usd
+  ident $ homeToBuilder home <> usd <> nameBuilder name <> usd
 
 fromGlobalHumanReadable :: ModuleName.Canonical -> Name.Name -> Name
 fromGlobalHumanReadable (ModuleName.Canonical _ moduleName) name =
-  Name $
+  ident $
     Utf8.toBuilder moduleName
       <> "."
       <> Name.toBuilder name
 
 fromCycle :: ModuleName.Canonical -> Name.Name -> Name
 fromCycle home name =
-  Name $ homeToBuilder home <> "$cyclic$" <> Name.toBuilder name
+  ident $ homeToBuilder home <> "$cyclic$" <> nameBuilder name
 
 fromKernel :: Name.Name -> Name.Name -> Name
 fromKernel home name =
-  Name ("_" <> Name.toBuilder home <> "_" <> Name.toBuilder name)
+  ident ("_" <> Name.toBuilder home <> "_" <> Name.toBuilder name)
 
 -- | @$core$$Basics@, and @$github_dcom$geng_hlanguage$node$$FileSystem@.
 --
@@ -94,27 +117,46 @@ homeToBuilder (ModuleName.Canonical package home) =
     <> usd
     <> Utf8.toEscapedBuilder 0x2E {- . -} 0x24 home
 
+-- | A Geng name as a JavaScript identifier (Dgmk109). An ASCII name is itself.
+-- A name with a letter past ASCII has each such codepoint written @$u@, its
+-- hexadecimal in capitals, and @$@: @x꟝@ is @x$uA7DD$@. Geng's letters are those
+-- of the Unicode `core` pins, and an engine knows those of its own ICU, which is
+-- older (node 22 is at Unicode 17.0, node 18 at 15.1, a browser at what it
+-- shipped with), and a letter it does not know is a syntax error in the whole
+-- program. A Geng name has no @$@, so the escape cannot meet another name.
+nameBuilder :: Name.Name -> B.Builder
+nameBuilder name =
+  if Utf8.isAscii name
+    then Name.toBuilder name
+    else foldMap escapeChar (Utf8.toChars name)
+
+escapeChar :: Char -> B.Builder
+escapeChar c =
+  if c < '\x80'
+    then B.char7 c
+    else usd <> "u" <> B.string7 (map Char.toUpper (showHex (fromEnum c) "")) <> usd
+
 -- TEMPORARY NAMES
 
 makeF :: Int -> Name
 makeF n =
-  Name ("F" <> B.intDec n)
+  ident ("F" <> B.intDec n)
 
 makeA :: Int -> Name
 makeA n =
-  Name ("A" <> B.intDec n)
+  ident ("A" <> B.intDec n)
 
 makeLabel :: Name.Name -> Int -> Name
 makeLabel name index =
-  Name (Name.toBuilder name <> usd <> B.intDec index)
+  ident (nameBuilder name <> usd <> B.intDec index)
 
 makeTemp :: Name.Name -> Name
 makeTemp name =
-  Name ("$temp$" <> Name.toBuilder name)
+  ident ("$temp$" <> nameBuilder name)
 
 dollar :: Name
 dollar =
-  Name usd
+  ident usd
 
 usd :: B.Builder
 usd =
@@ -298,9 +340,9 @@ addRenaming keyword maybeBadFields =
 -- INSTANCES
 
 instance Ord Name where
-  compare (Name builder1) (Name builder2) =
+  compare (Name builder1 _) (Name builder2 _) =
     compare (B.toLazyByteString builder1) (B.toLazyByteString builder2)
 
 instance Eq Name where
-  (==) (Name builder1) (Name builder2) =
+  (==) (Name builder1 _) (Name builder2 _) =
     (==) (B.toLazyByteString builder1) (B.toLazyByteString builder2)

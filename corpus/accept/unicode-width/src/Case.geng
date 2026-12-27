@@ -1,0 +1,54 @@
+module Case exposing (results)
+
+{-| `std/unicode`'s `Unicode.Width` on every backend.
+
+`docs/m4-unicode.md` UN3 and UN4, Dgmk110. The answers are written from the rule
+(D68): the eight groups where Ghostty's rule and a plain UAX #11 one part, then
+grapheme clusters, the cases Ghostty's own `graphemeWidth` tests use, and the
+same strings by codepoint. The table is generated, and a backend reads it with
+`Array.get` and integer comparison only, so this case is for the reading and the
+fold over clusters, which is what could differ.
+
+`requires: unicode-version`, because stock has no `std/unicode`.
+
+-}
+
+import Unicode.Width as Width
+
+
+row : String -> Int -> { name : String, value : String }
+row name value =
+    { name = name, value = String.fromInt value }
+
+
+results : Array { name : String, value : String }
+results =
+    [ row "char 'a'" (Width.char 'a')
+    , row "char LF" (Width.char '\n')
+    , row "char U+00AD soft hyphen" (Width.char '\u{00AD}')
+    , row "char 中" (Width.char '中')
+    , row "char U+0301 combining acute" (Width.char '\u{0301}')
+    , row "char U+0600 prepended mark" (Width.char '\u{0600}')
+    , row "char U+1F1E6 regional indicator" (Width.char '\u{1F1E6}')
+    , row "char U+16D63 Kirat Rai vowel sign" (Width.char '\u{16D63}')
+    , row "char U+3164 Hangul filler" (Width.char '\u{3164}')
+    , row "char U+2E3B three-em dash" (Width.char '\u{2E3B}')
+    , row "char U+2028 line separator" (Width.char '\u{2028}')
+    , row "char U+1F3FD skin tone" (Width.char '\u{1F3FD}')
+    , row "char U+2FFFD reserved, CJK plane" (Width.char '\u{2FFFD}')
+    , row "string 日本語" (Width.string "日本語")
+    , row "string e U+0301" (Width.string "e\u{0301}")
+    , row "string thumb, skin tone" (Width.string "👍🏽")
+    , row "string flag JP" (Width.string "🇯🇵")
+    , row "string family by ZWJ" (Width.string "👨\u{200D}👩\u{200D}👧")
+    , row "string heart VS16" (Width.string "❤\u{FE0F}")
+    , row "string x VS16 VS16" (Width.string "x\u{FE0F}\u{FE0F}")
+    , row "string watch VS15 VS16" (Width.string "⌚\u{FE0E}\u{FE0F}")
+    , row "string keycap #" (Width.string "#\u{FE0F}\u{20E3}")
+    , row "string Hangul jamo" (Width.string "\u{1112}\u{1161}\u{11AB}")
+    , row "string hello, 世界!" (Width.string "hello, 世界!")
+    , row "codepoints thumb, skin tone" (Width.codepoints "👍🏽")
+    , row "codepoints flag JP" (Width.codepoints "🇯🇵")
+    , row "codepoints family by ZWJ" (Width.codepoints "👨\u{200D}👩\u{200D}👧")
+    , row "codepoints heart VS16" (Width.codepoints "❤\u{FE0F}")
+    ]

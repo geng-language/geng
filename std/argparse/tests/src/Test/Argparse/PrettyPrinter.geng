@@ -57,6 +57,21 @@ suites =
                         |> PP.toStringWithOptions
                             { PP.defaultOptions | maxColumns = 7 }
                         |> Expect.equal "My\nfancy"
+                , pure "a wide character takes two columns (Unicode.Width)" <| \{} ->
+                    PP.words "日本語 テキスト です"
+                        |> PP.toStringWithOptions
+                            { PP.defaultOptions | maxColumns = 10 }
+                        |> Expect.equal "日本語\nテキスト\nです"
+                , pure "a combining accent takes no column" <| \{} ->
+                    PP.words "e\u{0301}e\u{0301}e\u{0301} x"
+                        |> PP.toStringWithOptions
+                            { PP.defaultOptions | maxColumns = 5 }
+                        |> Expect.equal "e\u{0301}e\u{0301}e\u{0301} x"
+                , pure "text is split by columns, and a wide character is not cut" <| \{} ->
+                    PP.text "日本語です"
+                        |> PP.toStringWithOptions
+                            { PP.defaultOptions | maxColumns = 5 }
+                        |> Expect.equal "日本\n語で\nす"
                 , pure "no rendered line exceeds the max column" <| \{} ->
                     let
                         text =
@@ -184,6 +199,14 @@ suites =
                             { PP.defaultOptions | maxColumns = 10 }
                         |> Expect.equal
                             "\u{001b}[36m12345\u{001b}[39maaa\nbbb ccc"
+                , pure "a wide character leaves less room for the next block part" <| \{} ->
+                    PP.block
+                        [ PP.text "日本"
+                        , PP.words "aaa bbb ccc"
+                        ]
+                        |> PP.toStringWithOptions
+                            { PP.defaultOptions | maxColumns = 10 }
+                        |> Expect.equal "日本aaa\nbbb ccc"
                 , pure "vertical block parts after the first start a fresh row" <| \{} ->
                     PP.block
                         [ PP.text "12345"

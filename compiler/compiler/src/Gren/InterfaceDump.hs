@@ -47,6 +47,7 @@ import Reporting.Annotation qualified as A
 import System.Directory qualified as Dir
 import System.FilePath ((<.>), (</>))
 import System.IO.Unsafe (unsafePerformIO)
+import Type.Effect qualified as Effect
 
 -- WHERE
 
@@ -108,7 +109,7 @@ writeAtomically path builder =
 -- THE INTERFACE
 
 interface :: I.Interface -> B.Builder
-interface (I.Interface home values unions aliases binops classes instances capabilities measures) =
+interface (I.Interface home values unions aliases binops classes instances capabilities measures effects) =
   mconcat
     [ str 1 (Pkg.toChars home),
       entries 2 (\name a -> str 1 (Name.toChars name) <> msg 2 (annotation a)) values,
@@ -118,8 +119,20 @@ interface (I.Interface home values unions aliases binops classes instances capab
       entries 6 classEntry classes,
       entries 7 (\k h -> msg 1 (instanceKey k) <> msg 2 (instanceHead h)) instances,
       foldMap (strAlways 8 . Name.toChars) (Set.toList capabilities),
-      foldMap (strAlways 9 . Name.toChars) (Set.toList measures)
+      foldMap (strAlways 9 . Name.toChars) (Set.toList measures),
+      entries 10 effectEntry effects
     ]
+
+-- | A value's effect summary ("Type.Effect"), its positions each a message's
+-- packed field.
+effectEntry :: Name.Name -> Effect.Summary -> B.Builder
+effectEntry name (own, writes, calls, answersWriter, takes) =
+  str 1 (Name.toChars name)
+    <> bool 2 own
+    <> packed 3 writes
+    <> packed 4 calls
+    <> bool 5 answersWriter
+    <> uint 6 (fromIntegral takes)
 
 entries :: Word32 -> (k -> v -> B.Builder) -> Map.Map k v -> B.Builder
 entries tag f m =
@@ -316,6 +329,11 @@ key tag wire =
 uint :: Word32 -> Word64 -> B.Builder
 uint tag n =
   if n == 0 then mempty else key tag 0 <> varint n
+
+-- | A repeated @uint32@, packed, nothing when there is none.
+packed :: Word32 -> [Int] -> B.Builder
+packed tag ns =
+  if null ns then mempty else msg tag (foldMap (varint . fromIntegral) ns)
 
 -- | An @int32@: a negative is ten bytes of two's complement, which
 -- 'fromIntegral' to 'Word64' gives.

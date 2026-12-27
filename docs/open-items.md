@@ -6359,12 +6359,26 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Built 2026-09-27 as D502 (§NA21): an apply per call signature, and a
       function makes its own partial applications; `harness/native/apply-arity`
       holds it.*
-- [ ] **A generalizing `let` of a value is built once per copy** (§NA19).
+- [x] **A generalizing `let` of a value is built once per copy** (§NA19).
       Pure, so only a cost, and `Debug.log` inside one prints once per copy.
       Not measured; revisit if a program shows it.
       *Recorded 2026-10-17 (`m3-closeout.md` §CL10): `accept/let-generalized-log`,
       whose `divergence.txt` holds the second line for `geng-hs-mono`, `geng-c`
       and `geng-c-gc` by a new `# stderr:` header.*
+      *2026-12-24: not only a cost. A right side that writes in place writes
+      once for each copy. A record of a `Builder.pushLast` and a `Nothing` was
+      pushed twice, because a field read asked for a `{}` copy of its own
+      (`m3-sweep.md` §SW47). Dgmk123 fixes that shape: a field read whose
+      field has no open variable takes another use's copy. A value used at
+      two determined shapes, or whole or by such a field while a variable is
+      open, is still built for each. The census in
+      §SW47 found three such values in the corpus, all pure, and none in a
+      standard module. Open.*
+      *Closed 2026-12-24 by Dgmk124 (`m3-sweep.md` §SW48): a value whose
+      right side may write in place or call `Debug.log` has one type, so it
+      has one copy and runs once. A value that only computes may still be
+      built once per copy, which is a cost and nothing a program can see.
+      `let-generalized-log`'s divergence is gone.*
 - [x] **`Mono.shapeOf` and `Low`'s layout are one rule in two places**
       (D498). `Mono.provided` makes `String`, `Task`, `Source`, `Process.Id`
       and the transients pointers; if the native runtime makes `Process.Id` an
@@ -12156,6 +12170,25 @@ the way to build the first Geng-written compiler from source.
       while two spellings of one value are two atoms; interning
       (§WR89, Dnene72, not built) would make it R7's hole at each wide type.
       Fix with interning: type a partner by its own operands.
+- [ ] **A combining mark in a name gets the parser's fallback message**
+      (`m4-unicode.md` UN9, UN14 Q4; Gilbert, 2026-12-21): a name is
+      letters (`Parse.Letters`), so `cafe` followed by U+0301 is refused,
+      rightly, as "I got stuck while parsing the `cafe` definition", with
+      no word about why. Text that arrives decomposed (NFD), as macOS file
+      names often do, meets it. The message should say that a name is
+      letters and that the text may be decomposed, in both parsers, with a
+      reject case.
+- [ ] **A nested array literal is code, not a table, in the C backend**
+      (`m4-unicode.md` UN16, Dgmk112): a literal of sixteen or more constants
+      is a static table and a loop (D664), but an array of arrays is an
+      allocation and a store for each inner array's items, in one function.
+      `std/unicode`'s compatibility decompositions held that way were a
+      function of 43,044 lines, and clang with D490's UBSan flags took 126 s
+      and 6 GB over the program. The package now holds them flat (1.9 s).
+      Gilbert wants the fix in 0.1.1, so it is made on the branch
+      `0.1_fixes` (its `releasing.md` §RL23, Dgmk113, and `m3-sweep.md`
+      §SW46, Dgmk114), which is not merged into `main`: on `main` the item
+      stays open.
 
 ### M7 — before the public release (D439)
 
@@ -12557,6 +12590,82 @@ below, as D439 put it, stays the bar for a release past alpha.
       What a person with only the repository does is not settled: a release's
       `app`, the stock-Gren chain the script's comment names, or an `app`
       kept where a clone can fetch it.
+
+### Terminal programs — 2026-12-20
+
+- [ ] **A library for terminal programs and TUIs (`m4-terminal.md`, Gilbert
+      2026-12-20).** The sequences a program writes and reads, asking the
+      terminal what it does, widths, a cell buffer with a diff, the tty in
+      each platform package, and a TEA framework whose view is a tree the
+      runtime lays out, hit-tests and focuses. Surveyed 2026-12-20 on the
+      `terminal` branch (§TU1–§TU10). `os` has no raw mode for the program
+      itself, and no `SIGWINCH`, `SIGTSTP` or `SIGCONT` (§TU2). node puts termios
+      back after a crash but leaves the alternate screen and mouse reporting on
+      (§TU3). tmux 3.4 answers no DECRQM at all, so a probe needs *unknown*
+      as well as *yes* and *no* (§TU5.3). `core`'s Unicode is 17.0.0 and
+      puritty's width table 18.0.0 (§TU6). Five questions for Gilbert in §TU11.
+      Widgets from other packages are closure records (Dgmk107).
+
+### Held for later — existential types (Dgmk107)
+
+Recorded 2026-12-20 at Gilbert's request, from the TUI survey
+(`m4-terminal.md` §TU8.3, §TU12). Not scheduled; Dgmk107 takes the closure
+encoding for now.
+
+- [ ] **Existential types, perhaps.** A value of *some* type together with
+      the class methods for it, so that one `Array` can hold widgets, codecs
+      or sinks of different state types: Go's interface values, Rust's `dyn
+      Trait`, Haskell's `ExistentialQuantification`. The sketch, in Geng:
+
+          type AnyWidget =
+              exists s. (Widget s, Inspect s) => AnyWidget s
+
+      Packing is calling the constructor, `AnyWidget picker`, which is where
+      the dictionary is captured. That is an allocation, made at a named
+      call, as D373 and D375 ask of hidden costs and `classes.md` §4's refusal
+      of implicit widening ask. Unpacking is `when`, and the hidden type may
+      not leave the branch (an escape check, and its own error). There is no
+      way back to the concrete type, unlike Go's type assertion. There is no
+      `Eq` on the box, since two boxes can hide different types. `Inspect`
+      works only when the declaration asks for it.
+
+      **What it needs first:**
+      1. **User-written classes** (D10; `classes.md` §8.3 keeps class and
+         instance declarations first-party). An existential over a class only
+         first-party code can implement buys almost nothing.
+      2. **How the C backend lays out a field whose type is not known at the
+         site.** D9 monomorphizes, and `Core.Pass.Specialize` removes
+         dictionaries where the type is known. An existential's never is, so
+         its dictionary is always kept (D356's give-ups show kept dictionaries
+         already run), and its field needs a uniform, boxed layout natively.
+         Not checked.
+      3. **The rest of the toolchain**: a constructor with a hidden dictionary
+         field in Core (D144 already makes witnesses values, so this is a
+         small step), the wire format and `core-golden`, the formatter,
+         `geng doc`, and the `own` and `refine` checkers, which cannot speak
+         of the hidden type and would treat a boxed value conservatively.
+
+      **Where it would be used**, and where it would not. A *closed* set of
+      types is a sum type, better than an interface: puritty's
+      `SshCrypto.Cipher` is `ChaCha20Poly1305 | Aes128Gcm | Aes256Gcm`, and
+      `when` checks it is covered. An *open* set used once is mapped to a
+      common type early (`Html.map`, `Decoder.map`, argparse's subcommands). What is
+      left is an open set with **long-lived state the consumer calls into
+      repeatedly**: widgets from other packages, stateful stream codecs a
+      user plugs into a library's pipeline, log sinks and middleware with
+      state, fuzzers of different types in one suite, and OTP behaviours, a
+      supervisor holding its children's state.
+
+      **Against Dgmk107's closure records** they add: the state stays a value
+      (`Inspect`, debugging, a simulation's replay), one dictionary per type
+      rather than closures per value, binary methods within one box, and a
+      shape Go and Java programmers read at once. Neither does anything the
+      other cannot.
+
+      **What reopens it:** third-party stateful widgets in the TUI library
+      (`m4-terminal.md`) turning out painful as closure records, measured on
+      a real program, and D10 opening. This is a language-identity question of
+      `classes.md` §5's kind, and Elm and Gren both answer it no.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

@@ -59,8 +59,12 @@ if [ "${GENG_STAGE0:-}" = none ]; then
 else
   stage0=$(../scripts/stage0.sh dir)
   ../scripts/stage0.sh check "$stage0"
-  env -u GENG_BIN -u GENG_STD -u GENG_HELP -u GENG_BOOTSTRAP \
-    "$stage0/bin/geng" make Main --output=app.stage1
+  # Stage 0 has no terminal packages, so stage 1 is built from stage1/, the
+  # same sources without `geng doc --browse` (geng-lang `m4-self-host.md`
+  # §SH79).
+  scripts/stage1.sh
+  (cd stage1 && env -u GENG_BIN -u GENG_STD -u GENG_HELP -u GENG_BOOTSTRAP \
+    "$stage0/bin/geng" make Main --output=../app.stage1)
   if ! GENG_BIN="$PWD/geng" node app.stage1 make Main --output=app.new; then
     rm -f app.stage1 app.new
     echo "build_front_end.sh: stage 1, built by Geng $(cat "$stage0/lib/geng/VERSION"), cannot build Main; app is unchanged" >&2

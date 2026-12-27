@@ -190,6 +190,17 @@ void geng_os_console_close(geng_os_handle *h);
  * closely (`geng_os_file.c`). */
 int geng_os_file_code(const wchar_t *path, DWORD code);
 
+/* `Os.Terminal`'s, for the other files (m4-terminal.md §TU18): the console
+ * window's size packed as `columns * 65536 + rows`, or 0; whether the console
+ * is raw now (`geng_os_terminal.c`). Whether `Os.Signal` listens for a console
+ * control event, which `Os.Terminal`'s handler then leaves to it; and a size
+ * record read, which any `onResize` listener is told of, from any thread
+ * (`geng_os_signal.c`). */
+int32_t geng_os_terminal_packed_size(void);
+int geng_os_terminal_raw(void);
+int geng_os_signal_takes(DWORD event);
+void geng_os_signal_resized(void);
+
 /* The UTF-16 of `path`, or the row fails with why it has none. */
 #define GENG_OS_WPATH(name, path, wait)                                     \
     int name##_code = 0;                                                     \

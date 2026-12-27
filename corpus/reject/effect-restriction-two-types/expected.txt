@@ -1,0 +1,28 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd argument to `withDefault` is not what I expect:
+
+13|     , s = Maybe.withDefault "" next.none
+                                   ^^^^^^^^^
+The value at .none is a:
+
+    Maybe number
+
+But `withDefault` needs the 2nd argument to be:
+
+    Maybe String
+
+Hint: I always figure out the argument types from left to right. If an argument
+is acceptable, I assume it is “correct” and move on. So the problem may actually
+be in one of the previous arguments!
+
+Hint: Try using String.fromInt to convert it to a string?
+
+Hint: `next` has one type, whatever its uses want: its definition may write in
+place a value from outside it, or log, and a definition that may is not
+polymorphic, so that it happens once. If you meant to use it at two types,
+define the part that writes or logs on its own, or make `next` a function. Read
+`geng help hint effect-restriction` for more.
+
+
+Detected problems in 1 module.

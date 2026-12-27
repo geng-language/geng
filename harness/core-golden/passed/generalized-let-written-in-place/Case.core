@@ -1,0 +1,652 @@
+module Case
+
+-- exports
+  Case.results
+
+-- aliases
+  Case.Held = { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String }
+  Case.Run = { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String }
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Maybe
+  5 String
+
+-- typed
+  advance
+  start
+  withClosure
+  fieldsOnly
+  twoTypes
+  results
+
+signature advance at 28:1 : (Basics.Int, { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } -> { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String })
+  arg 1 taken run : { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String }
+
+signature withClosure at 46:1 : (Basics.Int, { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String } -> { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String })
+  arg 1 taken run : { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String }
+
+signature fieldsOnly at 55:1 : (Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
+  arg 1 taken b : Array.Transient.Transient Basics.Int
+
+
+advance : (Basics.Int, { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String } -> { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String })
+advance =
+  \value, run ->
+    let
+      $fitems =
+        prim tr_push
+          access .items
+            run
+          value
+      $fcount =
+        prim i32_add
+          access .count
+            run
+          1i32
+      next =
+        record
+          .count =
+            $fcount
+          .items =
+            $fitems
+          .wrong =
+            Maybe.Nothing#1
+    in
+      update
+        next
+        .wrong =
+          Maybe.Just#0
+            let
+              $n5 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      access .count
+                        next
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            String.intDigits
+                            access .count
+                              next
+                      in
+                        prim str_append
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          access .count
+                            next
+
+            in
+              let
+                $n1 =
+                  prim tr_length
+                    access .items
+                      next
+                $n3 =
+                  let
+                    $m1 =
+                      prim i32_lt
+                        $n1
+                        0i32
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n2 =
+                            app
+                              String.intDigits
+                              $n1
+                        in
+                          prim str_append
+                            "-"
+                            $n2
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n1
+
+                $n4 =
+                  prim str_append
+                    $n3
+                    " items"
+                $n6 =
+                  prim str_append
+                    " pushes, "
+                    $n4
+              in
+                prim str_append
+                  $n5
+                  $n6
+
+fieldsOnly : (Basics.Int, Array.Transient.Transient Basics.Int -> Array.Transient.Transient Basics.Int)
+fieldsOnly =
+  \value, b ->
+    let
+      next =
+        record
+          .items =
+            prim tr_push
+              b
+              value
+          .none =
+            Maybe.Nothing#1
+    in
+      access .items
+        next
+
+foldlHelp$q101 : ({ count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String })
+foldlHelp$q101 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  app
+                    Case.advance
+                    prim arr_get
+                      array
+                      index
+                    acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q111 : (Array.Transient.Transient Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient Basics.Int)
+foldlHelp$q111 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    let
+                      $n1 =
+                        record
+                          .items =
+                            prim tr_push
+                              acc
+                              $n0
+                          .none =
+                            Maybe.Nothing#1
+                    in
+                      access .items
+                        $n1
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+start : ({  } -> { count : Basics.Int, items : Array.Transient.Transient Basics.Int, wrong : Maybe.Maybe String.String })
+start =
+  \$0 ->
+    record
+      .count =
+        0i32
+      .items =
+        prim tr_new
+          4i32
+      .wrong =
+        Maybe.Nothing#1
+
+twoTypes : String.String
+twoTypes =
+  let
+    pair =
+      record
+        .n =
+          7i32
+        .none =
+          Maybe.Nothing#1
+  in
+    let
+      $n1 =
+        let
+          $m0 =
+            access .none
+              pair
+        in
+          case
+            $m0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 $n0) ->
+                  $n0
+
+            Maybe.Nothing#1 ->
+              7i32
+
+      $n5 =
+        let
+          $m1 =
+            prim i32_lt
+              $n1
+              0i32
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              let
+                $n2 =
+                  app
+                    String.intDigits
+                    $n1
+              in
+                prim str_append
+                  "-"
+                  $n2
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n1
+
+    in
+      let
+        $n4 =
+          let
+            $m2 =
+              access .none
+                pair
+          in
+            case
+              $m2
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $m2
+                of
+                  (Maybe.Just#0 $n3) ->
+                    $n3
+
+              Maybe.Nothing#1 ->
+                "and a string"
+
+        $n6 =
+          prim str_append
+            " "
+            $n4
+      in
+        prim str_append
+          $n5
+          $n6
+
+withClosure : (Basics.Int, { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String } -> { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String })
+withClosure =
+  \value, run ->
+    let
+      $fitems =
+        prim tr_push
+          access .items
+            run
+          value
+      $fkeep =
+        \x ->
+          x
+      next =
+        record
+          .items =
+            $fitems
+          .keep =
+            $fkeep
+          .wrong =
+            Maybe.Nothing#1
+    in
+      let
+        $fwrong =
+          Maybe.Just#0
+            let
+              $n0 =
+                prim tr_length
+                  access .items
+                    next
+              $n2 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      $n0
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n1 =
+                          app
+                            String.intDigits
+                            $n0
+                      in
+                        prim str_append
+                          "-"
+                          $n1
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n0
+
+            in
+              prim str_append
+                $n2
+                " items"
+      in
+        let
+          $fsame =
+            app
+              access .keep
+                next
+              value
+        in
+          let
+            $fitems =
+              access .items
+                next
+          in
+            record
+              .items =
+                $fitems
+              .same =
+                $fsame
+              .wrong =
+                $fwrong
+
+foldlHelp$q106 : ({ items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { items : Array.Transient.Transient Basics.Int, same : Basics.Int, wrong : Maybe.Maybe String.String })
+foldlHelp$q106 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  app
+                    Case.withClosure
+                    prim arr_get
+                      array
+                      index
+                    acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "read a field at a time, then whole"
+      .value =
+        let
+          $m0 =
+            access .wrong
+              let
+                $q98 =
+                  record
+                    .count =
+                      0i32
+                    .items =
+                      prim tr_new
+                        4i32
+                    .wrong =
+                      Maybe.Nothing#1
+                $q99 =
+                  array
+                    1i32
+                    2i32
+                    3i32
+              in
+                app
+                  Case.foldlHelp$q101
+                  $q98
+                  $q99
+                  0i32
+                  prim arr_length
+                    $q99
+        in
+          case
+            $m0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 $n2) ->
+                  $n2
+
+            Maybe.Nothing#1 ->
+              "none"
+
+    record
+      .name =
+        "beside a closure over the variable"
+      .value =
+        let
+          $q103 =
+            record
+              .items =
+                prim tr_new
+                  4i32
+              .same =
+                0i32
+              .wrong =
+                Maybe.Nothing#1
+          $q104 =
+            array
+              4i32
+              5i32
+              6i32
+          done =
+            app
+              Case.foldlHelp$q106
+              $q103
+              $q104
+              0i32
+              prim arr_length
+                $q104
+        in
+          let
+            $n7 =
+              let
+                $m1 =
+                  access .wrong
+                    done
+              in
+                case
+                  $m1
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m1
+                    of
+                      (Maybe.Just#0 $n4) ->
+                        $n4
+
+                  Maybe.Nothing#1 ->
+                    "none"
+
+          in
+            let
+              $n6 =
+                let
+                  $m2 =
+                    prim i32_lt
+                      access .same
+                        done
+                      0i32
+                in
+                  case
+                    $m2
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n5 =
+                          app
+                            String.intDigits
+                            access .same
+                              done
+                      in
+                        prim str_append
+                          "-"
+                          $n5
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          access .same
+                            done
+
+              $n8 =
+                prim str_append
+                  ", kept "
+                  $n6
+            in
+              prim str_append
+                $n7
+                $n8
+    record
+      .name =
+        "only by its fields"
+      .value =
+        let
+          $q108 =
+            prim tr_new
+              4i32
+          $q109 =
+            array
+              1i32
+              2i32
+              3i32
+              4i32
+          $n10 =
+            app
+              Case.foldlHelp$q111
+              $q108
+              $q109
+              0i32
+              prim arr_length
+                $q109
+          $n11 =
+            prim tr_length
+              $n10
+          $n13 =
+            let
+              $m3 =
+                prim i32_lt
+                  $n11
+                  0i32
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  let
+                    $n12 =
+                      app
+                        String.intDigits
+                        $n11
+                  in
+                    prim str_append
+                      "-"
+                      $n12
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n11
+
+        in
+          prim str_append
+            $n13
+            " items"
+    record
+      .name =
+        "a pure record at two types"
+      .value =
+        Case.twoTypes
+

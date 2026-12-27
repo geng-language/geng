@@ -89,6 +89,7 @@ starting rows of its own, which get the whole width.
 
 import Argparse.Reason as Reason
 import Math
+import Unicode.Width as Width
 
 
 {-| A `Document` represents formatted text.
@@ -415,7 +416,7 @@ toStringHelper layout doc =
                     layout.indentPrefix ++ str
             in
             if
-                String.count indentedText + layout.startColumn
+                Width.string indentedText + layout.startColumn
                     > layout.maxColumns
             then
                 indentedText
@@ -424,7 +425,7 @@ toStringHelper layout doc =
                         , rest =
                             max 1
                                 (layout.maxColumns
-                                    - String.count layout.continuationPrefix
+                                    - Width.string layout.continuationPrefix
                                 )
                         }
                     |> prefixWrappedLines "" layout.continuationPrefix
@@ -441,10 +442,10 @@ toStringHelper layout doc =
                             { first =
                                 layout.maxColumns
                                     - layout.startColumn
-                                    - String.count layout.indentPrefix
+                                    - Width.string layout.indentPrefix
                             , rest =
                                 layout.maxColumns
-                                    - String.count layout.continuationPrefix
+                                    - Width.string layout.continuationPrefix
                             }
                         )
                         emptyWordSplitter
@@ -572,8 +573,10 @@ columnAfter newlineSeparator startColumn rendered =
                 visibleWidth lastLine
 
 
-{-| The width of a rendered line as the terminal sees it. The ANSI escape
-sequences that [color](#color) wraps text in take up no columns of their own.
+{-| The width of a rendered line as the terminal sees it: the cells its text
+takes (`Unicode.Width.string`, so a CJK character is two and a combining accent
+none), less the ANSI escape sequences that [color](#color) wraps text in, which
+take up no columns of their own.
 -}
 visibleWidth : String -> Int
 visibleWidth line =
@@ -586,11 +589,12 @@ visibleWidth line =
                 { acc | inEscape = True }
 
             else
-                { acc | width = acc.width + 1 }
+                { acc | text = String.pushLast char acc.text }
         )
-        { inEscape = False, width = 0 }
+        { inEscape = False, text = "" }
         line
-        |> .width
+        |> .text
+        |> Width.string
 
 
 ansiEscape : Char
@@ -598,34 +602,37 @@ ansiEscape =
     '\u{001b}'
 
 
-{-| Hard-split a string into chunks: the first line gets `first` characters,
-because part of its row may already be taken, and every line after it gets
-`rest`.
+{-| Hard-split a string into chunks by the cells they take: the first line gets
+`first` cells, because part of its row may already be taken, and every line
+after it gets `rest`. A grapheme cluster is never cut, so a chunk may be a cell
+short when a wide character would not fit, and a cluster wider than the whole
+line is a chunk of its own.
 -}
 splitByLength : { first : Int, rest : Int } -> String -> (r : Array String where Array.length r > 0)
 splitByLength { first, rest } str =
-    splitByLengthHelper rest
-        (String.dropFirst first str)
-        [ String.takeFirst first str ]
-
-
-splitByLengthHelper : Int -> String -> (acc : Array String where Array.length acc > 0) -> (result : Array String where Array.length result > 0)
-splitByLengthHelper size str acc =
     let
-        -- the characters once, and each piece a slice of them: `takeFirst`
-        -- and `dropFirst` on the rest cost the rest's length at every piece
-        chars =
-            String.toArray str
+        step cluster acc =
+            let
+                cells =
+                    Width.string cluster
 
-        pieces : Int -> (done : Array String where Array.length done > 0) -> (piecesResult : Array String where Array.length piecesResult > 0)
-        pieces start done =
-            if start >= Array.length chars then
-                done
+                room =
+                    if Array.isEmpty acc.done then
+                        first
+
+                    else
+                        rest
+            in
+            if acc.width + cells > room && acc.width > 0 then
+                { done = Array.pushLast acc.piece acc.done, piece = cluster, width = cells }
 
             else
-                pieces (start + size) (Array.pushLast (String.fromArray (Array.slice start (start + size) chars)) done)
+                { acc | piece = acc.piece ++ cluster, width = acc.width + cells }
+
+        split =
+            String.foldlGraphemes step { done = [], piece = "", width = 0 } str
     in
-    pieces 0 acc
+    Array.pushLast split.piece split.done
 
 
 type alias WordSplitter =
@@ -663,9 +670,9 @@ addToWordSplitter widths str { currentLine, lines } =
 
             currentWidth =
                 String.join " " currentLine
-                    |> String.count
+                    |> Width.string
         in
-        if String.count str + 1 + currentWidth > maxWidth then
+        if Width.string str + 1 + currentWidth > maxWidth then
             addToWordSplitter widths
                 str
                 { currentLine = []

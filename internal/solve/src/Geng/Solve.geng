@@ -78,7 +78,14 @@ type alias W =
     , pools : Pools
     , closed : Dict String Int
     , st : State
+    -- the names the effect restriction holds to one type, by region
+    , held : Dict String {}
     }
+
+
+regionKey : Region -> String
+regionKey r =
+    String.join "," (Array.map String.fromInt [ r.startRow, r.startCol, r.endRow, r.endCol ])
 
 
 at : Int -> Builder Int -> Int
@@ -217,9 +224,10 @@ writePool v rank vars pools =
 
 
 {-| The constraint solved, its variables those the dump lists, each made in
-order so that the `n`th is variable `n`. -}
-run : Array Content -> Constraint -> Result
-run variables constraint =
+order so that the `n`th is variable `n`. `held` are the regions of the names
+the effect restriction holds to one type (`m3-sweep.md` §SW48, Dgmk124). -}
+run : Array Content -> Array Region -> Constraint -> Result
+run variables held constraint =
     let
         made =
             newPools 8 { slots = Builder.empty 64, bases = Builder.empty 4, lengths = Builder.empty 4 }
@@ -229,6 +237,7 @@ run variables constraint =
             , pools = made.pools
             , closed = Dict.empty
             , st = { env = Dict.empty, mark = T.noMark + 1, errors = [], nodes = Dict.empty, literals = [], impossible = Nothing }
+            , held = Array.foldl (\r acc -> Dict.set (regionKey r) {} acc) Dict.empty held
             }
 
         solved =
@@ -783,8 +792,28 @@ solveLet restricted env rank pools l w =
         finalMark =
             headerMark + 1
 
+        -- The effect restriction (Dgmk124): a definition whose right side may
+        -- write in place or log keeps every variable, as D157 keeps a
+        -- constrained one.
+        holds =
+            if Dict.isEmpty headed.held then
+                Nothing
+
+            else
+                Array.findFirst (\entry -> Dict.member (regionKey entry.region) headed.held) l.header |> Maybe.map .value
+
+        mode =
+            if holds /= Nothing then
+                KeepAll
+
+            else if restricted then
+                KeepConstrained
+
+            else
+                KeepNone
+
         generalized =
-            generalize restricted youngMark visitMark nextRank nextPools headed
+            generalize mode youngMark visitMark nextRank nextPools headed
 
         emptied =
             { generalized | w = { generalized.w | pools = writePool nextPools nextRank [] generalized.w.pools } }
@@ -798,7 +827,15 @@ solveLet restricted env rank pools l w =
         reported =
             when Array.first l.header is
                 Just first ->
-                    Array.map (\v -> AnnotationTooGeneral { region = first.region, name = first.name, var = v }) tooGeneral.names
+                    Array.map
+                        (\v ->
+                            if holds /= Nothing then
+                                ComputedTooGeneral { region = first.region, name = first.name, var = v }
+
+                            else
+                                AnnotationTooGeneral { region = first.region, name = first.name, var = v }
+                        )
+                        tooGeneral.names
 
                 Nothing ->
                     []
@@ -823,8 +860,56 @@ solveLet restricted env rank pools l w =
 
         bodied =
             solve newEnv rank nextPools l.bodyCon { emptied.w | store = tooGeneral.store, st = tempState }
+
+        -- An error in the body of a definition the restriction kept from
+        -- generalizing may be the restriction's: say so beside it.
+        explained =
+            when holds is
+                Just entry ->
+                    if generalized.kept then
+                        explain entry.name entry.region (Array.length tempState.errors) bodied
+
+                    else
+                        bodied
+
+                Nothing ->
+                    bodied
     in
-    occursAll l.header locals.vars 0 bodied
+    occursAll l.header locals.vars 0 explained
+
+
+{-| Each type mismatch after the first `before` errors, said beside the
+definition the effect restriction kept to one type, whose cause it may be. -}
+explain : String -> Region -> Int -> (taken w : W) -> W
+explain name region before w =
+    let
+        st =
+            w.st
+    in
+    if Array.length st.errors <= before then
+        w
+
+    else
+        { w
+            | st =
+                { st
+                    | errors =
+                        Array.indexedMap
+                            (\i err ->
+                                when err is
+                                    BadExpr _ ->
+                                        if i >= before then
+                                            Held { name = name, region = region, error = err }
+
+                                        else
+                                            err
+
+                                    _ ->
+                                        err
+                            )
+                            st.errors
+                }
+        }
 
 
 setRanks : Array Var -> Int -> Int -> (taken store : UF.Store) -> UF.Store
@@ -872,8 +957,19 @@ notGeneric rigids i acc store =
 -- GENERALIZE
 
 
-generalize : Bool -> Int -> Int -> Int -> Int -> (taken w : W) -> { w : W, vars : Array Var }
-generalize restricted youngMark visitMark youngRank pools w =
+{-| Which of the young variables a `CLet` keeps from generalizing: none, the
+class-constrained ones of a definition without arguments (D157), or all of
+them, for a definition the effect restriction holds (Dgmk124). -}
+type Keep
+    = KeepNone
+    | KeepConstrained
+    | KeepAll
+
+
+{-| The variables generalized, and whether `KeepAll` kept one a use could have
+chosen. -}
+generalize : Keep -> Int -> Int -> Int -> Int -> (taken w : W) -> { w : W, vars : Array Var, kept : Bool }
+generalize mode youngMark visitMark youngRank pools w =
     let
         young =
             readPool pools youngRank w.pools
@@ -895,9 +991,9 @@ generalize restricted youngMark visitMark youngRank pools w =
             Array.last rankTable |> Maybe.withDefault []
 
         done =
-            lastRank restricted youngRank pools last 0 [] adjusted lower
+            lastRank mode youngRank pools last 0 [] False adjusted lower
     in
-    { w = { w | store = done.store, pools = done.pools }, vars = done.vars }
+    { w = { w | store = done.store, pools = done.pools }, vars = done.vars, kept = done.kept }
 
 
 poolToRankTable : Int -> Int -> Array Var -> Int -> Array (Array Var) -> (taken store : UF.Store) -> { store : UF.Store, table : Array (Array Var) }
@@ -965,15 +1061,15 @@ pushEach vars i v store pools =
                 pushEach vars (i + 1) v store (push v (UF.get var store).rank var pools)
 
 
-lastRank : Bool -> Int -> Int -> Array Var -> Int -> Array Var -> (taken store : UF.Store) -> (taken pools : Pools) -> { store : UF.Store, pools : Pools, vars : Array Var }
-lastRank restricted youngRank v vars i acc store pools =
+lastRank : Keep -> Int -> Int -> Array Var -> Int -> Array Var -> Bool -> (taken store : UF.Store) -> (taken pools : Pools) -> { store : UF.Store, pools : Pools, vars : Array Var, kept : Bool }
+lastRank mode youngRank v vars i acc kept store pools =
     when Array.get i vars is
         Nothing ->
-            { store = store, pools = pools, vars = acc }
+            { store = store, pools = pools, vars = acc, kept = kept }
 
         Just var ->
             if UF.redundant var store then
-                lastRank restricted youngRank v vars (i + 1) acc store pools
+                lastRank mode youngRank v vars (i + 1) acc kept store pools
 
             else
                 let
@@ -981,13 +1077,34 @@ lastRank restricted youngRank v vars i acc store pools =
                         UF.get var store
                 in
                 if desc.rank < youngRank then
-                    lastRank restricted youngRank v vars (i + 1) acc store (push v desc.rank var pools)
+                    lastRank mode youngRank v vars (i + 1) acc kept store (push v desc.rank var pools)
 
-                else if restricted && isConstrained desc.content then
-                    lastRank restricted youngRank v vars (i + 1) acc (UF.setRank var (youngRank - 1) store) (push v (youngRank - 1) var pools)
+                else if mode == KeepAll || (mode == KeepConstrained && isConstrained desc.content) then
+                    lastRank mode youngRank v vars (i + 1) acc (kept || (mode == KeepAll && isOpen desc.content)) (UF.setRank var (youngRank - 1) store) (push v (youngRank - 1) var pools)
 
                 else
-                    lastRank restricted youngRank v vars (i + 1) (Array.pushLast var acc) (UF.setRank var T.noRank store) pools
+                    lastRank mode youngRank v vars (i + 1) (Array.pushLast var acc) kept (UF.setRank var T.noRank store) pools
+
+
+{-| A variable that, generalized, would have let a use choose its type: a
+flexible one, constrained or not, or an annotation's. -}
+isOpen : Content -> Bool
+isOpen content =
+    when content is
+        FlexVar _ ->
+            True
+
+        FlexSuper _ ->
+            True
+
+        RigidVar _ ->
+            True
+
+        RigidSuper _ ->
+            True
+
+        _ ->
+            False
 
 
 isConstrained : Content -> Bool

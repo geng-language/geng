@@ -1,0 +1,528 @@
+module Unicode.Normalize exposing (isNfc, nfc, nfd, nfkc, nfkd)
+
+{-| The four normalization forms of
+[UAX #15](https://www.unicode.org/reports/tr15/), from the Unicode Character
+Database at `Geng.unicodeVersion`.
+
+Unicode can spell one text more than one way. `é` is one codepoint, U+00E9, or
+two, `e` and the combining acute U+0301, and the two look the same but are not
+`==`. A name typed on one machine and pasted on another, or a file name from
+macOS, can come in either spelling. Normalizing both sides first makes them
+compare as a reader expects:
+
+    nfc "e\u{0301}" == "é"
+
+    nfd "é" == "e\u{0301}"
+
+    nfc "e\u{0301}" == nfc "é"
+
+`nfc` is the one to reach for: it composes what can be composed, is what most
+text already is, and is what the web and most file formats ask for. `nfd`
+decomposes instead. The compatibility forms, `nfkc` and `nfkd`, also fold
+characters that differ only in look onto one, such as a ligature onto its
+letters or a superscript onto its digit. Use them to match text, not to store
+it.
+
+    nfkc "ﬁ" == "fi"
+
+    nfkc "x²" == "x2"
+
+[Unicode.Case.equal](Unicode-Case#equal) matches text both ways at once,
+normalized and without case.
+
+@docs nfc, nfd, nfkc, nfkd, isNfc
+
+-}
+
+import Unicode.Normalize.Table as Table
+import Unicode.Ranges as Ranges
+
+
+{-| Canonical composition, NFC: decompose, put the combining marks in their
+canonical order, then compose every pair that has a composite.
+
+    nfc "A\u{030A}" == "Å"
+
+    nfc "\u{212B}" == "Å" -- the angstrom sign
+
+    nfc "\u{1100}\u{1161}" == "가"
+
+Text that the quick check passes, as plain ASCII and most text does, comes
+back as it is, without being copied.
+
+-}
+nfc : String -> String
+nfc string =
+    if quickNfc string == yes then
+        string
+
+    else
+        String.fromArray (compose (decompose False string))
+
+
+{-| Canonical decomposition, NFD: every character that has a canonical
+decomposition is replaced by it, and the combining marks are put in their
+canonical order.
+
+    nfd "Å" == "A\u{030A}"
+
+    nfd "가" == "\u{1100}\u{1161}"
+
+    nfd "a\u{0301}\u{0323}" == "a\u{0323}\u{0301}" -- below before above
+
+-}
+nfd : String -> String
+nfd string =
+    if String.all (\c -> Char.toCode c < Table.floors.canonical) string then
+        string
+
+    else
+        String.fromArray (decompose False string).chars
+
+
+{-| Compatibility composition, NFKC: as `nfc`, but decomposing by the
+compatibility mappings too.
+
+    nfkc "ﬁ" == "fi"
+
+    nfkc "①" == "1"
+
+    nfkc "Ａ" == "A" -- the fullwidth A
+
+-}
+nfkc : String -> String
+nfkc string =
+    if String.all (\c -> Char.toCode c < Table.floors.compatibility) string then
+        string
+
+    else
+        String.fromArray (compose (decompose True string))
+
+
+{-| Compatibility decomposition, NFKD: as `nfd`, but decomposing by the
+compatibility mappings too.
+
+    nfkd "ﬁ" == "fi"
+
+    nfkd "ǆ" == "dz\u{030C}"
+
+-}
+nfkd : String -> String
+nfkd string =
+    if String.all (\c -> Char.toCode c < Table.floors.compatibility) string then
+        string
+
+    else
+        String.fromArray (decompose True string).chars
+
+
+{-| Whether text is already in NFC, so that `nfc text == text`.
+
+    isNfc "é" == True
+
+    isNfc "e\u{0301}" == False
+
+It answers from the `NFC_Quick_Check` property where that is enough, as it is
+for nearly all text, and normalizes only where the property says maybe.
+
+-}
+isNfc : String -> Bool
+isNfc string =
+    let
+        answer =
+            quickNfc string
+    in
+    if answer == yes then
+        True
+
+    else if answer == no then
+        False
+
+    else
+        String.fromArray (compose (decompose False string)) == string
+
+
+-- THE QUICK CHECK
+
+
+yes : Int
+yes =
+    0
+
+
+no : Int
+no =
+    1
+
+
+{-| UAX #15's quick check for NFC: `yes`, `no`, or `2` for maybe. A mark out of
+canonical order is `no`, and so is a character whose property is `No`.
+-}
+quickNfc : String -> Int
+quickNfc string =
+    (String.foldl quickStep { last = 0, answer = yes } string).answer
+
+
+quickStep : Char -> { last : Int, answer : Int } -> { last : Int, answer : Int }
+quickStep c state =
+    let
+        code =
+            Char.toCode c
+    in
+    if state.answer == no then
+        state
+
+    else if code < Table.floors.canonical then
+        { last = 0, answer = state.answer }
+
+    else
+        let
+            class =
+                combiningClass code
+
+            property =
+                runValue code Table.quickCheckRuns
+        in
+        if state.last > class && class /= 0 then
+            { last = class, answer = no }
+
+        else if property == no then
+            { last = class, answer = no }
+
+        else
+            { last = class, answer = Basics.max state.answer property }
+
+
+-- DECOMPOSING
+
+
+{-| The characters of the decomposed text, each with its combining class
+beside it, which composing reads again.
+-}
+type alias Decomposed =
+    { chars : Array Char
+    , classes : Array Int
+    }
+
+
+decompose : Bool -> String -> Decomposed
+decompose compatibility string =
+    String.foldl (expand compatibility) { chars = [], classes = [] } string
+
+
+{-| Append one character's full decomposition. -}
+expand : Bool -> Char -> Decomposed -> Decomposed
+expand compatibility c acc =
+    let
+        code =
+            Char.toCode c
+    in
+    if code < Table.floors.compatibility then
+        { chars = Array.pushLast c acc.chars, classes = Array.pushLast 0 acc.classes }
+
+    else if hangulFirst <= code && code <= hangulLast then
+        hangul (code - hangulFirst) acc
+
+    else
+        when decomposition compatibility code is
+            Just found ->
+                placeSpan found.chars found.from found.to acc
+
+            Nothing ->
+                place c acc
+
+
+{-| Where a codepoint's full decomposition is, if it has one: the table, and
+the indexes it starts at and ends before.
+-}
+type alias Span =
+    { chars : Array Char
+    , from : Int
+    , to : Int
+    }
+
+
+decomposition : Bool -> Int -> Maybe Span
+decomposition compatibility code =
+    let
+        compatible =
+            if compatibility then
+                span code Table.compatibilityKeys Table.compatibilityStarts Table.compatibilityChars
+
+            else
+                Nothing
+    in
+    when compatible is
+        Just found ->
+            Just found
+
+        Nothing ->
+            span code Table.canonicalKeys Table.canonicalStarts Table.canonicalChars
+
+
+{-| The span `code` keys, in a table of sorted keys, where each entry starts
+and the flat characters they index.
+-}
+span : Int -> Array Int -> Array Int -> Array Char -> Maybe Span
+span code keys starts chars =
+    let
+        i =
+            Ranges.find code keys 1
+    in
+    if i < 0 then
+        Nothing
+
+    else
+        Maybe.map2 (\from to -> { chars = chars, from = from, to = to }) (Array.get i starts) (Array.get (i + 1) starts)
+
+
+placeSpan : Array Char -> Int -> Int -> Decomposed -> Decomposed
+placeSpan chars from to acc =
+    if from >= to then
+        acc
+
+    else
+        when Array.get from chars is
+            Just c ->
+                placeSpan chars (from + 1) to (place c acc)
+
+            Nothing ->
+                acc
+
+
+{-| Append a character, moving it back past every mark of a higher class
+before it: the canonical ordering, which keeps marks of one class in the order
+they came.
+-}
+place : Char -> Decomposed -> Decomposed
+place c acc =
+    let
+        class =
+            combiningClass (Char.toCode c)
+
+        end =
+            Array.length acc.classes
+
+        at =
+            if class == 0 then
+                end
+
+            else
+                settle class acc.classes end
+    in
+    if at == end then
+        { chars = Array.pushLast c acc.chars, classes = Array.pushLast class acc.classes }
+
+    else
+        { chars = Array.insert at c acc.chars, classes = Array.insert at class acc.classes }
+
+
+settle : Int -> Array Int -> Int -> Int
+settle class classes at =
+    if at <= 0 then
+        at
+
+    else
+        when Array.get (at - 1) classes is
+            Just before ->
+                if before > class then
+                    settle class classes (at - 1)
+
+                else
+                    at
+
+            Nothing ->
+                at
+
+
+combiningClass : Int -> Int
+combiningClass code =
+    if code < Table.floors.compatibility then
+        0
+
+    else
+        runValue code Table.combiningRuns
+
+
+{-| The third number of the `[lo, hi, value]` run holding `code`, or `0`. -}
+runValue : Int -> Array Int -> Int
+runValue code table =
+    let
+        i =
+            Ranges.find code table 3
+    in
+    if i < 0 then
+        0
+
+    else
+        Array.get (i * 3 + 2) table
+            |> Maybe.withDefault 0
+
+
+-- COMPOSING
+
+
+{-| UAX #15's canonical composition: each character after a starter composes
+with it unless a character between them blocks it, which one of class 0 or of
+a class as high as its own does.
+-}
+compose : Decomposed -> Array Char
+compose decomposed =
+    let
+        step i c state =
+            let
+                class =
+                    Array.get i decomposed.classes
+                        |> Maybe.withDefault 0
+
+                composed =
+                    if state.starter >= 0 && (state.last < class || (state.last == 0 && Array.length state.chars - 1 == state.starter)) then
+                        Array.get state.starter state.chars
+                            |> Maybe.andThen (\first -> pair first c)
+
+                    else
+                        Nothing
+            in
+            when composed is
+                Just made ->
+                    { state | chars = Array.set state.starter made state.chars }
+
+                Nothing ->
+                    { chars = Array.pushLast c state.chars
+                    , starter =
+                        if class == 0 then
+                            Array.length state.chars
+
+                        else
+                            state.starter
+                    , last = class
+                    }
+    in
+    (Array.indexedFoldl step { chars = [], starter = -1, last = 0 } decomposed.chars).chars
+
+
+{-| The primary composite of two characters, if they have one. -}
+pair : Char -> Char -> Maybe Char
+pair first second =
+    let
+        f =
+            Char.toCode first
+
+        s =
+            Char.toCode second
+    in
+    if leadFirst <= f && f < leadFirst + leadCount && vowelFirst <= s && s < vowelFirst + vowelCount then
+        syllable (hangulFirst + ((f - leadFirst) * vowelCount + (s - vowelFirst)) * trailCount)
+
+    else if hangulFirst <= f && f <= hangulLast && Basics.modBy trailCount (f - hangulFirst) == 0 && trailFirst < s && s < trailFirst + trailCount then
+        syllable (f + (s - trailFirst))
+
+    else
+        span f Table.composeFirsts Table.composeStarts Table.composePairs
+            |> Maybe.andThen (\pairs -> findSecond second pairs.from pairs.to)
+
+
+{-| Scan `composePairs`' `second, composite` pairs from `at` to `to` for
+`second`.
+-}
+findSecond : Char -> Int -> Int -> Maybe Char
+findSecond second at to =
+    if at >= to then
+        Nothing
+
+    else
+        when Array.get at Table.composePairs is
+            Just candidate ->
+                if candidate == second then
+                    Array.get (at + 1) Table.composePairs
+
+                else
+                    findSecond second (at + 2) to
+
+            Nothing ->
+                Nothing
+
+
+-- HANGUL
+
+
+{-| Hangul's syllables decompose and compose by arithmetic, Unicode §3.12,
+rather than by table: a syllable is a leading consonant, a vowel and an
+optional trailing consonant.
+-}
+hangulFirst : Int
+hangulFirst =
+    0xAC00
+
+
+hangulLast : Int
+hangulLast =
+    0xD7A3
+
+
+leadFirst : Int
+leadFirst =
+    0x1100
+
+
+vowelFirst : Int
+vowelFirst =
+    0x1161
+
+
+trailFirst : Int
+trailFirst =
+    0x11A7
+
+
+leadCount : Int
+leadCount =
+    19
+
+
+vowelCount : Int
+vowelCount =
+    21
+
+
+trailCount : Int
+trailCount =
+    28
+
+
+{-| Append the jamo of the syllable `index` places after U+AC00. -}
+hangul : Int -> Decomposed -> Decomposed
+hangul index acc =
+    let
+        trail =
+            Basics.modBy trailCount index
+
+        withVowel =
+            acc
+                |> jamo (leadFirst + index // (vowelCount * trailCount))
+                |> jamo (vowelFirst + Basics.modBy (vowelCount * trailCount) index // trailCount)
+    in
+    if trail == 0 then
+        withVowel
+
+    else
+        jamo (trailFirst + trail) withVowel
+
+
+{-| Append a jamo, a starter. -}
+jamo : Int -> Decomposed -> Decomposed
+jamo code acc =
+    if 0x1100 <= code && code <= 0x11FF then
+        { chars = Array.pushLast (Char.fromCodeProven code) acc.chars, classes = Array.pushLast 0 acc.classes }
+
+    else
+        acc
+
+
+syllable : Int -> Maybe Char
+syllable code =
+    if hangulFirst <= code && code <= hangulLast then
+        Just (Char.fromCodeProven code)
+
+    else
+        Nothing

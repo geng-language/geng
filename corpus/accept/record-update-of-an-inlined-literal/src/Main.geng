@@ -1,0 +1,37 @@
+module Main exposing (main)
+
+{-| A record updated from what a small function answers, as puritty's
+`Vt/Keys.geng` writes `{ (plainEntry s) | mods = ctrl }`: once the function
+is inlined, the BEAM backend's map update is of a literal map, which `erlc`
+warns about (`m4-terminal.md` §TU20.3).
+-}
+
+import Console
+import Task exposing (Task)
+
+
+type alias Entry =
+    { mods : Int, sequence : String, decbkm : String }
+
+
+plainEntry : String -> Entry
+plainEntry sequence =
+    { mods = 0, sequence = sequence, decbkm = "" }
+
+
+entries : Array Entry
+entries =
+    [ plainEntry "a"
+    , { (plainEntry "b") | mods = 2 }
+    , { (plainEntry "c") | mods = 3, decbkm = "d" }
+    ]
+
+
+show : Entry -> String
+show e =
+    String.fromInt e.mods ++ " " ++ e.sequence ++ " " ++ e.decbkm ++ "\n"
+
+
+main : Task Never {}
+main =
+    Console.write (String.join "" (Array.map show entries))

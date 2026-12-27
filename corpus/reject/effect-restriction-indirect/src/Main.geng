@@ -1,0 +1,69 @@
+module Main exposing (answered, completed, folded, logged, named)
+
+import Array.Builder as Builder exposing (Builder)
+
+
+folded : (taken b : Builder Int) -> { n : Int, s : String, items : Builder Int }
+folded b =
+    let
+        next =
+            { items = Array.foldl (\v acc -> Builder.pushLast v acc) b [ 1, 2 ], none = Nothing }
+    in
+    { n = Maybe.withDefault 0 next.none, s = Maybe.withDefault "" next.none, items = next.items }
+
+
+pushing : Int -> Int -> (taken acc : Builder Int) -> Builder Int
+pushing k v acc =
+    Builder.pushLast (k * v) acc
+
+
+answered : (taken b : Builder Int) -> { n : Int, s : String, items : Builder Int }
+answered b =
+    let
+        next =
+            { items = Array.foldl (pushing 2) b [ 1, 2 ], none = Nothing }
+    in
+    { n = Maybe.withDefault 0 next.none, s = Maybe.withDefault "" next.none, items = next.items }
+
+
+trace : Inspect a => a -> a
+trace x =
+    Debug.log "x" x
+
+
+logged : { n : Int, s : String }
+logged =
+    let
+        none =
+            trace Nothing
+    in
+    { n = Maybe.withDefault 0 none, s = Maybe.withDefault "" none }
+
+
+named : (taken b : Builder Int) -> { n : Int, s : String, items : Builder Int }
+named b =
+    let
+        push =
+            Builder.pushLast 1
+
+        next =
+            { items = push b, none = Nothing }
+    in
+    { n = Maybe.withDefault 0 next.none, s = Maybe.withDefault "" next.none, items = next.items }
+
+
+tagged : { label : String -> String } -> a -> { label : String, value : a }
+tagged context value =
+    { label = context.label "tag", value = value }
+
+
+completed : { label : String -> String } -> { n : Int, s : String }
+completed context =
+    let
+        tag =
+            tagged context
+
+        next =
+            { tag = tag 1, none = Nothing }
+    in
+    { n = Maybe.withDefault 0 next.none, s = Maybe.withDefault "" next.none }
