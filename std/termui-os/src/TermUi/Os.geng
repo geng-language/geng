@@ -1,0 +1,91 @@
+module TermUi.Os exposing (element)
+
+{-| Run a `TermUi` program on the native terminal.
+
+Making a permission is the application's (D258), so `main` makes the
+terminal's and hands over standard input's handle:
+
+    main : Task Never {}
+    main =
+        Os.Terminal.initialize
+            |> Task.andThen
+                (\terminal ->
+                    when terminal is
+                        Just permission ->
+                            Os.File.initialize
+                                |> Task.andThen Os.File.standardInput
+                                |> Task.andThen (\input -> TermUi.Os.element { terminal = permission, input = input } program)
+                                |> Task.andThen (\answer -> Console.write (answer ++ "\n"))
+
+                        Nothing ->
+                            Console.writeErr "not a terminal\n"
+                )
+
+@docs element
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict
+import Os.Env
+import Os.File
+import Os.Terminal
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import TermUi exposing (Program)
+import TermUi.Loop as Loop
+import UInt8
+
+
+{-| Run the program until its `done` answers, with the terminal raw, and
+answer what `done` gave, with the terminal put back. A terminal that will
+not be made raw ends the program with status 1, saying why. -}
+element : { terminal : Os.Terminal.Permission, input : Os.File.Handle } -> Program model msg answer -> Task Never answer
+element given program =
+    Loop.run (device given) program
+
+
+device : { terminal : Os.Terminal.Permission, input : Os.File.Handle } -> Loop.Device e
+device given =
+    { makeRaw =
+        Os.Terminal.makeRaw given.terminal
+            |> Task.onError (\_ -> Console.writeErr "TermUi: the terminal cannot be made raw\n" |> Task.andThen (\_ -> Os.Env.exitWithCode (UInt8.fromInt 1)))
+    , restore = Os.Terminal.restore given.terminal
+    , setRestoreBytes = \bytes -> Os.Terminal.setRestoreBytes given.terminal (Bytes.fromString bytes)
+    , size = Os.Terminal.size given.terminal
+    , listen =
+        \source toInput toResized ->
+            Os.Terminal.onResize given.terminal source toResized
+                |> Task.map (\_ -> {})
+                |> Task.onError (\_ -> Task.succeed {})
+                |> Task.andThen (\_ -> Process.spawn (readInput given.input source toInput))
+                |> Task.map (\_ -> {})
+    , write = Console.write
+    , suspend = Os.Terminal.suspend given.terminal
+    , exit = \code -> Os.Env.exitWithCode (UInt8.fromInt code)
+    , underTmux = Os.Env.getEnvironmentVariables |> Task.map (\vars -> Maybe.withDefault "" (Dict.get "TMUX" vars) /= "")
+    }
+
+
+{-| Read standard input until it ends, each piece into the source. -}
+readInput : Os.File.Handle -> Source e -> (Bytes -> e) -> Task Never {}
+readInput input source toInput =
+    Os.File.read input
+        |> Task.map Just
+        |> Task.onError (\_ -> Task.succeed Nothing)
+        |> Task.andThen
+            (\read ->
+                when read is
+                    Just bytes ->
+                        if Bytes.isEmpty bytes then
+                            Task.succeed {}
+
+                        else
+                            Source.emit source (toInput bytes)
+                                |> Task.andThen (\_ -> readInput input source toInput)
+
+                    Nothing ->
+                        Task.succeed {}
+            )

@@ -35,10 +35,11 @@ backup_remote="gilramir"
 # whose pages document it, and packages.geng-lang.org, the standard library's
 # documentation; `scripts/pull.sh` pulls the same list.
 # This repository's branches beside the one checked out, pushed by name: the
-# 0.1.x releases' `0.1_fixes` (`releasing.md` §RL23 on that branch, Dgmk113),
-# and `terminal` (`m4-terminal.md`). A branch is listed here rather than every
-# local branch pushed, so that a scratch branch never goes out by accident.
-branches=("0.1_fixes" "terminal")
+# 0.1.x releases' `0.1_fixes` (`releasing.md` §RL23 on that branch, Dgmk113).
+# `terminal` was one until it went into `main` (`m4-terminal.md` §TU44). A
+# branch is listed here rather than every local branch pushed, so that a
+# scratch branch never goes out by accident.
+branches=("0.1_fixes")
 
 siblings=("$HOME/prj/puritty" "$HOME/prj/story-point-saloon" "$HOME/prj/ohnotype" "$HOME/prj/geng-language.github.io" "$HOME/prj/packages.geng-lang.org")
 
@@ -161,9 +162,12 @@ while IFS=$'\t' read -r slug commit backup branch; do
     git -C "$dir" show-ref --verify --quiet refs/heads/$branch \
         || { printf '  %-30s no %s branch\n' "$owner/$repo" "$branch"; continue; }
 
-    # A checkout whose geng is still the pinned fork point has nothing of its
-    # own to lose, so it needs no backup remote and is not a gap.
-    if [ "$(git -C "$dir" rev-list --count "$commit..$branch")" = "0" ]; then
+    # A fork whose geng is still the pinned fork point has nothing of its own
+    # to lose, so it needs no backup remote and is not a gap. A repository the
+    # user owns is asked instead, since its pin can be a commit made here and
+    # never pushed: terminal's first commit was (m4-terminal.md, Dgmk115).
+    if { [ "$owner" = "gren-lang" ] || [ -n "$backup" ]; } \
+        && [ "$(git -C "$dir" rev-list --count "$commit..$branch")" = "0" ]; then
         printf '  %-30s nothing on %s\n' "$owner/$repo" "$branch"
         skipped=$((skipped + 1))
         continue

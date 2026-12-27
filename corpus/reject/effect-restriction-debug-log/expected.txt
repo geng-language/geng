@@ -1,0 +1,28 @@
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 2nd argument to `withDefault` is not what I expect:
+
+15|     , { name = "at String", value = Maybe.withDefault "two" none }
+                                                                ^^^^
+This `none` value is a:
+
+    Maybe Int
+
+But `withDefault` needs the 2nd argument to be:
+
+    Maybe String
+
+Hint: I always figure out the argument types from left to right. If an argument
+is acceptable, I assume it is “correct” and move on. So the problem may actually
+be in one of the previous arguments!
+
+Hint: Want to convert an Int into a String? Use the String.fromInt function!
+
+Hint: `none` has one type, whatever its uses want: its definition may write in
+place a value from outside it, or log, and a definition that may is not
+polymorphic, so that it happens once. If you meant to use it at two types,
+define the part that writes or logs on its own, or make `none` a function. Read
+`geng help hint effect-restriction` for more.
+
+
+Detected problems in 1 module.

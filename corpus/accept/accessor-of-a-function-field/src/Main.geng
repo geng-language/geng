@@ -1,0 +1,63 @@
+module Main exposing (main)
+
+{-| Accessors of fields that are functions. Core's arrows flatten a curried
+one, so `.f` at `{ f : Int -> Int } -> Int -> Int` takes two arguments, and
+0.1.0's lowering stopped on any accessor that took more than one
+(`releasing.md` RL23). Found as `|> .gen` in `internal/front`.
+-}
+
+import Console
+import Task exposing (Task)
+
+
+apply : { f : Int -> Int } -> Int -> Int
+apply =
+    .f
+
+
+combine : { op : Int -> Int -> Int } -> Int -> Int -> Int
+combine =
+    .op
+
+
+type alias Rules =
+    { gen : Int -> { low : Int, high : Int }, name : String }
+
+
+range : Rules -> Int -> { low : Int, high : Int }
+range rules =
+    rules |> .gen
+
+
+extensible : { r | step : Int -> Int } -> Int -> Int
+extensible =
+    .step
+
+
+around : Rules
+around =
+    { gen = \n -> { low = n - 1, high = n + 1 }, name = "around" }
+
+
+main : Task Never {}
+main =
+    let
+        r =
+            range around 10
+
+        fields =
+            Array.map .f [ { f = \x -> x * 2 }, { f = \x -> x + 100 } ]
+
+        applied =
+            Array.map (\g -> g 5) fields
+    in
+    Console.write
+        (String.join "\n"
+            [ String.fromInt (apply { f = \x -> x + 1 } 2)
+            , String.fromInt (combine { op = \a b -> a * 10 + b } 4 7)
+            , around.name ++ " " ++ String.fromInt r.low ++ " " ++ String.fromInt r.high
+            , String.join " " (Array.map String.fromInt applied)
+            , String.fromInt (extensible { step = \x -> x - 3, other = "unused" } 10)
+            ]
+            ++ "\n"
+        )

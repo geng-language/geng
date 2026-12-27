@@ -549,14 +549,81 @@ static BOOL read_console(HANDLE handle, uint8_t *into, DWORD *n) {
     return ok;
 }
 
+/* A raw console's input (`Os.Terminal.makeRaw`, m4-terminal.md §TU18), read
+ * as the libraries read it (§TU16.4): `INPUT_RECORD`s, since `ReadConsoleW`
+ * drops the size events. With `ENABLE_VIRTUAL_TERMINAL_INPUT` each key-down
+ * record's `uChar` is one UTF-16 unit of what a Unix terminal would send,
+ * repeated `wRepeatCount` times; Ctrl-C is the unit 03 and Ctrl-Z 1A, and
+ * neither ends anything. A size record is handed to `Os.Terminal.onResize`'s
+ * listeners (`geng_os_signal_resized`) and read past. Records that give no
+ * unit (key-up, focus, menu, mouse) are read past too, and the read waits for
+ * one that does. The held high surrogate is `read_console`'s. */
+static BOOL read_console_raw(HANDLE handle, uint8_t *into, DWORD *n) {
+    enum { ROOM = CHUNK / 3, RECORDS = 128 };
+    wchar_t *wide = malloc(ROOM * sizeof *wide);
+    INPUT_RECORD *records = malloc(RECORDS * sizeof *records);
+    if (wide == NULL || records == NULL) {
+        free(wide);
+        free(records);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    BOOL ok = TRUE;
+    DWORD at = 0;
+    AcquireSRWLockExclusive(&console_lock);
+    if (console_held != 0) {
+        wide[at++] = console_held;
+        console_held = 0;
+    }
+    while (ok) {
+        /* At most what the units left could take, a record repeating none. */
+        DWORD most = ROOM - at < RECORDS ? ROOM - at : RECORDS;
+        DWORD got = 0;
+        if (!ReadConsoleInputW(handle, records, most, &got)) {
+            ok = FALSE;
+            break;
+        }
+        for (DWORD i = 0; i < got; i++) {
+            INPUT_RECORD *r = &records[i];
+            if (r->EventType == WINDOW_BUFFER_SIZE_EVENT) {
+                geng_os_signal_resized();
+                continue;
+            }
+            if (r->EventType != KEY_EVENT || !r->Event.KeyEvent.bKeyDown) continue;
+            wchar_t unit = r->Event.KeyEvent.uChar.UnicodeChar;
+            if (unit == 0) continue;
+            WORD times = r->Event.KeyEvent.wRepeatCount > 0 ? r->Event.KeyEvent.wRepeatCount : 1;
+            for (WORD k = 0; k < times && at < ROOM; k++) wide[at++] = unit;
+        }
+        if (at > 0 && IS_HIGH_SURROGATE(wide[at - 1])) console_held = wide[--at];
+        if (at > 0) break;
+    }
+    ReleaseSRWLockExclusive(&console_lock);
+    DWORD error = GetLastError();
+    int bytes = 0;
+    if (ok && at > 0) {
+        bytes = WideCharToMultiByte(CP_UTF8, 0, wide, (int) at, (char *) into, CHUNK, NULL, NULL);
+        if (bytes == 0) {
+            ok = FALSE;
+            error = GetLastError();
+        }
+    }
+    free(wide);
+    free(records);
+    *n = (DWORD) bytes;
+    if (!ok) SetLastError(error);
+    return ok;
+}
+
 /* A standard handle's read, on a thread of its own: blocking, then posted. */
 static void *read_on_thread(void *arg) {
     thread_read *t = arg;
     DWORD n = 0;
     DWORD mode;
-    BOOL ok = GetConsoleMode(t->handle, &mode)
-        ? read_console(t->handle, geng_overlapped_buffer(t->op), &n)
-        : ReadFile(t->handle, geng_overlapped_buffer(t->op), CHUNK, &n, NULL);
+    BOOL ok = !GetConsoleMode(t->handle, &mode)
+        ? ReadFile(t->handle, geng_overlapped_buffer(t->op), CHUNK, &n, NULL)
+        : geng_os_terminal_raw() ? read_console_raw(t->handle, geng_overlapped_buffer(t->op), &n)
+                                 : read_console(t->handle, geng_overlapped_buffer(t->op), &n);
     geng_overlapped_post(t->op, n, ok ? 0 : GetLastError());
     free(t);
     return NULL;

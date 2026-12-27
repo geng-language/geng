@@ -1,0 +1,226 @@
+module Beam.Terminal exposing
+    ( Listener
+    , Permission
+    , Size
+    , initialize
+    , makeRaw
+    , onInput
+    , onResize
+    , restore
+    , setRestoreBytes
+    , size
+    , stop
+    , suspend
+    )
+
+{-| The program's own terminal, made raw for a program that reads every key as
+it is typed, and put back as it was: `Os.Terminal`'s twin on the BEAM.
+
+The restore bytes the program last gave
+[`setRestoreBytes`](#setRestoreBytes) are written to standard output, and a
+raw terminal's modes are put back as [`makeRaw`](#makeRaw) found them, when
+`main` completes, when [`Beam.exit`](Beam#exit) or
+[`Beam.exitWithCode`](Beam#exitWithCode) ends it, when it crashes, and at
+`SIGTERM`, which then ends the program as it always does. While the terminal
+is raw, `SIGHUP` and `SIGQUIT` do the same, and then end it by the signal, as
+their defaults would. The modes are put back by the BEAM itself at every other ending,
+`SIGKILL` included, but the restore bytes are not written then. When the
+terminal has gone, closed or its connection dropped, nothing is written to it,
+and the `SIGHUP` that comes with it ends the program.
+
+`SIGINT` is the BEAM's own: on a terminal that is not raw, Ctrl-C ends an
+escript and opens `erl`'s `BREAK` menu, and nothing here changes that.
+
+The restore bytes are whatever undoes what the program turned on, such as the
+alternate screen, mouse reporting or the keyboard protocol: this module writes
+them as they are, and does not know what they mean.
+
+A raw terminal needs Erlang/OTP 28 or later, whose `shell:start_interactive`
+makes one; [`makeRaw`](#makeRaw) fails, saying so, on an older one.
+
+@docs Permission, initialize, Size, size
+@docs makeRaw, restore, setRestoreBytes
+@docs Listener, onInput, onResize, stop
+@docs suspend
+
+-}
+
+import Bytes exposing (Bytes)
+import Extern
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| The right to change the terminal's modes, which are the whole program's, so
+a package may not change them without being handed this.
+-}
+type Permission
+    = Permission
+
+
+{-| `Just` the permission when both standard input and standard output are a
+terminal, and `Nothing` otherwise, as when either is redirected to a file or a
+pipe. Only the application may call this, not a package it depends on.
+-}
+@capability
+initialize : Task x (Maybe Permission)
+initialize =
+    isTerminalExtern
+        |> Task.map
+            (\answer ->
+                if answer == 1 then
+                    Just Permission
+
+                else
+                    Nothing
+            )
+
+
+{-| A terminal's size, in character cells.
+-}
+type alias Size =
+    { columns : Int
+    , rows : Int
+    }
+
+
+{-| The terminal's size now.
+-}
+size : Permission -> Task x Size
+size _ =
+    sizeExtern |> Task.map unpack
+
+
+unpack : Int -> Size
+unpack packed =
+    { columns = packed // 65536, rows = modBy 65536 packed }
+
+
+{-| Makes the terminal raw: each byte typed is read as it is typed, nothing is
+echoed, and Ctrl-C, Ctrl-Z and Ctrl-\\ are bytes the program reads rather than
+signals. Output is written as it is, so a new line is `"\r\n"`.
+
+Every ending puts back the modes the terminal had when the program started,
+which OTP keeps; calling this again changes nothing. It fails, with the reason,
+on Erlang/OTP 27 and older, which cannot make a terminal raw, and when OTP
+will not. Where the system has no `/proc/<pid>/fd`, as on macOS, Ctrl-C,
+Ctrl-Z and Ctrl-\\ stay signals.
+
+-}
+makeRaw : Permission -> Task String {}
+makeRaw _ =
+    makeRawExtern
+
+
+{-| Puts the terminal's modes back as [`makeRaw`](#makeRaw) found them. The
+restore bytes are not written: the program writes what it wants then. A
+terminal that is not raw is left as it is.
+-}
+restore : Permission -> Task x {}
+restore _ =
+    restoreExtern
+
+
+{-| The bytes to write at every ending, to undo what the program has turned
+on, in place of what was given before. `Bytes.empty` writes nothing. They are
+written at every ending this module names, raw or not, but `SIGHUP` and
+`SIGQUIT`, which are the program's own while the terminal is not raw.
+-}
+setRestoreBytes : Permission -> Bytes -> Task x {}
+setRestoreBytes _ bytes =
+    setRestoreBytesExtern bytes
+
+
+{-| Something that emits until it is stopped.
+-}
+type Listener
+    = Listener Extern.Handle
+
+
+{-| Emits, into the source, what is typed, the bytes as they arrive, until
+standard input ends, the listener is stopped or the source is closed. On a raw
+terminal each key arrives as it is typed; a key that sends several bytes, as
+an arrow does, may arrive as one piece or several.
+
+OTP decodes what is typed as UTF-8, since a Geng program's standard input is
+`unicode`: a key's escape sequence and UTF-8 text arrive as they were typed,
+but a piece that is not all UTF-8 arrives decoded as Latin-1 and written as
+UTF-8, every byte of it: `FF FE` and a UTF-8 `é`, `C3 A9`, arriving together
+are `C3 BF C3 BE C3 83 C2 A9`.
+-}
+onInput : Permission -> Source msg -> (Bytes -> msg) -> Task x Listener
+onInput _ events toMsg =
+    listenInputExtern events toMsg
+        |> Task.map Listener
+
+
+{-| Emits, into the source, the terminal's size each time it changes
+(`SIGWINCH`), until the listener is stopped or the source is closed. Changes
+that come close together may arrive as one, which has the size after the
+last.
+-}
+onResize : Permission -> Source msg -> (Size -> msg) -> Task x Listener
+onResize _ events toMsg =
+    listenResizeExtern events (\packed -> toMsg (unpack packed))
+        |> Task.map Listener
+
+
+{-| Stops a listener. Stopping one twice is not an error.
+-}
+stop : Listener -> Task x {}
+stop (Listener handle) =
+    stopExtern handle
+
+
+{-| Stops the program as Ctrl-Z would on a terminal that is not raw: the
+restore bytes are written and the terminal's modes put back first, and when
+the program is continued (`SIGCONT`, as a shell's `fg` sends) the terminal is
+made raw again if it was, and this answers. The program then writes again
+whatever its restore bytes undid, and draws its screen again.
+
+A `SIGTSTP` sent to the program while its terminal is raw stops it the same
+way, but the program is not told when it is continued.
+
+-}
+suspend : Permission -> Task x {}
+suspend _ =
+    suspendExtern
+
+
+-- EXTERNS
+
+
+@extern(erlang, "geng_beam_terminal", "is_terminal")
+isTerminalExtern : Task x Int
+
+
+@extern(erlang, "geng_beam_terminal", "size")
+sizeExtern : Task x Int
+
+
+@extern(erlang, "geng_beam_terminal", "make_raw")
+makeRawExtern : Task String {}
+
+
+@extern(erlang, "geng_beam_terminal", "restore")
+restoreExtern : Task x {}
+
+
+@extern(erlang, "geng_beam_terminal", "set_restore_bytes")
+setRestoreBytesExtern : Bytes -> Task x {}
+
+
+@extern(erlang, "geng_beam_terminal", "listen_input")
+listenInputExtern : Source msg -> (Bytes -> msg) -> Task x Extern.Handle
+
+
+@extern(erlang, "geng_beam_terminal", "listen_resize")
+listenResizeExtern : Source msg -> (Int -> msg) -> Task x Extern.Handle
+
+
+@extern(erlang, "geng_beam_terminal", "stop")
+stopExtern : Extern.Handle -> Task x {}
+
+
+@extern(erlang, "geng_beam_terminal", "suspend")
+suspendExtern : Task x {}

@@ -1,0 +1,796 @@
+module Test.Write exposing (suites)
+
+{-| What `Ansi.Style`, `Ansi.Cursor`, `Ansi.Edit`, `Ansi.Mode` and `Ansi.Osc`
+write, fed to puritty's terminal core and read back from it (geng-lang
+`docs/m4-terminal.md` §TU21): the style of the cells written after it, the
+cursor, the screen's text, the modes as DECRQM answers them, the keys it
+then sends, and the title, links, clipboard and notifications it keeps.
+
+A style is drawn at random as a `Spec`, which says it the way vt's dump
+does, so the test knows what vt must show without asking `Ansi.Style`.
+-}
+
+import Ansi.Cursor as Cursor
+import Ansi.Decode as Decode
+import Ansi.Edit as Edit exposing (Erase(..))
+import Ansi.Event exposing (Event(..), Key(..))
+import Ansi.Mode as Mode exposing (Mode(..), ModifyOtherKeys(..))
+import Ansi.Osc as Osc
+import Ansi.Style as Style exposing (Style, Underline(..))
+import Bitwise
+import Bytes exposing (Bytes)
+import Dict
+import Expect
+import Random
+import Test exposing (Test, pure)
+import UInt32
+import Vt
+import Vt.KeyTables as KeyTables
+import Vt.Keys as Keys
+
+
+suites : Array Test.Suite
+suites =
+    [ suite "Ansi.Style, read back from vt" styleTests
+    , suite "Ansi.Cursor and Ansi.Edit, read back from vt" screenTests
+    , suite "Ansi.Mode, read back from vt" modeTests
+    , suite "Ansi.Osc, read back from vt" oscTests
+    ]
+
+
+suite : String -> Array (Test {}) -> Test.Suite
+suite name tests =
+    Test.suite
+        { name = name
+        , setUpSuite = Test.noSuiteFixture
+        , tearDownSuite = Test.noTearDown
+        , setUp = Test.noFixture
+        , tearDown = Test.noTearDown
+        , tests = tests
+        }
+
+
+-- A TERMINAL
+
+
+term : Int -> Int -> Vt.Term
+term cols rows =
+    Vt.new
+        { cols = cols
+        , rows = rows
+        , scrollbackBytes = Vt.scrollbackBytesFor { cols = cols, rows = 100 }
+        , pageRows = Vt.defaultPageRows
+        , checksums = False
+        , cellWidth = 0
+        , cellHeight = 0
+        }
+
+
+feed : String -> (taken t : Vt.Term) -> Vt.Term
+feed text t =
+    Vt.feed (Bytes.fromString text) t
+
+
+fed : String -> Vt.Term
+fed text =
+    feed text (term 20 4)
+
+
+{-| The dump's lines for row 0: its text and its runs of style. -}
+rowZero : Vt.Term -> Array String
+rowZero t =
+    String.split "\n" (Vt.dump t)
+        |> Array.dropFirst 3
+        |> takeRow
+
+
+takeRow : Array String -> Array String
+takeRow lines =
+    when Array.first lines is
+        Just first ->
+            Array.pushFirst first (runs (Array.dropFirst 1 lines) [])
+
+        Nothing ->
+            []
+
+
+{-| The run lines at the front, up to the next row's. -}
+runs : Array String -> Array String -> Array String
+runs lines acc =
+    when Array.first lines is
+        Just line ->
+            if String.startsWith "  " line then
+                runs (Array.dropFirst 1 lines) (Array.pushLast line acc)
+
+            else
+                acc
+
+        Nothing ->
+            acc
+
+
+{-| The screen's rows, from its top: past what has scrolled into the
+scrollback. -}
+texts : Vt.Term -> Array String
+texts t =
+    (Vt.rowTexts (Vt.rowsPushed t) t.rows t).texts
+
+
+shapeOf : Vt.Term -> { kind : Int, blinks : Maybe Bool }
+shapeOf t =
+    { kind = t.cursorShape, blinks = Dict.get 12 t.modes }
+
+
+-- STYLES, AS SPECS
+
+
+{-| A style as vt's dump says it: each colour -1 for the default, 0 to 255
+for the palette, and 256 + 0xRRGGBB for one of its own; the flags in vt's
+bits; the underline as `4:n`'s n. -}
+type alias Spec =
+    { fg : Int, bg : Int, ulc : Int, flags : Int, ul : Int }
+
+
+toColor : Int -> Style.Color
+toColor c =
+    if c < 0 then
+        Style.colorDefault
+
+    else if c <= 255 then
+        Style.palette c
+
+    else
+        let
+            v =
+                c - 256
+
+            r =
+                Bitwise.shiftRightZfBy 16 v
+
+            g =
+                Bitwise.and 255 (Bitwise.shiftRightZfBy 8 v)
+
+            b =
+                Bitwise.and 255 v
+        in
+        if 0 <= r && r <= 255 && 0 <= g && g <= 255 && 0 <= b && b <= 255 then
+            Style.rgb r g b
+
+        else
+            Style.colorDefault
+
+
+has : Int -> Spec -> Bool
+has bit spec =
+    Bitwise.and bit spec.flags /= 0
+
+
+toStyle : Spec -> Style
+toStyle spec =
+    { foreground = toColor spec.fg
+    , background = toColor spec.bg
+    , underlineColor = toColor spec.ulc
+    , bold = has 1 spec
+    , faint = has 2 spec
+    , italic = has 4 spec
+    , underline =
+        when spec.ul is
+            1 ->
+                Single
+
+            2 ->
+                Double
+
+            3 ->
+                Curly
+
+            4 ->
+                Dotted
+
+            5 ->
+                Dashed
+
+            _ ->
+                NoUnderline
+    , blink = has 8 spec
+    , inverse = has 16 spec
+    , invisible = has 32 spec
+    , strike = has 64 spec
+    , overline = has 128 spec
+    }
+
+
+{-| What vt's dump writes after a run's columns for the style. -}
+dumpText : Spec -> String
+dumpText spec =
+    let
+        color name c =
+            if c < 0 then
+                ""
+
+            else if c <= 255 then
+                " " ++ name ++ "=" ++ String.fromInt c
+
+            else
+                " " ++ name ++ "=#" ++ hex6 (c - 256)
+
+        on bit text =
+            if has bit spec then
+                text
+
+            else
+                ""
+    in
+    color "fg" spec.fg
+        ++ color "bg" spec.bg
+        ++ on 1 " bold"
+        ++ on 2 " faint"
+        ++ on 4 " italic"
+        ++ (if spec.ul == 0 then
+                ""
+
+            else
+                " ul=" ++ String.fromInt spec.ul
+           )
+        ++ color "ulc" spec.ulc
+        ++ on 8 " blink"
+        ++ on 16 " inverse"
+        ++ on 32 " invisible"
+        ++ on 64 " strike"
+        ++ on 128 " overline"
+
+
+hex6 : Int -> String
+hex6 v =
+    String.join "" (Array.map (\k -> hexDigit (Bitwise.and 15 (Bitwise.shiftRightZfBy (20 - 4 * k) v))) (Array.range 0 5))
+
+
+hexDigit : Int -> String
+hexDigit n =
+    String.slice n (n + 1) "0123456789abcdef"
+
+
+plainSpec : Spec
+plainSpec =
+    { fg = -1, bg = -1, ulc = -1, flags = 0, ul = 0 }
+
+
+{-| A colour from a random number: the default, one of the sixteen, one of
+the 256, or one of its own, a quarter each. -}
+colorOf : Int -> Int
+colorOf x =
+    when modBy 4 x is
+        0 ->
+            -1
+
+        1 ->
+            modBy 16 (x // 4)
+
+        2 ->
+            modBy 256 (x // 4)
+
+        _ ->
+            256 + modBy 16777216 (x // 4)
+
+
+specOf : Array Int -> Spec
+specOf xs =
+    let
+        at i =
+            Maybe.withDefault 0 (Array.get i xs)
+    in
+    { fg = colorOf (at 0), bg = colorOf (at 1), ulc = colorOf (at 2), flags = modBy 256 (at 3), ul = modBy 6 (at 4) }
+
+
+{-| `count` specs from a seed. Half of them share most of their parts with
+the one before, as a redraw's neighbouring cells do. -}
+specs : Int -> Int -> Array Spec
+specs count seed =
+    let
+        drawn =
+            (Random.step (Random.array (count * 6) (Random.int 0 1073741823)) (Random.initialSeed (UInt32.fromIntWrap seed))).value
+
+        fresh i =
+            specOf (Array.slice (i * 6) (i * 6 + 5) drawn)
+
+        go i acc =
+            if i >= count then
+                acc
+
+            else
+                let
+                    s =
+                        fresh i
+
+                    near =
+                        when Array.last acc is
+                            Just prev ->
+                                if modBy 2 (Maybe.withDefault 0 (Array.get (i * 6 + 5) drawn)) == 0 then
+                                    { prev | flags = Bitwise.xor prev.flags (Bitwise.shiftLeftBy (modBy 8 s.flags) 1) }
+
+                                else
+                                    s
+
+                            Nothing ->
+                                s
+                in
+                go (i + 1) (Array.pushLast near acc)
+    in
+    go 0 []
+
+
+styleTests : Array (Test {})
+styleTests =
+    [ pure "each attribute alone is what vt shows" <| \_ ->
+        let
+            singles =
+                Array.map (\bit -> { plainSpec | flags = bit }) [ 1, 2, 4, 8, 16, 32, 64, 128 ]
+                    ++ Array.map (\ul -> { plainSpec | ul = ul }) [ 1, 2, 3, 4, 5 ]
+                    ++ Array.map (\c -> { plainSpec | fg = c }) [ 0, 7, 8, 15, 16, 255, 256, 256 + 0x123456 ]
+                    ++ Array.map (\c -> { plainSpec | bg = c }) [ 0, 7, 8, 15, 16, 255, 256 + 0xFFFFFF ]
+                    ++ Array.map (\c -> { plainSpec | ulc = c }) [ 0, 9, 200, 256 + 0x0000FF ]
+        in
+        Expect.equal (Array.map shown singles) (Array.map (\s -> [ "0 |x|", "  0-0" ++ dumpText s ]) singles)
+    , pure "a random style, written whole, is what vt shows, for 400" <| \_ ->
+        let
+            drawn =
+                specs 400 7
+
+            wrong =
+                Array.keepIf (\s -> shown s /= expectedShown s) drawn
+        in
+        Expect.equal [] (Array.map dumpText (Array.takeFirst 3 wrong))
+    , pure "the change from each random style to the next gives what writing the next whole gives, and is no longer" <| \_ ->
+        let
+            drawn =
+                specs 600 11
+
+            pairs =
+                Array.map2 (\a b -> { from = a, to = b }) drawn (Array.dropFirst 1 drawn)
+
+            wrong =
+                Array.keepIf
+                    (\p ->
+                        let
+                            from =
+                                toStyle p.from
+
+                            to =
+                                toStyle p.to
+
+                            changed =
+                                fed (Style.sgr from ++ "x" ++ Style.change from to ++ "y")
+
+                            whole =
+                                fed (Style.sgr from ++ "x" ++ Style.sgr to ++ "y")
+                        in
+                        Vt.dump changed /= Vt.dump whole || String.count (Style.change from to) > String.count (Style.sgr to)
+                    )
+                    pairs
+        in
+        Expect.equal { wrong = [], pairs = 599 } { wrong = Array.map (\p -> dumpText p.from ++ " ->" ++ dumpText p.to) (Array.takeFirst 3 wrong), pairs = Array.length pairs }
+    , pure "no change between a style and itself" <| \_ ->
+        Expect.equal [] (Array.keepIf (\s -> Style.change (toStyle s) (toStyle s) /= "") (specs 100 3))
+    , pure "bold off with faint kept is 22 and 2 again, since 22 turns both off" <| \_ ->
+        let
+            both =
+                toStyle { plainSpec | flags = 7, fg = 256 + 0x102030 }
+
+            faint =
+                toStyle { plainSpec | flags = 6, fg = 256 + 0x102030 }
+        in
+        Expect.equal
+            { written = "\u{001B}[22;2m", shown = [ "0 |xy|", "  0-0 fg=#102030 bold faint italic", "  1-1 fg=#102030 faint italic" ] }
+            { written = Style.change both faint, shown = rowZero (fed (Style.sgr both ++ "x" ++ Style.change both faint ++ "y")) }
+    , pure "the fullest style, 26 parameters, is several SGRs of at most 16, and vt takes it" <| \_ ->
+        let
+            fullest =
+                { fg = 256 + 0xC716F9, bg = 256 + 0xCE9D33, ulc = 256 + 0x14F150, flags = 255, ul = 3 }
+
+            written =
+                Style.sgr (toStyle fullest)
+
+            sizes =
+                String.split "\u{001B}[" written
+                    |> Array.dropFirst 1
+                    |> Array.map (\q -> 1 + String.count (String.keepIf (\c -> c == ';' || c == ':') q))
+        in
+        Expect.equal { sizes = [ 16, 10 ], shown = expectedShown fullest } { sizes = sizes, shown = shown fullest }
+    , pure "double underline is 4:2, never 21, which alacritty reads as bold off" <| \_ ->
+        Expect.equal "\u{001B}[0;4:2m" (Style.sgr (toStyle { plainSpec | ul = 2 }))
+    , pure "a reset and the whole style when that is shorter than the changes" <| \_ ->
+        let
+            many =
+                toStyle { plainSpec | flags = 255, ul = 3 }
+
+            red =
+                toStyle { plainSpec | fg = 1 }
+        in
+        Expect.equal "\u{001B}[0;31m" (Style.change many red)
+    , pure "styled text leaves the terminal plain after it" <| \_ ->
+        Expect.equal [ "0 |abc|", "  1-1 fg=1 bold" ] (rowZero (fed ("a" ++ Style.styled (toStyle { plainSpec | fg = 1, flags = 1 }) "b" ++ "c")))
+    ]
+
+
+shown : Spec -> Array String
+shown spec =
+    rowZero (fed (Style.sgr (toStyle spec) ++ "x"))
+
+
+expectedShown : Spec -> Array String
+expectedShown spec =
+    if spec == plainSpec then
+        [ "0 |x|" ]
+
+    else
+        [ "0 |x|", "  0-0" ++ dumpText spec ]
+
+
+-- THE CURSOR AND THE SCREEN
+
+
+cursor : Vt.Term -> { x : Int, y : Int }
+cursor t =
+    let
+        c =
+            Vt.cursorOf t
+    in
+    { x = c.x, y = c.y }
+
+
+{-| Three rows of ten, each a digit and nine letters, and the cursor at
+`row`, `column`. -}
+filled : { row : Int, column : Int } -> Vt.Term
+filled at =
+    term 10 3
+        |> feed ("0abcdefghi" ++ Cursor.moveTo { row = 1, column = 0 } ++ "1abcdefghi" ++ Cursor.moveTo { row = 2, column = 0 } ++ "2abcdefghi")
+        |> feed (Cursor.moveTo at)
+
+
+edited : { row : Int, column : Int } -> String -> Array String
+edited at sequence =
+    texts (feed sequence (filled at))
+
+
+screenTests : Array (Test {})
+screenTests =
+    [ pure "moveTo counts from 0, and the top left is ESC [ H" <| \_ ->
+        Expect.equal
+            { places = [ { x = 3, y = 2 }, { x = 0, y = 0 }, { x = 9, y = 3 } ], home = "\u{001B}[H" }
+            { places =
+                [ cursor (fed (Cursor.moveTo { row = 2, column = 3 }))
+                , cursor (fed (Cursor.moveTo { row = 2, column = 3 } ++ Cursor.moveTo { row = 0, column = 0 }))
+                , cursor (feed (Cursor.moveTo { row = 50, column = 9 }) (term 10 4))
+                ]
+            , home = Cursor.moveTo { row = 0, column = 0 }
+            }
+    , pure "up, down, forward, back and column move as far as they say" <| \_ ->
+        let
+            from =
+                Cursor.moveTo { row = 2, column = 5 }
+        in
+        Expect.equal
+            [ { x = 5, y = 1 }, { x = 5, y = 3 }, { x = 8, y = 2 }, { x = 1, y = 2 }, { x = 7, y = 2 }, { x = 5, y = 0 }, { x = 5, y = 2 } ]
+            (Array.map (\s -> cursor (fed (from ++ s)))
+                [ Cursor.up 1, Cursor.down 1, Cursor.forward 3, Cursor.back 4, Cursor.column 7, Cursor.up 9, Cursor.up 0 ++ Cursor.down 0 ++ Cursor.forward 0 ++ Cursor.back -2 ]
+            )
+    , pure "a move of 0 writes nothing, since the terminal reads 0 as 1" <| \_ ->
+        Expect.equal [ "", "", "", "" ] [ Cursor.up 0, Cursor.down 0, Cursor.forward 0, Cursor.back 0 ]
+    , pure "restore goes back to where save was" <| \_ ->
+        Expect.equal { x = 4, y = 1 } (cursor (fed (Cursor.moveTo { row = 1, column = 4 } ++ Cursor.save ++ Cursor.moveTo { row = 3, column = 0 } ++ Cursor.restore)))
+    , pure "hide and show" <| \_ ->
+        Expect.equal [ False, True ] [ (Vt.cursorOf (fed Cursor.hide)).visible, (Vt.cursorOf (fed (Cursor.hide ++ Cursor.show))).visible ]
+    , pure "the cursor's shapes are DECSCUSR's numbers" <| \_ ->
+        -- vt keeps the shape's kind, 1, 3 or 5, and whether it blinks as
+        -- mode 12; 0 is the terminal's own, a steady block in vt
+        Expect.equal
+            [ { kind = 1, blinks = Just False }
+            , { kind = 1, blinks = Just True }
+            , { kind = 1, blinks = Just False }
+            , { kind = 3, blinks = Just True }
+            , { kind = 3, blinks = Just False }
+            , { kind = 5, blinks = Just True }
+            , { kind = 5, blinks = Just False }
+            ]
+            (Array.map (\s -> shapeOf (fed (Cursor.shape s)))
+                [ Cursor.TerminalShape
+                , Cursor.Block { blinking = True }
+                , Cursor.Block { blinking = False }
+                , Cursor.Underscore { blinking = True }
+                , Cursor.Underscore { blinking = False }
+                , Cursor.Bar { blinking = True }
+                , Cursor.Bar { blinking = False }
+                ]
+            )
+    , pure "eraseLine to the end, to the start, and all of it" <| \_ ->
+        let
+            at =
+                { row = 1, column = 3 }
+        in
+        Expect.equal
+            [ [ "0abcdefghi", "1ab", "2abcdefghi" ], [ "0abcdefghi", "    defghi", "2abcdefghi" ], [ "0abcdefghi", "", "2abcdefghi" ] ]
+            [ edited at (Edit.eraseLine ToEnd), edited at (Edit.eraseLine ToStart), edited at (Edit.eraseLine All) ]
+    , pure "eraseScreen to the end, to the start, and all of it" <| \_ ->
+        let
+            at =
+                { row = 1, column = 3 }
+        in
+        Expect.equal
+            [ [ "0abcdefghi", "1ab", "" ], [ "", "    defghi", "2abcdefghi" ], [ "", "", "" ] ]
+            [ edited at (Edit.eraseScreen ToEnd), edited at (Edit.eraseScreen ToStart), edited at (Edit.eraseScreen All) ]
+    , pure "erase, insert and delete characters" <| \_ ->
+        let
+            at =
+                { row = 0, column = 3 }
+        in
+        Expect.equal
+            [ "0ab  efghi", "0ab  cdefg", "0abefghi", "0abdefghi" ]
+            (Array.map (\s -> Maybe.withDefault "" (Array.first (edited at s)))
+                [ Edit.eraseCharacters 2, Edit.insertCharacters 2, Edit.deleteCharacters 2, Edit.deleteCharacters 1 ]
+            )
+    , pure "insert and delete lines" <| \_ ->
+        let
+            at =
+                { row = 1, column = 0 }
+        in
+        Expect.equal
+            [ [ "0abcdefghi", "", "1abcdefghi" ], [ "0abcdefghi", "2abcdefghi", "" ] ]
+            [ edited at (Edit.insertLines 1), edited at (Edit.deleteLines 1) ]
+    , pure "scroll up and down, over the whole screen and in a region" <| \_ ->
+        let
+            at =
+                { row = 0, column = 0 }
+        in
+        Expect.equal
+            [ [ "1abcdefghi", "2abcdefghi", "" ], [ "", "0abcdefghi", "1abcdefghi" ], [ "0abcdefghi", "2abcdefghi", "" ], [ "0abcdefghi", "", "1abcdefghi" ], [ "1abcdefghi", "2abcdefghi", "" ] ]
+            [ edited at (Edit.scrollUp 1)
+            , edited at (Edit.scrollDown 1)
+            , edited at (Edit.scrollRegion { top = 1, bottom = 2 } ++ Edit.scrollUp 1)
+            , edited at (Edit.scrollRegion { top = 1, bottom = 2 } ++ Edit.scrollDown 1)
+            , edited at (Edit.scrollRegion { top = 1, bottom = 2 } ++ Edit.resetScrollRegion ++ Edit.scrollUp 1)
+            ]
+    , pure "a count of 0 writes nothing" <| \_ ->
+        Expect.equal [ "", "", "", "", "", "", "" ] [ Edit.eraseCharacters 0, Edit.insertCharacters 0, Edit.deleteCharacters 0, Edit.insertLines 0, Edit.deleteLines 0, Edit.scrollUp 0, Edit.scrollDown -1 ]
+    ]
+
+
+-- MODES
+
+
+allModes : Array Mode
+allModes =
+    [ AlternateScreen
+    , MouseClicks
+    , MouseDrags
+    , MouseMotion
+    , MouseUtf8
+    , MouseSgr
+    , MouseUrxvt
+    , MouseSgrPixels
+    , BracketedPaste
+    , FocusReports
+    , SynchronizedOutput
+    , GraphemeClusters
+    , ColorSchemeReports
+    , Autowrap
+    , CursorShown
+    , ApplicationCursorKeys
+    , BackarrowSendsBackspace
+    , MetaSendsEscape
+    ]
+
+
+{-| What vt answers DECRQM for the mode: 1 set, 2 reset, 0 not known. -}
+asked : Mode -> (taken t : Vt.Term) -> String
+asked mode t =
+    let
+        n =
+            String.fromInt (Mode.code mode)
+
+        answered =
+            Vt.takeReplies (feed ("\u{001B}[?" ++ n ++ "$p") t)
+    in
+    String.join "" (Array.map Bytes.toStringLossy answered.replies)
+        |> String.replace ("\u{001B}[?" ++ n ++ ";") ""
+        |> String.replace "$y" ""
+
+
+modeTests : Array (Test {})
+modeTests =
+    [ pure "every mode is set by set and reset by reset" <| \_ ->
+        Expect.equal
+            (Array.map (\_ -> { set = "1", reset = "2" }) allModes)
+            (Array.map (\m -> { set = asked m (fed (Mode.set [ m ])), reset = asked m (fed (Mode.set [ m ] ++ Mode.reset [ m ])) }) allModes)
+    , pure "set and reset take many modes in one sequence" <| \_ ->
+        let
+            some =
+                [ BracketedPaste, FocusReports, MouseSgr ]
+        in
+        Expect.equal
+            { written = "\u{001B}[?2004;1004;1006h", set = [ "1", "1", "1" ], reset = [ "2", "2", "2" ], none = "" }
+            { written = Mode.set some
+            , set = Array.map (\m -> asked m (fed (Mode.set some))) some
+            , reset = Array.map (\m -> asked m (fed (Mode.set some ++ Mode.reset some))) some
+            , none = Mode.set [] ++ Mode.reset []
+            }
+    , pure "synchronized sets 2026 before and resets it after" <| \_ ->
+        Expect.equal "\u{001B}[?2026hx\u{001B}[?2026l" (Mode.synchronized "x")
+    , pure "the keypad, cursor keys, DECBKM and meta, as vt then encodes keys" <| \_ ->
+        let
+            options s =
+                Vt.keyOptions (fed s)
+        in
+        Expect.equal
+            [ True, False, True, True, False ]
+            [ (options (Mode.applicationKeypad True)).keypadApplication
+            , (options (Mode.applicationKeypad True ++ Mode.applicationKeypad False)).keypadApplication
+            , (options (Mode.set [ ApplicationCursorKeys ])).cursorApplication
+            , (options (Mode.set [ BackarrowSendsBackspace ])).backarrow
+            , (options (Mode.reset [ MetaSendsEscape ])).altEscPrefix
+            ]
+    , pure "modifyOtherKeys 2 on and off" <| \_ ->
+        Expect.equal [ True, False ]
+            [ (Vt.keyOptions (fed (Mode.modifyOtherKeys ModifyAll))).modifyOtherKeys2
+            , (Vt.keyOptions (fed (Mode.modifyOtherKeys ModifyAll ++ Mode.modifyOtherKeys ModifyOff))).modifyOtherKeys2
+            ]
+    , pure "kitty's flags, each combination pushed, are what vt then encodes with, and pop gives back the last" <| \_ ->
+        Expect.equal
+            (Array.map (\f -> { pushed = Mode.kittyBits f, popped = 1 }) kittyCombinations)
+            (Array.map
+                (\f ->
+                    { pushed = (Vt.keyOptions (fed (Mode.pushKitty f))).kittyFlags
+                    , popped = (Vt.keyOptions (fed (Mode.pushKitty disambiguate ++ Mode.pushKitty f ++ Mode.popKitty 1))).kittyFlags
+                    }
+                )
+                kittyCombinations
+            )
+    , pure "each kitty flag is the protocol's: what vt then sends for a, Escape, a release and shift+a" <| \_ ->
+        let
+            sent f event =
+                Keys.encode (Vt.keyOptions (fed (Mode.pushKitty f))) event
+
+            a =
+                { escapeKey | key = KeyTables.keyKeyA, text = "a", unshifted = 0x61 }
+
+            released =
+                { escapeKey | action = 0 }
+
+            shiftA =
+                { escapeKey | key = KeyTables.keyKeyA, mods = 1, consumed = 1, text = "A", unshifted = 0x61 }
+        in
+        Expect.equal
+            -- as Ghostty, any flag sends Escape as CSI 27 u; 4 and 16 show
+            -- only beside 8, in shift+a's alternate and its text
+            [ { a = "a", escape = "\u{001B}", release = "", shiftA = "A" }
+            , { a = "a", escape = "\u{001B}[27u", release = "", shiftA = "A" }
+            , { a = "a", escape = "\u{001B}[27u", release = "\u{001B}[27;1:3u", shiftA = "A" }
+            , { a = "\u{001B}[97u", escape = "\u{001B}[27u", release = "", shiftA = "\u{001B}[97;2u" }
+            , { a = "\u{001B}[97u", escape = "\u{001B}[27u", release = "", shiftA = "\u{001B}[97:65;2u" }
+            , { a = "\u{001B}[97;;97u", escape = "\u{001B}[27u", release = "", shiftA = "\u{001B}[97;2;65u" }
+            ]
+            (Array.map (\f -> { a = sent f a, escape = sent f escapeKey, release = sent f released, shiftA = sent f shiftA })
+                [ noKitty
+                , { noKitty | disambiguate = True }
+                , { noKitty | reportEvents = True }
+                , { noKitty | reportAllKeys = True }
+                , { noKitty | reportAllKeys = True, reportAlternates = True }
+                , { noKitty | reportAllKeys = True, reportText = True }
+                ]
+            )
+    , pure "under each set of kitty's flags pushed, Escape as vt sends it is Escape to a decoder told kittyBits" <| \_ ->
+        let
+            escapeUnder f =
+                let
+                    t =
+                        fed (Mode.pushKitty f)
+
+                    bytes =
+                        Keys.encode (Vt.keyOptions t) escapeKey
+                in
+                when decodeWith { defaultOptions | kittyFlags = Mode.kittyBits f } bytes is
+                    [ Key k ] ->
+                        k.key == Escape
+
+                    _ ->
+                        False
+        in
+        Expect.equal [] (Array.map Mode.kittyBits (Array.keepIf (\f -> not (escapeUnder f)) kittyCombinations))
+    ]
+
+
+disambiguate : Mode.KittyFlags
+disambiguate =
+    { noKitty | disambiguate = True }
+
+
+noKitty : Mode.KittyFlags
+noKitty =
+    Mode.noKittyFlags
+
+
+kittyCombinations : Array Mode.KittyFlags
+kittyCombinations =
+    Array.map
+        (\n ->
+            { disambiguate = Bitwise.and n 1 /= 0
+            , reportEvents = Bitwise.and n 2 /= 0
+            , reportAlternates = Bitwise.and n 4 /= 0
+            , reportAllKeys = Bitwise.and n 8 /= 0
+            , reportText = Bitwise.and n 16 /= 0
+            }
+        )
+        (Array.range 0 31)
+
+
+escapeKey : Keys.Event
+escapeKey =
+    { action = 1, key = escapeKeyCode, mods = 0, consumed = 0, composing = False, text = "", unshifted = 0 }
+
+
+escapeKeyCode : Int
+escapeKeyCode =
+    KeyTables.keyEscape
+
+
+defaultOptions : Decode.Options
+defaultOptions =
+    Decode.defaultOptions
+
+
+decodeWith : Decode.Options -> String -> Array Event
+decodeWith options text =
+    let
+        fedDecoder =
+            Decode.feed (Bytes.fromString text) (Decode.new options)
+    in
+    fedDecoder.events ++ (Decode.flush fedDecoder.decoder).events
+
+
+-- OSC
+
+
+oscTests : Array (Test {})
+oscTests =
+    [ pure "the title, with controls that would end it left out" <| \_ ->
+        Expect.equal
+            [ { title = "hello", row = "x" }, { title = "abc", row = "x" } ]
+            (Array.map (\t -> { title = (fed (Osc.title t ++ "x")).title, row = Maybe.withDefault "" (Array.first (texts (fed (Osc.title t ++ "x")))) })
+                [ "hello", "a\u{001B}b\u{0007}c\u{009C}" ]
+            )
+    , pure "a link is on its text, its address percent-encoded where OSC 8 asks" <| \_ ->
+        let
+            t =
+                fed (Osc.hyperlink { url = "https://example.org/a b/é", id = Just "one" } "ab" ++ "c")
+        in
+        Expect.equal
+            [ Just "https://example.org/a%20b/%C3%A9", Just "https://example.org/a%20b/%C3%A9", Nothing ]
+            (Array.map (\col -> Vt.linkAt 0 { row = 0, col = col } t) [ 0, 1, 2 ])
+    , pure "the clipboard set, its text base64's, for each length past a multiple of three" <| \_ ->
+        let
+            set text =
+                (Vt.takeClipboard (fed (Osc.setClipboard Osc.SystemClipboard text))).requests
+                    |> Array.map (\c -> Maybe.map Bytes.toStringLossy c.text)
+        in
+        Expect.equal
+            (Array.map (\s -> [ Just s ]) [ "", "f", "fo", "foo", "foob", "fooba", "foobar", "héllo, wörld" ])
+            (Array.map set [ "", "f", "fo", "foo", "foob", "fooba", "foobar", "héllo, wörld" ])
+    , pure "base64 is RFC 4648's" <| \_ ->
+        Expect.equal
+            [ "", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy" ]
+            (Array.map
+                (\s ->
+                    Osc.setClipboard Osc.SystemClipboard s
+                        |> String.replace "\u{001B}]52;c;" ""
+                        |> String.replace "\u{001B}\\" ""
+                )
+                [ "", "f", "fo", "foo", "foob", "fooba", "foobar" ]
+            )
+    , pure "a notification, a ; in its title written as ," <| \_ ->
+        Expect.equal
+            [ { title = "Built", body = "3 warnings" }, { title = "a,b", body = "c;d" } ]
+            (Array.map (\n -> (Vt.takeNotices (fed (Osc.notify n))).notices) [ { title = "Built", body = "3 warnings" }, { title = "a;b", body = "c;d" } ]
+                |> Array.flatten
+            )
+    , pure "tmux's passthrough doubles each ESC inside" <| \_ ->
+        Expect.equal "\u{001B}Ptmux;\u{001B}\u{001B}]2;x\u{001B}\u{001B}\\\u{001B}\\" (Osc.tmuxPassthrough (Osc.title "x"))
+    ]

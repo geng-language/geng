@@ -874,16 +874,28 @@ ctorValue tipe sp name tag =
       Core.Expr (Core.ECtor name tag []) tipe sp
 
 -- | @.field@, which Core has no node for: it is the function it stands for.
+--
+-- Core's arrows are n-ary and flatten a curried one, so the accessor of a
+-- field that is itself a function, @.f@ at @{ f : Int -> Int } -> Int -> Int@,
+-- has the type @TFun [record, Int] Int@: it takes the record and the field's
+-- arguments. It is eta-expanded over them, as 'ctorValue' is over a
+-- constructor's: @\$r $0 … -> ($r.f) $0 …@, the access typed as the field's
+-- own function and applied to the rest (geng-lang @releasing.md@ RL23).
 accessor :: Core.Type -> Core.Span -> Name -> Core.Expr_
 accessor tipe sp field =
   case tipe of
-    Core.TFun [recordType] result ->
+    Core.TFun (recordType : rest) result ->
       let binder = Core.Binder recordArg recordType sp
-       in Core.ELam
-            [binder]
-            (Core.Expr (Core.EAccess (variable sp binder) field) result sp)
+          extra = zipWith (\i t -> Core.Binder (generated i) t sp) [0 ..] rest
+          ofField = if null rest then result else Core.TFun rest result
+          reading = Core.Expr (Core.EAccess (variable sp binder) field) ofField sp
+          body =
+            if null rest
+              then reading
+              else Core.Expr (Core.EApp reading (map (variable sp) extra)) result sp
+       in Core.ELam (binder : extra) body
     _ ->
-      error ("Core.Lower.Expression: an accessor is not a one-argument function: " ++ show tipe)
+      error ("Core.Lower.Expression: an accessor is not a function: " ++ show tipe)
 
 -- RECORD FIELDS
 

@@ -69,6 +69,7 @@ where
 import Control.Monad.Trans.State.Strict (State, gets, modify', runState)
 import Core.AST qualified as Core
 import Core.Pass.Specialize qualified as Specialize
+import Data.Functor.Identity (Identity (..))
 import Data.List qualified as List
 import Data.Map (Map)
 import Data.Map qualified as Map
@@ -283,7 +284,7 @@ instance_ prog defs key@(q, shapes) =
       vars = maybe [] _genVars (Map.lookup q (_generics prog))
       sub = Map.fromList (zip vars (map shapeType shapes))
       ctx = Ctx sub Map.empty
-      (value', st) = runState (walk prog ctx value) (St 0 Map.empty [])
+      (value', st) = runState (walk prog ctx value) (St 0 Map.empty Map.empty [])
       binder' =
         binder
           { Core._binderName = Core._qnName (copyName key),
@@ -350,6 +351,9 @@ data St = St
   { _nextId :: !Int,
     -- | The keys each local has been asked for.
     _localAsked :: !(Map Int (Set [Shape])),
+    -- | The keys each local has been asked for by a use that leaves some of
+    -- its variables open, 'Nothing' at each: see 'settle'.
+    _localOpen :: !(Map Int (Set [Maybe Shape])),
     -- | The top-level keys this definition asks for, latest first.
     _asked :: ![Key]
   }
@@ -361,10 +365,14 @@ walk prog ctx e@(Core.Expr value tipe sp) =
   case value of
     Core.EVar name
       | Just local <- Map.lookup name (_env ctx) ->
+          useLocal prog ctx Nothing name local e
+    -- A field read of a local reads no more of it than the field, which is
+    -- why 'mergeable' is told which.
+    Core.EAccess base@(Core.Expr (Core.EVar name) _ _) field
+      | Just local <- Map.lookup name (_env ctx) ->
           do
-            let shapes = instantiate prog (_localVars local) (_localType local) ty
-            modify' (\s -> s {_localAsked = Map.insertWith Set.union (_localId local) (Set.singleton shapes) (_localAsked s)})
-            node (Core.EVar (suffixed name shapes))
+            base' <- useLocal prog ctx (Just field) name local base
+            node (Core.EAccess base' field)
     Core.EGlobal q
       | Just gen <- Map.lookup q (_generics prog) ->
           do
@@ -404,6 +412,21 @@ walk prog ctx e@(Core.Expr value tipe sp) =
     pattern_ = fixPattern (_sub ctx)
     hide names = ctx {_env = foldr Map.delete (_env ctx) names}
 
+-- | A use of a generic local, asked for as 'settle' reads it: by its shapes,
+-- or, if it leaves a variable open and could take another copy's, by its
+-- shapes where it has them.
+useLocal :: Program -> Ctx -> Maybe Core.Field -> Name -> Local -> Core.Expr -> M Core.Expr
+useLocal prog ctx field name local (Core.Expr _ tipe sp) =
+  do
+    let ty = fixT (_sub ctx) tipe
+        shapes = instantiate prog (_localVars local) (_localType local) ty
+        open = openVars (_localVars local) (_localType local) (substT (_sub ctx) tipe)
+        partial = zipWith (\v s -> if Set.member v open then Nothing else Just s) (_localVars local) shapes
+    if Set.null open || not (mergeable local field open)
+      then modify' (\s -> s {_localAsked = Map.insertWith Set.union (_localId local) (Set.singleton shapes) (_localAsked s)})
+      else modify' (\s -> s {_localOpen = Map.insertWith Set.union (_localId local) (Set.singleton partial) (_localOpen s)})
+    return (Core.Expr (Core.EVar (suffixed name shapes)) ty sp)
+
 -- | A @let@ or @letrec@ group: the bindings whose type is closed under the
 -- substitution are walked where they are, and each of the others is replaced
 -- by one copy per key its uses ask for — none, if nothing uses it — bound in
@@ -442,7 +465,7 @@ scope prog ctx recursive binds body tipe sp =
         (zip numbered envs)
     body' <- walk prog ctx {_env = final} body
     let locals = Map.fromList [(_localId l, l) | l <- Map.elems final, _localId l >= first, _localId l < first + length binds]
-    copies <- build prog locals Map.empty
+    (copies, renamed) <- settle prog locals
     let bound =
           concat
             [ case p of
@@ -450,11 +473,135 @@ scope prog ctx recursive binds body tipe sp =
                 Nothing -> [c | ((j, _), c) <- Map.toAscList copies, j == i]
             | ((i, _), p) <- zip numbered plain
             ]
+        -- A use 'settle' sent to another copy is renamed in every place one
+        -- can be: the body, the group's other bindings and its copies.
+        fixed = if Map.null renamed then bound else [Core.Bind b (rename renamed v) | Core.Bind b v <- bound]
+        body'' = if Map.null renamed then body' else rename renamed body'
         rebuild =
           if null bound
-            then return body'
-            else return (Core.Expr ((if recursive then Core.ELetRec else Core.ELet) bound body') (fixT sub tipe) sp)
+            then return body''
+            else return (Core.Expr ((if recursive then Core.ELetRec else Core.ELet) fixed body'') (fixT sub tipe) sp)
     rebuild
+
+-- | The copies a group's locals need, and the uses to rename.
+--
+-- A use that leaves one of a local's variables open (@next.term@, of a
+-- @next = { term = Vt.feed bytes run.term, wrong = Nothing }@ whose @wrong@ is
+-- @Maybe String@ where the record is used whole) says nothing about that
+-- variable's shape, and asking for the @{}@ copy (D493) is a second copy of the
+-- local: its right side evaluated twice. That is a cost for a pure value, and
+-- wrong for one that writes in place: the term was fed its frame twice, and a
+-- Builder pushed to twice (geng-lang @m3-sweep.md@ §SW47, Dgmk123). So such
+-- a use takes a copy the determined uses asked for, the first whose shapes
+-- agree with it where it has one, and only when there is none is the @{}@
+-- copy made. The answer maps each use to send elsewhere, by the name 'walk'
+-- gave it, to the copy's name and type.
+settle :: Program -> Map Int Local -> M (Map (Int, [Shape]) Core.Bind, Map Name (Name, Core.Type))
+settle prog locals = go Map.empty
+  where
+    go built0 =
+      do
+        built <- build prog locals built0
+        open <- gets _localOpen
+        let partials = [(i, p) | (i, set) <- Map.toAscList (Map.restrictKeys open (Map.keysSet locals)), p <- Set.toAscList set]
+            fill = map (maybe U id)
+            fits p k = and (zipWith (\m s -> maybe True (== s) m) p k)
+            -- The uses one name stands for, since 'walk' named each by its
+            -- shapes with @{}@ where open, choose one copy together: the
+            -- @{}@ copy if it is made anyway, or else the first that fits
+            -- them all.
+            groups = Map.fromListWith (++) [((i, fill p), [p]) | (i, p) <- partials]
+            choice (i, filled) ps =
+              let mine = [k | (j, k) <- Map.keys built, j == i, all (`fits` k) ps]
+               in if filled `elem` mine
+                    then Just filled
+                    else case mine of
+                      k : _ -> Just k
+                      [] -> Nothing
+            unfit = [(key, ps) | (key, ps) <- Map.toAscList groups, Nothing <- [choice key ps]]
+            -- Keys that fit them, or, once those are made and a name's uses
+            -- still fit none together, the @{}@ copy that name is.
+            joins = filter (\k -> not (Map.member k built)) (joined [(i, p) | ((i, _), ps) <- unfit, p <- ps])
+            lone = if null joins then map fst unfit else joins
+        if null lone
+          then
+            return
+              ( built,
+                Map.fromList
+                  [ (suffixed name filled, (Core._binderName b, Core._binderType b))
+                  | ((i, filled), ps) <- Map.toAscList groups,
+                    Just k <- [choice (i, filled) ps],
+                    k /= filled,
+                    let name = Core._binderName (_localBinder (locals Map.! i)),
+                    let Core.Bind b _ = built Map.! (i, k)
+                  ]
+              )
+          else do
+            modify' (\s -> s {_localAsked = foldl (\m (i, k) -> Map.insertWith Set.union i (Set.singleton k) m) (_localAsked s) lone})
+            go built
+
+-- | The keys to make for the open uses no copy fits: as few as fit them all.
+-- The most determined use first, and each later one joined to the first key
+-- whose shapes it agrees with, so that @next.items@, open in both variables,
+-- and @next.keep 1@, open in one, are one copy and not two.
+joined :: [(Int, [Maybe Shape])] -> [(Int, [Shape])]
+joined uses =
+  [ (i, map (maybe U id) k)
+  | (i, ks) <- Map.toAscList (Map.map (foldl add [] . List.sortOn (length . filter (== Nothing))) (Map.fromListWith (flip (++)) [(i, [p]) | (i, p) <- uses])),
+    k <- ks
+  ]
+  where
+    add keys p =
+      case break (agrees p) keys of
+        (before, k : after) -> before ++ zipWith (\a b -> maybe b Just a) k p : after
+        _ -> keys ++ [p]
+    agrees a b = and (zipWith (\x y -> x == y || x == Nothing || y == Nothing) a b)
+
+-- | Whether a use that leaves these of a local's variables open can take
+-- another copy's shapes for them: a read of a field whose type has none of
+-- them, which reads the same whatever their shapes are. Any other use keeps
+-- the copy it asked for. A use of the whole value, or of a field that has the
+-- variable, can reach code at the variable's shape, a closure in a record or
+-- one a @Task@ hides, and @{}@ is not represented as the other shapes are
+-- (@geng_unit@ is a byte natively, a pointer is @void *@).
+mergeable :: Local -> Maybe Core.Field -> Set Name -> Bool
+mergeable local field open =
+  case field of
+    Just f
+      | Just t <- fieldType (_localType local) ->
+          Set.null (Set.intersection open (freeVars t))
+      where
+        fieldType tipe =
+          case tipe of
+            Core.TRecord fields _ -> lookup f fields
+            Core.TForall _ _ body -> fieldType body
+            _ -> Nothing
+    _ -> False
+
+-- | The variables a use leaves open: those the match binds to a variable, or
+-- not at all. A row variable is never open here, since its record's fields
+-- are its key.
+openVars :: [Name] -> Core.Type -> Core.Type -> Set Name
+openVars vars declared used =
+  let bound = match (Set.fromList vars) declared used Map.empty
+      rows = rowVars declared
+      isOpen v =
+        not (Set.member v rows)
+          && case Map.lookup v bound of
+            Nothing -> True
+            Just (Core.TVar _) -> True
+            Just _ -> False
+   in Set.fromList (filter isOpen vars)
+
+-- | Each use of a local 'settle' sent to another copy, renamed to it.
+rename :: Map Name (Name, Core.Type) -> Core.Expr -> Core.Expr
+rename names = go
+  where
+    go e =
+      case Core._exprValue e of
+        Core.EVar n
+          | Just (n', t) <- Map.lookup n names -> Core.Expr (Core.EVar n') t (Core.spanOf e)
+        _ -> runIdentity (Specialize.childrenA (Identity . go) e)
 
 -- | Every copy a group's locals are asked for, to a fixed point: a copy's body
 -- can ask for another of its group's locals, or for itself.

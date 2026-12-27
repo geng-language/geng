@@ -1,0 +1,29 @@
+# targets: geng-c-windows
+# why: Wine 11's console is no stand-in for a raw one (m4-terminal.md
+# §TU16.4, §TU18), and these rows were recorded on Windows 11 (beelink1)
+# instead. Ctrl-Break raised with GenerateConsoleCtrlEvent on a pseudo
+# console reaches no handler under Wine: the child that does not listen
+# says "not ended" after its two seconds, and is then ended with status 0
+# and no exit handler run, so no <R> and the console left raw; the child
+# that listens waits for its Interrupt until the row's 20 seconds are up,
+# whether it listened before or after making the console raw.
+# ResizePseudoConsole answers E_NOTIMPL, as in os-process-terminal-windows.
+# Wine stores ENABLE_VIRTUAL_TERMINAL_INPUT and ignores it, so the Ctrl-C
+# typed is the console's event and not a byte, and ends the child before it
+# reads anything and its wrapper before it says how the child ended.
+# resolved-by: Wine's conhost handing a pseudo console's control events to handlers, resizing one, and reading raw VT input
+a return: during: in vt, out no-auto-return | <R> | status exit 0, after: in line echo processed, out auto-return
+exitWithCode 3: <R> | status exit 3, after: in line echo processed, out auto-return
+a crash: <R> | status exit 1, after: in line echo processed, out auto-return
+the stack exhausted: <R> | status exit 1, after: in line echo processed, out auto-return
+an access violation: <R> | status exit -1073741819, after: in line echo processed, out auto-return
+Ctrl-Break nobody listens for: not ended | no <R> | status exit 0, after: in vt, out no-auto-return
+Ctrl-Break listened for: not ended in 20 seconds
+Ctrl-Break listened for before raw: not ended in 20 seconds
+TerminateProcess: no <R> | status exit 9, after: in vt, out no-auto-return
+suspend: during: in vt, out no-auto-return | <R> | status exit 0, after: in line echo processed, out auto-return
+a resize: failed: resize: Call not implemented.
+Ctrl-C, Ctrl-Z and Up typed: no <R> | no status
+restore: read after restore: in line echo processed, out auto-return | no <R> | status exit 0, after: in line echo processed, out auto-return
+the size: read 80 by 24 | <R> | status exit 0, after: in line echo processed, out auto-return
+initialize on pipes: not a terminal

@@ -1,0 +1,320 @@
+module Inbox exposing (program)
+
+{-| A small mail reader, `TermUi`'s first real program (geng-lang
+`m4-terminal.md` §TU25, Dgmk122).
+
+A search input filters a list of messages, and the selected one is shown
+beside the list, scrolled by its own keys. `d` asks, in a popup, whether
+to delete the message, and Enter on a message ends the program with its
+subject, as a picker would. `q` ends it with nothing. Tab moves between the
+search, the list and the message, and so does a click.
+
+Inline, the program prints a line above itself for each message it
+deletes.
+-}
+
+import Ansi.Event exposing (Key(..), KeyEvent)
+import Ansi.Style as Style exposing (Style)
+import Command
+import TermUi exposing (Placement, Screen, Ui)
+
+
+type alias Message =
+    { from : String, subject : String, body : String }
+
+
+type alias Model =
+    { messages : Array Message
+    , search : String
+    , selected : Int
+    , confirming : Bool
+    , deleted : Array String
+    , answer : Maybe (Maybe String)
+    , placement : Placement
+    }
+
+
+type Msg
+    = Searched String
+    | Selected Int
+    | Opened Int
+    | AskDelete
+    | Delete
+    | KeepIt
+    | Quit
+
+
+messages : Array Message
+messages =
+    Array.map
+        (\i ->
+            let
+                topic =
+                    Maybe.withDefault "" (Array.get (modBy 7 i) topics)
+            in
+            { from = Maybe.withDefault "" (Array.get (modBy 5 i) senders)
+            , subject = topic ++ " (" ++ String.fromInt (i + 1) ++ ")"
+            , body =
+                String.join "\n\n"
+                    [ "Hello,"
+                    , "This is message " ++ String.fromInt (i + 1) ++ ", about " ++ topic ++ ". " ++ filler
+                    , filler
+                    , "Regards,\n" ++ Maybe.withDefault "" (Array.get (modBy 5 i) senders)
+                    ]
+            }
+        )
+        (Array.range 0 39)
+
+
+topics : Array String
+topics =
+    [ "the build", "lunch on Friday", "the release notes", "a question about widths", "the new office", "holiday rota", "the benchmark" ]
+
+
+senders : Array String
+senders =
+    [ "Ana", "Bo", "Chen", "Dee", "Eli" ]
+
+
+filler : String
+filler =
+    "The quick brown fox jumps over the lazy dog, and the five boxing wizards jump quickly; sphinx of black quartz, judge my vow."
+
+
+init : Placement -> Model
+init placement =
+    { messages = messages
+    , search = ""
+    , selected = 0
+    , confirming = False
+    , deleted = []
+    , answer = Nothing
+    , placement = placement
+    }
+
+
+shownMessages : Model -> Array Message
+shownMessages model =
+    if model.search == "" then
+        model.messages
+
+    else
+        Array.keepIf (\m -> String.contains (String.toLower model.search) (String.toLower (m.subject ++ " " ++ m.from))) model.messages
+
+
+update : Msg -> Model -> Model
+update msg model =
+    when msg is
+        Searched text ->
+            { model | search = text, selected = 0 }
+
+        Selected i ->
+            { model | selected = i }
+
+        Opened i ->
+            { model | answer = Just (Maybe.map .subject (Array.get i (shownMessages model))) }
+
+        AskDelete ->
+            if Array.isEmpty (shownMessages model) then
+                model
+
+            else
+                { model | confirming = True }
+
+        Delete ->
+            when Array.get model.selected (shownMessages model) is
+                Just m ->
+                    let
+                        rest =
+                            Array.keepIf (\other -> other /= m) model.messages
+                    in
+                    { model
+                        | messages = rest
+                        , confirming = False
+                        , deleted = Array.pushLast ("deleted: " ++ m.subject ++ ", from " ++ m.from) model.deleted
+                        , selected = max 0 (min model.selected (Array.length (shownMessages { model | messages = rest }) - 1))
+                    }
+
+                Nothing ->
+                    { model | confirming = False }
+
+        KeepIt ->
+            { model | confirming = False }
+
+        Quit ->
+            { model | answer = Just Nothing }
+
+
+bold : Style
+bold =
+    let
+        p =
+            Style.plain
+    in
+    { p | bold = True }
+
+
+faint : Style
+faint =
+    let
+        p =
+            Style.plain
+    in
+    { p | faint = True }
+
+
+highlight : Style
+highlight =
+    let
+        p =
+            Style.plain
+    in
+    { p | inverse = True }
+
+
+statusStyle : Style
+statusStyle =
+    let
+        p =
+            Style.plain
+    in
+    { p | background = Style.blue, foreground = Style.white }
+
+
+view : Model -> Screen Msg
+view model =
+    let
+        shown =
+            shownMessages model
+
+        list =
+            TermUi.scrollbar
+                (TermUi.list "messages"
+                    { items =
+                        Array.map
+                            (\m -> TermUi.row 1 [ TermUi.length 5 (TermUi.styled faint m.from), TermUi.fill 1 (TermUi.text m.subject) ])
+                            shown
+                    , selected = Just model.selected
+                    , onSelect = Just Selected
+                    , onActivate = Just Opened
+                    , highlight = highlight
+                    }
+                )
+
+        message =
+            when Array.get model.selected shown is
+                Just m ->
+                    TermUi.scrollbar
+                        (TermUi.scroll "message"
+                            (TermUi.column 0
+                                [ TermUi.length 1 (TermUi.styled bold m.subject)
+                                , TermUi.length 1 (TermUi.styled faint ("from " ++ m.from))
+                                , TermUi.length 1 TermUi.empty
+                                , TermUi.fill 1 (TermUi.paragraph [ TermUi.span Style.plain m.body ])
+                                ]
+                            )
+                        )
+
+                Nothing ->
+                    TermUi.styled faint "No message matches."
+
+        search =
+            TermUi.row 1
+                [ TermUi.length 7 (TermUi.styled bold "Search")
+                , TermUi.fill 1 (TermUi.input "search" { value = model.search, placeholder = "subject or sender", onInput = Searched, onSubmit = Nothing, style = Style.plain })
+                ]
+
+        status =
+            TermUi.background statusStyle
+                (TermUi.styled statusStyle
+                    (" " ++ String.fromInt (Array.length shown) ++ " of " ++ String.fromInt (Array.length model.messages) ++ "   Tab: move   Enter: open   d: delete   q: quit")
+                )
+
+        body =
+            TermUi.column 0
+                [ TermUi.length 1 search
+                , TermUi.fill 1
+                    (TermUi.row 1
+                        [ TermUi.percentage 45 (TermUi.block { title = Just "Inbox", border = True, padding = 0, style = Style.plain } list)
+                        , TermUi.fill 1 (TermUi.block { title = Just "Message", border = True, padding = 1, style = Style.plain } message)
+                        ]
+                    )
+                , TermUi.length 1 status
+                ]
+
+        confirm =
+            TermUi.centered { width = 36, height = 5 }
+                (TermUi.background Style.plain
+                    (TermUi.block { title = Just "Delete", border = True, padding = 1, style = bold }
+                        (TermUi.onKey confirmKey (TermUi.focusable "confirm" (TermUi.text "Delete this message? y or n")))
+                    )
+                )
+
+        screen =
+            TermUi.screen
+                (if model.confirming then
+                    TermUi.layers [ body, confirm ]
+
+                 else
+                    body
+                )
+    in
+    { screen
+        | placement = model.placement
+        , mouse = True
+        , title = Just "Inbox"
+        , printed = model.deleted
+        , focus =
+            if model.confirming then
+                Just "confirm"
+
+            else
+                Nothing
+        , onKey = shortcut
+    }
+
+
+confirmKey : KeyEvent -> Maybe Msg
+confirmKey key =
+    when key.key is
+        Character 'y' ->
+            Just Delete
+
+        Character 'n' ->
+            Just KeepIt
+
+        Escape ->
+            Just KeepIt
+
+        _ ->
+            Nothing
+
+
+{-| The keys nothing with focus took. The search input takes the keys
+that type, so `d` and `q` mean themselves only outside it. -}
+shortcut : KeyEvent -> Maybe Msg
+shortcut key =
+    when key.key is
+        Character 'd' ->
+            Just AskDelete
+
+        Character 'q' ->
+            Just Quit
+
+        Escape ->
+            Just Quit
+
+        _ ->
+            Nothing
+
+
+{-| The program, drawn on the alternate screen or inline in this many
+rows. It answers the subject of the message opened, or `Nothing` when
+it was left with `q`. -}
+program : Placement -> TermUi.Program Model Msg (Maybe String)
+program placement =
+    { init = { model = init placement, command = Command.none }
+    , update = \msg model -> { model = update msg model, command = Command.none }
+    , view = view
+    , done = .answer
+    }

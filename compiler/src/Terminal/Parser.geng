@@ -181,6 +181,8 @@ type alias DocOptions =
     { names : Array String
     , json : Bool
     , search : Maybe String
+    -- read it in the terminal instead (m4-terminal.md §TU40, Dgmk128)
+    , browse : Bool
     }
 
 
@@ -499,9 +501,10 @@ parser =
                 { word = "doc"
                 , arguments = Argparse.Parser.zeroOrMoreArgs { value = docNameParser, help = "A package, a module or a name to show, as Array, Array.map or core." }
                 , flags =
-                    Argparse.Parser.initFlags (\json search -> { json = json, search = search })
+                    Argparse.Parser.initFlags (\json search browse -> { json = json, search = search, browse = browse })
                         |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "json") "Answer in JSON, for a tool."
                         |> Argparse.Parser.flag (Argparse.Parser.LongOnly "search") docNameParser "List every module and name that contains this word, each with its package."
+                        |> Argparse.Parser.toggle (Argparse.Parser.LongOnly "browse") "Read the documentation in the terminal: the index, a search, each module's page, and its links, followed with Enter."
                 , commonDescription = Nothing
                 , summary = "The `doc` command shows the documentation of a package, a module or a name the project can reach:"
                 , example =
@@ -514,7 +517,7 @@ parser =
                         , PP.empty
                         , PP.words
                             """
-                            This shows Array.map's signature, its comment and the targets its module builds for. A module name shows the whole module, a package name its modules, and no name every package the project can reach. A name is found as the project would import it; when two packages expose the module, both are listed, and geng doc PACKAGE NAME picks one. Outside a project, the standard library is shown, every runtime's. The answer is coloured on a terminal, markdown otherwise, and JSON with --json.
+                            This shows Array.map's signature, its comment and the targets its module builds for. A module name shows the whole module, a package name its modules, and no name every package the project can reach. A name is found as the project would import it; when two packages expose the module, both are listed, and geng doc PACKAGE NAME picks one. Outside a project, the standard library is shown, every runtime's. The answer is coloured on a terminal, markdown otherwise, and JSON with --json. With --browse, it is read in the terminal instead, from the index or from the name given, and nothing is printed.
                             """
                         ]
                 , builder =
@@ -523,6 +526,7 @@ parser =
                             { names = args
                             , json = flags.json
                             , search = flags.search
+                            , browse = flags.browse
                             }
                 }
             |> Argparse.Parser.withCommand

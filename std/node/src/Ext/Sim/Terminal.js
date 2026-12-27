@@ -22,3 +22,11 @@ function onResize(events, build, succeed, fail) {
 function removeListener(listener, succeed, fail) {
   return _GengSim.at(0, function () { succeed({}); }, "Terminal.removeListener");
 }
+
+function setRestoreBytes(bytes, succeed, fail) {
+  return _GengSim.at(0, function () { succeed({}); }, "Terminal.setRestoreBytes");
+}
+
+function suspend(succeed, fail) {
+  return _GengSim.at(0, function () { succeed({}); }, "Terminal.suspend");
+}

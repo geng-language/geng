@@ -9,7 +9,9 @@ already installed (§WN20). The system hands Ctrl-C to the handler on a
 thread of its own, which posts it to the loop, so the next `Source.next`
 waits for it.
 
-Then the three signals Windows has no event for, each refused by name. Last,
+Then the signals Windows has no event for, each refused by name, the lowest
+numbered of those asked for: `Quit`, the user signals, and the three a
+terminal program wants (`m4-terminal.md` §TU13, Dgmk116). Last,
 Ctrl-C with nothing listening ends the program by its default, so the case's
 status is `STATUS_CONTROL_C_EXIT`'s low byte, 0x3A, and nothing after it is
 written.
@@ -43,6 +45,15 @@ name signal =
 
         User2 ->
             "User2"
+
+        WindowChange ->
+            "WindowChange"
+
+        Suspend ->
+            "Suspend"
+
+        Continue ->
+            "Continue"
 
 
 next : Source Signal -> Task Never String
@@ -98,6 +109,7 @@ rows permission sources =
                                         , next sources.a |> Task.andThen (\got -> line ("the first listener's: " ++ got))
                                         , refused permission [ Quit ]
                                         , refused permission [ Hangup, User2, User1 ]
+                                        , refused permission [ WindowChange, Suspend, Continue ]
                                         , Signal.stop second
                                             |> Task.andThen (\_ -> Signal.stop first)
                                             |> Task.andThen (\_ -> Signal.stop first)

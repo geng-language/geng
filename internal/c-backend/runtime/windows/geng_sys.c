@@ -150,7 +150,10 @@ int64_t geng_now_wall(void) {
 
 /* Ended at once, other threads and all, as `_exit` ends a Linux process: no
  * exit handler runs, and no lock another thread holds is waited for. */
+void (*geng_dying)(void) = NULL;
+
 _Noreturn void geng_sys_die(const char *message, size_t length) {
+    if (geng_dying != NULL) geng_dying();
     DWORD written;
     WriteFile(GetStdHandle(STD_ERROR_HANDLE), message, (DWORD) length, &written, NULL);
     TerminateProcess(GetCurrentProcess(), 1);

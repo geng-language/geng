@@ -74,7 +74,13 @@ geng_cancel geng_os_error_detail(int32_t code, geng_wait *wait) {
     if (code == GENG_OS_NO_RANDOM) return text(wait, "the system's random generator failed");
     if (code < GENG_OS_NO_SIGNAL && code > GENG_OS_NO_SIGNAL - 32) {
         int n = GENG_OS_NO_SIGNAL - code;
-        const char *name = n == 3 ? "SIGQUIT" : n == 10 ? "SIGUSR1" : n == 12 ? "SIGUSR2" : "that signal";
+        const char *name = n == 3    ? "SIGQUIT"
+                           : n == 10 ? "SIGUSR1"
+                           : n == 12 ? "SIGUSR2"
+                           : n == 18 ? "SIGCONT"
+                           : n == 20 ? "SIGTSTP"
+                           : n == 28 ? "SIGWINCH"
+                                     : "that signal";
         char message[96];
         snprintf(message, sizeof message, "Windows has no event for %s, so it cannot be listened for", name);
         return text(wait, message);

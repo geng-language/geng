@@ -36,6 +36,9 @@ environment_variables(With, Succeed, _Fail) ->
 %% stops every application in order and then exits with the status. The task
 %% never answers, so nothing after it runs, as with `halt`.
 exit_with_code(Code, _Succeed, _Fail) ->
+    %% What the program registered to run as it ends, `Beam.Terminal`'s
+    %% restore (Dgmk117), before the node goes.
+    geng_rt:ending(),
     case persistent_term:get({geng_rt, in_release}, false) of
         true ->
             init:stop(Code),

@@ -440,6 +440,9 @@ externs make listeners too (the canvas will), and core's `Time.every` already
 has the shape: `Time.every n source Tick |> Task.map (\t -> Command.listener
 (Time.cancel t))`.
 
+*Moved by Dgmk122 (§BR25): `Command` is `core`'s now, with `run` exposed for
+a loop.*
+
 **Found: Geng cannot emit into a `Source`.** Core's `Source` has `new`,
 `next` and `close`, since the host pushes and Geng pulls (`ffi.md` F4, D71).
 A command's result has to reach the loop's `Source`, so `Command.Internal`
@@ -1821,3 +1824,30 @@ within the click's user activation.
 The browser gate is 40 cases and 280 runs. One full run passed 273. The
 other 7 were `dom-focus`, whose `when` over `Browser.Dom.Error` needed a
 `NotText` branch; with it, they pass. The docs gate passes 51 of 51.
+
+## BR25 · `Command` moves into `core` (Dgmk122, 2026-12-23)
+
+`Command` and `Command.Internal` move from `std/browser` to `std/core`,
+since nothing in them is the browser's: they import `Process`, `Source` and
+`Task`. What they do is unchanged. They gain the imports `core`'s modules
+spell out, which get no default ones (`Array`, `Basics`'s `Never`, `Maybe`),
+and "the page" in `Command`'s documentation becomes "the program". The terminal framework, `TermUi`, needs the same
+`Command` for its `update` (`m4-terminal.md` §TU25, Dgmk122, on the branch
+`terminal`). A copy there would have made two `Command` types, and a shared
+library could not return both.
+
+- `core` exposes `Command`, in its "Effects" group; `browser` no longer does.
+  Every program depends on `core`, so no program's imports change.
+- **`Command.run : Source msg -> Command msg -> Task Never {}`** is exposed.
+  It is what `Browser.element`'s loop called as `Command.Internal.run`, and
+  a loop in another package has no way to reach an unexposed module.
+  `Command.Internal` stays unexposed.
+- `Browser.element` calls `Command.run`.
+
+The gates on the change (2026-12-23): `run` 9511 pass, 66 diverges (the
+known ones), 1647 skip, no failure; `browser`, `wire`, `cache` and `docs`
+pass, and so do `fmt` and `core-golden` with the goldens updated. The two new `core` modules add a line each to the three
+`deps.sha256` manifests of `harness/core-golden/` (six lines, nothing else
+moved), and `wire`'s `COVERAGE.txt` counts 388 pre-pass and 998 post-pass
+modules where it counted 386 and 996, with `SIZES.txt` up by their nodes.
+

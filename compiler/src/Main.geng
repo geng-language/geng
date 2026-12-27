@@ -24,6 +24,7 @@ import Node
 import SemanticVersion exposing (SemanticVersion)
 import SemanticVersionRange
 import Task exposing (Task)
+import TermUi.Node
 import Terminal
 import Terminal.Ast
 import Terminal.BackendWorker
@@ -33,6 +34,7 @@ import Terminal.Checks
 import Terminal.Color
 import Terminal.Decisions
 import Terminal.Doc
+import Terminal.DocBrowse
 import Terminal.DocCache
 import Terminal.DocsHtml
 import Terminal.Ending as Ending
@@ -146,6 +148,9 @@ type alias Context =
     , interactive : Bool
     -- the terminal's width, when there is one
     , columns : Maybe Int
+    -- the terminal, when standard input and output are one, which
+    -- `geng doc --browse` runs in
+    , terminal : Maybe Terminal.Configuration
     , cacheRoot : Compiler.Paths.CacheRoot
     , corePath : Path
     , backendPath : Path
@@ -229,6 +234,7 @@ start env =
                 , stdin = env.stdin
                 , interactive = interactiveTerminal
                 , columns = Maybe.map (\config -> config.columns) terminalConfig
+                , terminal = terminalConfig
                 , useColor = useColor
                 , cacheRoot = cacheRoot
                 , corePath = corePath
@@ -998,6 +1004,22 @@ backendIn context compilerPath backendCommand =
             (talkToBackend context
                 { headless = False
                 , encodedCommand = encodeForIn context backendCommand
+                }
+            )
+
+
+{-| `backendIn` for a run that reads nothing of ours, `geng doc`'s lookup:
+our input is not copied to it, since a copy that outlives the run holds
+input that a later reader in this process, `geng doc --browse`'s terminal
+program, would never get (geng-lang `m4-terminal.md` §TU40). -}
+inputlessBackendIn : Context -> Path -> Compiler.Backend.Command -> Task Report Int
+inputlessBackendIn context compilerPath backendCommand =
+    startBackend context compilerPath Dict.empty
+        |> Task.andThen
+            (talkWith context
+                { headless = False
+                , encodedCommand = encodeForIn context backendCommand
+                , readInput = False
                 }
             )
 
@@ -1890,10 +1912,45 @@ commandDoc context compilerPath opts =
             else
                 Terminal.Doc.Markdown
     in
-    withLookup context
-        compilerPath
-        opts.json
-        (\scope text -> Terminal.Doc.answer style scope { names = opts.names, search = opts.search } text)
+    if opts.browse then
+        when context.terminal is
+            Just terminal ->
+                let
+                    name =
+                        when opts.search is
+                            Just word ->
+                                Just word
+
+                            Nothing ->
+                                Array.last opts.names
+                in
+                withLookupThen context
+                    compilerPath
+                    False
+                    (\scope text ->
+                        Task.mapError never
+                            (when Terminal.Doc.readPackages scope text is
+                                Err problem ->
+                                    WebStream.Log.line context.stderr problem
+                                        |> Task.map (\_ -> 1)
+                                        |> Task.onError (\_ -> Task.succeed 1)
+
+                                Ok packages ->
+                                    TermUi.Node.element { terminal = terminal, stdin = context.stdin } (Terminal.DocBrowse.program packages name)
+                                        |> Task.map (\_ -> 0)
+                            )
+                    )
+
+            Nothing ->
+                WebStream.Log.line context.stderr "geng doc --browse reads the documentation in a terminal, and standard input and output are not one."
+                    |> Task.map (\_ -> 1)
+                    |> Task.onError (\_ -> Task.succeed 1)
+
+    else
+        withLookup context
+            compilerPath
+            opts.json
+            (\scope text -> Terminal.Doc.answer style scope { names = opts.names, search = opts.search } text)
 
 
 {-| `geng help` (geng-lang `geng-doc.md` §DC17, Dgmk53–Dgmk56): a page of the
@@ -1964,6 +2021,24 @@ findHelp context =
 from the project's scope and the JSON the binary wrote. -}
 withLookup : Context -> Path -> Bool -> ({ direct : Array String, inProject : Bool } -> String -> Terminal.Doc.Answer) -> Task x Int
 withLookup context compilerPath json respond =
+    withLookupThen context
+        compilerPath
+        json
+        (\scope text ->
+            let
+                answered =
+                    respond scope text
+            in
+            WebStream.Log.string context.stdout answered.output
+                |> Task.map (\_ -> answered.status)
+                |> Task.mapError (\_ -> Report.create "CANNOT WRITE THE ANSWER" Nothing (PP.words "stdout closed."))
+        )
+
+
+{-| The lookup, read as `withLookup` reads it, handed to a task that answers
+the exit status: `geng doc --browse`'s program. -}
+withLookupThen : Context -> Path -> Bool -> ({ direct : Array String, inProject : Bool } -> String -> Task Report Int) -> Task x Int
+withLookupThen context compilerPath json respond =
     let
         reportType =
             if json then
@@ -2067,13 +2142,7 @@ withLookup context compilerPath json respond =
                 |> Task.onError (\_ -> Task.succeed {})
 
         answer scope text =
-            let
-                answered =
-                    respond scope text
-            in
-            WebStream.Log.string context.stdout answered.output
-                |> Task.map (\_ -> answered.status)
-                |> Task.mapError (\_ -> Report.create "CANNOT WRITE THE ANSWER" Nothing (PP.words "stdout closed."))
+            respond scope text
 
         -- What can be answered from a kept lookup (geng-doc.md §DC28,
         -- Dnene180): outside a project, every standard package; in an
@@ -2149,7 +2218,7 @@ withLookup context compilerPath json respond =
                                 removeQuietly dir
                                     |> Task.andThen (\_ -> Maybe.map removeQuietly found.scratch |> Maybe.withDefault (Task.succeed {}))
                         in
-                        backendIn context
+                        inputlessBackendIn context
                             compilerPath
                             (Compiler.Backend.Docs
                                 { output = Just (Compiler.Backend.DocsLookup (context.pathToString file))

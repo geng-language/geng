@@ -288,6 +288,10 @@ Each of these is a shape found in real code.
   `rows` taken out. Put the field back with a record update first.
 - `holeRow = Builder.empty 0` used from many places: a top-level builder is
   shared by every use. Make it at each use: `holeRow {}`.
+- `next = { items = Builder.pushLast 1 b, none = Nothing }` with
+  `next.none` used as a `Maybe Int` and as a `Maybe String`: a definition
+  that writes has one type, so that it writes once. Define the push and the
+  `Nothing` apart (`geng help hint effect-restriction`).
 - `pair b` where `pair v = { x = v, y = v }`: generic code keeps the value
   twice. Use a function that keeps it once.
 - `Array.sortWith compare rows` on an `Array (Builder Int)`: the sort keeps

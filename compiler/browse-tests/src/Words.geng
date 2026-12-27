@@ -1,0 +1,301 @@
+module Words exposing (main)
+
+{-| Every module of the `docs.json` files named on the command line, drawn as
+`geng doc --browse` draws its page (geng-lang `m4-terminal.md` §TU40), with
+room for all of it: each word of its comments, its signatures and its notes,
+in the order the page gives them, must be on the screen in that order, so
+that nothing the markdown holds is lost on the way to the terminal. A word
+is a run of letters and digits; a link's address, a fence's language and a
+reference's definition are not shown, so they are not counted.
+
+The docs gate runs it over the standard library's (`harness/docs.py`). It
+prints a line for each module whose words are not all shown, and how many
+modules and words it read, and exits 1 when any are missing. With
+`--show=MODULE`, it prints that module's page as drawn, and its line.
+-}
+
+import Bytes
+import Char
+import FileSystem
+import FileSystem.Path as Path
+import Json.Decode as Decode
+import Node
+import Task exposing (Task)
+import TermUi.Runtime as Runtime
+import TermUi.Screen.Buffer as Buffer
+import Terminal.Doc as Doc
+import Terminal.DocBrowse as Browse
+import UInt8
+import WebStream.Log
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                FileSystem.initialize
+                    |> Task.andThen
+                        (\permission ->
+                            let
+                                given =
+                                    Array.dropFirst 2 env.args
+
+                                shown =
+                                    Array.findFirst (String.startsWith "--show=") given
+                                        |> Maybe.map (\found -> String.dropFirst 7 found.value)
+
+                                files =
+                                    Array.keepIf (\a -> not (String.startsWith "--show=" a)) given
+                            in
+                            Task.sequence (Array.map (\file -> readModules permission file) files)
+                                |> Task.map Array.flatten
+                                |> Task.andThen
+                                    (\read ->
+                                        let
+                                            checked =
+                                                Array.map check (Array.keepIf (\r -> shown == Nothing || shown == Just r.module_.name) read)
+
+                                            problems =
+                                                Array.mapAndKeepJust .problem checked
+
+                                            words =
+                                                Array.foldl (\c n -> n + c.words) 0 checked
+
+                                            summary =
+                                                String.fromInt (Array.length checked) ++ " modules, " ++ String.fromInt words ++ " words: " ++ String.fromInt (Array.length problems) ++ " with words not shown\n"
+                                        in
+                                        WebStream.Log.string env.stdout
+                                            (if shown == Nothing then
+                                                String.join "" problems ++ summary
+
+                                             else
+                                                String.join "" (Array.map .page checked) ++ String.join "" problems
+                                            )
+                                            |> Task.andThen
+                                                (\_ ->
+                                                    if Array.isEmpty problems && not (Array.isEmpty files) then
+                                                        Task.succeed {}
+
+                                                    else
+                                                        Node.exitWithCode (UInt8.fromInt 1)
+                                                )
+                                    )
+                                |> Task.onError
+                                    (\message ->
+                                        WebStream.Log.string env.stderr (message ++ "\n")
+                                            |> Task.andThen (\_ -> Node.exitWithCode (UInt8.fromInt 1))
+                                    )
+                        )
+            )
+
+
+readModules : FileSystem.Permission -> String -> Task String (Array { package : String, module_ : Doc.Module })
+readModules permission file =
+    FileSystem.readFile permission (Path.fromPosixString file)
+        |> Task.mapError (\e -> file ++ ": " ++ FileSystem.errorToString e)
+        |> Task.andThen
+            (\bytes ->
+                when Decode.decodeString Doc.docsModules (Maybe.withDefault "" (Bytes.toString bytes)) is
+                    Ok modules ->
+                        Task.succeed (Array.map (\m -> { package = file, module_ = m }) modules)
+
+                    Err e ->
+                        Task.fail (file ++ ": " ++ Decode.errorToString e)
+            )
+
+
+check : { package : String, module_ : Doc.Module } -> { problem : Maybe String, words : Int, page : String }
+check given =
+    let
+        m =
+            given.module_
+
+        expected =
+            Array.mapAndFlatten (sectionWords m) (Doc.moduleSections m)
+
+        lines =
+            Array.length (String.lines m.comment)
+                + Array.foldl (\e n -> n + Array.length (String.lines e.comment) + Array.length e.signature + Array.length e.notes + 4) 0 m.entries
+
+        size =
+            { columns = 200, rows = 3 * lines + 50 }
+
+        package =
+            { name = "p", version = "0", summary = "", place = Doc.Standard, modules = [ m ], problem = Nothing }
+
+        drawn =
+            Runtime.draw size (Browse.view (Browse.init [ package ] (Just m.name))) Runtime.init
+
+        cells =
+            Buffer.cells drawn.buffer
+
+        drawnRows =
+            Array.range 0 (size.rows - 1)
+                |> Array.map (\r -> String.trimRight (String.join "" (Array.map .text (Array.slice (r * size.columns) ((r + 1) * size.columns) cells))))
+
+        shown =
+            wordsOf (String.join " " drawnRows)
+
+        missing =
+            firstMissing expected shown 0 0 { at = 0, skipped = 0 }
+    in
+    { problem =
+        Maybe.map
+            (\found ->
+                m.name
+                    ++ ": word "
+                    ++ String.fromInt (found.missing + 1)
+                    ++ " of "
+                    ++ String.fromInt (Array.length expected)
+                    ++ ", "
+                    ++ Maybe.withDefault "" (Array.get found.missing expected)
+                    ++ ", is not shown in order, after: "
+                    ++ String.join " " (Array.slice (max 0 (found.missing - 8)) found.missing expected)
+                    ++ "; the widest skip was to word "
+                    ++ String.fromInt (found.jump + 1)
+                    ++ ": "
+                    ++ String.join " " (Array.slice (max 0 (found.jump - 6)) (found.jump + 1) expected)
+                    ++ "\n"
+            )
+            missing
+    , words = Array.length expected
+    , page = String.join "\n" drawnRows ++ "\nEXPECTED " ++ String.join " " expected ++ "\n"
+    }
+
+
+sectionWords : Doc.Module -> Doc.Section -> Array String
+sectionWords m section =
+    when section is
+        Doc.Prose text ->
+            wordsOf (shownText text)
+
+        Doc.Unlisted ->
+            wordsOf "Not in the module's @docs"
+
+        Doc.Documented e ->
+            wordsOf (String.join " " e.signature)
+                ++ wordsOf (shownText e.comment)
+                ++ wordsOf (String.join " " (Doc.entryNotes m e))
+
+
+{-| Markdown as the page shows its words: a link's address, a reference's
+definition and a fence's language left out. -}
+shownText : String -> String
+shownText text =
+    String.lines text
+        |> Array.keepIf (\l -> not (isDefinition l))
+        |> Array.map
+            (\l ->
+                if String.startsWith "```" (String.trimLeft l) then
+                    ""
+
+                else
+                    withoutAddresses l
+            )
+        |> String.join "\n"
+
+
+isDefinition : String -> Bool
+isDefinition line =
+    let
+        t =
+            String.trimLeft line
+    in
+    String.startsWith "[" t && String.contains "]: " t && not (String.contains "](" t)
+
+
+{-| A line with each link's address, `](...)`, and each reference's label,
+`][...]`, left out, and its code spans' backticks and links' brackets, so
+that a word a code span or a link ends is joined to the letters after it,
+as it is drawn. -}
+withoutAddresses : String -> String
+withoutAddresses line =
+    withoutAfter "][" "]" (withoutAfter "](" ")" line)
+        |> String.replace "`" ""
+        |> String.replace "[" ""
+        |> String.replace "]" ""
+
+
+withoutAfter : String -> String -> String -> String
+withoutAfter open close line =
+    when String.firstIndexOf open line is
+        Nothing ->
+            line
+
+        Just at ->
+            when String.firstIndexOfFrom (at + 2) close line is
+                Just end ->
+                    String.takeFirst (at + 1) line ++ withoutAfter open close (String.dropFirst (end + 1) line)
+
+                Nothing ->
+                    line
+
+
+wordsOf : String -> Array String
+wordsOf text =
+    let
+        done =
+            String.foldl
+                (\c acc ->
+                    if Char.isAlphaNum c then
+                        { acc | word = String.pushLast c acc.word }
+
+                    else if acc.word == "" then
+                        acc
+
+                    else
+                        { words = Array.pushLast acc.word acc.words, word = "" }
+                )
+                { words = [], word = "" }
+                text
+    in
+    if done.word == "" then
+        done.words
+
+    else
+        Array.pushLast done.word done.words
+
+
+{-| The first of `expected`, from `i` on, not found in `shown` in order,
+from `j` on, and the word before it whose match skipped the most of
+`shown`, which is where the order most likely went wrong. -}
+firstMissing : Array String -> Array String -> Int -> Int -> { at : Int, skipped : Int } -> Maybe { missing : Int, jump : Int }
+firstMissing expected shown i j widest =
+    when Array.get i expected is
+        Nothing ->
+            Nothing
+
+        Just word ->
+            let
+                found =
+                    findFrom word shown j
+            in
+            if found < 0 then
+                Just { missing = i, jump = widest.at }
+
+            else
+                firstMissing expected
+                    shown
+                    (i + 1)
+                    (found + 1)
+                    (if found - j > widest.skipped then
+                        { at = i, skipped = found - j }
+
+                     else
+                        widest
+                    )
+
+
+findFrom : String -> Array String -> Int -> Int
+findFrom word shown j =
+    when Array.get j shown is
+        Nothing ->
+            -1
+
+        Just w ->
+            if w == word then
+                j
+
+            else
+                findFrom word shown (j + 1)

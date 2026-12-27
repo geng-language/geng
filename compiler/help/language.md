@@ -259,6 +259,9 @@ what each operation costs.
 - An `exposing` list names what it exposes or brings in. `exposing (..)` is
   refused, with the list to write instead (`geng help hint imports`).
 - Arguments, fields and array elements are evaluated left to right.
+- A `let` without arguments whose right side may write in place or call
+  `Debug.log` has one type, even where `Nothing` in it would let it have
+  many, so what it does happens once (`geng help hint effect-restriction`).
 - There is no REPL.
 
 ## Finding your way
@@ -266,7 +269,10 @@ what each operation costs.
 - `geng doc` lists every package your project can reach; `geng doc Array`
   shows a module, `geng doc Array.map` one name, `geng doc Bits` a name
   whose module you do not know (or the modules that have one of that name),
-  and `geng doc --search fold` finds names.
+  and `geng doc --search fold` finds names. `geng doc --browse` reads the
+  same in the terminal, page by page, following links with Enter; `/`
+  searches, `p` picks a platform, `o` lists a page's entries, `i` is the
+  index.
 - `geng help` lists the topics of this guide.
 - `geng help --llm` is what a language model should read first.
 - `geng --help` lists the commands, and each command takes `--help`;

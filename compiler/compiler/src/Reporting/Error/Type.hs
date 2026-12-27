@@ -49,6 +49,20 @@ data Error
     -- definition fixed. The region and name are the annotated definition's,
     -- the second name the type variable's (compiler#105, #187).
     AnnotationTooGeneral A.Region Name.Name Name.Name
+  | -- | An annotation names a type variable on a definition the effect
+    -- restriction holds to one type (geng-lang @m3-sweep.md@ §SW48,
+    -- Dgmk124): its right side may write in place or log. The definition's
+    -- region and name, and the variable's.
+    ComputedTooGeneral A.Region Name.Name Name.Name
+  | -- | An exposed top-level definition the effect restriction holds to one
+    -- type, whose type the module leaves a variable in (Dgmk124): an
+    -- importer would read it as polymorphic. The definition's region and
+    -- name, and its type.
+    ComputedOpen A.Region Name.Name Can.Type
+  | -- | A mismatch in the body of a @let@ whose definition the effect
+    -- restriction kept from generalizing, which may be why (Dgmk124): that
+    -- definition's name and region, and the mismatch.
+    Held Name.Name A.Region Error
 
 -- EXPRESSION EXPECTATIONS
 
@@ -165,6 +179,13 @@ toReport source localizer nominals err =
       toInfiniteReport source localizer region name overallType
     AnnotationTooGeneral region name variable ->
       toTooGeneralReport source region name variable
+    ComputedTooGeneral region name variable ->
+      toComputedTooGeneralReport source region name variable
+    ComputedOpen region name tipe ->
+      toComputedOpenReport source localizer region name tipe
+    Held name _ inner ->
+      let report = toReport source localizer nominals inner
+       in report {Report._message = D.stack [Report._message report, heldHint name]}
 
 -- TO PATTERN REPORT
 
@@ -1895,6 +1916,69 @@ toTooGeneralReport source region name variable =
               \ cannot stand for a type that definition already fixed. Remove this\
               \ annotation and I will work the type out, or write the type itself if it\
               \ is a concrete one."
+          ]
+      )
+
+-- THE EFFECT RESTRICTION (geng-lang m3-sweep.md §SW48, Dgmk124)
+
+heldHint :: Name.Name -> D.Doc
+heldHint name =
+  D.toSimpleHint $
+    "`" <> Name.toChars name <> "` has one type, whatever its uses want: its definition\
+    \ may write in place a value from outside it, or log, and a definition that may\
+    \ is not polymorphic, so that it happens once. If you meant to use it at two\
+    \ types, define the part that writes or logs on its own, or make `"
+      <> Name.toChars name
+      <> "` a function. Read `geng help hint effect-restriction` for more."
+
+toComputedTooGeneralReport :: Code.Source -> A.Region -> Name.Name -> Name.Name -> Report.Report
+toComputedTooGeneralReport source region name variable =
+  Report.Report "ANNOTATION TOO GENERAL" region [] $
+    Code.toSnippet
+      source
+      region
+      Nothing
+      ( D.reflow $
+          "The type annotation for `" <> Name.toChars name <> "` says it works for any type `"
+            <> Name.toChars variable
+            <> "`:",
+        D.stack
+          [ D.reflow $
+              "But its definition may write in place a value from outside it, or log, and\
+              \ a definition that may has one type, so that it happens once: its uses\
+              \ cannot each choose `"
+                <> Name.toChars variable
+                <> "`.",
+            D.toSimpleHint $
+              "Write the type itself in the annotation, define the part that writes or\
+              \ logs on its own, or make `"
+                <> Name.toChars name
+                <> "` a function. Read `geng help hint effect-restriction` for more."
+          ]
+      )
+
+toComputedOpenReport :: Code.Source -> L.Localizer -> A.Region -> Name.Name -> Can.Type -> Report.Report
+toComputedOpenReport source localizer region name tipe =
+  Report.Report "UNDECIDED TYPE" region [] $
+    Code.toSnippet
+      source
+      region
+      Nothing
+      ( D.reflow $
+          "The module exposes `" <> Name.toChars name <> "`, and leaves its type undecided:",
+        D.stack
+          [ D.indent 4 (D.dullyellow (RT.canToDoc localizer RT.None tipe)),
+            D.reflow $
+              "Its definition may write in place a value from outside it, or log, and a\
+              \ definition that may has one type, so that it happens once. Nothing in\
+              \ this module decides the variable in it, and a module that imports `"
+                <> Name.toChars name
+                <> "` would read it as a type each of its uses could choose.",
+            D.toSimpleHint $
+              "Give `"
+                <> Name.toChars name
+                <> "` an annotation with the type itself, or make it a function. Read\
+                   \ `geng help hint effect-restriction` for more."
           ]
       )
 

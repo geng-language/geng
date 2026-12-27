@@ -1,0 +1,110 @@
+module Case exposing (results)
+
+{-| The effect restriction (`m3-sweep.md` §SW48, Dgmk124): a definition
+without arguments whose right side may write in place a value from outside
+it, or log, has one type; any other generalizes as before.
+
+Each row: a record of a call's result and a `Nothing`, used at `Int` and at
+`String`; a partial application used at two element types, and a record of
+a call of it used at two types; a record that
+writes a builder its right side made, at two types, whose two native copies
+each make their own; a record that pushes onto a builder it was handed, used
+at one type, read by its fields and whole, which pushes once; and the same
+push split from a `Nothing` used at two types, which pushes once; and a
+partial application over a record of closures, which calls none of them
+until it is called, used at two types.
+-}
+
+import Array.Builder as Builder exposing (Builder)
+
+
+computed : String
+computed =
+    let
+        pair =
+            { n = String.count "four", none = Nothing }
+    in
+    String.fromInt (Maybe.withDefault pair.n pair.none) ++ " " ++ Maybe.withDefault "and a string" pair.none
+
+
+partial : String
+partial =
+    let
+        wrap =
+            Array.map Just
+
+        wrapped =
+            { none = Nothing, items = wrap [ 1, 2, 3 ] }
+    in
+    String.fromInt (Array.length wrapped.items + Maybe.withDefault 0 wrapped.none)
+        ++ " and "
+        ++ String.fromInt (Array.length (wrap [ "a" ]))
+        ++ Maybe.withDefault "" wrapped.none
+
+
+madeHere : String
+madeHere =
+    let
+        fresh =
+            { items = Builder.pushLast 1 (Builder.empty 4), none = Nothing }
+    in
+    String.fromInt (Builder.length fresh.items + Maybe.withDefault 0 fresh.none) ++ " " ++ Maybe.withDefault "item" fresh.none
+
+
+type alias Run =
+    { items : Builder Int, wrong : Maybe String }
+
+
+heldOnce : Int -> (taken run : Run) -> Run
+heldOnce value run =
+    let
+        next =
+            { items = Builder.pushLast value run.items, wrong = Nothing }
+    in
+    { next | wrong = Just (String.fromInt (Builder.length next.items) ++ " items") }
+
+
+split : Int -> (taken b : Builder Int) -> { items : Builder Int, n : Int, s : String }
+split value b =
+    let
+        items =
+            Builder.pushLast value b
+
+        none =
+            Nothing
+    in
+    { items = items, n = Maybe.withDefault 0 none, s = Maybe.withDefault "pushed" none }
+
+
+tagged : { label : String -> String } -> a -> { label : String, value : a }
+tagged context value =
+    { label = context.label "tag", value = value }
+
+
+overContext : { label : String -> String } -> String
+overContext context =
+    let
+        tag =
+            tagged context
+    in
+    (tag 2).label ++ " " ++ String.fromInt (tag 2).value ++ " " ++ (tag "and a string").value
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a computed value at two types", value = computed }
+    , { name = "a partial application at two types", value = partial }
+    , { name = "a write of a builder made here, at two types", value = madeHere }
+    , { name = "a held value at one type"
+      , value = Maybe.withDefault "none" (Array.foldl heldOnce { items = Builder.empty 4, wrong = Nothing } [ 1, 2, 3 ]).wrong
+      }
+    , { name = "a write split from the polymorphic part"
+      , value =
+            let
+                done =
+                    split 5 (Builder.empty 4)
+            in
+            String.fromInt (Builder.length done.items) ++ " " ++ done.s ++ " " ++ String.fromInt done.n
+      }
+    , { name = "a partial application over closures, at two types", value = overContext { label = \s -> s ++ "!" } }
+    ]

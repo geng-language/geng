@@ -1,6 +1,7 @@
 #!/bin/sh
 # Erlang/OTP for the BEAM target, built from its source tarball (releasing.md
-# Dgmk88): Geng's BEAM output needs OTP 27.3.4.3 or later (m2-beam.md §BM27),
+# Dgmk88): Geng's BEAM output needs OTP 27.3.4.3, or 28.1 or later
+# (m2-beam.md §BM27), and Beam.Terminal needs 28 (m4-terminal.md Dgmk117),
 # which none of the images' distributions packages. The version is the one
 # devbox.json pins for development, and the tarball is checked against the
 # digest GitHub publishes for the release's asset. Run as root while an image is
@@ -12,8 +13,8 @@
 # out: wx, the Java interface, ODBC and the GUI tools, which nothing of Geng's
 # uses and which would need libraries the images do not have.
 set -eu
-OTP=27.3.4.17
-SHA256=56857d4e78e411252d6a5489a7f9870cf239b14250097ce3ceef97601905a2a9
+OTP=28.5.0.6
+SHA256=49d7a75e906334af54ae336ba53fc4e6ad100645e8e7efd3be008de284dab3ba
 
 cd /tmp
 curl -fsSL "https://github.com/erlang/otp/releases/download/OTP-$OTP/otp_src_$OTP.tar.gz" -o otp.tar.gz
