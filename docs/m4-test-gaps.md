@@ -559,3 +559,54 @@ the 7 cases pass: 161 case-runs. No bug was found. Bug 5's fix
 the cases can fail, one row's expected text was changed from 7 to 8: `run`
 failed that case, and `--check` named the file. A line appended to another
 case's `expected.txt` stopped `run.py` before it built anything.
+
+### TG6.9 · P5: the oldest engines the notes promise (2026-12-28, on gmktec7)
+
+The notes promise that a program runs on Node.js 20 or later, Chrome 111,
+Firefox 119 or Safari 16.4 (Dgmk69). Every JavaScript target had run the
+devbox's one Node.js (22.22 and 22.23 here), so nothing had held the
+promise.
+
+**Node.js 20.0.0.** devbox offers `nodejs@20.0.0`, at Unicode 15.0. A
+target, `geng-hs-node20`, runs `geng-hs`'s programs under it. The node comes
+from a devbox project of its own, `harness/node20`, so it is on no other
+target's PATH. Reject cases are skipped there, since they compile as they do
+on `geng-hs`. `GENG_HARNESS_NODE20` names another node to run in its place.
+The accept corpus under 20.0.0 is 334 case-runs, and 4 failed:
+
+| case | at 20.0.0 | first right on | what it was |
+|---|---|---|---|
+| `core-crypto` | the JWK's members in another order | none of 20.x or 22.0 | `exportJwk` wrote `JSON.stringify` of the engine's object |
+| `node-filepath` | `\\.\nul` read as `//./nul/` | none of 20.x or 22.0 | `FilePath.js` took the root from `path.win32`, which changed |
+| `core-stream` | `CompressionStream("deflate-raw")` throws, exit 1 | 20.12.2 (20.11.1 throws) | the engine has no `deflate-raw` |
+| `core-crypto-unreleased` | an `ExperimentalWarning` for Ed25519 | 20.19.3 (20.19.2 warns), 22.13.1 (22.12.0 warns) | the engine's warning |
+
+The first two answered by the host's release on every release tried, so
+they are fixed in the libraries:
+- `exportJwk` writes the members in the order of their names, as RFC 7638's
+  thumbprint does. The case's expected JWK is now in that order.
+- A Win32 path that is only a device root (`\\.\nul`, `\\?\C:`, `\\.\pipe`)
+  keeps no separator after it, as Node.js 22.22 reads it and as Windows
+  means it. Node.js 20.0.0, 22.0.0 and 22.23.2 were checked on six such
+  roots.
+
+After the fixes, 20.19.3 passes the whole accept corpus (334 case-runs:
+281 pass and 53 skip), and 20.0.0 still fails `core-stream` and
+`core-crypto-unreleased`. Node.js 20 has been past its end of life since
+April 2026, and nixpkgs refuses to evaluate its last release, 20.20.2, as
+insecure.
+
+**For Gilbert: what floor do the notes promise?** "Node.js 20 or later" is
+false below 20.12 for `deflate-raw`, which crashes the program, and below
+20.19.3 for Ed25519, which writes a warning. "Or later" is also false for
+22.0 to 22.12, which warn too. The choices are to name both,
+"Node.js 20.19.3 or later in 20, or 22.13 or later", or to name only
+"Node.js 22.13 or later", now that 20 is past its life. Until that is
+decided, the target and its pin are not committed: the floor it runs at is
+the decision.
+
+**The browsers.** Their floors are harder to pin, so the `browser` gate now
+names what Playwright 1.64.1 ran, beside them: Chromium 156.0.8078.4
+(Chrome 111 promised), Firefox 157.0 (119) and WebKit 27.2 (Safari 16.4).
+What it holds is held at those versions, not at the floors. `run.mjs`
+reports the engine's `browser.version()`.

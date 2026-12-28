@@ -28,6 +28,10 @@ Each release's notes, with what it adds and what it breaks, are in
   and not as a refused program.
 - Fixed: messages that named `geng diff` and `geng bump` name `geng package
   diff` and `geng package bump`.
+- Fixed: a JWK exported by `crypto` is the same text on every engine, its
+  members in the order of their names.
+- Fixed: `FileSystem.Path.fromWin32String "\\\\.\\nul"` reads the device
+  on every Node.js, where Node.js 22.0 and older read a share's root.
 - Fixed: a source map holds each source's text exactly, past ASCII too, and
   credits code inlined or specialized from another module to that module's
   lines; a module of a project's own with a standard module's name is a source
