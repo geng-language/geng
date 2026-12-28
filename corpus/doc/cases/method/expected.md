@@ -1,5 +1,5 @@
 exit 0
-## Basics.Integral  (core 0.1.0)
+## Basics.Integral  (core 0.2.0)
 
 Builds for every target.
 

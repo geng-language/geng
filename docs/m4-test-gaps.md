@@ -413,3 +413,44 @@ the `hello-native` binary and on one search that ran out of time under
 load (681 runs, where alone it covers all 729 paths). `scaling` failed one
 native build at 64,000 that timed out under load. Run alone after the
 re-recording, both pass.
+
+### TG6.6 · `main` is 0.2.0 (2026-12-27, on gmktec7)
+
+Gilbert: `main` becomes 0.2.0 now, as a commit of its own, set by
+`release/set-version.py` (§TG6.5) after the ports. The script found two
+gaps of its own, both from 0.1.1 being a patch:
+- A manifest asks for a standard package in the range `X.Y.0 <= v <
+  X.(Y+1).0`, and `0.1.0 <= v < 0.2.0` does not admit 0.2.0. The front end's
+  own build stopped with `CANNOT FIND COMPATIBLE VERSION`. 0.1.1 stayed
+  inside its range, so nothing had to move. On a new minor or major the
+  script now moves the range for each package it bumps, in every tracked
+  file outside `vendor/` and `docs/`. Fifteen manifests moved: the
+  compiler's, the internal packages' and their tests', the simulation's
+  backend and install projects', and three refine benchmarks'. The bench scripts' range for
+  `github.com/geng-language/beam` is a name from before the fold, so it is
+  left alone. So are the ranges for packages that are not versioned with
+  the compiler: `geng-diff`, `puritty-vt`, `inbound-proto` and the
+  `corpus/resolve` fixtures' own packages.
+- `corpus/resolve/compiler-range-from-gren` named a "newer" compiler as
+  `0.2.0 <= v`, which is now this compiler, so the step built where it
+  should have refused. The step now uses `99.0.0 <= v`.
+
+Recorded again, and checked to differ only by the version:
+- `resolve`: `geng init`'s `geng = "0.2.0 <= v"`, the compiler's version in
+  `INCOMPATIBLE COMPILER`, and the cache path `cache/geng/0.2.0/`.
+- `docs`: `geng doc`'s headings in `corpus/doc/`.
+- `core-proved` (refine 145 of 145), core-golden's three `deps.sha256`, and
+  the simulation recordings' `core.Geng` Core, commands, manifests and
+  `d.dat`. The BEAM recordings' `.beam` files and escript keep their
+  recorded bytes, since check.sh compares them by name.
+
+The script made 67 edits over 61 files (Meta.geng three and Geng.geng two).
+
+Measured at 0.2.0: 18 of 21 gates passed in the full sweep. `run` had
+11,569 case-runs, `docs` 91, `resolve` 37, `refine` 145 and `outputs` 274
+and 169. The three that failed have each failed under load before:
+`os-terminal-windows` under Wine, one `simulation` search that ran out of
+time (689 runs, where alone it covers all 729 paths), and one `scaling`
+native build at 64,000 that timed out. Run alone, `simulation` and
+`scaling` pass, and `os-terminal-windows` is back to its recorded
+divergence.
