@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The JVM backend against native and node (`docs/m6-jvm.md` §JV11).
 
-    ./bench/jvm/run.py [-f pattern] [--runs N] [--strings]
+    ./bench/jvm/run.py [-f pattern] [--runs N] [--strings | --arrays]
 
 Each program in `bench/jvm/run/` has an `answer`. It is built three ways with
 `--optimize`, all from the same front end, and each is run whole, from starting
@@ -11,7 +11,8 @@ answers must agree, and be the recorded one. The JVM gets a 2 GiB heap and its
 own defaults otherwise; its start and its warming up are in the time.
 
 `--strings` runs `bench/jvm/strings/run/` instead, on the JVM three times: with
-the runtime's `Str`, Java's own strings, and with each of the two beside it.
+the runtime's `Str`, a rope, and with each of the two beside it. `--arrays` does
+the same with `bench/jvm/arrays/` and the runtime's `Arr`.
 """
 
 import argparse
@@ -56,16 +57,17 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("-f", "--filter")
     parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--strings", action="store_true")
+    parser.add_argument("--strings", dest="what", action="store_const", const="strings")
+    parser.add_argument("--arrays", dest="what", action="store_const", const="arrays")
     args = parser.parse_args()
-    native.PROGRAMS = HERE / "strings" / "run" if args.strings else HERE / "run"
-    jvm.WORK = jvm.WORK / ("strings" if args.strings else "run")
+    native.PROGRAMS = HERE / args.what / "run" if args.what else HERE / "run"
+    jvm.WORK = jvm.WORK / (args.what or "run")
     jvm.WORK.mkdir(parents=True, exist_ok=True)
     run.OPTIMIZE = False
     driver, java = jvm.build_driver(), jvm.java_home(None)
     run.OPTIMIZE = True
     runtime = jvm.build_runtime(java)
-    others = {n: jvm.build_runtime(java, f"runtime-{n}", HERE / "strings" / n / "Str.java") for n in ("rope", "buffer")} if args.strings else {}
+    others = {f.parent.name: jvm.build_runtime(java, f"runtime-{f.parent.name}", f) for f in sorted((HERE / args.what).glob("*/*.java"))} if args.what else {}
     programs = native.collect(args.filter)
 
     def commands(p: native.Program) -> dict[str, list[str]] | str:

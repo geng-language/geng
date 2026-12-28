@@ -1,0 +1,18 @@
+module Walk exposing (answer)
+
+{-| An array taken apart by popFirst, as a list is. -}
+
+
+answer : Int
+answer =
+    walk (Array.range 1 100000) 0
+
+
+walk : Array Int -> Int -> Int
+walk items sum =
+    when Array.popFirst items is
+        Just { first, rest } ->
+            walk rest (modBy 1000003 (sum + first))
+
+        Nothing ->
+            sum

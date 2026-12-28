@@ -1,0 +1,44 @@
+module Matrix exposing (answer)
+
+{-| Two 400 by 400 matrices of floats multiplied: arrays in arrays, read by index. -}
+
+import Bitwise
+import Math
+
+
+answer : Int
+answer =
+    let
+        a =
+            Array.range 0 399 |> Array.map (\i -> Array.range 0 399 |> Array.map (\j -> toFloat (modBy 10 (i + j))))
+    in
+    Array.range 0 399
+        |> Array.foldl (\i sum -> sum + row i 0 0 a) 0
+
+
+row : Int -> Int -> Int -> Array (Array Float) -> Int
+row i j sum a =
+    if j == 400 then
+        sum
+
+    else
+        row i (j + 1) (Bitwise.and 16777215 (sum + Math.truncate (cell i j 0 0 a))) a
+
+
+cell : Int -> Int -> Int -> Float -> Array (Array Float) -> Float
+cell i j k sum a =
+    if k == 400 then
+        sum
+
+    else
+        cell i j (k + 1) (sum + at i k a * at k j a) a
+
+
+at : Int -> Int -> Array (Array Float) -> Float
+at i j a =
+    when Array.get i a is
+        Just r ->
+            Array.get j r |> Maybe.withDefault 0
+
+        Nothing ->
+            0

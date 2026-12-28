@@ -1,0 +1,30 @@
+module Halves exposing (answer)
+
+{-| An array of a million cut in halves down to its elements, 20 times: slices, and arrays of few. -}
+
+
+answer : Int
+answer =
+    rounds 20 0 (Array.range 1 1000000)
+
+
+rounds : Int -> Int -> Array Int -> Int
+rounds n sum items =
+    if n == 0 then
+        sum
+
+    else
+        rounds (n - 1) (modBy 1000003 (sum + total items)) items
+
+
+total : Array Int -> Int
+total items =
+    if Array.length items < 2 then
+        Array.first items |> Maybe.withDefault 0
+
+    else
+        let
+            half =
+                Array.length items // 2
+        in
+        modBy 1000003 (total (Array.takeFirst half items) + total (Array.dropFirst half items))

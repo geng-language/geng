@@ -12696,10 +12696,12 @@ encoding for now.
 - [x] **Step 1, the spike** (§JV8, §JV11): `internal/jvm-backend` writes class
       files from `Low`, which is shared as it stands. 11 of `harness/native/`'s
       12 programs run on Java 21; in five benchmarks it is never slower than node.
-- [ ] **Step 2, the primitives** (§JV8), and first **which `String` and `Array`
-      the JVM gets** (§JV11): a Java `String` copies on every append, which is
-      what stops the twelfth program, and a Java array on every slice. For
-      `String`, §JV12 measured a rope and recommends it: *Gilbert's to decide*.
+- [x] **Which `String` the JVM gets** (§JV12): Java's, or a rope until it is
+      read, Dnene249. All 12 of `harness/native/`'s programs run.
+- [ ] **Which `Array` the JVM gets** (§JV13): measured; the runtime has a Java
+      array or a view of one, which is recommended. *Gilbert's to decide.*
+- [ ] **Step 2, the primitives** (§JV8): the rest of them, then the pure corpus.
+      `Array UInt8` in `byte[]`, not `int[]`, is among them (§JV13).
 - [x] **`fold`'s memory on the JVM** (§JV12): the runtime boxed a callback's
       arguments, half of what was allocated, and no longer does; the rest is how
       large a heap Java starts with. It runs in 32 MB as fast.

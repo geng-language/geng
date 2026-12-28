@@ -784,20 +784,16 @@ emit ctx want expr st =
                 )
                 (int (Array.length a.items) st |> add array.new 1 [ TObject array.name ])
                 a.items
+                |> static "geng/Rt" "arr_made" [ P ] P
                 |> finish want P
 
         XArrayLength a ->
             emit ctx Push a.on st |> static "geng/Rt" "arr_length" [ P ] I4 |> finish want I4
 
         XArrayItem a ->
-            let
-                array =
-                    arrayOf a.shape
-            in
             emit ctx Push a.on st
-                |> cast array.name
                 |> int a.index
-                |> add (Op array.load) 2 [ typeOf a.shape ]
+                |> static "geng/Rt" ("arr_get_" ++ Low.shapeCode a.shape) [ P, I4 ] a.shape
                 |> finish want a.shape
 
         XJoin j ->
@@ -1292,23 +1288,23 @@ update ctx want u st =
     finish want P { done | locals = before.locals, next = before.next }
 
 
-arrayOf : Shape -> { name : String, new : Ins, load : Int, store : Int }
+arrayOf : Shape -> { name : String, new : Ins, store : Int }
 arrayOf shape =
     when typeOf shape is
         TInt ->
-            { name = "[I", new = Byte { op = 188, n = 10 }, load = 46, store = 79 }
+            { name = "[I", new = Byte { op = 188, n = 10 }, store = 79 }
 
         TLong ->
-            { name = "[J", new = Byte { op = 188, n = 11 }, load = 47, store = 80 }
+            { name = "[J", new = Byte { op = 188, n = 11 }, store = 80 }
 
         TFloat ->
-            { name = "[F", new = Byte { op = 188, n = 6 }, load = 48, store = 81 }
+            { name = "[F", new = Byte { op = 188, n = 6 }, store = 81 }
 
         TDouble ->
-            { name = "[D", new = Byte { op = 188, n = 7 }, load = 49, store = 82 }
+            { name = "[D", new = Byte { op = 188, n = 7 }, store = 82 }
 
         TObject _ ->
-            { name = "[Ljava/lang/Object;", new = OfClass { op = 189, name = object }, load = 50, store = 83 }
+            { name = "[Ljava/lang/Object;", new = OfClass { op = 189, name = object }, store = 83 }
 
 
 labelInt : Low.Lit -> Int

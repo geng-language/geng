@@ -1,0 +1,21 @@
+module Push exposing (answer)
+
+{-| An array grown at its end, in a record a loop carries, whose length is read each round. -}
+
+
+answer : Int
+answer =
+    grow 100000 { items = [], seen = 0 }
+
+
+type alias Out =
+    { items : Array Int, seen : Int }
+
+
+grow : Int -> Out -> Int
+grow n out =
+    if n == 0 then
+        Array.length out.items + out.seen
+
+    else
+        grow (n - 1) { items = Array.pushLast n out.items, seen = modBy 1000 (out.seen + Array.length out.items) }

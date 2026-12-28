@@ -44,12 +44,7 @@ CAP = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=4G", "-p", "Me
 
 
 # Programs that do not run yet, each by what its failure says and why.
-KNOWN = {
-    # A million prefixes of one string, all alive. Native's share one buffer
-    # (D703); a Java String shares nothing, so they are 500 GB of copies.
-    # Which String the JVM gets is step 2's question (docs/m6-jvm.md §JV11).
-    "full-reservation": "java.lang.OutOfMemoryError: Java heap space",
-}
+KNOWN: dict[str, str] = {}
 
 
 def java_home(given: str | None) -> Path:
@@ -97,6 +92,18 @@ def build_runtime(java: Path, name: str = "runtime", instead: Path | None = None
     if made.returncode != 0:
         raise SystemExit("the runtime does not compile:\n" + made.stdout + made.stderr)
     return out
+
+
+def model(java: Path, runtime: Path) -> str | None:
+    """`harness/jvm-runtime/Model.java`: strings and arrays, which share storage, against copies."""
+    out = WORK / "model"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    made = native.sh([str(java / "bin/javac"), "--release", "21", "-cp", str(runtime), "-d", str(out), str(HERE / "jvm-runtime" / "Model.java")], out, dict(os.environ))
+    if made.returncode != 0:
+        return made.stderr
+    ran = native.sh([*CAP, str(java / "bin/java"), "-cp", f"{out}{os.pathsep}{runtime}", "geng.Model"], out, dict(os.environ), 120)
+    return None if ran.returncode == 0 and ran.stdout.strip() == "ok" else ran.stdout + "\n".join(ran.stderr.splitlines()[:6])
 
 
 def jar(path: Path, roots: list[Path]) -> None:
@@ -161,14 +168,17 @@ def main() -> int:
     with ThreadPoolExecutor(6) as pool:
         runtime = pool.submit(build_runtime, java)
         driver = build_driver()
+        shared = pool.submit(lambda: model(java, runtime.result()))
         results = list(pool.map(lambda p: check(driver, runtime.result(), java, args.d8, p), programs))
+    broken = shared.result()
+    print("FAIL  model\n" + native.indent(broken) if broken else "ok    model")
     failed = 0
     known = sum(note.startswith("KNOWN") for _, note in results)
     for program, (why, note) in zip(programs, results):
         failed += why is not None
         print(f"{'FAIL ' if why else 'known' if note.startswith('KNOWN') else 'ok   '} {program.name}  {note}" + (f"\n{native.indent(why)}" if why else ""))
     print(f"{len(programs) - failed - known}/{len(programs)} on the JVM, {known} known not to be" + (", and through D8" if args.d8 else ""))
-    return 1 if failed or not programs else 0
+    return 1 if failed or broken or not programs else 0
 
 
 if __name__ == "__main__":

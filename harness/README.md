@@ -1001,7 +1001,9 @@ JAR with the runtime, and Java 21 on it with every class verified. The answer
 must be the authored one. Each JAR also goes through Android's D8 at API 26 when
 `bench/jvm/survey/run.sh` has fetched it. A program that cannot run yet is in
 `KNOWN` with how it fails and why, and the run fails the day it stops failing
-that way.
+that way; none is there now. It also runs `jvm-runtime/Model.java`, which holds the
+runtime's strings and arrays, whose values share storage, to plain copies, from
+one thread and from eight (§JV13).
 
 It is not one of `gates.py`'s yet: it needs a JDK, from `JAVA21` or nixpkgs, and
 there is no `jvm` target for it to hold until §JV8's step 5.

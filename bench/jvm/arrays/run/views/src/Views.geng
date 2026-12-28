@@ -1,0 +1,19 @@
+module Views exposing (answer)
+
+{-| `Sum` with both arrays slices. -}
+
+import Bitwise
+
+
+answer : Int
+answer =
+    rounds 1500 0 (Array.dropFirst 1 (Array.range 0 1000000)) (Array.dropFirst 1 (Array.range 0 1000000))
+
+
+rounds : Int -> Int -> Array Int -> Array Int -> Int
+rounds n sum whole slice =
+    if n == 0 then
+        sum
+
+    else
+        rounds (n - 1) (Bitwise.and 65535 (sum + Array.foldl (+) n whole + Array.foldl (+) n slice)) whole slice

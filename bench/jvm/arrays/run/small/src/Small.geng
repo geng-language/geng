@@ -1,0 +1,26 @@
+module Small exposing (answer)
+
+{-| A million arrays of four, one element of each read in a scattered order, 20 times: a read is a miss. -}
+
+import Bitwise
+
+
+answer : Int
+answer =
+    let
+        rows =
+            Array.range 0 1048575 |> Array.map (\n -> [ n, n + 1, n + 2, n + 3 ])
+    in
+    scan 20971520 1 0 rows
+
+
+scan : Int -> Int -> Int -> Array (Array Int) -> Int
+scan n at sum rows =
+    if n == 0 then
+        sum
+
+    else
+        scan (n - 1)
+            (Bitwise.and 1048575 (at * 1103515245 + 12345))
+            (Bitwise.and 16777215 (sum + (Array.get at rows |> Maybe.andThen (Array.get 2) |> Maybe.withDefault 0)))
+            rows

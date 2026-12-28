@@ -3,7 +3,7 @@
 Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
 backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
-(§JV11), and step 2 has begun (§JV12). `jvm.md` has the position (D173) and what was known in September; this
+(§JV11), and step 2 has begun (§JV12, §JV13). `jvm.md` has the position (D173) and what was known in September; this
 is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does not
 cover: class files, plugins for a Java host, and Android.
 
@@ -225,8 +225,8 @@ of those has a Haskell copy today**. So:
   lands and is merged here.
 - The first steps need none of them: a backend package reads a stage
   directory, and one written for `native` holds the same Core.
-- Dnene243 to Dnene248 are this branch's. **The next decision on `compiler` is
-  Dnene249**, since both branches number on nene.
+- Dnene243 to Dnene249 are this branch's. **The next decision on `compiler` is
+  Dnene250**, since both branches number on nene.
 
 ## JV8 · The steps
 
@@ -355,12 +355,12 @@ nothing about Android.
 
 ### What step 2 has to answer
 
-- **Which `String`** (measured in §JV12). `full-reservation` keeps a million prefixes of one string
+- **Which `String`** (decided in §JV12). `full-reservation` keeps a million prefixes of one string
   alive. Native's share a buffer (D703); a `java.lang.String` shares nothing, so
   they are 500 GB of copies, and the program runs out of memory. Appending in a
   loop is quadratic for the same reason. A Geng string class with a shared
   buffer fixes it, and then every string handed to Java is converted.
-- **Which `Array`.** A plain Java array is what the spike has. It has no slice
+- **Which `Array`** (measured in §JV13). A plain Java array is what the spike has. It has no slice
   and no room to push into, so an `Array.slice` copies.
 - **How long a method may be.** HotSpot does not compile one past 8,000 bytes of
   bytecode (`DontCompileHugeMethods`, on by default in 21), which is well before
@@ -371,7 +371,7 @@ nothing about Android.
 ## JV12 · Memory in a fold, and which `String`
 
 Step 2's first two questions, 2026-12-28. The first is answered and built; the
-second is measured and is Gilbert's to decide.
+second is measured, and decided as Dnene249.
 
 ### Where `fold`'s 941 MiB came from
 
@@ -461,9 +461,70 @@ under 256 units copies in both.
   Java's, and one copy, once, for a rope. So Jenkins, Ghidra and Android still
   get a plain `String`, and one from them is used as it is.
 
-**The recommendation is the rope**: Java's `String`, with a rope for a long
-append until it is read. What ships in the runtime is still Java's own, and
-`full-reservation` still fails, until that is decided.
+**Dnene249 · Geng's string on the JVM is Java's `String`, or a rope until it is
+read.** Gilbert, 2026-12-28. An append whose result is 256 units or more answers
+a `geng/Str.Rope`; its first read puts it together and lets its halves go.
+Everything handed to Java is a `java.lang.String`. With it `full-reservation`
+passes, and all twelve of `harness/native/`'s programs do. Since then
+`run.py --strings` calls the rope `jvm`, and Java's own strings `jvm java`.
+
+## JV13 · Which `Array`
+
+The same comparison for arrays, 2026-12-28. **`Array`'s documentation decides
+half of it**: on JavaScript and natively a push is O(1) amortized and a slice
+O(1), and `popFirst` in a loop is linear (D703). A Java array alone gives none
+of these. So there are two candidates, and Java's own is timed beside them as
+what a read can cost at best. All three are the same class files with another
+`geng/Arr`:
+
+- **hybrid**: a Java array, or a `View` of part of one. An append and a slice
+  answer a view, by native's rules: written into the room past the end or before
+  the start where there is any, and copied where a slice is of four or fewer or
+  would keep over four times itself alive.
+- **object**: always a `View`, so one path for every read.
+
+`bench/jvm/run.py --arrays`, wall time, best of three (of two for the last four):
+
+| program | native | node | Java's | hybrid | object |
+|---|---|---|---|---|---|
+| `push`, 100,000 | 0.01 | 0.02 | 1.00 | 0.04 | 0.04 |
+| `front`, 100,000 | 0.00 | 0.03 | 1.00 | 0.03 | 0.03 |
+| `walk` by `popFirst`, 100,000 | 0.00 | 0.03 | 1.00 | 0.05 | 0.04 |
+| `halves`, slices down to one | 0.45 | 0.68 | 0.44 | 0.44 | 0.40 |
+| `small`, a million arrays of four | 0.28 | 2.18 | 0.27 | **0.27** | 0.39 |
+| `matrix`, arrays in arrays | 0.30 | 0.50 | 0.26 | **0.26** | 0.31 |
+| `whole`, three billion reads | 1.07 | 3.72 | 0.61 | **0.61** | 1.13 |
+| `views`, the same of slices | 1.07 | 8.83 | 0.61 | 1.25 | **1.13** |
+| `sum`, half of each | 1.07 | 3.21 | 0.61 | 1.34 | **1.12** |
+
+- **A read of an array that is not a view costs what Java's does.** That is the
+  hybrid's case for itself: `whole` is at Java's speed and nearly twice native's.
+- **A view's read costs twice that**, 0.4 ns where it was 0.2, and a loop that
+  meets both kinds pays it for both. The object pays about as much always.
+- **Small arrays are what the object loses on**: `small` takes 1.4 times as long
+  and 164 MiB to 101.
+- **In whole programs there is little between them.** Processor time, median of
+  seven under the serial collector, Java's, hybrid and object: `fold` 0.920,
+  0.921, 1.022 s; `words` 0.673, 0.679, 0.685; `dict` 0.691, 0.690, 0.691.
+- **At the edge with Java** the hybrid hands over an array that is not a view as
+  it is, and copies a view. The object can do the same, but must wrap what comes
+  the other way.
+
+**The recommendation is the hybrid**, and the runtime has it, since it cannot
+keep `Array`'s promises with Java's own; it has no number until Gilbert decides.
+It is one file, `runtime/geng/Arr.java`, and changing it moves nothing else.
+
+**Both share storage between values**, so a mistake is a wrong answer and not a
+crash. `harness/jvm-runtime/Model.java`, which `harness/jvm.py` runs, holds
+`Str` and `Arr` to plain copies: random appends, slices and transients from
+values made before, every value still what it was at the end, then the same from
+eight threads starting from one set. A room check loosened, a lock taken out and
+a rope's halves swapped each fail it.
+
+**Not answered here.** An `Array UInt8`'s elements are `int`s, four bytes each,
+where native's are one; `byte[]` and `short[]` are a shape's worth of work in
+`Arr`. And none of this has run on Android's runtime, where the cost of an
+`instanceof` in a loop may differ.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
