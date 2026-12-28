@@ -1,0 +1,93 @@
+module Main exposing (Run, controlCount, controlCountRight, controls, main, miscounted, runText, textLength)
+
+{-| A count kept beside a fold, the measure of what the fold has visited
+(`docs/m4-lemmas.md` §LM49).
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+type alias Run =
+    { control : Bool, bytes : Bytes, name : String }
+
+
+{-| The control runs. -}
+@measure
+controls : Array Run -> Int
+controls runs =
+    Array.foldl
+        (\r n ->
+            if r.control then
+                n + 1
+
+            else
+                n
+        )
+        0
+        runs
+
+
+{-| The bytes the runs send. -}
+@measure
+runText : Array Run -> Bytes
+runText runs =
+    Array.foldl (\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs
+
+
+{-| Proved: the count is `controls` of the runs visited, and below the
+turns, so it does not wrap. -}
+controlCount : (runs : Array Run) -> (r : Int where r == controls runs)
+controlCount runs =
+    Array.foldl
+        (\r n ->
+            if r.control then
+                n + 1
+
+            else
+                n
+        )
+        0
+        runs
+
+
+{-| Proved from the other end: `controls`'s step is additive. -}
+controlCountRight : (runs : Array Run) -> (r : Int where r == controls runs)
+controlCountRight runs =
+    Array.foldr
+        (\r n ->
+            if r.control then
+                n + 1
+
+            else
+                n
+        )
+        0
+        runs
+
+
+{-| Refuted: it counts the other runs. -}
+miscounted : (runs : Array Run) -> (r : Int where r == controls runs)
+miscounted runs =
+    Array.foldl
+        (\r n ->
+            if r.control then
+                n
+
+            else
+                n + 1
+        )
+        0
+        runs
+
+
+{-| Refuted: two runs can share one `Bytes` as long as the largest `Int`, so
+the sum can wrap, and the count is not kept. -}
+textLength : (runs : Array Run) -> (r : Int where r == Bytes.length (runText runs))
+textLength runs =
+    Array.foldl (\r n -> n + Bytes.length r.bytes) 0 runs

@@ -704,8 +704,9 @@ sequenceOf type_ =
 
 
 {-| Whether a fold's step adds to what it has made a term of the element
-alone, under conditions of the element alone: `n + Bytes.length r.bytes`, or
-an `if` of such (`m4-lemmas.md` §LM43). Such a fold is its start and the sum
+alone, under conditions of the element alone: `n + Bytes.length r.bytes`,
+`n` itself, which adds nothing, or an `if` of such (`m4-lemmas.md` §LM43,
+§LM49). Such a fold is its start and the sum
 of its terms, whichever end an element is put at.
 -}
 additiveStep : Dict String PrimWrapper -> String -> Core.Expr -> Bool
@@ -742,8 +743,10 @@ additiveStep prims made body =
                 _ ->
                     False
 
+        -- what it has made unchanged, which adds nothing: an `if`'s other
+        -- branch, `controls`'s `n` (`m4-lemmas.md` §LM49)
         _ ->
-            False
+            isMade body
 
 
 {-| A module's goals. When it has top-level loops, every definition is first

@@ -353,8 +353,10 @@ SUITES = [
     # answer, five; 352 with §LM45, ors a failure does not depend on split
     # once, one; 353 with §LM46, an or a choice cut down failing by that
     # choice, one; 357 with §LM47, a definition's own budget, four; 365
-    # with §LM48, the length of a sequence a predicate makes, eight.
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 365, "failed": 0})], beam=True, native=True),
+    # with §LM48, the length of a sequence a predicate makes, eight; 368
+    # with §LM49, a fold measure of what a fold has visited carried to a
+    # call, three.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 368, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

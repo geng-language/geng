@@ -33,8 +33,10 @@ parentheses, §LM42 proves a fold's invariant by induction over its
 turns, §LM43 lets a measure fold an array, §LM44 plans facts about
 what an array holds, §LM45 has the solver learn from a failed branch,
 §LM46 joins two `Bytes` in a predicate, §LM47 lets a definition give
-its questions more tests, `@proofBudget(n)`, and §LM48 reads the length
-of a sequence a predicate makes, `Bytes.length (runText runs)`.
+its questions more tests, `@proofBudget(n)`, §LM48 reads the length
+of a sequence a predicate makes, `Bytes.length (runText runs)`, and §LM49
+proves a count kept beside a fold to be the measure of what it has
+visited.
 
 ## LM1 · The answer
 
@@ -3342,6 +3344,133 @@ step's sum is refuted as wrapping, `n` being unbounded. And a measure called
 in code, `Bytes.length (runText (pushLen runs run))` in a body, is walked
 as the fold its body is, not read as the measure: the probe's first
 `usesLen` was refuted so.
+
+## LM49 · A count kept beside a fold
+
+§LM48 left a count kept beside a fold unrelated to the measure.
+`Array.foldl (\r n -> n + Bytes.length r.bytes) 0 runs` was not proved to
+be `Bytes.length (runText runs)`, for two reasons:
+- `Loops.candidates` offered no invariant that an `Int` accumulator is the
+  measure of what the fold has visited;
+- a fold measure was defined only of an array built by a push, not of the
+  first `the turns` elements of the folded one.
+
+**What changed** (Dbee34, Dbee35):
+- **What a fold has visited has a key** (`Values.foldPrefixKey`). It is
+  the name of the slice of the folded array, `Array.slice 0 (the turns)
+  xs`, or a `foldr`'s `Array.slice (Array.length xs - the turns)
+  (Array.length xs) xs`. A fold measure's atom of it is `Atom.foldAtom`'s
+  of that key, as of any array. So the turns are inside the atom, and a
+  call's argument rewrites them.
+- **Each turn defines it** (`Walk.Call.foldPrefixStep`). The step runs
+  where the walk reads a fold's element, `an element` for `foldl` and
+  `an element from the end` for `foldr`. It runs for each fold measure of
+  the elements' type (`foldMeasuresOf`) and makes three definitions:
+  - The measure of the first `the turns + 1` elements is the step's value
+    of the element and of the first `the turns`, by `foldPushed`, as if
+    the element were put onto them. It is a `pushLast` for `foldl` and a
+    `pushFirst` for `foldr`, which an additive step allows.
+  - Of no elements, the measure is what the fold starts from.
+  - Of `Array.length xs` elements, it is the measure of `xs`. That is the
+    same name from either end, since a slice from `Array.length xs -
+    Array.length xs` is from 0.
+- **A call rewrites it** (`Calls.substitute`'s `prefixPlan`). A fold atom
+  keyed by a sequence's name, or its sequence's length, has the name
+  rewritten by `Atom.seqNameRewrite`. That is `seqRewrite`'s rewrite of
+  one name, split out of it. `knowAnswer`'s `the turns`, the folded value's
+  length where the fold ends, makes the visited elements all of them.
+- **The candidate** (`Loops.candidates`'s `counts`). Each `Int`
+  accumulator gets `n == m (Array.slice 0 (the turns) (the folded value))`,
+  for each fold measure `m` the turn defined of the visited elements. For
+  a sequence measure the candidate is the sequence's length. It is offered
+  only in a `foldl`'s or `foldr`'s loop over an `Array`; an indexed fold's
+  turn reads its element at the index, not the turns. The measures come
+  from what the turn defined, not from the promise: the probe walk has not
+  read the promise when the invariant is inferred.
+- **Shown as code writes it** (`Show.keyDisplay`): a key that is a
+  sequence's name is `sequenceShown`. A counterexample says `Bytes.length
+  (runText (Array.slice 0 (the turns) runs)) = 1`.
+- **An unchanged accumulator adds nothing** (`Check.additiveStep`, Dbee35).
+  `if r.control then n + 1 else n` is additive now: its `n` was not, so a
+  `foldr` could not count by a measure written with `foldl`.
+
+- **Dbee34 · A count beside a fold is the measure of what it has visited,
+  kept only where its sum stays within `Int`.** Claude's, for Gilbert to
+  see.
+  - **Why a slice's name as the key.** A loop's invariant is about its
+    parameters, and the turns are one. A key with the turns inside it is
+    rewritten at each call by what `substitute` already does for a
+    sequence's atom, `acc == Array.slice 0 (the turns) xs` (§LM44). No new
+    kind of atom is needed.
+  - **Why the turn defines it, and not the promise.** The step's value is
+    known only where the element is: a record's fields, `r.bytes`, are the
+    fresh element's. The two ends are definitions of their own atoms, and
+    are made at the turn too, since that is where the folded array's key
+    and the measures are both known.
+  - **Why the sum still has to stay within `Int`.** D848 keeps an
+    inferred candidate only where the sums it reads stay within `Int`, so
+    that it holds of the wrapping run. `textLength`'s `n + Bytes.length
+    r.bytes` can wrap: two runs may share one `Bytes` as long as the
+    largest `Int`, and the text they make is never built. So its count is
+    not kept, and it is refuted as before, with the sum named. I tried
+    asking the sum's range again where the candidate holds, so that the
+    visited text's length was gathered. That proved `textLength`, but only
+    by holding that length below the largest `Int` (`atomBounds`). That is
+    the hole below, so I removed it.
+- **Dbee35 · A step that answers what it has made unchanged is additive.**
+  Claude's, for Gilbert to see. It adds 0, a term of the element alone.
+  The fold is still its start and the sum of its terms from either end,
+  which is what `additive` claims (§LM43).
+
+**Measured:**
+- `refine/fold-counts`, new, 10 goals, 8 proved:
+  - `controlCount`: a `foldl` counting the control runs is `controls
+    runs`. Its invariant is `0 <= n && n <= the turns && n == controls
+    (Array.slice 0 (the turns) (the folded value))`, and its `n + 1` stays
+    within `Int` by `n <= the turns`.
+  - `controlCountRight`: the same from the other end. It is proved since
+    Dbee35, and was refuted before it.
+  - `miscounted`, which counts the other runs, is refuted.
+  - `textLength` is refuted. Its sum can wrap, so its count is not kept.
+- The probe's `sizes`, `Array.foldl (\x n -> n + x) 0 xs` against `total
+  xs`, is refuted the same way: its sum of `Int`s can wrap.
+- `Test.Calls`'s "substitute" group, three tests: a fold measure of the
+  visited elements at the next turn, its sequence's length, and a
+  `foldr`'s at the folded array's length, which is all of it.
+- §LM48's probe, `blen`, is unchanged, line for line.
+- the gates: refine 161/161 in 1339 s, `fold-counts` new (12 goals, 2
+  errors) and no report re-recorded; oracle 145/145, 19,883 questions
+  against Z3, in 754 s, the 197 new ones all `fold-counts`'; suite-refine
+  368/368, three new (`harness/suites.py`); core-golden 277 items; docs
+  71/71; run on geng-hs 457 pass, 60 skip of 517; fmt 277 items with no
+  Core changed, in 2209 s. Not run: the cabal tests and fmt-fuzz, since
+  no Haskell and no grammar changed.
+
+**Found, not fixed: a fold measure's atom is held within `Int`'s range,
+and its step is exact.** `atomBounds` holds every atom to its type's range,
+and a `Bytes.length` atom to `0 .. 2147483647`. A fold measure's step is
+read as a refinement's arithmetic is, exactly (D809). The two disagree once
+the exact value passes the range, and then the checker proves what is
+false. The probe `bounds`:
+- `pushedHigh : Array Int -> Int -> (r : Array Int where total r <=
+  2147483647)`, `Array.pushLast x xs`, is proved, though `total
+  [2147483647, 1]` is 2147483648.
+- `textHigh`, `Bytes.length (runText r) <= 2147483647` of a push, is proved
+  the same way.
+
+It is in §LM43's and §LM44's atoms, and §LM49 does not widen it: the
+visited elements' atoms are reached only from the candidate, and a sum's
+range question does not reach them, so `sizes` and `textLength` stay
+refuted. The fix is to hold a fold measure's atom to nothing, or a length
+to `0 <=` only. That changes what §LM43 to §LM48 prove, so it is a
+decision of its own.
+
+What it does not do:
+- A count whose sum can wrap is not proved: `textLength`, and `sizes` over
+  `Int`s. Proving one needs a bound the sum can use, and a predicate has
+  none for each element (`Array.all` is not one).
+- An indexed fold's count is not offered.
+- An accumulator that is a record with a count in a field is not offered.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

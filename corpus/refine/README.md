@@ -58,6 +58,11 @@ and of a value code computed, and `Array.length` or `Bytes.length` of
 to lengthen the bytes, and a run of one byte given where two are needed, are
 refuted.
 
+`fold-counts/` is a count kept beside a fold (`docs/m4-lemmas.md` §LM49):
+the control runs counted by `foldl` and by `foldr` proved to be `controls`
+of the runs, the measure of what the fold has visited, and a count of the
+other runs refuted; a count of the bytes refuted, since its sum can wrap.
+
 `measure-arithmetic/` holds a measure's arithmetic owed at a call of it
 (`docs/m4-lemmas.md` §LM22): a sum in the body of `sides`, and of `twice`
 called without a lemma, each refused at the call that unfolds it and named

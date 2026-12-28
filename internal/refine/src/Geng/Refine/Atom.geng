@@ -46,6 +46,7 @@ module Geng.Refine.Atom exposing
     , seqIsBytes
     , seqLength
     , seqName
+    , seqNameRewrite
     , seqOf
     , seqOperands
     , seqRead
@@ -75,7 +76,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
 @docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
 @docs foldAtom, foldAtomParts, foldAtomRekeyed, foldOperands, sequenceMeasureParts
-@docs Seq, seqName, seqOf, seqIsBytes, seqLength, lengthSequence, seqRead, seqReadParts, seqSame, seqSameParts, seqOperands, seqAtomOperands, seqRewrite
+@docs Seq, seqName, seqNameRewrite, seqOf, seqIsBytes, seqLength, lengthSequence, seqRead, seqReadParts, seqSame, seqSameParts, seqOperands, seqAtomOperands, seqRewrite
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
 -}
@@ -1504,24 +1505,7 @@ seqRewrite : (String -> String) -> (Lin -> Lin) -> String -> String
 seqRewrite key lin atom =
     let
         name s =
-            when seqOf s is
-                Just (SeqNamed n) ->
-                    seqName (SeqNamed { n | key = key n.key })
-
-                Just (SeqPush p) ->
-                    seqName (SeqPush { value = lin p.value, onto = name p.onto })
-
-                Just (SeqAppend p) ->
-                    seqName (SeqAppend { left = name p.left, right = name p.right })
-
-                Just (SeqSlice p) ->
-                    seqName (SeqSlice { p | lo = lin p.lo, hi = lin p.hi, from = name p.from })
-
-                Just (SeqOf p) ->
-                    seqName (SeqOf { from = name p.from })
-
-                Nothing ->
-                    s
+            seqNameRewrite key lin s
 
         inner =
             Width.strip atom
@@ -1544,6 +1528,35 @@ seqRewrite key lin atom =
 
             else
                 atom
+
+
+{-| A sequence's name with each named sequence's key given by `key` and each
+integer inside by `lin`, as `seqRewrite` rewrites the names in an atom; a
+name that is no sequence's is itself. -}
+seqNameRewrite : (String -> String) -> (Lin -> Lin) -> String -> String
+seqNameRewrite key lin s =
+    let
+        name =
+            seqNameRewrite key lin
+    in
+    when seqOf s is
+        Just (SeqNamed n) ->
+            seqName (SeqNamed { n | key = key n.key })
+
+        Just (SeqPush p) ->
+            seqName (SeqPush { value = lin p.value, onto = name p.onto })
+
+        Just (SeqAppend p) ->
+            seqName (SeqAppend { left = name p.left, right = name p.right })
+
+        Just (SeqSlice p) ->
+            seqName (SeqSlice { p | lo = lin p.lo, hi = lin p.hi, from = name p.from })
+
+        Just (SeqOf p) ->
+            seqName (SeqOf { from = name p.from })
+
+        Nothing ->
+            s
 
 
 {-| What a sequence's atom, a `same[` or an `at[`, opens to (`seqOperands`

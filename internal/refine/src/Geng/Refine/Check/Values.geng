@@ -12,6 +12,7 @@ module Geng.Refine.Check.Values exposing
     , foldBase
     , foldKey
     , foldMeasuresOf
+    , foldPrefixKey
     , foldSequence
     , foldSequenceKey
     , freshIntKey
@@ -769,6 +770,29 @@ foldSequenceKey fm key =
 foldSequence : FoldMeasure -> String -> String
 foldSequence fm key =
     Atom.seqName (Atom.SeqNamed { bytes = fm.sequence == Just True, key = foldSequenceKey fm key })
+
+
+{-| The key of what a fold has visited of the array `folded` names after
+`turns` turns (`m4-lemmas.md` §LM49): its first `turns` elements, or a fold
+from the end's last, named as the sequence `Array.slice` makes of them, so
+that a fold measure's atom of it carries the turns inside, which a call's
+argument rewrites. After no turn it is empty; after the array's length it is
+all of it, and the same name at either end.
+-}
+foldPrefixKey : Bool -> String -> Lin -> String
+foldPrefixKey fromTheEnd folded turns =
+    let
+        size =
+            Lin.variable (Atom.measureKey "Array.length" folded)
+
+        whole =
+            Atom.seqName (Atom.SeqNamed { bytes = False, key = folded })
+    in
+    if fromTheEnd then
+        Atom.seqName (Atom.SeqSlice { bytes = False, lo = Lin.sub size turns, hi = size, from = whole })
+
+    else
+        Atom.seqName (Atom.SeqSlice { bytes = False, lo = Lin.fromInt 0, hi = turns, from = whole })
 
 
 {-| What a fold measure is of any array: what the fold starts from, when the

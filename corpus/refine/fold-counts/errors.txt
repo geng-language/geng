@@ -1,0 +1,60 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`miscounted` promises this of its result:
+
+    r == controls runs
+
+and I cannot show it here:
+
+77|>    Array.foldl
+78|>        (\r n ->
+79|>            if r.control then
+80|>                n
+81|>
+82|>            else
+83|>                n + 1
+84|>        )
+85|>        0
+86|>        runs
+
+Here, with this value for its result, that is:
+
+    controls runs == foldl's step's result at 77:5
+
+What I know here:
+
+    0 <= foldl's step's result at 77:5
+        from the invariant of `foldl's step`, whose result is its parameter
+    foldl's step's result at 77:5 <= Array.length runs
+        from the invariant of `foldl's step`, whose result is its parameter
+    0 < Array.length runs || controls runs == 0    from the measure `controls`
+
+With `Array.length runs = 1`, `controls runs = 1` and `foldl's step's result at
+77:5 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`textLength` promises this of its result:
+
+    r == Bytes.length (runText runs)
+
+and I cannot show it here:
+
+93|     Array.foldl (\r n -> n + Bytes.length r.bytes) 0 runs
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bytes.length (runText runs) == foldl's step's result at 93:5
+
+What I know here:
+
+    0 <= Array.length runs
+        from the invariant of `foldl's step`, whose result is its parameter
+    0 < Array.length runs || Bytes.length (runText runs) == 0
+        from the measure `runText`
+
+With `Array.length runs = 1`, `Bytes.length (runText runs) = 1` and `foldl's
+step's result at 93:5 = 0`, it is False.
+

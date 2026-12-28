@@ -942,9 +942,19 @@ textLonger runs run =
 A push defines the new array's sequence as the step's of the old one's,
 and an empty array's is empty. `Bytes.length (text r)` is the length of
 that sequence, which its definitions say: a push is as long as the old
-text and the run's bytes. A count kept beside the fold is not related to
-it: the checker offers no invariant that an `Int` accumulator is the
-measure's length of what was folded so far.
+text and the run's bytes.
+
+A count kept beside a fold is the measure of what the fold has visited.
+Each turn defines the measure of the first `the turns + 1` elements, a
+`foldr`'s last, from the element and the first `the turns`, and the checker
+offers each `Int` accumulator `n == m (Array.slice 0 (the turns) xs)` as an
+invariant, for each fold measure `m` of the elements' type. So a fold that
+counts the control runs is proved to be a measure that counts them, from
+either end when the measure's step adds a term of the element alone. The
+invariant is kept only where the step's sum stays within `Int`:
+`Array.foldl (\r n -> n + Bytes.length r.bytes) 0 runs` is not proved to be
+`Bytes.length (text runs)`, since two runs may share one `Bytes` as long as
+the largest `Int`, and the sum can wrap.
 
 ### `Int` is 32 bits
 

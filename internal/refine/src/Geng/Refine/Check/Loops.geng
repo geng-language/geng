@@ -16,6 +16,7 @@ import Geng.Refine.Check.Invariants exposing (recordBuilt)
 import Geng.Refine.Check.Show exposing (measureShown)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Candidate, Loop, State, Value(..), Wrap)
+import Geng.Refine.Check.Values exposing (foldKey, foldPrefixKey)
 import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (Query)
 import Geng.Refine.Lin as Lin exposing (Lin)
@@ -488,8 +489,70 @@ candidates probed key params captured =
                                 offered ->
                                     offered
                            )
+                        ++ counts t
 
                 Nothing ->
+                    []
+
+        -- a count kept beside a fold the measure of what it has visited
+        -- (`m4-lemmas.md` §LM49): each `Int` accumulator, by each fold
+        -- measure of the folded array the walk met, its first `the turns`
+        -- elements' measure, or a `foldr`'s last, which each turn defines
+        -- (`Walk.Call.foldPrefixStep`)
+        counts t =
+            when Array.findFirst (\v -> v.name == Table.theFoldedValue) tagged |> Maybe.map .value is
+                Just { value = VContainer f } ->
+                    if Dict.get f probed.measures == Just "Array.length" && (String.contains (Table.stepOf "foldl") key || String.contains (Table.stepOf "foldr") key) then
+                        let
+                            fromTheEnd =
+                                String.contains (Table.stepOf "foldr") key
+
+                            visited =
+                                foldPrefixKey fromTheEnd f t.lin
+
+                            -- the fold measures a turn defined of what the
+                            -- fold has visited: those of its elements' type
+                            -- (`Walk.Call.foldPrefixStep`), by their atoms of
+                            -- it, or their sequences' lengths
+                            met =
+                                Dict.keys probed.defined
+                                    |> Array.mapAndKeepJust (\atom -> Maybe.orElseLazy (\_ -> Atom.sequenceMeasureParts atom) (Atom.foldAtomParts atom))
+                                    |> Array.keepIf (\parts -> parts.key == visited)
+                                    |> Array.foldl (\parts acc -> Dict.set parts.measure {} acc) Dict.empty
+                                    |> Dict.keys
+                                    |> Array.mapAndKeepJust (\m -> Dict.get m probed.measureDefs |> Maybe.andThen .fold)
+
+                            slice =
+                                if fromTheEnd then
+                                    "Array.slice (Array.length (" ++ Table.theFoldedValue ++ ") - " ++ t.name ++ ") (Array.length (" ++ Table.theFoldedValue ++ ")) (" ++ Table.theFoldedValue ++ ")"
+
+                                else
+                                    "Array.slice 0 (" ++ t.name ++ ") (" ++ Table.theFoldedValue ++ ")"
+
+                            shown fm =
+                                when fm.sequence is
+                                    Just True ->
+                                        "Bytes.length (" ++ fm.measure.name ++ " (" ++ slice ++ "))"
+
+                                    Just False ->
+                                        "Array.length (" ++ fm.measure.name ++ " (" ++ slice ++ "))"
+
+                                    Nothing ->
+                                        fm.measure.name ++ " (" ++ slice ++ ")"
+                        in
+                        ints
+                            |> Array.keepIf (\x -> x.param && x.name /= Table.theTurns)
+                            |> Array.mapAndFlatten
+                                (\x ->
+                                    Array.map
+                                        (\fm -> { formula = F.eq x.lin (Lin.variable (foldKey fm visited)), text = x.name ++ " == " ++ shown fm })
+                                        met
+                                )
+
+                    else
+                        []
+
+                _ ->
                     []
 
         -- an accumulator array the same as what was folded so far

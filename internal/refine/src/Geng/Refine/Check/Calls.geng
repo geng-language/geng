@@ -1196,7 +1196,18 @@ substitute params args f =
         seqKey k =
             when Atom.foldAtomParts k is
                 Just parts ->
-                    Atom.foldAtomRekeyed k (seqKeyOf parts.key)
+                    Atom.foldAtomRekeyed k (prefixKey parts.key)
+
+                Nothing ->
+                    seqKeyOf k
+
+        -- a fold measure's of what a fold has visited, `Array.slice 0 (the
+        -- turns) xs`, keyed by the slice's name, rewritten inside
+        -- (`m4-lemmas.md` §LM49)
+        prefixKey k =
+            when Atom.seqOf k is
+                Just _ ->
+                    Atom.seqNameRewrite seqKeyOf seqLin k
 
                 Nothing ->
                     seqKeyOf k
@@ -1263,9 +1274,29 @@ substitute params args f =
                 |> Array.keepIf (\atom -> Atom.classify atom == Atom.SeqSame || Atom.classify atom == Atom.SeqRead)
                 |> Array.indexedMap (\i atom -> { from = atom, temp = "#s" ++ String.fromInt i, to = Lin.variable (Atom.seqRewrite seqKey seqLin atom) })
 
+        -- a fold measure's atom of what a fold has visited, or its
+        -- sequence's length, with the turns inside it the argument's
+        -- (`m4-lemmas.md` §LM49)
+        prefixPlan =
+            atoms
+                |> Array.mapAndKeepJust
+                    (\atom ->
+                        when { fold = Atom.foldAtomParts atom, split = String.split " " atom } is
+                            { fold = Just parts } ->
+                                Atom.seqOf parts.key |> Maybe.map (\_ -> { atom = atom, to = Atom.foldAtomRekeyed atom (prefixKey parts.key) })
+
+                            { split = [ m, k ] } ->
+                                Atom.sequenceMeasureParts atom
+                                    |> Maybe.andThen (\parts -> Atom.seqOf parts.key |> Maybe.map (\_ -> { atom = atom, to = m ++ " " ++ Atom.foldAtomRekeyed k (prefixKey parts.key) }))
+
+                            _ ->
+                                Nothing
+                    )
+                |> Array.indexedMap (\i found -> { from = found.atom, temp = "#p" ++ String.fromInt i, to = Lin.variable found.to })
+
         planned =
             Array.foldl step (Just []) pairs
-                |> Maybe.map (\plan -> plan ++ seqPlan)
+                |> Maybe.map (\plan -> plan ++ seqPlan ++ prefixPlan)
     in
     planned
         |> Maybe.andThen

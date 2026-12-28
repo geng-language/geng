@@ -623,7 +623,12 @@ keyDisplay state key =
             shown
 
         Nothing ->
-            when { fold = Atom.foldAtomParts key, parts = String.split "." (Width.strip key) } is
+            when { fold = Atom.foldAtomParts key, parts = String.split "." (Width.strip key), sequence = Atom.seqOf key } is
+                -- what a fold has visited, a slice of the folded array
+                -- (`m4-lemmas.md` §LM49)
+                { sequence = Just _ } ->
+                    sequenceShown state key
+
                 -- a fold measure's of an array, `flat xss` (`m4-lemmas.md`
                 -- §LM44), whose sequence is named by it
                 { fold = Just f } ->
