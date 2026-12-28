@@ -7066,11 +7066,10 @@ next section's.
 `compiler/app` is the native build, and `compiler/app-node` is node's.
 Everything here said `node compiler/app`, in about 110 places; now they run
 `compiler/app`, which was always executable and names node in its first line,
-so the same line runs either kind. The two packages in `vendor/gilramir` are
-changed the same way. puritty, the saloon and Oh No! Type! are too, each on a
-branch `native_compiler`: Gilbert does not want their `main` to use this
-compiler yet, and `main`'s scripts, which say `node`, do not run against a
-checkout of this branch.
+so the same line runs either kind. puritty, the saloon, Oh No! Type! and the two
+packages in `vendor/gilramir` are changed the same way. The three applications
+build and pass their tests with the released 0.1.0 too, by `apps.sh` as it
+was before §SH90.
 
 What compares the front end in Geng with the one in Haskell runs `app-node`,
 since only node's build can start the Haskell (§SH86): `bench/front`, `solve`,
@@ -7176,6 +7175,4 @@ the source tarball with clang and packed the binary one in 290 s: 6.0 MB.
 from before Erlang was put in them, so the BEAM was not tried there, nor
 `geng profile`. `release/apps.sh` built puritty, the Story Point Saloon and
 Oh No! Type! with it and ran their tests: all passed,
-the Windows program among them. They were at their `native_compiler` branches'
-commits (§SH89), which `apps.sh` needs them checked out at: it copies what each
-checkout has.
+the Windows program among them.
