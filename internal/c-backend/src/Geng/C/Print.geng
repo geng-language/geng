@@ -434,6 +434,10 @@ program options low =
         applies =
             closeApplies found.applies
 
+        fills =
+            Array.mapAndFlatten (\f -> fillsIn f.name f.body) (low.funs ++ Dict.values found.lifted)
+                ++ Array.mapAndFlatten (\c -> fillsIn c.name c.body) low.cafs
+
         topFuns =
             Array.foldl (\f acc -> Dict.set f.name f acc) Dict.empty low.funs
 
@@ -478,6 +482,8 @@ program options low =
             , groups = Array.foldl (\l acc -> Dict.set l.group.name l acc) Dict.empty layouts
             , strings = strings
             , loc = ""
+            , owner = ""
+            , fills = Array.foldl (\fill acc -> Set.set fill.key acc) Set.empty fills
             }
 
         polymorphic table =
@@ -583,6 +589,7 @@ program options low =
             , String.join "" (Array.map (\sig -> "static geng_slot geng_adapt_" ++ sigName sig ++ "(void *geng_f, geng_slot *geng_a);\n") (Dict.values found.adapters))
             , String.join "" (Array.map recordMakerDecl (Dict.values found.records))
             , String.join "" (Array.map ctorMakerDecl (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
+            , String.join "" (Array.map fillPrototypes fills)
             , "\n/* closure infos: each arity, and the makers of a partial application (§NA19) */\n"
             , String.join "" (Array.map infos closable)
             , String.join "" (Array.map staticClosure (closable |> Array.keepIf (\f -> Array.length f.captures == 0)))
@@ -596,6 +603,8 @@ program options low =
             , String.join "" (Array.map adapterDef (Dict.values found.adapters))
             , "\n/* eval/apply */\n"
             , String.join "" (Array.map applyHelper (Dict.values applies))
+            , "\n/* the array literals filled a part at a time (Dgmk140) */\n"
+            , String.join "" (Array.map (fillFunctions ctx) fills)
             , "\n/* functions */\n"
             , String.join "" (Array.map (\f -> located ctx f.body (\inner -> defineFun inner f)) allFuns)
             , String.join "" (Array.map (\c -> located ctx c.body (\inner -> defineCaf inner c)) low.cafs)
@@ -1131,6 +1140,11 @@ type alias Ctx =
     , groups : Dict String Layout
     , strings : Dict String Int
     , loc : String
+    -- The function or constant being printed, by its C name, and the array
+    -- literals of the program that are filled by functions of their own,
+    -- by `fillKey` (`docs/m4-test-gaps.md` §TG6.16, Dgmk140).
+    , owner : String
+    , fills : Set String
     }
 
 
@@ -1232,7 +1246,8 @@ defineFun ctx0 f =
     let
         ctx =
             { ctx0
-                | env =
+                | owner = f.name
+                , env =
                     if Array.length f.captures == 0 then
                         Nothing
 
@@ -1350,7 +1365,7 @@ defineCaf ctx c =
         ++ "(void) {\n    if (!geng_done_"
         ++ c.name
         ++ ") {\n"
-        ++ stmt ctx "        " (Slot ("geng_slot_" ++ c.name)) c.body
+        ++ stmt { ctx | owner = c.name } "        " (Slot ("geng_slot_" ++ c.name)) c.body
         ++ "        geng_done_"
         ++ c.name
         ++ " = 1;\n    }\n    return geng_slot_"
@@ -2621,7 +2636,13 @@ stmt ctx ind dest expr =
                                 ++ put ind dest temp
 
                         Nothing ->
-                            itemByItem ctx ind dest temp alloc slot barrier a.items
+                            if Set.member (fillKey ctx.owner a.id) ctx.fills then
+                                alloc
+                                    ++ String.join "" (Array.indexedMap (\k _ -> ind ++ fillName ctx.owner a.id k ++ "(" ++ temp ++ ");\n") (fillParts a.items))
+                                    ++ put ind dest temp
+
+                            else
+                                itemByItem ctx ind dest temp alloc slot barrier a.items
 
         _ ->
             let
@@ -2642,6 +2663,188 @@ itemByItem ctx ind dest temp alloc slot barrier literalItems =
         ++ alloc
         ++ String.join "" (Array.indexedMap (\i v -> ind ++ slot (String.fromInt i) ++ " = " ++ v.v ++ ";" ++ barrier (String.fromInt i) ++ "\n") items)
         ++ put ind dest temp
+
+
+{-| Dgmk140 (`docs/m4-test-gaps.md` §TG6.16): an array literal that neither
+table takes, whose items are built of constants, records, constructors and
+array literals only, and that is larger than `fillWeight`, is filled by
+functions of their own, each at most `fillWeight` of its items' nodes, so
+that no C function grows with the literal. Written into the one function it
+is in, a record holding an array, a `Just` of one, or a literal three deep was
+a statement per item there, and 64,000 numbers in the first two took clang
+78 to 96 s and up to 2.7 GB at `-O2`. Each part stores its items under the barrier, as the literal
+written as it is does, and the array is held by the caller's local while
+they run, which the collector's scan of the stack pins.
+-}
+fillWeight : Int
+fillWeight =
+    512
+
+
+{-| The nodes of a literal's item: what it costs the C function it is in. -}
+literalWeight : Low.Expr -> Int
+literalWeight expr =
+    when expr is
+        Low.XAt a ->
+            literalWeight a.body
+
+        Low.XRecord r ->
+            Array.foldl (\x n -> n + literalWeight x) 1 r.fields
+
+        Low.XData d ->
+            Array.foldl (\x n -> n + literalWeight x) 1 d.args
+
+        Low.XArray a ->
+            Array.foldl (\x n -> n + literalWeight x) 1 a.items
+
+        _ ->
+            1
+
+
+{-| Whether a literal's item is built of constants, records, constructors and
+array literals only, so that a function of its own can make it: it names no
+local and calls nothing. -}
+closedLiteral : Low.Expr -> Bool
+closedLiteral expr =
+    when expr is
+        Low.XAt a ->
+            closedLiteral a.body
+
+        Low.XLit _ ->
+            True
+
+        Low.XStaticData _ ->
+            True
+
+        Low.XRecord r ->
+            Array.all closedLiteral r.fields
+
+        Low.XData d ->
+            Array.all closedLiteral d.args
+
+        Low.XArray a ->
+            Array.all closedLiteral a.items
+
+        _ ->
+            False
+
+
+{-| The array literals in a function's body to fill a part at a time, with
+the function's C name. -}
+fillsIn : String -> Low.Expr -> Array { key : String, owner : String, id : String, shape : Low.Shape, items : Array Low.Expr }
+fillsIn owner body =
+    let
+        go expr acc =
+            let
+                here =
+                    when expr is
+                        Low.XArray a ->
+                            if
+                                Array.foldl (\x n -> n + literalWeight x) 0 a.items > fillWeight
+                                    && Array.all closedLiteral a.items
+                                    && isNothing (constantTable a.items)
+                                    && isNothing (nestedTable a.items)
+                            then
+                                Array.pushLast { key = fillKey owner a.id, owner = owner, id = a.id, shape = a.shape, items = a.items } acc
+
+                            else
+                                acc
+
+                        _ ->
+                            acc
+            in
+            Array.foldl go here (shallowChildren expr)
+    in
+    go body []
+
+
+isNothing : Maybe a -> Bool
+isNothing m =
+    when m is
+        Just _ ->
+            False
+
+        Nothing ->
+            True
+
+
+fillKey : String -> String -> String
+fillKey owner id =
+    owner ++ "/" ++ id
+
+
+fillName : String -> String -> Int -> String
+fillName owner id k =
+    "geng_fill_" ++ owner ++ "_" ++ id ++ "_" ++ String.fromInt k
+
+
+{-| A literal's items in parts of at most `fillWeight` nodes, each part at
+least one item. -}
+fillParts : Array Low.Expr -> Array (Array { index : Int, item : Low.Expr })
+fillParts items =
+    let
+        step i item acc =
+            let
+                w =
+                    literalWeight item
+            in
+            if acc.weight + w > fillWeight && not (Array.isEmpty acc.part) then
+                { parts = Array.pushLast acc.part acc.parts, part = [ { index = i, item = item } ], weight = w }
+
+            else
+                { acc | part = Array.pushLast { index = i, item = item } acc.part, weight = acc.weight + w }
+
+        done =
+            Array.indexedFoldl step { parts = [], part = [], weight = 0 } items
+    in
+    if Array.isEmpty done.part then
+        done.parts
+
+    else
+        Array.pushLast done.part done.parts
+
+
+fillPrototypes : { key : String, owner : String, id : String, shape : Low.Shape, items : Array Low.Expr } -> String
+fillPrototypes fill =
+    String.join "" (Array.indexedMap (\k _ -> "GENG_COLD static void " ++ fillName fill.owner fill.id k ++ "(void *geng_a_" ++ fill.id ++ ");\n") (fillParts fill.items))
+
+
+{-| Each part's function: its items made and stored, as `itemByItem` stores
+them. -}
+fillFunctions : Ctx -> { key : String, owner : String, id : String, shape : Low.Shape, items : Array Low.Expr } -> String
+fillFunctions ctx0 fill =
+    let
+        ctx =
+            { ctx0 | owner = fill.owner, env = Nothing, loc = "" }
+
+        temp =
+            "geng_a_" ++ fill.id
+
+        slot i =
+            "((" ++ ctype fill.shape ++ " *) geng_array_items(" ++ temp ++ "))[" ++ i ++ "]"
+
+        barrier i =
+            if fill.shape == Low.P then
+                " geng_write_barrier(" ++ temp ++ ", &" ++ slot i ++ ", " ++ slot i ++ ");"
+
+            else
+                ""
+
+        part k entries =
+            let
+                made =
+                    Array.map (\e -> { index = e.index, v = value ctx "    " e.item }) entries
+            in
+            marker ""
+                ++ "GENG_COLD static void "
+                ++ fillName fill.owner fill.id k
+                ++ "(void *"
+                ++ temp
+                ++ ") {\n"
+                ++ String.join "" (Array.map (\m -> m.v.pre ++ "    " ++ slot (String.fromInt m.index) ++ " = " ++ m.v.v ++ ";" ++ barrier (String.fromInt m.index) ++ "\n") made)
+                ++ "}\n\n"
+    in
+    String.join "" (Array.indexedMap part (fillParts fill.items))
 
 
 {-| An array literal of at least sixteen items, each of them a constant or one

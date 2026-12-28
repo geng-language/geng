@@ -1036,3 +1036,99 @@ canary is in `scaling`'s set now, with its sizes.
    expected not to grow with a literal. It costs nothing, since the C is
    written anyway. Counting clang's own instructions at three sizes would be
    direct, but a point takes up to minutes where the C is bad.
+
+### TG6.16 · Dgmk140 and Dgmk141: a large literal filled a part at a time, and `scaling` counts the C (2026-12-28, on gmktec7)
+
+Gilbert took both of §TG6.15's proposals. The first is built differently from
+how it was proposed, and the reason is the decision.
+
+**Dgmk140 · An array literal that neither of the C backend's tables takes,
+whose items are built of constants, records, constructors and array literals
+only, and whose items have more than 512 nodes in all, is filled by functions
+of their own, each at most 512 of its items' nodes, marked `GENG_COLD`.** The
+function the literal is in allocates the array, as before, and calls each part
+with it; a part makes its items and stores each under the write barrier, as
+the literal written as it is does (`Print.fillsIn`, `fillParts`,
+`fillFunctions`). Tables were proposed: one for an array of records that hold
+array literals, one for a literal three deep. Each is a layout of its own, as
+Dgmk114's is beside D664's, and a `Just` of an array, a record holding two, or
+a record inside a constructor inside an array would each want another. What
+cost clang was not the stores but one function holding all of them, so the
+fix bounds the function, whatever the literal's shape. A table stays first
+where it applies: it is smaller C and a loop.
+
+`cold`, from the runtime's `GENG_COLD` (`geng.h`), has clang and gcc optimize a
+part for size and put it out of the way. A part runs once, when its literal is
+first made. Without it, 64,000 leaves of records holding arrays still took
+clang 39.0 s and 919 MB, about five times what 16,000 took (7.6 s); with it,
+10.3 s and 436 MB.
+
+clang `-O2` on the written C (`program.c` alone, as §TG6.15 measured it, the
+link left out), before and after:
+
+| shape | leaves | before | | after | |
+|---|---:|---:|---:|---:|---:|
+| records holding arrays | 16,000 | 10.9 s | 761 MB | 4.3 s | 202 MB |
+| | 64,000 | 96.4 s | 2.7 GB | 10.3 s | 436 MB |
+| `Maybe` arrays | 16,000 | 19.5 s | 3.9 GB | 4.2 s | 194 MB |
+| | 64,000 | 78.1 s | 2.5 GB | 10.7 s | 395 MB |
+| three deep | 64,000 | 24.5 s | 2.4 GB | 6.0 s | 227 MB |
+| | 256,000 | 311 s | 2.4 GB | 16.3 s | 539 MB |
+
+The largest function is now 1,093 to 1,213 lines at every size; it was
+39,214 to 624,014. Steps of four in size cost 2.4 to 2.7 times in clang's
+time. An array of arrays of integers at 64,000, a table, is 2.6 s (§TG6.15),
+so a fill costs clang about four times what a table does, and it covers what
+no table does.
+
+**`harness/native/nested-literal-fills`** holds the three shapes: 1,000
+records each holding eight integers, 1,000 `Maybe` arrays of eight (a fifth
+`Nothing`), and 64 cubes of eight by eight, summed with weights. It passes
+under clang, gcc and UBSan with `GENG_GC_STRESS=1000`, as
+`nested-literal-tables` does. Its `max-c-function` is 1,000, a new file
+`native.py` reads: the most statements the C's largest function may have.
+Each part is at most 612 statements now. With `fillsIn` made to find nothing,
+the program fails "the C's largest function is 12004 statements, and
+max-c-function allows 1000". Its values and `expected` came from this Python
+(the module around them is in the program):
+
+```python
+W = range(8)
+recs = [(r, [r * 8 + c for c in W]) for r in range(1000)]
+maybes = [None if r % 5 == 0 else [r * 8 + c + 1 for c in W] for r in range(1000)]
+cubes = [[[q * 64 + r * 8 + c for c in W] for r in W] for q in range(64)]
+rec_sum = sum((i % 7 + 1) * (k + sum(vs)) for i, (k, vs) in enumerate(recs))
+maybe_sum = sum((i % 3 + 1) * sum(m) for i, m in enumerate(maybes) if m is not None) + sum(1 for m in maybes if m is None)
+cube_sum = sum((q % 5 + 1) * sum(sum(row) for row in plane) for q, plane in enumerate(cubes))
+print(rec_sum + maybe_sum + cube_sum)  # 206426028
+```
+
+**Dgmk141 · A compile probe's `c_sizes` holds the written C's largest
+function, by its statements, to growing at most 1.25 a step and 64 statements
+besides.** `scaling`'s stub C compiler, given `GENG_STUB_KEEP`, copies
+`program.c` before it compiles nothing, and `run.c_largest` counts the lines
+ending in `;` in each function. A table's rows end in `,`, so a table is not
+counted and a statement per item is. It is a check of its own, not a fourth
+count beside instructions and bytes: one native build at each of three sizes,
+no `perf`. `source/nested-literals` has `c_sizes = [2000, 8000, 32000]`, and
+every shape holds flat now: 151 statements (a function the probe does not
+change) for five shapes, 552 for records holding arrays, 612 for `Maybe`
+arrays. With the fills off, three shapes fail:
+
+| shape | 2,000 | 8,000 | 32,000 |
+|---|---:|---:|---:|
+| records holding arrays | 3,004 | 12,004 | 48,004 |
+| `Maybe` arrays | 2,454 | 9,804 | 39,204 |
+| three deep | 314 | 1,254 | 5,004 |
+
+The gate over the probe took 131 s with the check.
+
+**Gates.** `run` 12,264 case-runs: 10,414 pass, 1,788 skip, 62 diverges, the
+same as §TG6.12's (`accept/os-terminal-windows` failed once under Wine and is
+its divergence again alone). `optimize` 1,005 (800 pass, 201 skip, 4
+diverges), `native` 14 programs, `embed` 210 pass and 8 skip, `cache` 288,
+`outputs` 282 and 169, `wire`, `suites` 61 of 61, `fmt` 286 items, and
+`scaling` 1,045 series, 0 failures (`source/declarations` `chain` timed out in
+`native-make` once, under the other gates' load, and passes alone). The
+formatter laid out `canary/deep-walk-pinned`'s `Probe.geng`, which §TG6.15
+committed unformatted.
