@@ -6,7 +6,7 @@
 #   release/session.sh GENG [VERSION]
 #
 # GENG is the command, `geng` from an unpacked binary tarball for the release
-# gate, or `node compiler/app` with GENG_BIN set for a check of this tree. It
+# gate, or `compiler/app` with GENG_BIN set for a check of this tree. It
 # runs in a new directory under $TMPDIR and needs nothing from this tree: its
 # test module is the one `geng help testing` shows. A runtime whose tools the
 # machine lacks (a C compiler, erl, valgrind) is skipped, and says so.

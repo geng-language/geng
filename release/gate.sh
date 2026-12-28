@@ -55,12 +55,12 @@ if [ "$(ls opt)" = "geng-$GENG_VERSION" ]; then ok "unpacks to geng-$GENG_VERSIO
 ln -s "$HOME/opt/geng-$GENG_VERSION/bin/geng" bin/geng
 PATH=$HOME/bin:$PATH
 export PATH
-backend=$HOME/opt/geng-$GENG_VERSION/lib/geng/bin/geng-backend
-missing=$(ldd "$backend" | grep "not found" || true)
-if [ -z "$missing" ]; then ok "the backend'"'"'s libraries all resolve"; else bad "the backend'"'"'s libraries: $missing"; fi
-others=$(ldd "$backend" | awk "{print \$1}" | sed "s|.*/||" |
+program=$HOME/opt/geng-$GENG_VERSION/lib/geng/bin/geng
+missing=$(ldd "$program" | grep "not found" || true)
+if [ -z "$missing" ]; then ok "geng'"'"'s libraries all resolve"; else bad "geng'"'"'s libraries: $missing"; fi
+others=$(ldd "$program" | awk "{print \$1}" | sed "s|.*/||" |
     grep -v -E "^(linux-vdso|ld-linux-x86-64|libc|libm|libdl|librt|libutil|libpthread|libstdc\+\+|libgcc_s|libgmp)\.so" || true)
-if [ -z "$others" ]; then ok "the backend links only glibc, libstdc++, libgcc_s and libgmp"; else bad "the backend links $(echo $others)"; fi
+if [ -z "$others" ]; then ok "geng links only glibc, libstdc++, libgcc_s and libgmp"; else bad "geng links $(echo $others)"; fi
 for tool in node erl clang gcc valgrind; do
     if command -v "$tool" >/dev/null; then echo "      $tool: $(command -v "$tool")"; else echo "      $tool: none"; fi
 done

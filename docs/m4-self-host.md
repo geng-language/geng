@@ -7066,9 +7066,11 @@ next section's.
 `compiler/app` is the native build, and `compiler/app-node` is node's.
 Everything here said `node compiler/app`, in about 110 places; now they run
 `compiler/app`, which was always executable and names node in its first line,
-so the same line runs either kind. puritty, the saloon, Oh No! Type! and the
-two packages in `vendor/gilramir` are changed the same way, and work with a
-checkout from before this too.
+so the same line runs either kind. The two packages in `vendor/gilramir` are
+changed the same way. puritty, the saloon and Oh No! Type! are too, each on a
+branch `native_compiler`: Gilbert does not want their `main` to use this
+compiler yet, and `main`'s scripts, which say `node`, do not run against a
+checkout of this branch.
 
 What compares the front end in Geng with the one in Haskell runs `app-node`,
 since only node's build can start the Haskell (§SH86): `bench/front`, `solve`,
@@ -7120,3 +7122,60 @@ grow by 6.17 and 9.50 for each fourfold n, over the bound of 6. They grew by
 changed is the rest: at n = 2 the passes allocate 7.64 GB where they did 10.60,
 and at 1,024, 8.80 GB where they did 11.85. What the nesting itself adds
 is less too, 1,159 MB for 1,252. It is recorded with the others of Dnene231.
+
+## SH90 · The tarballs (2026-12-27, on nene)
+
+### The source tarball carries the compiler's C (Dnene233)
+
+`release/src-tarball.py` has `compiler/app` compile the sources that are in
+the tarball, stops it at the C compiler, and keeps what it would have
+compiled as `compiler/c/`: `program.c`, the runtime and the collector, without
+the `#line`s, and `compile.sh`, the two commands `geng make` was about to
+run. `build.sh` runs that, has the program it makes build the compiler from
+the sources in `compiler/native`, and refuses the two unless they are the same
+bytes. So the C cannot be another tree's: a wrong one builds something, but
+not itself.
+
+A C compiler is all it needs. GHC, cabal, `hackage/`'s 47 packages and Node are
+no longer asked for, and Node only runs what `check` builds for it.
+
+| | |
+|---|---:|
+| the source tarball | 26.1 MB |
+| of it, the compiler's C: as text; under gzip | 110.8 MB; 9.2 MB |
+| `build.sh` with clang | 276 s |
+| `build.sh` with gcc 15.3 | 413 s |
+| an install made with clang; with gcc | 27 MB; 24 MB |
+
+### An install is one program
+
+`lib/geng/bin/geng` is in the place of `geng-backend` and `geng.js`, stripped.
+`bin/geng` is still the script that sets `GENG_STD` and `GENG_HELP`, since the
+program looks for its help beside itself and an install has it one directory
+up. It takes 1 ms.
+
+`release/gate.sh` and `release/apps.sh` look for the program; the stand-in
+checkout `apps.sh` makes has it as `compiler/app`.
+
+### What went
+
+`compiler/bootstrap.js` (Dgmk100) and `GENG_STAGE0=none` in
+`build_front_end.sh` were for a source tarball, and `harness/bootstrap.py`, in
+`resolve`, held the first to the front end. `GENG_BOOTSTRAP` stays in the
+Haskell until that goes, and nothing sets it but the check in `refine` that it
+lets nothing else through.
+
+`internal/passes` had no `LICENSE`, which `scripts/notices.py` refuses a
+release for. It has the one the other packages written for Geng have.
+
+### Tried
+
+In the containers, with no network. The AlmaLinux 8 image (glibc 2.28) built
+the source tarball with clang and packed the binary one in 290 s: 6.0 MB.
+`release/gate.sh` passes on it in all three images, 48 checks and 2 skipped in each; the images are
+from before Erlang was put in them, so the BEAM was not tried there, nor
+`geng profile`. `release/apps.sh` built puritty, the Story Point Saloon and
+Oh No! Type! with it and ran their tests: all passed,
+the Windows program among them. They were at their `native_compiler` branches'
+commits (§SH89), which `apps.sh` needs them checked out at: it copies what each
+checkout has.

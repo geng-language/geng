@@ -9000,6 +9000,27 @@ every milestone piece starts (a survey that is meant to find things):
       cold stage 3 to stage 2 byte for byte. The compiler's sources are held
       to 0.1.0 and its standard library; `std/` on the branch is not
       (Dgmk103).*
+- [ ] **Before 0.2.0: the compiler's faults are tested on the native geng, by
+      a small program of their own** (Gilbert, 2026-12-27, on nene). `geng`
+      is a native program now (`m4-self-host.md` §SH89), and its handling of
+      a write that fails and of a program that does not start is still held
+      by simulating node's build of it (`m4-simulation.md` §SM23 to §SM28),
+      with recordings of what `erlc`, `escript` and `clang` do. That does
+      not run the native host's own files and processes, which are what
+      ships, and a runtime change makes the recordings again.
+      *A shape for it, not decided:* a small C library loaded before the
+      program (`LD_PRELOAD`) that counts its writes, renames, opens and
+      program starts and fails the one it is told to. A script counts them in
+      a build that works, then builds once for each with that one failing,
+      and holds that each reports it, exits 1 and leaves the last good output
+      and a cache the next build can use. The native build must link libc
+      dynamically for it, as it does. What it would not have is the
+      simulation's choice of the order tasks run in, so what the front end's
+      simulations hold about order is to be listed first.
+      *Then:* node's build is kept for this gate and for a machine with no
+      native runtime (Dnene232). With this only the second is left, and
+      whether that is worth a second host is to be asked again. `geng
+      simulate`, for applications, does not need it.
 - [ ] **Source maps point a large share of definitions at the wrong
       place** (`m4-self-host.md` §SH16, Dnene189). Read with node's `SourceMap`, the
       front end's map puts 267 of 2,045 top-level definitions at their

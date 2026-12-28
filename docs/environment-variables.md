@@ -43,8 +43,8 @@ say so. The exceptions are the platform's own variables in §EV5 (`TZ`,
 
 | variable | read by | value | what it does |
 |---|---|---|---|
-| `GENG_BIN` | FE | path | The backend binary, which only `GENG_FRONT=binary` starts. When it is unset, the front end looks for the backend in the cache root, and nothing is downloaded. The install's launcher sets it to `lib/geng/bin/geng-backend` (`release/tree/build.sh`). In a checkout, it points at `compiler/geng`. |
-| `GENG_STD` | FE, `bootstrap.js`, `build_front_end.sh` | directory | The standard library. When it is unset, the front end uses the `std` beside the directory it runs from. The launcher sets it. `core` is found here, as are the packages that no manifest lists. |
+| `GENG_BIN` | FE | path | The backend binary, which only `GENG_FRONT=binary` starts. When it is unset, the front end looks for the backend in the cache root, and nothing is downloaded. An install has no backend (`m4-self-host.md` §SH90). In a checkout, it points at `compiler/geng`. |
+| `GENG_STD` | FE, `build_front_end.sh` | directory | The standard library. When it is unset, the front end uses the `std` beside the directory it runs from. The launcher sets it. `core` is found here, as are the packages that no manifest lists. |
 | `GENG_HELP` | FE | directory | Where `geng help`'s pages are. When it is unset, the front end uses the `help` beside it. The launcher sets it. |
 | `GENG_HOME` | FE, BE | directory | The compiler's home: package sources, the backend and the build caches. When it is unset, it is the platform's cache directory plus `geng`. The front end always passes its choice to the backend, so both keep one home (Dgmk95). The site's docs mention it. |
 | `XDG_CACHE_HOME` | FE, BE | directory | Linux: where the home goes when `GENG_HOME` is unset (`~/.cache` otherwise). The backend uses `getXdgDirectory`, which reads it too. |
@@ -240,7 +240,7 @@ harness and `geng profile` set some.
 | `GENG_INPLACE_REPORT`, `GENG_DROP_REPORT`, `GENG_APPEND_REPORT` | file | What the InPlace pass did. |
 | `GENG_ARRAYTR_CENSUS`, `GENG_FLOATIN_CENSUS`, `GENG_FOLDSPEC_CENSUS`, `GENG_TRANSIENT_CENSUS` | file | Pass censuses. |
 | `GENG_CORE_FINGERPRINT` | file | Writes `core`'s fingerprint, for `harness/refine.py`. |
-| `GENG_BOOTSTRAP` | directory | The front end's first build in `build_front_end.sh`, which is neither refinement- nor ownership-checked. It counts only when it names the binary's own directory and the build runs from there. It says so on stderr. |
+| `GENG_BOOTSTRAP` | directory | A first build by the binary, which nothing makes since `m4-self-host.md` §SH90. It is neither refinement- nor ownership-checked. It counts only when it names the binary's own directory and the build runs from there. It says so on stderr. |
 
 ## EV8 · Scripts beside the toolchain
 
@@ -251,18 +251,14 @@ when `geng test` at a workspace's root runs each member, so that a member
 with no tests says so and passes (Dnene124). It is missing from the first
 version of this survey.
 
-- **`compiler/build_front_end.sh`** sets `GENG_STD` (keeping one already
-  set), `GENG_BIN` and `GENG_BOOTSTRAP`, and reads `GENG_STAGE0`: where the
-  pinned stage 0 is unpacked, `/opt/geng-<version>` when it is unset, or
-  `none` for a source tarball's build, which has no stage 0 and keeps the
-  build by the previous `app` or `bootstrap.js` (`m4-self-host.md` §SH11,
-  Dnene185). It clears `GENG_BIN`, `GENG_STD`, `GENG_HELP` and
-  `GENG_BOOTSTRAP` for stage 0's build. `scripts/stage0.sh` and
-  `harness/stage0.py` read `GENG_STAGE0` too.
-- **`compiler/bootstrap.js`** reads `GENG_STD`, and sets `GENG_BOOTSTRAP` and
-  `NO_COLOR`.
+- **`compiler/build_front_end.sh`** sets `GENG_STD`, `GENG_C_PARTS` (to `8`)
+  and `GENG_CC` (to the repository's devbox's clang, where there is one), each
+  when it is not already set, and `GENG_BIN`. It reads `GENG_STAGE0`: where
+  the pinned stage 0 is unpacked, `/opt/geng-<version>` when it is unset
+  (`m4-self-host.md` §SH11, §SH89). It clears all but the last for stage 0's
+  build. `scripts/stage0.sh` and `harness/stage0.py` read `GENG_STAGE0` too.
 - **`release/tree/build.sh`** writes the launcher, which keeps any
-  `GENG_BIN`, `GENG_STD` and `GENG_HELP` already set.
+  `GENG_STD` and `GENG_HELP` already set.
 - **`release/`**:
   - `GENG_GATE_OUT` and `GENG_APPS_OUT` are where the logs go;
   - `GENG_LANG` is the checkout `apps.sh` builds against;

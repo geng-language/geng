@@ -739,8 +739,11 @@ def doc_kept() -> list[str]:
         lib = tmp / "lib" / "geng"
         (lib / "bin").mkdir(parents=True)
         (lib / "std").symlink_to(REPO / "std")
-        shutil.copy2(env()["GENG_BIN"], lib / "bin" / "geng-backend")
-        shutil.copy2(FORK / "app", lib / "bin" / "app")
+        # as an install has it: one program, and no backend (m4-self-host.md §SH90)
+        binary = env().get("GENG_FRONT") == "binary"
+        if binary:
+            shutil.copy2(env()["GENG_BIN"], lib / "bin" / "geng-backend")
+        shutil.copy2(FORK / ("app-node" if binary else "app"), lib / "bin" / "geng")
         (lib / "SOURCES").write_text(".\tthe tree\n")
         (lib / "VERSION").write_text(toolchain_version() + "\n")
         home = tmp / "home"
@@ -752,7 +755,7 @@ def doc_kept() -> list[str]:
         installed = {**env(), "NO_COLOR": "1", "GENG_HOME": str(home), "GENG_BIN": str(lib / "bin" / "geng-backend"), "GENG_STD": str(lib / "std")}
 
         def doc(cwd: Path, e: dict[str, str], *args: str) -> str:
-            app = lib / "bin" / "app" if e is installed else FORK / "app"
+            app = lib / "bin" / "geng" if e is installed else FORK / "app"
             p = subprocess.run([str(app), "doc", *args], cwd=cwd, env=e, capture_output=True, text=True,
                                stdin=subprocess.DEVNULL, timeout=300)
             return f"exit {p.returncode}\n{p.stdout}{p.stderr}"
@@ -773,7 +776,7 @@ def doc_kept() -> list[str]:
                 problems.append(f"{where.name}: an installed answer differs from the tree's:\n{second[:300]}")
         if list((tmp / "plain").rglob("standard-*.json")):
             problems.append("the tree's own standard library kept a lookup")
-        compiler = lib / "bin" / ("geng-backend" if env().get("GENG_FRONT") == "binary" else "app")
+        compiler = lib / "bin" / ("geng-backend" if binary else "geng")
         changed = compiler.stat().st_mtime + 10
         os.utime(compiler, (changed, changed))
         stamp = next(home.rglob("standard-all.json")).read_bytes().split(b"\n", 1)[0]

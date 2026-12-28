@@ -23,9 +23,10 @@ for it (`docs/m4-self-host.md` §SH78):
 GENG_FRONT=binary ./harness/gates.py -g core-golden -g refine
 ```
 
-The builds that ask for something only the binary has (`js`, `resolve`'s
-`bootstrap.js` command, `scaling`'s driver and the benches that hold the front
-to it) set `GENG_FRONT=binary` themselves.
+The builds that ask for something only the binary has (`js`, `scaling`'s
+driver and the benches that hold the front to it) set `GENG_FRONT=binary`
+themselves, and run `compiler/app-node`, which alone can start it
+(`docs/m4-self-host.md` §SH89).
 
 `--optimize` compiles every accept case with `--optimize`. It is a different
 backend in the ways that matter — an unboxed constructor becomes
@@ -631,19 +632,9 @@ not as long as `/home/gram/prj/geng-lang`, a worktree such as
 `geng-lang-terminal` among them (`m4-terminal.md` §TU16.7). It takes about
 12 s.
 
-An unfiltered run then runs `harness/bootstrap.py` (`docs/releasing.md`
-§RL22.26, Dgmk100). `compiler/bootstrap.js` builds the first front end of a
-checkout that has no `app`, so it is a second reader of the manifests, the
-standard library and the sources; the check holds its command to the one the
-front end hands the backend for `make Main` on the same tree, value for value
-but for the output path, caught by a `GENG_BIN` that keeps a copy of its
-standard input. It adds about 11 s, and the gate's last line says whether the
-two agreed.
-
 ```bash
 ./harness/resolve.py
 ./harness/resolve.py -f moved-tag -v
-./harness/bootstrap.py
 ```
 
 ### The real thing: `https.py`

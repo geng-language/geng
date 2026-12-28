@@ -41,11 +41,11 @@ status=0
 mkdir -p "$work/opt"
 tar -xJf "$tarball" -C "$work/opt"
 L=$work/opt/geng-$version/lib/geng
-[ -x "$L/bin/geng-backend" ] || { echo "apps.sh: $name has no lib/geng/bin/geng-backend" >&2; exit 2; }
+[ -x "$L/bin/geng" ] || { echo "apps.sh: $name has no lib/geng/bin/geng" >&2; exit 2; }
 G=$work/geng-lang
 mkdir -p "$G/compiler"
-ln -s "$L/bin/geng.js" "$G/compiler/app"
-ln -s "$L/bin/geng-backend" "$G/compiler/geng"
+ln -s "$L/bin/geng" "$G/compiler/app"
+ln -s "$L/bin/geng" "$G/compiler/geng"
 ln -s "$L/help" "$G/compiler/help"
 ln -s "$L/std" "$G/std"
 ln -s "$tree/.devbox" "$G/.devbox"

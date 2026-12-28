@@ -10,8 +10,8 @@
 # which is for an `app` that is itself at fault, the first build is a released
 # compiler's, installed outside the tree and pinned by `stage0.env` (§SH7,
 # Dnene185). The `stage0` gate builds that way each time, so the sources stay
-# ones the released compiler can start from. A source tarball
-# (`GENG_STAGE0=none`) has neither and is built for node alone; see below.
+# ones the released compiler can start from. A source tarball is built another
+# way, from the compiler's own C (`release/tree/build.sh`, §SH90).
 #
 # Either way the new program then builds itself, with every check, and has to
 # give itself byte for byte before it is kept.
@@ -41,35 +41,6 @@ node scripts/help-pages.js
 # (geng-lang releasing.md §RL15).
 export GENG_STD="${GENG_STD:-$(realpath ../std)}"
 
-# A source tarball's build (`release/tree/build.sh`), which has no released
-# compiler: `app` is node's, made by the previous `app`, or by `bootstrap.js`
-# when there is none (geng-lang releasing.md §RL22.26, Dgmk100). Its checkers
-# read Core in the format it was built to read, which the new `geng` may have
-# grown past (`m4-refine-wrap.md` §WR14, Dnene64), so it builds with
-# `GENG_BOOTSTRAP`, which the binary takes as checked and stages nothing for,
-# when its value is the directory the binary is in and the build is run from
-# there (review R13).
-if [ "${GENG_STAGE0:-}" = none ]; then
-  if [ -f app ]; then
-    GENG_BOOTSTRAP="$PWD" GENG_BIN="$PWD/geng" node app make Main --output=app.new
-  else
-    echo "build_front_end.sh: no ./app; building the first one with bootstrap.js" >&2
-    node bootstrap.js app.new
-  fi
-  if ! GENG_BIN="$PWD/geng" node app.new make Main --output=app.check >/dev/null 2>&1; then
-    echo "build_front_end.sh: the new app.new cannot build Main; app is unchanged" >&2
-    exit 1
-  fi
-  if ! cmp -s app.new app.check; then
-    echo "build_front_end.sh: app.new builds a different bundle than itself; app is unchanged" >&2
-    exit 1
-  fi
-  rm app.check
-  if [ -f app ]; then cp app app.prev; fi
-  mv app.new app
-  exit 0
-fi
-
 export GENG_BIN="$PWD/geng"
 # The program's C in eight parts: 88 s for 160, and a program 2% slower
 # (§SH88). A release is one file.
@@ -97,7 +68,7 @@ else
   # Stage 0 has no terminal packages, so stage 1 is built from stage1/, the
   # same sources without `geng doc --browse` (§SH79).
   scripts/stage1.sh
-  (cd stage1 && env -u GENG_BIN -u GENG_STD -u GENG_HELP -u GENG_BOOTSTRAP -u GENG_C_PARTS \
+  (cd stage1 && env -u GENG_BIN -u GENG_STD -u GENG_HELP -u GENG_C_PARTS \
     "$stage0/bin/geng" make Main --output=../app.stage1)
   builder=app.stage1
 fi

@@ -6,18 +6,16 @@ core library, and the standard library packages.
 
 ## What you need
 
-- GHC 9.10 and cabal 3.12 (from [ghcup](https://www.haskell.org/ghcup/):
-  `ghcup install ghc 9.10.3`, `ghcup install cabal 3.12.1.0`)
-- Node 22 or later
-- a C compiler, for native programs: the first of clang, gcc and cc on
-  `PATH`, or the one `GENG_CC` names
+- a C compiler: the first of clang, gcc and cc on `PATH`, or the one
+  `GENG_CC` names. The compiler needs it to be built, and to build native
+  programs.
+- Node 22 or later, for programs that run on Node only
 - Erlang/OTP 27.3.4.3 or a later 27, or 28.1 or later, for BEAM programs
   only (28 is the one tested): few distributions package one, and kerl, asdf
   or Erlang Solutions' packages give it
-- GMP, libffi and ncurses development files, which GHC links against
 
-Nothing is downloaded while building: the Haskell packages the compiler
-uses are in `hackage/`.
+Building takes about five minutes with clang and seven with gcc, and about
+9 GB of memory. Nothing is downloaded.
 
 ## Building
 
@@ -34,12 +32,10 @@ uses are in `hackage/`.
 packs it as `OUTDIR/geng-VERSION-linux-x64.tar.xz`, the binary tarball: it
 unpacks anywhere to `geng-VERSION/bin/geng`.
 
-## How the front end is built
+## How the compiler is built
 
-Half the compiler is written in Geng and runs on Node, and a front end is
-what builds one. The first build has none, so `compiler/bootstrap.js`, a
-short Node script, does what the front end would: it reads the manifests,
-the standard library and the sources, and hands the backend the same build
-command. `build.sh` then builds the front end again with the one just made,
-and refuses the result unless the two agree byte for byte. No prebuilt front
-end is shipped.
+The compiler is written in Geng, so a compiler is needed to build it.
+`compiler/c/` is the C that the compiler wrote for the sources in this
+tarball. `build.sh` compiles it, has the program that makes build the compiler
+again from the sources, and refuses the result unless the two are the same
+byte for byte. No prebuilt program is shipped.

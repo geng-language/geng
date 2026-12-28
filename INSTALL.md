@@ -6,12 +6,11 @@ To build a release instead, use its source tarball,
 it with no network. [Getting started](https://geng-lang.org/docs/getting-started/)
 covers the binary tarball.
 
-The compiler has two halves, both in `compiler/`:
-
-- the **backend**, `compiler/geng`, written in Haskell (`compiler/compiler`,
-  `builder` and `terminal`) and built with cabal;
-- the **front end**, `compiler/app`, written in Geng (`compiler/src`) and run
-  on Node.js. It is the `geng` command you type, and it runs the backend.
+The compiler, `compiler/app`, is written in Geng (`compiler/src`) and is a
+native program: it is the `geng` command you type. On the `compiler` branch
+the compiler in Haskell that it was ported from is still here
+(`compiler/compiler`, `builder` and `terminal`, built with cabal as
+`compiler/geng`), for the harness to compare with.
 
 A checkout has no `app`. On the `compiler` branch, where the compiler is
 being ported to Geng, the first one is built by a released Geng, **stage 0**,
@@ -26,14 +25,14 @@ scripts/stage0.sh install geng-0.1.0-linux-x64.tar.xz /opt/geng-0.1.0
 `$GENG_STAGE0`, and refuses to build if it is missing or is not the pinned
 release. This first build takes about 8 minutes and 9 GB of memory: stage
 0 builds stage 1, which runs on node, and stage 1 builds the new `app`, a
-native program. Later builds are made by the `app` of the one before, and take
-about three and a half minutes. Either way the new `app` builds itself again, and is kept only when
-the two agree byte for byte (`docs/m4-self-host.md` §SH89).
+native program. Later builds are made by the `app` of the one before,
+and take about three and a half minutes. Either way the new `app` builds
+itself again, and is kept only when the two agree byte for byte (`docs/m4-self-host.md` §SH89).
 
 `compiler/app-node` is made beside it: the same command line, run by node.
 
-On `main`, and in a source tarball, the first `app` is built instead by
-`compiler/bootstrap.js`, a short Node script (`GENG_STAGE0=none`).
+A source tarball needs none of this: it carries the compiler's own C, and a C
+compiler builds it (its `README.md`, `docs/m4-self-host.md` §SH90).
 
 ## With devbox
 
