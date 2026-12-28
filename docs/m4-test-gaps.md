@@ -951,3 +951,88 @@ alone: under load its "each way a run ends" search stopped at 497 of 729
 runs). The release set: `semver-oracle` 32 changes and no hole, and `gen`
 200/200 on each of `geng-hs` (305 s), `geng-beam` (641 s) and `geng-c`
 (1285 s) at `-j 3`, 2269 s in all beside the others.
+
+### TG6.15 · P6's survey: cost cliffs, nested literals and the weak list (2026-12-28, on gmktec7)
+
+P6 asks for the shapes `scaling` does not grow: literals nested two and three
+deep, at 10⁴ and 10⁵, on compile time and memory (bug 2, Dgmk114); and a
+deep walk held to the collector's work (bug 3, Dnene197). This survey added
+both as probes, measured them, and found three more of bug 2's cliffs, which
+`scaling` cannot see.
+
+**`source/nested-literals`** (`bench/sweep/source.py`), N leaves in rows of
+eight, seven shapes: `ints` and `strings` (an array of arrays, `std/unicode`'s
+tables), `records-holding-arrays` (`{ key = 1, values = [ ... ] }`),
+`arrays-of-records`, `maybe-arrays` (`Just [ ... ]`), `record-of-arrays` (one
+record of two long arrays) and `cube` (three deep). `sweep.py run` built each
+from 1,000 to 256,000 leaves on the front end, the passes, JS, native (clang
+and gcc) and the BEAM, timing each phase with its peak.
+
+Everything grows about linearly but natively, where three shapes do not. The
+C's largest function is written a statement per item, as bug 2's was, and
+clang's cost on it grows faster than the function:
+
+| shape | leaves | largest C function | clang -O2 | peak |
+|---|---:|---:|---:|---:|
+| `ints`, a table (Dgmk114) | 64,000 | 128,034 lines, constants | 2.6 s | 138 MB |
+| `arrays-of-records`, a table | 64,000 | 128,034 lines, constants | 3.3 s | 173 MB |
+| `records-holding-arrays` | 16,000 | 48,014 lines | 10.9 s | 761 MB |
+| | 64,000 | 192,014 | 96.4 s | 2.7 GB |
+| `maybe-arrays` | 16,000 | 39,214 | 19.5 s | 3.9 GB |
+| | 64,000 | 156,814 | 78.1 s | 2.5 GB |
+| `cube` | 64,000 | 156,014 | 24.5 s | 2.4 GB |
+| | 256,000 | 624,014 | 311 s | 2.4 GB |
+
+Dgmk114 makes a table of an array literal whose items are array literals of
+constants. An array literal inside a record or a constructor is not one, and
+a literal three deep is written item by item at the top. In the sweep the
+native build timed out, at 117 s, at 64,000 for the first two and at
+256,000 for `cube`. gcc's are worse at the sizes it reached
+(`records-holding-arrays` 21.7 s at 16,000, where clang took 14.1 s in the
+build).
+
+Beside the C, the slopes are mild: `strings` in the front end reaches 876 MB
+at 256,000 (slope 1.64), `arrays-of-records` 2.4 GB there (16.5 s), and
+`erlc`'s peak on `strings` 1.1 GB; the native backend takes 26.6 s and
+2.5 GB on `arrays-of-records` at 256,000, and no other phase passes 20 s.
+
+**`scaling` does not see the three.** With their sizes chosen (`scaling.py
+measure`, then `choose --merge`), the gate over the new probes gives "9
+series, 39 counts judged, 0 failures". Its native stages build through a C
+compiler that compiles nothing (`native-make`, D780) and count the backend,
+so the C's size and clang's work are not counted, and a statement per item
+is linear in the backend's work. Bug 2 would have passed `scaling` with its
+shape there too; `native.py`'s `nested-literal-tables` holds it, by
+`max-c-lines`, at one size.
+
+**`canary/deep-walk-pinned`**: two records that words of the stack keep
+pinned while a walk builds a chain of N links, each pointing at one of them,
+so every link joins the weak list (`free` points each at a record of its
+own). The weak list grows with N, to 10,239,098 at 10,240,000. Its
+instructions, natively, with the default nursery, against the same C linked
+with `geng.c` from before Dnene197's port (`c865104a7^`):
+
+| N | now | ratio | before Dnene197 | ratio |
+|---:|---:|---:|---:|---:|
+| 640,000 | 2.71G | | 12.0G | |
+| 2,560,000 | 11.5G | 4.2 | 173G | 14.5 |
+| 10,240,000 | 50.8G | 4.4 | 2,823G (166 s) | 16.3 |
+
+`scaling`'s linear bound is 6, so both steps of the old runtime are flagged;
+now it passes, in under 4 s a point. `free` is the same on both runtimes.
+The runtime's `weak_read` counter, which Dnene197 added, reads 0 now: an
+entry is read again only when its target moves. So instructions are enough,
+and P6's second half, a count of reads per minor, needs no new count. The
+canary is in `scaling`'s set now, with its sizes.
+
+**Proposals** (Gilbert's decisions):
+
+1. Write the three shapes as tables natively, as Dgmk114 does for an array of
+   arrays: an array literal of record or constructor literals that hold
+   array literals of constants, and a literal three deep. Each a
+   `native.py` program held to `max-c-lines`, as `nested-literal-tables` is.
+2. Make `scaling` see the C: a count for `native-make`, the written C's
+   largest function by its statements (a table's constants not counted),
+   expected not to grow with a literal. It costs nothing, since the C is
+   written anyway. Counting clang's own instructions at three sizes would be
+   direct, but a point takes up to minutes where the C is bad.

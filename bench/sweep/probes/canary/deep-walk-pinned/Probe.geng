@@ -1,0 +1,84 @@
+module Probe exposing (run)
+
+{-| Dnene197's shape (`docs/m3-remset.md` §RS21, `docs/m4-test-gaps.md`
+§TG6.15, P6): two young records that words of the stack keep pinned for a
+long walk, which builds a chain of as many links as its size, each pointing
+at one of them. A link lives to be promoted while its record is still
+pinned, so it joins the weak list. Before Dnene197 every minor collection
+read the whole list again, so the reads grew with the size times the minors;
+since, an entry is read again only when a target it points at moves.
+`KIND=pinned` is that; `free` points each link at a record of its own,
+which nothing pins.
+-}
+
+
+type Chain
+    = End
+    | Link { up : Frame, k : Int, next : Chain }
+
+
+type alias Frame =
+    { depth : Int, name : String }
+
+
+chainSum : Chain -> Int -> Int
+chainSum chain acc =
+    when chain is
+        End ->
+            acc
+
+        Link l ->
+            chainSum l.next (modBy 1000003 (acc * 3 + l.k + l.up.depth))
+
+
+filler : Int -> Int
+filler d =
+    Array.foldl (\x s -> s + String.count x) 0 [ String.fromInt d, String.fromInt (d * 7), String.fromInt (d * 13) ]
+
+
+build : Int -> Frame -> Frame -> Chain -> Chain
+build n a b acc =
+    if n == 0 then
+        acc
+
+    else
+        build (n - 1) a b (Link { up = if modBy 2 n == 0 then a else b, k = filler n, next = acc })
+
+
+fresh : Int -> Chain -> Chain
+fresh n acc =
+    if n == 0 then
+        acc
+
+    else
+        fresh (n - 1) (Link { up = { depth = n, name = String.fromInt n }, k = filler n, next = acc })
+
+
+pinned : Int -> Int
+pinned size =
+    let
+        a =
+            { depth = size, name = String.fromInt size }
+
+        b =
+            { depth = size + 1, name = String.fromInt (size + 1) }
+
+        chain =
+            build size a b End
+    in
+    modBy 1000003 (chainSum chain 0 + a.depth + b.depth + String.count a.name + String.count b.name)
+
+
+free : Int -> Int
+free size =
+    chainSum (fresh size End) 0
+
+
+run : (String -> String) -> Int -> String
+run given size =
+    when given "KIND" is
+        "pinned" ->
+            String.fromInt (pinned size)
+
+        _ ->
+            String.fromInt (free size)
