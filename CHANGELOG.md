@@ -28,6 +28,9 @@ Each release's notes, with what it adds and what it breaks, are in
   and not as a refused program.
 - Fixed: messages that named `geng diff` and `geng bump` name `geng package
   diff` and `geng package bump`.
+- A program for Node.js needs 20.12 or later, where 0.1.0 said 20.
+- Ed25519 is documented to write an `ExperimentalWarning` on Node.js 20.0 to
+  20.19.2 and 22.0 to 22.12.
 - Fixed: a JWK exported by `crypto` is the same text on every engine, its
   members in the order of their names.
 - Fixed: `FileSystem.Path.fromWin32String "\\\\.\\nul"` reads the device

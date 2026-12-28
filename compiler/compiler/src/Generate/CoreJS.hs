@@ -98,9 +98,15 @@ prelude =
 -- Chrome 111, Firefox 119 and Safari 16.4. Without the check a program on Node
 -- 18 got as far as its first extern and stopped with @v.isWellFormed is not
 -- a function@, which says nothing about why.
+--
+-- The message names Node.js 20.12, where @CompressionStream@ gained
+-- @deflate-raw@ (Dgmk137, m4-test-gaps.md §TG6.9). The check stays on
+-- @isWellFormed@: Node.js 20.0 to 20.11 run every program but one that
+-- compresses with @deflate-raw@, so refusing them all would be more than the
+-- fault is.
 runtimeFloor :: B.Builder
 runtimeFloor =
-  "if (typeof String.prototype.isWellFormed !== 'function') throw new Error('This program was built with Geng and needs Node.js 20 or later, or Chrome 111, Firefox 119, Safari 16.4 or later. This JavaScript runtime is older: it has no String.prototype.isWellFormed.');\n"
+  "if (typeof String.prototype.isWellFormed !== 'function') throw new Error('This program was built with Geng and needs Node.js 20.12 or later, or Chrome 111, Firefox 119, Safari 16.4 or later. This JavaScript runtime is older: it has no String.prototype.isWellFormed.');\n"
 
 firstGeneratedLineNumber :: Int
 firstGeneratedLineNumber =

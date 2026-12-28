@@ -13,8 +13,17 @@ program does to its runtime:
   `MaxListenersExceededWarning`).
 
 `run.py`, `suites.py` and `release/session.sh` apply these, and `run.py`
-refuses to start if `session.sh`'s copy of the two patterns is not this one:
+refuses to start if `session.sh`'s copy of the three patterns is not this one:
 `session.sh` runs inside the release images with nothing else of this tree.
+
+A warning in `ALLOWED` is not a finding: an engine gives it for a reason of
+its own, and Gilbert accepts it there (§TG6.9). It is one pattern, so
+that `session.sh` can hold the same, and the release notes say a program
+gives each one:
+
+- Node.js 20.0 to 20.19.2 and 22.0 to 22.12 call Ed25519 experimental the
+  first time a program uses it, from `crypto`'s Ed25519 functions. Later
+  releases do not.
 
 A case of `run.py` may record what it is known to give: `erlc-warnings` for
 `geng-beam`'s build, and a run's lines in `stderr` or `stderr-js`. A warning
@@ -27,6 +36,7 @@ from pathlib import Path
 # Extended regular expressions, which Python's `re` and `grep -E` read alike.
 BUILD = r"[Ww]arning: "
 RUN = r"^\(node:[0-9]+\) "
+ALLOWED = r"^\(node:[0-9]+\) ExperimentalWarning: The Ed25519 Web Crypto API algorithm is an experimental feature"
 
 SESSION = Path(__file__).resolve().parent.parent / "release" / "session.sh"
 
@@ -37,19 +47,21 @@ def in_build(text: str) -> list[str]:
 
 
 def in_run(stderr: str) -> list[str]:
-    """The lines of a run's standard error that are Node.js's warnings."""
-    return [line.strip() for line in stderr.splitlines() if re.search(RUN, line)]
+    """The lines of a run's standard error that are Node.js's warnings, but
+    those `ALLOWED`."""
+    return [line.strip() for line in stderr.splitlines() if re.search(RUN, line) and not re.search(ALLOWED, line)]
 
 
 def session_differs() -> str | None:
     """None when `release/session.sh` holds the same two patterns, or what
-    differs. Its lines are `WARN_BUILD='...'` and `WARN_RUN='...'`."""
+    differs. Its lines are `WARN_BUILD='...'`, `WARN_RUN='...'` and
+    `WARN_ALLOWED='...'`."""
     text = SESSION.read_text()
     found = {}
-    for name in ("WARN_BUILD", "WARN_RUN"):
+    for name in ("WARN_BUILD", "WARN_RUN", "WARN_ALLOWED"):
         m = re.search(rf"^{name}='([^']*)'$", text, re.M)
         found[name] = m.group(1) if m else None
-    want = {"WARN_BUILD": BUILD, "WARN_RUN": RUN}
+    want = {"WARN_BUILD": BUILD, "WARN_RUN": RUN, "WARN_ALLOWED": ALLOWED}
     wrong = [f"{name} is {found[name]!r}, harness/warning_policy.py's is {want[name]!r}" for name in want if found[name] != want[name]]
     return "release/session.sh: " + "; ".join(wrong) if wrong else None
 

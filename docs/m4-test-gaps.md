@@ -596,14 +596,27 @@ After the fixes, 20.19.3 passes the whole accept corpus (334 case-runs:
 April 2026, and nixpkgs refuses to evaluate its last release, 20.20.2, as
 insecure.
 
-**For Gilbert: what floor do the notes promise?** "Node.js 20 or later" is
-false below 20.12 for `deflate-raw`, which crashes the program, and below
-20.19.3 for Ed25519, which writes a warning. "Or later" is also false for
-22.0 to 22.12, which warn too. The choices are to name both,
-"Node.js 20.19.3 or later in 20, or 22.13 or later", or to name only
-"Node.js 22.13 or later", now that 20 is past its life. Until that is
-decided, the target and its pin are not committed: the floor it runs at is
-the decision.
+**Ed25519's warning is allowed (Gilbert, 2026-12-28).** A user may run a
+release of Node.js that gives it, and the notes say it does. So
+`harness/warning_policy.py` gains `ALLOWED`, one pattern for the warnings
+that are not findings. This is the first. `run.py` and `suites.py` read it,
+and `release/session.sh` holds the same as `WARN_ALLOWED`, which `run.py`
+checks as it checks the other two. The 0.2.0 notes and `Crypto`'s Ed25519
+section quote the warning and name the releases that give it. A Node.js
+warning of any other kind still fails, in both copies of the policy.
+
+With the warning allowed, `core-stream` alone failed at 20.0.0: below
+20.12, `deflate-raw` crashes the program. 20.11.1 throws, and 20.12.2, the
+first 20.12 devbox has, does not. Every 22.x tried has it.
+
+**Dgmk137 · Node.js 20.12 is the floor (Gilbert, 2026-12-28).** The notes
+promise Node.js 20.12 or later, and the error every program gives on an
+older runtime (Dgmk69) names 20.12. That error is still made by checking
+`isWellFormed`, which Node.js 20.0 has. So 20.0 to 20.11 run a program,
+and only `deflate-raw` throws there. Refusing every program on them would
+be more than the fault is. `geng-hs-node20` runs at 20.12.2, the oldest
+20.12 that devbox offers (20.12.0 and 20.12.1 are not in its index), and
+passes the accept corpus there.
 
 **The browsers.** Their floors are harder to pin, so the `browser` gate now
 names what Playwright 1.64.1 ran, beside them: Chromium 156.0.8078.4
