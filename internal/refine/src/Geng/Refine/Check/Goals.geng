@@ -1144,9 +1144,21 @@ sequenceReach walked atoms =
 
             else
                 asked ++ readValues
+
+        -- the sequences whose lengths it names: a question about lengths
+        -- alone reaches their definitions too (`m4-lemmas.md` §LM48)
+        lengthsAsked =
+            Array.mapAndKeepJust Atom.lengthSequence atoms
+
+        byLength =
+            if Array.isEmpty lengthsAsked then
+                { lemmas = [], complete = True }
+
+            else
+                Sequence.lengthReach Atom.seqLength (Array.mapAndFlatten Sequence.defsOfName lengthsAsked ++ walked) lengthsAsked
     in
     if Array.isEmpty sames && Array.isEmpty reads then
-        { lemmas = [], complete = True }
+        byLength
 
     else
         let
@@ -1158,8 +1170,11 @@ sequenceReach walked atoms =
                 Array.map (\s -> Sequence.Equal s) sames
                     ++ Array.mapAndFlatten Sequence.defsOfName named
                     ++ walked
+
+            byReads =
+                Sequence.lemmas Atom.seqLength defs reads
         in
-        Sequence.lemmas Atom.seqLength defs reads
+        { lemmas = byReads.lemmas ++ byLength.lemmas, complete = byReads.complete && byLength.complete }
 
 
 {-| A goal's cone grown from an index of its facts (`coneIndex`,

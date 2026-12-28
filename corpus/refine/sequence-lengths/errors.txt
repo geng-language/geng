@@ -1,0 +1,62 @@
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`needsTwo` requires this of its argument `runs`:
+
+    Bytes.length (runText runs) >= 2
+
+and I cannot show it here:
+
+66|     needsTwo (pushLen runs run)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    2 <= Bytes.length (runText (pushLen's result at 66:14))
+
+What I know here:
+
+    Bytes.length run.bytes == 1    from the refinement on `run`
+    Bytes.length (runText runs) + Bytes.length run.bytes == Bytes.length
+        (runText (pushLen's result at 66:14))
+        from the result refinement of `pushLen`
+    0 < Array.length runs || Bytes.length (runText runs) == 0
+        from the measure `runText`
+    0 < Array.length (pushLen's result at 66:14)
+        || Bytes.length (runText (pushLen's result at 66:14)) == 0
+        from the measure `runText`
+
+With `Array.length (pushLen's result at 66:14) = 1`, `Array.length runs = 0`,
+`Bytes.length (runText (pushLen's result at 66:14)) = 1`, `Bytes.length (runText
+runs) = 0` and `Bytes.length run.bytes = 1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`tooLong` promises this of its result:
+
+    Bytes.length (runText r) > Bytes.length (runText runs)
+
+and I cannot show it here:
+
+73|     Array.pushLast run runs
+        ^^^^^^^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    Bytes.length (runText runs) < Bytes.length (runText (pushLast's result at
+        73:5))
+
+What I know here:
+
+    Array.length (pushLast's result at 73:5) == Array.length runs + 1
+        from the result refinement of `pushLast`
+    0 < Array.length runs || Bytes.length (runText runs) == 0
+        from the measure `runText`
+    0 < Array.length (pushLast's result at 73:5)
+        || Bytes.length (runText (pushLast's result at 73:5)) == 0
+        from the measure `runText`
+
+With `Array.length (pushLast's result at 73:5) = 1`, `Array.length runs = 0`,
+`Bytes.length (runText (pushLast's result at 73:5)) = 0`, `Bytes.length (runText
+runs) = 0` and `Bytes.length run.bytes = 0`, it is False.
+

@@ -32,8 +32,9 @@ with devbox's toolchain in WSL, §LM41 puts a call's spaced argument in
 parentheses, §LM42 proves a fold's invariant by induction over its
 turns, §LM43 lets a measure fold an array, §LM44 plans facts about
 what an array holds, §LM45 has the solver learn from a failed branch,
-§LM46 joins two `Bytes` in a predicate, and §LM47 lets a definition give
-its questions more tests, `@proofBudget(n)`.
+§LM46 joins two `Bytes` in a predicate, §LM47 lets a definition give
+its questions more tests, `@proofBudget(n)`, and §LM48 reads the length
+of a sequence a predicate makes, `Bytes.length (runText runs)`.
 
 ## LM1 · The answer
 
@@ -3245,6 +3246,102 @@ What it does not do: a budget is a definition's, not a question's or a
 module's; a `@proofBudget` on a local definition, a type or a port is
 refused. It changes how long a question may take, never what is proved:
 the same question is proved or not at every budget past the tests it takes.
+
+## LM48 · The length of a sequence a predicate makes
+
+§LM46 left `Bytes.length` of a measure's call refused: a predicate could
+say `runText r == bytes` but not how long `runText r` is, so a length
+was known only through that equality's own lemma, and a function that
+pushes a run could not promise what the push adds. Gilbert asked for it on
+2026-12-27, after §LM47.
+
+- **Dbee33 · A length in a predicate may be of a sequence the predicate
+  makes.** Claude's, 2026-12-27, asked for by Gilbert. `Array.length` and
+  `Bytes.length` take, beside a name or a field, a measure's call that
+  answers a sequence, `Bytes.length (runText runs)`, or what `core`'s
+  sequence functions make, `Array.length (Array.pushLast x xs)`. It is read
+  as the sequence's own length atom, the one its definitions already say
+  (§LM44), so nothing new is assumed: a push is one longer, an append as
+  long as its parts, a copy as long as what it copies, a slice in range as
+  long as its range. A length of something that is no sequence, an element,
+  is `NOT A SEQUENCE IN A REFINEMENT`; of a function that is no measure,
+  `NOT A MEASURE`, as before.
+
+**Built:**
+- **The canonicalizer** (`Canonicalize/Type.hs`, `isCall`). `Array.length`
+  or `Bytes.length` of a call, through parentheses, canonicalizes the call
+  as a predicate's term and keeps it where `scopeSequence` says it is a
+  sequence; otherwise `RefinementLengthNotSequence`, `NOT A SEQUENCE IN A
+  REFINEMENT`, which names what a length may be of. It was
+  `RefinementArgumentNotName`, `NOT A NAME IN A REFINEMENT`. Neither
+  parser changes: both read a call's argument in parentheses already.
+- **The checker.** `Check.Predicate.term`, for a `core` length whose
+  argument is no name, takes `seqTerm` of it and its `Atom.seqLength`: a
+  named sequence's `Bytes.length k`, a made one's `len[`. A fold measure's
+  call is a name already when `term` reads it (`unfoldMeasures`), its
+  value the fold's sequence.
+- **A question about lengths alone reaches their definitions.**
+  `Sequence.lemmas` starts from a question's reads and equalities, so one
+  that names only lengths had none, and `pushLen` below was refuted.
+  `Sequence.lengthReach` starts from each sequence whose length a question
+  names (`Atom.lengthSequence`: a `len[`, or a fold measure's sequence,
+  `Bytes.length u:…@k`; a plain value's length is not one) and follows each
+  definition of a reached sequence to the sequences it is made of, giving
+  what each says of lengths: `Pushed`, `PushedFirst`, `Appended`, `Sliced`
+  and `Same` theirs, and `Agree` and `Equal` that where they hold the two
+  lengths agree; a read's, `get`'s and a range's say nothing of a length.
+  It is bounded as reads are, `readDepth` definitions and `readBudget`
+  sequences, and a question past the bounds is incomplete, so a refutation
+  by it is undecided. `Goals.sequenceReach` adds its lemmas to the reads'.
+- **Help**: `refinements.md`'s list of what a predicate may hold names the
+  lengths and the new error, and its fold measure section, which said
+  `Bytes.length (text r)` is refused, has `textLonger`, a push that never
+  shortens the text, proved (checked in a probe; the page's examples are
+  not compiled by a gate).
+
+**Measured:**
+- `refine/sequence-lengths`, new: `Bytes.length (runText runs)` of the
+  bytes the runs are (`sameLen`), of a push (`pushLen`) and of two
+  (`pushTwice`); as a precondition at a call, a run of two bytes pushed
+  onto any runs being enough for `needsTwo` (`usesLen`); `Array.length` of
+  `Array.pushLast` and of `Array.append`, the second against code's own
+  append; `Bytes.length` of `Bytes.flatten [ a, b ]` and of a slice in
+  range: all proved. `tooLong`, a push promised to lengthen the bytes,
+  which an empty run does not, and `missesLen`, a run of one byte where
+  two are needed, are refuted: 12 goals, 10 proved, 2 errors.
+- `reject/refinement-length`, new: the length of an element, `NOT A
+  SEQUENCE IN A REFINEMENT`, and of a function that is no measure, `NOT A
+  MEASURE`.
+- `Test.Sequence`, a group "lengths alone": a push one longer with no read
+  asked, a copy of an append as long as both parts, a slice in range, a
+  push not reached from what it was pushed onto, a chain within and past
+  `readDepth`, and `Atom.lengthSequence` of a made sequence's `len[` and of
+  a plain value's length. Eight.
+- No other case moved: the refine corpus is 160/160, the 159 before and
+  the new one, with no report re-recorded.
+- the gates: refine 160/160 in 1347 s, `sequence-lengths` new and no
+  report re-recorded; oracle 144/144, 19,686 questions against Z3, in
+  756 s; suite-refine 365/365, eight new (`harness/suites.py`); core-golden
+  277 items; docs 71/71; run on geng-hs 457 pass, 60 skip of 517, with
+  `reject/refinement-length` new; the compiler's cabal tests 571 examples,
+  0 failures. fmt failed at first on `Atom.geng`, the export list out of
+  order; formatted, it is 277 items with no Core changed, in 2215 s, and
+  suite-refine was run again after. The rest are not run: the change is
+  the canonicalizer's reading of a length and the checker, which no other
+  gate reads, and not the grammar, so not fmt-fuzz: both parsers read a
+  call in parentheses as an argument already.
+
+What it does not do: a count kept beside a fold is not related to the
+measure. `Array.foldl (\r n -> n + Bytes.length r.bytes) 0 runs` is not
+proved to be `Bytes.length (runText runs)`: the invariant it needs, `n ==
+Bytes.length (runText (Array.slice 0 (the turns) runs))`, is none
+`Loops.candidates` offers, since its sequence candidates are of an
+accumulator that is a sequence, and even offered, a fold measure is defined
+of an array built by a push, not of a prefix grown by one. Without it the
+step's sum is refuted as wrapping, `n` being unbounded. And a measure called
+in code, `Bytes.length (runText (pushLen runs run))` in a body, is walked
+as the fold its body is, not read as the measure: the probe's first
+`usesLen` was refuted so.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

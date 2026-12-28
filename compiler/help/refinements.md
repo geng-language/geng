@@ -136,7 +136,9 @@ firstOf : (a : Array x where Array.length a > 0) -> x
   field, or `core`'s `Array.pushLast`, `Array.append`, `Array.slice`,
   `Bytes.slice` or `Bytes.fromUInt8s` of one, or `Bytes.flatten [ a, b ]`
   of two, and `Array.getProven i xs` or `Bytes.getProven i b` an element,
-  an integer (below);
+  an integer (below); `Array.length` or `Bytes.length` of any of these, or
+  of a measure's call that answers a sequence, `Bytes.length (text runs)`,
+  is that sequence's length;
 - `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, and `==`
   and `/=` comparing two conditions, never a condition and a number;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
@@ -146,7 +148,8 @@ Nothing else: no call of a function of your own that is not a measure
 REFINEMENT`), no product of five values (`NONLINEAR REFINEMENT`), no
 `^` but those above (`EXPONENT IN A REFINEMENT`), no sequence in
 arithmetic or an order (`SEQUENCE IN ARITHMETIC`), and a sequence's
-function with its own arguments only (`SEQUENCE FUNCTION'S ARGUMENTS`). The compiler refuses
+function with its own arguments only (`SEQUENCE FUNCTION'S ARGUMENTS`),
+and a length of a sequence only (`NOT A SEQUENCE IN A REFINEMENT`). The compiler refuses
 anything outside the list where it stands.
 
 A predicate's arithmetic is exact. It is never run, so
@@ -925,12 +928,23 @@ text runs =
 textOne : (b : Bytes) -> (r : Array Run where text r == b)
 textOne b =
     Array.pushLast { control = False, bytes = b } []
+
+
+-- proved: a run pushed never makes the text shorter
+textLonger :
+    (runs : Array Run)
+    -> Run
+    -> (r : Array Run where Bytes.length (text r) >= Bytes.length (text runs))
+textLonger runs run =
+    Array.pushLast run runs
 ```
 
 A push defines the new array's sequence as the step's of the old one's,
-and an empty array's is empty. `Bytes.length (text r)` is refused, as any
-measure of a call is; `Bytes.slice 0 (Bytes.length a) (text r) == a` says
-where `a` is.
+and an empty array's is empty. `Bytes.length (text r)` is the length of
+that sequence, which its definitions say: a push is as long as the old
+text and the run's bytes. A count kept beside the fold is not related to
+it: the checker offers no invariant that an `Int` accumulator is the
+measure's length of what was folded so far.
 
 ### `Int` is 32 bits
 

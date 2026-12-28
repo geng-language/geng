@@ -5,6 +5,7 @@ module Geng.Refine.Sequence exposing
     , differ
     , equal
     , lemmas
+    , lengthReach
     , readAtom
     , readBudget
     , readDepth
@@ -44,7 +45,7 @@ reached, and where it does not they differ at its witness, an index the
 lemma asks to exist. Both are true facts, so the atom is read the same as
 a goal and as a fact, and no goal is rewritten for it.
 
-@docs Def, Read, readAtom, lemmas, equal, differ, readDepth, readBudget, defsOfName, witnessOf
+@docs Def, Read, readAtom, lemmas, lengthReach, equal, differ, readDepth, readBudget, defsOfName, witnessOf
 
 -}
 
@@ -181,6 +182,108 @@ lemmas length defs asked =
             Dict.keys reached.seqs |> Array.map (\s -> F.ge (length s) (Lin.fromInt 0))
     in
     { lemmas = nonNegative ++ lengths ++ values ++ agree, complete = reached.complete }
+
+
+{-| The lengths of the sequences `asked` names, for a question about
+lengths alone, which reaches no read (`m4-lemmas.md` §LM48): each
+definition of a reached sequence says its length by its parts', and its
+parts are reached in turn, through `readDepth` definitions and at most
+`readBudget` sequences. A read's or a range's definition says nothing of a
+length, and an equality's only that where it holds the two lengths agree.
+`complete` says the bounds were not met.
+-}
+lengthReach : (String -> Lin) -> Array Def -> Array String -> { lemmas : Array Formula, complete : Bool }
+lengthReach length defs asked =
+    let
+        -- the sequences a definition's length is said of, and the ones it
+        -- says it by
+        shape d =
+            when d is
+                Pushed p ->
+                    Just { of_ = [ p.made ], by = [ p.onto ] }
+
+                PushedFirst p ->
+                    Just { of_ = [ p.made ], by = [ p.onto ] }
+
+                Appended p ->
+                    Just { of_ = [ p.made ], by = [ p.left, p.right ] }
+
+                Sliced p ->
+                    Just { of_ = [ p.made ], by = [ p.from ] }
+
+                Same p ->
+                    Just { of_ = [ p.made ], by = [ p.from ] }
+
+                Agree p ->
+                    Just { of_ = [ p.left, p.right ], by = [ p.left, p.right ] }
+
+                Equal p ->
+                    Just { of_ = [ p.left, p.right ], by = [ p.left, p.right ] }
+
+                _ ->
+                    Nothing
+
+        said d =
+            when d is
+                Equal p ->
+                    [ F.any [ F.ne (Lin.variable p.atom) (Lin.fromInt 1), F.eq (length p.left) (length p.right) ] ]
+
+                _ ->
+                    lengthLemmas length d
+
+        go depth frontier seen count found =
+            let
+                fresh =
+                    Array.foldl
+                        (\s acc ->
+                            if Dict.member s seen || Dict.member s acc then
+                                acc
+
+                            else
+                                Dict.set s {} acc
+                        )
+                        Dict.empty
+                        frontier
+
+                freshKeys =
+                    Dict.keys fresh
+            in
+            if Array.isEmpty freshKeys then
+                { found = found, seen = seen, complete = True }
+
+            else if depth > readDepth || count + Array.length freshKeys > readBudget then
+                { found = found, seen = seen, complete = False }
+
+            else
+                let
+                    nowSeen =
+                        Dict.union fresh seen
+
+                    hits =
+                        Array.mapAndKeepJust
+                            (\d ->
+                                shape d
+                                    |> Maybe.andThen
+                                        (\sh ->
+                                            if Array.any (\s -> Dict.member s fresh) sh.of_ then
+                                                Just { def = d, by = sh.by }
+
+                                            else
+                                                Nothing
+                                        )
+                            )
+                            defs
+                in
+                go (depth + 1) (Array.mapAndFlatten .by hits) nowSeen (count + Array.length freshKeys) (found ++ Array.map .def hits)
+
+        reached =
+            go 0 asked Dict.empty 0 []
+    in
+    { lemmas =
+        (Dict.keys reached.seen |> Array.map (\s -> F.ge (length s) (Lin.fromInt 0)))
+            ++ Array.mapAndFlatten said reached.found
+    , complete = reached.complete
+    }
 
 
 {-| The goal that `a` and `b` hold the same elements: their lengths agree,

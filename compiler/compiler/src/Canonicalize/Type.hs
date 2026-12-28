@@ -1677,6 +1677,21 @@ canonicalizePredicate env scope (A.At region expression) =
           -- @m4-lemmas.md@ §LM29).
           foreignMeasureCall env scope region funcRegion prefix home name annotation args
     Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, arg)]
+      | isCall arg,
+        Just (Env.Specific home annotation) <- Map.lookup name =<< Map.lookup prefix (Env._q_vars env),
+        home `elem` [ModuleName.array, ModuleName.bytes],
+        Name.toChars name == "length" ->
+          -- The length of a sequence a predicate makes (geng-lang
+          -- @m4-lemmas.md@ §LM48): of a measure's call, @Bytes.length
+          -- (runText runs)@, or of @core@'s functions of sequences,
+          -- @Array.length (Array.pushLast x a)@. The checker reads it as the
+          -- sequence's own length, which its definition says.
+          do
+            carg <- canonicalizePredicate env scope arg
+            if scopeSequence scope carg
+              then Result.ok (Can.at region (Can.Call (Can.at funcRegion (Can.VarForeign home name annotation)) [carg]))
+              else Result.throw (Error.RefinementLengthNotSequence (A.toRegion arg) prefix)
+    Src.Call (A.At funcRegion (Src.VarQual Src.LowVar prefix name)) [(_, arg)]
       | isPath arg ->
           do
             func <-
@@ -1830,6 +1845,15 @@ isPath (A.At _ expression) =
   case expression of
     Src.Var Src.LowVar _ -> True
     Src.Access record _ -> isPath record
+    _ -> False
+
+-- | Whether a predicate's term is a call, through parentheses: what a
+-- sequence a predicate makes is (geng-lang @m4-lemmas.md@ §LM48).
+isCall :: Src.Expr -> Bool
+isCall (A.At _ expression) =
+  case expression of
+    Src.Call _ _ -> True
+    Src.Parens _ inner _ -> isCall inner
     _ -> False
 
 pathText :: Src.Expr_ -> String

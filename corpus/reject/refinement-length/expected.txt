@@ -1,0 +1,25 @@
+-- NOT A MEASURE ------------------------------------------------- src/Main.geng
+
+This refinement calls `twice`, which is not a measure here:
+
+22| ofFunction : (xs : Array Int) -> (r : Int where r == Array.length (twice xs)) -> Int
+                                                                       ^^^^^
+A refinement may apply only a measure, each to a name or a name's field, so that
+the checker knows what each means: core's `Array.length`,
+`Array.Builder.length`, `Bytes.length`, `Bytes.Owned.length`, `String.count`,
+`Dict.count`, `Set.count`, `Maybe.isJust` and `Result.isOk`, or a function
+declared `@measure`, applied to the type it measures.
+
+-- NOT A SEQUENCE IN A REFINEMENT -------------------------------- src/Main.geng
+
+This refinement takes `Bytes.length` of something that is not a sequence:
+
+12| ofElement : (b : Bytes where Bytes.length b > 0) -> (r : Int where r == Bytes.length (Bytes.getProven 0 b)) -> Int
+                                                                                         ^^^^^^^^^^^^^^^^^^^^^
+A length in a refinement is of a name or a name's field, of a measure's call
+that answers a sequence, `Bytes.length (runText runs)`, or of what `core`'s
+`Array.pushLast`, `Array.append`, `Array.slice`, `Bytes.slice`,
+`Bytes.fromUInt8s` and `Bytes.flatten` of two make of them.
+
+
+Detected problems in 1 module.

@@ -50,6 +50,14 @@ of values each an `if` of 0 or 1, at least 0 case by case, proved for seven
 within the checker's budget, undecided for eight, the error naming the
 budget, and proved for eight under `@proofBudget(4096)`.
 
+`sequence-lengths/` is the length of a sequence a predicate makes
+(`docs/m4-lemmas.md` §LM48): `Bytes.length` of a fold measure's call,
+`Bytes.length (runText runs)`, proved of a push and two, as a fact at a call
+and of a value code computed, and `Array.length` or `Bytes.length` of
+`core`'s `pushLast`, `append`, `flatten` of two and a slice; a push promised
+to lengthen the bytes, and a run of one byte given where two are needed, are
+refuted.
+
 `measure-arithmetic/` holds a measure's arithmetic owed at a call of it
 (`docs/m4-lemmas.md` §LM22): a sum in the body of `sides`, and of `twice`
 called without a lemma, each refused at the call that unfolds it and named

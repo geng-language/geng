@@ -79,6 +79,9 @@ data Error
   | -- | A call in a predicate given an argument that is not a name or a
     -- name's field (§LM16): the argument, and the function.
     RefinementArgumentNotName A.Region Name.Name Name.Name
+  | -- | A length in a predicate of a term that is no sequence (§LM48): the
+    -- term, and the module, @Array@ or @Bytes@.
+    RefinementLengthNotSequence A.Region Name.Name
   | -- | A call in a predicate through a prefix no import here gives (§LM16).
     RefinementNoSuchImport A.Region Name.Name Name.Name
   | RefinementNonlinear A.Region
@@ -765,6 +768,17 @@ toReport source err =
               "This refinement applies `" ++ (if Name.toChars prefix == "" then "" else Name.toChars prefix ++ ".") ++ Name.toChars name ++ "` to something that is not a name or a name's field:",
             D.reflow $
               "The checker reads a measure of a value it can name. Name the value in the signature, `(s : Set a)`, or name a result, `(r : Set a where ...)`, and apply it to that name."
+          )
+    RefinementLengthNotSequence region prefix ->
+      Report.Report "NOT A SEQUENCE IN A REFINEMENT" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "This refinement takes `" ++ Name.toChars prefix ++ ".length` of something that is not a sequence:",
+            D.reflow $
+              "A length in a refinement is of a name or a name's field, of a measure's call that answers a sequence, `Bytes.length (runText runs)`, or of what `core`'s `Array.pushLast`, `Array.append`, `Array.slice`, `Bytes.slice`, `Bytes.fromUInt8s` and `Bytes.flatten` of two make of them."
           )
     CandidateAsksNothing region name ->
       Report.Report "CANDIDATE ASKS NOTHING" region [] $

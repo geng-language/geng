@@ -190,6 +190,30 @@ suites =
                 , pure "a chain past readDepth is not" <| \_ ->
                     Expect.equal False (S.lemmas len (chain (S.readDepth + 2)) [ { seq = "s0", index = v "i" } ]).complete
                 ]
+            , group "lengths alone (m4-lemmas.md LM48)"
+                [ lengthProves "a push is one longer, with no read asked"
+                    [ Pushed { made = "c", onto = "a", value = v "x" } ]
+                    [ "c" ]
+                    (F.eq (len "c") (Lin.add (len "a") (n 1)))
+                , lengthProves "through a copy to an append of two, as a fold measure's step"
+                    [ Same { made = "m", from = "s" }, Appended { made = "s", left = "a", right = "b" } ]
+                    [ "m" ]
+                    (F.eq (len "m") (Lin.add (len "a") (len "b")))
+                , lengthProves "a slice in range is as long as its range"
+                    [ Sliced { made = "p", from = "b", lo = n 0, hi = v "k" } ]
+                    [ "p" ]
+                    (F.any [ F.lt (v "k") (n 0), F.gt (v "k") (len "b"), F.eq (len "p") (v "k") ])
+                , pure "a push is not reached from what it was pushed onto: only that one's length is at least 0" <| \_ ->
+                    Expect.equal [ F.ge (len "a") (n 0) ] (S.lengthReach len [ Pushed { made = "c", onto = "a", value = v "x" } ] [ "a" ]).lemmas
+                , pure "a chain within readDepth is reached whole" <| \_ ->
+                    Expect.equal True (S.lengthReach len (chain S.readDepth) [ "s" ++ String.fromInt S.readDepth ]).complete
+                , pure "a chain past readDepth is not" <| \_ ->
+                    Expect.equal False (S.lengthReach len (chain (S.readDepth + 2)) [ "s" ++ String.fromInt (S.readDepth + 2) ]).complete
+                , pure "a made sequence's len[ atom names it" <| \_ ->
+                    Expect.equal (Just pushName) (Lin.variables (Atom.seqLength pushName) |> Array.first |> Maybe.andThen Atom.lengthSequence)
+                , pure "a plain value's length names no sequence" <| \_ ->
+                    Expect.equal Nothing (Atom.lengthSequence (Atom.measureKey "Bytes.length" "v3"))
+                ]
             , group "a fold measure's step (m4-lemmas.md LM44)"
                 [ pure "Bytes.flatten of two Bytes is an append of Bytes" <| \_ ->
                     let
@@ -278,6 +302,26 @@ proves name defs seqs goal =
 
             other ->
                 Expect.fail (verdictText other)
+
+
+{-| `goal` proved from the length lemmas of the sequences `asked` names,
+with every definition reached (`m4-lemmas.md` §LM48). -}
+lengthProves : String -> Array Def -> Array String -> Formula -> Test {}
+lengthProves name defs asked goal =
+    pure name <| \_ ->
+        let
+            l =
+                S.lengthReach len defs asked
+        in
+        when { verdict = F.valid l.lemmas goal, complete = l.complete } is
+            { verdict = Proved, complete = True } ->
+                Expect.pass
+
+            { verdict = Proved } ->
+                Expect.fail "proved, past the bounds"
+
+            other ->
+                Expect.fail (verdictText other.verdict)
 
 
 {-| Refuted, with every read reached, so that the model is one of

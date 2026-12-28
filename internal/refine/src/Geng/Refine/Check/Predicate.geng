@@ -564,7 +564,19 @@ term names e =
                             Just (Lin.variable (measureKey m key))
 
                         _ ->
-                            Nothing
+                            -- the length of a sequence the predicate makes,
+                            -- `Array.length (Array.pushLast x a)`: its own
+                            -- length atom, which its definition says
+                            -- (`m4-lemmas.md` §LM48)
+                            when { m = m, args = args } is
+                                { m = "Array.length", args = [ s ] } ->
+                                    seqTerm names False s |> Maybe.map Atom.seqLength
+
+                                { m = "Bytes.length", args = [ s ] } ->
+                                    seqTerm names True s |> Maybe.map Atom.seqLength
+
+                                _ ->
+                                    Nothing
 
                 _ ->
                     Nothing

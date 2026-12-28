@@ -30,6 +30,7 @@ module Geng.Refine.Atom exposing
     , isTag
     , keyArgument
     , largestWithin
+    , lengthSequence
     , measureKey
     , memberKey
     , memberParts
@@ -74,7 +75,7 @@ follows each to, as a product's are its factors (`m4-refine-t1.md` TO19).
 @docs Kind, classify, isBool, sumKey, isSum, valueKey, boolKey, branchKey
 @docs productKey, isProduct, productFactors, heldToType, tagKey, isTag, measureKey, isMeasure, userMeasureName
 @docs foldAtom, foldAtomParts, foldAtomRekeyed, foldOperands, sequenceMeasureParts
-@docs Seq, seqName, seqOf, seqIsBytes, seqLength, seqRead, seqReadParts, seqSame, seqSameParts, seqOperands, seqAtomOperands, seqRewrite
+@docs Seq, seqName, seqOf, seqIsBytes, seqLength, lengthSequence, seqRead, seqReadParts, seqSame, seqSameParts, seqOperands, seqAtomOperands, seqRewrite
 @docs elementKey, membersOf, isMembersOf, intMemberKey, memberKey, memberParts
 
 -}
@@ -1251,6 +1252,29 @@ sequenceMeasureParts atom =
 
         _ ->
             Nothing
+
+
+{-| The sequence whose length an atom is, where a question about lengths
+alone reaches its definitions (`m4-lemmas.md` §LM48): a made one's `len[`,
+or a fold measure's sequence, `Bytes.length u:…@k`. Another atom, a plain
+value's length among them, is no such sequence's.
+-}
+lengthSequence : String -> Maybe String
+lengthSequence atom =
+    let
+        inner =
+            Width.strip atom
+    in
+    if String.startsWith "len[" inner && String.endsWith "]" inner then
+        Just (unescapeAtom (inner |> String.dropFirst 4 |> String.dropLast 1))
+
+    else
+        when { parts = sequenceMeasureParts inner, words = String.split " " inner } is
+            { parts = Just _, words = [ m, k ] } ->
+                Just (seqName (SeqNamed { bytes = m == "Bytes.length", key = k }))
+
+            _ ->
+                Nothing
 
 
 {-| A sequence a predicate compares or reads (`m4-lemmas.md` §LM44,
