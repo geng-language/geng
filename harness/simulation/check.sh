@@ -106,10 +106,28 @@ done
 # directory's listing order is a choice; a hosted one through a git stand-in.
 want "a listing's order is a choice the search takes" "Found by the search, 1 departure from the first choice (run 2), and the task failed: the first listed is b.txt" "$(cd "$work/listing" && geng simulate Main --budget=2 2>&1 | grep '^Found by')"
 install=$(cd "$work/install" && geng simulate Simulations --budget=10 2>&1); status=$?
-for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout" "a build a fault broke does not stop the next"; do
+for name in "a project's packages resolve and are locked" "a build that changes nothing leaves the lock alone" "two resolutions at once write one lock" "a hosted package is cloned once" "two builds at once leave one checkout" "a build a fault broke does not stop the next" "two cache cleans at once both finish" "a cache clean during a build does not stop the next" "two packages documented into one directory at once are both listed" "one package documented twice at once"; do
     want "the front end: $name" "$name: passed" "$(echo "$install" | grep -F "$name:" | sed 's/, .*//')"
 done
 want "and the front end's simulations pass, status 0" "0" "$status"
+
+# Two commands at once (m4-test-gaps.md §TG6.10): with a clean's removal of a
+# directory another removed first counted a failure again, the search finds
+# two cleans at once failing; with the docs tree written once from the
+# packages first listed, a run the search found leaves the index without one.
+cp -r "$C/src" "$work/front-once"
+sed -i 's/^                                        if FileSystem.errorIsNoSuchFileOrDirectory err then$/                                        if False \&\& FileSystem.errorIsNoSuchFileOrDirectory err then/' "$work/front-once/Terminal/CacheClean.geng"
+sed -i 's/^                if now == names then$/                if True || now == names then/' "$work/front-once/Terminal/DocsHtml.geng"
+want "the copy counts a directory gone already a failure" "1" "$(grep -c 'if False && FileSystem.errorIsNoSuchFileOrDirectory err then' "$work/front-once/Terminal/CacheClean.geng")"
+want "and writes the docs tree once" "1" "$(grep -c 'if True || now == names then' "$work/front-once/Terminal/DocsHtml.geng")"
+cp -r "$work/install" "$work/install-once"
+rm -rf "$work/install-once/.geng"
+sed -i "s|$(realpath --relative-to="$work/install-once" "$C")/src\"|$(realpath --relative-to="$work/install-once" "$work/front-once")\"|" "$work/install-once/geng.toml"
+cleans=$(cd "$work/install-once" && geng simulate Simulations --name="two cache cleans at once both finish" --budget=10 2>&1)
+want "two cleans at once, one finding a directory gone" "Found by the search, 0 departures from the first choice (run 1), and the task failed: I cannot remove /home/simulation/.cache/geng/V: ENOENT: no such file or directory, lstat '/home/simulation/.cache/geng/V'" "$(echo "$cleans" | grep '^Found by' | sed 's|/geng/[0-9][0-9.]*|/geng/V|g')"
+choices=0.1.1.0.0.1.0.0.1.1.0.0.0.1.1.0.1.1.0.1.0.0.1.0.1.0.0.0.0.1.1.1.0.0.0.0.0.1.1.0.1.0.0.0.1.1.1.1.1.0.1.0.0.1.0.1.1.1.1.1.1.1.0.1.1.0.0.1.0.0.1.0.0.0.1.0.0.1.1.0.0.0.0.1.0.1.1.1.0.1.1.0.0.0.0.0.1.0.0.0.1.0.1.1.1.0.1.1.1.0
+want "a docs tree written once leaves the index without one" "Found by replaying the choices $choices, and the task failed: the index names both:" "$(cd "$work/install-once" && geng simulate Simulations --name="two packages documented into one directory at once are both listed" --replay=$choices 2>&1 | grep '^Found by')"
+want "and written until it holds what is kept, the same run names both" "two packages documented into one directory at once are both listed: passed, replaying the choices $choices" "$(cd "$work/install" && geng simulate Simulations --name="two packages documented into one directory at once are both listed" --replay=$choices 2>&1 | grep '^two packages')"
 
 # A stand-in that is a task (§SM20, Dgmk65): git clones into the simulated
 # file system, and two builds at once race to put the clone in place. With
@@ -180,7 +198,7 @@ for p in hello refused hello-beam refused-beam hello-native; do
     # is a hash of them, are compared by name, not content.
     want "the recording of $p is what the backend makes now" "" "$(diff -rq "$here/backend/recordings/$p" "$work/recorded-$p" 2>&1 | grep -v -e '\.beam and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app and .* differ$' -e '^Files .*-beam/tools/[0-9]*/written/app\.otp/\(ebin/app\.app\|src/app\.app\.src\) and .* differ$')"
 done
-for name in "geng make builds a program" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
+for name in "geng make builds a program" "two builds at once in one project both build it" "geng make refuses a call it cannot show" "geng make builds a BEAM program" "a refused BEAM build keeps the last good one" "geng make builds a native program"; do
     want "the front end: $name" "$name: passed" "$(cd "$work/backend" && geng simulate Simulations --name="$name" --budget=15 2>&1 | grep -F "$name:" | sed 's/, .*//')"
 done
 sed -i 's/hello\\n/hello there\\n/' "$work/backend/projects/hello/src/Main.geng"

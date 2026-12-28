@@ -57,18 +57,34 @@ clean config home =
                 doomed
                     |> Array.map
                         (\dir ->
+                            -- One gone since the listing was removed by
+                            -- another clean, or a build's pruning, at the
+                            -- same time: it is not this clean's, and not a
+                            -- failure (m4-test-gaps.md §TG6.10).
                             FileSystem.remove config.fsPermission { recursive = True } dir
-                                |> Task.mapError (\err -> "I cannot remove " ++ config.pathToString dir ++ ": " ++ FileSystem.errorToString err)
+                                |> Task.map (\_ -> True)
+                                |> Task.onError
+                                    (\err ->
+                                        if FileSystem.errorIsNoSuchFileOrDirectory err then
+                                            Task.succeed False
+
+                                        else
+                                            Task.fail ("I cannot remove " ++ config.pathToString dir ++ ": " ++ FileSystem.errorToString err)
+                                    )
                         )
                     |> Task.sequence
                     |> Task.andThen
-                        (\_ ->
+                        (\removed ->
+                            let
+                                count =
+                                    removed |> Array.keepIf identity |> Array.length
+                            in
                             WebStream.Log.line config.stdout
-                                (if Array.isEmpty doomed then
+                                (if count == 0 then
                                     "Nothing to remove in " ++ config.pathToString home ++ "."
 
                                  else
-                                    "I removed " ++ String.fromInt (Array.length doomed) ++ " cache " ++ plural (Array.length doomed) ++ " from " ++ config.pathToString home ++ "."
+                                    "I removed " ++ String.fromInt count ++ " cache " ++ plural count ++ " from " ++ config.pathToString home ++ "."
                                 )
                         )
             )

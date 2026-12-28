@@ -1084,8 +1084,10 @@ simulate`'s search, report and replay; node's file system simulated
 answering as the real one; and faults, stand-ins that talk, and a host's
 files. They also cover the compiler's front end as the program simulated,
 building projects against a recorded backend (`backend/recordings/`, made by
-`backend/record.sh`). It prints a line per check and passes when every check
-does.
+`backend/record.sh`), and its commands that write run twice at once: two
+builds, two `cache clean`s, a clean during a build, and two `generate docs
+--html` into one directory (`docs/m4-test-gaps.md` §TG6.10). It prints a
+line per check and passes when every check does.
 
 It joined the gates on 2026-12-15 (`docs/releasing.md` §RL22.12, Dgmk93),
 after two regressions got past all twenty: a stale recording and a native build

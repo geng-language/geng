@@ -35,6 +35,11 @@ Each release's notes, with what it adds and what it breaks, are in
   members in the order of their names.
 - Fixed: `FileSystem.Path.fromWin32String "\\\\.\\nul"` reads the device
   on every Node.js, where Node.js 22.0 and older read a share's root.
+- Fixed: two `geng cache clean`s at once both finish.
+- Fixed: two packages documented into one directory at once by `geng
+  generate docs --html` are both kept and listed.
+- Fixed: `geng package bump` replaces `geng.toml` whole, so a failed write
+  leaves the old one.
 - Fixed: a source map holds each source's text exactly, past ASCII too, and
   credits code inlined or specialized from another module to that module's
   lines; a module of a project's own with a standard module's name is a source

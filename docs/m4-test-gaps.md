@@ -623,3 +623,75 @@ names what Playwright 1.64.1 ran, beside them: Chromium 156.0.8078.4
 (Chrome 111 promised), Firefox 157.0 (119) and WebKit 27.2 (Safari 16.4).
 What it holds is held at those versions, not at the floors. `run.mjs`
 reports the engine's `browser.version()`.
+
+### TG6.10 · P13: commands that write, run twice at once (2026-12-28, on gmktec7)
+
+The simulation gate ran two of the front end's resolutions at once in one
+project, and two builds' clones into one cache (§SM19, §SM20). P13 asks the
+same of every command that writes. What each writes, and where:
+
+| command | writes | by |
+|---|---|---|
+| `make` | `geng.lock`; the output; `.geng/<build>/` and the package cache | the front end (`WriteWhole`, `Git.place`); the backend (`File.writeBinaryAtomic`) |
+| `package validate`, `diff` | clones of earlier versions in the cache | the front end (`Git.place`) |
+| `package bump` | `geng.toml`'s version line | the backend (`Outline.writeVersion`) |
+| `generate docs --html DIR` | `DIR/<package>/package.json`, `DIR/packages.json`, every page | the front end (`Terminal.DocsHtml`) |
+| `cache clean` | removes the cache's version and build directories | the front end (`Terminal.CacheClean`) |
+
+Five simulations are new. Four are in `harness/simulation/install`, which
+runs the front end's own sources, and one is in `harness/simulation/backend`,
+which runs `geng make` against the recorded backend (§SM23):
+
+- **Two `cache clean`s at once** failed on the search's first path: each
+  lists the directories, and the second's removal of one the first had
+  removed was "I cannot remove …: ENOENT". A directory gone since the
+  listing is now not this clean's and not a failure, and the message counts
+  what this clean removed. The backend's own pruning ignores every error,
+  so it has no such failure.
+- **A `cache clean` during a resolution:** the resolution may fail, and the
+  next must resolve and lock what the first would have. It passed as it
+  was: 1588 runs within 2 departures, then seeds.
+- **Two packages documented into one `--html` directory at once** lost one,
+  on the search's first path. Each run read `packages.json`, added its
+  package and wrote the list again, so the later write had only its own
+  package. Now:
+  - the list is the directory's: each directory under `DIR` that holds a
+    `package.json`;
+  - `package.json` and `packages.json` are replaced whole (`WriteWhole`), so
+    a run reading them while another writes finds whole text;
+  - a run writes the tree, lists again, and writes the tree again if the
+    list grew. The run that lists last finds every package, and its pages
+    are the last written.
+
+  The simulation checks the list and that the tree's `index.html` names
+  both. With only the first two changes, the search passed, but seed 33
+  found an index without `b`. `check.sh` replays those choices against a
+  copy with the second listing removed, and against the real code, which
+  passes them.
+- **One package documented twice at once** passed, before and after.
+- **Two `make`s at once in one project** with the recorded backend pass.
+  Each run takes about 3.6 s, so a 400 s budget gave 56 runs within 0
+  departures, then 55 seeds, and the gate's 15 s gives a few. It holds that
+  two builds at once both finish and leave no stage; it is far from every
+  path.
+
+`check.sh` names the four install simulations and the make one with the
+others. With the two fixes taken out of a copy of the front end, it checks
+that the search finds two cleans failing at run 1, and that the replay
+finds the docs tree without one package.
+
+**`bump` is fixed by reading the code.** `Outline.writeVersion` wrote
+`geng.toml` with `writeFile`, which empties the file before it writes. That
+is the fault `WriteWhole` was made for (§SM21), and a build reading the
+manifest during a bump would find it empty. It now writes with
+`File.writeBytesAtomic` beside the file and renames it over. A link is
+followed first, so a linked manifest stays a link. The backend is a
+recording under simulation, so no simulation reaches this write. No test
+holds it.
+
+`package validate` and `diff` write only clones, through `Git.place`,
+which two builds at once already hold (§SM20). They are not simulated
+again: their backend runs would need recordings of their own.
+
+0.1_fixes has all three bugs: `CacheClean`, `DocsHtml`'s `packages.json`
+and `writeVersion`'s `writeFile`. They are not ported, unless asked.
