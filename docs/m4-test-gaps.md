@@ -454,3 +454,63 @@ time (689 runs, where alone it covers all 729 paths), and one `scaling`
 native build at 64,000 that timed out. Run alone, `simulation` and
 `scaling` pass, and `os-terminal-windows` is back to its recorded
 divergence.
+
+### TG6.7 · P11: a release rehearsal (2026-12-27, on gmktec7)
+
+`harness/rehearse.py` is the twenty-third gate, `rehearse`. It does what
+cutting a release does, at versions no release has had: by default
+`X.Y.7`, a patch in this series, and `1.2.3` (or `(X+1).2.3`), a new major.
+Before any of that it checks one thing in this tree.
+
+**The version is written only where `set-version.py` writes it.** A
+`git grep` of the version `Meta.geng` holds, over the source code
+(`*.geng`, `*.hs`, `*.js`, `*.py`, `*.sh`, `*.erl`, `*.c`, `*.h`, `*.go`,
+outside `vendor/`, `docs/`, `corpus/`, `bench/` and the simulation
+recordings), finds `std/core/src/Geng.geng`. Every other line it finds must
+be on a line of `harness/rehearse/allowed.txt`. Those lines name another
+program's version that happens to be the same: geng-diff's and https.py's
+`0.1.0 <= v < 0.2.0`, beam.py's upgrade to its own 0.2.0, uucode 0.2.0, and
+a comment in `bootstrap.js`. To check that it can fail, `# cache/geng/0.2.0/`
+was added to `harness/outputs.py` for a moment. The check named that line,
+and the file was then put back.
+
+**Then, for each version,** in a scratch worktree of this commit with its
+tracked changes:
+1. `set-version.py`, and the build.
+2. What digests the standard library is made again: `core-proved`, and the
+   five simulation recordings.
+3. The expectation files under `corpus/resolve/` and `corpus/doc/` get the
+   new version. They get it only in the forms the compiler writes it: the
+   range (`X.Y.0 <= v < …`), `geng init`'s series floor
+   (`geng = "X.Y.0 <= v"`), `INCOMPATIBLE COMPILER`'s version, and the cache
+   path `ng/<version>/`.
+4. `resolve`, `docs`, `simulation` and `cache` are run there.
+
+The worktree is removed afterwards unless `--keep` is given.
+
+What building it found:
+- **`cache`'s widget fixture** asked for `geng = "0.1.0 <= v < 1.0.0"`, so at
+  1.2.3 its local dependency was refused with `INCOMPATIBLE PACKAGE`. Its
+  range is now made from `compiler/package.json`'s version (`0.2.0 <= v <
+  0.3.0` today).
+- **Mapping every 0.2.0 was wrong.** The first rehearsal at 0.2.7 replaced
+  every `0.2.0` in the expectations, and 7 `resolve` cases failed from the
+  mapping alone. One reason is that `geng init` writes the series floor, not
+  the version. Another is that `validate-subdirectory`'s fixture tag `v0.2.0`
+  is not the compiler's. Mapping only the forms above, all 37 cases pass.
+- **The Gren-0.6 hint cannot fire from Geng 0.6 on.** At 1.2.3,
+  `compiler-range-from-gren`'s first step fails. The hint that a range in
+  0.6 is Gren's numbering is given only for a range above this compiler, and
+  0.6 is not above 1.2.3. That is the design, so the gate counts it as
+  expected (`KNOWN` in rehearse.py, from 0.6.0). Only that case may fail, and
+  `bootstrap.js` must still agree. Before Geng reaches 0.6, it is
+  Gilbert's to decide what a Gren 0.6 range should mean, since a 0.6.x Geng
+  would accept one.
+
+**Measured.** With bug 11 put back in the scratch tree's `bootstrap.js` (a
+range of `${version} <= v`), `resolve` failed with `bootstrap: bootstrap.js's
+command is not the front end's`. Bug 12 was not put back to try. The full
+default run passed both versions: 0.2.7 in 1901 s, with 11 expectation
+files mapped, and 1.2.3 in 1916 s, with 17 mapped and
+`compiler-range-from-gren` reported as expected. `gates.py` gives it a first
+wall time of 3800 s.

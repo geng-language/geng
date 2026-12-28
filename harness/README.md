@@ -1149,6 +1149,36 @@ every target.
 
     ./harness/outputs.py -j 14
 
+## A release rehearsal: `rehearse.py`
+
+`./harness/rehearse.py` does what cutting a release does, at versions no
+release has had (`docs/m4-test-gaps.md` §TG6.7). Every other gate runs at the
+tree's own version. So two bugs met only while cutting 0.1.1 went unseen: a
+range `bootstrap.js` wrote, which agreed with the front end's only at x.y.0,
+and a `0.1.0` written into the simulated install's cache path.
+
+- **The version is written only where it should be.** In this tree, a line of
+  source code that holds the version, as `Meta.geng` has it, is either one
+  `release/set-version.py` writes or one `harness/rehearse/allowed.txt` lists.
+  An allowed line is another program's version that happens to be the same.
+  Records, fixtures and documents are not source code.
+- **At two other versions,** by default a patch past this one (X.Y.7) and a
+  later major (1.2.3), each in a scratch worktree of this tree's commit and
+  its tracked changes under `.harness-work/rehearse/`:
+  1. `set-version.py`, then a build;
+  2. what is a digest of the standard library, made again: `core-proved`
+     and the simulation's five backend recordings;
+  3. `corpus/resolve/`'s and `corpus/doc/`'s expectations given the new
+     version, its range and its series' floor, in the forms the compiler
+     writes them;
+  4. `resolve`, `docs`, `simulation` and `cache`.
+
+A failure is a place where the version means more than its text. With
+`bootstrap.js`'s old range put back, `resolve` fails at 0.2.7.
+
+    ./harness/rehearse.py                # both versions, about an hour
+    ./harness/rehearse.py -V 0.2.9 --keep
+
 ## What the tests run: `coverage.py`
 
 `./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It
