@@ -7176,3 +7176,102 @@ from before Erlang was put in them, so the BEAM was not tried there, nor
 `geng profile`. `release/apps.sh` built puritty, the Story Point Saloon and
 Oh No! Type! with it and ran their tests: all passed,
 the Windows program among them.
+
+## SH91 · P5 step 4: the last comparisons, and what holds what they held (2026-12-27, on nene)
+
+Dnene234 has the recordings hold the front once the Haskell is gone, with the
+comparisons run a last time first and what only they hold given a check.
+
+### The last run
+
+Every comparison there is, from nothing, on `a8a83e2ee`, with puritty at
+d0cd1eab. The binary was built after its last source changed. **No difference
+in any.**
+
+| comparison | on node, and natively |
+|---|---|
+| `bench/front`: modules; constraints and solves; resolves; lowerings and interfaces | 1,599; 1,455 each; 1,330; 1,299 each |
+| `bench/build`: commands; fingerprints; the project's modules; dependencies' modules; their interfaces | 2,255; 3,836; 1,101; 9,483; 15,307 |
+| of those: documentations; builds that recompile what the binary did; what reject cases and refusals print | 309; 1,105; 803 |
+| `bench/build/packages`; `diffs`, three new seeds | 214; 120,000 |
+| `bench/solve` | 887 modules |
+| `bench/passes`, stages on geng-hs, geng-c, geng-beam, the front end, `quad` | 3,575; 4,305; 2,241; 13; 156 |
+| the same with every report and census asked for | 3,575 of 3,575 for JavaScript, 4,320 of 4,320 for the C backend, 2,250 of 2,250 for the BEAM; `quad` 156 of 156 |
+| `bench/js`: files in dev; under `--optimize` | 887; 859 |
+| `bench/syntax`; `canonicalize`; `types`; `checks`; `doc`, a new seed | 22,890; 7,490; 3,500; 3,000; 2,000 |
+
+(`bench/passes` has its driver on node alone. Its run with the reports has 24
+stages more, a new case's, which is below.) Two of the wording benches do
+not finish natively at their default size, which is one array of every value:
+clang took over two hours on `syntax`'s before it was stopped, as §SH59
+found, and `canonicalize`'s was stopped too. They ran in full on node and with
+ten values of each constructor natively.
+
+`packages.py` did not run at first. It borrows `refine.py`'s semver cases,
+which run `compiler/app`, and that has been native since §SH89 and cannot start
+the binary. `refine.py` starts `app-node` now when `GENG_FRONT=binary`.
+
+### What only they held, and what holds it now
+
+| what | held now by |
+|---|---|
+| what the builder's own refusals print; color and JSON of any report | the new gate `reports`, 262 projects, each form |
+| the wording of errors no reject case reaches | `reports`, 6,240 errors, their values committed |
+| `package diff`, `bump` and `validate` of what does not build, may not follow or is answered | `reports`, 38 packages through the command line |
+| the passes' reports and censuses | `reports`, six cases; `quad` as before |
+| the Core JavaScript's passes write: `inlinematch` runs nowhere else | `core-golden`'s `js/deps.sha256`, a digest a module a case |
+| the JavaScript's text and the source maps | `js`, fifteen programs |
+
+The refusals, the packages and the errors were recorded and then run again with
+the binary (`reports.py --binary`; the errors' text is the Haskell program's own
+output): every one is the same. JavaScript, its passes' Core and the passes'
+reports are the Geng side's, on a tree where the comparisons above found no
+difference.
+
+Not recorded, and why:
+
+- **Constraints, solves and interfaces as such.** What they decide shows in the
+  Core, the errors and the documentation, which are.
+- **The fingerprints' values.** Nothing outside a cache reads them; `cache`
+  holds that a build recompiles what it must and no more.
+- **Every program's JavaScript.** Nearly all of it moves with any change to the
+  backend, and nobody reads such a difference. The gates run the programs.
+- **Whether a source map points at the right place.** It often does not
+  (§SH16), and the Geng backend writes the binary's map on purpose. The check
+  comes with the fix, once nothing has to match (`open-items.md`).
+
+A recording says less than a comparison did: it sees a change, and does not
+know what is right for something new. The random benches become a fixed set.
+
+### Faults planted
+
+A copy of the tree with faults in it, one for each kind of thing the new checks
+are for, and what found each:
+
+| fault | found by |
+|---|---|
+| a letter dropped from the title of a refusal of the builder's | `reports`, refusals |
+| a sentence changed in a syntax report no reject case reaches | `reports`, errors |
+| the JSON's end column is the start's | `reports`, refusals |
+| underlining written as bold | `reports`, refusals, packages and all four families of errors |
+| `validate` takes a version too small for the change | `reports`, packages |
+| a word dropped from the inliner's report | `reports`, passes, all six |
+| `inlinematch` opens no call for the `case` it decides | `core-golden`, `js/` alone |
+| `inlinematch` leaves out `sameBranches` | nothing, until it had a case |
+| the source map's columns drift by one a segment | `js`, every map |
+| a space more in `while (` | `js` |
+
+The `run` gate's reject cases ran over the first tree, which had all of these
+but the underlining, the inliner's report and `inlinematch`'s opening. They
+saw none of them: 16 failed, but only because the copy was not a git
+repository, which moves a path in their titles.
+
+`sameBranches` is a rule of `docs/m3-js-inline.md` §JI3, a `case` whose branches
+are all one expression, and no program of the corpus reached it: every accept
+case's Core was the same without it. So the comparison over the corpus did
+not hold it either. It has `accept/case-with-equal-branches` now, by which
+`js/` finds the fault, and the case's front and JavaScript are the binary's.
+
+All the gates pass on it but `fmt-fuzz`, which was not run, since the syntax
+did not change: 22 in 5,405 s beside the last comparison, and `suites` alone
+in 321 s. `reports` takes 765 s there.

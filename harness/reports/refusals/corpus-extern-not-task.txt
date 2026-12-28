@@ -1,0 +1,22 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- EXTERN IS NOT A TASK ------------------------------------------ src/Main.geng\e[0m
+
+`double` is an `@extern`, so its type has to end in a `Task`, and it is:
+
+13| double : Int -> Int
+    \e[0;91m^^^^^^\e[0m
+    Basics.Int -> Basics.Int
+
+Calling the host is an effect, and an effect is a Task. If the host function
+really is pure, declare it with `@externPure` instead, which says so where
+anyone can find it and is counted in the package interface.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"EXTERN IS NOT A TASK","region":{"start":{"line":13,"column":1},"end":{"line":13,"column":7}},"message":["`double` is an `@extern`, so its type has to end in a `Task`, and it is:\n\n13| double : Int -> Int\n    ^^^^^^\n    Basics.Int -> Basics.Int\n\nCalling the host is an effect, and an effect is a Task. If the host function\nreally is pure, declare it with `@externPure` instead, which says so where\nanyone can find it and is counted in the package interface."]}]}]}

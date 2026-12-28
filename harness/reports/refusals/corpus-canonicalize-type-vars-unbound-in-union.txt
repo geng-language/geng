@@ -1,0 +1,25 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- UNBOUND TYPE VARIABLE ----------------------------------------- src/Main.geng\e[0m
+
+The `T` type uses an unbound type variable \e[0;33m`a`\e[0m in its definition:
+
+4| type T
+5|     = T a
+           \e[0;91m^\e[0m
+You probably need to change the declaration to something like this:
+
+    type T \e[0;92ma\e[0m = ...
+
+Why? Well, imagine one `T` where `a` is an Int and another where it is a Bool.
+When we explicitly list the type variables, the type checker can see that they
+are actually different types.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"UNBOUND TYPE VARIABLE","region":{"start":{"line":4,"column":1},"end":{"line":5,"column":10}},"message":["The `T` type uses an unbound type variable `a` in its definition:\n\n4| type T\n5|     = T a\n           ^\nYou probably need to change the declaration to something like this:\n\n    type T a = ...\n\nWhy? Well, imagine one `T` where `a` is an Int and another where it is a Bool.\nWhen we explicitly list the type variables, the type checker can see that they\nare actually different types."]}]}]}

@@ -1,0 +1,73 @@
+module Case exposing (results)
+
+{-| A case whose branches come to be the same (`m3-js-inline.md` §JI3,
+`sameBranches`).
+
+`side` answers one of three, and each caller here takes two of them in one
+branch. JavaScript's inliner opens the call and pushes the caller's branches
+into its answers, so the inner test is left with the same expression on both
+sides, and goes. Before this case nothing in the corpus reached that rule, and
+taking it out changed no recording (`m4-self-host.md` §SH91).
+-}
+
+
+type Side
+    = Below
+    | Inside
+    | Above
+
+
+side : Int -> Int -> Side
+side n top =
+    if n < 0 then
+        Below
+
+    else if n < top then
+        Inside
+
+    else
+        Above
+
+
+below : Int -> Int -> Int -> Int
+below n top other =
+    when side n top is
+        Below ->
+            0 - n
+
+        _ ->
+            other + top
+
+
+above : Int -> Int -> Int -> Int
+above n top other =
+    when side n top is
+        Above ->
+            n - top
+
+        _ ->
+            other
+
+
+compared : Int -> Int -> String -> String
+compared a b word =
+    when compare a b is
+        LT ->
+            "less"
+
+        _ ->
+            word
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "below, below", value = String.fromInt (below -3 10 7) }
+    , { name = "below, inside", value = String.fromInt (below 3 10 7) }
+    , { name = "below, above", value = String.fromInt (below 30 10 7) }
+    , { name = "above, below", value = String.fromInt (above -3 10 7) }
+    , { name = "above, inside", value = String.fromInt (above 3 10 7) }
+    , { name = "above, above", value = String.fromInt (above 30 10 7) }
+    , { name = "compared, less", value = compared 1 2 "not" }
+    , { name = "compared, equal", value = compared 2 2 "not" }
+    , { name = "compared, more", value = compared 3 2 "not" }
+    ]

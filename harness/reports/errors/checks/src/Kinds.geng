@@ -1,0 +1,41 @@
+module Kinds exposing (Error(..), toReport)
+
+import Geng.Front.Nitpick as Nitpick
+import Geng.Front.Nitpick.Main as NitpickMain
+import Geng.Front.Nitpick.PatternMatches as P
+import Geng.Front.Report exposing (Report)
+import Geng.Front.Report.Capability as Capability
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Instance as Instance
+import Geng.Front.Report.Literal as Literal
+import Geng.Front.Report.Main as Main
+import Geng.Front.Report.Pattern as Pattern
+import Geng.Front.Report.Type as RT
+import Geng.Front.Resolve as Resolve
+
+
+type Error
+    = Instance Resolve.Error
+    | Pattern P.Error
+    | Literal Nitpick.LiteralError
+    | Main NitpickMain.Error
+    | Capability Nitpick.CapabilityError
+
+
+toReport : RT.Localizer -> Code.Source -> Error -> Report
+toReport localizer source err =
+    when err is
+        Instance e ->
+            Instance.toReport localizer source e
+
+        Pattern e ->
+            Pattern.toReport source e
+
+        Literal e ->
+            Literal.toReport source e
+
+        Main e ->
+            Main.toReport localizer source e
+
+        Capability e ->
+            Capability.toReport source e

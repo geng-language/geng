@@ -1,0 +1,31 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- REFINED TYPE NEEDED ------------------------------------------- src/Main.geng\e[0m
+
+`at` needs a `Found`, but this argument is a record of the same shape:
+
+28|             at found
+                   \e[0;91m^^^^^\e[0m
+`found` is:
+
+    \e[0;33m{ index : Int, value : Int }\e[0m
+
+A `Found` is more than its shape: every one must keep
+
+    \e[0;33m0 <= found.index && found.index < 10\e[0m
+
+and a record becomes a `Found` only where it is built as one, so that this can
+be checked there.
+
+Hint: Build a `Found` from it, and the check happens where you build it:
+
+    \e[0;33m{ index = found.index, value = found.value }\e[0m
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"REFINED TYPE NEEDED","region":{"start":{"line":28,"column":16},"end":{"line":28,"column":21}},"message":["`at` needs a `Found`, but this argument is a record of the same shape:\n\n28|             at found\n                   ^^^^^\n`found` is:\n\n    { index : Int, value : Int }\n\nA `Found` is more than its shape: every one must keep\n\n    0 <= found.index && found.index < 10\n\nand a record becomes a `Found` only where it is built as one, so that this can\nbe checked there.\n\nHint: Build a `Found` from it, and the check happens where you build it:\n\n    { index = found.index, value = found.value }"]}]}]}

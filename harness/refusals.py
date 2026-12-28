@@ -1,14 +1,14 @@
-"""Projects the binary refuses for a reason of the builder's own
+"""Projects refused for a reason of the builder's own
 (docs/m4-self-host.md §SH63), which no reject case of the corpus holds: a
 case there is one module built with `make`, and these are packages, several
-roots, other outputs and `docs`. `run.py` builds each with the binary, in
-each way it reports, and holds the front's build of the same command to it.
+roots, other outputs and `docs`. `harness/reports.py` holds what each prints
+to a recording; `bench/build/run.py` holds it to the Haskell's.
 
-Each is its files by path, its command line, and what is changed in the
-command the binary is given, if anything is: `versioned` makes every
-dependency one reached by a version, which a project on this machine cannot
-have without a published package, and `retarget` replaces what the
-dependency's manifest says of its targets. With `cached` the command as it
+Each is its files by path, its command line, and what is changed in it:
+`versioned` makes every dependency one reached by a version, and `retarget`
+replaces what the dependency's manifest says of its targets. The bench changes
+them in the command the Haskell is given; the gate publishes the dependency
+from a repository on this machine. With `cached` the command as it
 was is built first, so that the refusal is of a package read from the cache.
 The ones named `built-` are not refused, and hold the front to saying so.
 """
@@ -16,7 +16,7 @@ The ones named `built-` are not refused, and hold the front to saying so.
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import docs
+REPO = Path(__file__).resolve().parent.parent
 
 MAIN = 'module {name} exposing (main)\n\nimport Console\nimport Task exposing (Task)\n\n\nmain : Task Never {{}}\nmain =\n    Console.write "hello\\n"\n'
 VALUE = "module {name} exposing (one)\n\n\none : Int\none =\n    1\n"
@@ -201,8 +201,11 @@ REFUSALS = [
 def fixture(case: Path) -> Refusal:
     """One of `corpus/docs/`, refused or not, as `harness/docs.py` builds it
     (docs/m4-self-host.md §SH70)."""
+    import docs
+
     files = {f"project/{p.relative_to(case)}": p.read_text() for p in sorted((case / "src").rglob("*.geng"))}
     return Refusal(f"docs-{case.parent.name}-{case.name}", {"project/geng.toml": docs.manifest(case), **files}, ["generate", "docs", "--output=docs.json"])
 
 
-REFUSALS += [fixture(case) for kind in ("accept", "reject") for case in sorted((docs.REPO / "corpus" / "docs" / kind).iterdir())]
+def every() -> list[Refusal]:
+    return REFUSALS + [fixture(case) for kind in ("accept", "reject") for case in sorted((REPO / "corpus" / "docs" / kind).iterdir())]

@@ -1,0 +1,25 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- INSTANCE DECLARATION NOT ALLOWED HERE ------------------------- src/Main.geng\e[0m
+
+This `Sizey` instance is declared in a package that is not allowed to declare
+one:
+
+17|\e[0;91m>\e[0minstance Sizey Int where
+18|\e[0;91m>\e[0m    size n =
+19|\e[0;91m>\e[0m        n
+
+Only the packages the toolchain ships may declare classes and instances for now.
+An instance is not exported and not imported — it holds for every module that
+depends on this one — so who may write one is the whole of what keeps two
+packages from disagreeing about the same type. The restriction lifts when
+user-defined classes open up.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"INSTANCE DECLARATION NOT ALLOWED HERE","region":{"start":{"line":17,"column":1},"end":{"line":19,"column":10}},"message":["This `Sizey` instance is declared in a package that is not allowed to declare\none:\n\n17|>instance Sizey Int where\n18|>    size n =\n19|>        n\n\nOnly the packages the toolchain ships may declare classes and instances for now.\nAn instance is not exported and not imported — it holds for every module that\ndepends on this one — so who may write one is the whole of what keeps two\npackages from disagreeing about the same type. The restriction lifts when\nuser-defined classes open up."]}]}]}

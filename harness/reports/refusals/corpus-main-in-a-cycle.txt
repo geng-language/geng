@@ -1,0 +1,25 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- BAD MAIN ------------------------------------------------------ src/Main.geng\e[0m
+
+A `main` definition cannot be defined in terms of itself.
+
+9| main s =
+   \e[0;91m^^^^\e[0m
+It should be a boring value with no recursion. But instead it is involved in
+this cycle of definitions:
+
+    ┌─────┐
+    │    \e[0;33mmain\e[0m
+    │     ↓
+    │    \e[0;33mhelper\e[0m
+    └─────┘
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"BAD MAIN","region":{"start":{"line":9,"column":1},"end":{"line":9,"column":5}},"message":["A `main` definition cannot be defined in terms of itself.\n\n9| main s =\n   ^^^^\nIt should be a boring value with no recursion. But instead it is involved in\nthis cycle of definitions:\n\n    ┌─────┐\n    │    main\n    │     ↓\n    │    helper\n    └─────┘"]}]}]}

@@ -1,0 +1,23 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- REDUNDANT DERIVE ---------------------------------------------- src/Main.geng\e[0m
+
+`UserId` does not have to ask to derive `Eq`:
+
+11| @derive(Eq)
+            \e[0;91m^^\e[0m
+`@derive` is for an abstract type — one its module exposes without its
+constructors, so that nobody outside can see what it is made of and it means
+nothing to derive from. This module does not expose this type at all, so the
+only code that can name it is here, where its constructors are in view, and it
+derives from its structure already. Drop the attribute, or expose the type
+without its constructors.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"REDUNDANT DERIVE","region":{"start":{"line":11,"column":9},"end":{"line":11,"column":11}},"message":["`UserId` does not have to ask to derive `Eq`:\n\n11| @derive(Eq)\n            ^^\n`@derive` is for an abstract type — one its module exposes without its\nconstructors, so that nobody outside can see what it is made of and it means\nnothing to derive from. This module does not expose this type at all, so the\nonly code that can name it is here, where its constructors are in view, and it\nderives from its structure already. Drop the attribute, or expose the type\nwithout its constructors."]}]}]}

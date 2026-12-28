@@ -1,0 +1,27 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- ALIAS PROBLEM ------------------------------------------------- src/Main.geng\e[0m
+
+This type alias is recursive, forming an infinite type!
+
+4| type alias A =
+              \e[0;91m^\e[0m
+When I expand a recursive type alias, it just keeps getting bigger and bigger.
+So dealiasing results in an infinitely large type! Try this instead:
+
+    \e[0;33mtype A =\e[0m
+    \e[0;92m    A\e[0m
+    \e[0;33m        { a : A }\e[0m
+
+\e[0;4mHint\e[0m: This is kind of a subtle distinction. I suggested the naive fix, but I
+recommend reading `geng help hint recursive-alias` for ideas on how to do
+better.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"ALIAS PROBLEM","region":{"start":{"line":4,"column":12},"end":{"line":4,"column":13}},"message":["This type alias is recursive, forming an infinite type!\n\n4| type alias A =\n              ^\nWhen I expand a recursive type alias, it just keeps getting bigger and bigger.\nSo dealiasing results in an infinitely large type! Try this instead:\n\n    type A =\n        A\n            { a : A }\n\nHint: This is kind of a subtle distinction. I suggested the naive fix, but I\nrecommend reading `geng help hint recursive-alias` for ideas on how to do\nbetter."]}]}]}

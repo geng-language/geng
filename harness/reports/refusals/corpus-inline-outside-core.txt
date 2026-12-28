@@ -1,0 +1,20 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- INLINE OUTSIDE CORE ------------------------------------------- src/Main.geng\e[0m
+
+This `@inline` is on `twice`, and only `core` may write `@inline`:
+
+14| twice n =
+    \e[0;91m^^^^^\e[0m
+It makes the compiler copy a function into every call whatever its size, which
+`core` promises only for the few functions a count showed hot. The compiler
+already copies every small function without being asked.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"INLINE OUTSIDE CORE","region":{"start":{"line":14,"column":1},"end":{"line":14,"column":6}},"message":["This `@inline` is on `twice`, and only `core` may write `@inline`:\n\n14| twice n =\n    ^^^^^\nIt makes the compiler copy a function into every call whatever its size, which\n`core` promises only for the few functions a count showed hot. The compiler\nalready copies every small function without being asked."]}]}]}

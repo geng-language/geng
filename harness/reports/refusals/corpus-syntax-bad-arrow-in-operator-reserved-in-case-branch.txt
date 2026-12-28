@@ -1,0 +1,33 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- UNEXPECTED ARROW ---------------------------------------------- src/Main.geng\e[0m
+
+I am parsing a `when` expression right now, but this arrow is confusing me:
+
+6|          c -> 2
+              \e[0;91m^^\e[0m
+It makes sense to see arrows around here, so I suspect it is something earlier.
+Maybe this pattern is indented a bit farther than the previous patterns?
+
+\e[0;4mNote\e[0m: Sometimes I get confused by indentation, so try to make your `when` look
+something like this:
+
+    \e[0;96mwhen\e[0m maybeWidth \e[0;96mis\e[0m
+      \e[0;94mJust\e[0m width ->
+        width + \e[0;33m200\e[0m
+
+      \e[0;94mNothing\e[0m ->
+        \e[0;33m400\e[0m
+
+Notice the indentation! Patterns are aligned with each other. Same indentation.
+The expressions after each arrow are all indented a bit more than the patterns.
+That is important!
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"UNEXPECTED ARROW","region":{"start":{"line":6,"column":12},"end":{"line":6,"column":14}},"message":["I am parsing a `when` expression right now, but this arrow is confusing me:\n\n6|          c -> 2\n              ^^\nIt makes sense to see arrows around here, so I suspect it is something earlier.\nMaybe this pattern is indented a bit farther than the previous patterns?\n\nNote: Sometimes I get confused by indentation, so try to make your `when` look\nsomething like this:\n\n    when maybeWidth is\n      Just width ->\n        width + 200\n\n      Nothing ->\n        400\n\nNotice the indentation! Patterns are aligned with each other. Same indentation.\nThe expressions after each arrow are all indented a bit more than the patterns.\nThat is important!"]}]}]}

@@ -1,0 +1,47 @@
+module Main exposing (main)
+
+import Console
+import Kinds
+import Geng.Front.Report as Report
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Compile as Compile
+import Geng.Front.Report.Type as RT
+import Task exposing (Task)
+import Values
+
+
+main : Task Never {}
+main =
+    Values.values
+        |> Array.indexedMap one
+        |> String.join ""
+        |> Console.write
+
+
+one : Int -> { source : String, header : String, error : Kinds.Error } -> String
+one i { source, header, error } =
+    let
+        localizer =
+            when Compile.parse "author/project" header is
+                Ok m ->
+                    RT.fromModule m
+
+                Err _ ->
+                    RT.emptyLocalizer
+
+        r =
+            Kinds.toReport localizer (Code.toSource source) error
+
+        region =
+            [ r.region.start.row, r.region.start.col, r.region.end.row, r.region.end.col ]
+                |> Array.map String.fromInt
+                |> String.join " "
+
+        block k v =
+            "=== " ++ String.fromInt i ++ " " ++ k ++ "\n" ++ v ++ "\n"
+    in
+    block "title" r.title
+        ++ block "region" region
+        ++ block "plain" (RD.toString r.message)
+        ++ block "ansi" (Report.toAnsi r.message)

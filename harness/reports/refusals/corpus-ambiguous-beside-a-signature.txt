@@ -1,0 +1,24 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- VALUE WITH A CONTEXT ------------------------------------------ src/Main.geng\e[0m
+
+`eq` is a method of the `Eq` class, and here it is used at the type variable
+`a`:
+
+21|     (==)
+        \e[0;91m^^^^\e[0m
+`a` is a type variable of `cmp`, which is defined without arguments. A value
+like that gets no `Eq a =>` worked out for it, so the instance has nowhere to
+come from, wherever `cmp` is used.
+
+Writing its arguments on the left of the `=` makes it a function, which does get
+one. A signature that says `Eq a =>` works too.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"VALUE WITH A CONTEXT","region":{"start":{"line":21,"column":5},"end":{"line":21,"column":9}},"message":["`eq` is a method of the `Eq` class, and here it is used at the type variable\n`a`:\n\n21|     (==)\n        ^^^^\n`a` is a type variable of `cmp`, which is defined without arguments. A value\nlike that gets no `Eq a =>` worked out for it, so the instance has nowhere to\ncome from, wherever `cmp` is used.\n\nWriting its arguments on the left of the `=` makes it a function, which does get\none. A signature that says `Eq a =>` works too."]}]}]}

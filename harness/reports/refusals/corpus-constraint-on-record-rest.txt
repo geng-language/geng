@@ -1,0 +1,32 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- CONSTRAINT ON A RECORD'S REST --------------------------------- src/Main.geng\e[0m
+
+This annotation constrains `q` to be a `Eq`, and its type uses `q` only for the
+rest of a record's fields:
+
+20| aliased : Eq q => Named q -> String
+                 \e[0;91m^\e[0m
+A class is about a type, and a record's other fields are not one, so there is no
+instance to pick for them. A constraint on the type of a field, as in `Eq a => {
+r | x : a } -> Bool`, is one that can be kept.
+
+\e[0;36m-- CONSTRAINT ON A RECORD'S REST --------------------------------- src/Main.geng\e[0m
+
+This annotation constrains `r` to be a `Eq`, and its type uses `r` only for the
+rest of a record's fields:
+
+15| plain : Eq r => { r | x : Int } -> Bool
+               \e[0;91m^\e[0m
+A class is about a type, and a record's other fields are not one, so there is no
+instance to pick for them. A constraint on the type of a field, as in `Eq a => {
+r | x : a } -> Bool`, is one that can be kept.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"CONSTRAINT ON A RECORD'S REST","region":{"start":{"line":20,"column":14},"end":{"line":20,"column":15}},"message":["This annotation constrains `q` to be a `Eq`, and its type uses `q` only for the\nrest of a record's fields:\n\n20| aliased : Eq q => Named q -> String\n                 ^\nA class is about a type, and a record's other fields are not one, so there is no\ninstance to pick for them. A constraint on the type of a field, as in `Eq a => {\nr | x : a } -> Bool`, is one that can be kept."]},{"title":"CONSTRAINT ON A RECORD'S REST","region":{"start":{"line":15,"column":12},"end":{"line":15,"column":13}},"message":["This annotation constrains `r` to be a `Eq`, and its type uses `r` only for the\nrest of a record's fields:\n\n15| plain : Eq r => { r | x : Int } -> Bool\n               ^\nA class is about a type, and a record's other fields are not one, so there is no\ninstance to pick for them. A constraint on the type of a field, as in `Eq a => {\nr | x : a } -> Bool`, is one that can be kept."]}]}]}

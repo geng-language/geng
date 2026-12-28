@@ -325,7 +325,7 @@ def semver(
     def geng(*command: str, refusing: bool = False) -> str:
         try:
             proc = subprocess.run(
-                [str(FORK / "app"), *command],
+                [str(FORK / ("app-node" if e.get("GENG_FRONT") == "binary" else "app")), *command],
                 cwd=repo,
                 env=e,
                 stdin=subprocess.DEVNULL,

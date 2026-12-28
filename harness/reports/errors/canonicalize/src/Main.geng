@@ -1,0 +1,37 @@
+module Main exposing (main)
+
+import Console
+import Geng.Front.Report as Report
+import Geng.Front.Report.Code as Code
+import Geng.Front.Report.Doc as RD
+import Geng.Front.Report.Canonicalize as Syntax
+import Task exposing (Task)
+import Values
+
+
+main : Task Never {}
+main =
+    Values.values
+        |> Array.indexedMap one
+        |> String.join ""
+        |> Console.write
+
+
+one : Int -> { source : String, error : Values.Error } -> String
+one i { source, error } =
+    let
+        r =
+            Syntax.toReport (Code.toSource source) error
+
+        region =
+            [ r.region.start.row, r.region.start.col, r.region.end.row, r.region.end.col ]
+                |> Array.map String.fromInt
+                |> String.join " "
+
+        block k v =
+            "=== " ++ String.fromInt i ++ " " ++ k ++ "\n" ++ v ++ "\n"
+    in
+    block "title" r.title
+        ++ block "region" region
+        ++ block "plain" (RD.toString r.message)
+        ++ block "ansi" (Report.toAnsi r.message)

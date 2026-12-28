@@ -1,0 +1,27 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- BAD REFINEMENT ------------------------------------------------ src/Main.geng\e[0m
+
+I am partway through a refinement, the predicate after `where`, and I got stuck
+here:
+
+7| half : (x : Float where x < 1.5) -> Float
+                               \e[0;91m^\e[0m
+A refinement can hold integer literals, the names of arguments and their fields
+(like `m.index`), a measure applied to either (like `Bytes.length b`), `True`,
+`False`, `not`, a unary `-`, parentheses, the operators + - * // < <= > >= == /=
+&& and ||, and `modBy`, `divFloor` and `remainderBy` applied to two operands,
+each a literal, a name, a negation or something in parentheses (like `modBy 8
+(head + size)`), and `Bitwise`'s operations written the same way (like
+`Bitwise.and 255 x`).
+
+    \e[0;33m(i : Int where 0 <= i && i < Bytes.length b)\e[0m
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"BAD REFINEMENT","region":{"start":{"line":7,"column":29},"end":{"line":7,"column":29}},"message":["I am partway through a refinement, the predicate after `where`, and I got stuck\nhere:\n\n7| half : (x : Float where x < 1.5) -> Float\n                               ^\nA refinement can hold integer literals, the names of arguments and their fields\n(like `m.index`), a measure applied to either (like `Bytes.length b`), `True`,\n`False`, `not`, a unary `-`, parentheses, the operators + - * // < <= > >= == /=\n&& and ||, and `modBy`, `divFloor` and `remainderBy` applied to two operands,\neach a literal, a name, a negation or something in parentheses (like `modBy 8\n(head + size)`), and `Bitwise`'s operations written the same way (like\n`Bitwise.and 255 x`).\n\n    (i : Int where 0 <= i && i < Bytes.length b)"]}]}]}

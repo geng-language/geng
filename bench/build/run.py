@@ -48,7 +48,7 @@ sys.path.insert(1, str(HERE))
 import cache  # noqa: E402
 import docs  # noqa: E402
 import run  # noqa: E402
-from refusals import REFUSALS, Refusal  # noqa: E402
+from refusals import Refusal, every  # noqa: E402
 
 WORK = REPO / ".harness-work" / "bench-build"
 CAPTURES = WORK / "captures"
@@ -319,7 +319,7 @@ def capture_rejects(jobs: int, only: list[str]) -> list[str]:
     os.environ["GENG_HOME"] = str(run.geng_home(home))
     run.WORK = WORK / "corpus"
     cases = [c for c in run.load_cases(["reject"]) if (not only or c.id in only) and run.runs_on(c, target) and all(f in target.features for f in c.requires)]
-    refusals = [r for r in REFUSALS if not only or f"refusal/{r.name}" in only]
+    refusals = [r for r in every() if not only or f"refusal/{r.name}" in only]
     workers = max(1, min(jobs, len(cases) + len(refusals)))
     pool = [run.Workspace(target, i, root=WORK / "corpus") for i in range(workers)]
     free = list(pool)

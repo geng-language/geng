@@ -1140,7 +1140,51 @@ release can still be started from. It is kept apart from `compiler/.geng` and
 `compiler/app`, so it can run beside the others. A machine without stage 0
 fails the gate with how to install it.
 
-## The JavaScript backend in Geng against the binary's: `js.py`
+## What is printed: `reports.py`
+
+The corpus's reject cases hold the plain text of what one module can be
+refused for. `reports.py` holds the rest (`docs/m4-self-host.md` §SH91,
+Dnene234), each to a recording under `harness/reports/`:
+
+- **`refusals/`**: the projects of `refusals.py`, which the builder refuses for
+  a reason of its own (packages, several roots, other outputs, dependencies
+  that do not build), and a reject case of each title. Each has its text
+  plain, in color, as JSON and from a second build, with the progress and the
+  exit status; the reject cases have the color and the JSON alone.
+- **`packages/`**: `geng package diff`, `bump` and `validate` over
+  `package_cases.py`'s packages, each in a repository on this machine:
+  a version that does not build, one that may not follow, `bump`'s question
+  answered at a terminal, a manifest written in other ways.
+- **`errors/`**: 6,240 errors made at random, at least ten of every
+  constructor the parser's and canonicalize's errors have, and each one's
+  report. Most are errors no case reaches. The values are committed, since
+  what made them read the Haskell's types. **A constructor added since has no
+  value here**: write one in its family's `Values.geng`.
+- **`passes/`**: what the passes' own reports and censuses say of six accept
+  cases.
+
+```bash
+./harness/reports.py -j 8              # about a minute
+./harness/reports.py -f refusals/html  # the ones whose KIND/NAME has this in it
+./harness/reports.py -f packages/ --record   # write them from this build
+```
+
+A recording says that something changed, not that it is right: read what
+`--record` changed before committing it. Nothing in one depends on where the
+checkout is; a dependency beside its project is named by its path because each
+case is a repository (Dnene126).
+
+## A few programs' JavaScript, and the backend in Geng against the binary's: `js.py`
+
+**The recordings.** `harness/js/<case>/` is the JavaScript of fifteen programs
+that have every shape of it between them, `prim-coverage` among them, which
+calls every primitive: plain, optimized, the source map, a simulation, a page
+and a script. What programs do is the other gates' to hold; this shows a
+change in how they are written as text to read. `--recorded-only` runs these
+alone, in seconds, and `--record` writes them again. The maps are recorded as
+they are, which is often not where they should point (`docs/open-items.md`).
+
+**The binary's.**
 
 Since the cut (`docs/m4-self-host.md` §SH17, Dnene190) every JavaScript
 build's file is written by the backend in Geng (`internal/js-backend`), on
@@ -1153,7 +1197,7 @@ case, emits each variant from the stage with the binary (a bare `.js`, a
 Node script with a source map, a simulation where every extern has one, a
 page with a source map and a script a page loads), has the backend in Geng
 write the same request, and compares the files byte for byte (Dgmk106,
-Dnene188). It is the gate until the binary's backend is retired.
+Dnene188). This half goes when the binary's backend does.
 
 ```bash
 ./harness/js.py -j 8

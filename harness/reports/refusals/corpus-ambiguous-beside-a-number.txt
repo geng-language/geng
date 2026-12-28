@@ -1,0 +1,29 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- AMBIGUOUS TYPE ------------------------------------------------ src/Main.geng\e[0m
+
+`inspect` is a method of the `Inspect` class, and here it is used at this type:
+
+16|     inspect (Result.firstOk [ Err "no" ])
+        \e[0;91m^^^^^^^\e[0m
+    \e[0;33mMaybe a1\e[0m
+
+There is an `instance Inspect` for that, and using it means also having:
+
+    \e[0;33mInspect a1\e[0m
+
+Nothing in the program says what type `a1` is, and an `instance Inspect` is
+picked by its type, so there is no way to choose one. Only a numeric variable
+takes a default type, and nothing makes `a1` numeric.
+
+Giving the value a type says which: a signature on the definition, or on a `let`
+that holds the value.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"AMBIGUOUS TYPE","region":{"start":{"line":16,"column":5},"end":{"line":16,"column":12}},"message":["`inspect` is a method of the `Inspect` class, and here it is used at this type:\n\n16|     inspect (Result.firstOk [ Err \"no\" ])\n        ^^^^^^^\n    Maybe a1\n\nThere is an `instance Inspect` for that, and using it means also having:\n\n    Inspect a1\n\nNothing in the program says what type `a1` is, and an `instance Inspect` is\npicked by its type, so there is no way to choose one. Only a numeric variable\ntakes a default type, and nothing makes `a1` numeric.\n\nGiving the value a type says which: a signature on the definition, or on a `let`\nthat holds the value."]}]}]}

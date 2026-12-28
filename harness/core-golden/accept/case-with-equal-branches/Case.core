@@ -1,0 +1,338 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  side
+  below
+  above
+  compared
+  results
+
+data Case.Side
+  | 0 Case.Below
+  | 1 Case.Inside
+  | 2 Case.Above
+
+
+derived instance Basics.Eq Case.Side
+  eq =
+    Case.$i$Eq$Side$eq
+
+derived instance Basics.Ord Case.Side
+  compare =
+    Case.$i$Ord$Side$compare
+
+derived instance Inspect.Inspect Case.Side
+  inspect =
+    Case.$i$Inspect$Side$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Side$inspectAnnotation
+
+
+$i$Eq$Side$eq : (Case.Side, Case.Side -> Basics.Bool)
+$i$Eq$Side$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Below#0 ->
+        case
+          $1
+        of
+          Case.Below#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Case.Inside#1 ->
+        case
+          $1
+        of
+          Case.Inside#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Case.Above#2 ->
+        case
+          $1
+        of
+          Case.Above#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Side : { eq : (Case.Side, Case.Side -> Basics.Bool) }
+$i$Eq$Side =
+  record
+    .eq =
+      Case.$i$Eq$Side$eq
+
+$i$Inspect$Side$inspect : (Case.Side -> String.String)
+$i$Inspect$Side$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Below#0 ->
+        app
+          Inspect.ctor
+          "Below"
+          array
+      Case.Inside#1 ->
+        app
+          Inspect.ctor
+          "Inside"
+          array
+      Case.Above#2 ->
+        app
+          Inspect.ctor
+          "Above"
+          array
+
+
+$i$Inspect$Side$inspectAnnotation : (Inspect.Proxy Case.Side -> Maybe.Maybe String.String)
+$i$Inspect$Side$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Side : { inspect : (Case.Side -> String.String), inspectAnnotation : (Inspect.Proxy Case.Side -> Maybe.Maybe String.String) }
+$i$Inspect$Side =
+  record
+    .inspect =
+      Case.$i$Inspect$Side$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Side$inspectAnnotation
+
+$i$Ord$Side$compare : (Case.Side, Case.Side -> Basics.Order)
+$i$Ord$Side$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Below#0 ->
+        case
+          $1
+        of
+          Case.Below#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Case.Inside#1 ->
+        case
+          $1
+        of
+          Case.Inside#1 ->
+            Basics.EQ#1
+          Case.Below#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      Case.Above#2 ->
+        case
+          $1
+        of
+          Case.Above#2 ->
+            Basics.EQ#1
+          Case.Below#0 ->
+            Basics.GT#2
+          Case.Inside#1 ->
+            Basics.GT#2
+
+
+
+$i$Ord$Side : { compare : (Case.Side, Case.Side -> Basics.Order) }
+$i$Ord$Side =
+  record
+    .compare =
+      Case.$i$Ord$Side$compare
+
+compared : (Basics.Int, Basics.Int, String.String -> String.String)
+compared =
+  \a, b, word ->
+    case
+      app
+        Basics.$i$Ord$Int$compare
+        a
+        b
+    of
+      Basics.LT#0 ->
+        "less"
+      _ ->
+        word
+
+
+side : (Basics.Int, Basics.Int -> Case.Side)
+side =
+  \n, top ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        Case.Below#0
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            n
+            top
+        of
+          Basics.True#0 ->
+            Case.Inside#1
+          Basics.False#1 ->
+            Case.Above#2
+
+
+
+above : (Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+above =
+  \n, top, other ->
+    case
+      app
+        Case.side
+        n
+        top
+    of
+      Case.Above#2 ->
+        app
+          Basics.$i$Num$Int$sub
+          n
+          top
+      _ ->
+        other
+
+
+below : (Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+below =
+  \n, top, other ->
+    case
+      app
+        Case.side
+        n
+        top
+    of
+      Case.Below#0 ->
+        app
+          Basics.$i$Num$Int$sub
+          0i32
+          n
+      _ ->
+        app
+          Basics.$i$Num$Int$add
+          other
+          top
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "below, below"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.below
+            -3i32
+            10i32
+            7i32
+    record
+      .name =
+        "below, inside"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.below
+            3i32
+            10i32
+            7i32
+    record
+      .name =
+        "below, above"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.below
+            30i32
+            10i32
+            7i32
+    record
+      .name =
+        "above, below"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.above
+            -3i32
+            10i32
+            7i32
+    record
+      .name =
+        "above, inside"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.above
+            3i32
+            10i32
+            7i32
+    record
+      .name =
+        "above, above"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.above
+            30i32
+            10i32
+            7i32
+    record
+      .name =
+        "compared, less"
+      .value =
+        app
+          Case.compared
+          1i32
+          2i32
+          "not"
+    record
+      .name =
+        "compared, equal"
+      .value =
+        app
+          Case.compared
+          2i32
+          2i32
+          "not"
+    record
+      .name =
+        "compared, more"
+      .value =
+        app
+          Case.compared
+          3i32
+          2i32
+          "not"
+

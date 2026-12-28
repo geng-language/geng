@@ -1,0 +1,22 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- NO INSTANCE --------------------------------------------------- src/Main.geng\e[0m
+
+`log` needs an `instance Inspect`, and here it is used at this type:
+
+28|     (Debug.log "twice" twice) 21
+         \e[0;91m^^^^^^^^^\e[0m
+    \e[0;33mInt -> Int\e[0m
+
+A function has no structure to show, and no `instance Inspect` can give it one:
+an instance is declared for a type constructor, and a function is not one. So
+there is no definition for this to use.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"NO INSTANCE","region":{"start":{"line":28,"column":6},"end":{"line":28,"column":15}},"message":["`log` needs an `instance Inspect`, and here it is used at this type:\n\n28|     (Debug.log \"twice\" twice) 21\n         ^^^^^^^^^\n    Int -> Int\n\nA function has no structure to show, and no `instance Inspect` can give it one:\nan instance is declared for a type constructor, and a function is not one. So\nthere is no definition for this to use."]}]}]}

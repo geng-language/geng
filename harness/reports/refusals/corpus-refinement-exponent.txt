@@ -1,0 +1,48 @@
+=== color output, exit 1
+Compiling ...
+Detected problems in 1 module.
+
+=== color error
+\e[0;36m-- EXPONENT IN A REFINEMENT -------------------------------------- src/Main.geng\e[0m
+
+This base of a `^` is not a literal:
+
+26| base : (b : Int where b > 1) -> (r : Int where r < b ^ 2)
+                                                       \e[0;91m^\e[0m
+A refinement's `^` has a literal base, as in `a < 2 ^ 128` or `a < 2 ^ k`. A
+base the refinement names, as `b ^ 2` does, is not linear, and the checker
+cannot reason about it; write a product of two values as `b * b`.
+
+\e[0;36m-- EXPONENT IN A REFINEMENT -------------------------------------- src/Main.geng\e[0m
+
+This exponent is larger than a refinement takes:
+
+21| tooLarge : (r : BigInt where r < 2 ^ 5000)
+                                         \e[0;91m^^^^\e[0m
+A refinement's `^` takes an exponent of at most 4096, past every width a type is
+written at. Write a larger number in its digits.
+
+\e[0;36m-- EXPONENT IN A REFINEMENT -------------------------------------- src/Main.geng\e[0m
+
+This exponent is below zero:
+
+16| negative : (r : Int where r < 2 ^ -1)
+                                      \e[0;91m^^\e[0m
+A refinement's `^` makes a whole number, and an exponent below zero makes a
+fraction at every base but 1 and -1. Write the bound as the number it is.
+
+\e[0;36m-- EXPONENT IN A REFINEMENT -------------------------------------- src/Main.geng\e[0m
+
+This base of a `^` is below 2:
+
+11| belowTwo : (k : Int where k >= 0) -> (r : Int where r < 1 ^ k)
+                                                            \e[0;91m^\e[0m
+A refinement's `^` of an exponent a value names, as in `a < 2 ^ k`, has a base
+of at least 2. At 0, 1 and -1 every exponent gives 0, 1 or -1: write the value
+it is.
+
+
+=== json output, exit 1
+
+=== json error
+{"type":"compile-errors","errors":[{"path":"<case>/project/src/Main.geng","name":"Main","problems":[{"title":"EXPONENT IN A REFINEMENT","region":{"start":{"line":26,"column":52},"end":{"line":26,"column":53}},"message":["This base of a `^` is not a literal:\n\n26| base : (b : Int where b > 1) -> (r : Int where r < b ^ 2)\n                                                       ^\nA refinement's `^` has a literal base, as in `a < 2 ^ 128` or `a < 2 ^ k`. A\nbase the refinement names, as `b ^ 2` does, is not linear, and the checker\ncannot reason about it; write a product of two values as `b * b`."]},{"title":"EXPONENT IN A REFINEMENT","region":{"start":{"line":21,"column":38},"end":{"line":21,"column":42}},"message":["This exponent is larger than a refinement takes:\n\n21| tooLarge : (r : BigInt where r < 2 ^ 5000)\n                                         ^^^^\nA refinement's `^` takes an exponent of at most 4096, past every width a type is\nwritten at. Write a larger number in its digits."]},{"title":"EXPONENT IN A REFINEMENT","region":{"start":{"line":16,"column":35},"end":{"line":16,"column":37}},"message":["This exponent is below zero:\n\n16| negative : (r : Int where r < 2 ^ -1)\n                                      ^^\nA refinement's `^` makes a whole number, and an exponent below zero makes a\nfraction at every base but 1 and -1. Write the bound as the number it is."]},{"title":"EXPONENT IN A REFINEMENT","region":{"start":{"line":11,"column":57},"end":{"line":11,"column":58}},"message":["This base of a `^` is below 2:\n\n11| belowTwo : (k : Int where k >= 0) -> (r : Int where r < 1 ^ k)\n                                                            ^\nA refinement's `^` of an exponent a value names, as in `a < 2 ^ k`, has a base\nof at least 2. At 0, 1 and -1 every exponent gives 0, 1 or -1: write the value\nit is."]}]}]}
