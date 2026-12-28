@@ -514,3 +514,48 @@ default run passed both versions: 0.2.7 in 1901 s, with 11 expectation
 files mapped, and 1.2.3 in 1916 s, with 17 mapped and
 `compiler-range-from-gren` reported as expected. `gates.py` gives it a first
 wall time of 3800 s.
+
+### TG6.8 · P2: each expression form at each type shape (2026-12-27, on gmktec7)
+
+Bug 5 was one form at one shape, an accessor at a function, and no case
+wrote it. `scripts/expression-shapes.py` writes every pair of the two lists,
+as seven accept cases, `corpus/accept/expression-shapes-<form>`:
+- The forms are an accessor, a constructor used as a value, an operator used
+  as a value, a record update, a partially applied function, `|>` and `<|`.
+- The shapes are `Int`, a function of one argument and of two, a record, an
+  extensible record, a type variable, `Maybe` of a function, and a nested
+  record.
+
+Each form is used four to six ways: point-free, applied, mapped, partially
+applied, piped, passed to another function, composed, and of an extensible
+record. That makes 35 ways and 280 rows.
+
+Every row carries a shape's sample value through the form and shows it, so
+the script states each row's expected text itself and nothing is captured
+from a run (D68). A function's value is shown by applying the form's result
+where it stands: `String.fromInt ((.held { held = (\x -> x * 2 + 1), tag = 1 }) 3)`
+is a call with more arguments than the accessor's own type has, which is the
+call bug 5 was. The helpers' annotations parenthesize a shape that is an
+argument and leave a result bare, so a curried function as a result reaches
+Core's flattened arrows, as `.f` did.
+
+The cases are held by `run` (every target) and `core-golden`, as any accept
+case is, and by `optimize`, `fmt`, `cache`, `embed` and `outputs`. `run.py`
+first runs the script's `--check`, so a hand edit to a case, or a change to
+the script that was not run again, fails the gate.
+
+What Geng does not let the lists say:
+- A variant takes at most one argument, so there is no constructor of two to
+  apply partially. The constructor's rows compose it (`Box >> unbox`) and give
+  it a record payload instead.
+- `pickOther`, the partial application of two arguments, has no annotation.
+  It fixes the value it is given first, so at the extensible record and the
+  type variable the shape's own annotation would be more general than its
+  body.
+
+**Measured.** On all 23 of `run`'s targets, stock Gren 0.6.6 among them,
+the 7 cases pass: 161 case-runs. No bug was found. Bug 5's fix
+(`accept/accessor-of-a-function-field`) was already on `main`. To check that
+the cases can fail, one row's expected text was changed from 7 to 8: `run`
+failed that case, and `--check` named the file. A line appended to another
+case's `expected.txt` stopped `run.py` before it built anything.

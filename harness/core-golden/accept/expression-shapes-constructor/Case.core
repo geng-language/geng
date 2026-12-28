@@ -1,0 +1,1479 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  unbox
+  itemOf
+  showRecord
+  showExt
+  showMaybe
+  showNested
+  wrapInt
+  wrapFn1
+  wrapFn2
+  wrapRecord
+  wrapExt
+  wrapVar
+  wrapMaybeFn
+  wrapNested
+  results
+
+data Case.Box a
+  | 0 Case.Box a
+
+data Case.Tagged a
+  | 0 Case.Tagged { item : a, tag : Basics.Int }
+
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Box a)
+  eq =
+    Case.$i$Eq$Box$eq
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Tagged a)
+  eq =
+    Case.$i$Eq$Tagged$eq
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Case.Box a)
+  compare =
+    Case.$i$Ord$Box$compare
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Case.Tagged a)
+  compare =
+    Case.$i$Ord$Tagged$compare
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Case.Box a)
+  inspect =
+    Case.$i$Inspect$Box$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Box$inspectAnnotation
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Case.Tagged a)
+  inspect =
+    Case.$i$Inspect$Tagged$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Tagged$inspectAnnotation
+
+
+$i$Eq$Box$eq : forall a. (Basics.Eq a) => (Case.Box a, Case.Box a -> Basics.Bool)
+$i$Eq$Box$eq =
+  \wit $w0 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Box#0 $r0) ->
+              app
+                access .eq
+                  $w0
+                $l0
+                $r0
+
+
+
+$i$Eq$Box : forall a. (Basics.Eq a) => { eq : (Case.Box a, Case.Box a -> Basics.Bool) }
+$i$Eq$Box =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Box$eq
+          $w0
+
+$i$Eq$Tagged$eq : forall a. (Basics.Eq a) => (Case.Tagged a, Case.Tagged a -> Basics.Bool)
+$i$Eq$Tagged$eq =
+  \wit $w1 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Tagged#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Tagged#0 $r0) ->
+              case
+                app
+                  access .eq
+                    $w1
+                  access .item
+                    $l0
+                  access .item
+                    $r0
+              of
+                Basics.True#0 ->
+                  app
+                    Basics.$i$Eq$Int$eq
+                    access .tag
+                      $l0
+                    access .tag
+                      $r0
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Tagged : forall a. (Basics.Eq a) => { eq : (Case.Tagged a, Case.Tagged a -> Basics.Bool) }
+$i$Eq$Tagged =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Tagged$eq
+          $w0
+
+$i$Inspect$Box$inspect : forall a. (Inspect.Inspect a) => (Case.Box a -> String.String)
+$i$Inspect$Box$inspect =
+  \wit $w4 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Case.Box#0 $c0) ->
+          app
+            Inspect.ctor
+            "Box"
+            array
+              app
+                Inspect.arg
+                app
+                  access .inspect
+                    $w4
+                  $c0
+
+
+$i$Inspect$Box$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Case.Box a) -> Maybe.Maybe String.String)
+$i$Inspect$Box$inspectAnnotation =
+  \wit $w5 ->
+    \$0 ->
+      Inspect.none
+
+$i$Inspect$Box : forall a. (Inspect.Inspect a) => { inspect : (Case.Box a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Box a) -> Maybe.Maybe String.String) }
+$i$Inspect$Box =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Case.$i$Inspect$Box$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Case.$i$Inspect$Box$inspectAnnotation
+          $w0
+
+$i$Inspect$Tagged$inspect : forall a. (Inspect.Inspect a) => (Case.Tagged a -> String.String)
+$i$Inspect$Tagged$inspect =
+  \wit $w6 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Case.Tagged#0 $c0) ->
+          app
+            Inspect.ctor
+            "Tagged"
+            array
+              app
+                Inspect.arg
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "item"
+                      .value =
+                        app
+                          access .inspect
+                            $w6
+                          access .item
+                            $c0
+                    record
+                      .name =
+                        "tag"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Int$inspect
+                          access .tag
+                            $c0
+
+
+$i$Inspect$Tagged$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Case.Tagged a) -> Maybe.Maybe String.String)
+$i$Inspect$Tagged$inspectAnnotation =
+  \wit $w7 ->
+    \$0 ->
+      Inspect.none
+
+$i$Inspect$Tagged : forall a. (Inspect.Inspect a) => { inspect : (Case.Tagged a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Tagged a) -> Maybe.Maybe String.String) }
+$i$Inspect$Tagged =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Case.$i$Inspect$Tagged$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Case.$i$Inspect$Tagged$inspectAnnotation
+          $w0
+
+$i$Ord$Box$compare : forall a. (Basics.Ord a) => (Case.Box a, Case.Box a -> Basics.Order)
+$i$Ord$Box$compare =
+  \wit $w2 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Box#0 $r0) ->
+              app
+                access .compare
+                  $w2
+                $l0
+                $r0
+
+
+
+$i$Ord$Box : forall a. (Basics.Ord a) => { compare : (Case.Box a, Case.Box a -> Basics.Order) }
+$i$Ord$Box =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Case.$i$Ord$Box$compare
+          $w0
+
+$i$Ord$Tagged$compare : forall a. (Basics.Ord a) => (Case.Tagged a, Case.Tagged a -> Basics.Order)
+$i$Ord$Tagged$compare =
+  \wit $w3 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Tagged#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Tagged#0 $r0) ->
+              case
+                app
+                  access .compare
+                    $w3
+                  access .item
+                    $l0
+                  access .item
+                    $r0
+              of
+                Basics.EQ#1 ->
+                  app
+                    Basics.$i$Ord$Int$compare
+                    access .tag
+                      $l0
+                    access .tag
+                      $r0
+                $o ->
+                  $o
+
+
+
+
+$i$Ord$Tagged : forall a. (Basics.Ord a) => { compare : (Case.Tagged a, Case.Tagged a -> Basics.Order) }
+$i$Ord$Tagged =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Case.$i$Ord$Tagged$compare
+          $w0
+
+itemOf : (Case.Tagged a -> a)
+itemOf =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Tagged#0 t) ->
+        access .item
+          t
+
+
+showExt : ({ r | a : Basics.Int, b : String.String } -> String.String)
+showExt =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .a
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .b
+          r
+
+showMaybe : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> String.String)
+showMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 f) ->
+        app
+          String.fromInt
+          app
+            f
+            3i32
+      Maybe.Nothing#1 ->
+        "nothing"
+
+
+showNested : ({ inner : { v : Basics.Int, w : String.String } } -> String.String)
+showNested =
+  \n ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .v
+          access .inner
+            n
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .w
+          access .inner
+            n
+
+showRecord : ({ a : Basics.Int, b : String.String } -> String.String)
+showRecord =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .a
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .b
+          r
+
+unbox : (Case.Box a -> a)
+unbox =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Box#0 x) ->
+        x
+
+
+wrapExt : ({ r | a : Basics.Int, b : String.String } -> Case.Box { r | a : Basics.Int, b : String.String })
+wrapExt =
+  \$0 ->
+    Case.Box#0
+      $0
+
+wrapFn1 : ((Basics.Int -> Basics.Int) -> Case.Box ((Basics.Int -> Basics.Int)))
+wrapFn1 =
+  \$0 ->
+    Case.Box#0
+      $0
+
+wrapFn2 : ((Basics.Int, Basics.Int -> Basics.Int) -> Case.Box ((Basics.Int, Basics.Int -> Basics.Int)))
+wrapFn2 =
+  \$0 ->
+    Case.Box#0
+      $0
+
+wrapInt : (Basics.Int -> Case.Box Basics.Int)
+wrapInt =
+  \$0 ->
+    Case.Box#0
+      $0
+
+wrapMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Case.Box (Maybe.Maybe ((Basics.Int -> Basics.Int))))
+wrapMaybeFn =
+  \$0 ->
+    Case.Box#0
+      $0
+
+wrapNested : ({ inner : { v : Basics.Int, w : String.String } } -> Case.Box { inner : { v : Basics.Int, w : String.String } })
+wrapNested =
+  \$0 ->
+    Case.Box#0
+      $0
+
+wrapRecord : ({ a : Basics.Int, b : String.String } -> Case.Box { a : Basics.Int, b : String.String })
+wrapRecord =
+  \$0 ->
+    Case.Box#0
+      $0
+
+wrapVar : (v -> Case.Box v)
+wrapVar =
+  \$0 ->
+    Case.Box#0
+      $0
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, point-free"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unbox
+            app
+              Case.wrapInt
+              42i32
+    record
+      .name =
+        "Int, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unbox
+            app
+              Maybe.withDefault
+              Case.Box#0
+                7i32
+              app
+                Array.first
+                app
+                  Array.map
+                  \$0 ->
+                    Case.Box#0
+                      $0
+                  array
+                    42i32
+    record
+      .name =
+        "Int, composed"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.composeR
+              \$0 ->
+                Case.Box#0
+                  $0
+              Case.unbox
+            42i32
+    record
+      .name =
+        "Int, of a record payload"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.itemOf
+            Case.Tagged#0
+              record
+                .item =
+                  42i32
+                .tag =
+                  1i32
+    record
+      .name =
+        "Int, piped"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.apR
+            app
+              Basics.apR
+              42i32
+              \$0 ->
+                Case.Box#0
+                  $0
+            Case.unbox
+    record
+      .name =
+        "Int, passed"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unbox
+            app
+              Array.foldl
+              \x, $1 ->
+                x
+              Case.Box#0
+                7i32
+              app
+                Array.map
+                \$0 ->
+                  Case.Box#0
+                    $0
+                array
+                  42i32
+    record
+      .name =
+        "a function of one argument, point-free"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.unbox
+              app
+                Case.wrapFn1
+                \x ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      2i32
+                    1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.unbox
+              app
+                Maybe.withDefault
+                Case.Box#0
+                  \x ->
+                    x
+                app
+                  Array.first
+                  app
+                    Array.map
+                    \$0 ->
+                      Case.Box#0
+                        $0
+                    array
+                      \x ->
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            x
+                            2i32
+                          1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, composed"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              app
+                Basics.composeR
+                \$0 ->
+                  Case.Box#0
+                    $0
+                Case.unbox
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, of a record payload"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.itemOf
+              Case.Tagged#0
+                record
+                  .item =
+                    \x ->
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          x
+                          2i32
+                        1i32
+                  .tag =
+                    1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, piped"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.apR
+              app
+                Basics.apR
+                \x ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      2i32
+                    1i32
+                \$0 ->
+                  Case.Box#0
+                    $0
+              Case.unbox
+            3i32
+    record
+      .name =
+        "a function of one argument, passed"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.unbox
+              app
+                Array.foldl
+                \x, $1 ->
+                  x
+                Case.Box#0
+                  \x ->
+                    x
+                app
+                  Array.map
+                  \$0 ->
+                    Case.Box#0
+                      $0
+                  array
+                    \x ->
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          x
+                          2i32
+                        1i32
+            3i32
+    record
+      .name =
+        "a function of two, point-free"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.unbox
+              app
+                Case.wrapFn2
+                \x, y ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      10i32
+                    y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.unbox
+              app
+                Maybe.withDefault
+                Case.Box#0
+                  \x, y ->
+                    x
+                app
+                  Array.first
+                  app
+                    Array.map
+                    \$0 ->
+                      Case.Box#0
+                        $0
+                    array
+                      \x, y ->
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            x
+                            10i32
+                          y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, composed"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              app
+                Basics.composeR
+                \$0 ->
+                  Case.Box#0
+                    $0
+                Case.unbox
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, of a record payload"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.itemOf
+              Case.Tagged#0
+                record
+                  .item =
+                    \x, y ->
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          x
+                          10i32
+                        y
+                  .tag =
+                    1i32
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, piped"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.apR
+              app
+                Basics.apR
+                \x, y ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      10i32
+                    y
+                \$0 ->
+                  Case.Box#0
+                    $0
+              Case.unbox
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, passed"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.unbox
+              app
+                Array.foldl
+                \x, $1 ->
+                  x
+                Case.Box#0
+                  \x, y ->
+                    x
+                app
+                  Array.map
+                  \$0 ->
+                    Case.Box#0
+                      $0
+                  array
+                    \x, y ->
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          x
+                          10i32
+                        y
+            3i32
+            4i32
+    record
+      .name =
+        "a record, point-free"
+      .value =
+        app
+          Case.showRecord
+          app
+            Case.unbox
+            app
+              Case.wrapRecord
+              record
+                .a =
+                  5i32
+                .b =
+                  "five"
+    record
+      .name =
+        "a record, mapped"
+      .value =
+        app
+          Case.showRecord
+          app
+            Case.unbox
+            app
+              Maybe.withDefault
+              Case.Box#0
+                record
+                  .a =
+                    0i32
+                  .b =
+                    ""
+              app
+                Array.first
+                app
+                  Array.map
+                  \$0 ->
+                    Case.Box#0
+                      $0
+                  array
+                    record
+                      .a =
+                        5i32
+                      .b =
+                        "five"
+    record
+      .name =
+        "a record, composed"
+      .value =
+        app
+          Case.showRecord
+          app
+            app
+              Basics.composeR
+              \$0 ->
+                Case.Box#0
+                  $0
+              Case.unbox
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+    record
+      .name =
+        "a record, of a record payload"
+      .value =
+        app
+          Case.showRecord
+          app
+            Case.itemOf
+            Case.Tagged#0
+              record
+                .item =
+                  record
+                    .a =
+                      5i32
+                    .b =
+                      "five"
+                .tag =
+                  1i32
+    record
+      .name =
+        "a record, piped"
+      .value =
+        app
+          Case.showRecord
+          app
+            Basics.apR
+            app
+              Basics.apR
+              record
+                .a =
+                  5i32
+                .b =
+                  "five"
+              \$0 ->
+                Case.Box#0
+                  $0
+            Case.unbox
+    record
+      .name =
+        "a record, passed"
+      .value =
+        app
+          Case.showRecord
+          app
+            Case.unbox
+            app
+              Array.foldl
+              \x, $1 ->
+                x
+              Case.Box#0
+                record
+                  .a =
+                    0i32
+                  .b =
+                    ""
+              app
+                Array.map
+                \$0 ->
+                  Case.Box#0
+                    $0
+                array
+                  record
+                    .a =
+                      5i32
+                    .b =
+                      "five"
+    record
+      .name =
+        "an extensible record, point-free"
+      .value =
+        app
+          Case.showExt
+          app
+            Case.unbox
+            app
+              Case.wrapExt
+              record
+                .a =
+                  6i32
+                .b =
+                  "six"
+                .c =
+                  Basics.True#0
+    record
+      .name =
+        "an extensible record, mapped"
+      .value =
+        app
+          Case.showExt
+          app
+            Case.unbox
+            app
+              Maybe.withDefault
+              Case.Box#0
+                record
+                  .a =
+                    0i32
+                  .b =
+                    ""
+                  .c =
+                    Basics.False#1
+              app
+                Array.first
+                app
+                  Array.map
+                  \$0 ->
+                    Case.Box#0
+                      $0
+                  array
+                    record
+                      .a =
+                        6i32
+                      .b =
+                        "six"
+                      .c =
+                        Basics.True#0
+    record
+      .name =
+        "an extensible record, composed"
+      .value =
+        app
+          Case.showExt
+          app
+            app
+              Basics.composeR
+              \$0 ->
+                Case.Box#0
+                  $0
+              Case.unbox
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+    record
+      .name =
+        "an extensible record, of a record payload"
+      .value =
+        app
+          Case.showExt
+          app
+            Case.itemOf
+            Case.Tagged#0
+              record
+                .item =
+                  record
+                    .a =
+                      6i32
+                    .b =
+                      "six"
+                    .c =
+                      Basics.True#0
+                .tag =
+                  1i32
+    record
+      .name =
+        "an extensible record, piped"
+      .value =
+        app
+          Case.showExt
+          app
+            Basics.apR
+            app
+              Basics.apR
+              record
+                .a =
+                  6i32
+                .b =
+                  "six"
+                .c =
+                  Basics.True#0
+              \$0 ->
+                Case.Box#0
+                  $0
+            Case.unbox
+    record
+      .name =
+        "an extensible record, passed"
+      .value =
+        app
+          Case.showExt
+          app
+            Case.unbox
+            app
+              Array.foldl
+              \x, $1 ->
+                x
+              Case.Box#0
+                record
+                  .a =
+                    0i32
+                  .b =
+                    ""
+                  .c =
+                    Basics.False#1
+              app
+                Array.map
+                \$0 ->
+                  Case.Box#0
+                    $0
+                array
+                  record
+                    .a =
+                      6i32
+                    .b =
+                      "six"
+                    .c =
+                      Basics.True#0
+    record
+      .name =
+        "a type variable, point-free"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unbox
+            app
+              Case.wrapVar
+              42i32
+    record
+      .name =
+        "a type variable, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unbox
+            app
+              Maybe.withDefault
+              Case.Box#0
+                7i32
+              app
+                Array.first
+                app
+                  Array.map
+                  \$0 ->
+                    Case.Box#0
+                      $0
+                  array
+                    42i32
+    record
+      .name =
+        "a type variable, composed"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.composeR
+              \$0 ->
+                Case.Box#0
+                  $0
+              Case.unbox
+            42i32
+    record
+      .name =
+        "a type variable, of a record payload"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.itemOf
+            Case.Tagged#0
+              record
+                .item =
+                  42i32
+                .tag =
+                  1i32
+    record
+      .name =
+        "a type variable, piped"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.apR
+            app
+              Basics.apR
+              42i32
+              \$0 ->
+                Case.Box#0
+                  $0
+            Case.unbox
+    record
+      .name =
+        "a type variable, passed"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unbox
+            app
+              Array.foldl
+              \x, $1 ->
+                x
+              Case.Box#0
+                7i32
+              app
+                Array.map
+                \$0 ->
+                  Case.Box#0
+                    $0
+                array
+                  42i32
+    record
+      .name =
+        "Maybe of a function, point-free"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Case.unbox
+            app
+              Case.wrapMaybeFn
+              Maybe.Just#0
+                \x ->
+                  app
+                    Basics.$i$Num$Int$sub
+                    x
+                    1i32
+    record
+      .name =
+        "Maybe of a function, mapped"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Case.unbox
+            app
+              Maybe.withDefault
+              Case.Box#0
+                Maybe.Nothing#1
+              app
+                Array.first
+                app
+                  Array.map
+                  \$0 ->
+                    Case.Box#0
+                      $0
+                  array
+                    Maybe.Just#0
+                      \x ->
+                        app
+                          Basics.$i$Num$Int$sub
+                          x
+                          1i32
+    record
+      .name =
+        "Maybe of a function, composed"
+      .value =
+        app
+          Case.showMaybe
+          app
+            app
+              Basics.composeR
+              \$0 ->
+                Case.Box#0
+                  $0
+              Case.unbox
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+    record
+      .name =
+        "Maybe of a function, of a record payload"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Case.itemOf
+            Case.Tagged#0
+              record
+                .item =
+                  Maybe.Just#0
+                    \x ->
+                      app
+                        Basics.$i$Num$Int$sub
+                        x
+                        1i32
+                .tag =
+                  1i32
+    record
+      .name =
+        "Maybe of a function, piped"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Basics.apR
+            app
+              Basics.apR
+              Maybe.Just#0
+                \x ->
+                  app
+                    Basics.$i$Num$Int$sub
+                    x
+                    1i32
+              \$0 ->
+                Case.Box#0
+                  $0
+            Case.unbox
+    record
+      .name =
+        "Maybe of a function, passed"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Case.unbox
+            app
+              Array.foldl
+              \x, $1 ->
+                x
+              Case.Box#0
+                Maybe.Nothing#1
+              app
+                Array.map
+                \$0 ->
+                  Case.Box#0
+                    $0
+                array
+                  Maybe.Just#0
+                    \x ->
+                      app
+                        Basics.$i$Num$Int$sub
+                        x
+                        1i32
+    record
+      .name =
+        "a nested record, point-free"
+      .value =
+        app
+          Case.showNested
+          app
+            Case.unbox
+            app
+              Case.wrapNested
+              record
+                .inner =
+                  record
+                    .v =
+                      9i32
+                    .w =
+                      "nine"
+    record
+      .name =
+        "a nested record, mapped"
+      .value =
+        app
+          Case.showNested
+          app
+            Case.unbox
+            app
+              Maybe.withDefault
+              Case.Box#0
+                record
+                  .inner =
+                    record
+                      .v =
+                        0i32
+                      .w =
+                        ""
+              app
+                Array.first
+                app
+                  Array.map
+                  \$0 ->
+                    Case.Box#0
+                      $0
+                  array
+                    record
+                      .inner =
+                        record
+                          .v =
+                            9i32
+                          .w =
+                            "nine"
+    record
+      .name =
+        "a nested record, composed"
+      .value =
+        app
+          Case.showNested
+          app
+            app
+              Basics.composeR
+              \$0 ->
+                Case.Box#0
+                  $0
+              Case.unbox
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+    record
+      .name =
+        "a nested record, of a record payload"
+      .value =
+        app
+          Case.showNested
+          app
+            Case.itemOf
+            Case.Tagged#0
+              record
+                .item =
+                  record
+                    .inner =
+                      record
+                        .v =
+                          9i32
+                        .w =
+                          "nine"
+                .tag =
+                  1i32
+    record
+      .name =
+        "a nested record, piped"
+      .value =
+        app
+          Case.showNested
+          app
+            Basics.apR
+            app
+              Basics.apR
+              record
+                .inner =
+                  record
+                    .v =
+                      9i32
+                    .w =
+                      "nine"
+              \$0 ->
+                Case.Box#0
+                  $0
+            Case.unbox
+    record
+      .name =
+        "a nested record, passed"
+      .value =
+        app
+          Case.showNested
+          app
+            Case.unbox
+            app
+              Array.foldl
+              \x, $1 ->
+                x
+              Case.Box#0
+                record
+                  .inner =
+                    record
+                      .v =
+                        0i32
+                      .w =
+                        ""
+              app
+                Array.map
+                \$0 ->
+                  Case.Box#0
+                    $0
+                array
+                  record
+                    .inner =
+                      record
+                        .v =
+                          9i32
+                        .w =
+                          "nine"
+

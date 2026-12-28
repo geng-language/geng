@@ -2731,6 +2731,12 @@ def main() -> int:
     differs = warning_policy.session_differs()
     if differs is not None:
         sys.exit(differs)
+    # The expression-shapes cases are written by a script, so a hand edit, or
+    # a change to the script not run again, is a failure here (m4-test-gaps.md
+    # §TG6.8).
+    shapes = subprocess.run([sys.executable, str(REPO / "scripts" / "expression-shapes.py"), "--check"])
+    if shapes.returncode != 0:
+        return 1
 
     global OPTIMIZE, WORK
     OPTIMIZE = args.optimize

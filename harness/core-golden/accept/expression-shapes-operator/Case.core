@@ -1,0 +1,834 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  showRecord
+  showExt
+  showMaybe
+  showNested
+  sameInt
+  applyByInt
+  sameFn1
+  applyByFn1
+  sameFn2
+  applyByFn2
+  sameRecord
+  applyByRecord
+  sameExt
+  applyByExt
+  sameVar
+  applyByVar
+  sameMaybeFn
+  applyByMaybeFn
+  sameNested
+  applyByNested
+  results
+
+sameExt : ({ r | a : Basics.Int, b : String.String } -> { r | a : Basics.Int, b : String.String })
+sameExt =
+  \x ->
+    x
+
+applyByExt : (({ r | a : Basics.Int, b : String.String }, ({ r | a : Basics.Int, b : String.String } -> { r | a : Basics.Int, b : String.String }) -> { r | a : Basics.Int, b : String.String }), { r | a : Basics.Int, b : String.String } -> { r | a : Basics.Int, b : String.String })
+applyByExt =
+  \op, x ->
+    app
+      op
+      x
+      Case.sameExt
+
+sameFn1 : ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+sameFn1 =
+  \x ->
+    x
+
+applyByFn1 : (((Basics.Int -> Basics.Int), ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int), Basics.Int -> Basics.Int), (Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+applyByFn1 =
+  \op, x ->
+    app
+      op
+      x
+      Case.sameFn1
+
+sameFn2 : ((Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int)
+sameFn2 =
+  \x ->
+    x
+
+applyByFn2 : (((Basics.Int, Basics.Int -> Basics.Int), ((Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int), (Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int)
+applyByFn2 =
+  \op, x ->
+    app
+      op
+      x
+      Case.sameFn2
+
+sameInt : (Basics.Int -> Basics.Int)
+sameInt =
+  \x ->
+    x
+
+applyByInt : ((Basics.Int, (Basics.Int -> Basics.Int) -> Basics.Int), Basics.Int -> Basics.Int)
+applyByInt =
+  \op, x ->
+    app
+      op
+      x
+      Case.sameInt
+
+sameMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Maybe.Maybe ((Basics.Int -> Basics.Int)))
+sameMaybeFn =
+  \x ->
+    x
+
+applyByMaybeFn : ((Maybe.Maybe ((Basics.Int -> Basics.Int)), (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Maybe.Maybe ((Basics.Int -> Basics.Int))) -> Maybe.Maybe ((Basics.Int -> Basics.Int))), Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Maybe.Maybe ((Basics.Int -> Basics.Int)))
+applyByMaybeFn =
+  \op, x ->
+    app
+      op
+      x
+      Case.sameMaybeFn
+
+sameNested : ({ inner : { v : Basics.Int, w : String.String } } -> { inner : { v : Basics.Int, w : String.String } })
+sameNested =
+  \x ->
+    x
+
+applyByNested : (({ inner : { v : Basics.Int, w : String.String } }, ({ inner : { v : Basics.Int, w : String.String } } -> { inner : { v : Basics.Int, w : String.String } }) -> { inner : { v : Basics.Int, w : String.String } }), { inner : { v : Basics.Int, w : String.String } } -> { inner : { v : Basics.Int, w : String.String } })
+applyByNested =
+  \op, x ->
+    app
+      op
+      x
+      Case.sameNested
+
+sameRecord : ({ a : Basics.Int, b : String.String } -> { a : Basics.Int, b : String.String })
+sameRecord =
+  \x ->
+    x
+
+applyByRecord : (({ a : Basics.Int, b : String.String }, ({ a : Basics.Int, b : String.String } -> { a : Basics.Int, b : String.String }) -> { a : Basics.Int, b : String.String }), { a : Basics.Int, b : String.String } -> { a : Basics.Int, b : String.String })
+applyByRecord =
+  \op, x ->
+    app
+      op
+      x
+      Case.sameRecord
+
+sameVar : (v -> v)
+sameVar =
+  \x ->
+    x
+
+applyByVar : ((v, (v -> v) -> v), v -> v)
+applyByVar =
+  \op, x ->
+    app
+      op
+      x
+      Case.sameVar
+
+showExt : ({ r | a : Basics.Int, b : String.String } -> String.String)
+showExt =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .a
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .b
+          r
+
+showMaybe : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> String.String)
+showMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 f) ->
+        app
+          String.fromInt
+          app
+            f
+            3i32
+      Maybe.Nothing#1 ->
+        "nothing"
+
+
+showNested : ({ inner : { v : Basics.Int, w : String.String } } -> String.String)
+showNested =
+  \n ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .v
+          access .inner
+            n
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .w
+          access .inner
+            n
+
+showRecord : ({ a : Basics.Int, b : String.String } -> String.String)
+showRecord =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .a
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .b
+          r
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, (|>)"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.apR
+            42i32
+            Case.sameInt
+    record
+      .name =
+        "Int, (<|)"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.apL
+            Case.sameInt
+            42i32
+    record
+      .name =
+        "Int, (>>)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.composeR
+              Case.sameInt
+              Case.sameInt
+            42i32
+    record
+      .name =
+        "Int, (<<)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.composeL
+              Case.sameInt
+              Case.sameInt
+            42i32
+    record
+      .name =
+        "Int, (|>) passed"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.applyByInt
+            Basics.apR
+            42i32
+    record
+      .name =
+        "a function of one argument, (|>)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.apR
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+              Case.sameFn1
+            3i32
+    record
+      .name =
+        "a function of one argument, (<|)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.apL
+              Case.sameFn1
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, (>>)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              app
+                Basics.composeR
+                Case.sameFn1
+                Case.sameFn1
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, (<<)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              app
+                Basics.composeL
+                Case.sameFn1
+                Case.sameFn1
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, (|>) passed"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.applyByFn1
+              Basics.apR
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    2i32
+                  1i32
+            3i32
+    record
+      .name =
+        "a function of two, (|>)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.apR
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+              Case.sameFn2
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, (<|)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.apL
+              Case.sameFn2
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, (>>)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              app
+                Basics.composeR
+                Case.sameFn2
+                Case.sameFn2
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, (<<)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              app
+                Basics.composeL
+                Case.sameFn2
+                Case.sameFn2
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, (|>) passed"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Case.applyByFn2
+              Basics.apR
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    x
+                    10i32
+                  y
+            3i32
+            4i32
+    record
+      .name =
+        "a record, (|>)"
+      .value =
+        app
+          Case.showRecord
+          app
+            Basics.apR
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+            Case.sameRecord
+    record
+      .name =
+        "a record, (<|)"
+      .value =
+        app
+          Case.showRecord
+          app
+            Basics.apL
+            Case.sameRecord
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+    record
+      .name =
+        "a record, (>>)"
+      .value =
+        app
+          Case.showRecord
+          app
+            app
+              Basics.composeR
+              Case.sameRecord
+              Case.sameRecord
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+    record
+      .name =
+        "a record, (<<)"
+      .value =
+        app
+          Case.showRecord
+          app
+            app
+              Basics.composeL
+              Case.sameRecord
+              Case.sameRecord
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+    record
+      .name =
+        "a record, (|>) passed"
+      .value =
+        app
+          Case.showRecord
+          app
+            Case.applyByRecord
+            Basics.apR
+            record
+              .a =
+                5i32
+              .b =
+                "five"
+    record
+      .name =
+        "an extensible record, (|>)"
+      .value =
+        app
+          Case.showExt
+          app
+            Basics.apR
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+            Case.sameExt
+    record
+      .name =
+        "an extensible record, (<|)"
+      .value =
+        app
+          Case.showExt
+          app
+            Basics.apL
+            Case.sameExt
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+    record
+      .name =
+        "an extensible record, (>>)"
+      .value =
+        app
+          Case.showExt
+          app
+            app
+              Basics.composeR
+              Case.sameExt
+              Case.sameExt
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+    record
+      .name =
+        "an extensible record, (<<)"
+      .value =
+        app
+          Case.showExt
+          app
+            app
+              Basics.composeL
+              Case.sameExt
+              Case.sameExt
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+    record
+      .name =
+        "an extensible record, (|>) passed"
+      .value =
+        app
+          Case.showExt
+          app
+            Case.applyByExt
+            Basics.apR
+            record
+              .a =
+                6i32
+              .b =
+                "six"
+              .c =
+                Basics.True#0
+    record
+      .name =
+        "a type variable, (|>)"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.apR
+            42i32
+            Case.sameVar
+    record
+      .name =
+        "a type variable, (<|)"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.apL
+            Case.sameVar
+            42i32
+    record
+      .name =
+        "a type variable, (>>)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.composeR
+              Case.sameVar
+              Case.sameVar
+            42i32
+    record
+      .name =
+        "a type variable, (<<)"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Basics.composeL
+              Case.sameVar
+              Case.sameVar
+            42i32
+    record
+      .name =
+        "a type variable, (|>) passed"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.applyByVar
+            Basics.apR
+            42i32
+    record
+      .name =
+        "Maybe of a function, (|>)"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Basics.apR
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+            Case.sameMaybeFn
+    record
+      .name =
+        "Maybe of a function, (<|)"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Basics.apL
+            Case.sameMaybeFn
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+    record
+      .name =
+        "Maybe of a function, (>>)"
+      .value =
+        app
+          Case.showMaybe
+          app
+            app
+              Basics.composeR
+              Case.sameMaybeFn
+              Case.sameMaybeFn
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+    record
+      .name =
+        "Maybe of a function, (<<)"
+      .value =
+        app
+          Case.showMaybe
+          app
+            app
+              Basics.composeL
+              Case.sameMaybeFn
+              Case.sameMaybeFn
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+    record
+      .name =
+        "Maybe of a function, (|>) passed"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Case.applyByMaybeFn
+            Basics.apR
+            Maybe.Just#0
+              \x ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  1i32
+    record
+      .name =
+        "a nested record, (|>)"
+      .value =
+        app
+          Case.showNested
+          app
+            Basics.apR
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+            Case.sameNested
+    record
+      .name =
+        "a nested record, (<|)"
+      .value =
+        app
+          Case.showNested
+          app
+            Basics.apL
+            Case.sameNested
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+    record
+      .name =
+        "a nested record, (>>)"
+      .value =
+        app
+          Case.showNested
+          app
+            app
+              Basics.composeR
+              Case.sameNested
+              Case.sameNested
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+    record
+      .name =
+        "a nested record, (<<)"
+      .value =
+        app
+          Case.showNested
+          app
+            app
+              Basics.composeL
+              Case.sameNested
+              Case.sameNested
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+    record
+      .name =
+        "a nested record, (|>) passed"
+      .value =
+        app
+          Case.showNested
+          app
+            Case.applyByNested
+            Basics.apR
+            record
+              .inner =
+                record
+                  .v =
+                    9i32
+                  .w =
+                    "nine"
+

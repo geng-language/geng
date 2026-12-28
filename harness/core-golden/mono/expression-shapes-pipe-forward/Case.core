@@ -1,0 +1,1707 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 Inspect
+  3 String
+
+-- typed
+  unbox
+  itemOf
+  showRecord
+  showExt
+  showMaybe
+  showNested
+  sameInt
+  pickInt
+  sameFn1
+  pickFn1
+  sameFn2
+  pickFn2
+  sameRecord
+  pickRecord
+  sameExt
+  pickExt
+  sameVar
+  pickVar
+  sameMaybeFn
+  pickMaybeFn
+  sameNested
+  pickNested
+  results
+
+data Case.Box a
+  | 0 Case.Box a
+
+data Case.Tagged a
+  | 0 Case.Tagged { item : a, tag : Basics.Int }
+
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Box a)
+  eq =
+    Case.$i$Eq$Box$eq
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Tagged a)
+  eq =
+    Case.$i$Eq$Tagged$eq
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Case.Box a)
+  compare =
+    Case.$i$Ord$Box$compare
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Case.Tagged a)
+  compare =
+    Case.$i$Ord$Tagged$compare
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Case.Box a)
+  inspect =
+    Case.$i$Inspect$Box$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Box$inspectAnnotation
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Case.Tagged a)
+  inspect =
+    Case.$i$Inspect$Tagged$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Tagged$inspectAnnotation
+
+
+$i$Eq$Box$eq : forall a. (Basics.Eq a) => (Case.Box a, Case.Box a -> Basics.Bool)
+$i$Eq$Box$eq =
+  \wit $w0 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Box#0 $r0) ->
+              app
+                access .eq
+                  $w0
+                $l0
+                $r0
+
+
+
+$i$Eq$Box : forall a. (Basics.Eq a) => { eq : (Case.Box a, Case.Box a -> Basics.Bool) }
+$i$Eq$Box =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Box$eq
+          $w0
+
+$i$Eq$Tagged$eq : forall a. (Basics.Eq a) => (Case.Tagged a, Case.Tagged a -> Basics.Bool)
+$i$Eq$Tagged$eq =
+  \wit $w1 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Tagged#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Tagged#0 $r0) ->
+              let
+                $m0 =
+                  app
+                    access .eq
+                      $w1
+                    access .item
+                      $l0
+                    access .item
+                      $r0
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    prim i32_eq
+                      access .tag
+                        $l0
+                      access .tag
+                        $r0
+                  Basics.False#1 ->
+                    Basics.False#1
+
+
+
+
+$i$Eq$Tagged : forall a. (Basics.Eq a) => { eq : (Case.Tagged a, Case.Tagged a -> Basics.Bool) }
+$i$Eq$Tagged =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Tagged$eq
+          $w0
+
+$i$Inspect$Box$inspect : forall a. (Inspect.Inspect a) => (Case.Box a -> String.String)
+$i$Inspect$Box$inspect =
+  \wit $w4 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Case.Box#0 $c0) ->
+          app
+            Inspect.ctor
+            "Box"
+            array
+              let
+                $n0 =
+                  app
+                    access .inspect
+                      $w4
+                    $c0
+              in
+                let
+                  $m0 =
+                    app
+                      Inspect.hasTopLevelSpace
+                      0i32
+                      Maybe.Nothing#1
+                      $n0
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n1 =
+                          prim str_append
+                            $n0
+                            ")"
+                      in
+                        prim str_append
+                          "("
+                          $n1
+                    Basics.False#1 ->
+                      $n0
+
+
+
+$i$Inspect$Box$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Case.Box a) -> Maybe.Maybe String.String)
+$i$Inspect$Box$inspectAnnotation =
+  \wit $w5 ->
+    \$0 ->
+      Maybe.Nothing#1
+
+$i$Inspect$Box : forall a. (Inspect.Inspect a) => { inspect : (Case.Box a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Box a) -> Maybe.Maybe String.String) }
+$i$Inspect$Box =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Case.$i$Inspect$Box$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Case.$i$Inspect$Box$inspectAnnotation
+          $w0
+
+$i$Inspect$Tagged$inspect : forall a. (Inspect.Inspect a) => (Case.Tagged a -> String.String)
+$i$Inspect$Tagged$inspect =
+  \wit $w6 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Case.Tagged#0 $c0) ->
+          app
+            Inspect.ctor
+            "Tagged"
+            array
+              let
+                $n1 =
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "item"
+                        .value =
+                          app
+                            access .inspect
+                              $w6
+                            access .item
+                              $c0
+                      record
+                        .name =
+                          "tag"
+                        .value =
+                          let
+                            $m0 =
+                              prim i32_lt
+                                access .tag
+                                  $c0
+                                0i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n0 =
+                                    app
+                                      String.intDigits
+                                      access .tag
+                                        $c0
+                                in
+                                  prim str_append_uu
+                                    "-"
+                                    $n0
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    access .tag
+                                      $c0
+
+              in
+                let
+                  $m1 =
+                    app
+                      Inspect.hasTopLevelSpace
+                      0i32
+                      Maybe.Nothing#1
+                      $n1
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n2 =
+                          prim str_append
+                            $n1
+                            ")"
+                      in
+                        prim str_append
+                          "("
+                          $n2
+                    Basics.False#1 ->
+                      $n1
+
+
+
+$i$Inspect$Tagged$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Case.Tagged a) -> Maybe.Maybe String.String)
+$i$Inspect$Tagged$inspectAnnotation =
+  \wit $w7 ->
+    \$0 ->
+      Maybe.Nothing#1
+
+$i$Inspect$Tagged : forall a. (Inspect.Inspect a) => { inspect : (Case.Tagged a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Tagged a) -> Maybe.Maybe String.String) }
+$i$Inspect$Tagged =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Case.$i$Inspect$Tagged$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Case.$i$Inspect$Tagged$inspectAnnotation
+          $w0
+
+$i$Ord$Box$compare : forall a. (Basics.Ord a) => (Case.Box a, Case.Box a -> Basics.Order)
+$i$Ord$Box$compare =
+  \wit $w2 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Box#0 $r0) ->
+              app
+                access .compare
+                  $w2
+                $l0
+                $r0
+
+
+
+$i$Ord$Box : forall a. (Basics.Ord a) => { compare : (Case.Box a, Case.Box a -> Basics.Order) }
+$i$Ord$Box =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Case.$i$Ord$Box$compare
+          $w0
+
+$i$Ord$Tagged$compare : forall a. (Basics.Ord a) => (Case.Tagged a, Case.Tagged a -> Basics.Order)
+$i$Ord$Tagged$compare =
+  \wit $w3 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Tagged#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Tagged#0 $r0) ->
+              let
+                $m2 =
+                  app
+                    access .compare
+                      $w3
+                    access .item
+                      $l0
+                    access .item
+                      $r0
+              in
+                case
+                  $m2
+                of
+                  Basics.EQ#1 ->
+                    let
+                      $m1 =
+                        prim i32_lt
+                          access .tag
+                            $l0
+                          access .tag
+                            $r0
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m0 =
+                              prim i32_lt
+                                access .tag
+                                  $r0
+                                access .tag
+                                  $l0
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.GT#2
+                              Basics.False#1 ->
+                                Basics.EQ#1
+
+
+                  _ ->
+                    case
+                      $m2
+                    of
+                      $o ->
+                        $o
+
+
+
+
+
+$i$Ord$Tagged : forall a. (Basics.Ord a) => { compare : (Case.Tagged a, Case.Tagged a -> Basics.Order) }
+$i$Ord$Tagged =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Case.$i$Ord$Tagged$compare
+          $w0
+
+itemOf : (Case.Tagged a -> a)
+itemOf =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Tagged#0 t) ->
+        access .item
+          t
+
+
+pickExt : (Basics.Int, { r | a : Basics.Int, b : String.String }, { r | a : Basics.Int, b : String.String } -> { r | a : Basics.Int, b : String.String })
+pickExt =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickExt$kR7f7c780c57bd38da : (Basics.Int, { a : Basics.Int, b : String.String, c : Basics.$I4 }, { a : Basics.Int, b : String.String, c : Basics.$I4 } -> { a : Basics.Int, b : String.String, c : Basics.$I4 })
+pickExt$kR7f7c780c57bd38da =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickFn1 : (Basics.Int, (Basics.Int -> Basics.Int), (Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+pickFn1 =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickFn2 : (Basics.Int, (Basics.Int, Basics.Int -> Basics.Int), (Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int)
+pickFn2 =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickInt : (Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+pickInt =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickMaybeFn : (Basics.Int, Maybe.Maybe ((Basics.Int -> Basics.Int)), Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Maybe.Maybe ((Basics.Int -> Basics.Int)))
+pickMaybeFn =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickNested : (Basics.Int, { inner : { v : Basics.Int, w : String.String } }, { inner : { v : Basics.Int, w : String.String } } -> { inner : { v : Basics.Int, w : String.String } })
+pickNested =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickRecord : (Basics.Int, { a : Basics.Int, b : String.String }, { a : Basics.Int, b : String.String } -> { a : Basics.Int, b : String.String })
+pickRecord =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickVar : (Basics.Int, v, v -> v)
+pickVar =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+pickVar$kI4 : (Basics.Int, Basics.$I4, Basics.$I4 -> Basics.$I4)
+pickVar$kI4 =
+  \n, x, y ->
+    let
+      $m0 =
+        prim i32_lt
+          0i32
+          n
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          y
+        Basics.False#1 ->
+          x
+
+
+sameExt : ({ r | a : Basics.Int, b : String.String } -> { r | a : Basics.Int, b : String.String })
+sameExt =
+  \x ->
+    x
+
+sameExt$kR7f7c780c57bd38da : ({ a : Basics.Int, b : String.String, c : Basics.$I4 } -> { a : Basics.Int, b : String.String, c : Basics.$I4 })
+sameExt$kR7f7c780c57bd38da =
+  \x ->
+    x
+
+sameFn1 : ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+sameFn1 =
+  \x ->
+    x
+
+sameFn2 : ((Basics.Int, Basics.Int -> Basics.Int), Basics.Int, Basics.Int -> Basics.Int)
+sameFn2 =
+  \x ->
+    x
+
+sameInt : (Basics.Int -> Basics.Int)
+sameInt =
+  \x ->
+    x
+
+sameMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> Maybe.Maybe ((Basics.Int -> Basics.Int)))
+sameMaybeFn =
+  \x ->
+    x
+
+sameNested : ({ inner : { v : Basics.Int, w : String.String } } -> { inner : { v : Basics.Int, w : String.String } })
+sameNested =
+  \x ->
+    x
+
+sameRecord : ({ a : Basics.Int, b : String.String } -> { a : Basics.Int, b : String.String })
+sameRecord =
+  \x ->
+    x
+
+sameVar : (v -> v)
+sameVar =
+  \x ->
+    x
+
+sameVar$kI4 : (Basics.$I4 -> Basics.$I4)
+sameVar$kI4 =
+  \x ->
+    x
+
+showExt : ({ r | a : Basics.Int, b : String.String } -> String.String)
+showExt =
+  \r ->
+    let
+      $n1 =
+        let
+          $m0 =
+            prim i32_lt
+              access .a
+                r
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .a
+                      r
+              in
+                prim str_append_uu
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .a
+                    r
+
+    in
+      let
+        $n2 =
+          prim str_append_uu
+            " "
+            access .b
+              r
+      in
+        prim str_append_uu
+          $n1
+          $n2
+
+showExt$kR7f7c780c57bd38da : ({ a : Basics.Int, b : String.String, c : Basics.$I4 } -> String.String)
+showExt$kR7f7c780c57bd38da =
+  \r ->
+    let
+      $n1 =
+        let
+          $m0 =
+            prim i32_lt
+              access .a
+                r
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .a
+                      r
+              in
+                prim str_append_uu
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .a
+                    r
+
+    in
+      let
+        $n2 =
+          prim str_append_uu
+            " "
+            access .b
+              r
+      in
+        prim str_append_uu
+          $n1
+          $n2
+
+showMaybe : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> String.String)
+showMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 f) ->
+            let
+              $n0 =
+                app
+                  f
+                  3i32
+            in
+              let
+                $m0 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        app
+                          String.intDigits
+                          $n0
+                    in
+                      prim str_append_uu
+                        "-"
+                        $n1
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n0
+
+
+      Maybe.Nothing#1 ->
+        "nothing"
+
+
+showNested : ({ inner : { v : Basics.Int, w : String.String } } -> String.String)
+showNested =
+  \n ->
+    let
+      $n1 =
+        let
+          $m0 =
+            prim i32_lt
+              access .v
+                access .inner
+                  n
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .v
+                      access .inner
+                        n
+              in
+                prim str_append_uu
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .v
+                    access .inner
+                      n
+
+    in
+      let
+        $n2 =
+          prim str_append_uu
+            " "
+            access .w
+              access .inner
+                n
+      in
+        prim str_append_uu
+          $n1
+          $n2
+
+showRecord : ({ a : Basics.Int, b : String.String } -> String.String)
+showRecord =
+  \r ->
+    let
+      $n1 =
+        let
+          $m0 =
+            prim i32_lt
+              access .a
+                r
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .a
+                      r
+              in
+                prim str_append_uu
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .a
+                    r
+
+    in
+      let
+        $n2 =
+          prim str_append_uu
+            " "
+            access .b
+              r
+      in
+        prim str_append_uu
+          $n1
+          $n2
+
+unbox : (Case.Box a -> a)
+unbox =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Box#0 x) ->
+        x
+
+
+unbox$kI4 : (Case.Box Basics.$I4 -> Basics.$I4)
+unbox$kI4 =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Box#0 x) ->
+        x
+
+
+unbox$kP : (Case.Box Basics.$P -> Basics.$P)
+unbox$kP =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Box#0 x) ->
+        x
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, into a function"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "Int, into a partial application"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "Int, into an accessor"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "Int, into a constructor"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "Int, into a lambda"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "a function of one argument, into a function"
+      .value =
+        let
+          $n12 =
+            app
+              let
+                $n11 =
+                  Case.sameFn1
+              in
+                app
+                  $n11
+                  \x ->
+                    let
+                      $n10 =
+                        prim i32_mul
+                          x
+                          2i32
+                    in
+                      prim i32_add
+                        $n10
+                        1i32
+              3i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n12
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n13 =
+                    app
+                      String.intDigits
+                      $n12
+                in
+                  prim str_append_uu
+                    "-"
+                    $n13
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n12
+
+    record
+      .name =
+        "a function of one argument, into a partial application"
+      .value =
+        app
+          String.intDigits
+          -7i32
+    record
+      .name =
+        "a function of one argument, into an accessor"
+      .value =
+        let
+          $n21 =
+            app
+              let
+                $n20 =
+                  record
+                    .held =
+                      \x ->
+                        let
+                          $n19 =
+                            prim i32_mul
+                              x
+                              2i32
+                        in
+                          prim i32_add
+                            $n19
+                            1i32
+                    .tag =
+                      1i32
+              in
+                app
+                  \$r, $0 ->
+                    app
+                      access .held
+                        $r
+                      $0
+                  $n20
+              3i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n21
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n22 =
+                    app
+                      String.intDigits
+                      $n21
+                in
+                  prim str_append_uu
+                    "-"
+                    $n22
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n21
+
+    record
+      .name =
+        "a function of one argument, into a constructor"
+      .value =
+        let
+          $n26 =
+            app
+              let
+                $n24 =
+                  Case.Box#0
+                    \x ->
+                      let
+                        $n23 =
+                          prim i32_mul
+                            x
+                            2i32
+                      in
+                        prim i32_add
+                          $n23
+                          1i32
+              in
+                let
+                  $n25 =
+                    Case.unbox$kP
+                in
+                  app
+                    $n25
+                    $n24
+              3i32
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n26
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n27 =
+                    app
+                      String.intDigits
+                      $n26
+                in
+                  prim str_append_uu
+                    "-"
+                    $n27
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n26
+
+    record
+      .name =
+        "a function of one argument, into a lambda"
+      .value =
+        app
+          String.intDigits
+          -7i32
+    record
+      .name =
+        "a function of two, into a function"
+      .value =
+        let
+          $n33 =
+            app
+              let
+                $n32 =
+                  Case.sameFn2
+              in
+                app
+                  $n32
+                  \x, y ->
+                    let
+                      $n31 =
+                        prim i32_mul
+                          x
+                          10i32
+                    in
+                      prim i32_add
+                        $n31
+                        y
+              3i32
+              4i32
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n33
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n34 =
+                    app
+                      String.intDigits
+                      $n33
+                in
+                  prim str_append_uu
+                    "-"
+                    $n34
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n33
+
+    record
+      .name =
+        "a function of two, into a partial application"
+      .value =
+        app
+          String.intDigits
+          -34i32
+    record
+      .name =
+        "a function of two, into an accessor"
+      .value =
+        let
+          $n43 =
+            app
+              let
+                $n42 =
+                  record
+                    .held =
+                      \x, y ->
+                        let
+                          $n41 =
+                            prim i32_mul
+                              x
+                              10i32
+                        in
+                          prim i32_add
+                            $n41
+                            y
+                    .tag =
+                      1i32
+              in
+                app
+                  \$r, $0, $1 ->
+                    app
+                      access .held
+                        $r
+                      $0
+                      $1
+                  $n42
+              3i32
+              4i32
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n43
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n44 =
+                    app
+                      String.intDigits
+                      $n43
+                in
+                  prim str_append_uu
+                    "-"
+                    $n44
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n43
+
+    record
+      .name =
+        "a function of two, into a constructor"
+      .value =
+        let
+          $n48 =
+            app
+              let
+                $n46 =
+                  Case.Box#0
+                    \x, y ->
+                      let
+                        $n45 =
+                          prim i32_mul
+                            x
+                            10i32
+                      in
+                        prim i32_add
+                          $n45
+                          y
+              in
+                let
+                  $n47 =
+                    Case.unbox$kP
+                in
+                  app
+                    $n47
+                    $n46
+              3i32
+              4i32
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n48
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n49 =
+                    app
+                      String.intDigits
+                      $n48
+                in
+                  prim str_append_uu
+                    "-"
+                    $n49
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n48
+
+    record
+      .name =
+        "a function of two, into a lambda"
+      .value =
+        app
+          String.intDigits
+          -34i32
+    record
+      .name =
+        "a record, into a function"
+      .value =
+        app
+          Case.showRecord
+          let
+            $n53 =
+              record
+                .a =
+                  5i32
+                .b =
+                  "five"
+          in
+            $n53
+    record
+      .name =
+        "a record, into a partial application"
+      .value =
+        app
+          Case.showRecord
+          let
+            $q97 =
+              record
+                .a =
+                  5i32
+                .b =
+                  "five"
+          in
+            $q97
+    record
+      .name =
+        "a record, into an accessor"
+      .value =
+        app
+          Case.showRecord
+          let
+            $n56 =
+              record
+                .held =
+                  record
+                    .a =
+                      5i32
+                    .b =
+                      "five"
+                .tag =
+                  1i32
+          in
+            access .held
+              $n56
+    record
+      .name =
+        "a record, into a constructor"
+      .value =
+        app
+          Case.showRecord
+          let
+            $n57 =
+              record
+                .a =
+                  5i32
+                .b =
+                  "five"
+          in
+            $n57
+    record
+      .name =
+        "a record, into a lambda"
+      .value =
+        app
+          Case.showRecord
+          let
+            $n61 =
+              record
+                .a =
+                  5i32
+                .b =
+                  "five"
+          in
+            $n61
+    record
+      .name =
+        "an extensible record, into a function"
+      .value =
+        app
+          Case.showExt$kR7f7c780c57bd38da
+          let
+            $n62 =
+              record
+                .a =
+                  6i32
+                .b =
+                  "six"
+                .c =
+                  Basics.True#0
+          in
+            $n62
+    record
+      .name =
+        "an extensible record, into a partial application"
+      .value =
+        app
+          Case.showExt$kR7f7c780c57bd38da
+          let
+            $q98 =
+              record
+                .a =
+                  6i32
+                .b =
+                  "six"
+                .c =
+                  Basics.True#0
+          in
+            $q98
+    record
+      .name =
+        "an extensible record, into an accessor"
+      .value =
+        app
+          Case.showExt$kR7f7c780c57bd38da
+          let
+            $n65 =
+              record
+                .held =
+                  record
+                    .a =
+                      6i32
+                    .b =
+                      "six"
+                    .c =
+                      Basics.True#0
+                .tag =
+                  1i32
+          in
+            access .held
+              $n65
+    record
+      .name =
+        "an extensible record, into a constructor"
+      .value =
+        app
+          Case.showExt$kR7f7c780c57bd38da
+          let
+            $n66 =
+              record
+                .a =
+                  6i32
+                .b =
+                  "six"
+                .c =
+                  Basics.True#0
+          in
+            $n66
+    record
+      .name =
+        "an extensible record, into a lambda"
+      .value =
+        app
+          Case.showExt$kR7f7c780c57bd38da
+          let
+            $n70 =
+              record
+                .a =
+                  6i32
+                .b =
+                  "six"
+                .c =
+                  Basics.True#0
+          in
+            $n70
+    record
+      .name =
+        "a type variable, into a function"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "a type variable, into a partial application"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "a type variable, into an accessor"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "a type variable, into a constructor"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "a type variable, into a lambda"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "Maybe of a function, into a function"
+      .value =
+        app
+          String.intDigits
+          -2i32
+    record
+      .name =
+        "Maybe of a function, into a partial application"
+      .value =
+        app
+          String.intDigits
+          -2i32
+    record
+      .name =
+        "Maybe of a function, into an accessor"
+      .value =
+        let
+          $n95 =
+            record
+              .held =
+                Maybe.Just#0
+                  \x ->
+                    prim i32_sub
+                      x
+                      1i32
+              .tag =
+                1i32
+        in
+          let
+            $m7 =
+              access .held
+                $n95
+          in
+            case
+              $m7
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $m7
+                of
+                  (Maybe.Just#0 $n97) ->
+                    let
+                      $n98 =
+                        app
+                          $n97
+                          3i32
+                    in
+                      let
+                        $m6 =
+                          prim i32_lt
+                            $n98
+                            0i32
+                      in
+                        case
+                          $m6
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n99 =
+                                app
+                                  String.intDigits
+                                  $n98
+                            in
+                              prim str_append_uu
+                                "-"
+                                $n99
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n98
+
+
+              Maybe.Nothing#1 ->
+                "nothing"
+
+    record
+      .name =
+        "Maybe of a function, into a constructor"
+      .value =
+        app
+          String.intDigits
+          -2i32
+    record
+      .name =
+        "Maybe of a function, into a lambda"
+      .value =
+        app
+          String.intDigits
+          -2i32
+    record
+      .name =
+        "a nested record, into a function"
+      .value =
+        app
+          Case.showNested
+          let
+            $n117 =
+              record
+                .inner =
+                  record
+                    .v =
+                      9i32
+                    .w =
+                      "nine"
+          in
+            $n117
+    record
+      .name =
+        "a nested record, into a partial application"
+      .value =
+        app
+          Case.showNested
+          let
+            $q100 =
+              record
+                .inner =
+                  record
+                    .v =
+                      9i32
+                    .w =
+                      "nine"
+          in
+            $q100
+    record
+      .name =
+        "a nested record, into an accessor"
+      .value =
+        app
+          Case.showNested
+          let
+            $n120 =
+              record
+                .held =
+                  record
+                    .inner =
+                      record
+                        .v =
+                          9i32
+                        .w =
+                          "nine"
+                .tag =
+                  1i32
+          in
+            access .held
+              $n120
+    record
+      .name =
+        "a nested record, into a constructor"
+      .value =
+        app
+          Case.showNested
+          let
+            $n121 =
+              record
+                .inner =
+                  record
+                    .v =
+                      9i32
+                    .w =
+                      "nine"
+          in
+            $n121
+    record
+      .name =
+        "a nested record, into a lambda"
+      .value =
+        app
+          Case.showNested
+          let
+            $n125 =
+              record
+                .inner =
+                  record
+                    .v =
+                      9i32
+                    .w =
+                      "nine"
+          in
+            $n125
+

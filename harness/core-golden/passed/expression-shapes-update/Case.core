@@ -1,0 +1,2698 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Maybe
+  4 String
+
+-- typed
+  showRecord
+  showExt
+  showMaybe
+  showNested
+  setInt
+  setExtInt
+  setFn1
+  setExtFn1
+  setFn2
+  setExtFn2
+  setRecord
+  setExtRecord
+  setExt
+  setExtExt
+  setVar
+  setExtVar
+  setMaybeFn
+  setExtMaybeFn
+  setNested
+  setExtNested
+  results
+
+setExt : ({ r | a : Basics.Int, b : String.String }, { held : { r | a : Basics.Int, b : String.String }, tag : Basics.Int } -> { held : { r | a : Basics.Int, b : String.String }, tag : Basics.Int })
+setExt =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtExt : ({ r | a : Basics.Int, b : String.String }, { q | held : { r | a : Basics.Int, b : String.String } } -> { q | held : { r | a : Basics.Int, b : String.String } })
+setExtExt =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtFn1 : ((Basics.Int -> Basics.Int), { q | held : (Basics.Int -> Basics.Int) } -> { q | held : (Basics.Int -> Basics.Int) })
+setExtFn1 =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtFn2 : ((Basics.Int, Basics.Int -> Basics.Int), { q | held : (Basics.Int, Basics.Int -> Basics.Int) } -> { q | held : (Basics.Int, Basics.Int -> Basics.Int) })
+setExtFn2 =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtInt : (Basics.Int, { q | held : Basics.Int } -> { q | held : Basics.Int })
+setExtInt =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)), { q | held : Maybe.Maybe ((Basics.Int -> Basics.Int)) } -> { q | held : Maybe.Maybe ((Basics.Int -> Basics.Int)) })
+setExtMaybeFn =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtNested : ({ inner : { v : Basics.Int, w : String.String } }, { q | held : { inner : { v : Basics.Int, w : String.String } } } -> { q | held : { inner : { v : Basics.Int, w : String.String } } })
+setExtNested =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtRecord : ({ a : Basics.Int, b : String.String }, { q | held : { a : Basics.Int, b : String.String } } -> { q | held : { a : Basics.Int, b : String.String } })
+setExtRecord =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtVar : (v, { q | held : v } -> { q | held : v })
+setExtVar =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setFn1 : ((Basics.Int -> Basics.Int), { held : (Basics.Int -> Basics.Int), tag : Basics.Int } -> { held : (Basics.Int -> Basics.Int), tag : Basics.Int })
+setFn1 =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setFn2 : ((Basics.Int, Basics.Int -> Basics.Int), { held : (Basics.Int, Basics.Int -> Basics.Int), tag : Basics.Int } -> { held : (Basics.Int, Basics.Int -> Basics.Int), tag : Basics.Int })
+setFn2 =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setInt : (Basics.Int, { held : Basics.Int, tag : Basics.Int } -> { held : Basics.Int, tag : Basics.Int })
+setInt =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)), { held : Maybe.Maybe ((Basics.Int -> Basics.Int)), tag : Basics.Int } -> { held : Maybe.Maybe ((Basics.Int -> Basics.Int)), tag : Basics.Int })
+setMaybeFn =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setNested : ({ inner : { v : Basics.Int, w : String.String } }, { held : { inner : { v : Basics.Int, w : String.String } }, tag : Basics.Int } -> { held : { inner : { v : Basics.Int, w : String.String } }, tag : Basics.Int })
+setNested =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setRecord : ({ a : Basics.Int, b : String.String }, { held : { a : Basics.Int, b : String.String }, tag : Basics.Int } -> { held : { a : Basics.Int, b : String.String }, tag : Basics.Int })
+setRecord =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setVar : (v, { held : v, tag : Basics.Int } -> { held : v, tag : Basics.Int })
+setVar =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+showExt : ({ r | a : Basics.Int, b : String.String } -> String.String)
+showExt =
+  \r ->
+    let
+      $n1 =
+        let
+          $m0 =
+            prim i32_lt
+              access .a
+                r
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .a
+                      r
+              in
+                prim str_append
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .a
+                    r
+
+    in
+      let
+        $n2 =
+          prim str_append
+            " "
+            access .b
+              r
+      in
+        prim str_append
+          $n1
+          $n2
+
+showMaybe : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> String.String)
+showMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 f) ->
+            let
+              $n0 =
+                app
+                  f
+                  3i32
+            in
+              let
+                $m0 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        app
+                          String.intDigits
+                          $n0
+                    in
+                      prim str_append
+                        "-"
+                        $n1
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n0
+
+
+      Maybe.Nothing#1 ->
+        "nothing"
+
+
+showNested : ({ inner : { v : Basics.Int, w : String.String } } -> String.String)
+showNested =
+  \n ->
+    let
+      $n1 =
+        let
+          $m0 =
+            prim i32_lt
+              access .v
+                access .inner
+                  n
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .v
+                      access .inner
+                        n
+              in
+                prim str_append
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .v
+                    access .inner
+                      n
+
+    in
+      let
+        $n2 =
+          prim str_append
+            " "
+            access .w
+              access .inner
+                n
+      in
+        prim str_append
+          $n1
+          $n2
+
+showRecord : ({ a : Basics.Int, b : String.String } -> String.String)
+showRecord =
+  \r ->
+    let
+      $n1 =
+        let
+          $m0 =
+            prim i32_lt
+              access .a
+                r
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n0 =
+                  app
+                    String.intDigits
+                    access .a
+                      r
+              in
+                prim str_append
+                  "-"
+                  $n0
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  access .a
+                    r
+
+    in
+      let
+        $n2 =
+          prim str_append
+            " "
+            access .b
+              r
+      in
+        prim str_append
+          $n1
+          $n2
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, in a function"
+      .value =
+        let
+          $n1 =
+            access .held
+              let
+                $n0 =
+                  record
+                    .held =
+                      7i32
+                    .tag =
+                      1i32
+              in
+                update
+                  $n0
+                  .held =
+                    42i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n1
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      String.intDigits
+                      $n1
+                in
+                  prim str_append
+                    "-"
+                    $n2
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n1
+
+    record
+      .name =
+        "Int, in a lambda"
+      .value =
+        let
+          $n4 =
+            access .held
+              let
+                $n3 =
+                  record
+                    .held =
+                      7i32
+                    .tag =
+                      1i32
+              in
+                update
+                  $n3
+                  .held =
+                    42i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+    record
+      .name =
+        "Int, of an extensible record"
+      .value =
+        let
+          $n7 =
+            access .held
+              let
+                $n6 =
+                  record
+                    .held =
+                      7i32
+                    .more =
+                      "more"
+                    .tag =
+                      1i32
+              in
+                update
+                  $n6
+                  .held =
+                    42i32
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n7
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n8 =
+                    app
+                      String.intDigits
+                      $n7
+                in
+                  prim str_append
+                    "-"
+                    $n8
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n7
+
+    record
+      .name =
+        "Int, mapped"
+      .value =
+        let
+          $n9 =
+            app
+              Case.setInt
+              42i32
+          $n10 =
+            array
+              record
+                .held =
+                  7i32
+                .tag =
+                  1i32
+          $n11 =
+            prim arr_length
+              $n10
+          $n12 =
+            app
+              Array.mapHelp
+              $n9
+              $n10
+              0i32
+              $n11
+              prim tr_new
+                $n11
+          $n13 =
+            prim tr_to_array
+              $n12
+          $n14 =
+            prim arr_length
+              $n13
+          $n15 =
+            app
+              Array.mapHelp
+              \h ->
+                access .held
+                  h
+              $n13
+              0i32
+              $n14
+              prim tr_new
+                $n14
+          $n16 =
+            prim tr_to_array
+              $n15
+          $n17 =
+            prim arr_length
+              $n16
+          $n21 =
+            let
+              $m3 =
+                prim i32_lt
+                  0i32
+                  $n17
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  let
+                    $n20 =
+                      prim arr_get
+                        $n16
+                        0i32
+                  in
+                    $n20
+                Basics.False#1 ->
+                  7i32
+
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n21
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n22 =
+                    app
+                      String.intDigits
+                      $n21
+                in
+                  prim str_append
+                    "-"
+                    $n22
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n21
+
+    record
+      .name =
+        "Int, piped"
+      .value =
+        let
+          $n24 =
+            access .held
+              let
+                $n23 =
+                  record
+                    .held =
+                      7i32
+                    .tag =
+                      1i32
+              in
+                update
+                  $n23
+                  .held =
+                    42i32
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n24
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n25 =
+                    app
+                      String.intDigits
+                      $n24
+                in
+                  prim str_append
+                    "-"
+                    $n25
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n24
+
+    record
+      .name =
+        "a function of one argument, in a function"
+      .value =
+        let
+          $n28 =
+            app
+              access .held
+                let
+                  $n27 =
+                    record
+                      .held =
+                        \x ->
+                          x
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n27
+                    .held =
+                      \x ->
+                        let
+                          $n26 =
+                            prim i32_mul
+                              x
+                              2i32
+                        in
+                          prim i32_add
+                            $n26
+                            1i32
+              3i32
+        in
+          let
+            $m6 =
+              prim i32_lt
+                $n28
+                0i32
+          in
+            case
+              $m6
+            of
+              Basics.True#0 ->
+                let
+                  $n29 =
+                    app
+                      String.intDigits
+                      $n28
+                in
+                  prim str_append
+                    "-"
+                    $n29
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n28
+
+    record
+      .name =
+        "a function of one argument, in a lambda"
+      .value =
+        let
+          $n34 =
+            app
+              access .held
+                let
+                  $n31 =
+                    record
+                      .held =
+                        \x ->
+                          x
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n31
+                    .held =
+                      \$n32 ->
+                        let
+                          $n33 =
+                            prim i32_mul
+                              $n32
+                              2i32
+                        in
+                          prim i32_add
+                            $n33
+                            1i32
+              3i32
+        in
+          let
+            $m7 =
+              prim i32_lt
+                $n34
+                0i32
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                let
+                  $n35 =
+                    app
+                      String.intDigits
+                      $n34
+                in
+                  prim str_append
+                    "-"
+                    $n35
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n34
+
+    record
+      .name =
+        "a function of one argument, of an extensible record"
+      .value =
+        let
+          $n38 =
+            app
+              access .held
+                let
+                  $n37 =
+                    record
+                      .held =
+                        \x ->
+                          x
+                      .more =
+                        "more"
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n37
+                    .held =
+                      \x ->
+                        let
+                          $n36 =
+                            prim i32_mul
+                              x
+                              2i32
+                        in
+                          prim i32_add
+                            $n36
+                            1i32
+              3i32
+        in
+          let
+            $m8 =
+              prim i32_lt
+                $n38
+                0i32
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                let
+                  $n39 =
+                    app
+                      String.intDigits
+                      $n38
+                in
+                  prim str_append
+                    "-"
+                    $n39
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n38
+
+    record
+      .name =
+        "a function of one argument, mapped"
+      .value =
+        let
+          $n50 =
+            app
+              Maybe.withDefault
+              \x ->
+                x
+              let
+                $n41 =
+                  app
+                    Case.setFn1
+                    \x ->
+                      let
+                        $n40 =
+                          prim i32_mul
+                            x
+                            2i32
+                      in
+                        prim i32_add
+                          $n40
+                          1i32
+                $n42 =
+                  array
+                    record
+                      .held =
+                        \x ->
+                          x
+                      .tag =
+                        1i32
+                $n43 =
+                  prim arr_length
+                    $n42
+                $n44 =
+                  app
+                    Array.mapHelp
+                    $n41
+                    $n42
+                    0i32
+                    $n43
+                    prim tr_new
+                      $n43
+                $n45 =
+                  prim tr_to_array
+                    $n44
+                $n46 =
+                  prim arr_length
+                    $n45
+                $n47 =
+                  app
+                    Array.mapHelp
+                    \h ->
+                      access .held
+                        h
+                    $n45
+                    0i32
+                    $n46
+                    prim tr_new
+                      $n46
+                $n48 =
+                  prim tr_to_array
+                    $n47
+              in
+                let
+                  $n49 =
+                    prim arr_length
+                      $n48
+                in
+                  let
+                    $m9 =
+                      prim i32_lt
+                        0i32
+                        $n49
+                  in
+                    case
+                      $m9
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim arr_get
+                            $n48
+                            0i32
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+              3i32
+        in
+          let
+            $m10 =
+              prim i32_lt
+                $n50
+                0i32
+          in
+            case
+              $m10
+            of
+              Basics.True#0 ->
+                let
+                  $n51 =
+                    app
+                      String.intDigits
+                      $n50
+                in
+                  prim str_append
+                    "-"
+                    $n51
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n50
+
+    record
+      .name =
+        "a function of one argument, piped"
+      .value =
+        let
+          $n54 =
+            app
+              access .held
+                let
+                  $n53 =
+                    record
+                      .held =
+                        \x ->
+                          x
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n53
+                    .held =
+                      \x ->
+                        let
+                          $n52 =
+                            prim i32_mul
+                              x
+                              2i32
+                        in
+                          prim i32_add
+                            $n52
+                            1i32
+              3i32
+        in
+          let
+            $m11 =
+              prim i32_lt
+                $n54
+                0i32
+          in
+            case
+              $m11
+            of
+              Basics.True#0 ->
+                let
+                  $n55 =
+                    app
+                      String.intDigits
+                      $n54
+                in
+                  prim str_append
+                    "-"
+                    $n55
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n54
+
+    record
+      .name =
+        "a function of two, in a function"
+      .value =
+        let
+          $n58 =
+            app
+              access .held
+                let
+                  $n57 =
+                    record
+                      .held =
+                        \x, y ->
+                          x
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n57
+                    .held =
+                      \x, y ->
+                        let
+                          $n56 =
+                            prim i32_mul
+                              x
+                              10i32
+                        in
+                          prim i32_add
+                            $n56
+                            y
+              3i32
+              4i32
+        in
+          let
+            $m12 =
+              prim i32_lt
+                $n58
+                0i32
+          in
+            case
+              $m12
+            of
+              Basics.True#0 ->
+                let
+                  $n59 =
+                    app
+                      String.intDigits
+                      $n58
+                in
+                  prim str_append
+                    "-"
+                    $n59
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n58
+
+    record
+      .name =
+        "a function of two, in a lambda"
+      .value =
+        let
+          $n65 =
+            app
+              access .held
+                let
+                  $n61 =
+                    record
+                      .held =
+                        \x, y ->
+                          x
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n61
+                    .held =
+                      \$n62, $n63 ->
+                        let
+                          $n64 =
+                            prim i32_mul
+                              $n62
+                              10i32
+                        in
+                          prim i32_add
+                            $n64
+                            $n63
+              3i32
+              4i32
+        in
+          let
+            $m13 =
+              prim i32_lt
+                $n65
+                0i32
+          in
+            case
+              $m13
+            of
+              Basics.True#0 ->
+                let
+                  $n66 =
+                    app
+                      String.intDigits
+                      $n65
+                in
+                  prim str_append
+                    "-"
+                    $n66
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n65
+
+    record
+      .name =
+        "a function of two, of an extensible record"
+      .value =
+        let
+          $n69 =
+            app
+              access .held
+                let
+                  $n68 =
+                    record
+                      .held =
+                        \x, y ->
+                          x
+                      .more =
+                        "more"
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n68
+                    .held =
+                      \x, y ->
+                        let
+                          $n67 =
+                            prim i32_mul
+                              x
+                              10i32
+                        in
+                          prim i32_add
+                            $n67
+                            y
+              3i32
+              4i32
+        in
+          let
+            $m14 =
+              prim i32_lt
+                $n69
+                0i32
+          in
+            case
+              $m14
+            of
+              Basics.True#0 ->
+                let
+                  $n70 =
+                    app
+                      String.intDigits
+                      $n69
+                in
+                  prim str_append
+                    "-"
+                    $n70
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n69
+
+    record
+      .name =
+        "a function of two, mapped"
+      .value =
+        let
+          $n81 =
+            app
+              Maybe.withDefault
+              \x, y ->
+                x
+              let
+                $n72 =
+                  app
+                    Case.setFn2
+                    \x, y ->
+                      let
+                        $n71 =
+                          prim i32_mul
+                            x
+                            10i32
+                      in
+                        prim i32_add
+                          $n71
+                          y
+                $n73 =
+                  array
+                    record
+                      .held =
+                        \x, y ->
+                          x
+                      .tag =
+                        1i32
+                $n74 =
+                  prim arr_length
+                    $n73
+                $n75 =
+                  app
+                    Array.mapHelp
+                    $n72
+                    $n73
+                    0i32
+                    $n74
+                    prim tr_new
+                      $n74
+                $n76 =
+                  prim tr_to_array
+                    $n75
+                $n77 =
+                  prim arr_length
+                    $n76
+                $n78 =
+                  app
+                    Array.mapHelp
+                    \h ->
+                      access .held
+                        h
+                    $n76
+                    0i32
+                    $n77
+                    prim tr_new
+                      $n77
+                $n79 =
+                  prim tr_to_array
+                    $n78
+              in
+                let
+                  $n80 =
+                    prim arr_length
+                      $n79
+                in
+                  let
+                    $m15 =
+                      prim i32_lt
+                        0i32
+                        $n80
+                  in
+                    case
+                      $m15
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim arr_get
+                            $n79
+                            0i32
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+              3i32
+              4i32
+        in
+          let
+            $m16 =
+              prim i32_lt
+                $n81
+                0i32
+          in
+            case
+              $m16
+            of
+              Basics.True#0 ->
+                let
+                  $n82 =
+                    app
+                      String.intDigits
+                      $n81
+                in
+                  prim str_append
+                    "-"
+                    $n82
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n81
+
+    record
+      .name =
+        "a function of two, piped"
+      .value =
+        let
+          $n85 =
+            app
+              access .held
+                let
+                  $n84 =
+                    record
+                      .held =
+                        \x, y ->
+                          x
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n84
+                    .held =
+                      \x, y ->
+                        let
+                          $n83 =
+                            prim i32_mul
+                              x
+                              10i32
+                        in
+                          prim i32_add
+                            $n83
+                            y
+              3i32
+              4i32
+        in
+          let
+            $m17 =
+              prim i32_lt
+                $n85
+                0i32
+          in
+            case
+              $m17
+            of
+              Basics.True#0 ->
+                let
+                  $n86 =
+                    app
+                      String.intDigits
+                      $n85
+                in
+                  prim str_append
+                    "-"
+                    $n86
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n85
+
+    record
+      .name =
+        "a record, in a function"
+      .value =
+        app
+          Case.showRecord
+          access .held
+            let
+              $n87 =
+                record
+                  .a =
+                    5i32
+                  .b =
+                    "five"
+            in
+              let
+                $n88 =
+                  record
+                    .held =
+                      record
+                        .a =
+                          0i32
+                        .b =
+                          ""
+                    .tag =
+                      1i32
+              in
+                update
+                  $n88
+                  .held =
+                    $n87
+    record
+      .name =
+        "a record, in a lambda"
+      .value =
+        app
+          Case.showRecord
+          access .held
+            let
+              $n89 =
+                record
+                  .held =
+                    record
+                      .a =
+                        0i32
+                      .b =
+                        ""
+                  .tag =
+                    1i32
+            in
+              update
+                $n89
+                .held =
+                  record
+                    .a =
+                      5i32
+                    .b =
+                      "five"
+    record
+      .name =
+        "a record, of an extensible record"
+      .value =
+        app
+          Case.showRecord
+          access .held
+            let
+              $n90 =
+                record
+                  .a =
+                    5i32
+                  .b =
+                    "five"
+            in
+              let
+                $n91 =
+                  record
+                    .held =
+                      record
+                        .a =
+                          0i32
+                        .b =
+                          ""
+                    .more =
+                      "more"
+                    .tag =
+                      1i32
+              in
+                update
+                  $n91
+                  .held =
+                    $n90
+    record
+      .name =
+        "a record, mapped"
+      .value =
+        app
+          Case.showRecord
+          let
+            $n92 =
+              app
+                Case.setRecord
+                record
+                  .a =
+                    5i32
+                  .b =
+                    "five"
+            $n93 =
+              array
+                record
+                  .held =
+                    record
+                      .a =
+                        0i32
+                      .b =
+                        ""
+                  .tag =
+                    1i32
+            $n94 =
+              prim arr_length
+                $n93
+            $n95 =
+              app
+                Array.mapHelp
+                $n92
+                $n93
+                0i32
+                $n94
+                prim tr_new
+                  $n94
+            $n96 =
+              prim tr_to_array
+                $n95
+            $n97 =
+              prim arr_length
+                $n96
+            $n98 =
+              app
+                Array.mapHelp
+                \h ->
+                  access .held
+                    h
+                $n96
+                0i32
+                $n97
+                prim tr_new
+                  $n97
+            $n99 =
+              prim tr_to_array
+                $n98
+          in
+            let
+              $n100 =
+                prim arr_length
+                  $n99
+            in
+              let
+                $m18 =
+                  prim i32_lt
+                    0i32
+                    $n100
+              in
+                case
+                  $m18
+                of
+                  Basics.True#0 ->
+                    let
+                      $n104 =
+                        prim arr_get
+                          $n99
+                          0i32
+                    in
+                      $n104
+                  Basics.False#1 ->
+                    let
+                      $n101 =
+                        record
+                          .a =
+                            0i32
+                          .b =
+                            ""
+                    in
+                      $n101
+
+    record
+      .name =
+        "a record, piped"
+      .value =
+        app
+          Case.showRecord
+          access .held
+            let
+              $q97 =
+                record
+                  .held =
+                    record
+                      .a =
+                        0i32
+                      .b =
+                        ""
+                  .tag =
+                    1i32
+            in
+              let
+                $n105 =
+                  record
+                    .a =
+                      5i32
+                    .b =
+                      "five"
+              in
+                update
+                  $q97
+                  .held =
+                    $n105
+    record
+      .name =
+        "an extensible record, in a function"
+      .value =
+        app
+          Case.showExt
+          access .held
+            let
+              $n106 =
+                record
+                  .a =
+                    6i32
+                  .b =
+                    "six"
+                  .c =
+                    Basics.True#0
+            in
+              let
+                $n107 =
+                  record
+                    .held =
+                      record
+                        .a =
+                          0i32
+                        .b =
+                          ""
+                        .c =
+                          Basics.False#1
+                    .tag =
+                      1i32
+              in
+                update
+                  $n107
+                  .held =
+                    $n106
+    record
+      .name =
+        "an extensible record, in a lambda"
+      .value =
+        app
+          Case.showExt
+          access .held
+            let
+              $n108 =
+                record
+                  .held =
+                    record
+                      .a =
+                        0i32
+                      .b =
+                        ""
+                      .c =
+                        Basics.False#1
+                  .tag =
+                    1i32
+            in
+              update
+                $n108
+                .held =
+                  record
+                    .a =
+                      6i32
+                    .b =
+                      "six"
+                    .c =
+                      Basics.True#0
+    record
+      .name =
+        "an extensible record, of an extensible record"
+      .value =
+        app
+          Case.showExt
+          access .held
+            let
+              $n109 =
+                record
+                  .a =
+                    6i32
+                  .b =
+                    "six"
+                  .c =
+                    Basics.True#0
+            in
+              let
+                $n110 =
+                  record
+                    .held =
+                      record
+                        .a =
+                          0i32
+                        .b =
+                          ""
+                        .c =
+                          Basics.False#1
+                    .more =
+                      "more"
+                    .tag =
+                      1i32
+              in
+                update
+                  $n110
+                  .held =
+                    $n109
+    record
+      .name =
+        "an extensible record, mapped"
+      .value =
+        app
+          Case.showExt
+          let
+            $n111 =
+              app
+                Case.setExt
+                record
+                  .a =
+                    6i32
+                  .b =
+                    "six"
+                  .c =
+                    Basics.True#0
+            $n112 =
+              array
+                record
+                  .held =
+                    record
+                      .a =
+                        0i32
+                      .b =
+                        ""
+                      .c =
+                        Basics.False#1
+                  .tag =
+                    1i32
+            $n113 =
+              prim arr_length
+                $n112
+            $n114 =
+              app
+                Array.mapHelp
+                $n111
+                $n112
+                0i32
+                $n113
+                prim tr_new
+                  $n113
+            $n115 =
+              prim tr_to_array
+                $n114
+            $n116 =
+              prim arr_length
+                $n115
+            $n117 =
+              app
+                Array.mapHelp
+                \h ->
+                  access .held
+                    h
+                $n115
+                0i32
+                $n116
+                prim tr_new
+                  $n116
+            $n118 =
+              prim tr_to_array
+                $n117
+          in
+            let
+              $n119 =
+                prim arr_length
+                  $n118
+            in
+              let
+                $m19 =
+                  prim i32_lt
+                    0i32
+                    $n119
+              in
+                case
+                  $m19
+                of
+                  Basics.True#0 ->
+                    let
+                      $n123 =
+                        prim arr_get
+                          $n118
+                          0i32
+                    in
+                      $n123
+                  Basics.False#1 ->
+                    let
+                      $n120 =
+                        record
+                          .a =
+                            0i32
+                          .b =
+                            ""
+                          .c =
+                            Basics.False#1
+                    in
+                      $n120
+
+    record
+      .name =
+        "an extensible record, piped"
+      .value =
+        app
+          Case.showExt
+          access .held
+            let
+              $q98 =
+                record
+                  .held =
+                    record
+                      .a =
+                        0i32
+                      .b =
+                        ""
+                      .c =
+                        Basics.False#1
+                  .tag =
+                    1i32
+            in
+              let
+                $n124 =
+                  record
+                    .a =
+                      6i32
+                    .b =
+                      "six"
+                    .c =
+                      Basics.True#0
+              in
+                update
+                  $q98
+                  .held =
+                    $n124
+    record
+      .name =
+        "a type variable, in a function"
+      .value =
+        let
+          $n126 =
+            access .held
+              let
+                $n125 =
+                  record
+                    .held =
+                      7i32
+                    .tag =
+                      1i32
+              in
+                update
+                  $n125
+                  .held =
+                    42i32
+        in
+          let
+            $m20 =
+              prim i32_lt
+                $n126
+                0i32
+          in
+            case
+              $m20
+            of
+              Basics.True#0 ->
+                let
+                  $n127 =
+                    app
+                      String.intDigits
+                      $n126
+                in
+                  prim str_append
+                    "-"
+                    $n127
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n126
+
+    record
+      .name =
+        "a type variable, in a lambda"
+      .value =
+        let
+          $n129 =
+            access .held
+              let
+                $n128 =
+                  record
+                    .held =
+                      7i32
+                    .tag =
+                      1i32
+              in
+                update
+                  $n128
+                  .held =
+                    42i32
+        in
+          let
+            $m21 =
+              prim i32_lt
+                $n129
+                0i32
+          in
+            case
+              $m21
+            of
+              Basics.True#0 ->
+                let
+                  $n130 =
+                    app
+                      String.intDigits
+                      $n129
+                in
+                  prim str_append
+                    "-"
+                    $n130
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n129
+
+    record
+      .name =
+        "a type variable, of an extensible record"
+      .value =
+        let
+          $n132 =
+            access .held
+              let
+                $n131 =
+                  record
+                    .held =
+                      7i32
+                    .more =
+                      "more"
+                    .tag =
+                      1i32
+              in
+                update
+                  $n131
+                  .held =
+                    42i32
+        in
+          let
+            $m22 =
+              prim i32_lt
+                $n132
+                0i32
+          in
+            case
+              $m22
+            of
+              Basics.True#0 ->
+                let
+                  $n133 =
+                    app
+                      String.intDigits
+                      $n132
+                in
+                  prim str_append
+                    "-"
+                    $n133
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n132
+
+    record
+      .name =
+        "a type variable, mapped"
+      .value =
+        let
+          $n134 =
+            app
+              Case.setVar
+              42i32
+          $n135 =
+            array
+              record
+                .held =
+                  7i32
+                .tag =
+                  1i32
+          $n136 =
+            prim arr_length
+              $n135
+          $n137 =
+            app
+              Array.mapHelp
+              $n134
+              $n135
+              0i32
+              $n136
+              prim tr_new
+                $n136
+          $n138 =
+            prim tr_to_array
+              $n137
+          $n139 =
+            prim arr_length
+              $n138
+          $n140 =
+            app
+              Array.mapHelp
+              \h ->
+                access .held
+                  h
+              $n138
+              0i32
+              $n139
+              prim tr_new
+                $n139
+          $n141 =
+            prim tr_to_array
+              $n140
+          $n142 =
+            prim arr_length
+              $n141
+          $n146 =
+            let
+              $m23 =
+                prim i32_lt
+                  0i32
+                  $n142
+            in
+              case
+                $m23
+              of
+                Basics.True#0 ->
+                  let
+                    $n145 =
+                      prim arr_get
+                        $n141
+                        0i32
+                  in
+                    $n145
+                Basics.False#1 ->
+                  7i32
+
+        in
+          let
+            $m24 =
+              prim i32_lt
+                $n146
+                0i32
+          in
+            case
+              $m24
+            of
+              Basics.True#0 ->
+                let
+                  $n147 =
+                    app
+                      String.intDigits
+                      $n146
+                in
+                  prim str_append
+                    "-"
+                    $n147
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n146
+
+    record
+      .name =
+        "a type variable, piped"
+      .value =
+        let
+          $n149 =
+            access .held
+              let
+                $n148 =
+                  record
+                    .held =
+                      7i32
+                    .tag =
+                      1i32
+              in
+                update
+                  $n148
+                  .held =
+                    42i32
+        in
+          let
+            $m25 =
+              prim i32_lt
+                $n149
+                0i32
+          in
+            case
+              $m25
+            of
+              Basics.True#0 ->
+                let
+                  $n150 =
+                    app
+                      String.intDigits
+                      $n149
+                in
+                  prim str_append
+                    "-"
+                    $n150
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n149
+
+    record
+      .name =
+        "Maybe of a function, in a function"
+      .value =
+        let
+          $m27 =
+            access .held
+              let
+                $n151 =
+                  Maybe.Just#0
+                    \x ->
+                      prim i32_sub
+                        x
+                        1i32
+              in
+                let
+                  $n152 =
+                    record
+                      .held =
+                        Maybe.Nothing#1
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n152
+                    .held =
+                      $n151
+        in
+          case
+            $m27
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m27
+              of
+                (Maybe.Just#0 $n154) ->
+                  let
+                    $n155 =
+                      app
+                        $n154
+                        3i32
+                  in
+                    let
+                      $m26 =
+                        prim i32_lt
+                          $n155
+                          0i32
+                    in
+                      case
+                        $m26
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n156 =
+                              app
+                                String.intDigits
+                                $n155
+                          in
+                            prim str_append
+                              "-"
+                              $n156
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n155
+
+
+            Maybe.Nothing#1 ->
+              "nothing"
+
+    record
+      .name =
+        "Maybe of a function, in a lambda"
+      .value =
+        let
+          $m29 =
+            access .held
+              let
+                $n157 =
+                  record
+                    .held =
+                      Maybe.Nothing#1
+                    .tag =
+                      1i32
+              in
+                update
+                  $n157
+                  .held =
+                    Maybe.Just#0
+                      \$n158 ->
+                        prim i32_sub
+                          $n158
+                          1i32
+        in
+          case
+            $m29
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m29
+              of
+                (Maybe.Just#0 $n160) ->
+                  let
+                    $n161 =
+                      app
+                        $n160
+                        3i32
+                  in
+                    let
+                      $m28 =
+                        prim i32_lt
+                          $n161
+                          0i32
+                    in
+                      case
+                        $m28
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n162 =
+                              app
+                                String.intDigits
+                                $n161
+                          in
+                            prim str_append
+                              "-"
+                              $n162
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n161
+
+
+            Maybe.Nothing#1 ->
+              "nothing"
+
+    record
+      .name =
+        "Maybe of a function, of an extensible record"
+      .value =
+        let
+          $m31 =
+            access .held
+              let
+                $n163 =
+                  Maybe.Just#0
+                    \x ->
+                      prim i32_sub
+                        x
+                        1i32
+              in
+                let
+                  $n164 =
+                    record
+                      .held =
+                        Maybe.Nothing#1
+                      .more =
+                        "more"
+                      .tag =
+                        1i32
+                in
+                  update
+                    $n164
+                    .held =
+                      $n163
+        in
+          case
+            $m31
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m31
+              of
+                (Maybe.Just#0 $n166) ->
+                  let
+                    $n167 =
+                      app
+                        $n166
+                        3i32
+                  in
+                    let
+                      $m30 =
+                        prim i32_lt
+                          $n167
+                          0i32
+                    in
+                      case
+                        $m30
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n168 =
+                              app
+                                String.intDigits
+                                $n167
+                          in
+                            prim str_append
+                              "-"
+                              $n168
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n167
+
+
+            Maybe.Nothing#1 ->
+              "nothing"
+
+    record
+      .name =
+        "Maybe of a function, mapped"
+      .value =
+        let
+          $n169 =
+            app
+              Case.setMaybeFn
+              Maybe.Just#0
+                \x ->
+                  prim i32_sub
+                    x
+                    1i32
+          $n170 =
+            array
+              record
+                .held =
+                  Maybe.Nothing#1
+                .tag =
+                  1i32
+          $n171 =
+            prim arr_length
+              $n170
+          $n172 =
+            app
+              Array.mapHelp
+              $n169
+              $n170
+              0i32
+              $n171
+              prim tr_new
+                $n171
+          $n173 =
+            prim tr_to_array
+              $n172
+          $n174 =
+            prim arr_length
+              $n173
+          $n175 =
+            app
+              Array.mapHelp
+              \h ->
+                access .held
+                  h
+              $n173
+              0i32
+              $n174
+              prim tr_new
+                $n174
+          $n176 =
+            prim tr_to_array
+              $n175
+        in
+          let
+            $n177 =
+              prim arr_length
+                $n176
+          in
+            let
+              $m34 =
+                let
+                  $m32 =
+                    prim i32_lt
+                      0i32
+                      $n177
+                in
+                  case
+                    $m32
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n180 =
+                          prim arr_get
+                            $n176
+                            0i32
+                      in
+                        $n180
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
+
+            in
+              case
+                $m34
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $m34
+                  of
+                    (Maybe.Just#0 $n182) ->
+                      let
+                        $n183 =
+                          app
+                            $n182
+                            3i32
+                      in
+                        let
+                          $m33 =
+                            prim i32_lt
+                              $n183
+                              0i32
+                        in
+                          case
+                            $m33
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n184 =
+                                  app
+                                    String.intDigits
+                                    $n183
+                              in
+                                prim str_append
+                                  "-"
+                                  $n184
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  $n183
+
+
+                Maybe.Nothing#1 ->
+                  "nothing"
+
+    record
+      .name =
+        "Maybe of a function, piped"
+      .value =
+        let
+          $m36 =
+            access .held
+              let
+                $q99 =
+                  record
+                    .held =
+                      Maybe.Nothing#1
+                    .tag =
+                      1i32
+              in
+                let
+                  $n185 =
+                    Maybe.Just#0
+                      \x ->
+                        prim i32_sub
+                          x
+                          1i32
+                in
+                  update
+                    $q99
+                    .held =
+                      $n185
+        in
+          case
+            $m36
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m36
+              of
+                (Maybe.Just#0 $n187) ->
+                  let
+                    $n188 =
+                      app
+                        $n187
+                        3i32
+                  in
+                    let
+                      $m35 =
+                        prim i32_lt
+                          $n188
+                          0i32
+                    in
+                      case
+                        $m35
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n189 =
+                              app
+                                String.intDigits
+                                $n188
+                          in
+                            prim str_append
+                              "-"
+                              $n189
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n188
+
+
+            Maybe.Nothing#1 ->
+              "nothing"
+
+    record
+      .name =
+        "a nested record, in a function"
+      .value =
+        app
+          Case.showNested
+          access .held
+            let
+              $n190 =
+                record
+                  .inner =
+                    record
+                      .v =
+                        9i32
+                      .w =
+                        "nine"
+            in
+              let
+                $n191 =
+                  record
+                    .held =
+                      record
+                        .inner =
+                          record
+                            .v =
+                              0i32
+                            .w =
+                              ""
+                    .tag =
+                      1i32
+              in
+                update
+                  $n191
+                  .held =
+                    $n190
+    record
+      .name =
+        "a nested record, in a lambda"
+      .value =
+        app
+          Case.showNested
+          access .held
+            let
+              $n192 =
+                record
+                  .held =
+                    record
+                      .inner =
+                        record
+                          .v =
+                            0i32
+                          .w =
+                            ""
+                  .tag =
+                    1i32
+            in
+              update
+                $n192
+                .held =
+                  record
+                    .inner =
+                      record
+                        .v =
+                          9i32
+                        .w =
+                          "nine"
+    record
+      .name =
+        "a nested record, of an extensible record"
+      .value =
+        app
+          Case.showNested
+          access .held
+            let
+              $n193 =
+                record
+                  .inner =
+                    record
+                      .v =
+                        9i32
+                      .w =
+                        "nine"
+            in
+              let
+                $n194 =
+                  record
+                    .held =
+                      record
+                        .inner =
+                          record
+                            .v =
+                              0i32
+                            .w =
+                              ""
+                    .more =
+                      "more"
+                    .tag =
+                      1i32
+              in
+                update
+                  $n194
+                  .held =
+                    $n193
+    record
+      .name =
+        "a nested record, mapped"
+      .value =
+        app
+          Case.showNested
+          let
+            $n195 =
+              app
+                Case.setNested
+                record
+                  .inner =
+                    record
+                      .v =
+                        9i32
+                      .w =
+                        "nine"
+            $n196 =
+              array
+                record
+                  .held =
+                    record
+                      .inner =
+                        record
+                          .v =
+                            0i32
+                          .w =
+                            ""
+                  .tag =
+                    1i32
+            $n197 =
+              prim arr_length
+                $n196
+            $n198 =
+              app
+                Array.mapHelp
+                $n195
+                $n196
+                0i32
+                $n197
+                prim tr_new
+                  $n197
+            $n199 =
+              prim tr_to_array
+                $n198
+            $n200 =
+              prim arr_length
+                $n199
+            $n201 =
+              app
+                Array.mapHelp
+                \h ->
+                  access .held
+                    h
+                $n199
+                0i32
+                $n200
+                prim tr_new
+                  $n200
+            $n202 =
+              prim tr_to_array
+                $n201
+          in
+            let
+              $n203 =
+                prim arr_length
+                  $n202
+            in
+              let
+                $m37 =
+                  prim i32_lt
+                    0i32
+                    $n203
+              in
+                case
+                  $m37
+                of
+                  Basics.True#0 ->
+                    let
+                      $n207 =
+                        prim arr_get
+                          $n202
+                          0i32
+                    in
+                      $n207
+                  Basics.False#1 ->
+                    let
+                      $n204 =
+                        record
+                          .inner =
+                            record
+                              .v =
+                                0i32
+                              .w =
+                                ""
+                    in
+                      $n204
+
+    record
+      .name =
+        "a nested record, piped"
+      .value =
+        app
+          Case.showNested
+          access .held
+            let
+              $q100 =
+                record
+                  .held =
+                    record
+                      .inner =
+                        record
+                          .v =
+                            0i32
+                          .w =
+                            ""
+                  .tag =
+                    1i32
+            in
+              let
+                $n208 =
+                  record
+                    .inner =
+                      record
+                        .v =
+                          9i32
+                        .w =
+                          "nine"
+              in
+                update
+                  $q100
+                  .held =
+                    $n208
+

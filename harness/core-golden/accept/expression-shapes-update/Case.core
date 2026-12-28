@@ -1,0 +1,1286 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+-- typed
+  showRecord
+  showExt
+  showMaybe
+  showNested
+  setInt
+  setExtInt
+  setFn1
+  setExtFn1
+  setFn2
+  setExtFn2
+  setRecord
+  setExtRecord
+  setExt
+  setExtExt
+  setVar
+  setExtVar
+  setMaybeFn
+  setExtMaybeFn
+  setNested
+  setExtNested
+  results
+
+setExt : ({ r | a : Basics.Int, b : String.String }, { held : { r | a : Basics.Int, b : String.String }, tag : Basics.Int } -> { held : { r | a : Basics.Int, b : String.String }, tag : Basics.Int })
+setExt =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtExt : ({ r | a : Basics.Int, b : String.String }, { q | held : { r | a : Basics.Int, b : String.String } } -> { q | held : { r | a : Basics.Int, b : String.String } })
+setExtExt =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtFn1 : ((Basics.Int -> Basics.Int), { q | held : (Basics.Int -> Basics.Int) } -> { q | held : (Basics.Int -> Basics.Int) })
+setExtFn1 =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtFn2 : ((Basics.Int, Basics.Int -> Basics.Int), { q | held : (Basics.Int, Basics.Int -> Basics.Int) } -> { q | held : (Basics.Int, Basics.Int -> Basics.Int) })
+setExtFn2 =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtInt : (Basics.Int, { q | held : Basics.Int } -> { q | held : Basics.Int })
+setExtInt =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)), { q | held : Maybe.Maybe ((Basics.Int -> Basics.Int)) } -> { q | held : Maybe.Maybe ((Basics.Int -> Basics.Int)) })
+setExtMaybeFn =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtNested : ({ inner : { v : Basics.Int, w : String.String } }, { q | held : { inner : { v : Basics.Int, w : String.String } } } -> { q | held : { inner : { v : Basics.Int, w : String.String } } })
+setExtNested =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtRecord : ({ a : Basics.Int, b : String.String }, { q | held : { a : Basics.Int, b : String.String } } -> { q | held : { a : Basics.Int, b : String.String } })
+setExtRecord =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setExtVar : (v, { q | held : v } -> { q | held : v })
+setExtVar =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setFn1 : ((Basics.Int -> Basics.Int), { held : (Basics.Int -> Basics.Int), tag : Basics.Int } -> { held : (Basics.Int -> Basics.Int), tag : Basics.Int })
+setFn1 =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setFn2 : ((Basics.Int, Basics.Int -> Basics.Int), { held : (Basics.Int, Basics.Int -> Basics.Int), tag : Basics.Int } -> { held : (Basics.Int, Basics.Int -> Basics.Int), tag : Basics.Int })
+setFn2 =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setInt : (Basics.Int, { held : Basics.Int, tag : Basics.Int } -> { held : Basics.Int, tag : Basics.Int })
+setInt =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setMaybeFn : (Maybe.Maybe ((Basics.Int -> Basics.Int)), { held : Maybe.Maybe ((Basics.Int -> Basics.Int)), tag : Basics.Int } -> { held : Maybe.Maybe ((Basics.Int -> Basics.Int)), tag : Basics.Int })
+setMaybeFn =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setNested : ({ inner : { v : Basics.Int, w : String.String } }, { held : { inner : { v : Basics.Int, w : String.String } }, tag : Basics.Int } -> { held : { inner : { v : Basics.Int, w : String.String } }, tag : Basics.Int })
+setNested =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setRecord : ({ a : Basics.Int, b : String.String }, { held : { a : Basics.Int, b : String.String }, tag : Basics.Int } -> { held : { a : Basics.Int, b : String.String }, tag : Basics.Int })
+setRecord =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+setVar : (v, { held : v, tag : Basics.Int } -> { held : v, tag : Basics.Int })
+setVar =
+  \x, h ->
+    update
+      h
+      .held =
+        x
+
+showExt : ({ r | a : Basics.Int, b : String.String } -> String.String)
+showExt =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .a
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .b
+          r
+
+showMaybe : (Maybe.Maybe ((Basics.Int -> Basics.Int)) -> String.String)
+showMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 f) ->
+        app
+          String.fromInt
+          app
+            f
+            3i32
+      Maybe.Nothing#1 ->
+        "nothing"
+
+
+showNested : ({ inner : { v : Basics.Int, w : String.String } } -> String.String)
+showNested =
+  \n ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .v
+          access .inner
+            n
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .w
+          access .inner
+            n
+
+showRecord : ({ a : Basics.Int, b : String.String } -> String.String)
+showRecord =
+  \r ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        access .a
+          r
+      app
+        String.$i$Appendable$String$append
+        " "
+        access .b
+          r
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, in a function"
+      .value =
+        app
+          String.fromInt
+          access .held
+            app
+              Case.setInt
+              42i32
+              record
+                .held =
+                  7i32
+                .tag =
+                  1i32
+    record
+      .name =
+        "Int, in a lambda"
+      .value =
+        app
+          String.fromInt
+          access .held
+            app
+              \h ->
+                update
+                  h
+                  .held =
+                    42i32
+              record
+                .held =
+                  7i32
+                .tag =
+                  1i32
+    record
+      .name =
+        "Int, of an extensible record"
+      .value =
+        app
+          String.fromInt
+          access .held
+            app
+              Case.setExtInt
+              42i32
+              record
+                .held =
+                  7i32
+                .more =
+                  "more"
+                .tag =
+                  1i32
+    record
+      .name =
+        "Int, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            Maybe.withDefault
+            7i32
+            app
+              Array.first
+              app
+                Array.map
+                \h ->
+                  access .held
+                    h
+                app
+                  Array.map
+                  app
+                    Case.setInt
+                    42i32
+                  array
+                    record
+                      .held =
+                        7i32
+                      .tag =
+                        1i32
+    record
+      .name =
+        "Int, piped"
+      .value =
+        app
+          String.fromInt
+          access .held
+            app
+              Basics.apR
+              record
+                .held =
+                  7i32
+                .tag =
+                  1i32
+              app
+                Case.setInt
+                42i32
+    record
+      .name =
+        "a function of one argument, in a function"
+      .value =
+        app
+          String.fromInt
+          app
+            access .held
+              app
+                Case.setFn1
+                \x ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      2i32
+                    1i32
+                record
+                  .held =
+                    \x ->
+                      x
+                  .tag =
+                    1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, in a lambda"
+      .value =
+        app
+          String.fromInt
+          app
+            access .held
+              app
+                \h ->
+                  update
+                    h
+                    .held =
+                      \x ->
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            x
+                            2i32
+                          1i32
+                record
+                  .held =
+                    \x ->
+                      x
+                  .tag =
+                    1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, of an extensible record"
+      .value =
+        app
+          String.fromInt
+          app
+            access .held
+              app
+                Case.setExtFn1
+                \x ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      2i32
+                    1i32
+                record
+                  .held =
+                    \x ->
+                      x
+                  .more =
+                    "more"
+                  .tag =
+                    1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Maybe.withDefault
+              \x ->
+                x
+              app
+                Array.first
+                app
+                  Array.map
+                  \h ->
+                    access .held
+                      h
+                  app
+                    Array.map
+                    app
+                      Case.setFn1
+                      \x ->
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            x
+                            2i32
+                          1i32
+                    array
+                      record
+                        .held =
+                          \x ->
+                            x
+                        .tag =
+                          1i32
+            3i32
+    record
+      .name =
+        "a function of one argument, piped"
+      .value =
+        app
+          String.fromInt
+          app
+            access .held
+              app
+                Basics.apR
+                record
+                  .held =
+                    \x ->
+                      x
+                  .tag =
+                    1i32
+                app
+                  Case.setFn1
+                  \x ->
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        x
+                        2i32
+                      1i32
+            3i32
+    record
+      .name =
+        "a function of two, in a function"
+      .value =
+        app
+          String.fromInt
+          app
+            access .held
+              app
+                Case.setFn2
+                \x, y ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      10i32
+                    y
+                record
+                  .held =
+                    \x, y ->
+                      x
+                  .tag =
+                    1i32
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, in a lambda"
+      .value =
+        app
+          String.fromInt
+          app
+            access .held
+              app
+                \h ->
+                  update
+                    h
+                    .held =
+                      \x, y ->
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            x
+                            10i32
+                          y
+                record
+                  .held =
+                    \x, y ->
+                      x
+                  .tag =
+                    1i32
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, of an extensible record"
+      .value =
+        app
+          String.fromInt
+          app
+            access .held
+              app
+                Case.setExtFn2
+                \x, y ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      x
+                      10i32
+                    y
+                record
+                  .held =
+                    \x, y ->
+                      x
+                  .more =
+                    "more"
+                  .tag =
+                    1i32
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            app
+              Maybe.withDefault
+              \x, y ->
+                x
+              app
+                Array.first
+                app
+                  Array.map
+                  \h ->
+                    access .held
+                      h
+                  app
+                    Array.map
+                    app
+                      Case.setFn2
+                      \x, y ->
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            x
+                            10i32
+                          y
+                    array
+                      record
+                        .held =
+                          \x, y ->
+                            x
+                        .tag =
+                          1i32
+            3i32
+            4i32
+    record
+      .name =
+        "a function of two, piped"
+      .value =
+        app
+          String.fromInt
+          app
+            access .held
+              app
+                Basics.apR
+                record
+                  .held =
+                    \x, y ->
+                      x
+                  .tag =
+                    1i32
+                app
+                  Case.setFn2
+                  \x, y ->
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        x
+                        10i32
+                      y
+            3i32
+            4i32
+    record
+      .name =
+        "a record, in a function"
+      .value =
+        app
+          Case.showRecord
+          access .held
+            app
+              Case.setRecord
+              record
+                .a =
+                  5i32
+                .b =
+                  "five"
+              record
+                .held =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                .tag =
+                  1i32
+    record
+      .name =
+        "a record, in a lambda"
+      .value =
+        app
+          Case.showRecord
+          access .held
+            app
+              \h ->
+                update
+                  h
+                  .held =
+                    record
+                      .a =
+                        5i32
+                      .b =
+                        "five"
+              record
+                .held =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                .tag =
+                  1i32
+    record
+      .name =
+        "a record, of an extensible record"
+      .value =
+        app
+          Case.showRecord
+          access .held
+            app
+              Case.setExtRecord
+              record
+                .a =
+                  5i32
+                .b =
+                  "five"
+              record
+                .held =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                .more =
+                  "more"
+                .tag =
+                  1i32
+    record
+      .name =
+        "a record, mapped"
+      .value =
+        app
+          Case.showRecord
+          app
+            Maybe.withDefault
+            record
+              .a =
+                0i32
+              .b =
+                ""
+            app
+              Array.first
+              app
+                Array.map
+                \h ->
+                  access .held
+                    h
+                app
+                  Array.map
+                  app
+                    Case.setRecord
+                    record
+                      .a =
+                        5i32
+                      .b =
+                        "five"
+                  array
+                    record
+                      .held =
+                        record
+                          .a =
+                            0i32
+                          .b =
+                            ""
+                      .tag =
+                        1i32
+    record
+      .name =
+        "a record, piped"
+      .value =
+        app
+          Case.showRecord
+          access .held
+            app
+              Basics.apR
+              record
+                .held =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                .tag =
+                  1i32
+              app
+                Case.setRecord
+                record
+                  .a =
+                    5i32
+                  .b =
+                    "five"
+    record
+      .name =
+        "an extensible record, in a function"
+      .value =
+        app
+          Case.showExt
+          access .held
+            app
+              Case.setExt
+              record
+                .a =
+                  6i32
+                .b =
+                  "six"
+                .c =
+                  Basics.True#0
+              record
+                .held =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                    .c =
+                      Basics.False#1
+                .tag =
+                  1i32
+    record
+      .name =
+        "an extensible record, in a lambda"
+      .value =
+        app
+          Case.showExt
+          access .held
+            app
+              \h ->
+                update
+                  h
+                  .held =
+                    record
+                      .a =
+                        6i32
+                      .b =
+                        "six"
+                      .c =
+                        Basics.True#0
+              record
+                .held =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                    .c =
+                      Basics.False#1
+                .tag =
+                  1i32
+    record
+      .name =
+        "an extensible record, of an extensible record"
+      .value =
+        app
+          Case.showExt
+          access .held
+            app
+              Case.setExtExt
+              record
+                .a =
+                  6i32
+                .b =
+                  "six"
+                .c =
+                  Basics.True#0
+              record
+                .held =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                    .c =
+                      Basics.False#1
+                .more =
+                  "more"
+                .tag =
+                  1i32
+    record
+      .name =
+        "an extensible record, mapped"
+      .value =
+        app
+          Case.showExt
+          app
+            Maybe.withDefault
+            record
+              .a =
+                0i32
+              .b =
+                ""
+              .c =
+                Basics.False#1
+            app
+              Array.first
+              app
+                Array.map
+                \h ->
+                  access .held
+                    h
+                app
+                  Array.map
+                  app
+                    Case.setExt
+                    record
+                      .a =
+                        6i32
+                      .b =
+                        "six"
+                      .c =
+                        Basics.True#0
+                  array
+                    record
+                      .held =
+                        record
+                          .a =
+                            0i32
+                          .b =
+                            ""
+                          .c =
+                            Basics.False#1
+                      .tag =
+                        1i32
+    record
+      .name =
+        "an extensible record, piped"
+      .value =
+        app
+          Case.showExt
+          access .held
+            app
+              Basics.apR
+              record
+                .held =
+                  record
+                    .a =
+                      0i32
+                    .b =
+                      ""
+                    .c =
+                      Basics.False#1
+                .tag =
+                  1i32
+              app
+                Case.setExt
+                record
+                  .a =
+                    6i32
+                  .b =
+                    "six"
+                  .c =
+                    Basics.True#0
+    record
+      .name =
+        "a type variable, in a function"
+      .value =
+        app
+          String.fromInt
+          access .held
+            app
+              Case.setVar
+              42i32
+              record
+                .held =
+                  7i32
+                .tag =
+                  1i32
+    record
+      .name =
+        "a type variable, in a lambda"
+      .value =
+        app
+          String.fromInt
+          access .held
+            app
+              \h ->
+                update
+                  h
+                  .held =
+                    42i32
+              record
+                .held =
+                  7i32
+                .tag =
+                  1i32
+    record
+      .name =
+        "a type variable, of an extensible record"
+      .value =
+        app
+          String.fromInt
+          access .held
+            app
+              Case.setExtVar
+              42i32
+              record
+                .held =
+                  7i32
+                .more =
+                  "more"
+                .tag =
+                  1i32
+    record
+      .name =
+        "a type variable, mapped"
+      .value =
+        app
+          String.fromInt
+          app
+            Maybe.withDefault
+            7i32
+            app
+              Array.first
+              app
+                Array.map
+                \h ->
+                  access .held
+                    h
+                app
+                  Array.map
+                  app
+                    Case.setVar
+                    42i32
+                  array
+                    record
+                      .held =
+                        7i32
+                      .tag =
+                        1i32
+    record
+      .name =
+        "a type variable, piped"
+      .value =
+        app
+          String.fromInt
+          access .held
+            app
+              Basics.apR
+              record
+                .held =
+                  7i32
+                .tag =
+                  1i32
+              app
+                Case.setVar
+                42i32
+    record
+      .name =
+        "Maybe of a function, in a function"
+      .value =
+        app
+          Case.showMaybe
+          access .held
+            app
+              Case.setMaybeFn
+              Maybe.Just#0
+                \x ->
+                  app
+                    Basics.$i$Num$Int$sub
+                    x
+                    1i32
+              record
+                .held =
+                  Maybe.Nothing#1
+                .tag =
+                  1i32
+    record
+      .name =
+        "Maybe of a function, in a lambda"
+      .value =
+        app
+          Case.showMaybe
+          access .held
+            app
+              \h ->
+                update
+                  h
+                  .held =
+                    Maybe.Just#0
+                      \x ->
+                        app
+                          Basics.$i$Num$Int$sub
+                          x
+                          1i32
+              record
+                .held =
+                  Maybe.Nothing#1
+                .tag =
+                  1i32
+    record
+      .name =
+        "Maybe of a function, of an extensible record"
+      .value =
+        app
+          Case.showMaybe
+          access .held
+            app
+              Case.setExtMaybeFn
+              Maybe.Just#0
+                \x ->
+                  app
+                    Basics.$i$Num$Int$sub
+                    x
+                    1i32
+              record
+                .held =
+                  Maybe.Nothing#1
+                .more =
+                  "more"
+                .tag =
+                  1i32
+    record
+      .name =
+        "Maybe of a function, mapped"
+      .value =
+        app
+          Case.showMaybe
+          app
+            Maybe.withDefault
+            Maybe.Nothing#1
+            app
+              Array.first
+              app
+                Array.map
+                \h ->
+                  access .held
+                    h
+                app
+                  Array.map
+                  app
+                    Case.setMaybeFn
+                    Maybe.Just#0
+                      \x ->
+                        app
+                          Basics.$i$Num$Int$sub
+                          x
+                          1i32
+                  array
+                    record
+                      .held =
+                        Maybe.Nothing#1
+                      .tag =
+                        1i32
+    record
+      .name =
+        "Maybe of a function, piped"
+      .value =
+        app
+          Case.showMaybe
+          access .held
+            app
+              Basics.apR
+              record
+                .held =
+                  Maybe.Nothing#1
+                .tag =
+                  1i32
+              app
+                Case.setMaybeFn
+                Maybe.Just#0
+                  \x ->
+                    app
+                      Basics.$i$Num$Int$sub
+                      x
+                      1i32
+    record
+      .name =
+        "a nested record, in a function"
+      .value =
+        app
+          Case.showNested
+          access .held
+            app
+              Case.setNested
+              record
+                .inner =
+                  record
+                    .v =
+                      9i32
+                    .w =
+                      "nine"
+              record
+                .held =
+                  record
+                    .inner =
+                      record
+                        .v =
+                          0i32
+                        .w =
+                          ""
+                .tag =
+                  1i32
+    record
+      .name =
+        "a nested record, in a lambda"
+      .value =
+        app
+          Case.showNested
+          access .held
+            app
+              \h ->
+                update
+                  h
+                  .held =
+                    record
+                      .inner =
+                        record
+                          .v =
+                            9i32
+                          .w =
+                            "nine"
+              record
+                .held =
+                  record
+                    .inner =
+                      record
+                        .v =
+                          0i32
+                        .w =
+                          ""
+                .tag =
+                  1i32
+    record
+      .name =
+        "a nested record, of an extensible record"
+      .value =
+        app
+          Case.showNested
+          access .held
+            app
+              Case.setExtNested
+              record
+                .inner =
+                  record
+                    .v =
+                      9i32
+                    .w =
+                      "nine"
+              record
+                .held =
+                  record
+                    .inner =
+                      record
+                        .v =
+                          0i32
+                        .w =
+                          ""
+                .more =
+                  "more"
+                .tag =
+                  1i32
+    record
+      .name =
+        "a nested record, mapped"
+      .value =
+        app
+          Case.showNested
+          app
+            Maybe.withDefault
+            record
+              .inner =
+                record
+                  .v =
+                    0i32
+                  .w =
+                    ""
+            app
+              Array.first
+              app
+                Array.map
+                \h ->
+                  access .held
+                    h
+                app
+                  Array.map
+                  app
+                    Case.setNested
+                    record
+                      .inner =
+                        record
+                          .v =
+                            9i32
+                          .w =
+                            "nine"
+                  array
+                    record
+                      .held =
+                        record
+                          .inner =
+                            record
+                              .v =
+                                0i32
+                              .w =
+                                ""
+                      .tag =
+                        1i32
+    record
+      .name =
+        "a nested record, piped"
+      .value =
+        app
+          Case.showNested
+          access .held
+            app
+              Basics.apR
+              record
+                .held =
+                  record
+                    .inner =
+                      record
+                        .v =
+                          0i32
+                        .w =
+                          ""
+                .tag =
+                  1i32
+              app
+                Case.setNested
+                record
+                  .inner =
+                    record
+                      .v =
+                        9i32
+                      .w =
+                        "nine"
+
