@@ -3,7 +3,10 @@
 Status: **a planned target, after WASM; implementation deferred.** Nothing is
 built and nothing is scheduled. What *is* decided is D173: the JVM is a target
 Geng intends to reach, so no decision from here on may shut it out, and §V5
-is the check every later backend-shaped decision is held against.
+is the check every later backend-shaped decision is held against. *2026-12-28: the
+survey that starts M6 is `m6-jvm.md`, on the branch `jvm`. It covers class
+files, Jenkins and Android, and leans against §V4.4's Java source and §V2's
+records.*
 
 Governing decisions: **D2/D30/D74** (the integer types), **D8** (per-backend
 `String` encoding), **D14** (trampoline tail calls), **D19/D21** (crash paths),

@@ -12688,6 +12688,13 @@ encoding for now.
       a real program, and D10 opening. This is a language-identity question of
       `classes.md` §5's kind, and Elm and Gren both answer it no.
 
+### M6 — the JVM
+
+- [ ] **`m6-jvm.md` §JV9's seven questions** (surveyed 2026-12-28 on the branch
+      `jvm`): the order against WASM, class files or Java source, Java shells
+      for plugins, the runtime axis, the floors, Jenkins or Android first, and
+      the Android SDK's license.
+
 ### Standing constraint — keeping the JVM reachable (D173)
 
 Not scheduled work either. `docs/jvm.md` §V5 has the reasoning; D173 makes the

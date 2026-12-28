@@ -1,0 +1,254 @@
+# M6 · The JVM: applications, plugins and Android, a survey
+
+Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
+backend code. Nothing here is decided;** §JV9 has the questions, each with a
+leaning. `jvm.md` has the position (D173) and what was known in September;
+this is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does
+not cover: class files, plugins for a Java host, and Android.
+
+Gilbert asked for three outputs: a JAR that is an application, a JAR that is a
+plugin for another program, Jenkins the example, and an Android app by way of
+Java bytecode. D173 puts the JVM after WASM; starting now would amend that
+order (§JV9 question 1).
+
+**How to reproduce.** `bench/jvm/survey/run.sh` fetches its tools into
+`.harness-work/` and runs five probes. OpenJDK 21.0.13 and 25.0.5, D8 9.6.3,
+aapt2 and apksig 9.5.3, Jenkins 2.580.3 LTS. **No probe contains
+compiled Geng**: each is Java or a class file written in the shape a Geng
+backend would emit, so what they establish is what the platforms accept.
+
+---
+
+## JV1 · The answer: all three are possible
+
+| output | shown | not shown |
+|---|---|---|
+| an application JAR | the shapes run on 21 and 25 | — |
+| a Jenkins plugin | Jenkins loaded the `.hpi`, found its extension, saved and reloaded a job using it, and ran the build step: `SUCCESS` | a Pipeline step; a configuration form |
+| an Android app | a 12.7 KB APK built with no Gradle and no Android Studio; its v2 and v3 signatures verify; `aapt2` reads its launcher activity | **that it runs**: there was no device or emulator |
+
+The three are one backend. A JVM build ends in class files; an application, a
+plugin and an APK are three ways to package them, and Android's adds D8, which
+turns class files into the DEX its runtime loads.
+
+## JV2 · Emit class files, not Java source
+
+`jvm.md` §V4.4 leaned to Java source through `javac`. **This survey leans the
+other way**, for a reason that did not exist in September: `Geng.C.Low` is
+built, and it already decides most of what a class file needs.
+
+| a class file needs | `Low` has |
+|---|---|
+| the type of every local at every branch target (the `StackMapTable`) | a shape on every binder, parameter, join parameter and result |
+| `int`, `long`, `float`, `double` or a reference | `I1` `I2` `I4`, `I8`, `F4`, `F8`, `P`: `P` is `Object` and a `checkcast` |
+| jumps | `XJoin` and `XJump`, which are `goto`; Java source needs labelled blocks |
+| closures as classes with fields | lambdas already lifted, with their captures |
+| mutual tail calls in constant stack | D14's groups, `XBounce` |
+| methods under 64 KB | a bound on returns per function (D784), though not on bytes |
+| line numbers | `XAt`, a Geng file and row, so a stack trace names Geng source |
+
+What source would cost instead, measured: `javac` overflows its stack on a call
+nested 1,000 deep unless started with a larger one (`-Xss512m` compiles
+10,000). Its speed is no objection: 144,400 lines of Geng-shaped Java took 1.0
+to 1.3 s.
+
+What class files buy besides: a build with no Java extern needs no JDK, only a
+JRE to run the result, and a stack trace is in Geng's lines with no mapping.
+The JVM's verifier checks the types of every class it loads, which is a test of
+the backend nobody has to write.
+
+**A shortcut for the first step.** A class file of version 49 or 50 needs no
+`StackMapTable`: one with a loop and none ran on 21 and on 25, and D8 took it
+without a warning. From 51 the JVM refuses it with a `VerifyError`. So the
+writer can start at 49 and gain frames as a later step. It should not stay
+there: 49 has the old, slower verifier and no `invokedynamic`.
+
+**What sharing `Low` needs first.** It lives in `c-backend` and is not purely
+representational: `XSlot`, `XCallExtern` and the row records are the C FFI's,
+the `Dict` colour mask is a C layout trick, and eval/apply assumes C's calling
+convention. `jvm.md` §V4.4 and `wasm.md` §W4 both ask whether to share it. Step 1
+of §JV8 answers that by trying, not by reading.
+
+## JV3 · Values, held to Android as well
+
+- **Plain classes, not records and sealed interfaces**, which amends `jvm.md`
+  §V2's D31 row. The same tree program is 6,112 bytes of DEX written with
+  records, sealed types and lambdas, and 3,012 with final classes and an `int`
+  tag. D8 does accept the modern form, from Java 21 and 25 both, down to
+  `minSdkVersion` 24. It is size and not support that decides it.
+- **`Integer` and `Long` boxes only where a shape is `P`.** `Mono`'s shape
+  key (`m3-native.md` §NA3) was chosen with this target in mind.
+- **A thread of the runtime's own for Geng code**, with a large stack: the
+  JVM's default overflows near 24,000 frames (`jvm.md` §V2). Android's
+  behavior here is **not measured**.
+- **§E18's scheduler on one thread**, as native has it, not a virtual thread
+  per fiber. Android 16's `Thread` source, and AOSP's main branch, has
+  `isVirtual` and neither `ofVirtual` nor `startVirtualThread`, so a runtime
+  built on virtual threads would not be one runtime.
+
+## JV4 · A Java host calls Geng: plugins
+
+A plugin is a library, D619's `runtime = "host"` for a Java caller. What is new
+is that a Java host does not call functions. It finds **classes**: with a
+superclass, annotations, a constructor it can reflect on, and fields it
+persists. Geng has none of those and should not grow them.
+
+**The probe's shape is the proposal.** A short Java file extends the host's
+class and calls Geng for the work, as an Erlang supervisor does on the BEAM:
+
+```java
+public class GreetBuilder extends Builder {
+  private final String who;
+  @DataBoundConstructor public GreetBuilder(String who) { this.who = who; }
+  @Override public boolean perform(AbstractBuild<?, ?> b, Launcher l, BuildListener out) {
+    out.getLogger().println(Greet.greet(who));   // Geng
+    return true;
+  }
+  @Extension public static final class D extends BuildStepDescriptor<Builder> { … }
+}
+```
+
+`javac` compiles it against the host's jars and the Geng library's, and with
+that Jenkins's own annotation processors run. That matters: an extension is
+found through `META-INF/annotations/hudson.Extension`, a **serialized Java
+object** the SezPoz processor writes. A Geng compiler generating plugin classes
+itself would have to write that format.
+
+Found on the way, for the packaging:
+
+- **The plugin's manifest goes in the inner jar too.** With it only on the
+  `.hpi`, Jenkins loaded the plugin and its descriptor and then refused to load
+  or save any job using it (`ForbiddenClassException`). A plugin that seems
+  installed and cannot be used is the failure to test for.
+- JDK 23 and later run annotation processors only when asked (`-proc:full`).
+- Jenkins has required Java 21 or 25 since 2.555.1, so class files for it are
+  version 65 or lower.
+
+Gradle, IntelliJ and Minecraft plugins have the same shape. Jenkins comes first
+because it runs headless in a gate.
+
+## JV5 · Android
+
+**The build is five programs and took under 2 s**: `javac` for the shell,
+D8, `aapt2 link`, zip, and apksig. D8 and apksig are JVM programs, aapt2 is
+native, and all three are on Google's Maven repository. `geng` can run them as
+it runs `erlc` and `clang`, with no Gradle.
+
+The probe did not use the SDK. It compiled against Robolectric's build of the
+framework, because `android.jar` comes with a license Gilbert has to accept.
+That jar lacks `java.lang.Object`, for which D8 printed one warning.
+
+**The user interface is the real work, not the bytecode.** `browser` is the
+model: a view as a value, a diff, and an update function. Under it:
+
+- *Android's own views* (`LinearLayout`, `Button`), driven by a diff in the
+  package. The probe's counter is this by hand. Views are ordinary objects.
+- *Jetpack Compose* is out: `@Composable` functions are rewritten by a Kotlin
+  compiler plugin, and calling them from other bytecode means copying an
+  unpublished convention.
+- *A `WebView` over the `browser` package* works with little new code, and
+  needs no JVM backend at all.
+
+An `Activity` is a class the system creates, destroys and creates again, on
+rotation for one, so §JV4's Java shell is needed here too. One generic shell
+belongs in the package, so an app writes no Java. State that outlives the
+activity is a design question for that package's own survey.
+
+**The alternative is native.** The C backend could build for Android's NDK, and
+for puritty-like programs that draw everything themselves it may be better.
+But every platform call would cross JNI, and the collector would have to be
+ported. For an app of ordinary widgets the JVM is the shorter road.
+
+**Getting an app to people**, outside Geng's control: Google Play has required
+new apps to target API 36 since 2026-08-31, and Google's developer verification
+began in four countries on 2026-09-30 and goes worldwide in 2027. Installing
+over `adb` stays open.
+
+## JV6 · The runtime axis
+
+`jvm.md` §V3.2 left this open between a sibling of `node` and a child of `os`.
+Android settles part of it: it has no `java.net.http` and no virtual threads,
+and a desktop JVM has no `android.*`. So, as `os` stands over `linux` and
+`windows`:
+
+```
+any ── jvm ─┬─ jdk        applications, and plugins for a Java host
+            └─ android
+```
+
+A package at `jvm` promises both. `os` stays separate at first; a `java` row
+for `os` packages is worth a survey once something needs it.
+
+## JV7 · What it touches, and the branch it is on
+
+The `compiler` branch is about to remove the Haskell front end (`m4-self-host.md`
+P5 step 5). A JVM target adds `java` to the extern languages, a target and
+runtimes to Core's schema, the front, the manifest and the reports, and **each
+of those has a Haskell copy today**. So:
+
+- This branch leaves the front, `core-wire` and the schema alone until step 5
+  lands and is merged here.
+- The first steps need none of them: a backend package reads a stage
+  directory, and one written for `native` holds the same Core.
+- Decisions from here are not numbered until merge order is clear: `compiler`
+  and `jvm` would both take Dnene243.
+
+## JV8 · The steps
+
+Each ends in something that runs.
+
+1. **A spike**: `internal/jvm-backend`, class files of version 49 from `Low`,
+   over a pure corpus case (integers, a custom type, a closure, a loop, a join).
+   Answers whether `Low` is shared, moved or forked, and measures the result
+   against node and native (`bench/languages`).
+2. **The primitives**, a runtime in Java compiled once and carried by the
+   compiler, then the pure corpus. The runtime is held to API 26 from the start.
+3. **Frames and version 65**, large tables as resources (`jvm.md` §V4.2), a
+   byte bound on methods.
+4. **The front**: `java` rows, the target, the runtimes. *After `compiler`'s
+   step 5.*
+5. **An application**: §E18's scheduler, `main`, a runnable JAR, the whole
+   corpus, a gate.
+6. **A library, then Jenkins**: Java-callable exports, `src/Ext/*.java`, host
+   jars on the class path, an `.hpi`; the probe becomes the gate, with Geng in
+   it.
+7. **Android**: the probe's APK with Geng in it, on an emulator; then the user
+   interface package, from its own survey.
+
+Maven dependencies (`jvm.md` §V4.5) are needed by step 6 in a small form: a
+list of jars, as `erlang-libraries` is a list of directories. Resolving
+coordinates and their transitive dependencies can wait.
+
+**The two risks.** Step 1 could find that `Low` is too much C's to share, and
+then the backend carries a lowering of its own. And Android's user interface is
+a project of `browser`'s size, which no part of the backend makes smaller.
+
+## JV9 · For Gilbert
+
+1. **Does the JVM go before WASM?** This amends D173. *Leaning: yes.* D173
+   deferred it because nobody had a use for it, and now there are two.
+2. **Class files or Java source?** *Leaning: class files, from `Low`*, amending
+   `jvm.md` §V4.4.
+3. **Java shells for plugins**, instead of a way to declare a Java class in
+   Geng? *Leaning: shells.*
+4. **The axis**: `jvm` over `jdk` and `android`? *Leaning: yes.*
+5. **The floors**: Java 21, and Android API 26? *Leaning: yes.* Jenkins sets
+   the first; 26 is where Android gained `java.nio.file`.
+6. **Which comes first after an application, Jenkins or Android?** *Leaning:
+   Jenkins*: smaller, and it builds the Java-calls-Geng half that Android needs.
+7. **The Android SDK**, for `android.jar` and an emulator, needs its license
+   accepted, by Gilbert. Not needed before step 7.
+
+## JV10 · Not measured
+
+- The APK running on anything; startup, and size once `core` is in it.
+- Geng's speed on the JVM: no Geng has run there.
+- Deep recursion and thread stack sizes on Android.
+- R8, the shrinker, which reflection-using shells need rules for.
+- A Pipeline step in Jenkins, whose state must be `Serializable`.
+
+Sources: [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
+[Play's target API levels](https://support.google.com/googleplay/android-developer/answer/11926878),
+[Android developer verification](https://developer.android.com/developer-verification/guides),
+[the Compose compiler](https://developer.android.com/jetpack/androidx/releases/compose-compiler),
+[AOSP's `Thread.java`](https://android.googlesource.com/platform/libcore/+/refs/heads/android16-release/ojluni/src/main/java/java/lang/Thread.java).
