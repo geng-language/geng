@@ -26,6 +26,12 @@ Each release's notes, with what it adds and what it breaks, are in
 - A `let` without arguments whose right side may write in place or call
   `Debug.log` has one type, so it runs once on every target (the effect
   restriction). A program that used such a value at two types is refused.
+- Fixed: `Task.bracket` releases what it acquired when its task is cancelled
+  just as the acquisition is answered.
+- Fixed: a `Task.bracket` release task that has begun runs to its end when its
+  task is cancelled, and the cancellation waits for it.
+- Fixed: BEAM: a release task that calls a `gen_server` while its program or
+  worker is being stopped no longer hangs.
 - Fixed: a crashed compiler backend is reported as a crash, with its signal,
   and not as a refused program.
 - Fixed: messages that named `geng diff` and `geng bump` name `geng package

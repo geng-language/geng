@@ -1,0 +1,534 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Dict
+  2 Maybe
+  3 Source
+  4 String
+  5 Task.Context
+
+-- typed
+  run
+  release
+  body
+  holding
+  section
+  killed
+  failed
+  itself
+  mapped
+  recovered
+  inContext
+  failing
+  unfinished
+  nested
+  acquiredUnderAnother
+  twice
+  raced
+  concurrent
+  event
+  answered
+
+answered : Task.Internal.Task x {  }
+answered =
+  app
+    Task.map
+    \$0 ->
+      record
+    app
+      Process.spawn
+      app
+        Task.succeed
+        record
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      release =
+        \name ->
+          app
+            Task.andThen
+            \$0 ->
+              app
+                write
+                prim str_append
+                  "release "
+                  name
+            app
+              Process.sleep
+              1.0f64
+    in
+      let
+        body =
+          \$0 ->
+            app
+              Task.onError
+              Basics.never
+              app
+                write
+                "a body ran"
+      in
+        let
+          holding =
+            \acquire ->
+              app
+                Task.bracket
+                acquire
+                release
+                body
+        in
+          let
+            section =
+              \name, task ->
+                app
+                  Task.andThen
+                  \$0 ->
+                    task
+                  app
+                    write
+                    prim str_append
+                      "-- "
+                      name
+          in
+            let
+              killed =
+                \task ->
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        write
+                        "killed"
+                    app
+                      Task.andThen
+                      Process.kill
+                      app
+                        Process.spawn
+                        task
+            in
+              let
+                failed =
+                  \task ->
+                    app
+                      Task.andThen
+                      write
+                      app
+                        Task.onError
+                        \error ->
+                          app
+                            Task.succeed
+                            prim str_append
+                              "failed: "
+                              error
+                        app
+                          Task.map
+                          \$0 ->
+                            "succeeded"
+                          task
+              in
+                let
+                  itself =
+                    app
+                      killed
+                      app
+                        Task.bracket
+                        Source.new
+                        \$0 ->
+                          app
+                            release
+                            "a source"
+                        body
+                in
+                  let
+                    mapped =
+                      app
+                        killed
+                        app
+                          holding
+                          app
+                            Task.map
+                            \$0 ->
+                              "mapped"
+                            Case.answered
+                  in
+                    let
+                      recovered =
+                        app
+                          killed
+                          app
+                            holding
+                            app
+                              Task.onError
+                              \error ->
+                                app
+                                  Task.succeed
+                                  prim str_append
+                                    "the second, not "
+                                    error
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    Task.fail
+                                    "the first way"
+                                Case.answered
+                    in
+                      let
+                        inContext =
+                          app
+                            killed
+                            let
+                              $q97 =
+                                app
+                                  holding
+                                  app
+                                    Task.andThen
+                                    \inner ->
+                                      app
+                                        Task.map
+                                        \outer ->
+                                          let
+                                            $n3 =
+                                              case
+                                                inner
+                                              of
+                                                (Maybe.Just#0 _) ->
+                                                  case
+                                                    inner
+                                                  of
+                                                    (Maybe.Just#0 $n0) ->
+                                                      $n0
+
+                                                Maybe.Nothing#1 ->
+                                                  "none"
+
+                                          in
+                                            let
+                                              $n2 =
+                                                case
+                                                  outer
+                                                of
+                                                  (Maybe.Just#0 _) ->
+                                                    case
+                                                      outer
+                                                    of
+                                                      (Maybe.Just#0 $n1) ->
+                                                        $n1
+
+                                                  Maybe.Nothing#1 ->
+                                                    "none"
+
+                                              $n4 =
+                                                prim str_append
+                                                  " in "
+                                                  $n2
+                                            in
+                                              prim str_append
+                                                $n3
+                                                $n4
+                                        app
+                                          Task.map
+                                          app
+                                            Dict.get$sa649b667
+                                            "key"
+                                          Task.Context.current
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          Task.Context.with
+                                          Dict.RBNode_gren_builtin#0
+                                            record
+                                              .color =
+                                                Dict.Black#1
+                                              .key =
+                                                "key"
+                                              .left =
+                                                Dict.RBEmpty_gren_builtin#1
+                                              .right =
+                                                Dict.RBEmpty_gren_builtin#1
+                                              .value =
+                                                "inner"
+                                          app
+                                            Task.map
+                                            app
+                                              Dict.get$sa649b667
+                                              "key"
+                                            Task.Context.current
+                                      Case.answered
+                            in
+                              app
+                                Task.Context.with
+                                Dict.RBNode_gren_builtin#0
+                                  record
+                                    .color =
+                                      Dict.Black#1
+                                    .key =
+                                      "key"
+                                    .left =
+                                      Dict.RBEmpty_gren_builtin#1
+                                    .right =
+                                      Dict.RBEmpty_gren_builtin#1
+                                    .value =
+                                      "outer"
+                                $q97
+                      in
+                        let
+                          failing =
+                            app
+                              killed
+                              app
+                                holding
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Task.fail
+                                      "nothing to open"
+                                  Case.answered
+                        in
+                          let
+                            unfinished =
+                              app
+                                killed
+                                app
+                                  holding
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      "half open"
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          Process.sleep
+                                          1.0f64
+                                      Case.answered
+                          in
+                            let
+                              nested =
+                                app
+                                  killed
+                                  app
+                                    Task.bracket
+                                    app
+                                      Task.succeed
+                                      "outer"
+                                    release
+                                    \$0 ->
+                                      app
+                                        holding
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            "inner"
+                                          Case.answered
+                            in
+                              let
+                                acquiredUnderAnother =
+                                  app
+                                    killed
+                                    app
+                                      holding
+                                      app
+                                        Task.bracket
+                                        app
+                                          Task.succeed
+                                          "the lock"
+                                        release
+                                        \$0 ->
+                                          app
+                                            Task.map
+                                            \$0 ->
+                                              "the file"
+                                            Case.answered
+                              in
+                                let
+                                  twice =
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          write
+                                          "killed twice"
+                                      app
+                                        Task.andThen
+                                        \id ->
+                                          app
+                                            Task.andThen
+                                            \$0 ->
+                                              app
+                                                Process.kill
+                                                id
+                                            app
+                                              Process.kill
+                                              id
+                                        app
+                                          Process.spawn
+                                          app
+                                            holding
+                                            app
+                                              Task.map
+                                              \$0 ->
+                                                "once"
+                                              Case.answered
+                                in
+                                  let
+                                    raced =
+                                      app
+                                        failed
+                                        app
+                                          Task.race
+                                          app
+                                            holding
+                                            app
+                                              Task.map
+                                              \$0 ->
+                                                "a race's loser"
+                                              Case.answered
+                                          array
+                                            app
+                                              Task.fail
+                                              "lost"
+                                  in
+                                    let
+                                      concurrent =
+                                        app
+                                          failed
+                                          app
+                                            Task.concurrent
+                                            array
+                                              app
+                                                holding
+                                                app
+                                                  Task.map
+                                                  \$0 ->
+                                                    "a sibling"
+                                                  Case.answered
+                                              app
+                                                Task.fail
+                                                "failed beside it"
+                                    in
+                                      let
+                                        event =
+                                          app
+                                            Task.andThen
+                                            \source ->
+                                              app
+                                                Task.andThen
+                                                \again ->
+                                                  app
+                                                    write
+                                                    let
+                                                      $n10 =
+                                                        case
+                                                          again
+                                                        of
+                                                          (Maybe.Just#0 _) ->
+                                                            case
+                                                              again
+                                                            of
+                                                              (Maybe.Just#0 $n9) ->
+                                                                $n9
+
+                                                          Maybe.Nothing#1 ->
+                                                            "no"
+
+                                                    in
+                                                      prim str_append
+                                                        "still there: "
+                                                        $n10
+                                                app
+                                                  Task.andThen
+                                                  \$0 ->
+                                                    app
+                                                      Task.map
+                                                      Array.first
+                                                      app
+                                                        Source.nextPrim
+                                                        source
+                                                  app
+                                                    Task.andThen
+                                                    \$0 ->
+                                                      app
+                                                        killed
+                                                        app
+                                                          Task.bracket
+                                                          app
+                                                            Task.map
+                                                            Array.first
+                                                            app
+                                                              Source.nextPrim
+                                                              source
+                                                          \$0 ->
+                                                            app
+                                                              release
+                                                              "an event"
+                                                          body
+                                                    app
+                                                      Source.emit
+                                                      source
+                                                      "an event"
+                                            Source.new
+                                      in
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            record
+                                          app
+                                            Task.sequence
+                                            array
+                                              app
+                                                section
+                                                "the answer itself"
+                                                itself
+                                              app
+                                                section
+                                                "a pure step after the answer"
+                                                mapped
+                                              app
+                                                section
+                                                "a failure recovered from"
+                                                recovered
+                                              app
+                                                section
+                                                "a context"
+                                                inContext
+                                              app
+                                                section
+                                                "a failure"
+                                                failing
+                                              app
+                                                section
+                                                "a second wait"
+                                                unfinished
+                                              app
+                                                section
+                                                "an inner bracket"
+                                                nested
+                                              app
+                                                section
+                                                "a bracket that acquires"
+                                                acquiredUnderAnother
+                                              app
+                                                section
+                                                "killed twice"
+                                                twice
+                                              app
+                                                section
+                                                "a race"
+                                                raced
+                                              app
+                                                section
+                                                "concurrent"
+                                                concurrent
+                                              app
+                                                section
+                                                "an event"
+                                                event
+

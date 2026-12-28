@@ -1,0 +1,184 @@
+module Case exposing (run)
+
+import Dict
+import Process
+import Source
+import Task exposing (Task)
+import Task.Context
+
+
+{-| Dnene251: an acquisition that has been answered has acquired, although the
+process it answered has not run since (`docs/m1b-bracket.md` §E19).
+
+A process is answered in one batch of the run queue and goes on in the next
+(§E18.3), and a kill can come between. `answered` is a wait that is answered at
+once, so a process spawned and then killed is killed there, every time. The
+resource was open and nothing knew: the release handler went onto the process's
+stack only when the process went on.
+
+What is pure between the answer and the resource is run to find the resource. What
+would wait is not begun, and then nothing was acquired (§E2's clause 3).
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        -- It sleeps first, so that a kill that did not wait for it would be a
+        -- line in the wrong place.
+        release : String -> Task Never {}
+        release name =
+            Process.sleep 1
+                |> Task.andThen (\_ -> write ("release " ++ name))
+
+        body : a -> Task x {}
+        body _ =
+            write "a body ran"
+                |> Task.onError never
+
+        holding : Task x String -> Task x {}
+        holding acquire =
+            Task.bracket acquire release body
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        killed : Task x {} -> Task Never {}
+        killed task =
+            Process.spawn task
+                |> Task.andThen Process.kill
+                |> Task.andThen (\_ -> write "killed")
+
+        failed : Task String a -> Task Never {}
+        failed task =
+            task
+                |> Task.map (\_ -> "succeeded")
+                |> Task.onError (\error -> Task.succeed ("failed: " ++ error))
+                |> Task.andThen write
+
+        itself : Task Never {}
+        itself =
+            killed (Task.bracket Source.new (\_ -> release "a source") body)
+
+        mapped : Task Never {}
+        mapped =
+            killed (holding (answered |> Task.map (\_ -> "mapped")))
+
+        recovered : Task Never {}
+        recovered =
+            answered
+                |> Task.andThen (\_ -> Task.fail "the first way")
+                |> Task.onError (\error -> Task.succeed ("the second, not " ++ error))
+                |> holding
+                |> killed
+
+        inContext : Task Never {}
+        inContext =
+            answered
+                |> Task.andThen (\_ -> Task.Context.with (Dict.singleton "key" "inner") (Task.Context.get "key"))
+                |> Task.andThen
+                    (\inner ->
+                        Task.Context.get "key"
+                            |> Task.map (\outer -> Maybe.withDefault "none" inner ++ " in " ++ Maybe.withDefault "none" outer)
+                    )
+                |> holding
+                |> Task.Context.with (Dict.singleton "key" "outer")
+                |> killed
+
+        failing : Task Never {}
+        failing =
+            answered
+                |> Task.andThen (\_ -> Task.fail "nothing to open")
+                |> holding
+                |> killed
+
+        unfinished : Task Never {}
+        unfinished =
+            answered
+                |> Task.andThen (\_ -> Process.sleep 1)
+                |> Task.map (\_ -> "half open")
+                |> holding
+                |> killed
+
+        nested : Task Never {}
+        nested =
+            killed
+                (Task.bracket (Task.succeed "outer")
+                    release
+                    (\_ -> holding (answered |> Task.map (\_ -> "inner")))
+                )
+
+        -- The lock is given up before the file it was held to open is closed,
+        -- which is the order without a kill.
+        acquiredUnderAnother : Task Never {}
+        acquiredUnderAnother =
+            killed
+                (holding
+                    (Task.bracket (Task.succeed "the lock")
+                        release
+                        (\_ -> answered |> Task.map (\_ -> "the file"))
+                    )
+                )
+
+        twice : Task Never {}
+        twice =
+            Process.spawn (holding (answered |> Task.map (\_ -> "once")))
+                |> Task.andThen
+                    (\id ->
+                        Process.kill id
+                            |> Task.andThen (\_ -> Process.kill id)
+                    )
+                |> Task.andThen (\_ -> write "killed twice")
+
+        raced : Task Never {}
+        raced =
+            failed
+                (Task.race (holding (answered |> Task.map (\_ -> "a race's loser")))
+                    [ Task.fail "lost" ]
+                )
+
+        concurrent : Task Never {}
+        concurrent =
+            failed
+                (Task.concurrent
+                    [ holding (answered |> Task.map (\_ -> "a sibling"))
+                    , Task.fail "failed beside it"
+                    ]
+                )
+
+        -- An event is given back, as from any killed read (D377), so it was
+        -- not acquired and is not released.
+        event : Task Never {}
+        event =
+            Source.new
+                |> Task.andThen
+                    (\source ->
+                        Source.emit source "an event"
+                            |> Task.andThen (\_ -> killed (Task.bracket (Source.next source) (\_ -> release "an event") body))
+                            |> Task.andThen (\_ -> Source.next source)
+                            |> Task.andThen (\again -> write ("still there: " ++ Maybe.withDefault "no" again))
+                    )
+    in
+    [ section "the answer itself" itself
+    , section "a pure step after the answer" mapped
+    , section "a failure recovered from" recovered
+    , section "a context" inContext
+    , section "a failure" failing
+    , section "a second wait" unfinished
+    , section "an inner bracket" nested
+    , section "a bracket that acquires" acquiredUnderAnother
+    , section "killed twice" twice
+    , section "a race" raced
+    , section "concurrent" concurrent
+    , section "an event" event
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+{-| A wait that is answered before the operation returns.
+-}
+answered : Task x {}
+answered =
+    Process.spawn (Task.succeed {})
+        |> Task.map (\_ -> {})

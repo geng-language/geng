@@ -1,0 +1,169 @@
+module Case exposing (run)
+
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| Dnene252: a release handler that has begun runs to its end, whatever kills
+its process, and the kill waits for it (`docs/m1b-bracket.md` §E20).
+
+A handler that waits, to flush before it closes, was abandoned there: the
+scheduler took its frame off the stack to run it, so a kill found nothing left
+to do. Each row here kills a process inside a handler, every time: the handler
+says when it has begun, and waits at a gate that opens after the kill.
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        release : String -> Task Never {}
+        release name =
+            write ("release " ++ name)
+
+        section : String -> (Gate -> Task Never {}) -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> newGate)
+                |> Task.andThen task
+
+        slowly : Gate -> String -> Task Never {}
+        slowly gate name =
+            waitAt gate
+                |> Task.andThen (\_ -> release name)
+
+        ends : Gate -> String -> Task x a -> Task x a
+        ends gate name body =
+            Task.bracket (Task.succeed name) (slowly gate) (\_ -> body)
+
+        -- What follows the bracket must not run.
+        killedInside : Gate -> Task x a -> Task Never {}
+        killedInside gate task =
+            Process.spawn (task |> Task.andThen (\_ -> write "it went on" |> Task.onError never))
+                |> Task.andThen (\id -> whenBegun gate (Process.kill id))
+                |> Task.andThen (\_ -> write "killed")
+
+        succeeded : Gate -> Task Never {}
+        succeeded gate =
+            killedInside gate (ends gate "after a success" (Task.succeed {}))
+
+        failed : Gate -> Task Never {}
+        failed gate =
+            killedInside gate (ends gate "after a failure" (Task.fail "a failure"))
+
+        around : Gate -> Task Never {}
+        around gate =
+            killedInside gate
+                (Task.bracket (Task.succeed "outer")
+                    release
+                    (\_ -> ends gate "inner" (Task.succeed {}))
+                )
+
+        -- The kill comes inside the inner handler, and the outer one, which
+        -- that is a part of, runs to its end.
+        within : Gate -> Task Never {}
+        within gate =
+            killedInside gate
+                (Task.bracket (Task.succeed "the handler")
+                    (\name ->
+                        ends gate "a handler's own" (Task.succeed {})
+                            |> Task.andThen (\_ -> release name)
+                    )
+                    (\_ -> Task.succeed {})
+                )
+
+        -- The file was open when its lock was being given up.
+        acquired : Gate -> Task Never {}
+        acquired gate =
+            killedInside gate
+                (Task.bracket (ends gate "the lock" (Task.succeed "the file") |> Task.map (\name -> name ++ ", mapped"))
+                    release
+                    (\_ -> write "a body ran" |> Task.onError never)
+                )
+
+        twice : Gate -> Task Never {}
+        twice gate =
+            Process.spawn (Task.bracket (Task.succeed "outer") release (\_ -> ends gate "once" (Task.succeed {})))
+                |> Task.andThen
+                    (\id ->
+                        whenBegun gate
+                            (Task.concurrent [ Process.kill id, Process.kill id ]
+                                |> Task.andThen (\_ -> Process.kill id)
+                            )
+                    )
+                |> Task.andThen (\_ -> write "killed twice")
+
+        raced : Gate -> Task Never {}
+        raced gate =
+            Task.race (ends gate "a race's loser" (Task.succeed "won"))
+                [ whenBegun gate (Task.fail "lost") ]
+                |> Task.onError (\error -> Task.succeed ("failed: " ++ error))
+                |> Task.andThen write
+
+        -- It cannot wait for its own end, so the kill takes effect there.
+        itself : Gate -> Task Never {}
+        itself gate =
+            Source.new
+                |> Task.andThen
+                    (\ids ->
+                        let
+                            handler : String -> Task Never {}
+                            handler name =
+                                Source.next ids
+                                    |> Task.andThen
+                                        (\id ->
+                                            when id is
+                                                Nothing ->
+                                                    write "no id"
+
+                                                Just own ->
+                                                    Process.kill own
+                                        )
+                                    |> Task.andThen (\_ -> release name)
+                        in
+                        Task.bracket (Task.succeed "outer")
+                            (\name -> release name |> Task.andThen (\_ -> Source.emit gate.begun {}))
+                            (\_ -> Task.bracket (Task.succeed "itself") handler (\_ -> Task.succeed {}))
+                            |> Task.andThen (\_ -> write "it went on")
+                            |> Process.spawn
+                            |> Task.andThen (Source.emit ids)
+                            |> Task.andThen (\_ -> Source.next gate.begun)
+                            |> Task.map (\_ -> {})
+                    )
+    in
+    [ section "a body that succeeded" succeeded
+    , section "a body that failed" failed
+    , section "a bracket around it" around
+    , section "a handler inside a handler" within
+    , section "a bracket that acquired" acquired
+    , section "killed twice" twice
+    , section "a race" raced
+    , section "a handler that kills its own process" itself
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+type alias Gate =
+    { begun : Source {}, opened : Source {} }
+
+
+newGate : Task x Gate
+newGate =
+    Task.map2 (\begun opened -> { begun = begun, opened = opened }) Source.new Source.new
+
+
+waitAt : Gate -> Task x {}
+waitAt gate =
+    Source.emit gate.begun {}
+        |> Task.andThen (\_ -> Source.next gate.opened)
+        |> Task.map (\_ -> {})
+
+
+{-| Do something once a process waits at the gate, and open the gate a little
+after.
+-}
+whenBegun : Gate -> Task x a -> Task x a
+whenBegun gate task =
+    Source.next gate.begun
+        |> Task.andThen (\_ -> Process.spawn (Process.sleep 5 |> Task.andThen (\_ -> Source.emit gate.opened {})))
+        |> Task.andThen (\_ -> task)

@@ -4273,7 +4273,9 @@ measured, the second after the question was put (`bench/task-direct`,
   `sys` request is put back in the mailbox and the wait becomes the one it
   would have been, entered for the scheduler, so `one_wait` answers `sys` and
   escalates as it does today. Nothing a row, the front end, Core or the
-  backend has changes.
+  backend has changes. *Since Dnene252 (`m1b-bracket.md` §E20) a kill and the
+  parent's exit take the `sys` request's way too, and nothing is thrown to
+  `started`: a release handler killed in its wait goes on with it.*
 
 | client side, ns a step (`client_micro`) | as built | declared | in place |
 |---|---|---|---|
@@ -4654,6 +4656,7 @@ function, whose `request/4` (or `sleep/2`) enters the request already sent
 (`geng_adopt`, and the time it had left), so the scheduler answers `sys`, the
 reply reaches the call, and the checks the backend wrote around `Succeed` and
 `Fail` still apply. In a scope a declared row is the extern it always was.
+*Since Dnene252 a kill or the parent's exit is put back as a `sys` request is.*
 
 The build driver (`Terminal.Beam` in the fork) reads every package's
 `src/Ext/*.erl` before emitting, `Geng.Beam.Build.directRows` takes the
