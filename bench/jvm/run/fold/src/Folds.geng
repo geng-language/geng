@@ -1,0 +1,24 @@
+module Folds exposing (answer)
+
+{-| Closures: arrays mapped, filtered and folded by functions that hold a
+value of the round's. -}
+
+import Bitwise
+
+
+answer : Int
+answer =
+    rounds 300 0
+
+
+rounds : Int -> Int -> Int
+rounds left sum =
+    if left == 0 then
+        sum
+
+    else
+        Array.range 1 1000000
+            |> Array.map (\n -> Bitwise.and 255 (n * left))
+            |> Array.keepIf (\n -> n > Bitwise.and 127 left)
+            |> Array.foldl (\n acc -> Bitwise.and 16777215 (acc + n + left)) 0
+            |> (\n -> rounds (left - 1) (Bitwise.and 16777215 (sum + n)))

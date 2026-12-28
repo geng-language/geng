@@ -1,0 +1,28 @@
+module Dicts exposing (answer)
+
+{-| Allocation: trees of a million keys, built one key at a time and folded. -}
+
+import Dict exposing (Dict)
+
+
+answer : Int
+answer =
+    rounds 5 0
+
+
+rounds : Int -> Int -> Int
+rounds left sum =
+    if left == 0 then
+        sum
+
+    else
+        rounds (left - 1) (sum + Dict.foldl (\_ v s -> s + v) 0 (fill left 1000000 Dict.empty))
+
+
+fill : Int -> Int -> Dict Int Int -> Dict Int Int
+fill step n d =
+    if n == 0 then
+        d
+
+    else
+        fill step (n - 1) (Dict.set (n * 7919 + step) (modBy 100 n) d)

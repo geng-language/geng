@@ -1,0 +1,2128 @@
+module Geng.Jvm.Emit exposing
+    ( Output
+    , program
+    )
+
+{-| Class files from [`Geng.C.Low`](Geng-C-Low), which is the C backend's stage
+between Core and C and decides every representation (`docs/m6-jvm.md` §JV2,
+Dnene244). This reads shapes and never a `Core.Type`, as `Geng.C.Print` does.
+
+**What is what.** A function is a static method of a class for the Geng module
+it is in, so a stack trace names Geng files and rows. A record layout and a
+constructor are a class each, a closure is a class with its captures as fields.
+A value of shape `P` is an `Object`, cast where it is read.
+
+**A closure is called at the call's own signature.** `geng/Call` has a method
+for each signature the program calls a closure at, and a closure's class
+overrides the one that is its own, so a call that gives a closure exactly its
+arguments is one virtual call and boxes nothing. One that gives it more or
+fewer is `geng/Fn`'s, boxed.
+
+**A trampolined group is one method** (D14): its members' bodies are the arms of
+a switch at the top of a loop, and a tail call between them is a jump.
+
+**A verifier's frame is a scope.** Where branches meet, the locals are the ones
+in scope there and the stack is what was on it when the node was entered, with
+the node's value if it has one, so a label's frame is known when its node is.
+An object is only ever made by a static method given its fields, since a frame
+in the middle of `new` and its constructor would need the unfinished object.
+
+@docs Output, program
+
+-}
+
+import Dict exposing (Dict)
+import Float32
+import Geng.C.Low as Low exposing (Expr(..), Shape(..))
+import Geng.C.Low.Names as Names
+import Geng.C.Low.Reading as Reading
+import Geng.Jvm.ClassFile as ClassFile exposing (Class, Frame, Ins(..), Kind(..), Type(..))
+import Geng.Jvm.Prim as Prim
+import Int64
+import Set exposing (Set)
+import UInt32
+
+
+{-| The classes, or everything in the program this cannot write. -}
+type alias Output =
+    { classes : Array Class, cannot : Array String }
+
+
+-- SHAPES
+
+
+object : String
+object =
+    "java/lang/Object"
+
+
+typeOf : Shape -> Type
+typeOf shape =
+    when shape is
+        I8 ->
+            TLong
+
+        F4 ->
+            TFloat
+
+        F8 ->
+            TDouble
+
+        P ->
+            TObject object
+
+        S ->
+            TObject object
+
+        _ ->
+            TInt
+
+
+descOf : Shape -> String
+descOf shape =
+    when typeOf shape is
+        TLong ->
+            "J"
+
+        TFloat ->
+            "F"
+
+        TDouble ->
+            "D"
+
+        TInt ->
+            "I"
+
+        TObject name ->
+            "L" ++ name ++ ";"
+
+
+signature : Array Shape -> String -> String
+signature args result =
+    "(" ++ String.join "" (Array.map descOf args) ++ ")" ++ result
+
+
+{-| How far an opcode for this type is from the one for an `int`, in the
+families of five: loads, stores and returns. -}
+rank : Type -> Int
+rank t =
+    when t is
+        TInt ->
+            0
+
+        TLong ->
+            1
+
+        TFloat ->
+            2
+
+        TDouble ->
+            3
+
+        TObject _ ->
+            4
+
+
+width : Type -> Int
+width t =
+    if t == TLong || t == TDouble then
+        2
+
+    else
+        1
+
+
+sigCode : Array Shape -> Shape -> String
+sigCode args result =
+    "ap_" ++ String.join "" (Array.map Low.shapeCode args) ++ "_" ++ Low.shapeCode result
+
+
+-- A METHOD BEING WRITTEN
+
+
+type alias St =
+    { ins : Array Ins
+    , stack : Array Type
+    , depth : Int
+    , deepest : Int
+    , locals : Array Type
+    , next : Int
+    , most : Int
+    , live : Bool
+    , label : Int
+    , aimed : Set Int
+    , cannot : Array String
+    }
+
+
+{-| Where a method is: what a label's frame is, and what is gone back to. -}
+type alias Mark =
+    { stack : Array Type, depth : Int, locals : Array Type, next : Int }
+
+
+start : Array Type -> St
+start locals =
+    let
+        n =
+            Array.foldl (\t acc -> acc + width t) 0 locals
+    in
+    { ins = [], stack = [], depth = 0, deepest = 0, locals = locals, next = n, most = n, live = True, label = 0, aimed = Set.empty, cannot = [] }
+
+
+mark : St -> Mark
+mark st =
+    { stack = st.stack, depth = st.depth, locals = st.locals, next = st.next }
+
+
+back : Mark -> St -> St
+back m st =
+    { st | stack = m.stack, depth = m.depth, locals = m.locals, next = m.next }
+
+
+{-| One instruction that takes `pops` values and leaves `pushed`. Nothing is
+written where nothing can run, since code there would need a frame. -}
+add : Ins -> Int -> Array Type -> St -> St
+add ins pops pushed st =
+    if not st.live then
+        st
+
+    else
+        let
+            kept =
+                Array.length st.stack - pops
+
+            words =
+                Array.foldl (\t acc -> acc + width t) 0
+
+            depth =
+                st.depth - words (Array.dropFirst kept st.stack) + words pushed
+        in
+        { st
+            | ins = Array.pushLast ins st.ins
+            , stack = Array.takeFirst kept st.stack ++ pushed
+            , depth = depth
+            , deepest = max st.deepest depth
+        }
+
+
+stop : St -> St
+stop st =
+    { st | live = False }
+
+
+fresh : St -> { label : Int, st : St }
+fresh st =
+    { label = st.label, st = { st | label = st.label + 1 } }
+
+
+branch : Int -> Int -> Int -> St -> St
+branch op pops to st =
+    if st.live then
+        let
+            after =
+                add (Branch { op = op, to = to }) pops [] st
+        in
+        { after | aimed = Set.set to after.aimed }
+
+    else
+        st
+
+
+goto : Int -> St -> St
+goto to st =
+    stop (branch 167 0 to st)
+
+
+{-| A label, if anything jumps to it. -}
+place : Int -> Mark -> St -> St
+place label m st =
+    if Set.member label st.aimed then
+        placeAlways label m st
+
+    else
+        back m st
+
+
+placeAlways : Int -> Mark -> St -> St
+placeAlways label m st =
+    let
+        here =
+            back m st
+    in
+    { here | live = True, ins = Array.pushLast (Place { label = label, frame = { locals = m.locals, stack = m.stack } }) here.ins }
+
+
+holding : Type -> Mark -> Mark
+holding t m =
+    { m | stack = Array.pushLast t m.stack, depth = m.depth + width t }
+
+
+load : Type -> Int -> St -> St
+load t slot =
+    add (Local { op = 21 + rank t, slot = slot }) 0 [ t ]
+
+
+store : Type -> Int -> St -> St
+store t slot =
+    add (Local { op = 54 + rank t, slot = slot }) 1 []
+
+
+{-| The top of the stack, in a local of its own. -}
+keep : Shape -> St -> { slot : Int, st : St }
+keep shape st =
+    let
+        t =
+            typeOf shape
+
+        after =
+            store t st.next st
+
+        next =
+            st.next + width t
+    in
+    { slot = st.next, st = { after | locals = Array.pushLast t after.locals, next = next, most = max after.most next } }
+
+
+static : String -> String -> Array Shape -> Shape -> St -> St
+static owner name args result =
+    add (Invoke { kind = Static, owner = owner, name = name, desc = signature args (descOf result) }) (Array.length args) [ typeOf result ]
+
+
+cast : String -> St -> St
+cast name =
+    add (OfClass { op = 192, name = name }) 1 [ TObject name ]
+
+
+field : String -> String -> Shape -> St -> St
+field owner name shape =
+    add (OfField { op = 180, owner = owner, name = name, desc = descOf shape }) 1 [ typeOf shape ]
+
+
+setField : String -> String -> Shape -> St -> St
+setField owner name shape =
+    add (OfField { op = 181, owner = owner, name = name, desc = descOf shape }) 2 []
+
+
+int : Int -> St -> St
+int n =
+    add (PushInt n) 0 [ TInt ]
+
+
+boxes : Shape -> Maybe { class : String, desc : String, read : String }
+boxes shape =
+    when typeOf shape is
+        TInt ->
+            Just { class = "java/lang/Integer", desc = "I", read = "intValue" }
+
+        TLong ->
+            Just { class = "java/lang/Long", desc = "J", read = "longValue" }
+
+        TFloat ->
+            Just { class = "java/lang/Float", desc = "F", read = "floatValue" }
+
+        TDouble ->
+            Just { class = "java/lang/Double", desc = "D", read = "doubleValue" }
+
+        TObject _ ->
+            Nothing
+
+
+box : Shape -> St -> St
+box shape st =
+    when boxes shape is
+        Just b ->
+            add (Invoke { kind = Static, owner = b.class, name = "valueOf", desc = "(" ++ b.desc ++ ")L" ++ b.class ++ ";" }) 1 [ TObject object ] st
+
+        Nothing ->
+            st
+
+
+unbox : Shape -> St -> St
+unbox shape st =
+    when boxes shape is
+        Just b ->
+            cast b.class st |> add (Invoke { kind = Virtual, owner = b.class, name = b.read, desc = "()" ++ b.desc }) 1 [ typeOf shape ]
+
+        Nothing ->
+            st
+
+
+{-| An `Object[]` of values, each put there by what loads it. -}
+boxed : Array { shape : Shape, load : St -> St } -> St -> St
+boxed items st =
+    Array.indexedFoldl
+        (\i item acc ->
+            add (Op 89) 0 [ TObject "[Ljava/lang/Object;" ] acc
+                |> int i
+                |> item.load
+                |> box item.shape
+                |> add (Op 83) 3 []
+        )
+        (int (Array.length items) st |> add (OfClass { op = 189, name = object }) 1 [ TObject "[Ljava/lang/Object;" ])
+        items
+
+
+-- THE PROGRAM'S NAMES
+
+
+type alias Fun =
+    { owner : String, fun : Low.Fun }
+
+
+type alias Group =
+    { owner : String, name : String, slots : Array Shape, place : Array (Array Int), group : Low.Group }
+
+
+type alias Tables =
+    { funs : Dict String Fun
+    , cafs : Dict String { owner : String, shape : Shape }
+    , groups : Dict String Group
+    , memberOf : Dict String { group : Group, index : Int }
+    , yes : Int
+    , no : Int
+    }
+
+
+recordClass : Array Low.Field -> String
+recordClass layout =
+    "geng/r/" ++ Names.recordName layout
+
+
+ctorClass : Low.Ctor -> String
+ctorClass c =
+    "geng/d/" ++ c.data ++ "__c" ++ String.fromInt c.tag
+
+
+closureClass : String -> String
+closureClass name =
+    "geng/c/" ++ name
+
+
+{-| The class of a Geng file's functions: `app/Main.geng` is `geng/m/app/Main`. -}
+classOfFile : String -> String
+classOfFile file =
+    "geng/m/" ++ String.replace "." "_" (String.dropLast 5 file)
+
+
+{-| The file a body says it is in. `Low` gives a function no module of its own,
+and its body's first location is one of its binding's. -}
+fileOf : Expr -> Maybe String
+fileOf expr =
+    when expr is
+        XAt a ->
+            Just a.file
+
+        _ ->
+            Array.foldl
+                (\child found ->
+                    when found is
+                        Nothing ->
+                            fileOf child
+
+                        _ ->
+                            found
+                )
+                Nothing
+                (Reading.children expr)
+
+
+ownerOf : String -> Expr -> String
+ownerOf other expr =
+    Maybe.withDefault other (Maybe.map classOfFile (fileOf expr))
+
+
+type alias Found =
+    { records : Dict String (Array Low.Field)
+    , ctors : Dict String Low.Ctor
+    , lifted : Dict String Fun
+    , closed : Set String
+    , nodes : Set String
+    , calls : Dict String { args : Array Shape, result : Shape }
+    }
+
+
+collect : String -> Expr -> Found -> Found
+collect owner expr found =
+    let
+        lift fun acc =
+            { acc | lifted = Dict.set fun.name { owner = ownerOf owner fun.body, fun = fun } acc.lifted }
+
+        record layout =
+            { found | records = Dict.set (recordClass layout) layout found.records }
+
+        ctor c =
+            { found | ctors = Dict.set (ctorClass c) c found.ctors }
+
+        here =
+            when expr is
+                XRecord r ->
+                    record r.layout
+
+                XUpdate u ->
+                    when u.cell is
+                        Just c ->
+                            ctor c
+
+                        Nothing ->
+                            record u.layout
+
+                XField f ->
+                    record f.layout
+
+                XData d ->
+                    ctor d.ctor
+
+                XStaticData d ->
+                    ctor d.ctor
+
+                XDict d ->
+                    { found | ctors = Dict.set (ctorClass d.ctor) d.ctor found.ctors, nodes = Set.set (ctorClass d.ctor) found.nodes }
+
+                XPayload p ->
+                    ctor p.ctor
+
+                XClosure c ->
+                    lift c.fun found
+
+                XLetRec l ->
+                    Array.foldl (\c acc -> lift c.fun acc) found l.closures
+
+                XTopClosure t ->
+                    { found | closed = Set.set t.fn found.closed }
+
+                XPap p ->
+                    { found | closed = Set.set p.fn found.closed }
+
+                XApply a ->
+                    { found | calls = Dict.set (sigCode a.argShapes a.shape) { args = a.argShapes, result = a.shape } found.calls }
+
+                _ ->
+                    found
+    in
+    Array.foldl (collect owner) here (Reading.children expr)
+
+
+groupOf : String -> Low.Group -> Group
+groupOf owner g =
+    let
+        -- A member's parameter is the first slot of its type that no
+        -- parameter before it has, and a new one where there is none.
+        laid =
+            Array.foldl
+                (\m acc ->
+                    let
+                        mine =
+                            Array.foldl
+                                (\p inner ->
+                                    when
+                                        Array.indexedMap (\i s -> { i = i, s = s }) inner.slots
+                                            |> Array.findFirst (\x -> typeOf x.s == typeOf p.shape && not (Array.member x.i inner.at))
+                                    is
+                                        Just x ->
+                                            { inner | at = Array.pushLast x.value.i inner.at }
+
+                                        Nothing ->
+                                            { slots = Array.pushLast p.shape inner.slots, at = Array.pushLast (Array.length inner.slots) inner.at }
+                                )
+                                { slots = acc.slots, at = [] }
+                                m.params
+                    in
+                    { slots = mine.slots, place = Array.pushLast mine.at acc.place }
+                )
+                { slots = [], place = [] }
+                g.members
+    in
+    { owner = owner, name = g.name, slots = laid.slots, place = laid.place, group = g }
+
+
+{-| Each slot's local, after the member to run. -}
+slotLocals : Array Shape -> Array Int
+slotLocals slots =
+    Array.foldl (\s acc -> { at = Array.pushLast acc.next acc.at, next = acc.next + width (typeOf s) }) { at = [], next = 1 } slots
+        |> .at
+
+
+-- EXPRESSIONS
+
+
+type Want
+    = Return
+    | Push
+
+
+type alias Bound =
+    { slot : Int, shape : Shape }
+
+
+type alias Ctx =
+    { t : Tables
+    , self : String
+    , env : Dict String Bound
+    , joins : Dict String { label : Int, mark : Mark, params : Array Bound }
+    , group : Maybe { label : Int, mark : Mark, group : Group }
+    , row : Int
+    }
+
+
+finish : Want -> Shape -> St -> St
+finish want shape st =
+    when want is
+        Push ->
+            st
+
+        Return ->
+            stop (add (Op (172 + rank (typeOf shape))) 1 [] st)
+
+
+bind : String -> Shape -> Int -> Ctx -> Ctx
+bind name shape slot ctx =
+    { ctx | env = Dict.set name { slot = slot, shape = shape } ctx.env }
+
+
+all : Ctx -> Array Expr -> St -> St
+all ctx items st =
+    Array.foldl (\item acc -> emit ctx Push item acc) st items
+
+
+withoutAt : Expr -> Expr
+withoutAt expr =
+    when expr is
+        XAt a ->
+            withoutAt a.body
+
+        _ ->
+            expr
+
+
+cannot : String -> St -> St
+cannot why st =
+    let
+        said =
+            { st | cannot = Array.pushLast why st.cannot }
+    in
+    crash why said
+
+
+crash : String -> St -> St
+crash why st =
+    add (PushString why) 0 [ TObject "java/lang/String" ] st
+        |> add (Invoke { kind = Static, owner = "geng/Rt", name = "crash", desc = "(Ljava/lang/String;)Lgeng/Crash;" }) 1 [ TObject "geng/Crash" ]
+        |> add (Op 191) 1 []
+        |> stop
+
+
+emit : Ctx -> Want -> Expr -> St -> St
+emit ctx want expr st =
+    when expr is
+        XAt a ->
+            let
+                line row s =
+                    if s.live then
+                        add (Line row) 0 [] s
+
+                    else
+                        s
+            in
+            line a.row st |> emit { ctx | row = a.row } want a.body |> line ctx.row
+
+        XLit l ->
+            literal l.lit l.shape st |> finish want l.shape
+
+        XVar v ->
+            when Dict.get v.name ctx.env is
+                Just b ->
+                    load (typeOf b.shape) b.slot st |> finish want v.shape
+
+                Nothing ->
+                    cannot ("no local " ++ v.name) st
+
+        XCapture c ->
+            load (TObject ctx.self) 0 st |> field ctx.self c.name c.shape |> finish want c.shape
+
+        XLet l ->
+            let
+                before =
+                    mark st
+
+                made =
+                    emit ctx Push l.value st |> keep l.shape
+
+                body =
+                    emit (bind l.name l.shape made.slot ctx) want l.body made.st
+            in
+            { body | locals = before.locals, next = before.next }
+
+        XLetRec l ->
+            letRec ctx want l.closures l.body st
+
+        XSwitch s ->
+            switch ctx want s st
+
+        XStrCases s ->
+            let
+                before =
+                    mark st
+
+                on =
+                    emit ctx Push s.on st |> keep P
+
+                scope =
+                    mark on.st
+
+                end =
+                    fresh on.st
+
+                arm a acc =
+                    let
+                        other =
+                            fresh acc
+                    in
+                    when a.label is
+                        Low.LString text ->
+                            load (TObject object) on.slot other.st
+                                |> add (PushString text) 0 [ TObject "java/lang/String" ]
+                                |> add (Invoke { kind = Virtual, owner = object, name = "equals", desc = "(Ljava/lang/Object;)Z" }) 2 [ TInt ]
+                                |> branch 153 1 other.label
+                                |> emit ctx want a.body
+                                |> goto end.label
+                                |> place other.label scope
+
+                        _ ->
+                            cannot "a match on a BigInt literal" acc
+            in
+            Array.foldl arm end.st s.arms
+                |> emit ctx want s.default
+                |> meet want end.label before s.shape
+
+        XCallTop c ->
+            when Dict.get c.fn ctx.t.funs is
+                Just f ->
+                    all ctx c.args st |> static f.owner c.fn (Array.map .shape f.fun.params) f.fun.result |> finish want c.shape
+
+                Nothing ->
+                    cannot ("no function " ++ c.fn) st
+
+        XCaf c ->
+            when Dict.get c.fn ctx.t.cafs is
+                Just f ->
+                    static f.owner c.fn [] f.shape st |> finish want c.shape
+
+                Nothing ->
+                    cannot ("no value " ++ c.fn) st
+
+        XPrim p ->
+            prim ctx want p st
+
+        XApply a ->
+            emit ctx Push a.fn st
+                |> cast "geng/Call"
+                |> all ctx a.args
+                |> add
+                    (Invoke { kind = Virtual, owner = "geng/Call", name = sigCode a.argShapes a.shape, desc = signature a.argShapes (descOf a.shape) })
+                    (1 + Array.length a.args)
+                    [ typeOf a.shape ]
+                |> finish want a.shape
+
+        XClosure c ->
+            if Array.length c.fun.captures == 0 then
+                single c.fun.name st |> finish want P
+
+            else
+                all ctx c.captures st |> static (closureClass c.fun.name) "mk" (Array.map .shape c.fun.captures) P |> finish want P
+
+        XTopClosure t ->
+            single t.fn st |> finish want P
+
+        XPap p ->
+            single p.fn st
+                |> boxed (Array.map (\a -> { shape = Reading.shapeOfExpr a, load = emit ctx Push a }) p.args)
+                |> add (Invoke { kind = Static, owner = "geng/Fn", name = "apply", desc = "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" }) 2 [ TObject object ]
+                |> finish want P
+
+        XRecord r ->
+            all ctx r.fields st |> make (recordClass r.layout) (Array.map .shape r.layout) |> finish want P
+
+        XData d ->
+            all ctx d.args st |> make (ctorClass d.ctor) d.ctor.fields |> finish want P
+
+        XStaticData d ->
+            add (OfField { op = 178, owner = ctorClass d.ctor, name = "it", desc = "Ljava/lang/Object;" }) 0 [ TObject object ] st |> finish want P
+
+        XUpdate u ->
+            update ctx want u st
+
+        XField f ->
+            emit ctx Push f.base st |> cast (recordClass f.layout) |> field (recordClass f.layout) ("f_" ++ f.field) f.shape |> finish want f.shape
+
+        XTag t ->
+            emit ctx Push t.on st |> cast "geng/Data" |> field "geng/Data" "tag" I4 |> finish want I4
+
+        XPayload p ->
+            emit ctx Push p.on st
+                |> cast (ctorClass p.ctor)
+                |> field (ctorClass p.ctor) ("f" ++ String.fromInt p.index) p.shape
+                |> (\s ->
+                        if p.mask then
+                            int 1 s |> add (Op 126) 2 [ TInt ]
+
+                        else
+                            s
+                   )
+                |> finish want p.shape
+
+        XArray a ->
+            let
+                array =
+                    arrayOf a.shape
+            in
+            Array.indexedFoldl
+                (\i item acc ->
+                    add (Op 89) 0 [ TObject array.name ] acc
+                        |> int i
+                        |> emit ctx Push item
+                        |> add (Op array.store) 3 []
+                )
+                (int (Array.length a.items) st |> add array.new 1 [ TObject array.name ])
+                a.items
+                |> finish want P
+
+        XArrayLength a ->
+            emit ctx Push a.on st |> static "geng/Rt" "arr_length" [ P ] I4 |> finish want I4
+
+        XArrayItem a ->
+            let
+                array =
+                    arrayOf a.shape
+            in
+            emit ctx Push a.on st
+                |> cast array.name
+                |> int a.index
+                |> add (Op array.load) 2 [ typeOf a.shape ]
+                |> finish want a.shape
+
+        XJoin j ->
+            join ctx want j.joins j.rest j.shape st
+
+        XJump j ->
+            when Dict.get j.label ctx.joins is
+                Just to ->
+                    all ctx j.args st |> settle to.params |> goto to.label
+
+                Nothing ->
+                    cannot ("no join " ++ j.label) st
+
+        XBounce b ->
+            when ctx.group is
+                Just g ->
+                    let
+                        locals =
+                            slotLocals g.group.slots
+
+                        params =
+                            Maybe.withDefault [] (Array.get b.member g.group.place)
+                                |> Array.map (\i -> { slot = Maybe.withDefault 0 (Array.get i locals), shape = Maybe.withDefault P (Array.get i g.group.slots) })
+                    in
+                    all ctx b.args st |> settle params |> int b.member |> store TInt 0 |> goto g.label
+
+                Nothing ->
+                    cannot ("a bounce outside its group " ++ b.group) st
+
+        XCrash c ->
+            when c.crash is
+                Low.Todo t ->
+                    add (PushString t.todo) 0 [ TObject "java/lang/String" ] st
+                        |> emit ctx Push t.message
+                        |> add (Invoke { kind = Static, owner = "geng/Rt", name = "todo", desc = "(Ljava/lang/String;Ljava/lang/Object;)Lgeng/Crash;" }) 2 [ TObject "geng/Crash" ]
+                        |> add (Op 191) 1 []
+                        |> stop
+
+                Low.Because why ->
+                    crash why st
+
+        -- What a primitive calls a callback through natively; the runtime's
+        -- here calls it boxed.
+        XAdapter _ ->
+            add (Op 1) 0 [ TObject object ] st |> finish want P
+
+        XDict d ->
+            all ctx d.args st
+                |> static (ctorClass d.ctor) ("dict_" ++ d.op) (Array.map Reading.shapeOfExpr d.args) P
+                |> finish want P
+
+        XCallExtern c ->
+            cannot ("the c row " ++ c.symbol) st
+
+        XSlot _ ->
+            cannot "a value as a slot" st
+
+        XUnslot _ ->
+            cannot "a slot as a value" st
+
+        XCannot c ->
+            cannot c.why st
+
+
+{-| The label an expression's branches meet at, with its value on the stack
+where it is wanted. -}
+meet : Want -> Int -> Mark -> Shape -> St -> St
+meet want end before shape st =
+    when want is
+        Push ->
+            place end (holding (typeOf shape) before) st
+
+        Return ->
+            { st | locals = before.locals, next = before.next }
+
+
+{-| Values on the stack, into locals, the last first: all are made before any
+is written, as a jump's arguments may read what they replace. -}
+settle : Array Bound -> St -> St
+settle params st =
+    Array.foldl (\p acc -> store (typeOf p.shape) p.slot acc) st (Array.reverse params)
+
+
+make : String -> Array Shape -> St -> St
+make class shapes st =
+    static class "mk" shapes P st
+
+
+single : String -> St -> St
+single name =
+    add (OfField { op = 178, owner = closureClass name, name = "it", desc = "Ljava/lang/Object;" }) 0 [ TObject object ]
+
+
+join : Ctx -> Want -> Array { label : String, params : Array Low.Param, body : Expr } -> Expr -> Shape -> St -> St
+join ctx want joins rest shape st =
+    let
+        before =
+            mark st
+
+        end =
+            fresh st
+
+        -- Joins share their parameters' locals: only one of them is running.
+        made =
+            Array.foldl
+                (\j acc ->
+                    let
+                        label =
+                            fresh acc.st
+
+                        params =
+                            Array.foldl
+                                (\p inner ->
+                                    { bound = Array.pushLast { slot = inner.next, shape = p.shape } inner.bound
+                                    , next = inner.next + width (typeOf p.shape)
+                                    }
+                                )
+                                { bound = [], next = before.next }
+                                j.params
+
+                        entry =
+                            { before | locals = before.locals ++ Array.map (\p -> typeOf p.shape) j.params, next = params.next }
+                    in
+                    { st = label.st
+                    , table = Dict.set j.label { label = label.label, mark = entry, params = params.bound } acc.table
+                    , most = max acc.most params.next
+                    }
+                )
+                { st = end.st, table = ctx.joins, most = end.st.most }
+                joins
+
+        opened =
+            made.st
+
+        within =
+            { ctx | joins = made.table }
+
+        body j acc =
+            when Dict.get j.label made.table is
+                Just to ->
+                    let
+                        scope =
+                            Array.map2 (\p b -> { name = p.name, bound = b }) j.params to.params
+                                |> Array.foldl (\x c -> bind x.name x.bound.shape x.bound.slot c) within
+                    in
+                    goto end.label acc
+                        |> place to.label to.mark
+                        |> emit scope want j.body
+
+                Nothing ->
+                    acc
+    in
+    Array.foldl body (emit within want rest { opened | most = max opened.most made.most }) joins
+        |> meet want end.label before shape
+
+
+letRec : Ctx -> Want -> Array { name : String, fun : Low.Fun, captures : Array Expr } -> Expr -> St -> St
+letRec ctx want closures body st =
+    let
+        before =
+            mark st
+
+        siblings =
+            Set.fromArray (Array.map .name closures)
+
+        -- Made first, a sibling's place empty, and tied after.
+        made =
+            Array.foldl
+                (\c acc ->
+                    let
+                        value =
+                            if Array.length c.fun.captures == 0 then
+                                single c.fun.name acc.st
+
+                            else
+                                Array.map2 (\p e -> { p = p, e = e }) c.fun.captures c.captures
+                                    |> Array.foldl
+                                        (\x inner ->
+                                            if Set.member x.p.name siblings then
+                                                add (Op 1) 0 [ TObject object ] inner
+
+                                            else
+                                                emit acc.ctx Push x.e inner
+                                        )
+                                        acc.st
+                                    |> static (closureClass c.fun.name) "mk" (Array.map .shape c.fun.captures) P
+
+                        kept =
+                            keep P value
+                    in
+                    { st = kept.st, ctx = bind c.name P kept.slot acc.ctx }
+                )
+                { st = st, ctx = ctx }
+                closures
+
+        slot name =
+            Dict.get name made.ctx.env |> Maybe.map .slot |> Maybe.withDefault 0
+
+        tied =
+            Array.foldl
+                (\c acc ->
+                    Array.foldl
+                        (\p inner ->
+                            if Set.member p.name siblings then
+                                load (TObject object) (slot c.name) inner
+                                    |> cast (closureClass c.fun.name)
+                                    |> load (TObject object) (slot p.name)
+                                    |> setField (closureClass c.fun.name) p.name P
+
+                            else
+                                inner
+                        )
+                        acc
+                        c.fun.captures
+                )
+                made.st
+                closures
+
+        done =
+            emit made.ctx want body tied
+    in
+    { done | locals = before.locals, next = before.next }
+
+
+switch : Ctx -> Want -> { r | on : Expr, onShape : Shape, arms : Array Low.Arm, default : Expr, shape : Shape } -> St -> St
+switch ctx want s st =
+    let
+        before =
+            mark st
+
+        end =
+            fresh st
+
+        armFor tag =
+            Array.findFirst (\a -> labelInt a.label == tag) s.arms |> Maybe.map (\f -> f.value.body) |> Maybe.withDefault s.default
+
+        -- The branch to `no` where the test is not met, then what each does.
+        fork test yes no =
+            let
+                other =
+                    fresh test.st
+            in
+            branch test.no test.pops other.label other.st
+                |> emit ctx want yes
+                |> goto end.label
+                |> place other.label before
+                |> emit ctx want no
+                |> meet want end.label before s.shape
+    in
+    when tested ctx s.on end.st is
+        Just test ->
+            fork test (armFor ctx.t.yes) (armFor ctx.t.no)
+
+        Nothing ->
+            let
+                on =
+                    emit ctx Push s.on end.st
+            in
+            if typeOf s.onShape == TLong then
+                longCases ctx want s end.label before on
+
+            else
+                when s.arms is
+                    [ only ] ->
+                        fork { st = int (labelInt only.label) on, no = 160, pops = 2 } only.body s.default
+
+                    _ ->
+                        let
+                            labeled =
+                                Array.foldl
+                                    (\a acc ->
+                                        let
+                                            l =
+                                                fresh acc.st
+                                        in
+                                        { st = l.st, arms = Array.pushLast { value = labelInt a.label, to = l.label, body = a.body } acc.arms }
+                                    )
+                                    { st = on, arms = [] }
+                                    s.arms
+
+                            other =
+                                fresh labeled.st
+
+                            jumped =
+                                add (Switch { cases = Array.map (\a -> { value = a.value, to = a.to }) labeled.arms, other = other.label }) 1 [] other.st
+
+                            aimed =
+                                if jumped.live then
+                                    { jumped | aimed = Array.foldl (\a acc -> Set.set a.to acc) (Set.set other.label jumped.aimed) labeled.arms }
+
+                                else
+                                    jumped
+                        in
+                        Array.foldl
+                            (\a acc -> place a.to before acc |> emit ctx want a.body |> goto end.label)
+                            (stop aimed)
+                            labeled.arms
+                            |> place other.label before
+                            |> emit ctx want s.default
+                            |> meet want end.label before s.shape
+
+
+longCases : Ctx -> Want -> { r | arms : Array Low.Arm, default : Expr, shape : Shape } -> Int -> Mark -> St -> St
+longCases ctx want s end before st =
+    let
+        on =
+            keep I8 st
+
+        scope =
+            mark on.st
+
+        arm a acc =
+            let
+                other =
+                    fresh acc
+            in
+            load TLong on.slot other.st
+                |> literal a.label I8
+                |> add (Op 148) 2 [ TInt ]
+                |> branch 154 1 other.label
+                |> emit ctx want a.body
+                |> goto end
+                |> place other.label scope
+    in
+    Array.foldl arm on.st s.arms
+        |> emit ctx want s.default
+        |> meet want end before s.shape
+
+
+{-| A primitive that answers a `Bool`, up to the branch on it, so that a switch
+on one never makes the tag. -}
+tested : Ctx -> Expr -> St -> Maybe { st : St, no : Int, pops : Int }
+tested ctx expr st =
+    when withoutAt expr is
+        XPrim p ->
+            when Prim.how p.name is
+                Prim.Test t ->
+                    let
+                        operands =
+                            all ctx p.args st
+                    in
+                    when t.first is
+                        Just ins ->
+                            Just { st = add ins (Array.length p.args) [ TInt ] operands, no = t.no, pops = 1 }
+
+                        Nothing ->
+                            Just { st = operands, no = t.no, pops = Array.length p.args }
+
+                Prim.RuntimeTest ->
+                    Just
+                        { st =
+                            all ctx p.args st
+                                |> add (Invoke { kind = Static, owner = "geng/Rt", name = p.name, desc = signature p.argShapes "Z" }) (Array.length p.args) [ TInt ]
+                        , no = 153
+                        , pops = 1
+                        }
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+prim : Ctx -> Want -> { id : String, name : String, args : Array Expr, argShapes : Array Shape, shape : Shape } -> St -> St
+prim ctx want p st =
+    when Prim.how p.name is
+        Prim.Inline ops ->
+            let
+                operands =
+                    all ctx p.args st
+            in
+            -- The operands stay counted until the last instruction, which is
+            -- right for the depth but for the constant `i32_not` pushes.
+            when Array.popLast ops is
+                Nothing ->
+                    finish want p.shape operands
+
+                Just r ->
+                    if Array.length r.initial == 0 then
+                        add (Op r.last) (Array.length p.args) [ typeOf p.shape ] operands |> finish want p.shape
+
+                    else
+                        Array.foldl (\op acc -> add (Op op) 0 [ TInt ] acc) operands r.initial
+                            |> add (Op r.last) (Array.length p.args + Array.length r.initial) [ typeOf p.shape ]
+                            |> finish want p.shape
+
+        Prim.Runtime ->
+            all ctx p.args st |> static "geng/Rt" p.name p.argShapes p.shape |> finish want p.shape
+
+        Prim.Missing ->
+            cannot ("the primitive " ++ p.name) st
+
+        _ ->
+            when tested ctx (XPrim p) st is
+                Just test ->
+                    let
+                        before =
+                            mark st
+
+                        other =
+                            fresh test.st
+
+                        end =
+                            fresh other.st
+                    in
+                    branch test.no test.pops other.label end.st
+                        |> int ctx.t.yes
+                        |> goto end.label
+                        |> place other.label before
+                        |> int ctx.t.no
+                        |> place end.label (holding TInt before)
+                        |> finish want p.shape
+
+                Nothing ->
+                    cannot p.name st
+
+
+update :
+    Ctx
+    -> Want
+    -> { r | layout : Array Low.Field, base : Expr, fields : Array { field : String, value : Expr }, inPlace : Bool, cell : Maybe Low.Ctor }
+    -> St
+    -> St
+update ctx want u st =
+    let
+        before =
+            mark st
+
+        class =
+            when u.cell is
+                Just c ->
+                    ctorClass c
+
+                Nothing ->
+                    recordClass u.layout
+
+        member name =
+            when u.cell is
+                Just _ ->
+                    "f" ++ String.fromInt (Array.findFirst (\f -> f.field == name) u.layout |> Maybe.map .index |> Maybe.withDefault 0)
+
+                Nothing ->
+                    "f_" ++ name
+
+        base =
+            emit ctx Push u.base st |> keep P
+
+        -- Every value before any write, since one may read the record.
+        values =
+            Array.foldl
+                (\f acc ->
+                    let
+                        shape =
+                            Array.findFirst (\x -> x.field == f.field) u.layout |> Maybe.map (\x -> x.value.shape) |> Maybe.withDefault P
+
+                        kept =
+                            emit ctx Push f.value acc.st |> keep shape
+                    in
+                    { st = kept.st, at = Dict.set f.field { slot = kept.slot, shape = shape } acc.at }
+                )
+                { st = base.st, at = Dict.empty }
+                u.fields
+
+        done =
+            if u.inPlace then
+                Dict.foldl
+                    (\name b acc ->
+                        load (TObject object) base.slot acc
+                            |> cast class
+                            |> load (typeOf b.shape) b.slot
+                            |> setField class (member name) b.shape
+                    )
+                    values.st
+                    values.at
+                    |> load (TObject object) base.slot
+
+            else
+                Array.foldl
+                    (\f acc ->
+                        when Dict.get f.field values.at is
+                            Just b ->
+                                load (typeOf b.shape) b.slot acc
+
+                            Nothing ->
+                                load (TObject object) base.slot acc |> cast class |> field class (member f.field) f.shape
+                    )
+                    values.st
+                    u.layout
+                    |> make class (Array.map .shape u.layout)
+    in
+    finish want P { done | locals = before.locals, next = before.next }
+
+
+arrayOf : Shape -> { name : String, new : Ins, load : Int, store : Int }
+arrayOf shape =
+    when typeOf shape is
+        TInt ->
+            { name = "[I", new = Byte { op = 188, n = 10 }, load = 46, store = 79 }
+
+        TLong ->
+            { name = "[J", new = Byte { op = 188, n = 11 }, load = 47, store = 80 }
+
+        TFloat ->
+            { name = "[F", new = Byte { op = 188, n = 6 }, load = 48, store = 81 }
+
+        TDouble ->
+            { name = "[D", new = Byte { op = 188, n = 7 }, load = 49, store = 82 }
+
+        TObject _ ->
+            { name = "[Ljava/lang/Object;", new = OfClass { op = 189, name = object }, load = 50, store = 83 }
+
+
+labelInt : Low.Lit -> Int
+labelInt lit =
+    when lit is
+        Low.LInt n ->
+            n
+
+        Low.LChar c ->
+            c
+
+        Low.LUInt32 n ->
+            UInt32.toIntWrap n
+
+        _ ->
+            0
+
+
+literal : Low.Lit -> Shape -> St -> St
+literal lit shape st =
+    let
+        long n =
+            add (PushLong n) 0 [ TLong ] st
+
+        double f =
+            add (PushDouble f) 0 [ TDouble ] st
+
+        single_ f =
+            add (PushFloat f) 0 [ TFloat ] st
+    in
+    when lit is
+        Low.LInt n ->
+            when typeOf shape is
+                TLong ->
+                    long (Int64.fromInt n)
+
+                TDouble ->
+                    double (toFloat n)
+
+                TFloat ->
+                    single_ (Float32.fromFloat (toFloat n))
+
+                _ ->
+                    int n st
+
+        Low.LInt64 n ->
+            long n
+
+        Low.LUInt64 n ->
+            long (Int64.fromUInt64Wrap n)
+
+        Low.LUInt32 n ->
+            int (UInt32.toIntWrap n) st
+
+        Low.LChar c ->
+            int c st
+
+        Low.LUnit ->
+            int 0 st
+
+        Low.LFloat f ->
+            double f
+
+        Low.LFloat32 f ->
+            single_ f
+
+        Low.LString s ->
+            add (PushString s) 0 [ TObject object ] st
+
+        Low.LBigInt _ ->
+            cannot "a BigInt literal" st
+
+
+-- CLASSES
+
+
+type alias Made =
+    { method : ClassFile.Method, cannot : Array String }
+
+
+finished : Int -> String -> String -> St -> Made
+finished access name desc st =
+    { method = { access = access, name = name, desc = desc, code = { ins = st.ins, maxStack = st.deepest, maxLocals = st.most } }
+    , cannot = Array.map (\why -> name ++ ": " ++ why) st.cannot
+    }
+
+
+{-| Parameters' locals, from a slot on. -}
+bound : Int -> Array Low.Param -> Array { name : String, bound : Bound }
+bound from params =
+    Array.foldl
+        (\p acc -> { next = acc.next + width (typeOf p.shape), out = Array.pushLast { name = p.name, bound = { slot = acc.next, shape = p.shape } } acc.out })
+        { next = from, out = [] }
+        params
+        |> .out
+
+
+function : Tables -> Fun -> Made
+function t f =
+    let
+        closure =
+            closureClass f.fun.name
+
+        self =
+            Array.length f.fun.captures > 0
+
+        locals =
+            Array.map (\p -> typeOf p.shape) f.fun.params
+
+        ctx =
+            Array.foldl (\p acc -> bind p.name p.bound.shape p.bound.slot acc)
+                { t = t, self = closure, env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
+                (bound
+                    (if self then
+                        1
+
+                     else
+                        0
+                    )
+                    f.fun.params
+                )
+
+        begun =
+            start
+                (if self then
+                    Array.pushFirst (TObject closure) locals
+
+                 else
+                    locals
+                )
+    in
+    finished 9 f.fun.name (functionDesc f.fun) <|
+        when Dict.get f.fun.name t.memberOf is
+            Just m ->
+                -- The member's entry: the group's method, told which to run.
+                let
+                    at =
+                        Maybe.withDefault [] (Array.get m.index m.group.place)
+
+                    mine =
+                        bound 0 f.fun.params
+                in
+                Array.indexedFoldl
+                    (\i shape acc ->
+                        when Array.findFirst (\k -> k == i) at |> Maybe.andThen (\x -> Array.get x.index mine) is
+                            Just p ->
+                                load (typeOf p.bound.shape) p.bound.slot acc
+
+                            Nothing ->
+                                zero shape acc
+                    )
+                    (int m.index begun)
+                    m.group.slots
+                    |> static m.group.owner m.group.name (Array.pushFirst I4 m.group.slots) f.fun.result
+                    |> finish Return f.fun.result
+
+            Nothing ->
+                emit ctx Return f.fun.body begun
+
+
+functionDesc : Low.Fun -> String
+functionDesc f =
+    "("
+        ++ (if Array.length f.captures > 0 then
+                "L" ++ closureClass f.name ++ ";"
+
+            else
+                ""
+           )
+        ++ String.join "" (Array.map (\p -> descOf p.shape) f.params)
+        ++ ")"
+        ++ descOf f.result
+
+
+zero : Shape -> St -> St
+zero shape =
+    when typeOf shape is
+        TObject _ ->
+            add (Op 1) 0 [ TObject object ]
+
+        _ ->
+            literal (Low.LInt 0) shape
+
+
+groupMethod : Tables -> Group -> Made
+groupMethod t g =
+    let
+        begun =
+            start (Array.pushFirst TInt (Array.map typeOf g.slots))
+
+        locals =
+            slotLocals g.slots
+
+        head =
+            fresh begun
+
+        m =
+            mark begun
+
+        looped =
+            placeAlways head.label m head.st
+
+        labeled =
+            Array.foldl (\member acc -> fresh acc.st |> (\l -> { st = l.st, arms = Array.pushLast { to = l.label, fn = member.fn } acc.arms })) { st = looped, arms = [] } g.group.members
+
+        other =
+            fresh labeled.st
+
+        jumped =
+            load TInt 0 other.st
+                |> add (Switch { cases = Array.indexedMap (\i a -> { value = i, to = a.to }) labeled.arms, other = other.label }) 1 []
+
+        aimed =
+            stop { jumped | aimed = Array.foldl (\a acc -> Set.set a.to acc) (Set.set other.label jumped.aimed) labeled.arms }
+
+        arm i a acc =
+            when Dict.get a.fn t.funs is
+                Just f ->
+                    let
+                        at =
+                            Maybe.withDefault [] (Array.get i g.place)
+
+                        ctx =
+                            Array.map2 (\p slot -> { p = p, slot = Maybe.withDefault 0 (Array.get slot locals) }) f.fun.params at
+                                |> Array.foldl (\x c -> bind x.p.name x.p.shape x.slot c)
+                                    { t = t, self = "", env = Dict.empty, joins = Dict.empty, group = Just { label = head.label, mark = m, group = g }, row = 0 }
+                    in
+                    place a.to m acc |> emit ctx Return f.fun.body
+
+                Nothing ->
+                    acc
+    in
+    Array.indexedFoldl arm aimed labeled.arms
+        |> place other.label m
+        |> crash "a trampoline's member"
+        |> finished 9 g.name (signature (Array.pushFirst I4 g.slots) (descOf g.group.result))
+
+
+{-| A top-level value: computed once, when it is first read. -}
+cafMethod : Tables -> String -> { name : String, shape : Shape, body : Expr } -> Made
+cafMethod t owner c =
+    let
+        begun =
+            start []
+
+        done =
+            fresh begun
+
+        ctx =
+            { t = t, self = "", env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
+    in
+    add (OfField { op = 178, owner = owner, name = "done_" ++ c.name, desc = "Z" }) 0 [ TInt ] done.st
+        |> branch 154 1 done.label
+        |> emit ctx Push c.body
+        |> add (OfField { op = 179, owner = owner, name = "slot_" ++ c.name, desc = descOf c.shape }) 1 []
+        |> int 1
+        |> add (OfField { op = 179, owner = owner, name = "done_" ++ c.name, desc = "Z" }) 1 []
+        |> place done.label (mark begun)
+        |> add (OfField { op = 178, owner = owner, name = "slot_" ++ c.name, desc = descOf c.shape }) 0 [ typeOf c.shape ]
+        |> finish Return c.shape
+        |> finished 9 c.name ("()" ++ descOf c.shape)
+
+
+void : St -> St
+void st =
+    stop (add (Op 177) 0 [] st)
+
+
+invokeSpecial : String -> String -> Int -> St -> St
+invokeSpecial owner desc args =
+    add (Invoke { kind = Special, owner = owner, name = "<init>", desc = desc }) (args + 1) []
+
+
+{-| A class of values: its fields, a constructor, and `mk`, which makes one. One
+with no field has `it`, the only one there is. -}
+valueClass : { name : String, super : String, code : Maybe Int, fields : Array Low.Param, methods : Array Made } -> Class
+valueClass v =
+    let
+        desc =
+            "(" ++ String.join "" (Array.map (\f -> descOf f.shape) v.fields) ++ ")"
+
+        types =
+            Array.map (\f -> typeOf f.shape) v.fields
+
+        loads from st =
+            Array.foldl (\f acc -> load (typeOf f.bound.shape) f.bound.slot acc) st (bound from v.fields)
+
+        this =
+            TObject v.name
+
+        init =
+            Array.foldl
+                (\f acc -> load this 0 acc |> load (typeOf f.bound.shape) f.bound.slot |> setField v.name f.name f.bound.shape)
+                (load this 0 (start (Array.pushFirst this types))
+                    |> (\st ->
+                            when v.code is
+                                Just n ->
+                                    int n st |> invokeSpecial v.super "(I)V" 1
+
+                                Nothing ->
+                                    invokeSpecial v.super "()V" 0 st
+                       )
+                )
+                (bound 1 v.fields)
+                |> void
+
+        new st =
+            add (OfClass { op = 187, name = v.name }) 0 [ this ] st
+                |> add (Op 89) 0 [ this ]
+                |> loads 0
+                |> invokeSpecial v.name (desc ++ "V") (Array.length v.fields)
+
+        only =
+            Array.length v.fields == 0
+    in
+    { name = v.name
+    , super = v.super
+    , access = 49
+    , interfaces = []
+    , source = Nothing
+    , fields =
+        Array.map (\f -> { access = 1, name = f.name, desc = descOf f.shape }) v.fields
+            ++ (if only then
+                    [ { access = 25, name = "it", desc = "Ljava/lang/Object;" } ]
+
+                else
+                    []
+               )
+    , methods =
+        Array.map .method <|
+            [ finished 1 "<init>" (desc ++ "V") init
+            , finished 9 "mk" (desc ++ "Ljava/lang/Object;") (new (start types) |> finish Return P)
+            ]
+            ++ (if only then
+                    [ finished 8 "<clinit>" "()V" (new (start []) |> add (OfField { op = 179, owner = v.name, name = "it", desc = "Ljava/lang/Object;" }) 1 [] |> void) ]
+
+                else
+                    []
+               )
+            ++ v.methods
+    }
+
+
+{-| D582's primitives over a `Dict` node, as `Geng.C.Print.dictHelper` has them
+and with its layout: the owner that may write a node is in the colour's field,
+above the colour's bit. A node written in place needs no barrier here. -}
+dictMethods : String -> Array Shape -> Array Made
+dictMethods name fields =
+    let
+        shapeAt i =
+            Maybe.withDefault P (Array.get i fields)
+
+        node =
+            TObject object
+
+        read n i st =
+            load (TObject name) n st |> field name ("f" ++ String.fromInt i) (shapeAt i)
+
+        write n i slot st =
+            load (TObject name) n st |> load (typeOf (shapeAt i)) slot |> setField name ("f" ++ String.fromInt i) (shapeAt i)
+
+        op code pops =
+            add (Op code) pops [ TInt ]
+
+        -- (color & 1) | (owner << 1)
+        stamp color st =
+            color st |> int 1 |> op 126 2 |> load TInt 0 |> int 1 |> op 120 2 |> op 128 2
+
+        -- To `other` where the node is not this owner's.
+        owned n other st =
+            load TInt 0 st |> branch 153 1 other |> read n 0 |> int 1 |> op 124 2 |> load TInt 0 |> branch 160 2 other
+
+        typed st =
+            load node 1 st |> cast name |> store (TObject name) st.next |> (\s -> { s | locals = Array.pushLast (TObject name) s.locals, next = s.next + 1, most = s.next + 1 })
+
+        method op_ shapes write_ =
+            finished 9 ("dict_" ++ op_) (signature shapes (descOf P)) (write_ (start (Array.map typeOf shapes)))
+
+        value =
+            shapeAt 4
+    in
+    [ method "node" [ I4, I4, shapeAt 1, value, P, P ] <| \st ->
+        let
+            k =
+                2 + width (typeOf (shapeAt 1))
+
+            l =
+                k + width (typeOf value)
+        in
+        stamp (load TInt 1) st
+            |> load (typeOf (shapeAt 1)) 2
+            |> load node l
+            |> load node (l + 1)
+            |> load (typeOf value) k
+            |> make name fields
+            |> finish Return P
+    , method "edit" [ I4, P, I4, P, P ] <| \st ->
+        let
+            n =
+                st.next
+
+            begun =
+                typed st
+
+            m =
+                mark begun
+
+            other =
+                fresh begun
+
+            copy =
+                fresh other.st
+        in
+        owned n other.label copy.st
+            |> load (TObject name) n
+            |> stamp (load TInt 2)
+            |> setField name "f0" (shapeAt 0)
+            |> write n 2 3
+            |> write n 3 4
+            |> load node 1
+            |> finish Return P
+            |> place other.label m
+            |> read n 0
+            |> int 1
+            |> op 126 2
+            |> load TInt 2
+            |> branch 160 2 copy.label
+            |> read n 2
+            |> load node 3
+            |> branch 166 2 copy.label
+            |> read n 3
+            |> load node 4
+            |> branch 166 2 copy.label
+            |> load node 1
+            |> finish Return P
+            |> place copy.label m
+            |> stamp (load TInt 2)
+            |> read n 1
+            |> load node 3
+            |> load node 4
+            |> read n 4
+            |> make name fields
+            |> finish Return P
+    , method "edit_value" [ I4, P, value ] <| \st ->
+        let
+            n =
+                st.next
+
+            begun =
+                typed st
+
+            other =
+                fresh begun
+        in
+        owned n other.label other.st
+            |> write n 4 2
+            |> load node 1
+            |> finish Return P
+            |> place other.label (mark begun)
+            |> stamp (read n 0)
+            |> read n 1
+            |> read n 2
+            |> read n 3
+            |> load (typeOf value) 2
+            |> make name fields
+            |> finish Return P
+    ]
+
+
+closureOf : Found -> Fun -> Class
+closureOf found f =
+    let
+        name =
+            closureClass f.fun.name
+
+        this =
+            TObject name
+
+        shapes =
+            Array.map .shape f.fun.params
+
+        code =
+            sigCode shapes f.fun.result
+
+        self st =
+            if Array.length f.fun.captures > 0 then
+                load this 0 st
+
+            else
+                st
+
+        run st =
+            add (Invoke { kind = Static, owner = f.owner, name = f.fun.name, desc = functionDesc f.fun })
+                (Array.length shapes
+                    + (if Array.length f.fun.captures > 0 then
+                        1
+
+                       else
+                        0
+                      )
+                )
+                [ typeOf f.fun.result ]
+                st
+
+        direct =
+            Array.foldl (\p acc -> load (typeOf p.bound.shape) p.bound.slot acc) (self (start (Array.pushFirst this (Array.map typeOf shapes)))) (bound 1 f.fun.params)
+                |> run
+                |> finish Return f.fun.result
+                |> finished 17 code (signature shapes (descOf f.fun.result))
+
+        args =
+            TObject "[Ljava/lang/Object;"
+
+        generic =
+            Array.indexedFoldl
+                (\i shape acc -> load args 1 acc |> int i |> add (Op 50) 2 [ TObject object ] |> unbox shape)
+                (self (start [ this, args ]))
+                shapes
+                |> run
+                |> box f.fun.result
+                |> finish Return P
+                |> finished 17 "applyBoxed" "([Ljava/lang/Object;)Ljava/lang/Object;"
+    in
+    valueClass
+        { name = name
+        , super = "geng/Call"
+        , code = Just (Array.length shapes)
+        , fields = f.fun.captures
+        , methods =
+            if Dict.member code found.calls then
+                [ direct, generic ]
+
+            else
+                [ generic ]
+        }
+
+
+{-| `geng/Call`: each signature the program calls a closure at, answered the
+slow way until a closure's class has it. And `geng/Pap`, a closure holding its
+first arguments. -}
+callClasses : Found -> Array Class
+callClasses found =
+    let
+        this =
+            TObject "geng/Call"
+
+        slow sig =
+            load this 0 (start (Array.pushFirst this (Array.map typeOf sig.args)))
+                |> boxed (Array.map (\p -> { shape = p.bound.shape, load = load (typeOf p.bound.shape) p.bound.slot }) (bound 1 (Array.map (\s -> { name = "", shape = s }) sig.args)))
+                |> add (Invoke { kind = Static, owner = "geng/Fn", name = "apply", desc = "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" }) 2 [ TObject object ]
+                |> unbox sig.result
+                |> finish Return sig.result
+                |> finished 1 (sigCode sig.args sig.result) (signature sig.args (descOf sig.result))
+                |> .method
+
+        init =
+            load this 0 (start [ this, TInt ]) |> load TInt 1 |> invokeSpecial "geng/Fn" "(I)V" 1 |> void |> finished 1 "<init>" "(I)V" |> .method
+
+        array =
+            TObject "[Ljava/lang/Object;"
+
+        fn =
+            TObject "geng/Fn"
+
+        pap =
+            TObject "geng/Pap"
+
+        hold =
+            add (OfClass { op = 187, name = "geng/Pap" }) 0 [ pap ] (start [ this, array ])
+                |> add (Op 89) 0 [ pap ]
+                |> load this 0
+                |> load array 1
+                |> invokeSpecial "geng/Pap" "(Lgeng/Fn;[Ljava/lang/Object;)V" 2
+                |> add (Op 176) 1 []
+                |> stop
+                |> finished 4 "hold" "([Ljava/lang/Object;)Lgeng/Fn;"
+                |> .method
+
+        read name desc t =
+            add (OfField { op = 180, owner = "geng/Pap", name = name, desc = desc }) 1 [ t ]
+
+        papInit =
+            load pap 0 (start [ pap, fn, array ])
+                |> load fn 1
+                |> add (OfField { op = 180, owner = "geng/Fn", name = "arity", desc = "I" }) 1 [ TInt ]
+                |> load array 2
+                |> add (Op 190) 1 [ TInt ]
+                |> add (Op 100) 2 [ TInt ]
+                |> invokeSpecial "geng/Call" "(I)V" 1
+                |> load pap 0
+                |> load fn 1
+                |> add (OfField { op = 181, owner = "geng/Pap", name = "fn", desc = "Lgeng/Fn;" }) 2 []
+                |> load pap 0
+                |> load array 2
+                |> add (OfField { op = 181, owner = "geng/Pap", name = "held", desc = "[Ljava/lang/Object;" }) 2 []
+                |> void
+                |> finished 1 "<init>" "(Lgeng/Fn;[Ljava/lang/Object;)V"
+                |> .method
+
+        papApply =
+            load pap 0 (start [ pap, array ])
+                |> read "fn" "Lgeng/Fn;" fn
+                |> load pap 0
+                |> read "held" "[Ljava/lang/Object;" array
+                |> load array 1
+                |> add (Invoke { kind = Static, owner = "geng/Fn", name = "join", desc = "([Ljava/lang/Object;[Ljava/lang/Object;)[Ljava/lang/Object;" }) 2 [ array ]
+                |> add (Invoke { kind = Virtual, owner = "geng/Fn", name = "applyBoxed", desc = "([Ljava/lang/Object;)Ljava/lang/Object;" }) 2 [ TObject object ]
+                |> finish Return P
+                |> finished 1 "applyBoxed" "([Ljava/lang/Object;)Ljava/lang/Object;"
+                |> .method
+    in
+    [ { name = "geng/Call"
+      , super = "geng/Fn"
+      , access = 1057
+      , interfaces = []
+      , source = Nothing
+      , fields = []
+      , methods = [ init, hold ] ++ Array.map slow (Dict.values found.calls)
+      }
+    , { name = "geng/Pap"
+      , super = "geng/Call"
+      , access = 49
+      , interfaces = []
+      , source = Nothing
+      , fields = [ { access = 17, name = "fn", desc = "Lgeng/Fn;" }, { access = 17, name = "held", desc = "[Ljava/lang/Object;" } ]
+      , methods = [ papInit, papApply ]
+      }
+    ]
+
+
+{-| `geng/Main`, which prints the program's root. -}
+mainClass : String -> { owner : String, shape : Shape } -> Class
+mainClass name c =
+    let
+        this =
+            TObject "geng/Main"
+    in
+    { name = "geng/Main"
+    , super = object
+    , access = 49
+    , interfaces = [ "java/lang/Runnable" ]
+    , source = Nothing
+    , fields = []
+    , methods =
+        Array.map .method
+            [ load this 0 (start [ this ]) |> invokeSpecial object "()V" 0 |> void |> finished 1 "<init>" "()V"
+            , static c.owner name [] c.shape (start [ this ])
+                |> add (Invoke { kind = Static, owner = "geng/Rt", name = "print", desc = "(" ++ descOf c.shape ++ ")V" }) 1 []
+                |> void
+                |> finished 1 "run" "()V"
+            , add (OfClass { op = 187, name = "geng/Main" }) 0 [ this ] (start [ TObject "[Ljava/lang/String;" ])
+                |> add (Op 89) 0 [ this ]
+                |> invokeSpecial "geng/Main" "()V" 0
+                |> add (Invoke { kind = Static, owner = "geng/Rt", name = "start", desc = "(Ljava/lang/Runnable;)V" }) 1 []
+                |> void
+                |> finished 9 "main" "([Ljava/lang/String;)V"
+            ]
+    }
+
+
+{-| A program's classes. Its root is a value to print: a `main` needs the
+scheduler (`docs/m6-jvm.md` §JV8 step 5). -}
+program : Low.Program -> Output
+program low =
+    let
+        other =
+            "geng/m/Program"
+
+        tops =
+            Array.map (\f -> { owner = ownerOf other f.body, fun = f }) low.funs
+
+        cafs =
+            Array.map (\c -> { owner = ownerOf other c.body, caf = c }) low.cafs
+
+        found =
+            Array.foldl (\c acc -> collect c.owner c.caf.body acc)
+                (Array.foldl (\f acc -> collect f.owner f.fun.body acc)
+                    { records = Dict.empty, ctors = Dict.empty, lifted = Dict.empty, closed = Set.empty, nodes = Set.empty, calls = Dict.empty }
+                    tops
+                )
+                cafs
+
+        funs =
+            Array.foldl (\f acc -> Dict.set f.fun.name f acc) found.lifted tops
+
+        groups =
+            Array.map
+                (\g ->
+                    groupOf
+                        (Array.first g.members
+                            |> Maybe.andThen (\m -> Dict.get m.fn funs)
+                            |> Maybe.map .owner
+                            |> Maybe.withDefault other
+                        )
+                        g
+                )
+                low.groups
+
+        define name =
+            Array.findFirst (\d -> d.name == name) low.defines |> Maybe.map (\d -> d.value.value)
+
+        t =
+            { funs = funs
+            , cafs = Array.foldl (\c acc -> Dict.set c.caf.name { owner = c.owner, shape = c.caf.shape } acc) Dict.empty cafs
+            , groups = Array.foldl (\g acc -> Dict.set g.name g acc) Dict.empty groups
+            , memberOf = Array.foldl (\g acc -> Array.indexedFoldl (\i m inner -> Dict.set m.fn { group = g, index = i } inner) acc g.group.members) Dict.empty groups
+            , yes = Maybe.withDefault 0 (define "GENG_TRUE")
+            , no = Maybe.withDefault 1 (define "GENG_FALSE")
+            }
+
+        made =
+            Array.map (\f -> { owner = f.owner, made = function t f }) (Dict.values funs)
+                ++ Array.map (\g -> { owner = g.owner, made = groupMethod t g }) groups
+                ++ Array.map (\c -> { owner = c.owner, made = cafMethod t c.owner c.caf }) cafs
+
+        modules =
+            Array.foldl (\m acc -> Dict.updateWithDefault m.owner [] (\ms -> Array.pushLast m.made.method ms) acc) Dict.empty made
+
+        slots =
+            Array.foldl
+                (\c acc ->
+                    Dict.updateWithDefault c.owner [] (\cs -> Array.pushLast c.caf cs) acc
+                )
+                Dict.empty
+                cafs
+
+        module_ owner methods =
+            { name = owner
+            , super = object
+            , access = 49
+            , interfaces = []
+            , source = Maybe.map (\last -> last ++ ".geng") (Array.last (String.split "/" owner))
+            , fields =
+                Maybe.withDefault [] (Dict.get owner slots)
+                    |> Array.mapAndFlatten (\c -> [ { access = 10, name = "done_" ++ c.name, desc = "Z" }, { access = 10, name = "slot_" ++ c.name, desc = descOf c.shape } ])
+            , methods = methods
+            }
+
+        closures =
+            Set.foldl
+                (\name acc ->
+                    when Dict.get name funs is
+                        Just f ->
+                            Array.pushLast f acc
+
+                        Nothing ->
+                            acc
+                )
+                (Dict.values found.lifted)
+                found.closed
+
+        root name =
+            Dict.get name t.cafs |> Maybe.map (\c -> [ mainClass name c ]) |> Maybe.withDefault []
+
+        entry =
+            when low.entry is
+                Low.EntryInt name ->
+                    { classes = root name, cannot = [] }
+
+                Low.EntryFloat name ->
+                    { classes = root name, cannot = [] }
+
+                Low.EntryString name ->
+                    { classes = root name, cannot = [] }
+
+                Low.EntryMain _ ->
+                    { classes = [], cannot = [ "a main, which needs the scheduler" ] }
+
+                Low.EntryLibrary _ ->
+                    { classes = [], cannot = [ "a library" ] }
+
+                Low.EntryNone why ->
+                    { classes = [], cannot = [ why ] }
+    in
+    { classes =
+        entry.classes
+            ++ callClasses found
+            ++ Dict.foldl (\owner methods acc -> Array.pushLast (module_ owner methods) acc) [] modules
+            ++ Array.map (closureOf found) closures
+            ++ Dict.foldl
+                (\name layout acc ->
+                    Array.pushLast (valueClass { name = name, super = object, code = Nothing, fields = Array.map (\f -> { name = "f_" ++ f.field, shape = f.shape }) layout, methods = [] }) acc
+                )
+                []
+                found.records
+            ++ Dict.foldl
+                (\name c acc ->
+                    Array.pushLast
+                        (valueClass
+                            { name = name
+                            , super =
+                                if c.tagged then
+                                    "geng/Data"
+
+                                else
+                                    object
+                            , code =
+                                if c.tagged then
+                                    Just c.tag
+
+                                else
+                                    Nothing
+                            , fields = Array.indexedMap (\i s -> { name = "f" ++ String.fromInt i, shape = s }) c.fields
+                            , methods =
+                                if Set.member name found.nodes then
+                                    dictMethods name c.fields
+
+                                else
+                                    []
+                            }
+                        )
+                        acc
+                )
+                []
+                found.ctors
+    , cannot = entry.cannot ++ Array.mapAndFlatten (\m -> m.made.cannot) made
+    }

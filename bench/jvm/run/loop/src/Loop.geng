@@ -1,0 +1,37 @@
+module Loop exposing (answer)
+
+{-| Floats in a loop: how many points of a grid are in the Mandelbrot set. -}
+
+
+size : Int
+size =
+    1500
+
+
+answer : Int
+answer =
+    points 0 0 0
+
+
+points : Int -> Int -> Int -> Int
+points x y count =
+    if y == size then
+        count
+
+    else if x == size then
+        points 0 (y + 1) count
+
+    else
+        points (x + 1) y (count + inside (toFloat x * 3 / toFloat size - 2) (toFloat y * 2 / toFloat size - 1) 0 0 500)
+
+
+inside : Float -> Float -> Float -> Float -> Int -> Int
+inside a b x y left =
+    if left == 0 then
+        1
+
+    else if x * x + y * y > 4 then
+        0
+
+    else
+        inside a b (x * x - y * y + a) (2 * x * y + b) (left - 1)

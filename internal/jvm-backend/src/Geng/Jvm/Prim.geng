@@ -1,0 +1,289 @@
+module Geng.Jvm.Prim exposing
+    ( How(..)
+    , how
+    )
+
+{-| What each primitive is on the JVM: instructions, a test, or a call of the
+runtime's `geng/Rt`.
+
+@docs How, how
+
+-}
+
+import Geng.Jvm.ClassFile exposing (Ins(..), Kind(..))
+import Set exposing (Set)
+
+
+{-| `Test` answers a `Bool`, whose tag is the program's to say, so it is what
+to run after the operands and the branch taken where the answer is no. `first`
+leaves one `Int`; without it the branch takes the two operands. -}
+type How
+    = Inline (Array Int)
+    | Test { first : Maybe Ins, no : Int }
+    | Runtime
+    | RuntimeTest
+    | Missing
+
+
+how : String -> How
+how name =
+    when name is
+        -- Java's int is D2's Int, so a wrap needs no mask, and a shift counts
+        -- by its low bits as Core's does.
+        "i32_add" ->
+            Inline [ 96 ]
+
+        "i32_sub" ->
+            Inline [ 100 ]
+
+        "i32_mul" ->
+            Inline [ 104 ]
+
+        "i32_neg" ->
+            Inline [ 116 ]
+
+        "i32_and" ->
+            Inline [ 126 ]
+
+        "i32_or" ->
+            Inline [ 128 ]
+
+        "i32_xor" ->
+            Inline [ 130 ]
+
+        "i32_not" ->
+            Inline [ 2, 130 ]
+
+        "i32_shl" ->
+            Inline [ 120 ]
+
+        "i32_shr" ->
+            Inline [ 122 ]
+
+        "i32_ushr" ->
+            Inline [ 124 ]
+
+        "u32_add" ->
+            Inline [ 96 ]
+
+        "u32_sub" ->
+            Inline [ 100 ]
+
+        "u32_mul" ->
+            Inline [ 104 ]
+
+        "u32_and" ->
+            Inline [ 126 ]
+
+        "u32_or" ->
+            Inline [ 128 ]
+
+        "u32_xor" ->
+            Inline [ 130 ]
+
+        "u32_shl" ->
+            Inline [ 120 ]
+
+        "u32_ushr" ->
+            Inline [ 124 ]
+
+        "i64_add" ->
+            Inline [ 97 ]
+
+        "i64_sub" ->
+            Inline [ 101 ]
+
+        "i64_mul" ->
+            Inline [ 105 ]
+
+        "i64_neg" ->
+            Inline [ 117 ]
+
+        "i64_and" ->
+            Inline [ 127 ]
+
+        "i64_or" ->
+            Inline [ 129 ]
+
+        "i64_xor" ->
+            Inline [ 131 ]
+
+        "i64_shl" ->
+            Inline [ 121 ]
+
+        "i64_shr" ->
+            Inline [ 123 ]
+
+        "i64_ushr" ->
+            Inline [ 125 ]
+
+        "u64_add" ->
+            Inline [ 97 ]
+
+        "u64_sub" ->
+            Inline [ 101 ]
+
+        "u64_mul" ->
+            Inline [ 105 ]
+
+        "u64_and" ->
+            Inline [ 127 ]
+
+        "u64_or" ->
+            Inline [ 129 ]
+
+        "u64_xor" ->
+            Inline [ 131 ]
+
+        "u64_shl" ->
+            Inline [ 121 ]
+
+        "u64_ushr" ->
+            Inline [ 125 ]
+
+        "f64_add" ->
+            Inline [ 99 ]
+
+        "f64_sub" ->
+            Inline [ 103 ]
+
+        "f64_mul" ->
+            Inline [ 107 ]
+
+        "f64_div" ->
+            Inline [ 111 ]
+
+        "f64_neg" ->
+            Inline [ 119 ]
+
+        "i32_as_u32" ->
+            Inline []
+
+        "u32_as_i32" ->
+            Inline []
+
+        "i64_as_u64" ->
+            Inline []
+
+        "u64_as_i64" ->
+            Inline []
+
+        "char_to_i32" ->
+            Inline []
+
+        "i32_to_char" ->
+            Inline []
+
+        "u64_to_u32" ->
+            Inline [ 136 ]
+
+        "i32_to_i64" ->
+            Inline [ 133 ]
+
+        "i32_to_f64" ->
+            Inline [ 135 ]
+
+        "i64_to_f64" ->
+            Inline [ 138 ]
+
+        "i32_eq" ->
+            Test { first = Nothing, no = 160 }
+
+        "u32_eq" ->
+            Test { first = Nothing, no = 160 }
+
+        "i32_lt" ->
+            Test { first = Nothing, no = 162 }
+
+        "u32_lt" ->
+            Test { first = Just (unsigned "java/lang/Integer" "(II)I"), no = 156 }
+
+        "i64_eq" ->
+            Test { first = Just (Op 148), no = 154 }
+
+        "u64_eq" ->
+            Test { first = Just (Op 148), no = 154 }
+
+        "i64_lt" ->
+            Test { first = Just (Op 148), no = 156 }
+
+        "u64_lt" ->
+            Test { first = Just (unsigned "java/lang/Long" "(JJ)I"), no = 156 }
+
+        -- dcmpl and dcmpg: a NaN answers what makes the test no.
+        "f64_eq" ->
+            Test { first = Just (Op 151), no = 154 }
+
+        "f64_lt" ->
+            Test { first = Just (Op 152), no = 156 }
+
+        _ ->
+            if Set.member name tests then
+                RuntimeTest
+
+            else if Set.member name calls then
+                Runtime
+
+            else
+                Missing
+
+
+unsigned : String -> String -> Ins
+unsigned owner desc =
+    Invoke { kind = Static, owner = owner, name = "compareUnsigned", desc = desc }
+
+
+tests : Set String
+tests =
+    Set.fromArray [ "f64_isnan", "f64_isinf", "str_eq" ]
+
+
+{-| `geng/Rt`'s, by their names in Core and a shape where one has a shape. -}
+calls : Set String
+calls =
+    Set.fromArray
+        [ "i32_div"
+        , "i32_rem"
+        , "u32_div"
+        , "u32_rem"
+        , "i64_div"
+        , "i64_rem"
+        , "u64_div"
+        , "u64_rem"
+        , "f64_bits"
+        , "f64_from_decimal"
+        , "str_append"
+        , "str_append_u"
+        , "str_append_uu"
+        , "str_cmp"
+        , "str_length"
+        , "str_end"
+        , "str_char_at"
+        , "str_next"
+        , "str_slice"
+        , "str_find"
+        , "str_offset_to_index"
+        , "str_from_codepoints"
+        , "str_join"
+        , "str_to_utf8"
+        , "str_foldl_P"
+        , "bytes_length"
+        , "arr_length"
+        , "arr_get_I4"
+        , "arr_get_I8"
+        , "arr_get_F8"
+        , "arr_get_P"
+        , "tr_new_I4"
+        , "tr_new_P"
+        , "tr_new_or_crash_I4"
+        , "tr_from_array"
+        , "tr_get_P"
+        , "tr_push_I4"
+        , "tr_push_P"
+        , "tr_set_P"
+        , "tr_fill_I4"
+        , "tr_fill_P"
+        , "tr_generate_I4"
+        , "tr_to_array"
+        , "dict_owner"
+        ]

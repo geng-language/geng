@@ -1,0 +1,648 @@
+module Geng.Jvm.ClassFile exposing
+    ( Class
+    , Code
+    , Field
+    , Frame
+    , Ins(..)
+    , Kind(..)
+    , Method
+    , Type(..)
+    , encode
+    )
+
+{-| A class file (JVMS chapter 4), from instructions that name what they use.
+
+`Geng.Jvm.Emit` writes [`Ins`](#Ins)tructions whose operands are names, labels
+and constants; [`encode`](#encode) interns the constants, works out where each
+label is, and writes the bytes. Every class is version 65, Java 21 (Dnene247),
+so every label carries the [`Frame`](#Frame) the verifier is to find there: the
+types of the locals and of the operand stack.
+
+@docs Class, Field, Method, Code, Ins, Kind, Type, Frame, encode
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Encode as Encode exposing (Encoder)
+import Dict exposing (Dict)
+import Float32
+import Int64
+import UInt16
+import UInt8
+
+
+type alias Class =
+    { name : String
+    , super : String
+    , access : Int
+    , interfaces : Array String
+    , source : Maybe String
+    , fields : Array Field
+    , methods : Array Method
+    }
+
+
+type alias Field =
+    { access : Int, name : String, desc : String }
+
+
+type alias Method =
+    { access : Int, name : String, desc : String, code : Code }
+
+
+type alias Code =
+    { ins : Array Ins, maxStack : Int, maxLocals : Int }
+
+
+{-| What the verifier is told a local or a stack entry is. A `long` and a
+`double` are one entry each, though each takes two slots. -}
+type Type
+    = TInt
+    | TFloat
+    | TLong
+    | TDouble
+    | TObject String
+
+
+type alias Frame =
+    { locals : Array Type, stack : Array Type }
+
+
+type Kind
+    = Static
+    | Virtual
+    | Special
+
+
+type Ins
+    = Op Int
+    | Byte { op : Int, n : Int }
+    | Short { op : Int, n : Int }
+    -- a load or a store of a local, by its long form's opcode
+    | Local { op : Int, slot : Int }
+    | Branch { op : Int, to : Int }
+    | Switch { cases : Array { value : Int, to : Int }, other : Int }
+    | OfClass { op : Int, name : String }
+    | OfField { op : Int, owner : String, name : String, desc : String }
+    | Invoke { kind : Kind, owner : String, name : String, desc : String }
+    | PushInt Int
+    | PushLong Int64
+    | PushFloat Float32
+    | PushDouble Float
+    | PushString String
+    | Place { label : Int, frame : Frame }
+    | Line Int
+
+
+-- THE CONSTANT POOL
+
+
+type alias Pool =
+    { index : Dict String Int, next : Int, entries : Array Encoder }
+
+
+type alias Interned =
+    { at : Int, pool : Pool }
+
+
+intern : String -> Int -> Encoder -> Pool -> Interned
+intern key slots entry pool =
+    when Dict.get key pool.index is
+        Just at ->
+            { at = at, pool = pool }
+
+        Nothing ->
+            { at = pool.next
+            , pool =
+                { index = Dict.set key pool.next pool.index
+                , next = pool.next + slots
+                , entries = Array.pushLast entry pool.entries
+                }
+            }
+
+
+utf8 : String -> Pool -> Interned
+utf8 text pool =
+    let
+        data =
+            modified text
+    in
+    intern ("u" ++ text) 1 (Encode.sequence [ u1 1, u2 (Array.length data), Encode.sequence (Array.map u1 data) ]) pool
+
+
+{-| Java's own UTF-8: a character past `U+FFFF` is its two surrogates, three
+bytes each, and `U+0000` is two bytes. -}
+modified : String -> Array Int
+modified text =
+    let
+        three c =
+            [ 224 + c // 4096, 128 + modBy 64 (c // 64), 128 + modBy 64 c ]
+    in
+    String.toArray text
+        |> Array.mapAndFlatten
+            (\char ->
+                let
+                    c =
+                        Char.toCode char
+                in
+                if c > 0 && c < 128 then
+                    [ c ]
+
+                else if c < 2048 then
+                    [ 192 + c // 64, 128 + modBy 64 c ]
+
+                else if c < 65536 then
+                    three c
+
+                else
+                    three (55296 + (c - 65536) // 1024) ++ three (56320 + modBy 1024 (c - 65536))
+            )
+
+
+{-| An entry that is a tag and the index of a name: a class or a string. -}
+named : Int -> String -> Pool -> Interned
+named tag text pool =
+    let
+        name =
+            utf8 text pool
+    in
+    intern ("n" ++ String.fromInt tag ++ text) 1 (Encode.sequence [ u1 tag, u2 name.at ]) name.pool
+
+
+member : Int -> String -> String -> String -> Pool -> Interned
+member tag owner name desc pool =
+    let
+        c =
+            named 7 owner pool
+
+        n =
+            utf8 name c.pool
+
+        d =
+            utf8 desc n.pool
+
+        nt =
+            intern ("t" ++ name ++ " " ++ desc) 1 (Encode.sequence [ u1 12, u2 n.at, u2 d.at ]) d.pool
+    in
+    intern ("m" ++ String.fromInt tag ++ owner ++ " " ++ name ++ " " ++ desc) 1 (Encode.sequence [ u1 tag, u2 c.at, u2 nt.at ]) nt.pool
+
+
+-- BYTES
+
+
+u1 : Int -> Encoder
+u1 n =
+    Encode.unsignedInt8 (UInt8.fromIntWrap n)
+
+
+u2 : Int -> Encoder
+u2 n =
+    Encode.unsignedInt16 BE (UInt16.fromIntWrap n)
+
+
+i4 : Int -> Encoder
+i4 =
+    Encode.signedInt32 BE
+
+
+i8 : Int64 -> Encoder
+i8 n =
+    Encode.sequence
+        [ i4 (Int64.toIntWrap (Bitwise.shiftRightBy 32 n)), i4 (Int64.toIntWrap n) ]
+
+
+-- THE CODE
+
+
+{-| An instruction with everything known but where its labels are. -}
+type Piece
+    = Known Encoder
+    | Jump { at : Int, op : Int, to : Int }
+    | Jumps { at : Int, pad : Int, cases : Array { value : Int, to : Int }, other : Int }
+
+
+type alias Laid =
+    { pool : Pool
+    , pc : Int
+    , pieces : Array Piece
+    , labels : Dict Int Int
+    , frames : Array { at : Int, frame : Frame }
+    , lines : Array { at : Int, row : Int }
+    }
+
+
+known : Int -> Encoder -> Laid -> Laid
+known size piece laid =
+    { laid | pc = laid.pc + size, pieces = Array.pushLast (Known piece) laid.pieces }
+
+
+constant : Interned -> Laid -> Laid
+constant c laid =
+    let
+        next =
+            { laid | pool = c.pool }
+    in
+    if c.at < 256 then
+        known 2 (Encode.sequence [ u1 18, u1 c.at ]) next
+
+    else
+        known 3 (Encode.sequence [ u1 19, u2 c.at ]) next
+
+
+wide : Interned -> Laid -> Laid
+wide c laid =
+    known 3 (Encode.sequence [ u1 20, u2 c.at ]) { laid | pool = c.pool }
+
+
+lay : Ins -> Laid -> Laid
+lay ins laid =
+    when ins is
+        Op op ->
+            known 1 (u1 op) laid
+
+        Byte b ->
+            known 2 (Encode.sequence [ u1 b.op, u1 b.n ]) laid
+
+        Short s ->
+            known 3 (Encode.sequence [ u1 s.op, u2 s.n ]) laid
+
+        Local l ->
+            if l.slot < 4 then
+                known 1
+                    (u1
+                        (if l.op < 54 then
+                            26 + (l.op - 21) * 4 + l.slot
+
+                         else
+                            59 + (l.op - 54) * 4 + l.slot
+                        )
+                    )
+                    laid
+
+            else if l.slot < 256 then
+                known 2 (Encode.sequence [ u1 l.op, u1 l.slot ]) laid
+
+            else
+                known 4 (Encode.sequence [ u1 196, u1 l.op, u2 l.slot ]) laid
+
+        Branch b ->
+            { laid | pc = laid.pc + 3, pieces = Array.pushLast (Jump { at = laid.pc, op = b.op, to = b.to }) laid.pieces }
+
+        Switch s ->
+            let
+                pad =
+                    3 - modBy 4 laid.pc
+            in
+            { laid
+                | pc = laid.pc + 1 + pad + 8 + 8 * Array.length s.cases
+                , pieces = Array.pushLast (Jumps { at = laid.pc, pad = pad, cases = s.cases, other = s.other }) laid.pieces
+            }
+
+        OfClass c ->
+            let
+                name =
+                    named 7 c.name laid.pool
+            in
+            known 3 (Encode.sequence [ u1 c.op, u2 name.at ]) { laid | pool = name.pool }
+
+        OfField f ->
+            let
+                ref =
+                    member 9 f.owner f.name f.desc laid.pool
+            in
+            known 3 (Encode.sequence [ u1 f.op, u2 ref.at ]) { laid | pool = ref.pool }
+
+        Invoke i ->
+            let
+                ref =
+                    member 10 i.owner i.name i.desc laid.pool
+
+                op =
+                    when i.kind is
+                        Static ->
+                            184
+
+                        Virtual ->
+                            182
+
+                        Special ->
+                            183
+            in
+            known 3 (Encode.sequence [ u1 op, u2 ref.at ]) { laid | pool = ref.pool }
+
+        PushInt n ->
+            if n >= -1 && n <= 5 then
+                known 1 (u1 (3 + n)) laid
+
+            else if n >= -128 && n < 128 then
+                known 2 (Encode.sequence [ u1 16, u1 n ]) laid
+
+            else if n >= -32768 && n < 32768 then
+                known 3 (Encode.sequence [ u1 17, u2 n ]) laid
+
+            else
+                constant (intern ("i" ++ String.fromInt n) 1 (Encode.sequence [ u1 3, i4 n ]) laid.pool) laid
+
+        PushLong n ->
+            wide (intern ("l" ++ String.fromInt64 n) 2 (Encode.sequence [ u1 5, i8 n ]) laid.pool) laid
+
+        PushFloat f ->
+            -- keyed by its bits' decimal and its sign, since -0 == 0
+            constant (intern ("f" ++ floatKey (Float32.toFloat f)) 1 (Encode.sequence [ u1 4, Encode.float32 BE (Float32.toFloat f) ]) laid.pool) laid
+
+        PushDouble f ->
+            wide (intern ("d" ++ floatKey f) 2 (Encode.sequence [ u1 6, Encode.float64 BE f ]) laid.pool) laid
+
+        PushString s ->
+            constant (named 8 s laid.pool) laid
+
+        Place p ->
+            { laid
+                | labels = Dict.set p.label laid.pc laid.labels
+                -- Two labels at one place are one frame, and the later is the
+                -- outer scope's: what it lists, the inner one has too.
+                , frames =
+                    when Array.last laid.frames is
+                        Just before ->
+                            if before.at == laid.pc then
+                                Array.pushLast { at = laid.pc, frame = p.frame } (Array.dropLast 1 laid.frames)
+
+                            else
+                                Array.pushLast { at = laid.pc, frame = p.frame } laid.frames
+
+                        Nothing ->
+                            [ { at = laid.pc, frame = p.frame } ]
+            }
+
+        Line row ->
+            { laid | lines = Array.pushLast { at = laid.pc, row = row } laid.lines }
+
+
+floatKey : Float -> String
+floatKey f =
+    if f == 0 && 1 / f < 0 then
+        "-0"
+
+    else
+        String.fromFloat f
+
+
+settle : Dict Int Int -> Piece -> Encoder
+settle labels piece =
+    let
+        offset from label =
+            Maybe.withDefault 0 (Dict.get label labels) - from
+    in
+    when piece is
+        Known e ->
+            e
+
+        Jump j ->
+            Encode.sequence [ u1 j.op, u2 (offset j.at j.to) ]
+
+        Jumps s ->
+            Encode.sequence
+                [ u1 171
+                , Encode.sequence (Array.repeat s.pad (u1 0))
+                , i4 (offset s.at s.other)
+                , i4 (Array.length s.cases)
+                , Encode.sequence
+                    (Array.sortBy .value s.cases
+                        |> Array.map (\c -> Encode.sequence [ i4 c.value, i4 (offset s.at c.to) ])
+                    )
+                ]
+
+
+type alias Sized =
+    { pool : Pool, encoders : Array Encoder }
+
+
+verified : Array Type -> Pool -> Sized
+verified types pool =
+    Array.foldl
+        (\t acc ->
+            when t is
+                TInt ->
+                    { acc | encoders = Array.pushLast (u1 1) acc.encoders }
+
+                TFloat ->
+                    { acc | encoders = Array.pushLast (u1 2) acc.encoders }
+
+                TDouble ->
+                    { acc | encoders = Array.pushLast (u1 3) acc.encoders }
+
+                TLong ->
+                    { acc | encoders = Array.pushLast (u1 4) acc.encoders }
+
+                TObject name ->
+                    let
+                        c =
+                            named 7 name acc.pool
+                    in
+                    { pool = c.pool, encoders = Array.pushLast (Encode.sequence [ u1 7, u2 c.at ]) acc.encoders }
+        )
+        { pool = pool, encoders = [] }
+        types
+
+
+{-| Every frame is a `full_frame`, which no other form is needed beside. -}
+stackMap : Array { at : Int, frame : Frame } -> Pool -> Sized
+stackMap frames pool =
+    Array.foldl
+        (\f acc ->
+            let
+                locals =
+                    verified f.frame.locals acc.pool
+
+                stack =
+                    verified f.frame.stack locals.pool
+            in
+            { pool = stack.pool
+            , encoders =
+                Array.pushLast
+                    (Encode.sequence
+                        [ u1 255
+                        , u2 (f.at - acc.last - 1)
+                        , u2 (Array.length f.frame.locals)
+                        , Encode.sequence locals.encoders
+                        , u2 (Array.length f.frame.stack)
+                        , Encode.sequence stack.encoders
+                        ]
+                    )
+                    acc.encoders
+            , last = f.at
+            }
+        )
+        { pool = pool, encoders = [], last = -1 }
+        frames
+        |> (\r -> { pool = r.pool, encoders = r.encoders })
+
+
+attribute : String -> Bytes -> Pool -> { pool : Pool, encoder : Encoder }
+attribute name body pool =
+    let
+        n =
+            utf8 name pool
+    in
+    { pool = n.pool, encoder = Encode.sequence [ u2 n.at, i4 (Bytes.length body), Encode.bytes body ] }
+
+
+type alias Written =
+    { pool : Pool, encoders : Array Encoder, sizes : Array { method : String, bytes : Int }, problems : Array String }
+
+
+method : String -> Method -> Written -> Written
+method owner m acc =
+    let
+        name =
+            utf8 m.name acc.pool
+
+        desc =
+            utf8 m.desc name.pool
+
+        laid =
+            Array.foldl lay { pool = desc.pool, pc = 0, pieces = [], labels = Dict.empty, frames = [], lines = [] } m.code.ins
+
+        code =
+            Encode.encode (Encode.sequence (Array.map (settle laid.labels) laid.pieces))
+
+        map =
+            stackMap laid.frames laid.pool
+
+        table =
+            attribute "StackMapTable" (Encode.encode (Encode.sequence [ u2 (Array.length laid.frames), Encode.sequence map.encoders ])) map.pool
+
+        lines =
+            attribute "LineNumberTable"
+                (Encode.encode (Encode.sequence [ u2 (Array.length laid.lines), Encode.sequence (Array.map (\l -> Encode.sequence [ u2 l.at, u2 l.row ]) laid.lines) ]))
+                table.pool
+
+        attributes =
+            (if Array.length laid.frames == 0 then
+                []
+
+             else
+                [ table.encoder ]
+            )
+                ++ (if Array.length laid.lines == 0 then
+                        []
+
+                    else
+                        [ lines.encoder ]
+                   )
+
+        whole =
+            attribute "Code"
+                (Encode.encode
+                    (Encode.sequence
+                        [ u2 m.code.maxStack
+                        , u2 m.code.maxLocals
+                        , i4 laid.pc
+                        , Encode.bytes code
+                        , u2 0
+                        , u2 (Array.length attributes)
+                        , Encode.sequence attributes
+                        ]
+                    )
+                )
+                lines.pool
+    in
+    { pool = whole.pool
+    , encoders = Array.pushLast (Encode.sequence [ u2 m.access, u2 name.at, u2 desc.at, u2 1, whole.encoder ]) acc.encoders
+    , sizes = Array.pushLast { method = owner ++ "." ++ m.name, bytes = laid.pc } acc.sizes
+    -- A branch holds 16 bits, signed, and code may be twice that.
+    , problems =
+        if laid.pc > 32767 then
+            Array.pushLast (owner ++ "." ++ m.name ++ " is " ++ String.fromInt laid.pc ++ " bytes of code, past what a branch can cross") acc.problems
+
+        else
+            acc.problems
+    }
+
+
+{-| The bytes of a class, how large each method's code is, and what about it a
+class file cannot hold. -}
+encode : Class -> { bytes : Bytes, sizes : Array { method : String, bytes : Int }, problems : Array String }
+encode c =
+    let
+        this =
+            named 7 c.name { index = Dict.empty, next = 1, entries = [] }
+
+        super =
+            named 7 c.super this.pool
+
+        interfaces =
+            Array.foldl
+                (\name acc ->
+                    let
+                        i =
+                            named 7 name acc.pool
+                    in
+                    { pool = i.pool, encoders = Array.pushLast (u2 i.at) acc.encoders }
+                )
+                { pool = super.pool, encoders = [] }
+                c.interfaces
+
+        fields =
+            Array.foldl
+                (\f acc ->
+                    let
+                        name =
+                            utf8 f.name acc.pool
+
+                        desc =
+                            utf8 f.desc name.pool
+                    in
+                    { pool = desc.pool, encoders = Array.pushLast (Encode.sequence [ u2 f.access, u2 name.at, u2 desc.at, u2 0 ]) acc.encoders }
+                )
+                { pool = interfaces.pool, encoders = [] }
+                c.fields
+
+        methods =
+            Array.foldl (method c.name) { pool = fields.pool, encoders = [], sizes = [], problems = [] } c.methods
+
+        source =
+            when c.source is
+                Just file ->
+                    let
+                        f =
+                            utf8 file methods.pool
+
+                        a =
+                            attribute "SourceFile" (Encode.encode (u2 f.at)) f.pool
+                    in
+                    { pool = a.pool, encoders = [ a.encoder ] }
+
+                Nothing ->
+                    { pool = methods.pool, encoders = [] }
+    in
+    { bytes =
+        Encode.encode
+            (Encode.sequence
+                [ i4 -889275714
+                , u2 0
+                , u2 65
+                , u2 source.pool.next
+                , Encode.sequence source.pool.entries
+                , u2 c.access
+                , u2 this.at
+                , u2 super.at
+                , u2 (Array.length c.interfaces)
+                , Encode.sequence interfaces.encoders
+                , u2 (Array.length c.fields)
+                , Encode.sequence fields.encoders
+                , u2 (Array.length c.methods)
+                , Encode.sequence methods.encoders
+                , u2 (Array.length source.encoders)
+                , Encode.sequence source.encoders
+                ]
+            )
+    , sizes = methods.sizes
+    , problems =
+        if source.pool.next > 65535 then
+            Array.pushLast (c.name ++ " needs more constants than a class file holds") methods.problems
+
+        else
+            methods.problems
+    }

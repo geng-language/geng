@@ -12693,8 +12693,14 @@ encoding for now.
 - [x] **`m6-jvm.md` §JV9's questions**, decided 2026-12-28 as Dnene243 to
       Dnene248: before WASM, class files from `Low`, Java shells for plugins,
       `jvm` over `jdk` and `android`, Java 21 and API 26, Jenkins before Android.
-- [ ] **Step 1, the spike** (§JV8): `internal/jvm-backend`, class files from
-      `Low` over a pure corpus case. It also answers whether `Low` is shared.
+- [x] **Step 1, the spike** (§JV8, §JV11): `internal/jvm-backend` writes class
+      files from `Low`, which is shared as it stands. 11 of `harness/native/`'s
+      12 programs run on Java 21; in five benchmarks it is never slower than node.
+- [ ] **Step 2, the primitives** (§JV8), and first **which `String` and `Array`
+      the JVM gets** (§JV11): a Java `String` copies on every append, which is
+      what stops the twelfth program, and a Java array on every slice.
+- [ ] **Why native's `fold` takes twice the JVM's time** (`bench/jvm/run.py`,
+      §JV11: 2.57 s against 1.34 s). Not looked at.
 - [ ] **A library build's class names** (§JV4.1): Ghidra loads every extension
       in one class loader. Before step 6.
 - [ ] **The Android SDK's license**, Gilbert's to accept, before step 7.

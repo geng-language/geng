@@ -1,0 +1,18 @@
+module Words exposing (answer)
+
+{-| Strings: a text of two million words split and counted. -}
+
+import Dict exposing (Dict)
+
+
+answer : Int
+answer =
+    let
+        text =
+            Array.range 1 2000000
+                |> Array.map (\n -> "w" ++ String.fromInt (modBy 5000 (n * 7919)))
+                |> String.join " "
+    in
+    String.split " " text
+        |> Array.foldl (\w d -> Dict.updateWithDefault w 0 (\n -> n + 1) d) Dict.empty
+        |> Dict.foldl (\w n sum -> sum + n * String.count w) 0

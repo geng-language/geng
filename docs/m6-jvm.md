@@ -2,9 +2,10 @@
 
 Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
 backend code; six of its seven questions decided the same day** as Dnene243 to
-Dnene248 (§JV9), and Ghidra added (§JV4.1). `jvm.md` has the position (D173)
-and what was known in September; this is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does
-not cover: class files, plugins for a Java host, and Android.
+Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
+(§JV11). `jvm.md` has the position (D173) and what was known in September; this
+is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does not
+cover: class files, plugins for a Java host, and Android.
 
 Gilbert asked for three outputs: a JAR that is an application, a JAR that is a
 plugin for another program, Jenkins the example, and an Android app by way of
@@ -231,13 +232,13 @@ of those has a Haskell copy today**. So:
 
 Each ends in something that runs.
 
-1. **A spike**: `internal/jvm-backend`, class files of version 49 from `Low`,
+1. **A spike** (*done 2026-12-28, §JV11*): `internal/jvm-backend`, class files of version 49 from `Low`,
    over a pure corpus case (integers, a custom type, a closure, a loop, a join).
    Answers whether `Low` is shared, moved or forked, and measures the result
    against node and native (`bench/languages`).
 2. **The primitives**, a runtime in Java compiled once and carried by the
    compiler, then the pure corpus. The runtime is held to API 26 from the start.
-3. **Frames and version 65**, large tables as resources (`jvm.md` §V4.2), a
+3. **Frames and version 65** (*done in step 1*), large tables as resources (`jvm.md` §V4.2), a
    byte bound on methods.
 4. **The front**: `java` rows, the target, the runtimes. *After `compiler`'s
    step 5.*
@@ -283,12 +284,87 @@ build (§JV4.1), before step 6.
 ## JV10 · Not measured
 
 - The APK running on anything; startup, and size once `core` is in it.
-- Geng's speed on the JVM: no Geng has run there.
+- Geng's speed on the JVM beyond §JV11's five programs.
 - Deep recursion and thread stack sizes on Android.
 - R8, the shrinker, which reflection-using shells need rules for.
 - A Pipeline step in Jenkins, whose state must be `Serializable`.
 - Two extensions of one class name in Ghidra: that they share a loader is
   measured, which one wins is not.
+
+## JV11 · The spike: `Low` is shared
+
+Step 1, 2026-12-28. `internal/jvm-backend` writes class files from
+`Geng.C.Low`, and `harness/jvm.py` runs `harness/native/`'s twelve programs
+through it: integers, floats, records, custom types, patterns, closures, partial
+application, mutual recursion, a recursion ten million deep, and `core`'s own
+strings and arrays. **Eleven of the twelve print their authored answer**, on Java
+21 with every class verified, and D8 takes each JAR at API 26 with no warning.
+The twelfth is below. The programs are pure: there is no `main`, scheduler or
+extern yet.
+
+**`Low` is shared, as it stands.** Nothing in it had to change. The JVM backend
+imports it, its lowering and two of its modules, which `c-backend` now exposes,
+and never reads a `Core.Type`, as `Geng.C.Print` does not. The emitter is 2,100
+lines and the class file's writer 650. Dnene244 holds. What was C's, and what it
+cost:
+
+| in `Low` | on the JVM |
+|---|---|
+| the `Dict` node's owner in its color's spare bits | kept: the same three helpers, with no write barrier, as methods of the node's class |
+| `XAdapter`, what the runtime calls a callback through | `null`: the runtime calls a closure boxed |
+| `XSlot`, `XUnslot`, `XCallExtern`, row records | refused; the externs are step 4's, and the row records are not looked at |
+| eval/apply | `geng/Call` has a method per signature the program calls, overridden by the closures that have it |
+
+And what the JVM wants that `Low` does not say. A function has no home module,
+so its class is taken from its body's first location. An array's length has no
+element shape, so it is read by reflection. Neither stopped anything; both are
+fields to add when step 2 finds they matter.
+
+**Frames were not worth putting off.** §JV2's shortcut, version 49 with none,
+was not taken. `Low` is scoped, so the locals where branches meet are the ones
+in scope and the stack is what it was when the node was entered. The one rule
+this asks for is that an object is made by a static method given its fields,
+since a frame cannot fall between `new` and its constructor without naming the
+unfinished object.
+
+**Stack traces name Geng.** A failure under the JVM reads
+`geng.m.app.FullReservation.g_app__FullReservation__deep(FullReservation.geng:26)`.
+
+### Speed
+
+`bench/jvm/run.py`, each program whole from start to end, `--optimize`, the best
+of three on a Ryzen 9 9950X:
+
+| program | native | node | JVM | JVM processor | MiB: native, node, JVM |
+|---|---|---|---|---|---|
+| `fib`, calls | 1.04 s | 3.96 s | 1.19 s | 1.19 s | 20, 50, 60 |
+| `dict`, five trees of a million keys | 0.64 s | 1.28 s | 0.68 s | 0.78 s | 77, 307, 158 |
+| `fold`, closures over arrays | 2.57 s | 4.08 s | **1.34 s** | 1.43 s | 39, 239, 941 |
+| `loop`, floats | 0.53 s | 0.53 s | 0.53 s | 0.54 s | 20, 53, 62 |
+| `words`, splitting and counting | 0.50 s | 0.93 s | 0.53 s | 1.21 s | 166, 274, 771 |
+
+The JVM is never slower than node here and is within 15% of native in four of
+five. In `fold` it is almost twice as fast as native; why was not looked at, and
+it may be something native can have. The memory is the collector's choice of how
+rarely to run, under a 2 GiB limit: with `-XX:+UseSerialGC`, run once each,
+`fold` takes 1.10 s and 337 MiB, and `words` 0.55 s and 470 MiB. Starting costs
+little: `records` takes 0.02 s whole. This is a fast desktop machine, and it says
+nothing about Android.
+
+### What step 2 has to answer
+
+- **Which `String`.** `full-reservation` keeps a million prefixes of one string
+  alive. Native's share a buffer (D703); a `java.lang.String` shares nothing, so
+  they are 500 GB of copies, and the program runs out of memory. Appending in a
+  loop is quadratic for the same reason. A Geng string class with a shared
+  buffer fixes it, and then every string handed to Java is converted.
+- **Which `Array`.** A plain Java array is what the spike has. It has no slice
+  and no room to push into, so an `Array.slice` copies.
+- **How long a method may be.** HotSpot does not compile one past 8,000 bytes of
+  bytecode (`DontCompileHugeMethods`, on by default in 21), which is well before
+  the 64 KB the format allows. Nothing here is that long; the harness prints any
+  that is. A bound on bytes belongs in the lowering, beside D784's on returns.
+- **The rest of the primitives.** The spike has the ones its programs call.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

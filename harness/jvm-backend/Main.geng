@@ -1,0 +1,149 @@
+module Main exposing (main)
+
+{-| The JVM backend's driver, in Geng (`docs/m6-jvm.md` §JV8).
+
+    node app IN OUT --root=Module.name
+
+`IN` is a stage directory, as `harness/c-backend` reads one, and `OUT` a
+directory the program's class files are written under. Each method whose code is
+past 8,000 bytes, which HotSpot never compiles, is written to stdout. A program
+the backend cannot write in full is refused, and nothing is written.
+
+-}
+
+import Bytes exposing (Bytes)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.C.Build as Build
+import Geng.Jvm.Build as Jvm
+import Node
+import Task exposing (Task)
+import WebStream.Log
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment |> Task.andThen start
+
+
+start : Node.Environment -> Task Never {}
+start env =
+    Task.await FileSystem.initialize <| \fs ->
+        let
+            problem message =
+                WebStream.Log.line env.stderr message
+                    |> Task.onError (\_ -> Task.succeed {})
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+
+            args =
+                Array.dropFirst 2 env.args
+
+            flags =
+                Array.keepIf (String.startsWith "--") args
+
+            positional =
+                Array.keepIf (\arg -> not (String.startsWith "--" arg)) args
+
+            root =
+                flags
+                    |> Array.mapAndKeepJust
+                        (\flag ->
+                            if String.startsWith "--root=" flag then
+                                Just (String.dropFirst 7 flag)
+
+                            else
+                                Nothing
+                        )
+                    |> Array.first
+        in
+        when { from = Array.get 0 positional, to = Array.get 1 positional } is
+            { from = Just from, to = Just to } ->
+                files fs (Path.fromPosixString from)
+                    |> Task.andThen
+                        (\found ->
+                            when linkWith root found is
+                                Ok program ->
+                                    Task.succeed program
+
+                                Err e ->
+                                    Task.fail e
+                        )
+                    |> Task.andThen
+                        (\program ->
+                            when Jvm.generate program is
+                                Ok out ->
+                                    Task.succeed out
+
+                                Err e ->
+                                    Task.fail e
+                        )
+                    |> Task.andThen
+                        (\out ->
+                            Array.map (write fs (Path.fromPosixString to)) out.files
+                                |> Task.sequence
+                                |> Task.andThen
+                                    (\_ ->
+                                        out.sizes
+                                            |> Array.keepIf (\m -> m.bytes > 8000)
+                                            |> Array.map (\m -> String.fromInt m.bytes ++ " " ++ m.method ++ "\n")
+                                            |> String.join ""
+                                            |> WebStream.Log.string env.stdout
+                                            |> Task.mapError (\_ -> "stdout")
+                                    )
+                        )
+                    |> Task.onError problem
+
+            _ ->
+                problem "usage: app IN OUT --root=Module.name"
+
+
+write : FileSystem.Permission -> Path -> { name : String, data : Bytes } -> Task String {}
+write fs to file =
+    let
+        path =
+            Path.append (Path.fromPosixString file.name) to
+    in
+    FileSystem.makeDirectory fs { recursive = True } (Path.parentPath path |> Maybe.withDefault to)
+        |> Task.andThen (\_ -> FileSystem.writeFile fs file.data path)
+        |> Task.map (\_ -> {})
+        |> Task.mapError FileSystem.errorToString
+
+
+linkWith : Maybe String -> Array Build.File -> Result String Build.Linked
+linkWith root found =
+    when root is
+        Nothing ->
+            Build.link found
+
+        Just text ->
+            let
+                parts =
+                    String.split "." text
+
+                name =
+                    Array.last parts |> Maybe.withDefault ""
+
+                module_ =
+                    String.join "." (Array.dropLast 1 parts)
+            in
+            Build.linkFrom { module_ = module_, name = name } found
+
+
+files : FileSystem.Permission -> Path -> Task String (Array Build.File)
+files fs directory =
+    FileSystem.listDirectory fs directory
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf Build.isCore
+                    |> Array.sort
+                    |> Array.map
+                        (\name ->
+                            FileSystem.readFile fs (Path.append (Path.fromPosixString name) directory)
+                                |> Task.mapError FileSystem.errorToString
+                                |> Task.map (\data -> { name = name, data = data })
+                        )
+                    |> Task.sequence
+            )

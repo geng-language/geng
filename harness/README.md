@@ -993,6 +993,19 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
 ./harness/beam.py -f bracket -v
 ```
 
+## The JVM backend: `jvm.py`
+
+`./harness/jvm.py` runs `harness/native/`'s programs through
+`internal/jvm-backend` (`docs/m6-jvm.md` §JV11): each one's Core, class files, a
+JAR with the runtime, and Java 21 on it with every class verified. The answer
+must be the authored one. Each JAR also goes through Android's D8 at API 26 when
+`bench/jvm/survey/run.sh` has fetched it. A program that cannot run yet is in
+`KNOWN` with how it fails and why, and the run fails the day it stops failing
+that way.
+
+It is not one of `gates.py`'s yet: it needs a JDK, from `JAVA21` or nixpkgs, and
+there is no `jvm` target for it to hold until §JV8's step 5.
+
 ## Native libraries: `embed.py`
 
 `./harness/embed.py` holds `runtime = "host"` (`docs/m3-embed.md` §EM19,
