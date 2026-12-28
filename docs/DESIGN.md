@@ -1092,8 +1092,8 @@ gated on byte-identical Core.
 - **M5 · WASM**, and the runtime/effect layer per target.
 - **M6 · JVM** (D173, `docs/jvm.md`). *Added 2026-09-13.* Deferred, not
   optional: every milestone before it is held to `jvm.md` §V5. *Surveyed
-  2026-12-28 on the branch `jvm` (`docs/m6-jvm.md`), with Jenkins plugins and
-  Android apps as outputs; whether it goes before M5 is asked there.*
+  2026-12-28 on the branch `jvm` (`docs/m6-jvm.md`), with Jenkins and Ghidra
+  plugins and Android apps as outputs. Dnene243 puts it before M5.*
 - **M7 · Before the public release: the command-line tool and the standard
   library** (D439). *Added 2026-09-23.* Once every platform is built and
   before Geng is released to the public, a review of `geng` as a person meets

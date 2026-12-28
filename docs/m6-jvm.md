@@ -1,33 +1,34 @@
 # M6 · The JVM: applications, plugins and Android, a survey
 
 Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
-backend code. Nothing here is decided;** §JV9 has the questions, each with a
-leaning. `jvm.md` has the position (D173) and what was known in September;
-this is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does
+backend code; six of its seven questions decided the same day** as Dnene243 to
+Dnene248 (§JV9), and Ghidra added (§JV4.1). `jvm.md` has the position (D173)
+and what was known in September; this is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does
 not cover: class files, plugins for a Java host, and Android.
 
 Gilbert asked for three outputs: a JAR that is an application, a JAR that is a
 plugin for another program, Jenkins the example, and an Android app by way of
 Java bytecode. D173 puts the JVM after WASM; starting now would amend that
-order (§JV9 question 1).
+order, and Dnene243 does. He then named a second plugin host, Ghidra.
 
 **How to reproduce.** `bench/jvm/survey/run.sh` fetches its tools into
-`.harness-work/` and runs five probes. OpenJDK 21.0.13 and 25.0.5, D8 9.6.3,
-aapt2 and apksig 9.5.3, Jenkins 2.580.3 LTS. **No probe contains
+`.harness-work/` and runs six probes. OpenJDK 21.0.13 and 25.0.5, D8 9.6.3,
+aapt2 and apksig 9.5.3, Jenkins 2.580.3 LTS, Ghidra 12.2. **No probe contains
 compiled Geng**: each is Java or a class file written in the shape a Geng
 backend would emit, so what they establish is what the platforms accept.
 
 ---
 
-## JV1 · The answer: all three are possible
+## JV1 · The answer: all of them are possible
 
 | output | shown | not shown |
 |---|---|---|
 | an application JAR | the shapes run on 21 and 25 | — |
 | a Jenkins plugin | Jenkins loaded the `.hpi`, found its extension, saved and reloaded a job using it, and ran the build step: `SUCCESS` | a Pipeline step; a configuration form |
+| a Ghidra extension | Ghidra found its analyzer and its tool plugin, and ran the analyzer over a native program | the tool plugin in the GUI |
 | an Android app | a 12.7 KB APK built with no Gradle and no Android Studio; its v2 and v3 signatures verify; `aapt2` reads its launcher activity | **that it runs**: there was no device or emulator |
 
-The three are one backend. A JVM build ends in class files; an application, a
+They are one backend. A JVM build ends in class files; an application, a
 plugin and an APK are three ways to package them, and Android's adds D8, which
 turns class files into the DEX its runtime loads.
 
@@ -127,6 +128,39 @@ Found on the way, for the packaging:
 Gradle, IntelliJ and Minecraft plugins have the same shape. Jenkins comes first
 because it runs headless in a gate.
 
+### JV4.1 · Ghidra
+
+The same design works, and Ghidra asks for less of it. An extension is a
+directory (a zip, to install one) holding `extension.properties`, an empty
+`Module.manifest` and `lib/*.jar`. The probe's has an analyzer and a tool
+plugin, each a Java shell over a Geng-shaped class, and Ghidra's own
+`analyzeHeadless` ran the analyzer on `/bin/true`.
+
+| | Jenkins 2.580.3 | Ghidra 12.2 |
+|---|---|---|
+| finds a class by | an index an annotation processor writes | its name's ending, `Analyzer` or `Plugin`, and its superclass |
+| annotations | read by processors at build time | `@PluginInfo`, read at run time |
+| Java | 21 or 25 | **25** at least |
+| its classes load in | a loader for each plugin | **Ghidra's own loader** |
+| a gate | headless | headless for analyzers and scripts; a plugin's window needs a display |
+
+- **The floor of 21 stands.** Ghidra needs 25 to run, and it ran class files of
+  version 65. One JAR serves both hosts.
+- **Two Geng extensions share one namespace.** Ghidra loads every extension in
+  its own class loader, so two carrying a class of one name get whichever comes
+  first, and each would carry the runtime, `core` and specialized copies of
+  both, from builds that need not agree. It is `m3-embed.md` §EM8's two
+  libraries in one process. *Leaning: a library build puts every class it
+  writes, the runtime's included, under a package named for the library.* An
+  application does not need to. Open, for step 6; Jenkins would never show it.
+- **An analyzer may look absent and be switched off.** Ghidra disables every
+  analyzer but its own on a Java class file, which was the probe's first input.
+- **A project's path may hold no directory starting with a dot**, so a gate
+  cannot keep one in `.harness-work/`.
+- A plugin's window is Swing, whose calls belong on one thread. Whether Geng
+  gets a view package for it, as Android needs, is not asked here: a shell can
+  draw the window and Geng can hold its model.
+
 ## JV5 · Android
 
 **The build is five programs and took under 2 s**: `javac` for the shell,
@@ -190,8 +224,8 @@ of those has a Haskell copy today**. So:
   lands and is merged here.
 - The first steps need none of them: a backend package reads a stage
   directory, and one written for `native` holds the same Core.
-- Decisions from here are not numbered until merge order is clear: `compiler`
-  and `jvm` would both take Dnene243.
+- Dnene243 to Dnene248 are this branch's. **The next decision on `compiler` is
+  Dnene249**, since both branches number on nene.
 
 ## JV8 · The steps
 
@@ -209,9 +243,10 @@ Each ends in something that runs.
    step 5.*
 5. **An application**: §E18's scheduler, `main`, a runnable JAR, the whole
    corpus, a gate.
-6. **A library, then Jenkins**: Java-callable exports, `src/Ext/*.java`, host
-   jars on the class path, an `.hpi`; the probe becomes the gate, with Geng in
-   it.
+6. **A library, then Jenkins, then Ghidra**: Java-callable exports,
+   `src/Ext/*.java`, host jars on the class path, an `.hpi`; the two probes
+   become gates, with Geng in them. Ghidra is little more once Jenkins works,
+   but for the shared namespace (§JV4.1).
 7. **Android**: the probe's APK with Geng in it, on an emulator; then the user
    interface package, from its own survey.
 
@@ -223,21 +258,27 @@ coordinates and their transitive dependencies can wait.
 then the backend carries a lowering of its own. And Android's user interface is
 a project of `browser`'s size, which no part of the backend makes smaller.
 
-## JV9 · For Gilbert
+## JV9 · The decisions, 2026-12-28
 
-1. **Does the JVM go before WASM?** This amends D173. *Leaning: yes.* D173
-   deferred it because nobody had a use for it, and now there are two.
-2. **Class files or Java source?** *Leaning: class files, from `Low`*, amending
-   `jvm.md` §V4.4.
-3. **Java shells for plugins**, instead of a way to declare a Java class in
-   Geng? *Leaning: shells.*
-4. **The axis**: `jvm` over `jdk` and `android`? *Leaning: yes.*
-5. **The floors**: Java 21, and Android API 26? *Leaning: yes.* Jenkins sets
-   the first; 26 is where Android gained `java.nio.file`.
-6. **Which comes first after an application, Jenkins or Android?** *Leaning:
-   Jenkins*: smaller, and it builds the Java-calls-Geng half that Android needs.
-7. **The Android SDK**, for `android.jar` and an emulator, needs its license
-   accepted, by Gilbert. Not needed before step 7.
+Gilbert agreed with the survey's leanings.
+
+- **Dnene243 · The JVM goes before WASM**, amending D173. D173 deferred it
+  because nobody had a use for it, and now there are three: Jenkins, Ghidra and
+  Android.
+- **Dnene244 · The backend writes class files, from `Low`**, not Java source,
+  amending `jvm.md` §V4.4. Step 1 tests it: if `Low` proves too much C's to
+  share, this one is asked again.
+- **Dnene245 · A plugin's classes are Java shells** calling Geng, and Geng gets
+  no way to declare a Java class.
+- **Dnene246 · The runtime axis is `jvm` over `jdk` and `android`** (§JV6),
+  answering `jvm.md` §V3.2.
+- **Dnene247 · The floors are Java 21 and Android API 26.** Jenkins sets the
+  first; 26 is where Android gained `java.nio.file`.
+- **Dnene248 · Jenkins before Android**, after plain applications.
+
+**Still open:** the Android SDK, for `android.jar` and an emulator, needs its
+license accepted by Gilbert, before step 7; and the class names of a library
+build (§JV4.1), before step 6.
 
 ## JV10 · Not measured
 
@@ -246,8 +287,11 @@ a project of `browser`'s size, which no part of the backend makes smaller.
 - Deep recursion and thread stack sizes on Android.
 - R8, the shrinker, which reflection-using shells need rules for.
 - A Pipeline step in Jenkins, whose state must be `Serializable`.
+- Two extensions of one class name in Ghidra: that they share a loader is
+  measured, which one wins is not.
 
-Sources: [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
+Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
+[Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
 [Play's target API levels](https://support.google.com/googleplay/android-developer/answer/11926878),
 [Android developer verification](https://developer.android.com/developer-verification/guides),
 [the Compose compiler](https://developer.android.com/jetpack/androidx/releases/compose-compiler),

@@ -12690,10 +12690,14 @@ encoding for now.
 
 ### M6 — the JVM
 
-- [ ] **`m6-jvm.md` §JV9's seven questions** (surveyed 2026-12-28 on the branch
-      `jvm`): the order against WASM, class files or Java source, Java shells
-      for plugins, the runtime axis, the floors, Jenkins or Android first, and
-      the Android SDK's license.
+- [x] **`m6-jvm.md` §JV9's questions**, decided 2026-12-28 as Dnene243 to
+      Dnene248: before WASM, class files from `Low`, Java shells for plugins,
+      `jvm` over `jdk` and `android`, Java 21 and API 26, Jenkins before Android.
+- [ ] **Step 1, the spike** (§JV8): `internal/jvm-backend`, class files from
+      `Low` over a pure corpus case. It also answers whether `Low` is shared.
+- [ ] **A library build's class names** (§JV4.1): Ghidra loads every extension
+      in one class loader. Before step 6.
+- [ ] **The Android SDK's license**, Gilbert's to accept, before step 7.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

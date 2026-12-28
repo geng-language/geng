@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The probes docs/m6-jvm.md cites. `run.sh` fetches what they need into
-# .harness-work/jvm-survey and runs all five at once: about 10 seconds once fetched.
+# .harness-work/jvm-survey and runs all six at once: about half a minute once fetched.
 # JAVA21 and JAVA25 name JDK homes; without them they come from nixpkgs.
-# Jenkins needs a JDK with AWT, so not a headless one.
+# Jenkins and Ghidra need JDKs with AWT, so not headless ones.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=${WORK:-$(cd "$here/../../.." && pwd)/.harness-work/jvm-survey}
@@ -10,7 +10,7 @@ dl=$work/dl
 mkdir -p "$dl"
 nixjdk() { nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths "nixpkgs#$1"; }
 J21=${JAVA21:-$(nixjdk jdk21)}/bin
-J25=${JAVA25:-$(nixjdk jdk25_headless)}/bin
+J25=${JAVA25:-$(nixjdk jdk25)}/bin
 google=https://dl.google.com/android/maven2/com/android/tools
 central=https://repo1.maven.org/maven2
 get() { [ -s "$dl/$1" ] || { curl -sfL -o "$dl/$1.part" "$2" && mv "$dl/$1.part" "$dl/$1"; }; }
@@ -22,6 +22,7 @@ get apksig.jar $google/build/apksig/9.5.3/apksig-9.5.3.jar & pids+=($!)
 get android-all.jar $central/org/robolectric/android-all/16-robolectric-13921718-2/android-all-16-robolectric-13921718-2.jar & pids+=($!)
 get servlet.jar $central/jakarta/servlet/jakarta.servlet-api/5.0.0/jakarta.servlet-api-5.0.0.jar & pids+=($!)
 get jenkins.war https://get.jenkins.io/war-stable/2.580.3/jenkins.war & pids+=($!)
+get ghidra.zip https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip & pids+=($!)
 for p in "${pids[@]}"; do wait "$p"; done
 d8() { "$J21/java" -cp "$dl/r8.jar" com.android.tools.r8.D8 "$@"; }
 
@@ -68,7 +69,7 @@ jenkins() {
   local p=$!
   for _ in $(seq 120); do grep -q 'PROBE done' "$w/log" && break; kill -0 $p 2>/dev/null || break; sleep 0.5; done
   kill $p 2>/dev/null || true; wait $p 2>/dev/null || true
-  grep PROBE "$w/log"
+  grep PROBE "$w/log"; grep -q "PROBE result=SUCCESS" "$w/log"
 }
 android() {
   local w=$work/android; rm -rf "$w"; mkdir -p "$w"/{cls,dex,a2}
@@ -82,7 +83,25 @@ android() {
   "$w/a2/aapt2" dump badging "$w/hello.apk" | grep -E '^(package|minSdk|targetSdk|launchable)'
   echo "$(stat -c %s "$w/hello.apk") bytes: $w/hello.apk"
 }
-probes=("$@"); [ $# -gt 0 ] || probes=(shape classfile javac jenkins android)
+ghidra() {
+  local w=$work/ghidra g=$work/ghidra-install/ghidra_12.2_PUBLIC; rm -rf "$w"; mkdir -p "$w"/{cls,home}
+  [ -e "$work/ghidra-install/done" ] || { rm -rf "$work/ghidra-install"; mkdir -p "$work/ghidra-install"; unzip -qo "$dl/ghidra.zip" -d "$work/ghidra-install"; touch "$work/ghidra-install/done"; }
+  # Class files a Java 21 host could load too: Ghidra 12.2 itself needs 25.
+  "$J25/javac" -proc:none -Xlint:-options -source 21 -target 21 -d "$w/cls" -cp "$(find "$g/Ghidra" -path '*/lib/*.jar' | tr '\n' ':')" "$here"/ghidra/geng/hello/*.java 2>"$w/javac.log" || { cat "$w/javac.log"; return 1; }
+  local x=$g/Ghidra/Extensions/GengHello; rm -rf "$x"; mkdir -p "$x/lib"
+  cp "$here/ghidra/extension.properties" "$x/"; : >"$x/Module.manifest"; "$J25/jar" cf "$x/lib/GengHello.jar" -C "$w/cls" .
+  # A native program: Ghidra turns every analyzer but its own off for a class file.
+  # Ghidra refuses a project under a directory whose name starts with a dot,
+  # as .harness-work does.
+  local project; project=$(mktemp -d)
+  # A home of its own, so no setting of the person running this is read or written.
+  HOME=$w/home XDG_CONFIG_HOME=$w/home XDG_CACHE_HOME=$w/home JAVA_HOME=${J25%/bin} JAVA_HOME_OVERRIDE=${J25%/bin} PATH=$J25:$PATH \
+    timeout 100 "$g/support/analyzeHeadless" "$project" probe -import "$(readlink -f /bin/true)" -scriptPath "$here/ghidra/scripts" -postScript Probe.java >"$w/log" 2>&1 || true
+  rm -rf "$project"
+  grep PROBE "$w/log" || true
+  for want in 'PROBE analyzer:' 'PROBE plugin found:'; do grep -q "$want" "$w/log" || { echo "missing: $want"; tail -30 "$w/log"; return 1; }; done
+}
+probes=("$@"); [ $# -gt 0 ] || probes=(shape classfile javac jenkins android ghidra)
 pids=(); for p in "${probes[@]}"; do (set -e; "$p") >"$work/$p.out" 2>&1 & pids+=($!); done
 bad=0; for i in "${!pids[@]}"; do wait "${pids[$i]}" && s=ok || { s=FAILED; bad=1; }; echo "== ${probes[$i]}: $s"; cat "$work/${probes[$i]}.out"; done
 exit $bad
