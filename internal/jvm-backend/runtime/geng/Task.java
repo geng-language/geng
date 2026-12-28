@@ -39,7 +39,8 @@ public abstract class Task {
     final boolean ok; final Then then; final Task task;
     AndThen(boolean ok, Then then, Task task) { this.ok = ok; this.then = then; this.task = task; }
   }
-  static final class Bracketed extends Task { final Thunk release; final Task task; Bracketed(Thunk release, Task task) { this.release = release; this.task = task; } }
+  /** Acquires with its task what release and use take. */
+  static final class Bracketed extends Task { final Then release, use; final Task task; Bracketed(Then release, Then use, Task task) { this.release = release; this.use = use; this.task = task; } }
   static final class Context extends Task {}
   static final class With extends Task { final Object context; final Task task; With(Object context, Task task) { this.context = context; this.task = task; } }
 
@@ -58,14 +59,18 @@ public abstract class Task {
     return scope(new Task[] {(Task) a, (Task) b}, false, both -> call(f, both));
   }
   static Task bracket(Object acquire, Object release, Object use) {
-    return new AndThen(true, it -> new Bracketed(() -> (Task) call(release, it), (Task) call(use, it)), (Task) acquire);
+    return new Bracketed(it -> (Task) call(release, it), it -> (Task) call(use, it), (Task) acquire);
   }
 
   // PROCESSES
 
   static final class Frame {
-    static final int OK = 0, FAILED = 1, RELEASE = 2, RESTORE = 3;
-    final int tag; final Then then; Thunk release; final Object context; final Frame rest;
+    static final int OK = 0, FAILED = 1, RELEASE = 2, RESTORE = 3, ACQUIRING = 4, RELEASING = 5;
+    final int tag; final Then then; Thunk release; final Object context; Frame rest;
+    /** An ACQUIRING's (Dnene251), whose use is its then. */
+    Then releaseOf;
+    /** A RELEASING's: what the process goes on with when its handler ends, and the kills waiting for that (Dnene252). */
+    Done outcome; List<Wait> ending; boolean ended;
     Frame(int tag, Then then, Thunk release, Object context, Frame rest) { this.tag = tag; this.then = then; this.release = release; this.context = context; this.rest = rest; }
   }
 
@@ -141,18 +146,27 @@ public abstract class Task {
         }
         int want = done.ok ? Frame.OK : Frame.FAILED;
         Frame f = p.stack;
-        Thunk release = null;
-        while (f != null && f.tag != want && release == null) {
-          if (f.tag == Frame.RELEASE) release = f.release;
+        while (f != null && f.tag != want && f.tag != Frame.RELEASE && f.tag != Frame.RELEASING && !(f.tag == Frame.ACQUIRING && done.ok)) {
           if (f.tag == Frame.RESTORE) p.context = f.context;
           f = f.rest;
         }
-        if (release != null) {
-          p.stack = f;
-          p.root = new AndThen(true, v -> done, release.run());
-        } else if (f == null) {
+        if (f == null) {
           p.stack = null;
           return;
+        } else if (f.tag == Frame.RELEASE) {
+          p.stack = new Frame(Frame.RELEASING, null, null, p.context, f.rest);
+          p.stack.outcome = done;
+          p.stack.ending = new ArrayList<>();
+          p.root = f.release.run();
+        } else if (f.tag == Frame.RELEASING) {
+          p.stack = f.rest;
+          p.context = f.context;
+          p.root = f.outcome;
+          f.ended = true;
+          for (Wait wait : f.ending) wait.succeed(UNIT);
+        } else if (f.tag == Frame.ACQUIRING) {
+          p.stack = new Frame(Frame.RELEASE, null, releasing(f, done.value), null, f.rest);
+          p.root = f.then.call(done.value);
         } else {
           p.stack = f.rest;
           p.root = f.then.call(done.value);
@@ -170,7 +184,7 @@ public abstract class Task {
         if (p.wait == wait) p.cancel = cancel;
         return;
       } else if (root instanceof Bracketed) {
-        p.stack = new Frame(Frame.RELEASE, null, ((Bracketed) root).release, null, p.stack);
+        p.stack = acquiring((Bracketed) root, p.stack);
         p.root = ((Bracketed) root).task;
       } else if (root instanceof Context) {
         p.root = succeed(p.context);
@@ -181,6 +195,16 @@ public abstract class Task {
         p.root = it.task;
       }
     }
+  }
+
+  private static Frame acquiring(Bracketed it, Frame rest) {
+    Frame f = new Frame(Frame.ACQUIRING, it.use, null, null, rest);
+    f.releaseOf = it.release;
+    return f;
+  }
+  private static Thunk releasing(Frame acquiring, Object resource) {
+    Then release = acquiring.releaseOf;
+    return () -> release.call(resource);
   }
 
   // CANCELLATION (E18.5)
@@ -199,10 +223,78 @@ public abstract class Task {
     if (back != null) back.call(answer.given);
   }
 
+  /**
+   * A process answered and not stepped since may have acquired what a bracket is to release (Dnene251, E19).
+   * If it is acquiring, this runs what is pure between the answer and the resource, and adds the resource's
+   * release to the steps. A wait is not begun: what needs one had not acquired. The release handlers it
+   * passes are innermost, so they go first.
+   */
+  private static void acquired(Task root, Frame stack, Object context, List<Thunk> steps) {
+    int acquiring = 0;
+    for (Frame f = stack; f != null; f = f.rest) if (f.tag == Frame.ACQUIRING) acquiring++;
+    while (acquiring > 0) {
+      if (root instanceof Done) {
+        Done done = (Done) root;
+        Frame f = stack;
+        stack = f.rest;
+        if (f.tag == (done.ok ? Frame.OK : Frame.FAILED)) {
+          root = f.then.call(done.value);
+        } else if (f.tag == Frame.ACQUIRING) {
+          if (done.ok) { steps.add(releasing(f, done.value)); return; }
+          acquiring--;
+        } else if (f.tag == Frame.RELEASE && f.release != null) {
+          steps.add(f.release);
+          f.release = null;
+        } else if (f.tag == Frame.RESTORE) {
+          context = f.context;
+        }
+      } else if (root instanceof AndThen) {
+        AndThen it = (AndThen) root;
+        stack = new Frame(it.ok ? Frame.OK : Frame.FAILED, it.then, null, null, stack);
+        root = it.task;
+      } else if (root instanceof Context) {
+        root = succeed(context);
+      } else if (root instanceof With) {
+        stack = new Frame(Frame.RESTORE, null, null, context, stack);
+        context = ((With) root).context;
+        root = ((With) root).task;
+      } else {
+        return;
+      }
+    }
+  }
+
+  private static void releases(Frame stack, List<Thunk> steps) {
+    for (Frame f = stack; f != null; f = f.rest) {
+      if (f.tag == Frame.RELEASE && f.release != null) {
+        steps.add(f.release);
+        f.release = null;
+      }
+    }
+  }
+
   /** What this cancellation has left to do, or null if it is finished. */
   static Task kill(Process p) {
     List<Thunk> steps = new ArrayList<>();
-    if (p.wait == null && p.root instanceof Done) giveBack((Done) p.root);
+    // Inside a release handler, the outermost if one is inside another, the process runs on to its end,
+    // wait and all, with nothing after it (Dnene252, E20). What was after it is done from here, from the
+    // outcome the handler was run on.
+    Frame found = null;
+    for (Frame f = p.stack; f != null; f = f.rest) if (f.tag == Frame.RELEASING) found = f;
+    if (found != null) {
+      Frame handler = found, below = handler.rest;
+      handler.rest = null;
+      steps.add(() -> binding(wait -> {
+        if (handler.ended) wait.succeed(UNIT);
+        else handler.ending.add(wait);
+        return null;
+      }));
+      acquired(handler.outcome, below, handler.context, steps);
+      releases(below, steps);
+      return inOrder(steps);
+    }
+    if (p.wait == null && p.root instanceof Done && ((Done) p.root).giveBack != null) giveBack((Done) p.root);
+    else if (p.wait == null && p.root != null) acquired(p.root, p.stack, p.context, steps);
     if (p.wait != null) {
       Cancel cancel = p.cancel;
       // First, so that an answer from inside the cancel is ignored.
@@ -211,12 +303,7 @@ public abstract class Task {
       Task left = cancel == null ? null : cancel.run();
       if (left != null) steps.add(() -> left);
     }
-    for (Frame f = p.stack; f != null; f = f.rest) {
-      if (f.tag == Frame.RELEASE && f.release != null) {
-        steps.add(f.release);
-        f.release = null;
-      }
-    }
+    releases(p.stack, steps);
     // Only the root: a kill can come from inside a continuation this process is part-way through.
     p.root = null;
     return inOrder(steps);
@@ -228,6 +315,9 @@ public abstract class Task {
     return binding(wait -> {
       Task left = kill((Process) process);
       if (left == null) wait.succeed(UNIT);
+      // A release handler that kills its own process: it cannot wait for its own end, so the kill takes
+      // effect when it gets there.
+      else if (process == current) { spawn(left); wait.succeed(UNIT); }
       else spawn(new AndThen(true, v -> { wait.succeed(UNIT); return succeed(UNIT); }, left));
       return null;
     });

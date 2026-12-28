@@ -12710,9 +12710,12 @@ encoding for now.
       JDK in devbox. They are `java` rows, so step 4 comes first.
 - [ ] **The runtime against `android.jar`** (§JV15): D8 is given the JDK as its
       library, so a class Android lacks passes. `Process.work` uses one.
-- [ ] **`bracket` leaks what it acquired when killed at once** (§JV15), on every
-      backend: a kill after `acquire` answers and before the process steps never
-      releases. A change to §E18, so Gilbert's to decide.
+- [x] **`bracket` leaked what it acquired when killed at once** (§JV15), on
+      every backend, **and a kill while a release handler waited abandoned the
+      rest of it.** *Fixed 2026-12-28: Dnene251 and Dnene252, on `main` for the
+      other three and here for the JVM.*
+- [ ] **Port that fix to `Geng.Js.Text`** when `main` is merged here or into
+      `compiler` (§JV15): the JavaScript backend in Geng has the old scheduler.
 - [ ] **A literal past 64 KB of code that is not of integers** (§JV14) is refused
       by name. Splitting one across methods waits for a program that has one.
 - [x] **`fold`'s memory on the JVM** (§JV12): the runtime boxed a callback's

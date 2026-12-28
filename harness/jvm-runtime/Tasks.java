@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * The scheduler's rules that a corpus case holds only through a row of its own, which a program here
  * cannot have yet (docs/m6-jvm.md JV15): what a wait does with an answer that comes twice or too late,
- * and with its cancel (docs/m1b-bracket.md E18.4, E18.5).
+ * and with its cancel (docs/m1b-bracket.md E18.4, E18.5), and a kill at a bracket's edges (E19, E20).
  */
 final class Tasks {
   static final List<String> said = new ArrayList<>();
@@ -44,6 +44,31 @@ final class Tasks {
       then(Task.spawning(Task.binding(w -> () -> { said.add("cancelled"); return seq(sleep(2), say("cleaned up")); })), p -> seq(Task.killing(p), say("end"))), 0, "cancelled", "cleaned up", "end");
     Task held = Task.bracket(say("acquired"), fn(v -> seq(sleep(1), say("released"))), fn(v -> park));
     check("a release runs once", then(Task.spawning(held), p -> seq(sleep(1), Task.killing(p), Task.killing(p), say("end"))), 0, "acquired", "released", "end");
+
+    // Killed between the acquisition and the body (Dnene251, m1b-bracket.md E19).
+    check("a kill as the acquisition is answered", then(Task.spawning(held), p -> seq(Task.killing(p), say("end"))), 0, "acquired", "released", "end");
+    Task mapped = Task.bracket(then(say("acquired"), v -> Task.succeed("it")), fn(v -> say("released " + v)), fn(v -> park));
+    check("and what is pure on the way to the resource is run", then(Task.spawning(mapped), p -> seq(Task.killing(p), say("end"))), 0, "acquired", "released it", "end");
+    Task twice = Task.bracket(seq(say("one"), say("two")), fn(v -> say("released")), fn(v -> park));
+    check("a wait on the way is not begun", then(Task.spawning(twice), p -> seq(Task.killing(p), say("end"))), 0, "one", "end");
+    Task fails = Task.bracket(then(say("tried"), v -> Task.fail("no")), fn(v -> say("released")), fn(v -> park));
+    check("a failure acquires nothing", then(Task.spawning(fails), p -> seq(Task.killing(p), say("end"))), 0, "tried", "end");
+    Task inner = Task.bracket(Task.succeed("lock"), fn(v -> say("unlocked")), fn(v -> say("opened")));
+    check("a bracket passed on the way releases first",
+      then(Task.spawning(Task.bracket(inner, fn(v -> say("closed")), fn(v -> park))), p -> seq(Task.killing(p), say("end"))), 0, "opened", "unlocked", "closed", "end");
+
+    // Killed inside a release handler (Dnene252, E20).
+    Task slow = Task.bracket(say("acquired"), fn(v -> seq(say("releasing"), sleep(4), say("released"))), fn(v -> Task.succeed(Task.UNIT)));
+    check("a handler begun runs to its end", then(Task.spawning(seq(slow, say("ran on"))), p -> seq(sleep(1), Task.killing(p), say("end"))), 0, "acquired", "releasing", "released", "end");
+    check("and every kill waits for it",
+      then(Task.spawning(slow), p -> then(Task.concurrent(tasks(seq(sleep(1), Task.killing(p), say("k1")), seq(sleep(2), Task.killing(p), say("k2"))), "U"), v -> say("end"))), 0, "acquired", "releasing", "released", "k1", "k2", "end");
+    check("and the bracket around it releases after",
+      then(Task.spawning(Task.bracket(say("outer"), fn(v -> say("outer released")), fn(v -> seq(slow, say("ran on"))))), p -> seq(sleep(1), Task.killing(p), say("end"))), 0,
+      "outer", "acquired", "releasing", "released", "outer released", "end");
+    Object[] self = new Object[1];
+    Task suicide = Task.bracket(sleep(1), fn(v -> seq(then(Task.succeed(0), u -> Task.killing(self[0])), say("handler's end"))), fn(v -> Task.succeed(Task.UNIT)));
+    check("a handler that kills its own process", then(Task.spawning(seq(suicide, say("ran on"))), p -> { self[0] = p; return seq(sleep(4), say("end")); }), 0, "handler's end", "end");
+
     check("a scope waits for what it cancels", Task.onError(fn(e -> say((String) e)), then(Task.concurrent(tasks(held, seq(sleep(1), Task.fail("failed"))), "P"), v -> say("no"))), 0, "acquired", "released", "failed");
     check("a race's timeout", then(Task.race(seq(sleep(1), Task.succeed("timeout")), tasks(held)), v -> say((String) v)), 0, "acquired", "released", "timeout");
     check("timers in order, and those due together as they were set",

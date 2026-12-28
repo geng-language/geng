@@ -226,8 +226,9 @@ of those has a Haskell copy today**. So:
   lands and is merged here.
 - The first steps need none of them: a backend package reads a stage
   directory, and one written for `native` holds the same Core.
-- Dnene243 to Dnene250 are this branch's. **The next decision on `compiler` is
-  Dnene251**, since both branches number on nene.
+- Dnene243 to Dnene250 are this branch's, and Dnene251 and Dnene252 are
+  `main`'s (`m1b-bracket.md` §E19, §E20). **The next decision on any branch is
+  Dnene253**, since all three number on nene.
 
 ## JV8 · The steps
 
@@ -638,12 +639,32 @@ Measured, with startup, best of three (s):
 Android does not have, and D8 does not say so: it is given the JDK as its
 library and not Android's. Step 7 has to check the runtime against `android.jar`.
 
-**Found on the way, on every backend.** `bracket` does not release a resource when
-the process is killed after `acquire` has answered and before the process next
-steps. `spawn (bracket (say "acquired") …) |> andThen kill` prints `acquired`
-and never `released` on native, node, the BEAM and here. It follows from §E18.1,
-where a `bracket` is `acquire` and then a node that pushes the release, and it is
-in the register.
+**Found on the way, on every backend, and fixed 2026-12-28.** Two gaps at
+`bracket`'s edges, both from §E18 itself, and so on native, node, the BEAM and
+here alike:
+
+- **A kill after `acquire` has answered and before the process next stepped**
+  never released. `spawn (bracket (say "acquired") …) |> andThen kill` printed
+  `acquired` and not `released`. An acquisition that has been answered has now
+  acquired (Dnene251, `m1b-bracket.md` §E19).
+- **A kill while a release handler waited** abandoned the rest of the handler. A
+  handler once begun now runs to its end, and the kill waits for it (Dnene252,
+  §E20).
+
+The other three were fixed on `main` (`0b9e1387c`), whose §E19 and §E20 state the
+rules, and this one here. **What `main`'s next merge owes on this branch:**
+
+- The front end and the JavaScript backend here are in Geng too, so `main`'s
+  change to `Generate/CoreJS/Prim.hs` is also to be made in
+  `internal/js-backend/src/Geng/Js/Text.geng`, and the recorded JavaScript under
+  `harness/js/` recorded again.
+- The two corpus cases, `bracket-killed-after-acquire` and
+  `bracket-killed-while-releasing`, come with it. They pass on `geng-jvm`,
+  copied in for one run of `harness/jvm.py` (246 pass, 85 skipped), and are not
+  on this branch until its other backends have the fix.
+
+Until then `harness/jvm-runtime/Tasks.java` holds both rules on the JVM, in nine
+rows. The runtime from before the change stops at the first of them.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),
