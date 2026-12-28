@@ -21,14 +21,14 @@ import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Check.Apply exposing (freshFor)
 import Geng.Refine.Check.Calls exposing (stripLambda)
 import Geng.Refine.Check.Elements exposing (Asked(..), argumentNames, callbacksAt, functionType, hasPredicate, isResult, isResultSlot, resultTail)
-import Geng.Refine.Check.Facts exposing (binderKey, enter, factOf, isJust, newGoal, notChecked, qualKey)
-import Geng.Refine.Check.Goals exposing (emptyPartIndex)
+import Geng.Refine.Check.Facts exposing (binderKey, enter, factOf, headOf, isJust, newGoal, notChecked, qualKey, stripTypes)
+import Geng.Refine.Check.Goals exposing (emptyPartIndex, oweSums, spanKey)
 import Geng.Refine.Check.Invariants exposing (assumeInvariant)
 import Geng.Refine.Check.Loops exposing (refs)
-import Geng.Refine.Check.Ops exposing (primWrapper)
+import Geng.Refine.Check.Ops exposing (numMethod, primWrapper)
 import Geng.Refine.Check.Recursion exposing (localKey)
 import Geng.Refine.Check.Table as Table
-import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Loop, Operation(..), State, Tail, TopLoop, Value(..), Walked)
+import Geng.Refine.Check.Types exposing (Constant(..), Context, Env, Integral(..), Loop, MeasureDef, Operation(..), State, Tail, TopLoop, Value(..), Walked)
 import Geng.Refine.Check.Walk.Call exposing (leaf)
 import Geng.Refine.Check.Walk.Case exposing (evalCase)
 import Geng.Refine.Check.Walk.Let exposing (letBind, letLoops, recursiveValue)
@@ -42,7 +42,7 @@ import Geng.Refine.Goal exposing (About(..), Outcome(..))
 -}
 emptyEnv : Env
 emptyEnv =
-    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty, notes = [], scope = [], recursing = [], recursiveLocals = Dict.empty }
+    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty, notes = [], scope = [], recursing = [], recursiveLocals = Dict.empty, looking = False }
 
 
 emptyState : Bool -> Bool -> State
@@ -92,14 +92,134 @@ emptyState recording explaining =
     , recursiveCalls = []
     , recursiveParams = Dict.empty
     , recursiveCaptured = Dict.empty
+    , unshared = Dict.empty
     }
+
+
+{-| A definition, walked (`definitionWalk`). A recursive measure's, or one
+of several arguments, that does arithmetic (`MeasureDef.atomic`, `wraps`)
+then owes each value its body looks at (`measureLooks`, `m4-lemmas.md`
+§LM52, Dbee38).
+-}
+definition : Context -> Env -> Core.Bind -> State -> State
+definition ctx outer bind state =
+    let
+        looked =
+            if outer.definition == "" then
+                Dict.get (qualKey { home = ctx.home, name = bind.binder.name }) ctx.measureDefs
+                    |> Maybe.andThen
+                        (\def ->
+                            if def.atomic && def.wraps then
+                                Just def
+
+                            else
+                                Nothing
+                        )
+
+            else
+                Nothing
+    in
+    when looked is
+        Just def ->
+            measureLooks bind.binder.name def state.fresh (definitionWalk ctx { outer | looking = True } bind state)
+
+        Nothing ->
+            definitionWalk ctx outer bind state
+
+
+{-| What a recursive measure's body looks at, owed within its type
+(`m4-lemmas.md` §LM52, Dbee38): each sum its walk did, from `from` on and
+not in a measure unfolded inside it, that is not its answer's own. A sum, a
+difference, a product or a measure's call that the body tests, or passes to
+a call, or binds, is what code's walk of the body branches on, one level
+down and at every level under it, where the measure's does not wrap: code's
+answer is the measure's at every depth only if each of them stays within its
+type, under the conditions where it is. One whose value goes only to the
+answer, through `+`, `-` and `*`, wraps where the answer would and is owed
+at code's call (§LM51). The goals are the measure's, and refuse nothing: a
+measure one of them is not proved of is one whose call is not its value
+(`MeasureDef.shared`, `Check.sharing`).
+-}
+measureLooks : String -> MeasureDef -> Int -> State -> State
+measureLooks name def from state =
+    let
+        answers =
+            answerSpans def.body Dict.empty
+
+        looked =
+            state.sums
+                |> Dict.foldl
+                    (\key sum acc ->
+                        if sum.index >= from && sum.unfolded == "" && Basics.not (Dict.member (spanKey sum.span) answers) then
+                            Array.pushLast { key = key, index = sum.index } acc
+
+                        else
+                            acc
+                    )
+                    []
+                |> Array.sortBy .index
+                |> Array.map .key
+
+        owing =
+            oweSums looked state
+
+        relabel goal =
+            when goal.about is
+                Obligation o ->
+                    { goal | about = MeasureLooksAt { kind = o.kind, text = o.text, width = o.width, unfolded = o.unfolded, measure = name } }
+
+                _ ->
+                    goal
+
+        had =
+            Array.length state.goals
+    in
+    { owing | goals = Array.takeFirst had owing.goals ++ Array.map relabel (Array.dropFirst had owing.goals) }
+
+
+{-| The places a measure's body answers from: its own, each arm's of a
+`when`, a `let`'s body, and the operands of `+`, `-`, `*` and a negation at
+one of these (`measureLooks`). -}
+answerSpans : Expr -> Dict String {} -> Dict String {}
+answerSpans e acc =
+    let
+        stripped =
+            stripTypes e
+
+        here =
+            acc
+                |> Dict.set (spanKey e.span) {}
+                |> Dict.set (spanKey stripped.span) {}
+    in
+    when stripped.node is
+        ECase c ->
+            Array.foldl (\alt inner -> answerSpans alt.body inner) here c.alts
+                |> (\inner -> Maybe.map (\f -> answerSpans f inner) c.fallback |> Maybe.withDefault inner)
+
+        ELet l ->
+            answerSpans l.body here
+
+        EApp app ->
+            when numMethod (headOf app.fn) |> Maybe.map .method is
+                Just method ->
+                    if Array.member method [ "add", "sub", "mul", "negate" ] then
+                        Array.foldl answerSpans here app.args
+
+                    else
+                        here
+
+                Nothing ->
+                    here
+
+        _ ->
+            here
 
 
 {-| A definition: a refined one's arguments bound, its refinements made facts
 and its result's made the tails' goal; any other walked as an expression.
 -}
-definition : Context -> Env -> Core.Bind -> State -> State
-definition ctx outer0 bind state0 =
+definitionWalk : Context -> Env -> Core.Bind -> State -> State
+definitionWalk ctx outer0 bind state0 =
     let
         entered =
             enter outer0 state0

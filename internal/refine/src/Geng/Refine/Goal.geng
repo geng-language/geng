@@ -58,7 +58,10 @@ invariant, where it is inferred and at each call; and arithmetic's
 obligation (D799), by its kind (`the sum`) and as written; and a sum that
 may wrap where a loop's invariant was inferred, which cost the loop the
 candidates its requirement names (`m4-refine-wrap.md` §WR99): a question
-`geng report proofs` asks, which never refuses a program; and that a
+`geng report proofs` asks, which never refuses a program; a value a
+recursive measure's body looks at, owed within its type for code's call of
+the measure to be its value (`m4-lemmas.md` §LM52), which refuses nothing
+either; and that a
 recursion through a function whose result refinement a call inside it
 assumes ends (`m4-lemmas.md` §LM8), which the termination report asks and,
 for now, refuses nothing.
@@ -74,6 +77,7 @@ type About
     | TypeInvariant String
     | Obligation { kind : String, text : String, width : String, unfolded : String }
     | InvariantLost { kind : String, text : String, width : String, loop : String }
+    | MeasureLooksAt { kind : String, text : String, width : String, unfolded : String, measure : String }
     | Fallback { kind : String, text : String, meantReason : String, meantWords : String }
     | NotAFallback String
     | UnusedReason { reason : String, words : String }
@@ -121,6 +125,13 @@ aboutText about =
 
         InvariantLost { kind, text, width, loop } ->
             kind ++ " " ++ text ++ " stays within " ++ width ++ ", for " ++ loop ++ "'s invariant"
+
+        MeasureLooksAt { kind, text, width, unfolded, measure } ->
+            if unfolded == "" then
+                kind ++ " " ++ text ++ ", which " ++ measure ++ " looks at, stays within " ++ width
+
+            else
+                kind ++ " " ++ text ++ ", in " ++ unfolded ++ " unfolded, which " ++ measure ++ " looks at, stays within " ++ width
 
         Fallback { kind, text } ->
             kind ++ " " ++ text ++ " is unreachable"

@@ -37,8 +37,9 @@ its questions more tests, `@proofBudget(n)`, §LM48 reads the length
 of a sequence a predicate makes, `Bytes.length (runText runs)`, §LM49
 proves a count kept beside a fold to be the measure of what it has
 visited, §LM50 reads a measure's answer as an integer, exactly, held to
-no `Int` range, and §LM51 has code's call of a measure owe that its answer
-stays within `Int`, a count's held at least 0.
+no `Int` range, §LM51 has code's call of a measure owe that its answer
+stays within `Int`, a count's held at least 0, and §LM52 has a recursive
+measure's body owe what it looks at, or code's call of it is not its value.
 
 ## LM1 · The answer
 
@@ -3734,10 +3735,180 @@ What it does not do:
   compares its own recursive answers, `if size l < size r`, may branch
   otherwise than code's where those wrap inside, though the outer answer is
   within `Int`. Each unfolding's sums are owed as §LM22 owes them, which
-  holds the answers one level down; deeper ones are not.
+  holds the answers one level down; deeper ones are not. §LM52 closes it.
 - The sign read from a body assumes the recursion ends. One that does not,
   `loops`, is refused at its recursion's goal (`RECURSION MAY NOT END`),
   and its answer at least 0 is then a fact of a measure the build refuses.
+
+## LM52 · What a recursive measure's body looks at stays within `Int`
+
+§LM51 left one gap open. A fixed width's `+`, `-` and `*` are exact modulo
+its range, so a measure whose answer is within `Int` answers in code what it
+answers exactly, whatever wrapped inside, as long as code takes the branches
+the measure takes. A test does not keep to that modulo: one that looks at a
+value that wraps in code may take the other branch. Code's call `deep t`,
+of
+
+```
+deep t =
+    when t is
+        Leaf -> 0
+        Node { left = l, right = r } -> if size l > 1000 then deep r else 1
+```
+
+shares the measure's atom (§LM23) and owes that its answer is within `Int`
+(§LM51), which 0 and 1 are; on a tree whose left side, shared, has 2^32 + 5
+nodes, code's `size l` is 5 and the measure's is past 1000, and code answers
+1 where the measure answers `deep r`. One level of it was owed already, for
+an `Int` measure: the unfolding of the call, `deep t` one level down, does
+its sums as code, and a test there that a goal reaches owes them (§LM22).
+What was not owed was every level under it, where the unfolding stops and
+the atom `deep r` is the measure's again; and of a `Bool` measure, whose
+call §LM51 did not make a sum, not even the first.
+
+**Measured first.** The corpus holds 67 measures (`@measure`, every case in
+`corpus/`; no standard package declares one). None compares, divides or
+takes the remainder of another measure's answer, the shape §LM51's note
+named. The shape that is there is wider: a value the body works out and
+then looks at, a test's or a call's argument, which code's next level
+branches on. In the corpus that is `n - 1` in `twice (n - 1)`, `sumTo`,
+`sumCubes` and `even`, and `lo + 1` in `sumFrom (lo + 1) hi`: each past the
+test that keeps it within `Int`, `n <= 0` or `hi <= lo`. A probe (`b52`),
+run on §LM51's build (57c38fd6a), had measures that test `size l` (`deep`) and `n + 1`
+(`steps`), and one that passes `head + 1` on with no bound
+(`ascendingAny`, a `Bool`): `checkedAny`, `r` equal to `ascendingAny 0 xs`,
+was proved whole, and so was `checkedFirst`, the same with the first
+element below 1000, though on `[0, 2147483647]` code's `head + 1` wraps one
+level down and code answers otherwise than the measure. `deepOf` and
+`stepsOf` had their results proved, and were refused only at the first
+level's sums.
+
+**Why owing what the body looks at is enough.** Code's walk of the measure's
+body at any depth takes the measure's branch where each value it tests is
+the measure's, and each value it passes on is the measure's argument at the
+next level. A value the body works out at a fixed width is the measure's
+where it is within the type's range, and a value read from the program's
+data, or the parameter itself, is code's. So if each value the body looks
+at is shown within its type, under the conditions where it is, for every
+argument in the type's range, then by induction on the depth code's
+argument at every level is the measure's and so is every branch, and the
+answer, put together from those levels by `+`, `-` and `*`, differs from the
+measure's by a multiple of 2^32: §LM51's owing at the call makes them equal.
+The question is the body's, asked once where the measure is declared, and
+not at each call.
+
+**What changed** (Dbee38):
+- **A recursive measure's body owes what it looks at**
+  (`Walk.measureLooks`). After the walk of the body of a measure whose call
+  is an atom (`MeasureDef.atomic`) and that does arithmetic (`wraps`), each
+  sum the walk did that is not the answer's own is owed under the facts
+  where it was done, as any sum is (D799). The answer's own places
+  (`answerSpans`) are the body itself, each arm of a `when`, a `let`'s body,
+  and the operands of `+`, `-`, `*` and a negation there. Everything else
+  the body looks at: a test, a call's argument, a `let`'s value, a
+  comparison or a division's operand. The walk makes a measure's call there
+  a sum, `the call size l`, as §LM51 makes code's, so a measure's answer
+  that is looked at is owed too, and with it the sums its unfolding does.
+- **A new goal, which refuses nothing** (`Goal.MeasureLooksAt`, the report's
+  `measure-looks-at`): "the difference n - 1, which twice looks at, stays
+  within Int". It is the measure's goal, shown where the measure is
+  declared. One not proved does not refuse the measure, which is still
+  exact in a refinement (§LM50); it decides what code's call of it is.
+- **A measure whose call is not its value** (`MeasureDef.shared`,
+  `Check.sharing`): one with a goal of what it looks at not proved, or one
+  that calls such a measure, until no more do. The bodies are walked first,
+  alone (`Check.checkWith`'s `looksFailed`: each module's recursive measures
+  that do arithmetic, checked as a module of those definitions only), so
+  that every module's code walk knows. Code's call of one that is not
+  answers a value of its own type, an `Int` or a `Bool` held to its type and
+  no more (`Calls.measureAnswer`), shown `code's deep t`; in the measure's
+  own body (`Env.looking`) the call is the measure's still, so that the
+  first walk and the reported one ask the same questions.
+- **A goal that reaches such a call says why** (`Goals.unsharedNotes`):
+  "Code's `deep t` is not known to be the measure's `deep t`: the body of
+  `deep` looks at a value that code works out in `Int` and that may wrap
+  where the measure's does not, so code may take another branch.
+  `geng report proofs` names the value, among the goals of `deep`. Code's
+  answer is then a value of its type and no more. A body whose tests and
+  arguments stay within `Int`, under its own conditions, makes code's call
+  the measure's again."
+
+- **Dbee38 · A recursive measure's body owes what it looks at, and one that
+  cannot show it is not code's call.** Gilbert chose it over refusing the
+  measure.
+  - **Why not refuse the measure.** `deep` is a sound measure: in a
+    refinement `size l > 1000` is exact and means what it says. Only
+    code's call of it differs, so only what is said of code's call loses.
+  - **Why at the declaration.** A call can bound its arguments, but not the
+    values the body looks at levels down, which the call's facts do not
+    name; the body's own conditions do, and they are the same at every
+    level.
+  - **Why the answer's own places owe nothing there.** They wrap where the
+    answer does, and the answer is owed at code's call (§LM51); owing them
+    in the body would refuse `length`, whose `1 + length rest` has no bound
+    there.
+  - **What it costs.** Each recursive measure that does arithmetic is walked
+    twice, once alone first; the corpus's are a few lines each. And a
+    goal on a measure whose test is safe but not provable from its own
+    conditions takes code's call from its claims.
+
+**Measured:**
+- The probe `b52`, on §LM51's build and on this one
+  (`~/proofs-lab/b52-geng`, `b52-geng-dev`):
+  - `checkedAny`: proved whole; now refused at its result, with `code's
+    ascendingAny 0 xs = True` beside `ascendingAny 0 xs = False`, and at
+    the first level's `head + 1`, refuted at 2147483647, which
+    `ascendingAny`'s own goal is refuted at too.
+  - `checkedFirst`, its first element below 1000: proved whole; now its
+    first level's `head + 1` is proved and its result is refused, the gap
+    itself.
+  - `checked` (a `Bool` measure passing `head + 1` on only below 1000):
+    proved, and proved now, its `head + 1` proved.
+  - `deepOf` (`r == deep t`): its result proved, refused at the first
+    level's sums; now its result is refused too, with `code's deep t = -1`
+    beside `deep t = 0`, and `deep`'s goals refuted at `size l`'s two
+    sums, `size l.Node.0.left = 2147483648`.
+  - `stepsOf` (`steps` testing `n + 1` and recursing on `n - 1`): as
+    `deepOf`, its result now refused, `steps`'s `n + 1` refuted at
+    2147483647 and its `n - 1` proved.
+  - `bumpedOf`, a measure of one argument that is not recursive: as
+    before. Its call is its body, walked as code, and the test's sum is
+    owed at the call (§LM22).
+- `refine/measure-looks`, new, 24 lines, 8 errors: the probe's measures,
+  `steps` testing a second argument, `k + 1`, so that the recursion's own
+  goal, which reads `n`, is proved. With `n + 1` tested, that goal was
+  undecided, its question reaching the sum that may wrap.
+- The refine corpus moved seven cases besides, one line each but
+  `recursive-measures`, two: each a goal of what a measure looks at, each
+  proved, and no other line moved. `custom-measures` (`even`'s `n - 1`),
+  `lemmas` (`twice`), `measure-arithmetic` (`twice`), `multi-measures`
+  (`sumFrom`'s `lo + 1`), `product-degrees` (`sumCubes`),
+  `product-expansion` (`sumTo`), `recursive-measures` (`sumTo`, `twice`).
+  `foreign-measures` holds the same measures in a module the corpus does
+  not report, and did not move.
+- `Test.Report`: the new kind round-trips, with and without `unfolded`.
+- the gates: refine 164/164 in 1374 s, `measure-looks` new (24 lines, 8
+  errors) and seven measure cases re-recorded, one proved line each and two
+  in `recursive-measures`, as above; oracle 148/148, 19,977 questions
+  against Z3, in 762 s: 50 more than §LM51's, 34 of them `measure-looks`'
+  and 16 the eight goals now owed in the seven re-recorded cases, each
+  asked twice, once when the measure is checked alone and once in the
+  module (`custom-measures`, `lemmas`, `measure-arithmetic`,
+  `multi-measures`, `product-degrees`, `product-expansion` 2 each,
+  `recursive-measures` 4); suite-refine 372/372; core-golden 277 items;
+  docs 71/71, the help pages and the `--llm` budget among them; run on
+  geng-hs 457 pass, 60 skip of 517; fmt 277 items with no Core changed,
+  in 2247 s. Not run: the cabal tests and fmt-fuzz, since no Haskell and
+  no grammar changed.
+
+What it does not do:
+- A measure that is not recursive and has one argument is not asked: its
+  call is its body, walked as code at each call, which owes what it does
+  there.
+- A fold measure (§LM43) is not asked: its step is the answer's own, and
+  code's fold is read by its loop.
+- The induction assumes the recursion ends, as §LM51's sign does; one that
+  may not is refused at its recursion's goal.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

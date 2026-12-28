@@ -348,6 +348,11 @@ type alias MeasureDef =
     -- constant at least 0, its own call or another such measure's, or their
     -- sums and products (`m4-lemmas.md` §LM51)
     , nonNegative : Bool
+    -- whether code's call of it is its value at every depth: no value its
+    -- body looks at, a test's or a call's argument, may wrap where the
+    -- measure's does not, and no measure it calls is one whose call is not
+    -- (`m4-lemmas.md` §LM52, Dbee38)
+    , shared : Bool
     }
 
 
@@ -401,6 +406,9 @@ type alias Env =
     -- termination report (`m4-lemmas.md` §LM12)
     , recursing : Array String
     , recursiveLocals : Dict String String
+    -- in a recursive measure's own body, whose values it looks at are asked
+    -- of (`m4-lemmas.md` §LM52): a measure's call there is its value
+    , looking : Bool
     }
 
 
@@ -510,6 +518,10 @@ type alias State =
     -- a followed `let` group's captured values, as they are where the `let`
     -- is, by the group (§LM12)
     , recursiveCaptured : Dict String (Array Value)
+    -- code's calls of a measure whose call is not its value, by the key of
+    -- the value code's call answers: the measure and the call as shown
+    -- (`m4-lemmas.md` §LM52)
+    , unshared : Dict String { measure : String, call : String }
     }
 
 

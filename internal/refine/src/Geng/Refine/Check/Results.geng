@@ -7,6 +7,7 @@ module Geng.Refine.Check.Results exposing
     , isCandidate
     , isFallback
     , isInvariantLost
+    , isMeasureLooksAt
     , isTopLevel
     , isTrusted
     , isUnusedReason
@@ -439,6 +440,18 @@ isInvariantLost : About -> Bool
 isInvariantLost about =
     when about is
         InvariantLost _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a goal is a value a recursive measure's body looks at
+(`m4-lemmas.md` §LM52). -}
+isMeasureLooksAt : About -> Bool
+isMeasureLooksAt about =
+    when about is
+        MeasureLooksAt _ ->
             True
 
         _ ->

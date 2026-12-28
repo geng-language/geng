@@ -93,7 +93,7 @@ import Geng.Refine.Check.Loops exposing (infer, refs)
 import Geng.Refine.Check.Ops exposing (numMethod, operation, primOperation, primWrapper)
 import Geng.Refine.Check.Predicate
 import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
-import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
+import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isMeasureLooksAt, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
 import Geng.Refine.Check.Table
 import Geng.Refine.Check.Types exposing (Constant, CtorContract, FoldMeasure, MeasureDef, Operation(..), PrimWrapper, Walker(..))
 import Geng.Refine.Check.Values exposing (measureNames, widthOf)
@@ -419,7 +419,32 @@ checkWith options own modules =
         -- which a call of it unfolds, and what its body says of code's call
         -- and of its answers (`m4-lemmas.md` §LM51).
         measureDefs =
+            sharing firstDefs looksFailed
+
+        -- what the bodies say, before a recursive measure's own walk has
+        -- said whether code's call of it is its value (§LM52)
+        firstDefs =
             nonNegatives (wrapping declaredMeasures)
+
+        -- each recursive measure that does arithmetic, its body walked
+        -- first, alone, and those a value they look at may wrap in
+        -- (`m4-lemmas.md` §LM52, Dbee38)
+        looksFailed =
+            Array.mapAndFlatten
+                (\m ->
+                    let
+                        looked =
+                            Array.keepIf (\bind -> Dict.get (qualKey { home = m.name, name = bind.binder.name }) firstDefs |> Maybe.map (\d -> d.atomic && d.wraps) |> Maybe.withDefault False) m.defs
+                    in
+                    if Array.isEmpty looked then
+                        []
+
+                    else
+                        (checkModule { options | recording = False, fallbacks = False } { ctorDocs = ctorDocs, globals = globals, constants = constants, prims = prims, ctorTags = ctorTags, ctorContracts = ctorContracts, measureDefs = firstDefs, invariants = invariants, rowResults = rowResults, lemmas = lemmas } { m | defs = looked }).goals
+                            |> Array.keepIf (\g -> isMeasureLooksAt g.about && g.outcome /= Proved)
+                            |> Array.map (\g -> qualKey { home = m.name, name = g.definition })
+                )
+                modules
 
         declaredMeasures =
             Array.foldl
@@ -438,7 +463,7 @@ checkWith options own modules =
                                     recursive =
                                         Dict.member ("g:" ++ qualKey q) (refs lam.body Dict.empty)
                                 in
-                                Dict.set (qualKey q) { params = Array.map .name lam.binders, body = lam.body, recursive = recursive, atomic = recursive || Array.length lam.binders > 1, fold = foldMeasureOf prims q lam, wraps = False, nonNegative = False } inner
+                                Dict.set (qualKey q) { params = Array.map .name lam.binders, body = lam.body, recursive = recursive, atomic = recursive || Array.length lam.binders > 1, fold = foldMeasureOf prims q lam, wraps = False, nonNegative = False, shared = True } inner
 
                             else
                                 inner
@@ -616,6 +641,13 @@ refused goals =
                 -- so the checks report says it and the build does not
                 False
 
+            else if isMeasureLooksAt g.about then
+                -- a value a recursive measure's body looks at (geng-lang
+                -- m4-lemmas.md §LM52, Dbee38): one that may wrap makes code's
+                -- call of the measure a value of its own, which the goals
+                -- that reach it say; the measure is not refused
+                False
+
             else if isFallback g.about || isUnusedReason g.about then
                 -- a fallback's reachability is a question the checks report
                 -- asks (geng-lang m4-proof-report.md, Dnene20); it never
@@ -646,18 +678,6 @@ answer other than the measure's exact value. A measure of no arithmetic,
 wrapping : Dict String MeasureDef -> Dict String MeasureDef
 wrapping defs =
     let
-        globals def =
-            refs def.body Dict.empty
-                |> Dict.keys
-                |> Array.mapAndKeepJust
-                    (\k ->
-                        if String.startsWith "g:" k then
-                            Just (String.dropFirst 2 k)
-
-                        else
-                            Nothing
-                    )
-
         -- `Num`'s method at a fixed width, `$i$Num$Int$add`, or its
         -- instance, which the class's method is applied to
         arithmetic key =
@@ -682,7 +702,7 @@ wrapping defs =
                             def.wraps
                                 || Array.any
                                     (\g -> arithmetic g || (g /= key && (Dict.get g current |> Maybe.map .wraps |> Maybe.withDefault False)))
-                                    (globals def)
+                                    (globalsOf def)
                     }
                 )
                 current
@@ -697,6 +717,51 @@ wrapping defs =
                 settle (n - 1) (step current)
     in
     settle (Dict.count defs) defs
+
+
+{-| The keys of the globals a measure's body names. -}
+globalsOf : MeasureDef -> Array String
+globalsOf def =
+    refs def.body Dict.empty
+        |> Dict.keys
+        |> Array.mapAndKeepJust
+            (\k ->
+                if String.startsWith "g:" k then
+                    Just (String.dropFirst 2 k)
+
+                else
+                    Nothing
+            )
+
+
+{-| Each measure's `shared` (`m4-lemmas.md` §LM52, Dbee38): false for one a
+value its body looks at may wrap in, `failed`, as its own walk asked
+(`Walk.measureLooks`), and for one that calls such a measure, until no more
+do. Code's call of one that is not answers a value of its own
+(`Calls.measureAnswer`).
+-}
+sharing : Dict String MeasureDef -> Array String -> Dict String MeasureDef
+sharing defs failed =
+    let
+        step current =
+            Dict.map
+                (\key def ->
+                    { def
+                        | shared =
+                            def.shared
+                                && Array.all (\g -> g == key || (Dict.get g current |> Maybe.map .shared |> Maybe.withDefault True)) (globalsOf def)
+                    }
+                )
+                current
+
+        settle n current =
+            if n <= 0 then
+                current
+
+            else
+                settle (n - 1) (step current)
+    in
+    settle (Dict.count defs) (Dict.map (\key def -> { def | shared = Basics.not (Array.member key failed) }) defs)
 
 
 {-| Each measure's `nonNegative` (`m4-lemmas.md` §LM51, Dbee37): whether

@@ -15,6 +15,7 @@ module Geng.Refine.Check.Goals exposing
     , markTaken
     , meantReason
     , nearer
+    , oweSums
     , productBounds
     , productsHold
     , require
@@ -256,7 +257,7 @@ decideHow always env span about source goal state =
                     else
                         []
             in
-            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained ++ callNotes after asked.model outcome problem.atoms ++ exactNotes after asked.model outcome problem.atoms } after.goals }
+            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained ++ callNotes after asked.model outcome problem.atoms ++ exactNotes after asked.model outcome problem.atoms ++ unsharedNotes after outcome problem.atoms } after.goals }
 
         else
             after
@@ -2086,6 +2087,40 @@ unfoldedNote sum outcome =
 
         _ ->
             []
+
+
+{-| A note on code's call of a measure whose call is not its value
+(`m4-lemmas.md` §LM52, Dbee38), where a goal that reached one is not proved:
+the measure's body looks at a value that may wrap in code, so code's answer
+is a value of its own.
+-}
+unsharedNotes : State -> Outcome -> Array String -> Array String
+unsharedNotes state outcome atoms =
+    let
+        found =
+            atoms
+                |> Array.mapAndKeepJust (\a -> Dict.get a state.unshared)
+                |> Array.foldl
+                    (\u acc ->
+                        if Array.member u acc then
+                            acc
+
+                        else
+                            Array.pushLast u acc
+                    )
+                    []
+    in
+    when outcome is
+        Proved ->
+            []
+
+        Inferred _ ->
+            []
+
+        _ ->
+            Array.map
+                (\u -> "Code's `" ++ u.call ++ "` is not known to be the measure's `" ++ u.call ++ "`: the body of `" ++ u.measure ++ "` looks at a value that code works out in `Int` and that may wrap where the measure's does not, so code may take another branch. `geng report proofs` names the value, among the goals of `" ++ u.measure ++ "`. Code's answer is then a value of its type and no more. A body whose tests and arguments stay within `Int`, under its own conditions, makes code's call the measure's again.")
+                found
 
 
 {-| A refutation's note on a measure's value past `Int`'s range

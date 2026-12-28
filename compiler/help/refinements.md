@@ -176,6 +176,16 @@ argument says `length xs <= 100`. A measure that only counts, whose every
 answer is `0`, `1 + length rest` or `size l + size r + 1`, is known to be
 at least 0, so a bound on the top is all it needs.
 
+Code's call of a recursive measure is the measure's only where each value
+its body tests, or passes on to a call, stays within `Int` under the body's
+own conditions, since code branches on what it computes at every level:
+`twice (n - 1)` after `n <= 0` keeps it, and `if size l > 1000`, or
+`ascending (head + 1) rest` with no bound on `head`, does not. Each such
+value is a goal of the measure in `geng report proofs`. One that is not
+proved refuses nothing, and the measure means what it says in a
+refinement; but code's call of it is then a value of its type and no more,
+and a claim that it is the measure, `r == deep t`, is refused, saying why.
+
 ### Where you may write one
 
 On the arguments and the result of a top-level or `let` signature,

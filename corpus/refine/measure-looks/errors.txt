@@ -1,0 +1,282 @@
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `xs.Cons.0.head + 1`, which is what `ascendingAny 0 xs` is by
+its definition, stays inside `Int` here:
+
+130|     ascendingAny 0 xs
+         ^^^^^^^^^^^^^^^^^
+
+What I know here:
+
+    xs is not Nil          from the definition of `ascendingAny`
+    xs is Cons             from the definition of `ascendingAny`
+    0 <= xs.Cons.0.head    from the definition of `ascendingAny`
+
+With `xs.Cons.0.head = 2147483647`, `xs.Cons.0.head + 1` is 2147483648, past the
+largest `Int`, 2147483647.
+
+Code's `ascendingAny 0 xs` does this sum in `Int`, and wraps past its range,
+though in a refinement `ascendingAny 0 xs` is exact. A refinement on the
+argument that bounds it, as `ascendingAny 0 xs <= 1000` would, keeps the sum
+inside.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`checkedAny` promises this of its result:
+
+    (r && ascendingAny 0 xs) || (not r && not (ascendingAny 0 xs))
+
+and I cannot show it here:
+
+130|     ascendingAny 0 xs
+         ^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    (code's ascendingAny 0 xs && ascendingAny 0 xs)
+        || (not (code's ascendingAny 0 xs) && not (ascendingAny 0 xs))
+
+What I know here:
+
+    ascendingAny 0 xs == (xs is Nil || (xs is Cons && xs is not Nil && 0 <=
+        xs.Cons.0.head && ascendingAny (xs.Cons.0.head + 1) xs.Cons.0.rest))
+        from the measure `ascendingAny`
+
+With `ascendingAny (xs.Cons.0.head + 1) xs.Cons.0.rest = False`, `ascendingAny 0
+xs = False`, `code's ascendingAny 0 xs = True` and `xs.Cons.0.head = 0`, it is
+False.
+
+These values give `ascendingAny 0 xs`, `ascendingAny (xs.Cons.0.head + 1)
+xs.Cons.0.rest` results I do not check the calls can answer, so they may be
+values the program cannot have.
+
+Code's `ascendingAny 0 xs` is not known to be the measure's `ascendingAny 0 xs`:
+the body of `ascendingAny` looks at a value that code works out in `Int` and
+that may wrap where the measure's does not, so code may take another branch.
+`geng report proofs` names the value, among the goals of `ascendingAny`. Code's
+answer is then a value of its type and no more. A body whose tests and arguments
+stay within `Int`, under its own conditions, makes code's call the measure's
+again.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`checkedFirst` promises this of its result:
+
+    (r && ascendingAny 0 xs) || (not r && not (ascendingAny 0 xs))
+
+and I cannot show it here:
+
+143|     ascendingAny 0 xs
+         ^^^^^^^^^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    (code's ascendingAny 0 xs && ascendingAny 0 xs)
+        || (not (code's ascendingAny 0 xs) && not (ascendingAny 0 xs))
+
+What I know here:
+
+    headOf xs <= 999    from the refinement on `xs`
+    ascendingAny 0 xs == (xs is Nil || (xs is Cons && xs is not Nil && 0 <=
+        xs.Cons.0.head && ascendingAny (xs.Cons.0.head + 1) xs.Cons.0.rest))
+        from the measure `ascendingAny`
+    (xs is Nil && headOf xs == 0)
+        || (xs is Cons && xs is not Nil && xs.Cons.0.head == headOf xs)
+        from the measure `headOf`
+
+With `ascendingAny (xs.Cons.0.head + 1) xs.Cons.0.rest = False`, `ascendingAny 0
+xs = False`, `code's ascendingAny 0 xs = True`, `headOf xs = 0` and
+`xs.Cons.0.head = 0`, it is False.
+
+These values give `ascendingAny 0 xs`, `ascendingAny (xs.Cons.0.head + 1)
+xs.Cons.0.rest` results I do not check the calls can answer, so they may be
+values the program cannot have.
+
+Code's `ascendingAny 0 xs` is not known to be the measure's `ascendingAny 0 xs`:
+the body of `ascendingAny` looks at a value that code works out in `Int` and
+that may wrap where the measure's does not, so code may take another branch.
+`geng report proofs` names the value, among the goals of `ascendingAny`. Code's
+answer is then a value of its type and no more. A body whose tests and arguments
+stay within `Int`, under its own conditions, makes code's call the measure's
+again.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `size t.Node.0.left.Node.0.left + size
+t.Node.0.left.Node.0.right`, which is what `size t.Node.0.left` is by its
+definition, stays inside `Int` here:
+
+118|     deep t
+         ^^^^^^
+
+What I know here:
+
+    t is not Leaf                from the definition of `deep`
+    t is Node                    from the definition of `deep`
+    t.Node.0.left is not Leaf    from the definition of `size`
+    t.Node.0.left is Node        from the definition of `size`
+
+With `size t.Node.0.left.Node.0.left = 2147483648` and `size
+t.Node.0.left.Node.0.right = 0`, `size t.Node.0.left.Node.0.left + size
+t.Node.0.left.Node.0.right` is 2147483648, past the largest `Int`, 2147483647.
+
+`size t.Node.0.left.Node.0.left` is outside `Int`'s range here: in a refinement
+every number is an integer, a measure's answer too, and none wraps as code's
+`Int` does. A bound this needs must be given, as a refinement on an argument
+gives one.
+
+Code's `size t.Node.0.left` does this sum in `Int`, and wraps past its range,
+though in a refinement `size t.Node.0.left` is exact. A refinement on the
+argument that bounds it, as `size t.Node.0.left <= 1000` would, keeps the sum
+inside.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `(size t.Node.0.left.Node.0.left + size
+t.Node.0.left.Node.0.right) + 1`, which is what `size t.Node.0.left` is by its
+definition, stays inside `Int` here:
+
+118|     deep t
+         ^^^^^^
+
+What I know here:
+
+    t is not Leaf                from the definition of `deep`
+    t is Node                    from the definition of `deep`
+    t.Node.0.left is not Leaf    from the definition of `size`
+    t.Node.0.left is Node        from the definition of `size`
+
+With `size t.Node.0.left.Node.0.left = 2147483647` and `size
+t.Node.0.left.Node.0.right = 0`, `(size t.Node.0.left.Node.0.left + size
+t.Node.0.left.Node.0.right) + 1` is 2147483648, past the largest `Int`,
+2147483647.
+
+Code's `size t.Node.0.left` does this sum in `Int`, and wraps past its range,
+though in a refinement `size t.Node.0.left` is exact. A refinement on the
+argument that bounds it, as `size t.Node.0.left <= 1000` would, keeps the sum
+inside.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`deepOf` promises this of its result:
+
+    r == deep t
+
+and I cannot show it here:
+
+118|     deep t
+         ^^^^^^
+
+Here, with this value for its result, that is:
+
+    deep t == code's deep t
+
+What I know here:
+
+    the case on line 30 in size t.Node.0.left unfolded == size t.Node.0.left
+        from the definition of `size`
+    the case on line 42 in deep t unfolded == deep t
+        from the definition of `deep`
+    (t is Leaf && deep t == 0)
+        || (t is Node && t is not Leaf && 1001 <= size t.Node.0.left && deep
+            t.Node.0.right == deep t)
+        || (t is Node && t is not Leaf && size t.Node.0.left <= 1000 && deep t
+            == 1)
+        from the measure `deep`
+    (t.Node.0.left is Leaf && size t.Node.0.left == 0)
+        || (t.Node.0.left is Node && t.Node.0.left is not Leaf && size
+            t.Node.0.left == size t.Node.0.left.Node.0.left + size
+            t.Node.0.left.Node.0.right + 1)
+        from the measure `size`
+    (1001 <= size t.Node.0.left && deep t.Node.0.right == the case on line 47 in
+        deep t unfolded)
+        || (size t.Node.0.left <= 1000 && the case on line 47 in deep t unfolded
+            == 1)
+        from the definition of `deep`
+
+With `code's deep t = -1`, `deep t = 0`, `deep t.Node.0.right = 0`, `size
+t.Node.0.left = 1001`, `size t.Node.0.left.Node.0.left = 1000` and `size
+t.Node.0.left.Node.0.right = 0`, it is False.
+
+These values give `deep t.Node.0.right`, `deep t`, `size
+t.Node.0.left.Node.0.left`, `size t.Node.0.left.Node.0.right`, `size
+t.Node.0.left` results I do not check the calls can answer, so they may be
+values the program cannot have.
+
+Code's `deep t` is not known to be the measure's `deep t`: the body of `deep`
+looks at a value that code works out in `Int` and that may wrap where the
+measure's does not, so code may take another branch. `geng report proofs` names
+the value, among the goals of `deep`. Code's answer is then a value of its type
+and no more. A body whose tests and arguments stay within `Int`, under its own
+conditions, makes code's call the measure's again.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `k + 1`, which is what `steps k n` is by its definition,
+stays inside `Int` here:
+
+136|     steps k n
+         ^^^^^^^^^
+
+I know nothing here that bears on it.
+
+With `k = 2147483647`, `k + 1` is 2147483648, past the largest `Int`,
+2147483647.
+
+Code's `steps k n` does this sum in `Int`, and wraps past its range, though in a
+refinement `steps k n` is exact. A refinement on the argument that bounds it, as
+`steps k n <= 1000` would, keeps the sum inside.
+
+`k > 0 - 1` tests the same thing and cannot wrap.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`stepsOf` promises this of its result:
+
+    r == steps k n
+
+and I cannot show it here:
+
+136|     steps k n
+         ^^^^^^^^^
+
+Here, with this value for its result, that is:
+
+    steps k n == code's steps k n
+
+What I know here:
+
+    the case on line 105 in steps k n unfolded == steps k n
+        from the definition of `steps`
+    (n <= 0 && steps k n == 0)
+        || (0 < n && 0 <= k && steps k (n - 1) == steps k n)
+        || (0 < n && k < 0 && steps k n == 5)
+        from the measure `steps`
+    (n <= 0 && the case on line 105 in steps k n unfolded == 0)
+        || (0 < n && the case on line 108 in steps k n unfolded == the case on
+            line 105 in steps k n unfolded)
+        from the definition of `steps`
+    (0 < k + 1 && steps k (n - 1) == the case on line 108 in steps k n unfolded)
+        || (k + 1 <= 0 && the case on line 108 in steps k n unfolded == 5)
+        from the definition of `steps`
+
+With `code's steps k n = -1`, `k = 0`, `n = 0`, `steps k (n - 1) = 0` and `steps
+k n = 0`, it is False.
+
+These values give `steps k (n - 1)`, `steps k n` results I do not check the
+calls can answer, so they may be values the program cannot have.
+
+Code's `steps k n` is not known to be the measure's `steps k n`: the body of
+`steps` looks at a value that code works out in `Int` and that may wrap where
+the measure's does not, so code may take another branch. `geng report proofs`
+names the value, among the goals of `steps`. Code's answer is then a value of
+its type and no more. A body whose tests and arguments stay within `Int`, under
+its own conditions, makes code's call the measure's again.
+

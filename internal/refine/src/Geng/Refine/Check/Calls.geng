@@ -28,13 +28,14 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (largestWithin, measureKey)
+import Geng.Refine.Check.Apply exposing (freshFor)
 import Geng.Refine.Check.Arith exposing (multiply, newSum, remainder)
 import Geng.Refine.Check.Elements exposing (slotThrough)
 import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, knowHere, mapLin, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Invariants exposing (elementsFromNamed, unfoldMeasures)
 import Geng.Refine.Check.Ops exposing (measureCallAtom, nameCall, numMethod, powAtom, pureCallAtom)
 import Geng.Refine.Check.Predicate exposing (predicate)
-import Geng.Refine.Check.Show exposing (callArgShown, callShown, operand)
+import Geng.Refine.Check.Show exposing (callArgShown, callShown, displayOf, operand)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Callable, Context, CtorContract, Env, Inline, Integral(..), Loop, MeasureDef, Operation(..), State, Value(..), Walked)
 import Geng.Refine.Check.Values exposing (containerKey, freshIntKey, keysOf, memberFormula, memberIdentity, widthOf)
@@ -707,17 +708,22 @@ in a recursive measure's body, unfolded to say what its atom is, owes
 nothing of its own: that unfolding's sums are owed already (§LM22), and the
 call it unfolds owes its answer. In a measure's body that is code's value,
 `sizeOf t = size t`, it owes as code's call.
+
+A measure whose call is not its value (`MeasureDef.shared`, §LM52, Dbee38),
+one whose body looks at a value that may wrap, has code's call answer a value
+of its own, held to its type and no more. In the measure's own body, whose
+walk asks what it looks at, its call is the measure's still.
 -}
 measureAnswer : Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> State -> Walked -> Walked
 measureAnswer env e head before made =
     let
-        wraps =
+        def =
             when head.fn.node is
                 EGlobal q ->
-                    Dict.get (qualKey q) made.state.measureDefs |> Maybe.map .wraps |> Maybe.withDefault False
+                    Dict.get (qualKey q) made.state.measureDefs |> Maybe.map (\d -> { wraps = d.wraps, shared = d.shared, name = q.name })
 
                 _ ->
-                    False
+                    Nothing
 
         inAtom =
             Array.last before.unfolding
@@ -725,9 +731,51 @@ measureAnswer env e head before made =
                 |> Maybe.map .atomic
                 |> Maybe.withDefault False
     in
-    when { wraps = wraps && Basics.not inAtom, value = made.value, fixed = widthOf e.type_ |> Maybe.andThen .fixed } is
-        { wraps = True, value = VInt l, fixed = Just _ } ->
-            newSum env e "the call" (operand made.state l) (Just l) made.state
+    when { def = def, inAtom = inAtom } is
+        { def = Just d, inAtom = False } ->
+            if d.wraps && (d.shared || env.looking) then
+                when { value = made.value, fixed = widthOf e.type_ |> Maybe.andThen .fixed } is
+                    { value = VInt l, fixed = Just _ } ->
+                        newSum env e "the call" (operand made.state l) (Just l) made.state
+
+                    _ ->
+                        made
+
+            else if d.wraps then
+                -- §LM52: an `Int` or a `Bool` of its own
+                let
+                    call =
+                        when made.value is
+                            VInt l ->
+                                operand made.state l
+
+                            VBool f ->
+                                F.atoms f |> Array.first |> Maybe.map (displayOf made.state) |> Maybe.withDefault d.name
+
+                            _ ->
+                                d.name
+
+                    fresh =
+                        freshFor ("code's " ++ call) e.type_ made.state
+
+                    st =
+                        fresh.state
+
+                    keys =
+                        when fresh.value is
+                            VInt l ->
+                                Lin.variables l
+
+                            VBool f ->
+                                F.atoms f
+
+                            _ ->
+                                []
+                in
+                { value = fresh.value, state = { st | unshared = Array.foldl (\k acc -> Dict.set k { measure = d.name, call = call } acc) st.unshared keys } }
+
+            else
+                made
 
         _ ->
             made

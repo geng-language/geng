@@ -81,6 +81,13 @@ the measure's unfolding does, which code's call may wrap; the same call
 with `length xs <= 100` proved; `last xs`, which does no arithmetic,
 owing nothing.
 
+`measure-looks/` is what a recursive measure's body looks at
+(`docs/m4-lemmas.md` §LM52): `head + 1` passed on below 1000 proved, and
+code's call of that measure proved the measure; `size l` tested, `k + 1`
+tested and `head + 1` passed on with no bound refuted, as the measure's own
+goals, and each claim that code's call is the measure refused, the first
+element bounded at the call among them.
+
 `multi-measures/` holds measures of several arguments (`docs/m4-lemmas.md`
 §LM24): two `Int`s, one of them recursive, and an `Int` with a list, called
 in predicates and in code, lemmas and results proved with them, a wrong
