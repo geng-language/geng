@@ -183,7 +183,13 @@ kept config dir =
 
 keptUnder : Config -> Path -> String -> Task Report (Array String)
 keptUnder config dir prefix =
-    FileSystem.listDirectory config.fs (if prefix == "" then dir else under dir prefix)
+    FileSystem.listDirectory config.fs
+        (if prefix == "" then
+            dir
+
+         else
+            under dir prefix
+        )
         |> Task.onError
             (\e ->
                 if FileSystem.errorIsNoSuchFileOrDirectory e then
@@ -200,7 +206,13 @@ keptUnder config dir prefix =
                         (\e ->
                             let
                                 name =
-                                    (if prefix == "" then "" else prefix ++ "/") ++ Path.filenameWithExtension e.path
+                                    (if prefix == "" then
+                                        ""
+
+                                     else
+                                        prefix ++ "/"
+                                    )
+                                        ++ Path.filenameWithExtension e.path
                             in
                             FileSystem.metadata config.fs { resolveLink = False } (under dir (name ++ "/package.json"))
                                 |> Task.map (\_ -> True)
@@ -231,6 +243,7 @@ writeWhole config path text =
                 Terminal.WriteWhole.write config.fs (Bytes.fromString text) path
                     |> Task.mapError (\e -> failure ("I cannot write " ++ config.toString path) (FileSystem.errorToString e))
             )
+
 
 readPackages : Config -> Path -> Array String -> Task Report (Array Docs.Site.Package)
 readPackages config dir names =

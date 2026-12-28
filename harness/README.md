@@ -1197,6 +1197,24 @@ A failure is a place where the version means more than its text. With
     ./harness/rehearse.py                # both versions, about an hour
     ./harness/rehearse.py -V 0.2.9 --keep
 
+## Generated programs: `gen_programs.py` and `gen_run.py`
+
+`./harness/gen_programs.py` writes random well-typed Geng programs, each an
+accept case whose `expected.txt` the generator worked out as it wrote the
+program (`docs/m4-test-gaps.md` §TG6.12, P1's survey). It is a tool, not a
+gate. `./harness/gen_run.py` runs such cases, from outside the corpus, on any
+of `run.py`'s targets, with `--lint` setting `GENG_CORE_LINT`:
+
+```bash
+./harness/gen_programs.py /tmp/gen 3 200          # seed 3, 200 programs, 8 rows, depth 4
+./harness/gen_programs.py /tmp/deep 5 300 8 6     # deeper
+./harness/gen_run.py --lint -j 12 -t geng-hs -t geng-beam -t geng-c /tmp/gen/*
+./harness/gen_programs.py --split /tmp/gen/g3-49 /tmp/rows   # one case a row
+```
+
+A program is the same for the same seed. `--split` is the first step in
+shrinking a failure: each row becomes a case of its own, with its helpers.
+
 ## What the tests run: `coverage.py`
 
 `./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It

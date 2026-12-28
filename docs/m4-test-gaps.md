@@ -736,3 +736,88 @@ taken out fails: validate's errors are not make's.
 
 `resolve` already compares `bootstrap.js` with the front end, and P11's
 rehearsal runs that at two more versions.
+
+### TG6.12 · P1's survey: a generator of well-typed programs (2026-12-28, on gmktec7)
+
+P1 asks for programs typed by construction, run on every target, with three
+checks: every target gives the same answer, the compiler never crashes, and
+`Core.Lint` passes after every pass. This survey built the generator, ran it,
+and measured what a gate of it would cost. Making it a gate is not yet
+decided.
+
+**The tools.** `harness/gen_programs.py OUT SEED COUNT [ROWS [DEPTH]]` writes
+COUNT accept cases. Each is a `results` array of ROWS rows (8), each an
+expression DEPTH deep (4), of a type the generator chose first. The generator
+evaluates each expression as it writes it, so `expected.txt` is its own
+answer and no target is the reference. A program is the same for the same
+seed. `harness/gen_run.py` runs such cases, from outside the corpus, on any
+of `run.py`'s targets; `--lint` sets `GENG_CORE_LINT`. `gen_programs.py
+--split CASE OUT` writes each row as a case of its own, with the helpers it
+calls, the first step in shrinking.
+
+**The forms.** Literals; arithmetic held small (`modBy 997`); `if`; `let`,
+one-line and a helper's block; lambdas and closures; application and partial
+application of top-level helpers of two and three arguments; operators as
+values; records and extensible records; accessors applied, point-free and
+mapped; record update; `Maybe` and a custom type, matched by `when` in
+helpers; constructors as values; `Array` literals, `map`, `foldl`, `get`,
+`length`, and `pushLast` in a fold (written in place natively); pipes both
+ways; composition; and a `let` that generalizes, used at two types.
+
+**What it found.** On its first run of 200 programs (seed 3), 2 failed on
+`geng-beam`, both `erlc`'s warning that the result of `map_get/2` is
+ignored: a field read of a record holding a function, passed to a function
+that ignores it (`m3-sweep.md` §SW52). It is fixed, with
+`accept/ignored-read-of-a-record-holding-a-function`, which fails on the
+emitter from before the fix. 0.1.x has the same fault; it is not ported.
+Nothing else failed, and no target crashed the compiler or failed lint.
+
+**What it ran,** all with `--lint`, at `-j 12`:
+
+| programs | targets | time each |
+|---|---|---|
+| 200 (seed 3) | `geng-hs`, `geng-hs-nopasses`, `geng-hs-mono`, `geng-c`, `geng-c-gc`, `geng-beam` | 85 s, 40 s, 173 s, 354 s, 351 s, 165 s |
+| 200 (seed 3), `--optimize` | `geng-hs`, `geng-c` | 83 s, 351 s |
+| 1000 (seed 4) | `geng-hs`, `geng-beam`, `geng-c` | 396 s, 750 s, 1606 s |
+| 300 (seed 5), depth 6 | `geng-hs`, `geng-beam`, `geng-c-gc` | 120 s, 226 s, 492 s |
+| 120 (seed 6), from the tools in `harness/` | `geng-hs-spec`, `geng-hs-without-inplace`, `geng-hs-staged` | 29 s, 41 s, 145 s, the second run of them |
+
+`stock-gren` cannot run them: the programs call `modBy`, which is Geng's
+name.
+
+Before the fix, `geng-beam` passed 198 of the 200, with and without
+`--optimize`; every other run passed them all. After it, the two pass, and so
+do all of the 1000 and the 300, which ran after it.
+
+**What a program costs.** About 0.4 s on `geng-hs`, 0.75 s on `geng-beam`
+and 1.6 s on `geng-c` of the machine at `-j 12`, most of it the build. A
+gate of 200 seeded programs on those three targets is about 22 minutes.
+
+**What is missing,** against P1 as proposed:
+
+- classes and instances, `Dict` and `Set`, strings beyond concatenation and
+  `fromInt`, `Float`, recursion, and tasks;
+- the pairs of features are not listed or weighted: forms are drawn
+  uniformly, so a pair is there by chance;
+- shrinking stops at a row (`--split`); within a row it was done by hand, and
+  `std/test`'s `Simplify` is not used;
+- the generator is Python, so its evaluator is a second implementation of
+  the forms it knows, and a form it gets wrong fails every target alike.
+
+**Proposal** (Gilbert's decision): a gate `gen` of a fixed 200 programs
+(seed 3) on `geng-hs`, `geng-beam` and `geng-c` with `--lint`, about 22
+minutes, and a long run on new seeds, as `fmt-fuzz` is, before a release.
+Before that, classes, `Dict`, recursion and pair weighting, since 4 to 6
+were in pairs, and the forms here, drawn uniformly, found one fault in 1500
+programs.
+
+**The gates.** `run` is 12264 case-runs, 10414 pass, 1788 skip and 62
+diverges, all known: the new case passes on all 24 targets, and the 62nd
+diverge is `os-terminal-windows`, which failed under load in §TG6.9's sweep
+and is back to its recorded divergence. `optimize` 1005 (800 pass, 201 skip,
+4 diverges), `core-golden` 286 with the new case's goldens, `wire` 402
+pre-pass and 1042 post-pass modules (401 and 1041 before: the new case),
+`cache` 288, `embed` 210 pass and 8 skip, `outputs` 282 and 169, `beam`,
+`suites` 61/61 and `simulation` 84. `fmt` found two of §TG6.10's sources not
+formatted, `DocsHtml.geng` and the install simulation's `Simulations.geng`;
+they are formatted here, with no change but layout.

@@ -5758,3 +5758,29 @@ The 61 diverges and optimize's 4 are the same. Wire covers 392 pre-pass and
 1002 post-pass modules where it covered 391 and 1001: the new case's `Main`,
 and its counts move with it. Embed (201 pass, 8 skip), beam, fmt and resolve
 (36) are the same.
+
+## SW52 · `erlc`'s warning about an ignored field read, 2026-12-28
+
+The P1 prototype found this on its first run (`m4-test-gaps.md` §TG6.12): 2
+of 200 generated programs failed on `geng-beam`, both with `erlc`'s warning
+"the result of calling map_get/2 is ignored". Both rows shrink to a field read
+for an argument that a function ignores, of a record that holds a function:
+
+```geng
+(\p -> "ignored") (.n ((\q -> { n = 15, s = "bc", f = \r -> 36 }) "a"))
+```
+
+Core keeps the argument, since Geng is strict, and the emitter binds it to a
+variable nothing reads: `V = maps:get(n, R)`. With no function in the record,
+`R` is a literal map and `erlc` folds the read away. A `fun` in it keeps the
+map from being a literal, and the read stays, unused. The program is right:
+the read cannot fail. But the warning fails a build where warnings are errors,
+as `run.py`'s `geng-beam` does.
+
+The emitter's preamble now also turns that warning off (`nowarn_ignored`), as
+§SW51 turned off the one about an update of a literal. OTP 28 and OTP 27 both
+give the warning, and both take the option without complaint; a 0.1.x BEAM
+build has the same fault.
+
+The new case, `accept/ignored-read-of-a-record-holding-a-function`, fails on
+`geng-beam` with the bundle from before the fix and passes with it.

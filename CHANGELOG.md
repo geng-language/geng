@@ -21,6 +21,8 @@ Each release's notes, with what it adds and what it breaks, are in
   `f : Int -> Int`, compiles.
 - Fixed: BEAM: a record updated from a function's answer no longer makes
   `erlc` warn.
+- Fixed: BEAM: a field read passed to a function that ignores it no longer
+  makes `erlc` warn.
 - A `let` without arguments whose right side may write in place or call
   `Debug.log` has one type, so it runs once on every target (the effect
   restriction). A program that used such a value at two types is refused.
