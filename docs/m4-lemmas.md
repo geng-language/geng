@@ -36,8 +36,9 @@ what an array holds, §LM45 has the solver learn from a failed branch,
 its questions more tests, `@proofBudget(n)`, §LM48 reads the length
 of a sequence a predicate makes, `Bytes.length (runText runs)`, §LM49
 proves a count kept beside a fold to be the measure of what it has
-visited, and §LM50 reads a measure's answer as an integer, exactly, held to
-no `Int` range.
+visited, §LM50 reads a measure's answer as an integer, exactly, held to
+no `Int` range, and §LM51 has code's call of a measure owe that its answer
+stays within `Int`, a count's held at least 0.
 
 ## LM1 · The answer
 
@@ -3559,7 +3560,7 @@ from them anything is proved:
   - **What sharing leaves.** §LM22's sums are owed only where a goal
     reaches them. `counted` reaches none, so it is proved, though code's
     `length xs` would wrap on a list of more than 2147483647 elements. That
-    was so before; it needs a list no program can hold.
+    was so before; it needs a list no program can hold. §LM51 closes it.
 
 **Measured:**
 - The probe `b50` (`~/proofs-lab/b50`), before and after:
@@ -3603,7 +3604,140 @@ What it does not do:
   A list's length is not held below the largest `Int`, though no list
   that long fits in memory. A proof that needs it bounded needs a
   refinement that says so.
-- §LM22's gap stays, above.
+- §LM22's gap stays, above. §LM51 closes it.
+
+## LM51 · Code's call of a measure owes that its answer stays within `Int`
+
+§LM50 left one gap open. A predicate's `length xs` is exact, and code's call
+`length xs` shares its atom (§LM23), so `counted xs = length xs`, promising
+`r == length xs`, was proved. On a list of more than 2147483647 elements
+code's `length` wraps, and then its answer is not the measure's. §LM22's
+sums, `1 + length rest` in `length xs` unfolded, are owed only where a goal
+reaches them, and `r == length xs` holds by the shared atom alone, so it
+reached none. `codeSize` (`size t` is at most 2147483647) was proved the
+same way, though `size (Node { left = t, right = t })` wraps on a shared
+tree no larger than memory.
+
+**Why the call owing its answer's range is enough.** A fixed width's `+`,
+`-` and `*` are exact modulo its range: code's answer and the measure's
+differ by a multiple of 2^32. Where the measure's exact answer is within
+`Int`'s range, the two are equal. So code's call may be read as the
+measure's atom wherever it owes, as a sum does, that the atom is within
+`Int`.
+
+**What changed** (Dbee37):
+- **Code's call of a measure that may wrap is a sum's atom**
+  (`Calls.measureAnswer`). Its value is a fresh sum, `the call length xs`,
+  whose exact value is the measure's atom. As any sum, it is held to its
+  type's range, equal to the exact value, and owes that the exact value
+  stays within the type where a goal reaches it (D799). It is made in
+  `Walk.Call.unfoldOnce`, after the call's definition one level down is
+  known, so the owing is asked with it: `countBelow 3` of a list the code
+  builds is read through and proved within `Int`. The owing is then proved
+  from the definition, and what stays open is the sum the definition does,
+  owed as §LM22 owes it: `the sum 1 + length xs.Cons.0.rest, in length xs
+  unfolded`, refuted at `length xs.Cons.0.rest = 2147483647`.
+- **Which measures may wrap** (`MeasureDef.wraps`, `Check.wrapping`): one
+  whose body does `Num`'s arithmetic at a fixed width, or calls a measure
+  that may, until no more do. `last xs`, which answers an element, does no
+  arithmetic, and its call owes nothing. A call inside a recursive
+  measure's unfolding owes nothing of its own: the call that unfolds it
+  owes the answer. A call in a measure that is not recursive,
+  `sizeOf t = size t`, is code's value itself and owes as code's call.
+- **A count is at least 0** (`MeasureDef.nonNegative`, `Check.nonNegatives`,
+  `Predicate.atomBounds`). A recursive measure's atom was held to no range
+  (§LM50), so the owing could not be met with a bound on one side:
+  `length xs <= 100` still allowed `length xs = -2147483649`. A measure
+  whose every arm answers a constant at least 0, a call of itself or of
+  another such measure, or a sum or product of those, answers at least 0,
+  by induction on its argument, which goes down at each call (the
+  recursion's own goal, §LM19). Its atom is held to at least 0. `length`
+  and `size` are; `total`, a sum of elements, and `last` are not.
+  `atomBounds` takes, for a call atom's function, `Nothing` for no
+  recursive measure, or whether that measure's answers are at least 0.
+- **A refused sum of an unfolding says how to mend it**
+  (`Goals.unfoldedNote`): "Code's `length xs` does this sum in `Int`, and
+  wraps past its range, though in a refinement `length xs` is exact. A
+  refinement on the argument that bounds it, as `length xs <= 1000` would,
+  keeps the sum inside."
+- **The display.** A call's sum is written as the call is, `1 + length
+  rest`, not in parentheses as a written sum is (`Show.isWrittenSum`).
+
+- **Dbee37 · Code's call of a measure owes that the measure's answer stays
+  within its type.** Gilbert asked for the gap to be fixed.
+  - **Why not a value of its own, held to `Int` and equal to the measure
+    where that is within range.** §LM50 measured that one: it cost four
+    proofs and named one value twice. A sum's atom is the checker's own
+    way of saying "code's value, equal to the exact one, owing its range",
+    and shows the owing where it is.
+  - **Why the sign.** Without it the owing is met only by bounds on both
+    sides, which nobody writes of a length. It is what a lemma like
+    `lengthNonNegative` proves by hand, read from the body.
+  - **What it costs.** Code that hands a measure's answer of an unbounded
+    argument to a refinement is refused, as it should be: the answer may
+    wrap. A refinement on the argument, `length xs <= 100`, mends it.
+
+**Measured:**
+- The probe `b51` (`~/proofs-lab/b51`), before and after:
+  - `counted` (`r == length xs` of `length xs`), `codeSize` (`size t` at
+    most 2147483647) and `wrapped` (`sizeOf t`, which is `size t`): proved,
+    now refused at the sum the unfolding does, `1 + length
+    xs.Cons.0.rest` at `length xs.Cons.0.rest = 2147483647`.
+  - `boundedCount`, `counted` with `length xs <= 100` on its argument:
+    proved. Before the sign was read it was refused at `length xs =
+    -2147483649`.
+  - `lastOf` (`r == last xs`): proved, owing nothing.
+  - The first cut made the call's sum where `pureCall` answers, before the
+    definition one level down was known. `countBelow 3` of a list the code
+    builds was then refused at 2147483648; made in `unfoldOnce`, it is
+    proved.
+- `refine/measure-calls`, new, 15 goals, 3 errors: the probe's claims on
+  lists and trees.
+- The refine corpus moved seven cases besides; no goal proved before is
+  refused but those code's wrapping makes so:
+  - `custom-measures`: `counted` and `countedNonNegative` refused at `1 +
+    length xs.Cons.0.rest`; `countedUnasked`'s `0 <= r`, refused before,
+    proved now by the sign, its sum still refused, at 2147483647 where it
+    was -2147483650.
+  - `foreign-measures` (`exposedSum`) and `multi-measures` (`sumPlusOf`):
+    `sumPlus k xs` of an unbounded list refused at its unfolding's two
+    sums. `twoPlusOne`, of a list the code builds, owes and is proved.
+  - `measure-bounds`: `codeSize` refused at `size t`'s two sums.
+  - `measure-arithmetic`: `twiceOf`'s and `below`'s sums refused as before,
+    at 2147483646 where they were -2147483651, `twice` being a count; the
+    calls themselves proved.
+  - `measure-arms`: each `countBelow` call of a list the code builds owes,
+    and is proved. `lemmas`: `useIt`'s `twice k`, bounded, owes and is
+    proved, with two sums of its unfolding.
+  - Every refused sum of an unfolding has the new note: six cases'
+    `errors.txt`.
+- `Test.Width`, one more: a counting measure's call is held at least 0
+  and to no top; the recursive measure that is not one is held to no
+  range at either end.
+- the gates: refine 163/163 in 1391 s, `measure-calls` new (15 goals, 3
+  errors) and seven measure cases re-recorded, as above; oracle 147/147,
+  19,927 questions against Z3, in 763 s: 35 more than §LM50's, 11 of them
+  `measure-calls`' and 24 the calls now owed in the seven re-recorded cases
+  (`custom-measures` 5, `foreign-measures` 3, `lemmas` 3,
+  `measure-arithmetic` 2, `measure-arms` 4, `measure-bounds` 3,
+  `multi-measures` 4); suite-refine 372/372, one new (`harness/suites.py`);
+  core-golden 277 items; docs 71/71, the help pages and the `--llm` budget
+  among them; run on geng-hs 457 pass, 60 skip of 517; fmt 277 items with
+  no Core changed, in 2249 s. Not run: the cabal tests and fmt-fuzz,
+  since no Haskell and no grammar changed.
+
+What it does not do:
+- A list's length is not bounded by memory. A list of 2^31 elements does
+  not fit, but a tree of that size does, with its parts shared, so no
+  such bound is assumed.
+- The argument modulo 2^32 is of `+`, `-` and `*`. A measure whose body
+  compares its own recursive answers, `if size l < size r`, may branch
+  otherwise than code's where those wrap inside, though the outer answer is
+  within `Int`. Each unfolding's sums are owed as §LM22 owes them, which
+  holds the answers one level down; deeper ones are not.
+- The sign read from a body assumes the recursion ends. One that does not,
+  `loops`, is refused at its recursion's goal (`RECURSION MAY NOT END`),
+  and its answer at least 0 is then a fact of a measure the build refuses.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

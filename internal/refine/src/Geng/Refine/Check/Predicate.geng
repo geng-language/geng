@@ -923,9 +923,11 @@ none, and a measure at least 0. A measure's own arithmetic is exact (D809),
 so what only it makes is held to no range (`m4-lemmas.md` §LM50, Dbee36): a
 user `@measure`'s atom to none, a fold measure's or a recursive one's (which
 `exact` says of the function a call atom names), and the length of a
-sequence a predicate or a fold measure makes to at least 0.
+sequence a predicate or a fold measure makes to at least 0. A recursive
+measure whose every answer is at least 0 by its body, `length xs`, is held
+to at least 0 (§LM51, Dbee37).
 -}
-atomBounds : (String -> Bool) -> Array String -> Array Formula
+atomBounds : (String -> Maybe { nonNegative : Bool }) -> Array String -> Array Formula
 atomBounds exact atoms =
     Array.mapAndFlatten
         (\a ->
@@ -938,10 +940,20 @@ atomBounds exact atoms =
                 -- code owes its range as the sum that holds it
                 []
 
-            else if Atom.classify a == Atom.UserMeasure || (Atom.callParts a |> Maybe.map (\c -> exact c.function) |> Maybe.withDefault False) then
-                -- exact, as its step is: `size (Node t t)` may pass Int's
-                -- top where no value of the program does (Dbee36)
+            else if Atom.classify a == Atom.UserMeasure then
+                -- exact, as its step is: `total [2147483647, 1]` passes
+                -- Int's top where no value of the program does (Dbee36)
                 []
+
+            else if Atom.callParts a |> Maybe.andThen (\c -> exact c.function) |> (/=) Nothing then
+                -- exact too, `size (Node t t)`, and at least 0 where its
+                -- body says so (§LM51)
+                when Atom.callParts a |> Maybe.andThen (\c -> exact c.function) is
+                    Just { nonNegative = True } ->
+                        [ F.ge atom (Lin.fromInt 0) ]
+
+                    _ ->
+                        []
 
             else if Atom.lengthSequence a /= Nothing then
                 [ F.ge atom (Lin.fromInt 0) ]

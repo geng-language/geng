@@ -35,6 +35,27 @@ values the program cannot have.
 I cannot show that `1 + length xs.Cons.0.rest`, which is what `length xs` is by
 its definition, stays inside `Int` here:
 
+160|     length xs
+         ^^^^^^^^^
+
+What I know here:
+
+    xs is not Nil    from the definition of `length`
+    xs is Cons       from the definition of `length`
+
+With `length xs.Cons.0.rest = 2147483647`, `1 + length xs.Cons.0.rest` is
+2147483648, past the largest `Int`, 2147483647.
+
+Code's `length xs` does this sum in `Int`, and wraps past its range, though in a
+refinement `length xs` is exact. A refinement on the argument that bounds it, as
+`length xs <= 1000` would, keeps the sum inside.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `1 + length xs.Cons.0.rest`, which is what `length xs` is by
+its definition, stays inside `Int` here:
+
 174|     length xs
          ^^^^^^^^^
 
@@ -43,39 +64,42 @@ What I know here:
     xs is not Nil    from the definition of `length`
     xs is Cons       from the definition of `length`
 
-With `length xs.Cons.0.rest = -2147483650`, `1 + length xs.Cons.0.rest` is
--2147483649, below the smallest `Int`, -2147483648.
+With `length xs.Cons.0.rest = 2147483647`, `1 + length xs.Cons.0.rest` is
+2147483648, past the largest `Int`, 2147483647.
 
-`length xs.Cons.0.rest` is outside `Int`'s range here: in a refinement every
-number is an integer, a measure's answer too, and none wraps as code's `Int`
-does. A bound this needs must be given, as a refinement on an argument gives
-one.
+Code's `length xs` does this sum in `Int`, and wraps past its range, though in a
+refinement `length xs` is exact. A refinement on the argument that bounds it, as
+`length xs <= 1000` would, keeps the sum inside.
 
 
--- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
 
-`countedUnasked` promises this of its result:
+I cannot show that `1 + length xs.Cons.0.rest`, which is what `length xs` is by
+its definition, stays inside `Int` here:
 
-    0 <= r
-
-and I cannot show it here:
-
-174|     length xs
+169|     length xs
          ^^^^^^^^^
-
-Here, with this value for its result, that is:
-
-    0 <= length xs
 
 What I know here:
 
-    the case on line 21 in length xs unfolded == length xs
-        from the definition of `length`
+    xs is not Nil     from the definition of `length`
+    xs is Cons        from the definition of `length`
+    0 <= length xs    from the result refinement of `lengthNonNegative`
+    (xs is Nil && length xs == 0)
+        || (xs is Cons && xs is not Nil && length xs == length xs.Cons.0.rest +
+            1)
+        from the measure `length`
 
-With `length xs = -1` and `length xs.Cons.0.rest = -2`, it is False.
+With `length xs = 2147483648` and `length xs.Cons.0.rest = 2147483647`, `1 +
+length xs.Cons.0.rest` is 2147483648, past the largest `Int`, 2147483647.
 
-These values give `length xs.Cons.0.rest`, `length xs` results I do not check
-the calls can answer, so they may be values the program cannot have.
+`length xs` is outside `Int`'s range here: in a refinement every number is an
+integer, a measure's answer too, and none wraps as code's `Int` does. A bound
+this needs must be given, as a refinement on an argument gives one.
+
+Code's `length xs` does this sum in `Int`, and wraps past its range, though in a
+refinement `length xs` is exact. A refinement on the argument that bounds it, as
+`length xs <= 1000` would, keeps the sum inside.
 
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng

@@ -2071,6 +2071,23 @@ callNotes state model outcome atoms =
             []
 
 
+{-| What a refuted sum of a measure's unfolding (`m4-lemmas.md` §LM22) says
+of code's call, and how a bound mends it (§LM51, Dbee37): code does the sum
+in its type and wraps, where the measure's answer in a refinement does not.
+-}
+unfoldedNote : Sum -> Outcome -> Array String
+unfoldedNote sum outcome =
+    when { outcome = outcome, unfolded = sum.unfolded } is
+        { unfolded = "" } ->
+            []
+
+        { outcome = Refuted _, unfolded = u } ->
+            [ "Code's `" ++ u ++ "` does this sum in `" ++ sum.width.name ++ "`, and wraps past its range, though in a refinement `" ++ u ++ "` is exact. A refinement on the argument that bounds it, as `" ++ u ++ " <= 1000` would, keeps the sum inside." ]
+
+        _ ->
+            []
+
+
 {-| A refutation's note on a measure's value past `Int`'s range
 (`m4-lemmas.md` §LM50, Dbee36): in a refinement a measure answers an
 integer, exactly, so a value no `Int` has is no fault of the model, and a
@@ -2126,7 +2143,7 @@ length of a sequence a predicate or a fold measure makes. -}
 exactAtom : State -> String -> Bool
 exactAtom state a =
     Atom.classify a == Atom.UserMeasure
-        || (callParts a |> Maybe.map (\c -> exactMeasure state c.function) |> Maybe.withDefault False)
+        || (callParts a |> Maybe.andThen (\c -> exactMeasure state c.function) |> (/=) Nothing)
         || Atom.lengthSequence a /= Nothing
 
 
@@ -2924,7 +2941,7 @@ oweSum sum unindexed =
                             | facts = shownFacts after problem.facts
                             , exact = asked.model |> Maybe.map (\model -> BigInt.toString (Lin.valueIn model l))
                             , rewrite = offered.rewrite
-                            , notes = exactNotes after asked.model asked.outcome problem.atoms
+                            , notes = exactNotes after asked.model asked.outcome problem.atoms ++ unfoldedNote sum asked.outcome
                         }
                         after.goals
             }
@@ -2982,10 +2999,20 @@ owePowerAt sum base exponent top unindexed =
 
 
 {-| Whether a call atom's function is a recursive measure, whose atom is its
-exact value and held to no range (`m4-lemmas.md` §LM50, Dbee36). -}
-exactMeasure : State -> String -> Bool
+exact value and held to no range (`m4-lemmas.md` §LM50, Dbee36), and whether
+its answers are at least 0 (§LM51). -}
+exactMeasure : State -> String -> Maybe { nonNegative : Bool }
 exactMeasure state function =
-    Dict.get function state.measureDefs |> Maybe.map .atomic |> Maybe.withDefault False
+    when Dict.get function state.measureDefs is
+        Just def ->
+            if def.atomic then
+                Just { nonNegative = def.nonNegative }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
 
 
 {-| For an obligation that is one product, `x * y`, values of its factors the

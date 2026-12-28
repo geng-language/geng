@@ -356,8 +356,8 @@ SUITES = [
     # with §LM48, the length of a sequence a predicate makes, eight; 368
     # with §LM49, a fold measure of what a fold has visited carried to a
     # call, three; 371 with §LM50, a measure's own atom held to no range,
-    # three.
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 371, "failed": 0})], beam=True, native=True),
+    # three; 372 with §LM51, a counting measure's atom held at least 0, one.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 372, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),

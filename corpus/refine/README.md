@@ -72,7 +72,14 @@ by that call.
 (`docs/m4-lemmas.md` §LM50): a fold measure's total and a tree's size past
 `Int`'s top refuted, with the note that says why, where the checker had
 proved them, and `size r == 0 - 5` among them; a bound a refinement gives,
-code's call of a measure and a `Bytes` the program has, proved.
+and a `Bytes` the program has, proved. Code's call of a measure,
+`codeSize`, is refused since §LM51.
+
+`measure-calls/` is code's call of a measure (`docs/m4-lemmas.md` §LM51):
+`length xs` and `sizeOf t` on an argument with no bound refused at the sum
+the measure's unfolding does, which code's call may wrap; the same call
+with `length xs <= 100` proved; `last xs`, which does no arithmetic,
+owing nothing.
 
 `multi-measures/` holds measures of several arguments (`docs/m4-lemmas.md`
 §LM24): two `Int`s, one of them recursive, and an `Int` with a list, called

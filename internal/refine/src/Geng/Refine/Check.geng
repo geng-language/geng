@@ -90,7 +90,7 @@ import Geng.Refine.Check.Goals exposing (spanKey)
 import Geng.Refine.Check.Invariants exposing (aliasKey, aliasesIn, fieldTypeOf, fieldsRead, resultOf)
 import Geng.Refine.Check.Lemmas exposing (misused)
 import Geng.Refine.Check.Loops exposing (infer, refs)
-import Geng.Refine.Check.Ops exposing (operation, primOperation, primWrapper)
+import Geng.Refine.Check.Ops exposing (numMethod, operation, primOperation, primWrapper)
 import Geng.Refine.Check.Predicate
 import Geng.Refine.Check.Recursion exposing (follow, promisesResult, report)
 import Geng.Refine.Check.Results exposing (asksOf, buildsInvariant, buildsRefined, callsRefined, constantOf, isCandidate, isFallback, isInvariantLost, isTopLevel, isTrusted, isUnusedReason, mergeRepeats, outcomeText, owingDefs, queryText, unusedReasons)
@@ -102,6 +102,7 @@ import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Goal, Outcome(..), Query, TypeInvariant, aboutText)
 import Geng.Refine.Lin as Lin
 import Geng.Refine.Omega as Omega
+import Geng.Refine.Width as Width
 import UInt32
 
 
@@ -415,8 +416,12 @@ checkWith options own modules =
             Array.foldl (\m acc -> Array.foldl (\q inner -> Dict.set (qualKey q) {} inner) acc m.lemmas) Dict.empty modules
 
         -- Each `@measure`'s parameter and body (`m4-refine-t1.md` TO14),
-        -- which a call of it unfolds.
+        -- which a call of it unfolds, and what its body says of code's call
+        -- and of its answers (`m4-lemmas.md` §LM51).
         measureDefs =
+            nonNegatives (wrapping declaredMeasures)
+
+        declaredMeasures =
             Array.foldl
                 (\m acc ->
                     Array.foldl
@@ -433,7 +438,7 @@ checkWith options own modules =
                                     recursive =
                                         Dict.member ("g:" ++ qualKey q) (refs lam.body Dict.empty)
                                 in
-                                Dict.set (qualKey q) { params = Array.map .name lam.binders, body = lam.body, recursive = recursive, atomic = recursive || Array.length lam.binders > 1, fold = foldMeasureOf prims q lam } inner
+                                Dict.set (qualKey q) { params = Array.map .name lam.binders, body = lam.body, recursive = recursive, atomic = recursive || Array.length lam.binders > 1, fold = foldMeasureOf prims q lam, wraps = False, nonNegative = False } inner
 
                             else
                                 inner
@@ -630,6 +635,120 @@ refused goals =
                         True
         )
         goals
+
+
+{-| Each measure's `wraps` (`m4-lemmas.md` §LM51, Dbee37): whether its body
+does a fixed width's arithmetic, `+`, `-`, `*` or a negation at `Int` and not
+`BigInt`, or calls another measure that wraps, so that code's call of it may
+answer other than the measure's exact value. A measure of no arithmetic,
+`last xs`, answers a value the program has, which code's call does too.
+-}
+wrapping : Dict String MeasureDef -> Dict String MeasureDef
+wrapping defs =
+    let
+        globals def =
+            refs def.body Dict.empty
+                |> Dict.keys
+                |> Array.mapAndKeepJust
+                    (\k ->
+                        if String.startsWith "g:" k then
+                            Just (String.dropFirst 2 k)
+
+                        else
+                            Nothing
+                    )
+
+        -- `Num`'s method at a fixed width, `$i$Num$Int$add`, or its
+        -- instance, which the class's method is applied to
+        arithmetic key =
+            when String.split "." key |> Array.last |> Maybe.map (String.split "$") is
+                Just [ "", "i", "Num", type_ ] ->
+                    fixed type_
+
+                Just [ "", "i", "Num", type_, _ ] ->
+                    fixed type_
+
+                _ ->
+                    False
+
+        fixed type_ =
+            Width.named type_ |> Maybe.map (\w -> w.fixed /= Nothing) |> Maybe.withDefault False
+
+        step current =
+            Dict.map
+                (\key def ->
+                    { def
+                        | wraps =
+                            def.wraps
+                                || Array.any
+                                    (\g -> arithmetic g || (g /= key && (Dict.get g current |> Maybe.map .wraps |> Maybe.withDefault False)))
+                                    (globals def)
+                    }
+                )
+                current
+
+        -- a measure wraps once one it calls does: as many rounds as there
+        -- are measures settles it
+        settle n current =
+            if n <= 0 then
+                current
+
+            else
+                settle (n - 1) (step current)
+    in
+    settle (Dict.count defs) defs
+
+
+{-| Each measure's `nonNegative` (`m4-lemmas.md` §LM51, Dbee37): whether
+every arm of its body answers a constant at least 0, a call of itself or of
+another measure that is non-negative, or a sum or product of those, so that
+each answer it gives is at least 0. A call of itself is at least 0 by
+induction on the argument, which goes down at each call: the recursion's
+own goal says so (§LM19). `length xs` and `size t` are; `last xs`, whose
+answer is an element, and `total xs`, a sum of elements, are not.
+-}
+nonNegatives : Dict String MeasureDef -> Dict String MeasureDef
+nonNegatives defs =
+    let
+        answers self current e =
+            when (stripTypes e).node is
+                ELit (Core.LInt n) ->
+                    n >= 0
+
+                ECase c ->
+                    Array.all (\alt -> answers self current alt.body) c.alts
+                        && (c.fallback |> Maybe.map (answers self current) |> Maybe.withDefault True)
+
+                ELet l ->
+                    answers self current l.body
+
+                EApp app ->
+                    when numMethod (headOf app.fn) is
+                        Just m ->
+                            (m.method == "add" || m.method == "mul") && Array.all (answers self current) app.args
+
+                        Nothing ->
+                            when (stripTypes app.fn).node is
+                                EGlobal q ->
+                                    qualKey q == self || (Dict.get (qualKey q) current |> Maybe.map .nonNegative |> Maybe.withDefault False)
+
+                                _ ->
+                                    False
+
+                _ ->
+                    False
+
+        step current =
+            Dict.map (\key def -> { def | nonNegative = def.nonNegative || answers key current def.body }) current
+
+        settle n current =
+            if n <= 0 then
+                current
+
+            else
+                settle (n - 1) (step current)
+    in
+    settle (Dict.count defs) defs
 
 
 {-| A measure's body that is `core`'s `Array.foldl` or `Array.foldr`, of a
@@ -1187,7 +1306,7 @@ productsHold =
 {-| What every problem knows of its atoms (`Check.Predicate.atomBounds`),
 `exact` saying which calls' functions are recursive measures (`m4-lemmas.md`
 §LM50), for a test. -}
-atomBounds : (String -> Bool) -> Array String -> Array F.Formula
+atomBounds : (String -> Maybe { nonNegative : Bool }) -> Array String -> Array F.Formula
 atomBounds =
     Geng.Refine.Check.Predicate.atomBounds
 

@@ -337,7 +337,11 @@ atomIndex atom =
 -}
 isWrittenSum : State -> String -> Bool
 isWrittenSum state atom =
-    isSum atom && String.contains " " (displayOf state atom)
+    -- a measure's call in code, `length rest`, is a sum's atom too
+    -- (`m4-lemmas.md` §LM51), and is written as a call is
+    isSum atom
+        && String.contains " " (displayOf state atom)
+        && (Dict.get atom state.sums |> Maybe.map (\s -> s.kind /= "the call") |> Maybe.withDefault True)
 
 
 {-| A remainder as it is written: `modBy 8 (head + size)`, `n // 4`; one

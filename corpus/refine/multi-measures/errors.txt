@@ -19,3 +19,51 @@ What I know here:
 
 With `span 2 7 = 5`, it is False.
 
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `xs.Cons.0.head + k`, which is what `sumPlus k xs` is by its
+definition, stays inside `Int` here:
+
+73|     sumPlus k xs
+        ^^^^^^^^^^^^
+
+What I know here:
+
+    xs is not Nil    from the definition of `sumPlus`
+    xs is Cons       from the definition of `sumPlus`
+
+With `k = -2147483648` and `xs.Cons.0.head = -1`, `xs.Cons.0.head + k` is
+-2147483649, below the smallest `Int`, -2147483648.
+
+Code's `sumPlus k xs` does this sum in `Int`, and wraps past its range, though
+in a refinement `sumPlus k xs` is exact. A refinement on the argument that
+bounds it, as `sumPlus k xs <= 1000` would, keeps the sum inside.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `(xs.Cons.0.head + k) + sumPlus k xs.Cons.0.rest`, which is
+what `sumPlus k xs` is by its definition, stays inside `Int` here:
+
+73|     sumPlus k xs
+        ^^^^^^^^^^^^
+
+What I know here:
+
+    xs is not Nil    from the definition of `sumPlus`
+    xs is Cons       from the definition of `sumPlus`
+
+With `k = 0`, `sumPlus k xs.Cons.0.rest = -2147483649` and `xs.Cons.0.head = 0`,
+`(xs.Cons.0.head + k) + sumPlus k xs.Cons.0.rest` is -2147483649, below the
+smallest `Int`, -2147483648.
+
+`sumPlus k xs.Cons.0.rest` is outside `Int`'s range here: in a refinement every
+number is an integer, a measure's answer too, and none wraps as code's `Int`
+does. A bound this needs must be given, as a refinement on an argument gives
+one.
+
+Code's `sumPlus k xs` does this sum in `Int`, and wraps past its range, though
+in a refinement `sumPlus k xs` is exact. A refinement on the argument that
+bounds it, as `sumPlus k xs <= 1000` would, keeps the sum inside.
+

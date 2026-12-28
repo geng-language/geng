@@ -164,10 +164,17 @@ exactly, with no `Int` range to stay in, though the measure's type says
 `Int`. So `total r <= 2147483647` of a push is not proved, since
 `total [2147483647, 1]` is 2147483648, and an error may show a measure
 past `Int`'s range, `size r = 2147483649`, and say why. A bound a proof
-needs, `total xs <= 10`, is one a refinement must give. Code's own call of
-a measure answers that same value, and the sums its definition does there
-must be shown to stay within `Int` wherever a goal needs them, as any of
-the program's sums must.
+needs, `total xs <= 10`, is one a refinement must give.
+
+Code's own call of a measure computes in `Int`, and wraps where the
+measure's answer would pass `Int`'s range. So a call of one that does
+arithmetic, `length xs`, must be shown to stay within `Int` wherever a
+goal relies on it, as any of the program's sums must: `counted xs =
+length xs` promising `r == length xs` is refused, since on a list of
+2147483648 elements code's `length` wraps, and it is proved once the
+argument says `length xs <= 100`. A measure that only counts, whose every
+answer is `0`, `1 + length rest` or `size l + size r + 1`, is known to be
+at least 0, so a bound on the top is all it needs.
 
 ### Where you may write one
 
@@ -258,7 +265,8 @@ matched, which is how a list's length or a tree's size is written. A value
 the program builds, `Cons { head = x, rest = Nil }`, is read through to its
 end, so its length is known to be 1. What it answers is an integer, as
 every measure's is: a tree's size is not held below the largest `Int`, and
-a proof that needs it held there needs a refinement that says so.
+a proof that needs it held there, code's `size t` handed to a refinement
+among them, needs a refinement that says so.
 
 A lemma, declared `@lemma`, is then proved by induction. Its recursive
 call, `_ = twiceIsDouble (n - 1)`, is the hypothesis: what it promises of

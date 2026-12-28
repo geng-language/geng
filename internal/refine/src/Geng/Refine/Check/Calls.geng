@@ -8,6 +8,7 @@ module Geng.Refine.Check.Calls exposing
     , inlineOf
     , knowAnswer
     , knowCtorContract
+    , measureAnswer
     , measureCalled
     , owePower
     , piped
@@ -27,7 +28,7 @@ import BigInt
 import Dict exposing (Dict)
 import Geng.Core as Core exposing (Expr, Node(..), Pattern(..), Step(..))
 import Geng.Refine.Atom as Atom exposing (largestWithin, measureKey)
-import Geng.Refine.Check.Arith exposing (multiply, remainder)
+import Geng.Refine.Check.Arith exposing (multiply, newSum, remainder)
 import Geng.Refine.Check.Elements exposing (slotThrough)
 import Geng.Refine.Check.Facts exposing (define, headOf, isCore, isJust, knowHere, mapLin, qualKey, spanText, stripTypes)
 import Geng.Refine.Check.Invariants exposing (elementsFromNamed, unfoldMeasures)
@@ -36,7 +37,7 @@ import Geng.Refine.Check.Predicate exposing (predicate)
 import Geng.Refine.Check.Show exposing (callArgShown, callShown, operand)
 import Geng.Refine.Check.Table as Table
 import Geng.Refine.Check.Types exposing (Callable, Context, CtorContract, Env, Inline, Integral(..), Loop, MeasureDef, Operation(..), State, Value(..), Walked)
-import Geng.Refine.Check.Values exposing (containerKey, freshIntKey, keysOf, memberFormula, memberIdentity)
+import Geng.Refine.Check.Values exposing (containerKey, freshIntKey, keysOf, memberFormula, memberIdentity, widthOf)
 import Geng.Refine.Formula as F exposing (Formula)
 import Geng.Refine.Lin as Lin exposing (Lin)
 import Geng.Refine.Width as Width exposing (Width)
@@ -693,6 +694,43 @@ pureCallOf head values type_ state =
     else
         callAtom head values type_ state
             |> Maybe.map (\made -> { value = made.value, state = nameCall made state })
+
+
+{-| Code's call of a measure whose answer may wrap, `length xs`
+(`MeasureDef.wraps`, `m4-lemmas.md` §LM51, Dbee37). The measure's atom is
+exact (§LM50), and a fixed width's sums and products are exact modulo its
+range, so code's answer is the measure's where that is within the type's
+range. Code's value is then a sum's atom equal to the measure's, which owes,
+as every sum does, that it stays within its type wherever a goal reaches
+it: `counted xs = length xs` owes that `length xs` is within `Int`. A call
+in a recursive measure's body, unfolded to say what its atom is, owes
+nothing of its own: that unfolding's sums are owed already (§LM22), and the
+call it unfolds owes its answer. In a measure's body that is code's value,
+`sizeOf t = size t`, it owes as code's call.
+-}
+measureAnswer : Env -> Expr -> { fn : Expr, witness : Maybe Expr } -> State -> Walked -> Walked
+measureAnswer env e head before made =
+    let
+        wraps =
+            when head.fn.node is
+                EGlobal q ->
+                    Dict.get (qualKey q) made.state.measureDefs |> Maybe.map .wraps |> Maybe.withDefault False
+
+                _ ->
+                    False
+
+        inAtom =
+            Array.last before.unfolding
+                |> Maybe.andThen (\key -> Dict.get key made.state.measureDefs)
+                |> Maybe.map .atomic
+                |> Maybe.withDefault False
+    in
+    when { wraps = wraps && Basics.not inAtom, value = made.value, fixed = widthOf e.type_ |> Maybe.andThen .fixed } is
+        { wraps = True, value = VInt l, fixed = Just _ } ->
+            newSum env e "the call" (operand made.state l) (Just l) made.state
+
+        _ ->
+            made
 
 
 {-| A call's atom: a recursive measure's keys a custom type's value too,
