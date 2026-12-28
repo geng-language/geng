@@ -1,0 +1,109 @@
+module Main exposing (Run, Tree(..), codeSize, doubled, grown, grownWrong, joined, main, overTop, pushedHigh, runText, size, textHigh, total, totalBelow)
+
+{-| A measure's own arithmetic is exact, as a predicate's is (D809), and so
+is its atom (`m4-lemmas.md` §LM50, Dbee36): what only a measure makes is held
+to no range, and a length of a sequence it makes only to at least 0. Claims
+true only of a wrapped value are refused, with the exact values that pass
+`Int`'s top; a value the program has keeps its range.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
+
+
+type Tree
+    = Leaf
+    | Node { left : Tree, right : Tree }
+
+
+type alias Run =
+    { control : Bool, bytes : Bytes }
+
+
+@measure
+size : Tree -> Int
+size t =
+    when t is
+        Leaf ->
+            0
+
+        Node { left = l, right = r } ->
+            size l + size r + 1
+
+
+@measure
+total : Array Int -> Int
+total xs =
+    Array.foldl (\x acc -> acc + x) 0 xs
+
+
+@measure
+runText : Array Run -> Bytes
+runText runs =
+    Array.foldl (\r acc -> Bytes.flatten [ acc, r.bytes ]) Bytes.empty runs
+
+
+@measure
+double : Int -> Int
+double x =
+    x + x
+
+
+{-| Refused: `total [2147483647, 1]` is 2147483648. -}
+pushedHigh : Array Int -> Int -> (r : Array Int where total r <= 2147483647)
+pushedHigh xs x =
+    Array.pushLast x xs
+
+
+{-| Refused: a step past the top is exact, and it was a contradiction with
+the top that proved this. -}
+overTop : (xs : Array Int where total xs == 2147483647) -> (r : Array Int where total r == 0 - 5)
+overTop xs =
+    Array.pushLast 1 xs
+
+
+{-| Proved: the step is exact, and what it is given bounds it. -}
+totalBelow : (xs : Array Int where total xs <= 10) -> (r : Array Int where total r <= 11)
+totalBelow xs =
+    Array.pushLast 1 xs
+
+
+{-| Refused: two runs may share one `Bytes`, so the text may pass the top. -}
+textHigh : Array Run -> Run -> (r : Array Run where Bytes.length (runText r) <= 2147483647)
+textHigh runs run =
+    Array.pushLast run runs
+
+
+{-| Refused: `size t` may be 1073741824, and then `size r` is 2147483649. -}
+grown : Tree -> (r : Tree where size r <= 2147483647)
+grown t =
+    Node { left = t, right = t }
+
+
+{-| Refused, as it was not: proved from the same contradiction. -}
+grownWrong : (t : Tree where size t == 1073741824) -> (r : Tree where size r == 0 - 5)
+grownWrong t =
+    Node { left = t, right = t }
+
+
+{-| Proved: code's call answers an `Int`. -}
+codeSize : Tree -> (r : Int where r <= 2147483647)
+codeSize t =
+    size t
+
+
+{-| Refused, as before: a measure of an `Int` is read through, exactly. -}
+doubled : Int -> (r : Int where double r <= 2147483647)
+doubled x =
+    x
+
+
+{-| Proved: a `Bytes` the program has is within the top. -}
+joined : Bytes -> Bytes -> (r : Bytes where Bytes.length r <= 2147483647)
+joined a b =
+    Bytes.flatten [ a, b ]

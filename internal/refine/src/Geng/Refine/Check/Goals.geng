@@ -256,7 +256,7 @@ decideHow always env span about source goal state =
                     else
                         []
             in
-            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained ++ callNotes after asked.model outcome problem.atoms } after.goals }
+            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts, notes = env.notes ++ explained ++ callNotes after asked.model outcome problem.atoms ++ exactNotes after asked.model outcome problem.atoms } after.goals }
 
         else
             after
@@ -1517,7 +1517,7 @@ solve kind definitionName problem goal state =
             Dict.get definitionName state.budgets |> Maybe.withDefault state.budget
 
         bounds =
-            atomBounds problem.atoms
+            atomBounds (exactMeasure state) problem.atoms
 
         first =
             distinct (problem.hypotheses ++ bounds)
@@ -2069,6 +2069,65 @@ callNotes state model outcome atoms =
 
         _ ->
             []
+
+
+{-| A refutation's note on a measure's value past `Int`'s range
+(`m4-lemmas.md` §LM50, Dbee36): in a refinement a measure answers an
+integer, exactly, so a value no `Int` has is no fault of the model, and a
+bound the goal needs must be given.
+-}
+exactNotes : State -> Maybe Lin.Model -> Outcome -> Array String -> Array String
+exactNotes state model outcome atoms =
+    let
+        outside a =
+            when Maybe.andThen (Dict.get a) model is
+                Just v ->
+                    BigInt.compare v (BigInt.fromInt Width.intHi) == GT || BigInt.compare v (BigInt.fromInt Width.intLo) == LT
+
+                Nothing ->
+                    False
+
+        names =
+            atoms
+                |> Array.keepIf (\a -> exactAtom state a && outside a)
+                |> Array.map (\a -> "`" ++ displayOf state a ++ "`")
+                |> Array.foldl
+                    (\n acc ->
+                        if Array.member n acc then
+                            acc
+
+                        else
+                            Array.pushLast n acc
+                    )
+                    []
+
+        why =
+            ": in a refinement every number is an integer, a measure's answer too, and none wraps as code's `Int` does. A bound this needs must be given, as a refinement on an argument gives one."
+    in
+    when { outcome = outcome, names = names } is
+        { outcome = Refuted _, names = [ one ] } ->
+            [ one ++ " is outside `Int`'s range here" ++ why ]
+
+        { outcome = Refuted _ } ->
+            when { init = Array.dropLast 1 names, last = Array.last names } is
+                { last = Just last, init = init } ->
+                    [ String.join ", " init ++ " and " ++ last ++ " are outside `Int`'s range here" ++ why ]
+
+                _ ->
+                    []
+
+        _ ->
+            []
+
+
+{-| Whether an atom is what only a measure makes, its exact value
+(`m4-lemmas.md` §LM50): a fold measure's, a recursive measure's call, or the
+length of a sequence a predicate or a fold measure makes. -}
+exactAtom : State -> String -> Bool
+exactAtom state a =
+    Atom.classify a == Atom.UserMeasure
+        || (callParts a |> Maybe.map (\c -> exactMeasure state c.function) |> Maybe.withDefault False)
+        || Atom.lengthSequence a /= Nothing
 
 
 {-| The value of a `pow` call at its arguments' values in a model, wrapped
@@ -2865,6 +2924,7 @@ oweSum sum unindexed =
                             | facts = shownFacts after problem.facts
                             , exact = asked.model |> Maybe.map (\model -> BigInt.toString (Lin.valueIn model l))
                             , rewrite = offered.rewrite
+                            , notes = exactNotes after asked.model asked.outcome problem.atoms
                         }
                         after.goals
             }
@@ -2921,6 +2981,13 @@ owePowerAt sum base exponent top unindexed =
     }
 
 
+{-| Whether a call atom's function is a recursive measure, whose atom is its
+exact value and held to no range (`m4-lemmas.md` §LM50, Dbee36). -}
+exactMeasure : State -> String -> Bool
+exactMeasure state function =
+    Dict.get function state.measureDefs |> Maybe.map .atomic |> Maybe.withDefault False
+
+
 {-| For an obligation that is one product, `x * y`, values of its factors the
 facts allow that make it wrap: both past 46,340 in size, whose square is past
 `Int`'s range, with the signs either way. The model given back holds the
@@ -2934,7 +3001,7 @@ overflowOf state problem l =
                 Just f ->
                     let
                         hypotheses =
-                            distinct (problem.hypotheses ++ atomBounds problem.atoms)
+                            distinct (problem.hypotheses ++ atomBounds (exactMeasure state) problem.atoms)
 
                         past =
                             Lin.fromInt 46341

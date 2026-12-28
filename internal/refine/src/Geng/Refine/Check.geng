@@ -1,5 +1,6 @@
 module Geng.Refine.Check exposing
     ( answersParam
+    , atomBounds
     , check
     , checkWith
     , constructorCall
@@ -74,7 +75,7 @@ proved. A loop used as a value has nothing inferred.
 @docs checkWith, renderQueries, renderProfile, renderSummary
 @docs memberParts, productLemmas, elementTableMisused, requirementAskedAt
 @docs foldNames, namedLikeTheCheckers, nearer
-@docs productBounds, productsHold, answersParam, piped, constructorCall, substituteInts
+@docs productBounds, productsHold, answersParam, piped, constructorCall, substituteInts, atomBounds
 
 -}
 
@@ -1181,6 +1182,14 @@ constructorCall =
 productsHold : Lin.Model -> Array String -> Bool
 productsHold =
     Geng.Refine.Check.Goals.productsHold
+
+
+{-| What every problem knows of its atoms (`Check.Predicate.atomBounds`),
+`exact` saying which calls' functions are recursive measures (`m4-lemmas.md`
+§LM50), for a test. -}
+atomBounds : (String -> Bool) -> Array String -> Array F.Formula
+atomBounds =
+    Geng.Refine.Check.Predicate.atomBounds
 
 
 {-| A loop's fact about its integer parameters, about one call's arguments

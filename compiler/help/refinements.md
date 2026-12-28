@@ -26,9 +26,10 @@ The short version:
 3. At a call, the compiler proves the predicate from what it knows there:
    the tests on the way to the call, the caller's own refinements, and the
    invariants of loops it works out for itself.
-4. `Int` is 32 bits and wraps, and the checker knows it: `at + 8` that
-   feeds a refined fact must be shown not to wrap, and a loop's inferred
-   facts hold in 32 bits.
+4. Inside `where`, every number is an integer and nothing wraps, a
+   measure's answer included. In code, `Int` is 32 bits and wraps, and the
+   checker knows it: `at + 8` that feeds a refined fact must be shown not
+   to wrap, and a loop's inferred facts hold in 32 bits.
 5. An error names the requirement, the call, each fact it had and where
    from, values that break it, and a rewrite when there is a safe one.
 6. In a package, changing a refinement is a semver change like changing a
@@ -157,6 +158,17 @@ A predicate's arithmetic is exact. It is never run, so
 the same refinement as `at <= Bytes.length b - 4`. It is the program's own
 arithmetic that wraps, and the checker that watches it (below).
 
+A measure's answer is an integer too. `total xs`, `size t` and
+`Bytes.length (text runs)` are what the measure's arithmetic makes,
+exactly, with no `Int` range to stay in, though the measure's type says
+`Int`. So `total r <= 2147483647` of a push is not proved, since
+`total [2147483647, 1]` is 2147483648, and an error may show a measure
+past `Int`'s range, `size r = 2147483649`, and say why. A bound a proof
+needs, `total xs <= 10`, is one a refinement must give. Code's own call of
+a measure answers that same value, and the sums its definition does there
+must be shown to stay within `Int` wherever a goal needs them, as any of
+the program's sums must.
+
 ### Where you may write one
 
 On the arguments and the result of a top-level or `let` signature,
@@ -244,7 +256,9 @@ refused, `RECURSION MAY NOT END`.
 A measure of a custom type may call itself on a part of the value it
 matched, which is how a list's length or a tree's size is written. A value
 the program builds, `Cons { head = x, rest = Nil }`, is read through to its
-end, so its length is known to be 1.
+end, so its length is known to be 1. What it answers is an integer, as
+every measure's is: a tree's size is not held below the largest `Int`, and
+a proof that needs it held there needs a refinement that says so.
 
 A lemma, declared `@lemma`, is then proved by induction. Its recursive
 call, `_ = twiceIsDouble (n - 1)`, is the hypothesis: what it promises of
@@ -1482,7 +1496,9 @@ Each refused goal is an error of its own, all of them in one report:
 3. the requirement as it reads there, with the call's values for its
    names, when that reads differently;
 4. what the checker knew there, each fact with where it came from;
-5. values that break it, and for arithmetic the value they reach;
+5. values that break it, and for arithmetic the value they reach; a
+   measure's value past `Int`'s range is said to be one, since in a
+   refinement it is an integer;
 6. what to write instead, but only when the rewrite is one the checker can
    prove means the same and cannot wrap.
 

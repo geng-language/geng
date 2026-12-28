@@ -34,9 +34,10 @@ turns, §LM43 lets a measure fold an array, §LM44 plans facts about
 what an array holds, §LM45 has the solver learn from a failed branch,
 §LM46 joins two `Bytes` in a predicate, §LM47 lets a definition give
 its questions more tests, `@proofBudget(n)`, §LM48 reads the length
-of a sequence a predicate makes, `Bytes.length (runText runs)`, and §LM49
+of a sequence a predicate makes, `Bytes.length (runText runs)`, §LM49
 proves a count kept beside a fold to be the measure of what it has
-visited.
+visited, and §LM50 reads a measure's answer as an integer, exactly, held to
+no `Int` range.
 
 ## LM1 · The answer
 
@@ -3446,8 +3447,8 @@ be `Bytes.length (runText runs)`, for two reasons:
   Core changed, in 2209 s. Not run: the cabal tests and fmt-fuzz, since
   no Haskell and no grammar changed.
 
-**Found, not fixed: a fold measure's atom is held within `Int`'s range,
-and its step is exact.** `atomBounds` holds every atom to its type's range,
+**Found, not fixed (§LM50 fixes it): a fold measure's atom is held
+within `Int`'s range, and its step is exact.** `atomBounds` holds every atom to its type's range,
 and a `Bytes.length` atom to `0 .. 2147483647`. A fold measure's step is
 read as a refinement's arithmetic is, exactly (D809). The two disagree once
 the exact value passes the range, and then the checker proves what is
@@ -3471,6 +3472,138 @@ What it does not do:
   none for each element (`Array.all` is not one).
 - An indexed fold's count is not offered.
 - An accumulator that is a record with a count in a field is not offered.
+
+## LM50 · A measure's answer is an integer, exactly
+
+§LM49 found that a fold measure's atom was held within `Int`'s range while
+its step was exact. The probe `b50` showed the same fault in two more
+places:
+- **A fold measure** (§LM43). Its atom, `u:…@k`, was held to `Int`'s range
+  by `atomBounds`, since a name with no type is an `Int`'s. Its step, `total
+  (Array.pushLast x xs) == total xs + x`, is exact.
+- **A recursive measure** (§LM23). Its call atom, `u[…]`, was held to
+  `Int`'s range as any call's is. Its unfolding, `size (Node t t) == 2 *
+  size t + 1`, is exact.
+- **The length of a sequence a predicate or a fold measure makes**
+  (§LM44, §LM48). It was held to `0 .. 2147483647` as a length is. Its
+  definitions add lengths exactly.
+
+Where the exact value passes the top, the facts contradict each other, and
+from them anything is proved:
+- `grownWrong`, `size r == 0 - 5` of `Node t t` where `size t ==
+  1073741824`, was proved. That is false whichever way `size` is read:
+  exactly it is 2147483649, and wrapped it is -2147483647.
+- `overTop`, `total r == 0 - 5` of a push of 1 onto an array whose `total`
+  is 2147483647, was proved the same way.
+- `pushedHigh` (`total r <= 2147483647` of any push), `grown` (`size r <=
+  2147483647` of `Node t t`) and `textHigh` (`Bytes.length (runText r) <=
+  2147483647` of a push) were proved. Each is true only of a wrapped value.
+
+**What changed** (Dbee36):
+- **`atomBounds` holds what only a measure makes to no range**
+  (`Predicate.atomBounds`). It takes `exact`, which says of a call atom's
+  function whether it is a recursive measure (`Goals.exactMeasure`, a
+  `measureDefs` entry that is `atomic`). Then:
+  - a user measure's atom (`Atom.UserMeasure`, a fold measure's) has no
+    bound;
+  - a call atom of a recursive measure has no bound;
+  - the length of a made or folded sequence (`Atom.lengthSequence`) is held
+    at least 0 and to no top.
+  Every other atom keeps its range: a `Bytes` the program has is within
+  `Int`, and so is any other call's answer. `Semver.implies` has no
+  measure definitions to read, so it passes `\_ -> False`, and a call atom
+  keeps its range there. `Check.atomBounds` exposes it for the tests.
+- **Code's call of a measure shares the measure's atom, as it did**
+  (§LM23). §LM22 already made the sums of its unfolding owe that they stay
+  within `Int` wherever a goal needs them. That is unchanged.
+- **A refutation says why a value is past `Int`'s range**
+  (`Goals.exactNotes`). Where the counterexample gives an exact atom a
+  value outside `Int`, the error adds: "`size (Node { left = t, right = t
+  })` is outside `Int`'s range here: in a refinement every number is an
+  integer, a measure's answer too, and none wraps as code's `Int` does. A
+  bound this needs must be given, as a refinement on an argument gives
+  one."
+- **The help says it once, early** (`compiler/help/refinements.md`). The
+  summary's fourth point is the rule: inside `where` every number is an
+  integer and nothing wraps, a measure's answer included, and code's `Int`
+  wraps where the checker watches it. The paragraph on a predicate's exact
+  arithmetic says the same of a measure, with `total [2147483647, 1]`. The
+  paragraph on a custom type's measure says a tree's size is not held
+  below the largest `Int`. The list of what an error holds names the new
+  note. `geng help --llm`'s summary (`llm.md`) carries the rule in one
+  sentence.
+
+- **Dbee36 · In a refinement a measure's answer is an integer, exactly, and
+  code's call of it shares it.** Gilbert's choice of the exact reading, and
+  of sharing the atom once the numbers were in.
+  - **Why exact, and not the `Int` the program computes.** A predicate's
+    arithmetic is exact (D809). If a measure meant the wrapped value, `x +
+    x` in a predicate would be exact and `double x`, whose body is `x + x`,
+    would wrap: a writer would have to know which numbers in a `where`
+    came from a measure. A product atom is already exact and held to no
+    range, with code's product owing its range on its own
+    (`m4-refine-t1.md`). A measure is the same now.
+  - **Why the step is not guarded instead.** Keeping the range and reading
+    each step as "this sum, where it is within `Int`" would also remove the
+    contradiction. It changes every place a measure is unfolded, and puts
+    a disjunction in each of their questions. It also proves
+    `pushedHigh`, which is true only of the wrapped total.
+  - **Why code's call shares the atom.** I tried giving code's call a
+    value of its own, held to `Int`, equal to the measure's atom where that
+    is within `Int`. It is sound, but it cost four proofs: `counted`
+    (`r == length xs` of `length xs`), `countedNonNegative`, `exposedSum`
+    and `sumPlusOf`. Each needs a list's length below the largest `Int`,
+    which nothing gives. Its counterexamples also showed one name twice,
+    `length xs = 2147483649, length xs = 0`. Shared, no proof is lost, and
+    the probe's claims come out the same.
+  - **What sharing leaves.** §LM22's sums are owed only where a goal
+    reaches them. `counted` reaches none, so it is proved, though code's
+    `length xs` would wrap on a list of more than 2147483647 elements. That
+    was so before; it needs a list no program can hold.
+
+**Measured:**
+- The probe `b50` (`~/proofs-lab/b50`), before and after:
+  - `grownWrong`, `overTop`, `pushedHigh` and `grown`: proved, now refuted.
+    Each counterexample gives the exact value past the top, `size (Node {
+    left = t, right = t }) = 2147483649` and `total r = 2147483648`.
+  - `totalBelow` (`total xs <= 10` gives `total r <= 11`), `codeSize`
+    (`size t` in code is at most 2147483647) and `joined` (a `Bytes` from
+    `Bytes.flatten` is at most 2147483647 long): proved, still proved.
+  - `doubled`, a measure of an `Int` read through: refuted, as before.
+- With only the fold measure's atom held to no range, the refine corpus
+  moved one case, `fold-measures`: `packWrong` stays refuted, with other
+  values.
+- `refine/measure-bounds`, new, 11 goals, 5 proved: the probe's claims and
+  `textHigh`, which is refuted now. It is §LM49's probe `bounds` and
+  `b50` together.
+- With all of it, the refine corpus moved three cases, none in what is
+  proved: 162/162 pass, `measure-bounds` new.
+  - `custom-measures`: `countedUnasked`'s sum, `1 + length xs.Cons.0.rest`,
+    refuted as before, with a rest's length past `Int`'s bottom, and the
+    new note.
+  - `measure-arithmetic`: `twiceOf`'s and `below`'s sums, refuted as
+    before, with `twice (k - 1)` past `Int`'s bottom, and the note on each.
+  - `fold-measures`: as above.
+- `Test.Width`, three tests: a fold measure's atom is held to no range; a
+  recursive measure's call is held to no range and another call to
+  `Int`'s; a made sequence's length is held at least 0 and to no top, and
+  a value's length still to the top.
+- the gates: refine 162/162 in 1364 s, `measure-bounds` new (11 goals, 6
+  errors) and `custom-measures`, `measure-arithmetic` and `fold-measures`
+  re-recorded, in values and notes only; oracle 146/146, 19,892 questions
+  against Z3, in 758 s, the 9 new ones all `measure-bounds`'; suite-refine
+  371/371, three new (`harness/suites.py`); core-golden 277 items; docs
+  71/71, the help pages and the `--llm` budget among them; run on geng-hs
+  457 pass, 60 skip of 517; fmt 277 items with no Core changed, in 2233 s.
+  Not run: the cabal tests and fmt-fuzz, since no Haskell and no grammar
+  changed.
+
+What it does not do:
+- A measure's answer is not bounded by anything the program could hold.
+  A list's length is not held below the largest `Int`, though no list
+  that long fits in memory. A proof that needs it bounded needs a
+  refinement that says so.
+- §LM22's gap stays, above.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

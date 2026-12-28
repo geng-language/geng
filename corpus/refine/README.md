@@ -68,6 +68,12 @@ other runs refuted; a count of the bytes refuted, since its sum can wrap.
 called without a lemma, each refused at the call that unfolds it and named
 by that call.
 
+`measure-bounds/` is a measure's answer read as an integer, exactly
+(`docs/m4-lemmas.md` §LM50): a fold measure's total and a tree's size past
+`Int`'s top refuted, with the note that says why, where the checker had
+proved them, and `size r == 0 - 5` among them; a bound a refinement gives,
+code's call of a measure and a `Bytes` the program has, proved.
+
 `multi-measures/` holds measures of several arguments (`docs/m4-lemmas.md`
 §LM24): two `Int`s, one of them recursive, and an `Int` with a list, called
 in predicates and in code, lemmas and results proved with them, a wrong

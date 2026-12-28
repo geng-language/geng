@@ -919,10 +919,14 @@ predicateOver keys e =
 
 {-| What every problem knows of its atoms: each within its type's range,
 which its name says (`Width.ofAtom`, §WR15), `Int`'s 32 bits when it says
-none, and a measure at least 0.
+none, and a measure at least 0. A measure's own arithmetic is exact (D809),
+so what only it makes is held to no range (`m4-lemmas.md` §LM50, Dbee36): a
+user `@measure`'s atom to none, a fold measure's or a recursive one's (which
+`exact` says of the function a call atom names), and the length of a
+sequence a predicate or a fold measure makes to at least 0.
 -}
-atomBounds : Array String -> Array Formula
-atomBounds atoms =
+atomBounds : (String -> Bool) -> Array String -> Array Formula
+atomBounds exact atoms =
     Array.mapAndFlatten
         (\a ->
             let
@@ -933,6 +937,14 @@ atomBounds atoms =
                 -- exact, as a refinement's arithmetic is (D809): a product in
                 -- code owes its range as the sum that holds it
                 []
+
+            else if Atom.classify a == Atom.UserMeasure || (Atom.callParts a |> Maybe.map (\c -> exact c.function) |> Maybe.withDefault False) then
+                -- exact, as its step is: `size (Node t t)` may pass Int's
+                -- top where no value of the program does (Dbee36)
+                []
+
+            else if Atom.lengthSequence a /= Nothing then
+                [ F.ge atom (Lin.fromInt 0) ]
 
             else if isMeasure a then
                 [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt Width.intHi) ]
