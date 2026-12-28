@@ -32,8 +32,22 @@ public abstract class Fn {
     return all;
   }
 
-  // The signatures the runtime calls a closure at, which geng/Emit's runtimeCalls lists too.
+  // The signatures the runtime calls a closure at: a fold's over a string, and a run's. geng/Emit's runtimeCalls lists them too.
 
+  public int ap_I4_I1(int a) { return (Integer) apply(this, new Object[] {a}); }
+  public int ap_I4I1_I1(int a, int b) { return (Integer) apply(this, new Object[] {a, b}); }
+  public int ap_I4_I2(int a) { return (Integer) apply(this, new Object[] {a}); }
+  public int ap_I4I2_I2(int a, int b) { return (Integer) apply(this, new Object[] {a, b}); }
   public int ap_I4_I4(int a) { return (Integer) apply(this, new Object[] {a}); }
+  public int ap_I4I4_I4(int a, int b) { return (Integer) apply(this, new Object[] {a, b}); }
+  public int ap_I4_U(int a) { return (Integer) apply(this, new Object[] {a}); }
+  public int ap_I4U_U(int a, int b) { return (Integer) apply(this, new Object[] {a, b}); }
+  public long ap_I4_I8(int a) { return (Long) apply(this, new Object[] {a}); }
+  public long ap_I4I8_I8(int a, long b) { return (Long) apply(this, new Object[] {a, b}); }
+  public float ap_I4_F4(int a) { return (Float) apply(this, new Object[] {a}); }
+  public float ap_I4F4_F4(int a, float b) { return (Float) apply(this, new Object[] {a, b}); }
+  public double ap_I4_F8(int a) { return (Double) apply(this, new Object[] {a}); }
+  public double ap_I4F8_F8(int a, double b) { return (Double) apply(this, new Object[] {a, b}); }
+  public Object ap_I4_P(int a) { return apply(this, new Object[] {a}); }
   public Object ap_I4P_P(int a, Object b) { return apply(this, new Object[] {a, b}); }
 }

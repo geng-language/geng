@@ -12698,10 +12698,13 @@ encoding for now.
       12 programs run on Java 21; in five benchmarks it is never slower than node.
 - [x] **Which `String` the JVM gets** (§JV12): Java's, or a rope until it is
       read, Dnene249. All 12 of `harness/native/`'s programs run.
-- [ ] **Which `Array` the JVM gets** (§JV13): measured; the runtime has a Java
-      array or a view of one, which is recommended. *Gilbert's to decide.*
-- [ ] **Step 2, the primitives** (§JV8): the rest of them, then the pure corpus.
-      `Array UInt8` in `byte[]`, not `int[]`, is among them (§JV13).
+- [x] **Which `Array` the JVM gets** (§JV13): a Java array, or a view of part of
+      one, Dnene250.
+- [x] **Step 2, the primitives** (§JV8, §JV14): all but the scheduler's, which
+      are step 5's. 195 of the pure corpus's 205 cases run; the other ten need a
+      `c` row, step 4's. `Array UInt8` is a `byte[]`.
+- [ ] **A literal past 64 KB of code that is not of integers** (§JV14) is refused
+      by name. Splitting one across methods waits for a program that has one.
 - [x] **`fold`'s memory on the JVM** (§JV12): the runtime boxed a callback's
       arguments, half of what was allocated, and no longer does; the rest is how
       large a heap Java starts with. It runs in 32 MB as fast.

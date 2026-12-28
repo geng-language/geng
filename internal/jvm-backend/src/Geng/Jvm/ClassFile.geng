@@ -28,6 +28,7 @@ import Bytes.Encode as Encode exposing (Encoder)
 import Dict exposing (Dict)
 import Float32
 import Int64
+import Math
 import UInt16
 import UInt8
 
@@ -414,6 +415,16 @@ settle labels piece =
                 ]
 
 
+tooFar : Dict Int Int -> Piece -> Bool
+tooFar labels piece =
+    when piece is
+        Jump j ->
+            Math.abs (Maybe.withDefault 0 (Dict.get j.to labels) - j.at) > 32767
+
+        _ ->
+            False
+
+
 type alias Sized =
     { pool : Pool, encoders : Array Encoder }
 
@@ -553,11 +564,16 @@ method owner m acc =
     , sizes = Array.pushLast { method = owner ++ "." ++ m.name, bytes = laid.pc } acc.sizes
     -- A branch holds 16 bits, signed, and code may be twice that.
     , problems =
-        if laid.pc > 32767 then
-            Array.pushLast (owner ++ "." ++ m.name ++ " is " ++ String.fromInt laid.pc ++ " bytes of code, past what a branch can cross") acc.problems
+        acc.problems
+            ++ (if laid.pc > 65535 then
+                    [ owner ++ "." ++ m.name ++ " is " ++ String.fromInt laid.pc ++ " bytes of code, and a method holds 65,535" ]
 
-        else
-            acc.problems
+                else if Array.any (tooFar laid.labels) laid.pieces then
+                    [ owner ++ "." ++ m.name ++ " is " ++ String.fromInt laid.pc ++ " bytes of code, past what one of its branches can cross" ]
+
+                else
+                    []
+               )
     }
 
 

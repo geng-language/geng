@@ -3,7 +3,8 @@
 Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
 backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
-(§JV11), and step 2 has begun (§JV12, §JV13). `jvm.md` has the position (D173) and what was known in September; this
+(§JV11), and step 2, the primitives, is done but for the
+scheduler's (§JV12 to §JV14). `jvm.md` has the position (D173) and what was known in September; this
 is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does not
 cover: class files, plugins for a Java host, and Android.
 
@@ -225,8 +226,8 @@ of those has a Haskell copy today**. So:
   lands and is merged here.
 - The first steps need none of them: a backend package reads a stage
   directory, and one written for `native` holds the same Core.
-- Dnene243 to Dnene249 are this branch's. **The next decision on `compiler` is
-  Dnene250**, since both branches number on nene.
+- Dnene243 to Dnene250 are this branch's. **The next decision on `compiler` is
+  Dnene251**, since both branches number on nene.
 
 ## JV8 · The steps
 
@@ -236,7 +237,7 @@ Each ends in something that runs.
    over a pure corpus case (integers, a custom type, a closure, a loop, a join).
    Answers whether `Low` is shared, moved or forked, and measures the result
    against node and native (`bench/languages`).
-2. **The primitives**, a runtime in Java compiled once and carried by the
+2. **The primitives** (*done 2026-12-28, §JV14*), a runtime in Java compiled once and carried by the
    compiler, then the pure corpus. The runtime is held to API 26 from the start.
 3. **Frames and version 65** (*done in step 1*), large tables as resources (`jvm.md` §V4.2), a
    byte bound on methods.
@@ -510,9 +511,8 @@ what a read can cost at best. All three are the same class files with another
   it is, and copies a view. The object can do the same, but must wrap what comes
   the other way.
 
-**The recommendation is the hybrid**, and the runtime has it, since it cannot
-keep `Array`'s promises with Java's own; it has no number until Gilbert decides.
-It is one file, `runtime/geng/Arr.java`, and changing it moves nothing else.
+**Dnene250 · Geng's array on the JVM is a Java array, or a view of part of
+one.** Gilbert, 2026-12-28. It is one file, `runtime/geng/Arr.java`.
 
 **Both share storage between values**, so a mistake is a wrong answer and not a
 crash. `harness/jvm-runtime/Model.java`, which `harness/jvm.py` runs, holds
@@ -521,10 +521,62 @@ values made before, every value still what it was at the end, then the same from
 eight threads starting from one set. A room check loosened, a lock taken out and
 a rope's halves swapped each fail it.
 
-**Not answered here.** An `Array UInt8`'s elements are `int`s, four bytes each,
-where native's are one; `byte[]` and `short[]` are a shape's worth of work in
-`Arr`. And none of this has run on Android's runtime, where the cost of an
-`instanceof` in a loop may differ.
+**Not answered here.** None of this has run on Android's runtime, where the cost
+of an `instanceof` in a loop may differ. (An `Array UInt8` was an `int[]` when
+this was measured; it is a `byte[]` since §JV14.)
+
+## JV14 · The rest of the primitives, and the pure corpus
+
+2026-12-28. Every primitive but the scheduler's (`task_*` and `source_*`, §JV8's
+step 5) is written, and `harness/jvm.py` runs the pure cases of `corpus/accept`
+that native runs without `os`: **195 of 205 give their authored answer**, on Java
+21 with every class verified, and D8 takes each at API 26 with no warning. All 12
+of `harness/native/`'s still do.
+
+**The ten that do not run need a `c` row**, which is an extern and step 4's:
+eight read JSON, through `core`'s `geng_core_json_repeats_key`, and two hand
+values across the boundary. They are in `KNOWN`, and one that starts to run, or
+fails another way, fails the gate.
+
+How each kind is held:
+
+- **`Array UInt8` and `Array Int8` are `byte[]`, the 16-bit ones `short[]`.** A
+  value of either is an `int` with its sign extended, as native holds it.
+- **`Bytes` is an `Array UInt8`**: a `byte[]`, or §JV13's view of one. So a slice
+  of `Bytes` is O(1) by the same rules, and `Bytes.fromArray` copies nothing.
+- **`Bytes.Owned` is `Bytes`.** What it promises natively is a buffer given
+  back early, and there is none to give.
+- **`BigInt` is `java.math.BigInteger`**, whose quotient, shifts and bits are
+  Core's already.
+- **A builder learns its element at the first write**, since an empty one's is
+  not always known.
+
+**A method holds 64 KB of code, and three things in the corpus passed what a
+branch can cross**, two of Unicode's tables and a literal of 58,460 bytes
+(`jvm.md` §V4.2 foresaw it):
+
+- A literal of 64 integers or more is a string constant the runtime reads, one
+  or two bytes for most elements where storing each is seven or more of code.
+- A top-level value is two methods: one computes it, and a short one reads it,
+  so no branch crosses the first and HotSpot can put the second where it is
+  used.
+- The limit is now held where it is: 32 KB for a branch, 65,535 bytes for a
+  method. **A literal of more than that which is not of integers is still
+  refused**, with its name and size. None in the corpus is.
+
+**The corpus reaches 3 in 5 of the runtime's 240 methods**, since most are one
+primitive at one of eight shapes. Two checks hold the rest, both in
+`harness/jvm.py`:
+
+- `harness/jvm-runtime/Prims.java` runs them against Java's own ways to the same
+  answer, random and seeded: builders and arrays of every shape against
+  `ArrayList`, UTF-8 against Java's decoder, integers against `BigInteger`. Of
+  ten bugs planted in the runtime it catches all ten.
+- Each method's types are held to native's prototype in `geng_prim.h`, since a
+  difference would be a `NoSuchMethodError` in the first program to reach it.
+
+`bench/jvm/run.py`'s times, and its `--arrays`, are as §JV12 and §JV13 have them.
+**Not measured**: programs that spend their time in `Bytes` or `BigInt`.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

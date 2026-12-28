@@ -995,15 +995,19 @@ OTP 28.5.0.6, `m2-beam.md` §BM27 and `m4-terminal.md` Dgmk117, and `erl`, `erlc
 
 ## The JVM backend: `jvm.py`
 
-`./harness/jvm.py` runs `harness/native/`'s programs through
+`./harness/jvm.py` runs `harness/native/`'s programs, and the pure cases of
+`corpus/accept` (§JV14), through
 `internal/jvm-backend` (`docs/m6-jvm.md` §JV11): each one's Core, class files, a
 JAR with the runtime, and Java 21 on it with every class verified. The answer
 must be the authored one. Each JAR also goes through Android's D8 at API 26 when
 `bench/jvm/survey/run.sh` has fetched it. A program that cannot run yet is in
 `KNOWN` with how it fails and why, and the run fails the day it stops failing
-that way; none is there now. It also runs `jvm-runtime/Model.java`, which holds the
+that way; the ten there now need a `c` row. It also runs `jvm-runtime/Model.java`, which holds the
 runtime's strings and arrays, whose values share storage, to plain copies, from
-one thread and from eight (§JV13).
+one thread and from eight (§JV13), and `jvm-runtime/Prims.java`, which holds the
+primitives at every shape to Java's own ways to the same answer, and compares
+their types with `geng_prim.h`'s (§JV14). It takes about 80 seconds on 32
+threads; `-f` runs one program.
 
 It is not one of `gates.py`'s yet: it needs a JDK, from `JAVA21` or nixpkgs, and
 there is no `jvm` target for it to hold until §JV8's step 5.

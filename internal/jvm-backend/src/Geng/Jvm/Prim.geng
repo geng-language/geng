@@ -221,6 +221,66 @@ how name =
         "f64_lt" ->
             Test { first = Just (Op 152), no = 156 }
 
+        "u32_neg" ->
+            Inline [ 116 ]
+
+        "u32_not" ->
+            Inline [ 2, 130 ]
+
+        "u64_neg" ->
+            Inline [ 117 ]
+
+        "i64_to_i32" ->
+            Inline [ 136 ]
+
+        "f64_to_i64_trunc" ->
+            Inline [ 143 ]
+
+        "f32_to_f64" ->
+            Inline [ 141 ]
+
+        "f64_to_f32" ->
+            Inline [ 144 ]
+
+        "f32_add" ->
+            Inline [ 98 ]
+
+        "f32_sub" ->
+            Inline [ 102 ]
+
+        "f32_mul" ->
+            Inline [ 106 ]
+
+        "f32_div" ->
+            Inline [ 110 ]
+
+        "f32_neg" ->
+            Inline [ 118 ]
+
+        "i8_to_i32" ->
+            Inline []
+
+        "i16_to_i32" ->
+            Inline []
+
+        "i32_to_i8" ->
+            Inline [ 145 ]
+
+        "i32_to_u8" ->
+            Inline [ 145 ]
+
+        "i32_to_i16" ->
+            Inline [ 147 ]
+
+        "i32_to_u16" ->
+            Inline [ 147 ]
+
+        "f32_eq" ->
+            Test { first = Just (Op 149), no = 154 }
+
+        "f32_lt" ->
+            Test { first = Just (Op 150), no = 156 }
+
         _ ->
             if Set.member name tests then
                 RuntimeTest
@@ -239,15 +299,16 @@ unsigned owner desc =
 
 tests : Set String
 tests =
-    Set.fromArray [ "f64_isnan", "f64_isinf", "str_eq" ]
+    Set.fromArray [ "f64_isnan", "f64_isinf", "f32_isnan", "f32_isinf", "str_eq", "str_utf8_valid", "bytes_eq", "big_eq", "big_lt" ]
 
 
-{-| `geng/Rt`'s, by their names in Core and a shape where one has a shape. -}
+{-| `geng/Rt`'s, by their names in `Low`, which are Core's and a shape where one
+has a shape. -}
 calls : Set String
 calls =
     Set.fromArray
-        ([ "i32_div", "i32_rem", "u32_div", "u32_rem", "i64_div", "i64_rem", "u64_div", "u64_rem", "f64_bits", "f64_from_decimal", "f64_trunc", "str_append", "str_append_u", "str_append_uu", "str_cmp", "str_length", "str_end", "str_char_at", "str_next", "str_slice", "str_find", "str_offset_to_index", "str_from_codepoints", "str_join", "str_to_utf8", "str_foldl_P", "bytes_length", "arr_length", "arr_slice", "arr_append", "arr_append_u", "arr_append_uu", "tr_length", "tr_from_array", "tr_to_array", "tr_generate_I4", "dict_owner" ]
+        ([ "arr_append", "arr_append_u", "arr_append_uu", "arr_fresh", "arr_length", "arr_remove", "arr_slice", "big_add", "big_and", "big_mul", "big_neg", "big_or", "big_quot", "big_rem", "big_shl", "big_shr", "big_sub", "big_to_i64", "big_xor", "bo_append_to", "bo_from_builder", "bo_get_u8", "bo_length", "bo_take_first", "bo_to_bytes", "bt_length", "bt_new", "bt_set_bytes", "bt_set_u8", "bt_to_bytes", "bytes_from_array", "bytes_get_u8", "bytes_length", "bytes_slice", "bytes_span_within", "dict_owner", "f32_abs", "f32_bits", "f32_ceil", "f32_floor", "f32_from_bits", "f32_sqrt", "f32_trunc", "f64_abs", "f64_bits", "f64_ceil", "f64_floor", "f64_from_bits", "f64_from_decimal", "f64_from_words", "f64_high_word", "f64_low_word", "f64_sqrt", "f64_trunc", "i32_clz", "i32_div", "i32_popcnt", "i32_rem", "i32_to_big", "i64_div", "i64_not", "i64_popcnt", "i64_rem", "i64_to_big", "str_append", "str_append_u", "str_append_uu", "str_char_at", "str_cmp", "str_end", "str_find", "str_find_last", "str_fresh", "str_from_codepoints", "str_from_utf8", "str_join", "str_length", "str_next", "str_offset_to_index", "str_prev", "str_slice", "str_to_utf8", "tr_append_narrowed", "tr_append_slice", "tr_copy_within", "tr_from_array", "tr_length", "tr_new", "tr_new_or_crash", "tr_push_utf8", "tr_rotate", "tr_set_array", "tr_slice", "tr_span_masked", "tr_to_array", "u16_to_i32", "u32_div", "u32_popcnt", "u32_rem", "u32_to_i64", "u32_to_u64", "u64_div", "u64_not", "u64_popcnt", "u64_rem", "u64_to_f64", "u8_to_i32" ]
             ++ Array.mapAndFlatten
                 (\name -> Array.map (\shape -> name ++ shape) [ "I1", "I2", "I4", "U", "I8", "F4", "F8", "P" ])
-                [ "arr_get_", "arr_set_", "tr_new_", "tr_new_or_crash_", "tr_get_", "tr_push_", "tr_set_", "tr_fill_" ]
+                [ "arr_get_", "arr_insert_", "arr_set_", "bo_drop_", "debug_log_", "str_foldl_", "str_foldr_", "tr_drop_", "tr_fill_", "tr_generate_", "tr_get_", "tr_new_", "tr_new_or_crash_", "tr_push_", "tr_set_" ]
         )

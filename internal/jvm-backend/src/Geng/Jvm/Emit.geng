@@ -31,6 +31,7 @@ in the middle of `new` and its constructor would need the unfinished object.
 
 -}
 
+import Bitwise
 import Dict exposing (Dict)
 import Float32
 import Geng.C.Low as Low exposing (Expr(..), Shape(..))
@@ -677,18 +678,28 @@ emit ctx want expr st =
                         other =
                             fresh acc
                     in
-                    when a.label is
-                        Low.LString text ->
-                            load (TObject object) on.slot other.st
-                                |> add (PushString text) 0 [ TObject "java/lang/String" ]
-                                |> add (Invoke { kind = Static, owner = "geng/Rt", name = "str_eq", desc = signature [ P, P ] "Z" }) 2 [ TInt ]
-                                |> branch 153 1 other.label
-                                |> emit ctx want a.body
-                                |> goto end.label
-                                |> place other.label scope
+                    load (TObject object) on.slot other.st
+                        |> literal a.label P
+                        |> add
+                            (Invoke
+                                { kind = Static
+                                , owner = "geng/Rt"
+                                , name =
+                                    when a.label is
+                                        Low.LBigInt _ ->
+                                            "big_eq"
 
-                        _ ->
-                            cannot "a match on a BigInt literal" acc
+                                        _ ->
+                                            "str_eq"
+                                , desc = signature [ P, P ] "Z"
+                                }
+                            )
+                            2
+                            [ TInt ]
+                        |> branch 153 1 other.label
+                        |> emit ctx want a.body
+                        |> goto end.label
+                        |> place other.label scope
             in
             Array.foldl arm end.st s.arms
                 |> emit ctx want s.default
@@ -771,20 +782,14 @@ emit ctx want expr st =
                 |> finish want p.shape
 
         XArray a ->
-            let
-                array =
-                    arrayOf a.shape
-            in
-            Array.indexedFoldl
-                (\i item acc ->
-                    add (Op 89) 0 [ TObject array.name ] acc
-                        |> int i
-                        |> emit ctx Push item
-                        |> add (Op array.store) 3 []
-                )
-                (int (Array.length a.items) st |> add array.new 1 [ TObject array.name ])
-                a.items
-                |> static "geng/Rt" "arr_made" [ P ] P
+            (when table a.shape a.items is
+                Just parts ->
+                    boxed (Array.map (\text -> { shape = P, load = add (PushString text) 0 [ TObject object ] }) parts) st
+                        |> add (Invoke { kind = Static, owner = "geng/Rt", name = "table_" ++ Low.shapeCode a.shape, desc = "([Ljava/lang/Object;)Ljava/lang/Object;" }) 1 [ TObject object ]
+
+                Nothing ->
+                    arrayLiteral ctx a st
+            )
                 |> finish want P
 
         XArrayLength a ->
@@ -1058,7 +1063,7 @@ switch ctx want s st =
             else
                 when s.arms is
                     [ only ] ->
-                        fork { st = int (labelInt only.label) on, no = 160, pops = 2 } only.body s.default
+                        fork { st = int (narrow s.onShape (labelInt only.label)) on, no = 160, pops = 2 } only.body s.default
 
                     _ ->
                         let
@@ -1069,7 +1074,7 @@ switch ctx want s st =
                                             l =
                                                 fresh acc.st
                                         in
-                                        { st = l.st, arms = Array.pushLast { value = labelInt a.label, to = l.label, body = a.body } acc.arms }
+                                        { st = l.st, arms = Array.pushLast { value = narrow s.onShape (labelInt a.label), to = l.label, body = a.body } acc.arms }
                                     )
                                     { st = on, arms = [] }
                                     s.arms
@@ -1288,11 +1293,97 @@ update ctx want u st =
     finish want P { done | locals = before.locals, next = before.next }
 
 
+{-| An array's elements, each put in it. -}
+arrayLiteral : Ctx -> { r | shape : Shape, items : Array Expr } -> St -> St
+arrayLiteral ctx a st =
+    let
+        array =
+            arrayOf a.shape
+    in
+    Array.indexedFoldl
+        (\i item acc ->
+            add (Op 89) 0 [ TObject array.name ] acc
+                |> int i
+                |> emit ctx Push item
+                |> add (Op array.store) 3 []
+        )
+        (int (Array.length a.items) st |> add array.new 1 [ TObject array.name ])
+        a.items
+        |> static "geng/Rt" "arr_made" [ P ] P
+
+
+{-| A long array of integers as strings, which a class file holds in a byte or
+two an element where storing each is seven of code and more, and code ends at
+64 KB (`docs/jvm.md` §V4.2). Each is its zigzag in base 128, low digits first, as
+protobuf's are, and `geng/Rt` reads them. A string is of 6,000 at most, which
+fits in the 65,535 bytes of one whatever they are. -}
+table : Shape -> Array Expr -> Maybe (Array String)
+table shape items =
+    let
+        number item =
+            when withoutAt item is
+                XLit l ->
+                    when l.lit is
+                        Low.LInt n ->
+                            Just n
+
+                        Low.LChar c ->
+                            Just c
+
+                        Low.LUInt32 n ->
+                            Just (UInt32.toIntWrap n)
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+        numbers =
+            Array.mapAndKeepJust number items
+
+        char n =
+            Maybe.withDefault ' ' (Char.fromCode n)
+
+        digits n =
+            if n >= 0 && n < 128 then
+                [ char n ]
+
+            else
+                Array.pushFirst (char (Bitwise.or 128 (Bitwise.and 127 n))) (digits (Bitwise.shiftRightZfBy 7 n))
+
+        zigzag n =
+            Bitwise.xor (Bitwise.shiftLeftBy 1 n) (Bitwise.shiftRightBy 31 n)
+
+        parts from =
+            if from >= Array.length numbers then
+                []
+
+            else
+                Array.pushFirst
+                    (Array.slice from (from + 6000) numbers |> Array.mapAndFlatten (\n -> digits (zigzag n)) |> String.fromArray)
+                    (parts (from + 6000))
+    in
+    if Array.length items >= 64 && Array.member shape [ I1, I2, I4 ] && Array.length numbers == Array.length items then
+        Just (parts 0)
+
+    else
+        Nothing
+
+
 arrayOf : Shape -> { name : String, new : Ins, store : Int }
 arrayOf shape =
     when typeOf shape is
         TInt ->
-            { name = "[I", new = Byte { op = 188, n = 10 }, store = 79 }
+            when shape is
+                I1 ->
+                    { name = "[B", new = Byte { op = 188, n = 8 }, store = 84 }
+
+                I2 ->
+                    { name = "[S", new = Byte { op = 188, n = 9 }, store = 86 }
+
+                _ ->
+                    { name = "[I", new = Byte { op = 188, n = 10 }, store = 79 }
 
         TLong ->
             { name = "[J", new = Byte { op = 188, n = 11 }, store = 80 }
@@ -1305,6 +1396,21 @@ arrayOf shape =
 
         TObject _ ->
             { name = "[Ljava/lang/Object;", new = OfClass { op = 189, name = object }, store = 83 }
+
+
+{-| An integer as a value of the shape is held: a narrow one with its sign
+extended, whether or not its type has a sign. -}
+narrow : Shape -> Int -> Int
+narrow shape n =
+    when shape is
+        I1 ->
+            modBy 256 (n + 128) - 128
+
+        I2 ->
+            modBy 65536 (n + 32768) - 32768
+
+        _ ->
+            n
 
 
 labelInt : Low.Lit -> Int
@@ -1348,7 +1454,7 @@ literal lit shape st =
                     single_ (Float32.fromFloat (toFloat n))
 
                 _ ->
-                    int n st
+                    int (narrow shape n) st
 
         Low.LInt64 n ->
             long n
@@ -1374,8 +1480,9 @@ literal lit shape st =
         Low.LString s ->
             add (PushString s) 0 [ TObject object ] st
 
-        Low.LBigInt _ ->
-            cannot "a BigInt literal" st
+        Low.LBigInt digits ->
+            add (PushString digits) 0 [ TObject "java/lang/String" ] st
+                |> add (Invoke { kind = Static, owner = "geng/Rt", name = "big", desc = "(Ljava/lang/String;)Ljava/lang/Object;" }) 1 [ TObject object ]
 
 
 -- CLASSES
@@ -1543,9 +1650,11 @@ groupMethod t g =
         |> finished 9 g.name (signature (Array.pushFirst I4 g.slots) (descOf g.group.result))
 
 
-{-| A top-level value: computed once, when it is first read. -}
-cafMethod : Tables -> String -> { name : String, shape : Shape, body : Expr } -> Made
-cafMethod t owner c =
+{-| A top-level value, computed once, when it is first read: what reads it,
+which is short, so that HotSpot puts it where it is read from, and what computes
+it, which runs once and may be a table too long for a branch to cross. -}
+cafMethods : Tables -> String -> { name : String, shape : Shape, body : Expr } -> Array Made
+cafMethods t owner c =
     let
         begun =
             start []
@@ -1555,17 +1664,25 @@ cafMethod t owner c =
 
         ctx =
             { t = t, self = "", env = Dict.empty, joins = Dict.empty, group = Nothing, row = 0 }
+
+        slot op pops pushed =
+            add (OfField { op = op, owner = owner, name = "slot_" ++ c.name, desc = descOf c.shape }) pops pushed
+
+        flag op pops pushed =
+            add (OfField { op = op, owner = owner, name = "done_" ++ c.name, desc = "Z" }) pops pushed
     in
-    add (OfField { op = 178, owner = owner, name = "done_" ++ c.name, desc = "Z" }) 0 [ TInt ] done.st
+    [ emit ctx Return c.body begun |> finished 10 ("make_" ++ c.name) ("()" ++ descOf c.shape)
+    , flag 178 0 [ TInt ] done.st
         |> branch 154 1 done.label
-        |> emit ctx Push c.body
-        |> add (OfField { op = 179, owner = owner, name = "slot_" ++ c.name, desc = descOf c.shape }) 1 []
+        |> static owner ("make_" ++ c.name) [] c.shape
+        |> slot 179 1 []
         |> int 1
-        |> add (OfField { op = 179, owner = owner, name = "done_" ++ c.name, desc = "Z" }) 1 []
+        |> flag 179 1 []
         |> place done.label (mark begun)
-        |> add (OfField { op = 178, owner = owner, name = "slot_" ++ c.name, desc = descOf c.shape }) 0 [ typeOf c.shape ]
+        |> slot 178 0 [ typeOf c.shape ]
         |> finish Return c.shape
         |> finished 9 c.name ("()" ++ descOf c.shape)
+    ]
 
 
 void : St -> St
@@ -1778,7 +1895,8 @@ dictMethods name fields =
 them: a closure of one has it whether or not the program calls it so. -}
 runtimeCalls : Array String
 runtimeCalls =
-    [ "ap_I4_I4", "ap_I4P_P" ]
+    [ "I1", "I2", "I4", "U", "I8", "F4", "F8", "P" ]
+        |> Array.mapAndFlatten (\shape -> [ "ap_I4_" ++ shape, "ap_I4" ++ shape ++ "_" ++ shape ])
 
 
 closureOf : Found -> Fun -> Class
@@ -2025,7 +2143,7 @@ program low =
         made =
             Array.map (\f -> { owner = f.owner, made = function t f }) (Dict.values funs)
                 ++ Array.map (\g -> { owner = g.owner, made = groupMethod t g }) groups
-                ++ Array.map (\c -> { owner = c.owner, made = cafMethod t c.owner c.caf }) cafs
+                ++ Array.mapAndFlatten (\c -> Array.map (\m -> { owner = c.owner, made = m }) (cafMethods t c.owner c.caf)) cafs
 
         modules =
             Array.foldl (\m acc -> Dict.updateWithDefault m.owner [] (\ms -> Array.pushLast m.made.method ms) acc) Dict.empty made

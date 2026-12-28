@@ -12,7 +12,11 @@ final class Arr {
   /** The elements as a Java array nobody writes. */
   static Object of(Object a) { return a; }
   static Object copy(Object a) { return part(a, 0, length(a)); }
+  static Object block(Object a) { return a; }
+  static int from(Object a) { return 0; }
   static int length(Object a) { return Array.getLength(a); }
+  static int getI1(Object a, int i) { return ((byte[]) a)[i]; }
+  static int getI2(Object a, int i) { return ((short[]) a)[i]; }
   static int getI4(Object a, int i) { return ((int[]) a)[i]; }
   static long getI8(Object a, int i) { return ((long[]) a)[i]; }
   static float getF4(Object a, int i) { return ((float[]) a)[i]; }
@@ -39,6 +43,8 @@ final class Arr {
   static Object like(Object block, int n) {
     if (block instanceof Object[]) return new Object[n];
     if (block instanceof int[]) return new int[n];
+    if (block instanceof byte[]) return new byte[n];
+    if (block instanceof short[]) return new short[n];
     if (block instanceof double[]) return new double[n];
     if (block instanceof long[]) return new long[n];
     return new float[n];

@@ -28,10 +28,20 @@ final class Arr {
   static Object of(Object a) { return a instanceof View ? copy(a) : a; }
   static Object copy(Object a) { return part(block(a), from(a), length(a)); }
   static int length(Object a) { return a instanceof View ? ((View) a).length : Array.getLength(a); }
-  private static Object block(Object a) { return a instanceof View ? ((View) a).block : a; }
-  private static int from(Object a) { return a instanceof View ? ((View) a).from : 0; }
+  static Object block(Object a) { return a instanceof View ? ((View) a).block : a; }
+  static int from(Object a) { return a instanceof View ? ((View) a).from : 0; }
   private static Room room(Object a) { return a instanceof View ? ((View) a).room : null; }
 
+  static int getI1(Object a, int i) {
+    if (a instanceof byte[]) return ((byte[]) a)[i];
+    View v = (View) a;
+    return ((byte[]) v.block)[v.from + i];
+  }
+  static int getI2(Object a, int i) {
+    if (a instanceof short[]) return ((short[]) a)[i];
+    View v = (View) a;
+    return ((short[]) v.block)[v.from + i];
+  }
   static int getI4(Object a, int i) {
     if (a instanceof int[]) return ((int[]) a)[i];
     View v = (View) a;
@@ -111,6 +121,8 @@ final class Arr {
   static Object like(Object block, int n) {
     if (block instanceof Object[]) return new Object[n];
     if (block instanceof int[]) return new int[n];
+    if (block instanceof byte[]) return new byte[n];
+    if (block instanceof short[]) return new short[n];
     if (block instanceof double[]) return new double[n];
     if (block instanceof long[]) return new long[n];
     return new float[n];
