@@ -3,7 +3,7 @@
 Status: **survey, written 2026-12-28 on nene, on the branch `jvm`, before any
 backend code; six of its seven questions decided the same day** as Dnene243 to
 Dnene248 (§JV9), and Ghidra added (§JV4.1). Step 1 has run
-(§JV11). `jvm.md` has the position (D173) and what was known in September; this
+(§JV11), and step 2 has begun (§JV12). `jvm.md` has the position (D173) and what was known in September; this
 is the survey its §V6 says M6 starts with, and it adds what `jvm.md` does not
 cover: class files, plugins for a Java host, and Android.
 
@@ -351,9 +351,11 @@ rarely to run, under a 2 GiB limit: with `-XX:+UseSerialGC`, run once each,
 little: `records` takes 0.02 s whole. This is a fast desktop machine, and it says
 nothing about Android.
 
+§JV12 has `fold` since: 1.06 s, and where its memory went.
+
 ### What step 2 has to answer
 
-- **Which `String`.** `full-reservation` keeps a million prefixes of one string
+- **Which `String`** (measured in §JV12). `full-reservation` keeps a million prefixes of one string
   alive. Native's share a buffer (D703); a `java.lang.String` shares nothing, so
   they are 500 GB of copies, and the program runs out of memory. Appending in a
   loop is quadratic for the same reason. A Geng string class with a shared
@@ -365,6 +367,103 @@ nothing about Android.
   the 64 KB the format allows. Nothing here is that long; the harness prints any
   that is. A bound on bytes belongs in the lowering, beside D784's on returns.
 - **The rest of the primitives.** The spike has the ones its programs call.
+
+## JV12 · Memory in a fold, and which `String`
+
+Step 2's first two questions, 2026-12-28. The first is answered and built; the
+second is measured and is Gilbert's to decide.
+
+### Where `fold`'s 941 MiB came from
+
+**It was garbage nobody had collected, and half of it was the runtime's fault.**
+After each collection between 1 and 13 MB was live. From `-Xlog:gc*`:
+
+- **The runtime boxed.** `Array.range` calls a closure for each element through
+  `tr_generate`, which went by `Object[]` and `Integer`. That was half of the
+  8.8 GB the program allocated. `geng/Fn` now has the two signatures the runtime
+  calls closures at, and a closure of one overrides it, as `geng/Call`'s are.
+  Allocation is 4.25 GB, all of it the arrays, and the time went from 1.34 s to
+  1.06 s.
+- **The heap starts large, and G1 fills it.** Java's first heap is a 64th of the
+  machine's memory, here 964 MB. The arrays are 4 MB each, which G1 calls
+  humongous, over half of a 1 MB region, and puts in the old generation; it let
+  about 850 MB of heap fill before collecting.
+
+So the size is the setting's, not the program's:
+
+| `fold`, after the fix | wall | resident |
+|---|---|---|
+| Java's defaults | 1.09 s | 730 MiB |
+| `-Xmx2g` | 1.06 s | 500 MiB |
+| `-Xmx2g -Xms16m` | 1.25 s | 2,108 MiB |
+| `-Xmx64m` | 0.95 s | 85 MiB |
+| `-Xmx32m` | 0.95 s | 81 MiB |
+| `-Xmx2g -Xms16m -XX:+UseSerialGC` | 1.12 s | 88 MiB |
+
+A small limit is no slower here. A small first heap under G1 is the worst of
+all, so it is not the setting to reach for. An application's launcher can choose
+(step 5). A plugin lives in its host's heap, which the host has sized, and there
+what matters is how much is allocated, which the first fix halved.
+
+### Which `String`: a rope, not a `StringBuilder`
+
+The question was whether the compiler could turn append loops into a
+`StringBuilder` and leave every string Java's own.
+
+**It could, for few of the places that grow a string.**
+`bench/jvm/strings/survey.py` reads two programs' `Low` after native's passes,
+the compiler and puritty, and counts places. It finds the ones in the programs
+below that it should.
+
+| what grows | compiler | puritty |
+|---|---:|---:|
+| a loop's own variable, not read in the round | 11 | 5 |
+| a loop's own variable, read or passed on in the round | 5 | 6 |
+| a field of a record a loop carries | 5 | 4 |
+| what a function's call of itself answers | 42 | 4 |
+| a lambda's parameter, a fold's step among them | 89 | 22 |
+
+Only the first row is the rewrite as proposed. The third needs the field to have
+another type, the second needs the functions it is passed to changed too, and
+`Json.Value.encodeLoop`, which hands its string to `escapeString`, is one of
+those. The last two rows are no loop, and most of them are small. The survey
+counts places, not how often they run.
+
+**A string can instead be two things at run time.** The emitted code holds every
+string as an `Object`, so the runtime may answer something other than a
+`java.lang.String`, and only `geng/Str` knows. Two were tried beside Java's own,
+with the same class files: a **rope**, which is two strings not yet put
+together, as V8 has, put together once at the first read; and a **buffer** that
+several strings are prefixes of, as native has (D703). An append whose result is
+under 256 units copies in both.
+
+`bench/jvm/run.py --strings`, wall time, the best of three:
+
+| program | native | node | Java's | rope | buffer |
+|---|---|---|---|---|---|
+| `back`, grown at its end, 200,000 times | 0.00 | 0.02 | 1.00 | 0.05 | 0.03 |
+| `front`, at its start | 0.00 | 0.02 | 1.01 | 0.05 | 2.25 |
+| `record`, in a fold's record, 50,000 | 0.01 | 0.03 | 0.43 | 0.06 | 0.05 |
+| `reads`, its end read each round, 50,000 | 0.00 | 0.05 | 0.17 | 0.31 | 0.16 |
+| `prefixes`, a million alive | 0.05 | crashes | out of memory | 1.60 | 1.60 |
+| `small`, five million short strings | 0.79 | 0.66 | 0.49 | 0.50 | 0.51 |
+
+- **The rope mends every shape but `reads`**, with no proof and nothing for the
+  compiler to find. It is the only one of the three that does both ends.
+- **It costs ordinary strings nothing measurable.** Processor time over nine
+  runs, median: `small` 0.469 s with Java's and 0.473 s with a rope; `words`
+  0.680 s and 0.663 s. The threshold matters: at V8's 13 units `small` took
+  0.673 s.
+- **`reads` stays quadratic**, as it is on node: a read puts the string
+  together and the next append starts again. The rope is about twice Java's own
+  there, since it copies the characters twice.
+- **Handing one to Java is a `toString`**, free for a string that is already
+  Java's, and one copy, once, for a rope. So Jenkins, Ghidra and Android still
+  get a plain `String`, and one from them is used as it is.
+
+**The recommendation is the rope**: Java's `String`, with a rope for a long
+append until it is read. What ships in the runtime is still Java's own, and
+`full-reservation` still fails, until that is decided.
 
 Sources: [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build),
 [Jenkins 2.555.1 changelog](https://www.jenkins.io/changelog/2.555.1/),

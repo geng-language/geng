@@ -1,0 +1,454 @@
+module Main exposing (main)
+
+{-| Where a program grows a string (`docs/m6-jvm.md` §JV12).
+
+    node app IN
+
+`IN` is a stage directory of a program with native's passes. For each place, a
+line: what grows, the function, and for a loop how many times the string is read
+in a round that goes round again, which is what a `StringBuilder` in its place
+could not give for nothing.
+
+- `back`, `front`: a loop's variable, at its end or its start.
+- `back-field`, `front-field`: a field of a record or a constructor a loop carries.
+- `rec-back`, `rec-front`: what a function's call of itself answers, not in a loop.
+- `step-back`, `step-front`: a lambda that answers its parameter grown, a fold's
+  step or a `map`'s.
+
+Then how many appends there are.
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.C.Build as Build
+import Geng.C.Low as Low exposing (Expr(..))
+import Geng.C.Low.Lower as Lower
+import Geng.C.Low.Reading as Reading
+import Node
+import Task exposing (Task)
+import WebStream.Log
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment |> Task.andThen start
+
+
+start : Node.Environment -> Task Never {}
+start env =
+    Task.await FileSystem.initialize <| \fs ->
+        let
+            problem message =
+                WebStream.Log.line env.stderr message
+                    |> Task.onError (\_ -> Task.succeed {})
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+
+            args =
+                Array.dropFirst 2 env.args
+
+            flags =
+                Array.keepIf (String.startsWith "--") args
+
+            positional =
+                Array.keepIf (\arg -> not (String.startsWith "--" arg)) args
+        in
+        when Array.first positional is
+            Just from ->
+                files fs (Path.fromPosixString from)
+                    |> Task.andThen
+                        (\found ->
+                            when Build.link found is
+                                Ok program ->
+                                    Task.succeed program
+
+                                Err e ->
+                                    Task.fail e
+                        )
+                    |> Task.andThen
+                        (\linked ->
+                            survey (Lower.lower { library = linked.library } linked.program)
+                                |> WebStream.Log.string env.stdout
+                                |> Task.mapError (\_ -> "stdout")
+                        )
+                    |> Task.onError problem
+
+            _ ->
+                problem "usage: app IN"
+
+
+-- THE SURVEY
+
+
+type alias Ctx =
+    { fn : String
+    , lets : Dict String Expr
+    , joins : Dict String { params : Array String, body : Expr }
+    , members : Dict String (Array { name : String, body : Expr })
+    }
+
+
+type alias Acc =
+    { lines : Array String, appends : Int }
+
+
+survey : Low.Program -> String
+survey program =
+    let
+        bodies =
+            Array.foldl (\f acc -> Dict.set f.name f acc) Dict.empty program.funs
+
+        members =
+            Array.foldl
+                (\g acc ->
+                    Dict.set g.name
+                        (Array.map
+                            (\m ->
+                                { name = String.join "," (Array.map .name m.params)
+                                , body = Dict.get m.fn bodies |> Maybe.map .body |> Maybe.withDefault (XCannot { why = "", shape = Low.P })
+                                }
+                            )
+                            g.members
+                        )
+                        acc
+                )
+                Dict.empty
+                program.groups
+
+        ctx fn =
+            { fn = fn, lets = Dict.empty, joins = Dict.empty, members = members }
+
+        acc_ =
+            Array.foldl (\f acc -> walk (ctx f.name) f.body acc) { lines = [], appends = 0 } program.funs
+                |> (\acc -> Array.foldl (\c inner -> walk (ctx c.name) c.body inner) acc program.cafs)
+    in
+    String.join "" (Array.map (\l -> l ++ "\n") acc_.lines) ++ "appends " ++ String.fromInt acc_.appends ++ "\n"
+
+
+bare : Ctx -> Expr -> Expr
+bare ctx expr =
+    when expr is
+        XAt a ->
+            bare ctx a.body
+
+        XVar v ->
+            when Dict.get v.name ctx.lets is
+                Just value ->
+                    bare ctx value
+
+                Nothing ->
+                    expr
+
+        _ ->
+            expr
+
+
+isAppend : String -> Bool
+isAppend name =
+    String.startsWith "str_append" name
+
+
+{-| What is at an append's end, down its left operands or its right ones. -}
+ends : Ctx -> Int -> Expr -> Expr
+ends ctx side expr =
+    when bare ctx expr is
+        XPrim p ->
+            when Array.get side p.args is
+                Just operand ->
+                    if isAppend p.name then
+                        ends ctx side operand
+
+                    else
+                        XPrim p
+
+                Nothing ->
+                    XPrim p
+
+        other ->
+            other
+
+
+grown : Ctx -> (Expr -> Bool) -> Expr -> Maybe String
+grown ctx is_ expr =
+    when bare ctx expr is
+        XPrim p ->
+            if not (isAppend p.name) then
+                Nothing
+
+            else if is_ (ends ctx 0 (XPrim p)) then
+                Just "back"
+
+            else if is_ (ends ctx 1 (XPrim p)) then
+                Just "front"
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+isVar : String -> Expr -> Bool
+isVar name expr =
+    when expr is
+        XVar v ->
+            v.name == name
+
+        _ ->
+            False
+
+
+isPartOf : Ctx -> String -> Expr -> Bool
+isPartOf ctx name expr =
+    when expr is
+        XField f ->
+            isVar name (bare ctx f.base) || isPartOf ctx name (bare ctx f.base)
+
+        XPayload p ->
+            isVar name (bare ctx p.on) || isPartOf ctx name (bare ctx p.on)
+
+        _ ->
+            False
+
+
+growth : Ctx -> String -> Expr -> Array String
+growth ctx name arg =
+    let
+        part value =
+            when grown ctx (isPartOf ctx name) value is
+                Just side ->
+                    [ side ++ "-field" ]
+
+                Nothing ->
+                    []
+    in
+    when bare ctx arg is
+        XRecord r ->
+            Array.mapAndFlatten part r.fields
+
+        XUpdate u ->
+            Array.mapAndFlatten (\f -> part f.value) u.fields
+
+        XData d ->
+            Array.mapAndFlatten part d.args
+
+        other ->
+            when grown ctx (isVar name) other is
+                Just side ->
+                    [ side ]
+
+                Nothing ->
+                    []
+
+
+mentions : String -> Expr -> Int
+mentions name expr =
+    if isVar name expr then
+        1
+
+    else
+        Array.foldl (\child sum -> sum + mentions name child) 0 (Reading.children expr)
+
+
+loops : (Expr -> Bool) -> Expr -> Bool
+loops again expr =
+    again expr || Array.any (loops again) (Reading.children expr)
+
+
+{-| How often a variable is read before going round again, but as an append's end. -}
+reads : (Expr -> Bool) -> String -> Expr -> Int
+reads again name expr =
+    if not (loops again expr) then
+        0
+
+    else
+        when expr is
+            XAt a ->
+                reads again name a.body
+
+            XLet l ->
+                used name l.value + reads again name l.body
+
+            XSwitch s ->
+                used name s.on + reads again name s.default + Array.foldl (\a sum -> sum + reads again name a.body) 0 s.arms
+
+            XStrCases s ->
+                used name s.on + reads again name s.default + Array.foldl (\a sum -> sum + reads again name a.body) 0 s.arms
+
+            XJoin j ->
+                reads again name j.rest + Array.foldl (\x sum -> sum + reads again name x.body) 0 j.joins
+
+            XJump j ->
+                Array.foldl (\a sum -> sum + used name a) 0 j.args
+
+            XBounce b ->
+                Array.foldl (\a sum -> sum + used name a) 0 b.args
+
+            _ ->
+                mentions name expr
+
+
+{-| Mentions but for being handed on, and for one at an append's end. -}
+used : String -> Expr -> Int
+used name expr =
+    when expr is
+        XVar _ ->
+            0
+
+        XAt a ->
+            used name a.body
+
+        XPrim p ->
+            if isAppend p.name then
+                Array.foldl (\a sum -> sum + used name a) 0 p.args
+
+            else
+                mentions name expr
+
+        _ ->
+            mentions name expr
+
+
+walk : Ctx -> Expr -> Acc -> Acc
+walk ctx expr acc =
+    let
+        say line inner =
+            { inner | lines = Array.pushLast line inner.lines }
+
+        jump again params args inner =
+            Array.map2 (\p a -> { p = p, a = a }) params args
+                |> Array.foldl
+                    (\x out ->
+                        Array.foldl
+                            (\kind o -> say (kind ++ " " ++ ctx.fn ++ " " ++ String.fromInt (again x.p)) o)
+                            out
+                            (growth ctx x.p x.a)
+                    )
+                    inner
+
+        lifted fun inner =
+            let
+                own =
+                    { ctx | fn = fun.name, lets = Dict.empty }
+
+                steps e =
+                    when e is
+                        XAt a ->
+                            steps a.body
+
+                        XLet l ->
+                            steps l.body
+
+                        XSwitch s ->
+                            Array.mapAndFlatten (\a -> steps a.body) s.arms ++ steps s.default
+
+                        _ ->
+                            Array.mapAndFlatten (\p -> growth own p.name e) fun.params
+            in
+            Array.foldl (\kind o -> say ("step-" ++ kind ++ " " ++ fun.name ++ " 0") o) inner (steps fun.body)
+                |> walk own fun.body
+
+        children scope inner =
+            Array.foldl (\child o -> walk scope child o) inner (Reading.children expr)
+    in
+    when expr is
+        XLet l ->
+            walk ctx l.value acc |> walk { ctx | lets = Dict.set l.name l.value ctx.lets } l.body
+
+        XJoin j ->
+            children { ctx | joins = Array.foldl (\x o -> Dict.set x.label { params = Array.map .name x.params, body = x.body } o) ctx.joins j.joins } acc
+
+        XJump j ->
+            (when Dict.get j.label ctx.joins is
+                Just to ->
+                    let
+                        again e =
+                            when e is
+                                XJump other ->
+                                    other.label == j.label
+
+                                _ ->
+                                    False
+                    in
+                    jump (\p -> reads again p to.body) to.params j.args acc
+
+                Nothing ->
+                    acc
+            )
+                |> children ctx
+
+        XBounce b ->
+            (when Dict.get b.group ctx.members |> Maybe.andThen (Array.get b.member) is
+                Just to ->
+                    let
+                        again e =
+                            when e is
+                                XBounce other ->
+                                    other.group == b.group
+
+                                _ ->
+                                    False
+                    in
+                    jump (\p -> reads again p to.body) (String.split "," to.name) b.args acc
+
+                Nothing ->
+                    acc
+            )
+                |> children ctx
+
+        XClosure c ->
+            lifted c.fun (Array.foldl (\a o -> walk ctx a o) acc c.captures)
+
+        XLetRec l ->
+            Array.foldl (\c o -> lifted c.fun (Array.foldl (\a i -> walk ctx a i) o c.captures)) (walk ctx l.body acc) l.closures
+
+        XPrim p ->
+            if isAppend p.name then
+                let
+                    self e =
+                        when e is
+                            XCallTop c ->
+                                c.fn == ctx.fn
+
+                            _ ->
+                                False
+
+                    counted =
+                        { acc | appends = acc.appends + 1 }
+                in
+                children ctx
+                    (when grown ctx self expr is
+                        Just side ->
+                            say ("rec-" ++ side ++ " " ++ ctx.fn ++ " 0") counted
+
+                        Nothing ->
+                            counted
+                    )
+
+            else
+                children ctx acc
+
+        _ ->
+            children ctx acc
+
+
+files : FileSystem.Permission -> Path -> Task String (Array Build.File)
+files fs directory =
+    FileSystem.listDirectory fs directory
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf Build.isCore
+                    |> Array.sort
+                    |> Array.map
+                        (\name ->
+                            FileSystem.readFile fs (Path.append (Path.fromPosixString name) directory)
+                                |> Task.mapError FileSystem.errorToString
+                                |> Task.map (\data -> { name = name, data = data })
+                        )
+                    |> Task.sequence
+            )

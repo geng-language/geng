@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The JVM backend against native and node (`docs/m6-jvm.md` §JV11).
 
-    ./bench/jvm/run.py [-f pattern] [--runs N]
+    ./bench/jvm/run.py [-f pattern] [--runs N] [--strings]
 
 Each program in `bench/jvm/run/` has an `answer`. It is built three ways with
 `--optimize`, all from the same front end, and each is run whole, from starting
@@ -9,6 +9,9 @@ the process to its end: what is printed is the best wall time of the runs, that
 run's processor time, over every thread, and its largest resident size. The
 answers must agree, and be the recorded one. The JVM gets a 2 GiB heap and its
 own defaults otherwise; its start and its warming up are in the time.
+
+`--strings` runs `bench/jvm/strings/run/` instead, on the JVM three times: with
+the runtime's `Str`, Java's own strings, and with each of the two beside it.
 """
 
 import argparse
@@ -25,7 +28,7 @@ import jvm  # noqa: E402
 import native  # noqa: E402
 import run  # noqa: E402
 
-native.PROGRAMS = Path(__file__).resolve().parent / "run"
+HERE = Path(__file__).resolve().parent
 jvm.WORK = REPO / ".harness-work" / "jvm-bench"
 
 
@@ -53,29 +56,38 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("-f", "--filter")
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--strings", action="store_true")
     args = parser.parse_args()
+    native.PROGRAMS = HERE / "strings" / "run" if args.strings else HERE / "run"
+    jvm.WORK = jvm.WORK / ("strings" if args.strings else "run")
     jvm.WORK.mkdir(parents=True, exist_ok=True)
     run.OPTIMIZE = False
     driver, java = jvm.build_driver(), jvm.java_home(None)
     run.OPTIMIZE = True
     runtime = jvm.build_runtime(java)
+    others = {n: jvm.build_runtime(java, f"runtime-{n}", HERE / "strings" / n / "Str.java") for n in ("rope", "buffer")} if args.strings else {}
     programs = native.collect(args.filter)
 
     def commands(p: native.Program) -> dict[str, list[str]] | str:
         path, said = jvm.build(driver, runtime, p)
         if path is None:
             return said
+        beside = {}
+        for name, classes in others.items():
+            beside[f"jvm {name}"] = path.with_name(f"{name}.jar")
+            jvm.jar(beside[f"jvm {name}"], [path.parent / "classes", classes])
         node = [str(run.devbox_bin() / "node"), "--stack-size=50000"]
         return {
             "native": [built("geng-c", p)],
             "node": [*node, built("geng-hs", p)],
             "jvm": [str(java / "bin/java"), "-Xmx2g", "-jar", str(path)],
+            **{name: [str(java / "bin/java"), "-Xmx2g", "-jar", str(at)] for name, at in beside.items()},
         }
 
     with ThreadPoolExecutor(3) as pool:
         ready = list(pool.map(commands, programs))
     wrong = 0
-    print(f"{'':8}{'':8}{'wall s':>8}{'cpu s':>8}{'MiB':>7}")
+    print(f"{'':9}{'':11}{'wall s':>8}{'cpu s':>8}{'MiB':>7}")
     for p, cmds in zip(programs, ready):
         if isinstance(cmds, str):
             print(p.name, cmds)
@@ -85,7 +97,7 @@ def main() -> int:
             best = min(measure(cmd) for _ in range(args.runs))
             ok = best[4] == 0 and best[3] == p.expected
             wrong += not ok
-            print(f"{p.name:8}{name:8}{best[0]:8.2f}{best[1]:8.2f}{best[2]:7}" + ("" if ok else f"  exited {best[4]} with {best[3]!r}, not {p.expected!r}"), flush=True)
+            print(f"{p.name:9}{name:11}{best[0]:8.2f}{best[1]:8.2f}{best[2]:7}" + ("" if ok else f"  exited {best[4]} with {best[3]!r}, not {p.expected!r}"), flush=True)
     return 1 if wrong else 0
 
 

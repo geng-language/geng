@@ -681,7 +681,7 @@ emit ctx want expr st =
                         Low.LString text ->
                             load (TObject object) on.slot other.st
                                 |> add (PushString text) 0 [ TObject "java/lang/String" ]
-                                |> add (Invoke { kind = Virtual, owner = object, name = "equals", desc = "(Ljava/lang/Object;)Z" }) 2 [ TInt ]
+                                |> add (Invoke { kind = Static, owner = "geng/Rt", name = "str_eq", desc = signature [ P, P ] "Z" }) 2 [ TInt ]
                                 |> branch 153 1 other.label
                                 |> emit ctx want a.body
                                 |> goto end.label
@@ -1778,6 +1778,13 @@ dictMethods name fields =
     ]
 
 
+{-| The signatures `geng/Fn` has itself, since the runtime calls closures at
+them: a closure of one has it whether or not the program calls it so. -}
+runtimeCalls : Array String
+runtimeCalls =
+    [ "ap_I4_I4", "ap_I4P_P" ]
+
+
 closureOf : Found -> Fun -> Class
 closureOf found f =
     let
@@ -1838,7 +1845,7 @@ closureOf found f =
         , code = Just (Array.length shapes)
         , fields = f.fun.captures
         , methods =
-            if Dict.member code found.calls then
+            if Dict.member code found.calls || Array.member code runtimeCalls then
                 [ direct, generic ]
 
             else
@@ -1926,7 +1933,7 @@ callClasses found =
       , interfaces = []
       , source = Nothing
       , fields = []
-      , methods = [ init, hold ] ++ Array.map slow (Dict.values found.calls)
+      , methods = [ init, hold ] ++ Array.map slow (Dict.values (Dict.keepIf (\code _ -> not (Array.member code runtimeCalls)) found.calls))
       }
     , { name = "geng/Pap"
       , super = "geng/Call"

@@ -1,0 +1,20 @@
+module Reads exposing (answer)
+
+{-| A string grown at its end whose last character is read each round. -}
+
+
+answer : Int
+answer =
+    grow 50000 0 "a"
+
+
+grow : Int -> Int -> String -> Int
+grow n seen acc =
+    if n == 0 then
+        seen + String.count acc
+
+    else if String.endsWith "a" acc then
+        grow (n - 1) (seen + 1) (acc ++ "b")
+
+    else
+        grow (n - 1) seen (acc ++ "a")

@@ -31,4 +31,9 @@ public abstract class Fn {
     System.arraycopy(args, 0, all, held.length, args.length);
     return all;
   }
+
+  // The signatures the runtime calls a closure at, which geng/Emit's runtimeCalls lists too.
+
+  public int ap_I4_I4(int a) { return (Integer) apply(this, new Object[] {a}); }
+  public Object ap_I4P_P(int a, Object b) { return apply(this, new Object[] {a, b}); }
 }

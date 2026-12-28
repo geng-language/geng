@@ -12698,9 +12698,13 @@ encoding for now.
       12 programs run on Java 21; in five benchmarks it is never slower than node.
 - [ ] **Step 2, the primitives** (§JV8), and first **which `String` and `Array`
       the JVM gets** (§JV11): a Java `String` copies on every append, which is
-      what stops the twelfth program, and a Java array on every slice.
-- [ ] **Why native's `fold` takes twice the JVM's time** (`bench/jvm/run.py`,
-      §JV11: 2.57 s against 1.34 s). Not looked at.
+      what stops the twelfth program, and a Java array on every slice. For
+      `String`, §JV12 measured a rope and recommends it: *Gilbert's to decide*.
+- [x] **`fold`'s memory on the JVM** (§JV12): the runtime boxed a callback's
+      arguments, half of what was allocated, and no longer does; the rest is how
+      large a heap Java starts with. It runs in 32 MB as fast.
+- [ ] **Why native's `fold` takes over twice the JVM's time** (`bench/jvm/run.py`,
+      §JV12: 2.48 s against 1.06 s). Not looked at.
 - [ ] **A library build's class names** (§JV4.1): Ghidra loads every extension
       in one class loader. Before step 6.
 - [ ] **The Android SDK's license**, Gilbert's to accept, before step 7.

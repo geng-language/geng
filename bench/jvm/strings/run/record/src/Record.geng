@@ -1,0 +1,14 @@
+module Record exposing (answer)
+
+{-| A string grown in a record a fold threads, as a printer has it. -}
+
+
+type alias Out =
+    { text : String, lines : Int }
+
+
+answer : Int
+answer =
+    Array.range 1 50000
+        |> Array.foldl (\n out -> { out | text = out.text ++ String.fromInt n ++ "\n", lines = out.lines + 1 }) { text = "", lines = 0 }
+        |> (\out -> String.count out.text + out.lines)

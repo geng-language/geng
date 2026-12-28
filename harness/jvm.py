@@ -85,11 +85,15 @@ def build_driver() -> Path:
     return project / "app"
 
 
-def build_runtime(java: Path) -> Path:
-    out = WORK / "runtime"
+def build_runtime(java: Path, name: str = "runtime", instead: Path | None = None) -> Path:
+    """The runtime's classes, with one source `instead` of its own of that name."""
+    out = WORK / name
+    sources = {f.name: f for f in sorted(PACKAGE.glob("runtime/geng/*.java"))}
+    if instead:
+        sources[instead.name] = instead
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    made = native.sh([str(java / "bin/javac"), "--release", "21", "-Xlint:all", "-Werror", "-d", str(out), *map(str, sorted(PACKAGE.glob("runtime/geng/*.java")))], out, dict(os.environ))
+    made = native.sh([str(java / "bin/javac"), "--release", "21", "-Xlint:all", "-Werror", "-d", str(out), *map(str, sources.values())], out, dict(os.environ))
     if made.returncode != 0:
         raise SystemExit("the runtime does not compile:\n" + made.stdout + made.stderr)
     return out

@@ -1,0 +1,31 @@
+module Small exposing (answer)
+
+{-| Many short strings, each a few appends, read once: what must not get slower. -}
+
+
+answer : Int
+answer =
+    rounds 5000000 0
+
+
+rounds : Int -> Int -> Int
+rounds n sum =
+    if n == 0 then
+        sum
+
+    else
+        rounds (n - 1) (sum + String.count (label n))
+
+
+label : Int -> String
+label n =
+    "<item id=\""
+        ++ String.fromInt n
+        ++ "\" class=\""
+        ++ (if modBy 2 n == 0 then
+                "even"
+
+            else
+                "odd"
+           )
+        ++ "\">"

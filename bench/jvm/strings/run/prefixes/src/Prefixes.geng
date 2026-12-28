@@ -1,0 +1,23 @@
+module Prefixes exposing (answer)
+
+{-| A million prefixes of one string, all alive: harness/native/full-reservation. -}
+
+
+answer : Int
+answer =
+    deep 1000000 ""
+
+
+deep : Int -> String -> Int
+deep n s =
+    if n <= 0 then
+        String.count s
+
+    else
+        modBy 7 (deep (n - 1) (s ++ "x"))
+            + (if String.isEmpty s then
+                1
+
+               else
+                0
+              )
