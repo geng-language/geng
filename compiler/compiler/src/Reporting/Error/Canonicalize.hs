@@ -109,6 +109,9 @@ data Error
     -- standard package (geng-lang @m4-lemmas.md@ §LM13, Dbee8).
     TrustedPromisesNothing A.Region Name.Name
   | TrustedOutsideStandard A.Region Name.Name
+  | -- | A @\@proofBudget(n)@ whose @n@ is out of range (geng-lang
+    -- @m4-lemmas.md@ §LM47): where, the value's name, @n@, and the most.
+    ProofBudgetOutOfRange A.Region Name.Name Integer Integer
   | -- | A @\@lemma@ that does not answer @{}@, one whose annotation refines
     -- nothing, and a refined type with no name outside a lemma's answer
     -- (geng-lang @m4-lemmas.md@ §LM20, Dbee19): the 'Bool' is whether it is
@@ -841,6 +844,17 @@ toReport source err =
               if inLemma
                 then "Only a lemma's answer may be written `({} where P)` with no name, since it is `{}` and nothing reads it. Name this one, as in `(n : Int where 0 <= n)`."
                 else "Only a lemma's answer may be written `({} where P)` with no name, and this is not a lemma's. Name it, as in `(r : Int where 0 <= r)`, or declare the function `@lemma` if it answers `{}`."
+          )
+    ProofBudgetOutOfRange region name n most ->
+      Report.Report "PROOF BUDGET OUT OF RANGE" region [] $
+        Code.toSnippet
+          source
+          region
+          Nothing
+          ( D.reflow $
+              "`" ++ Name.toChars name ++ "`'s `@proofBudget` gives " ++ show n ++ " Omega tests a question:",
+            D.reflow $
+              "A proof budget is at least 1 and at most " ++ show most ++ ", 32 times the checker's own. Past it, a question the checker cannot decide could keep a build searching for hours: a function of its own with the fact as a refinement is usually the better way to decide it."
           )
     TrustedOutsideStandard region name ->
       Report.Report "TRUSTED OUTSIDE THE STANDARD LIBRARY" region [] $

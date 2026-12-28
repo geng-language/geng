@@ -188,7 +188,8 @@ infer probed key captured =
                         kept established.kept established.queries established.wrapped
 
                     pruned =
-                        minimal probed.recording
+                        minimal probed.budget
+                            probed.recording
                             (let
                                 offered =
                                     candidates { probed | compared = Array.keepIf (\c -> Basics.not c.asked) probed.compared } key params captured
@@ -207,7 +208,7 @@ infer probed key captured =
                             |> Array.keepIf
                                 (\w ->
                                     Basics.not (Array.any (\c -> c.text == w.item.text) invariant.kept)
-                                        && (when F.valid (Array.map .formula invariant.kept) w.item.formula is
+                                        && (when F.validWithin probed.budget (Array.map .formula invariant.kept) w.item.formula is
                                                 F.Proved ->
                                                     False
 
@@ -260,8 +261,8 @@ keepWith test items queries =
 {-| `invariant` without each candidate the others still kept imply, tried in
 order, so `0 <= j` goes where `0 < j` stays. It says no less, only shorter.
 -}
-minimal : Bool -> Dict String {} -> Array Candidate -> { invariant : Array Candidate, queries : Array Query }
-minimal recording asked invariant =
+minimal : Int -> Bool -> Dict String {} -> Array Candidate -> { invariant : Array Candidate, queries : Array Query }
+minimal budget recording asked invariant =
     let
         -- what the body asks is tried first, so that of two candidates
         -- that say the same, the one the loop's own values offered stays
@@ -280,7 +281,7 @@ minimal recording asked invariant =
                     Array.map .formula others
 
                 tried =
-                    F.validCounted hypotheses c.formula
+                    F.validCountedWithin budget hypotheses c.formula
 
                 verdict =
                     tried.verdict

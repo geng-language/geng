@@ -467,7 +467,11 @@ data Module = Module
     -- | The values declared under @\@lemma@ (geng-lang @m4-lemmas.md@
     -- §LM20), held to a lemma's rules: lowering lists them in Core, and the
     -- refinement checker reports them as lemmas.
-    _lemmas :: Set.Set Name
+    _lemmas :: Set.Set Name,
+    -- | The values declared under @\@proofBudget(n)@ (geng-lang
+    -- @m4-lemmas.md@ §LM47, Dbee32): the most Omega tests one question of
+    -- each one's check may take, in range; lowering lists them in Core.
+    _proofBudgets :: Map.Map Name Int
   }
 
 -- | A fallback marked as meant (geng-lang @m4-refine-t1.md@ TO23): the

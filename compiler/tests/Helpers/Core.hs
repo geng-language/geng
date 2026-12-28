@@ -118,7 +118,8 @@ modul defs =
       Core._moduleMeant = [],
       Core._moduleCandidates = [],
       Core._moduleTrusted = [],
-      Core._moduleLemmas = []
+      Core._moduleLemmas = [],
+      Core._moduleProofBudgets = []
     }
 
 program :: [Core.Bind] -> Map ModuleName.Canonical Core.Module

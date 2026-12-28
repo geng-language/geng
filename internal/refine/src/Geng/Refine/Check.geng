@@ -211,7 +211,7 @@ renderProfile goals queries =
     in
     String.join "\n"
         ([ "The refinement checker's work, by definition (geng-lang m4-investigate.md I1)."
-         , "A test is one run of the Omega test; a question's budget is " ++ String.fromInt F.branchBudget ++ "."
+         , "A test is one run of the Omega test; a question's budget is " ++ String.fromInt F.branchBudget ++ ", or its definition's @proofBudget."
          , "Clauses and conflicts are the bit-blaster's and its SAT solver's, for a question with a bit operation between values the Omega test did not prove."
          , ""
          , "    tests   clauses conflicts questions  proved  refuted  undecided  definition"
@@ -931,7 +931,11 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
             }
 
         initial =
-            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = invariants, fallbacks = fallbacks, meantAt = meantAt, reasonWords = reasonWords }
+            measureNames m.name.package { blank | measureDefs = measureDefs, invariants = invariants, fallbacks = fallbacks, meantAt = meantAt, reasonWords = reasonWords, budgets = budgets }
+
+        -- each definition's `@proofBudget`, by name (`m4-lemmas.md` §LM47)
+        budgets =
+            Array.foldl (\b acc -> Dict.set b.name.name b.tests acc) Dict.empty m.proofBudgets
 
         meantAt =
             Array.foldl (\x acc -> Dict.set (spanKey x.span) (x.reason.home.module_ ++ "." ++ x.reason.name) acc) Dict.empty m.marks
@@ -962,10 +966,18 @@ checkModule { recording, everyModule, explain, fallbacks } { ctorDocs, globals, 
         blank =
             emptyState recording explain
 
+        -- each definition walked with its own budget (§LM47)
         walkAll c start first =
             Array.foldl
                 (\bind state ->
-                    definition c emptyEnv bind (start state)
+                    let
+                        started =
+                            start state
+
+                        walked =
+                            definition c emptyEnv bind { started | budget = Dict.get bind.binder.name budgets |> Maybe.withDefault F.branchBudget }
+                    in
+                    { walked | budget = F.branchBudget }
                 )
                 (start first)
                 defs

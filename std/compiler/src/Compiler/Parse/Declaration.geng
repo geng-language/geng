@@ -15,6 +15,7 @@ module Compiler.Parse.Declaration exposing
 import Compiler.Ast.Source as AST
 import Compiler.Parse.Context exposing (Context)
 import Compiler.Parse.Expression as Expr
+import Compiler.Parse.Number as Number
 import Compiler.Parse.Pattern as Pattern
 import Compiler.Parse.Space as Space
 import Compiler.Parse.String as String
@@ -65,6 +66,9 @@ type Error
     | CandidateNotOnValue
     | TrustedNotOnValue
     | LemmaNotOnValue
+    | ProofBudgetNotOnValue
+    | BudgetNotWhole
+    | NumberError Number.Error
     | AttributeNeedsFreshLine
     | AttributeAfterExtern String
     | CapabilityWithoutAnnotation
@@ -123,6 +127,15 @@ errorToString error =
 
         LemmaNotOnValue ->
             "Expected a value declaration with a type annotation, or '@trusted' and then one, after '@lemma'"
+
+        ProofBudgetNotOnValue ->
+            "Expected a value declaration with a type annotation, or '@candidate' or '@lemma' and then one, after '@proofBudget'"
+
+        BudgetNotWhole ->
+            "Expected a whole number of tests in '@proofBudget(...)'"
+
+        NumberError numberError ->
+            Number.errorToString numberError
 
         AttributeNeedsFreshLine ->
             "Expected the declaration on the line after this attribute"
@@ -398,6 +411,55 @@ declarationValueParser { docs, start, attribute } =
                 ]
                 |> Parser.map finish
 
+        -- `@proofBudget(n)` (geng-lang `m4-lemmas.md` §LM47) is on an
+        -- annotated value, perhaps after `@candidate` or `@lemma`: the rest
+        -- is read as though the attribute were not there, and the budget
+        -- kept on the value.
+        ProofBudget_ tests ->
+            let
+                budgeted nextAt d =
+                    when d.value is
+                        Value v ->
+                            when v.signature is
+                                Nothing ->
+                                    Parser.problem ProofBudgetNotOnValue
+
+                                Just _ ->
+                                    Parser.succeed
+                                        { docs = docs
+                                        , start = start
+                                        , value = Value { v | proofBudget = Just { tests = tests, nextAt = nextAt } }
+                                        }
+
+                        _ ->
+                            Parser.problem ProofBudgetNotOnValue
+            in
+            Parser.oneOf
+                [ Parser.succeed (\at next -> { at = at, next = next })
+                    |> Parser.keep Parser.getPosition
+                    |> Parser.keep attributeParser
+                    |> Parser.andThen
+                        (\after ->
+                            when after.next is
+                                NoAttribute ->
+                                    valueParser { capability = False, inline = False, measure = False, candidate = False, trusted = False, lemma = Nothing } after.at
+                                        |> Parser.map finish
+                                        |> Parser.andThen (budgeted after.at)
+
+                                Candidate_ ->
+                                    declarationValueParser { docs = docs, start = after.at, attribute = Candidate_ }
+                                        |> Parser.andThen (budgeted after.at)
+
+                                Lemma_ ->
+                                    declarationValueParser { docs = docs, start = after.at, attribute = Lemma_ }
+                                        |> Parser.andThen (budgeted after.at)
+
+                                _ ->
+                                    Parser.problem ProofBudgetNotOnValue
+                        )
+                , Parser.problem ProofBudgetNotOnValue
+                ]
+
         NoAttribute ->
             Parser.oneOf
                 [ typeParser []
@@ -422,6 +484,7 @@ valueParser attributes start =
                     , candidate = attributes.candidate
                     , trusted = attributes.trusted
                     , lemma = attributes.lemma
+                    , proofBudget = Nothing
                     , signature =
                         Maybe.map
                             (\t ->
@@ -459,6 +522,7 @@ type Attribute
     | Candidate_
     | Trusted_
     | Lemma_
+    | ProofBudget_ String
     | Affine_
     | Derive (Array (SourcePosition.Located String))
     | Prim_ (SourcePosition.Located String)
@@ -500,6 +564,9 @@ attributeParser =
 
                         "lemma" ->
                             Parser.map (\_ -> Lemma_) bareAttributeEndParser
+
+                        "proofBudget" ->
+                            Parser.map ProofBudget_ (attributeArgsParser budgetParser)
 
                         "extern" ->
                             Parser.map Extern_ (attributeArgsParser (externArgsParser (attributeAt name) False))
@@ -572,6 +639,28 @@ primNameParser : Parser Context Error (SourcePosition.Located String)
 primNameParser =
     Parser.succeed identity
         |> Parser.keep (SourcePosition.parser (Parser.mapError StringError String.string))
+        |> Parser.skip spaceParser
+        |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
+
+
+{-| A proof budget's tests, a whole number as written, then the closing paren,
+as `primNameParser` ends on one (geng-lang `m4-lemmas.md` §LM47).
+-}
+budgetParser : Parser Context Error String
+budgetParser =
+    Parser.mapError NumberError Number.zeroOrHigher
+        |> Parser.andThen
+            (\outcome ->
+                when outcome is
+                    Number.Integer { text } ->
+                        Parser.succeed text
+
+                    Number.Hex { text } ->
+                        Parser.succeed text
+
+                    Number.FloatingPoint _ ->
+                        Parser.problem BudgetNotWhole
+            )
         |> Parser.skip spaceParser
         |> Parser.skip (Parser.chompChar ')' (ExpectedChar ')'))
 

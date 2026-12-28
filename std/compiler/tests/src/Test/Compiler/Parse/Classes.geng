@@ -425,6 +425,103 @@ suites =
                             = Empty
                         """
                 ]
+            , group "@proofBudget (geng-lang m4-lemmas.md §LM47)"
+                [ pure "on an annotated value, its tests as written" <| \_ ->
+                    """
+                    @proofBudget(8192)
+                    half : (n : Int where 0 <= n) -> (r : Int where r <= n)
+                    half n =
+                        n // 2
+                    """
+                        |> Run.run PD.parser Context.empty
+                        |> Result.map
+                            (\decl ->
+                                when decl.value is
+                                    PD.Value v ->
+                                        Just { tests = Maybe.map .tests v.proofBudget, nextRow = Maybe.map (\b -> b.nextAt.row) v.proofBudget, start = decl.start.row }
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Expect.equal (Ok (Just { tests = Just "8192", nextRow = Just 2, start = 1 }))
+                , pure "then `@lemma`, kept with the lemma" <| \_ ->
+                    """
+                    @proofBudget(0x1000)
+                    @lemma
+                    zeroBelow : (n : Int where 0 < n) -> ({} where 0 <= n)
+                    zeroBelow n =
+                        {}
+                    """
+                        |> Run.run PD.parser Context.empty
+                        |> Result.map
+                            (\decl ->
+                                when decl.value is
+                                    PD.Value v ->
+                                        Just { tests = Maybe.map .tests v.proofBudget, lemma = v.lemma /= Nothing }
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Expect.equal (Ok (Just { tests = Just "0x1000", lemma = True }))
+                , pure "then `@candidate`, kept with the candidate" <| \_ ->
+                    """
+                    @proofBudget(4096)
+                    @candidate
+                    half : (n : Int where 0 <= n) -> (r : Int where r <= n)
+                    half n =
+                        n // 2
+                    """
+                        |> Run.run PD.parser Context.empty
+                        |> Result.map
+                            (\decl ->
+                                when decl.value is
+                                    PD.Value v ->
+                                        Just { tests = Maybe.map .tests v.proofBudget, candidate = v.candidate }
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Expect.equal (Ok (Just { tests = Just "4096", candidate = True }))
+                , pure "a fraction is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @proofBudget(1.5)
+                        half : Int -> Int
+                        half n =
+                            n // 2
+                        """
+                , pure "with no number is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @proofBudget
+                        half : Int -> Int
+                        half n =
+                            n // 2
+                        """
+                , pure "on a value without an annotation is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @proofBudget(4096)
+                        half n =
+                            n // 2
+                        """
+                , pure "then `@measure` is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @proofBudget(4096)
+                        @measure
+                        size : Int -> Int
+                        size n =
+                            n
+                        """
+                , pure "on a custom type is refused" <| \_ ->
+                    expectRefused
+                        """
+                        @proofBudget(4096)
+                        type Shape
+                            = Empty
+                        """
+                ]
             , group "@derive"
                 [ pure "on a custom type" <| \_ ->
                     expectDecl

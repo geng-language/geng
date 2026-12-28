@@ -33,6 +33,7 @@ module Core.AST
   ( -- * Modules
     Module (..),
     Meant (..),
+    ProofBudget (..),
     DataDecl (..),
     Alias (..),
     FieldElement (..),
@@ -524,7 +525,19 @@ data Module = Module
     -- | The bindings declared @\@lemma@, sorted by name (geng-lang
     -- @m4-lemmas.md@ §LM20): the refinement checker reports them as lemmas
     -- and refuses a call of one whose answer is read. No pass needs them.
-    _moduleLemmas :: ![QualName]
+    _moduleLemmas :: ![QualName],
+    -- | The bindings declared @\@proofBudget(n)@, sorted by name (geng-lang
+    -- @m4-lemmas.md@ §LM47, Dbee32): the refinement checker gives each
+    -- question of one's check at most @n@ Omega tests. No pass needs them.
+    _moduleProofBudgets :: ![ProofBudget]
+  }
+  deriving (Eq, Show)
+
+-- | A binding's proof budget (§LM47): the most Omega tests one question of
+-- its check may take, from 1 to 65536.
+data ProofBudget = ProofBudget
+  { _budgetName :: !QualName,
+    _budgetTests :: !Word32
   }
   deriving (Eq, Show)
 

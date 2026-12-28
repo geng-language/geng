@@ -1523,12 +1523,14 @@ and I could not decide whether it holds here:
             ^^^^^^^^^
 ...
 
-The facts here need more cases than I try for one goal (1024). A test of the
-values it is about just before it, or a function of its own with the fact as a
-refinement, makes it one I can decide.
+I cannot decide it: the facts here need more cases than I try for one question
+(2048 tests). A test of the values it is about just before it, or a function of
+its own with the fact as a refinement, can settle it. Failing those,
+`@proofBudget` above the definition gives each of its questions more tests, up
+to 65536.
 ```
 
-The other limits say which they are, after "I cannot decide it:". Finding
+The other limits say which they are, after "I cannot decide it:" too. Finding
 whole numbers that fit the facts can need more cases than the checker
 tries for one bound (4096), or more work than it does for one question: a
 mask of bits shifted and masked again can be that. The bits of the values
@@ -1593,6 +1595,27 @@ not followed. A false promise is a hole in every program that relies on
 it, so a trusted value must refine something, and only the standard
 library may write one.
 
+### More tests for one definition: `@proofBudget`
+
+Each question the checker asks of a definition takes at most 2,048 Omega
+tests, one run of the solver each, and one that needs more is undecided.
+Facts that split into cases, each `if` or `when` a value went through,
+double the tests a question can need, so eight values each made by an `if`
+can be past it. `@proofBudget(n)` before an annotated value gives each of
+its questions `n` tests instead, from 1 to 65536; before `@candidate` or
+`@lemma`, the candidate's or the lemma's:
+
+```geng
+@proofBudget(4096)
+clampedSum : Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> (r : Int where r >= 0)
+```
+
+Try the other ways first: a test of the values just before the question,
+or a function of its own whose refinement is the fact, makes the question
+smaller, where a budget only lets it take longer. `GENG_REFINE_PROFILE`
+says what each definition's questions took. A budget covers the whole
+definition, its loops' invariants and the functions in its `let` with it.
+
 ### The report as JSON, for tools
 
 `GENG_REFINE_JSON=<file>` has `geng make` write every goal it checked,
@@ -1618,8 +1641,9 @@ group first, each with its places: ninety errors are often five causes.
 When the check is slow, `GENG_REFINE_PROFILE` names a file for its work by
 definition, the questions each put to the solver and the Omega tests they
 took, most first, and the costliest questions. A test is one run of the
-solver; a question may take 1,024 before it is undecided. These are
-counts, not seconds, so two builds compare exactly.
+solver; a question may take 2,048 before it is undecided, or what its
+definition's `@proofBudget` gives. These are counts, not seconds, so two
+builds compare exactly.
 
 When an error says "I know nothing here that bears on it" where you
 expected a fact, `GENG_REFINE_EXPLAIN=1` has each error name the values in

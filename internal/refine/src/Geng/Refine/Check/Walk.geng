@@ -33,6 +33,7 @@ import Geng.Refine.Check.Walk.Call exposing (leaf)
 import Geng.Refine.Check.Walk.Case exposing (evalCase)
 import Geng.Refine.Check.Walk.Let exposing (letBind, letLoops, recursiveValue)
 import Geng.Refine.Check.Walk.Read exposing (argumentElements, argumentFacts, argumentMembers, owe)
+import Geng.Refine.Formula as F
 import Geng.Refine.Goal exposing (About(..), Outcome(..))
 
 
@@ -47,6 +48,8 @@ emptyEnv =
 emptyState : Bool -> Bool -> State
 emptyState recording explaining =
     { fresh = 0
+    , budget = F.branchBudget
+    , budgets = Dict.empty
     , goals = []
     , known = []
     , knownIndex = { upTo = 0, parts = emptyPartIndex }

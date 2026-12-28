@@ -1496,6 +1496,11 @@ When the state is recording, the question is kept as a `Query` of `kind`.
 solve : String -> String -> { p | hypotheses : Array Formula, atoms : Array String, sums : Array String } -> Formula -> State -> { outcome : Outcome, model : Maybe Lin.Model, state : State }
 solve kind definitionName problem goal state =
     let
+        -- the definition's `@proofBudget`, or the one being walked's
+        -- (`m4-lemmas.md` §LM47)
+        budget =
+            Dict.get definitionName state.budgets |> Maybe.withDefault state.budget
+
         bounds =
             atomBounds problem.atoms
 
@@ -1503,7 +1508,7 @@ solve kind definitionName problem goal state =
             distinct (problem.hypotheses ++ bounds)
 
         firstTry =
-            F.validCounted first goal
+            F.validCountedWithin budget first goal
 
         firstVerdict =
             firstTry.verdict
@@ -1519,7 +1524,7 @@ solve kind definitionName problem goal state =
                     -- an obligation's, and the range of a sum a loop's
                     -- inferred invariant reads (§WR100)
                     if kind == "obligation" || kind == "range" then
-                        productBounds first (Array.keepIf isProduct (F.atoms goal)) (Array.keepIf isProduct problem.atoms)
+                        productBoundsWithin budget first (Array.keepIf isProduct (F.atoms goal)) (Array.keepIf isProduct problem.atoms)
 
                     else
                         { bounds = [], asked = [] }
@@ -1532,7 +1537,7 @@ solve kind definitionName problem goal state =
                 { verdict = firstVerdict, tests = 0 }
 
             else
-                F.validCounted withBounds goal
+                F.validCountedWithin budget withBounds goal
 
         -- a product one of whose factors the hypotheses fix to one value is
         -- that value times the other (`m4-lemmas.md` §LM25): after `n == 0`,
@@ -1547,7 +1552,7 @@ solve kind definitionName problem goal state =
                     else
                         let
                             found =
-                                fixedFactors withBounds model problem.atoms
+                                fixedFactors budget withBounds model problem.atoms
                         in
                         if Array.isEmpty found.facts then
                             { verdict = secondTry.verdict, tests = found.tests, hypotheses = withBounds, asked = found.asked }
@@ -1555,7 +1560,7 @@ solve kind definitionName problem goal state =
                         else
                             let
                                 again =
-                                    F.validCounted (withBounds ++ found.facts) goal
+                                    F.validCountedWithin budget (withBounds ++ found.facts) goal
                             in
                             { verdict = again.verdict, tests = found.tests + again.tests, hypotheses = withBounds ++ found.facts, asked = found.asked }
 
@@ -1582,7 +1587,7 @@ solve kind definitionName problem goal state =
                     else
                         let
                             again =
-                                F.validCounted (hypotheses ++ pinProducts model problem.atoms) goal
+                                F.validCountedWithin budget (hypotheses ++ pinProducts model problem.atoms) goal
 
                             -- pins from a model whose products are not
                             -- its factors' contradict one another where a
@@ -1593,7 +1598,7 @@ solve kind definitionName problem goal state =
                             -- exact, and a model is one of the integers
                             -- (§WR65)
                             linear _ =
-                                F.validCounted (hypotheses ++ linearProducts model problem.atoms) goal
+                                F.validCountedWithin budget (hypotheses ++ linearProducts model problem.atoms) goal
                         in
                         when again.verdict is
                             F.Refuted m ->
@@ -1636,7 +1641,7 @@ solve kind definitionName problem goal state =
                     else
                         let
                             again =
-                                F.validCounted (hs ++ lemmas) goal
+                                F.validCountedWithin budget (hs ++ lemmas) goal
                         in
                         powRounds (n - 1) (hs ++ lemmas) { verdict = again.verdict, tests = at.tests + again.tests }
 
@@ -1686,7 +1691,7 @@ solve kind definitionName problem goal state =
         nearest =
             when decided is
                 F.Undecided cause ->
-                    nearer cause powPinned.hypotheses goal
+                    nearerWithin budget cause powPinned.hypotheses goal
 
                 _ ->
                     { verdict = decided, tests = 0 }
@@ -1789,7 +1794,7 @@ solve kind definitionName problem goal state =
                             |> Refuted
 
                 F.Undecided cause ->
-                    Undecided (undecidedReason cause)
+                    Undecided (undecidedReason budget cause)
     in
     { outcome = outcome
     , model =
@@ -1817,7 +1822,14 @@ products are bounded (`solve`), and the problem's others its factors may
 be: a bound is what its range needs, and nothing else does.
 -}
 productBounds : Array Formula -> Array String -> Array String -> Bounded
-productBounds given goalProducts problemProducts =
+productBounds =
+    productBoundsWithin F.branchBudget
+
+
+{-| `productBounds` with at most `budget` Omega tests a question (geng-lang
+`m4-lemmas.md` §LM47). -}
+productBoundsWithin : Int -> Array Formula -> Array String -> Array String -> Bounded
+productBoundsWithin budget given goalProducts problemProducts =
     let
         -- a factor that is a product's value, `bpl = f.mcusX * c.h` in
         -- `bpl * f.mcusY`, or a product itself, in `(by * mcusX) * h`, is
@@ -1834,7 +1846,7 @@ productBounds given goalProducts problemProducts =
             else
                 let
                     found =
-                        Array.map (\a -> { atom = a, bound = boundsWith hs [ a ] }) left
+                        Array.map (\a -> { atom = a, bound = boundsWith budget hs [ a ] }) left
 
                     askedNow =
                         asked ++ Array.mapAndFlatten (\x -> x.bound.asked) found
@@ -1852,7 +1864,7 @@ productBounds given goalProducts problemProducts =
             passes 3 given inner []
 
         outer =
-            boundsWith withInner.hs goalProducts
+            boundsWith budget withInner.hs goalProducts
     in
     { bounds = Array.dropFirst (Array.length given) withInner.hs ++ outer.bounds
     , asked = withInner.asked ++ outer.asked
@@ -1871,8 +1883,8 @@ type alias Bounded =
 
 {-| The bounds `productBounds` finds for `atoms`, each product's from its
 factors' under `hypotheses`. -}
-boundsWith : Array Formula -> Array String -> Bounded
-boundsWith hypotheses atoms =
+boundsWith : Int -> Array Formula -> Array String -> Bounded
+boundsWith budget hypotheses atoms =
     let
         power k =
             BigInt.fromInt 2 |> BigInt.powBy k
@@ -1886,7 +1898,7 @@ boundsWith hypotheses atoms =
                     F.all (within x (power k))
 
                 tried =
-                    F.validCounted hypotheses goal
+                    F.validCountedWithin budget hypotheses goal
             in
             { holds =
                 when tried.verdict is
@@ -2254,8 +2266,8 @@ solver's tests for the questions it asked, one for each such factor, and
 the questions, which a recording state keeps as `fixed` queries for the
 oracle to hold.
 -}
-fixedFactors : Array Formula -> Lin.Model -> Array String -> { facts : Array Formula, tests : Int, asked : Array { hypotheses : Array Formula, goal : Formula, verdict : F.Verdict, tests : Int } }
-fixedFactors hypotheses model atoms =
+fixedFactors : Int -> Array Formula -> Lin.Model -> Array String -> { facts : Array Formula, tests : Int, asked : Array { hypotheses : Array Formula, goal : Formula, verdict : F.Verdict, tests : Int } }
+fixedFactors budget hypotheses model atoms =
     let
         at a =
             Dict.get a model |> Maybe.withDefault BigInt.zero
@@ -2270,7 +2282,7 @@ fixedFactors hypotheses model atoms =
                         F.eq (Lin.variable factor) (Lin.constant (at factor))
 
                     tried =
-                        F.validCounted hypotheses question
+                        F.validCountedWithin budget hypotheses question
 
                     asked =
                         Array.pushLast { hypotheses = hypotheses, goal = question, verdict = tried.verdict, tests = tried.tests } acc.asked
@@ -2466,7 +2478,13 @@ them `or`s, past the budget together; Z3 proves it from the nearest 7, and
 every hypothesis over the atoms two rings out takes in all 21.
 -}
 nearer : Omega.Cause -> Array Formula -> Formula -> { verdict : F.Verdict, tests : Int }
-nearer cause hypotheses goal =
+nearer =
+    nearerWithin F.branchBudget
+
+
+{-| `nearer` with at most `budget` Omega tests a question (§LM47). -}
+nearerWithin : Int -> Omega.Cause -> Array Formula -> Formula -> { verdict : F.Verdict, tests : Int }
+nearerWithin budget cause hypotheses goal =
     let
         withAtoms =
             Array.indexedMap (\i h -> { index = i, formula = h, atoms = F.atoms h, splits = F.splits h }) hypotheses
@@ -2546,7 +2564,7 @@ nearer cause hypotheses goal =
         ask size tests =
             let
                 asked =
-                    F.validCounted (plain ++ Array.reverse (Array.takeFirst size nearestFirst)) goal
+                    F.validCountedWithin budget (plain ++ Array.reverse (Array.takeFirst size nearestFirst)) goal
             in
             when asked.verdict is
                 F.Proved ->
@@ -2563,19 +2581,23 @@ nearer cause hypotheses goal =
 
 
 {-| An undecided goal's reason, as `Geng.Refine.Error` words it after "I
-cannot decide it: ", or "" for the tests one decision makes, which it words
-with `Geng.Refine.Formula.branchBudget` (geng-lang `m4-refine-wrap.md`
-§WR72).
+cannot decide it: " (geng-lang `m4-refine-wrap.md` §WR72): for the tests one
+question takes, with its definition's budget and how to give it more
+(`m4-lemmas.md` §LM47).
 -}
-undecidedReason : Omega.Cause -> String
-undecidedReason cause =
+undecidedReason : Int -> Omega.Cause -> String
+undecidedReason budget cause =
     let
         settle =
             ". A test of the values it is about just before it, or a function of its own with the fact as a refinement, can settle it"
     in
     when cause is
         Omega.Splits ->
-            ""
+            "the facts here need more cases than I try for one question ("
+                ++ String.fromInt budget
+                ++ " tests)"
+                ++ settle
+                ++ ". Failing those, `@proofBudget` above the definition gives each of its questions more tests, up to 65536"
 
         Omega.Splinters ->
             "finding whole numbers that fit the facts here needs more cases than I try for one bound (" ++ String.fromInt Omega.splinterBudget ++ ")" ++ settle
@@ -2669,7 +2691,7 @@ unreachableHere env state =
             String.startsWith "inferred for the loop " f.origin
 
         contradictory fs =
-            when F.satisfiable (Array.map .formula fs) is
+            when F.satisfiableWithin state.budget (Array.map .formula fs) is
                 Unsat ->
                     True
 
@@ -2947,7 +2969,7 @@ overflowOf state problem l =
                             f.left /= f.right && Basics.not (Array.any (\a -> Array.member a lefts) (madeOf 0 f.right))
 
                         wraps box =
-                            when F.valid hypotheses (F.not (F.all box)) is
+                            when F.validWithin state.budget hypotheses (F.not (F.all box)) is
                                 F.Refuted model ->
                                     let
                                         full =
@@ -3079,7 +3101,7 @@ overflowOf state problem l =
                                     )
 
                         allowed leaf v =
-                            when F.valid hypotheses (F.not (F.eq (Lin.variable leaf) (Lin.constant v))) is
+                            when F.validWithin state.budget hypotheses (F.not (F.eq (Lin.variable leaf) (Lin.constant v))) is
                                 F.Refuted model ->
                                     let
                                         repaired =

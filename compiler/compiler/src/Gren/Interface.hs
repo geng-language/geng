@@ -108,7 +108,7 @@ data Binop = Binop
 -- FROM MODULE
 
 fromModule :: Pkg.Name -> Map.Map ModuleName.Raw Interface -> Can.Module -> Map.Map Name.Name Can.Annotation -> Interface
-fromModule home imports modul@(Can.Module _ exports _ _ unions aliases classes instances binops _ capabilities _ _ _ measures _ _ _ _ _ _) annotations =
+fromModule home imports modul@(Can.Module _ exports _ _ unions aliases classes instances binops _ capabilities _ _ _ measures _ _ _ _ _ _ _) annotations =
   Interface
     { _home = home,
       _values = restrict exports annotations,

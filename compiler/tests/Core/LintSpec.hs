@@ -213,7 +213,8 @@ modul defs =
       Core._moduleMeant = [],
       Core._moduleCandidates = [],
       Core._moduleTrusted = [],
-      Core._moduleLemmas = []
+      Core._moduleLemmas = [],
+      Core._moduleProofBudgets = []
     }
 
 -- | The writers and the reader of "a read after a write in place", before

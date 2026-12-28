@@ -152,6 +152,7 @@ shiftValue delta value =
         -- A lemma's `@trusted` has a row of its own (geng-lang
         -- `m4-lemmas.md` §LM20, Dbee18), so it moves as the rest do.
         , lemma = Maybe.map (\l -> { trustedAt = Maybe.map (shiftPosition delta) l.trustedAt }) value.lemma
+        , proofBudget = Maybe.map (\b -> { tests = b.tests, nextAt = shiftPosition delta b.nextAt }) value.proofBudget
         , signature = Maybe.map (shiftSignature delta) value.signature
         , args = Array.map (shiftPattern delta) value.args
         , body = shiftExpression delta value.body

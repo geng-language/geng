@@ -60,6 +60,7 @@ moduleToBuilder opts m =
       section "candidates" (map qual (_moduleCandidates m)),
       section "trusted" (map qual (_moduleTrusted m)),
       section "lemmas" (map qual (_moduleLemmas m)),
+      section "proof budgets" (map (\(ProofBudget q n) -> qual q <> " " <> B.word32Dec n) (_moduleProofBudgets m)),
       section "meant" (map (\(Meant reason s) -> qual reason <> " at " <> span_ s) (_moduleMeant m)),
       section "aliases" (map (alias opts) (_moduleAliases m)),
       section "files" (map fileEntry (Map.toList (_moduleFiles m))),

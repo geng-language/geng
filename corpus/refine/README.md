@@ -45,6 +45,11 @@ answer is written `({} where P)`, proved by induction, a function proved
 with it called as a fact, and its answer read and the lemma passed as a
 value, both refused.
 
+`proof-budget/` is `@proofBudget`'s case (`docs/m4-lemmas.md` §LM47): a sum
+of values each an `if` of 0 or 1, at least 0 case by case, proved for seven
+within the checker's budget, undecided for eight, the error naming the
+budget, and proved for eight under `@proofBudget(4096)`.
+
 `measure-arithmetic/` holds a measure's arithmetic owed at a call of it
 (`docs/m4-lemmas.md` §LM22): a sum in the body of `sides`, and of `twice`
 called without a lemma, each refused at the call that unfolds it and named

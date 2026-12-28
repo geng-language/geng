@@ -111,6 +111,8 @@ lower platform annotations types coreTypes elaboration modul =
           Core._moduleCandidates = map (Core.QualName home) (Set.toAscList (Can._candidates modul)),
           Core._moduleTrusted = map (Core.QualName home) (Set.toAscList (Can._trusted modul)),
           Core._moduleLemmas = map (Core.QualName home) (Set.toAscList (Can._lemmas modul)),
+          Core._moduleProofBudgets =
+            [Core.ProofBudget (Core.QualName home name) (fromIntegral n) | (name, n) <- Map.toAscList (Can._proofBudgets modul)],
           Core._moduleMeant =
             [ Core.Meant (Core.QualName reasonHome reason) (Expr.span env region)
             | Can.Meant region reasonHome _ reason <- Can._meant modul

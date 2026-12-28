@@ -673,6 +673,7 @@ WIDE_SOURCE = [
     "(m : { items : Array Item, index : Int } where",  # refinements: Move
     ", pc : Int where 0 <= pc && pc < Builder.length memory",  # refinements: Machine
     "= Path { bytes : Bytes, sep : Int where",  # refinements: Path
+    "clampedSum : Int -> Int -> Int -> Int -> Int -> Int -> Int -> Int -> (r : Int",  # refinements: @proofBudget
     '"codeberg.org/someone/toml" = { git =',  # packages: an inline table
 ]
 

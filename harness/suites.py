@@ -275,11 +275,14 @@ SUITES = [
     # name on its answer, then `@trusted`, and refused before another
     # attribute and on a custom type. 561 since §LM24: a measure's call of
     # several arguments in a predicate, and one that ends before a `-`. 562
-    # since §LM29: another module's, qualified.
+    # since §LM29: another module's, qualified. 570 since §LM47:
+    # `@proofBudget(n)` on an annotated value, then `@lemma`, then
+    # `@candidate`, and refused as a fraction, with no number, without an
+    # annotation, before `@measure` and on a custom type.
     Suite(
         "compiler",
         "std/compiler/tests",
-        [Run("Main", {"passed": 562, "failed": 0})],
+        [Run("Main", {"passed": 570, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -349,8 +352,8 @@ SUITES = [
     # step 4, an append's being `Bytes` or not, two; 351 with step 5, `get`'s
     # answer, five; 352 with §LM45, ors a failure does not depend on split
     # once, one; 353 with §LM46, an or a choice cut down failing by that
-    # choice, one.
-    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 353, "failed": 0})], beam=True, native=True),
+    # choice, one; 357 with §LM47, a definition's own budget, four.
+    Suite("refine", "internal/refine/tests", [Run("Main", {"passed": 357, "failed": 0})], beam=True, native=True),
     # The ownership checker's table of primitives held to Geng.Core.Prim
     # both ways (review-2026-11-21 O3, m4-own.md §OW43).
     Suite("own", "internal/own/tests", [Run("Main", {"passed": 1, "failed": 0})]),
@@ -572,8 +575,9 @@ SUITES = [
         # syntax.md Dnene139: `NegativePatterns/`. 406 since releasing.md
         # §RL22.26 (Dgmk100): `PatternsAndLiterals/RawControlCharacters`. 407
         # since m4-lemmas.md §LM13: `Attributes/TrustedAttribute`. 408 since
-        # §LM20: `Attributes/LemmaAttribute`.
-        [Run("Main", {"passed": 408, "failed": 0})],
+        # §LM20: `Attributes/LemmaAttribute`. 409 since §LM47:
+        # `Attributes/ProofBudgetAttribute`.
+        [Run("Main", {"passed": 409, "failed": 0})],
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`

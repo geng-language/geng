@@ -1104,6 +1104,19 @@ moduleBodyP =
     if List.sort lemmas /= lemmas || length (List.nub lemmas) /= length lemmas
       then failAt lemmasAt "lemmas is not sorted by name, or names one binding twice"
       else pure ()
+    budgetsAt <- offset
+    budgets <- rep "proof_budgets" 25 proofBudgetP
+    let budgeted = map _budgetName budgets
+    case [q | q@(QualName home n) <- budgeted, home /= name || not (Set.member n bound)] of
+      [] -> pure ()
+      QualName home n : _ ->
+        failAt budgetsAt ("proof_budgets names " ++ Name.toChars (ModuleName._module home) ++ "." ++ Name.toChars n ++ ", which is not a binding of this module")
+    if List.sort budgeted /= budgeted || length (List.nub budgeted) /= length budgeted
+      then failAt budgetsAt "proof_budgets is not sorted by name, or names one binding twice"
+      else pure ()
+    case [n | ProofBudget _ n <- budgets, n < 1 || n > 65536] of
+      [] -> pure ()
+      n : _ -> failAt budgetsAt ("proof_budgets gives " ++ show n ++ " tests, and a budget is from 1 to 65536")
     pure
       Module
         { _moduleName = name,
@@ -1124,11 +1137,22 @@ moduleBodyP =
           _moduleMeant = meant,
           _moduleCandidates = candidates,
           _moduleTrusted = trusted,
-          _moduleLemmas = lemmas
+          _moduleLemmas = lemmas,
+          _moduleProofBudgets = budgets
         }
 
 -- | A @meant@ mark (geng-lang @m4-refine-t1.md@ TO23): its reason and its
 -- span.
+-- | A proof budget (geng-lang @m4-lemmas.md@ §LM47): its binding and its
+-- tests.
+proofBudgetP :: P ProofBudget
+proofBudgetP =
+  message "ProofBudget" 2 $
+    do
+      q <- qual "name" 1
+      n <- u32 "tests" 2
+      pure (ProofBudget q n)
+
 meantP :: P Meant
 meantP =
   message "Meant" 6 $

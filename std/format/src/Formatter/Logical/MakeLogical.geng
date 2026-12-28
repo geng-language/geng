@@ -572,7 +572,7 @@ processExternDecl modDecl root =
                 -- directly under the annotation.
                 when extern.definition is
                     Just def ->
-                        processFunctionBody { name = def.name, capability = False, inline = False, measure = False, candidate = False, trusted = False, lemma = Nothing, signature = Nothing, args = def.args, body = def.body } withSignature
+                        processFunctionBody { name = def.name, capability = False, inline = False, measure = False, candidate = False, trusted = False, lemma = Nothing, proofBudget = Nothing, signature = Nothing, args = def.args, body = def.body } withSignature
 
                     Nothing ->
                         Ok withSignature
@@ -1098,36 +1098,49 @@ processFunctionDoc maybeLocString root =
 (geng-lang `m4-refine-t1.md` TO14), `@candidate` (`m4-refine-wrap.md`
 §WR11), `@trusted` (`m4-lemmas.md` §LM13) or `@lemma` (§LM20) attribute is,
 and which it is, if it has one, each a row of its own: a lemma's `@trusted`
-after it is a second (Dbee18). The declaration's `start` is after its doc
-comment and before the attribute, so it is the `@`.
+after it is a second (Dbee18), and a `@proofBudget(n)` before the rest a first
+(§LM47), written with `n` as it was. The declaration's `start` is after its
+doc comment and before the attribute, so it is the `@`.
 -}
 attributeOf : Src.ModuleDeclaration Src.Value -> Array { at : Position, text : String }
 attributeOf modDecl =
-    if modDecl.value.value.capability then
-        [ { at = modDecl.start, text = "@capability" } ]
+    when modDecl.value.value.proofBudget is
+        Just { tests, nextAt } ->
+            Array.pushFirst { at = modDecl.start, text = "@proofBudget(" ++ tests ++ ")" } (attributesAt nextAt modDecl.value.value)
 
-    else if modDecl.value.value.inline then
-        [ { at = modDecl.start, text = "@inline" } ]
+        Nothing ->
+            attributesAt modDecl.start modDecl.value.value
 
-    else if modDecl.value.value.measure then
-        [ { at = modDecl.start, text = "@measure" } ]
 
-    else if modDecl.value.value.candidate then
-        [ { at = modDecl.start, text = "@candidate" } ]
+{-| The rows of a value's attributes after any `@proofBudget`, the first at
+`start`. -}
+attributesAt : Position -> Src.Value -> Array { at : Position, text : String }
+attributesAt start value =
+    if value.capability then
+        [ { at = start, text = "@capability" } ]
+
+    else if value.inline then
+        [ { at = start, text = "@inline" } ]
+
+    else if value.measure then
+        [ { at = start, text = "@measure" } ]
+
+    else if value.candidate then
+        [ { at = start, text = "@candidate" } ]
 
     else
-        when modDecl.value.value.lemma is
+        when value.lemma is
             Just { trustedAt } ->
                 when trustedAt is
                     Just at ->
-                        [ { at = modDecl.start, text = "@lemma" }, { at = at, text = "@trusted" } ]
+                        [ { at = start, text = "@lemma" }, { at = at, text = "@trusted" } ]
 
                     Nothing ->
-                        [ { at = modDecl.start, text = "@lemma" } ]
+                        [ { at = start, text = "@lemma" } ]
 
             Nothing ->
-                if modDecl.value.value.trusted then
-                    [ { at = modDecl.start, text = "@trusted" } ]
+                if value.trusted then
+                    [ { at = start, text = "@trusted" } ]
 
                 else
                     []

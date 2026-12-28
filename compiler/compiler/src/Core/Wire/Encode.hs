@@ -748,6 +748,14 @@ moduleEnc m =
     <> repQual 22 (_moduleCandidates m)
     <> repQual 23 (_moduleTrusted m)
     <> repQual 24 (_moduleLemmas m)
+    <> rep 25 proofBudgetEnc (_moduleProofBudgets m)
+
+-- | A proof budget (geng-lang @m4-lemmas.md@ §LM47): the binding, then its
+-- tests, which are never 0.
+proofBudgetEnc :: ProofBudget -> Enc
+proofBudgetEnc (ProofBudget q n) =
+  qual 1 q
+    <> u32 2 n
 
 -- | A @meant@ mark (geng-lang @m4-refine-t1.md@ TO23): its reason, then its
 -- span, absolute, as nothing here is inside an 'Expr'.

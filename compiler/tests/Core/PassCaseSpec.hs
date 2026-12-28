@@ -196,7 +196,8 @@ modul defs =
       Core._moduleMeant = [],
       Core._moduleCandidates = [],
       Core._moduleTrusted = [],
-      Core._moduleLemmas = []
+      Core._moduleLemmas = [],
+      Core._moduleProofBudgets = []
     }
 
 ctorDecl :: Name -> Int -> [Core.Type] -> Core.Ctor

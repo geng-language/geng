@@ -16,11 +16,14 @@ module Geng.Refine.Formula exposing
     , ne
     , not
     , satisfiable
+    , satisfiableWithin
     , splits
     , toSmtLib
     , toString
     , valid
     , validCounted
+    , validCountedWithin
+    , validWithin
     )
 
 {-| Formulas of linear integer arithmetic, and whether one follows from
@@ -38,7 +41,7 @@ learned as an `or` of its own (geng-lang `m4-lemmas.md` §LM45). More tests
 than `branchBudget` answer undecided, as a grey shadow past its budget does.
 
 @docs Formula, lt, le, gt, ge, eq, ne, all, any, not
-@docs Verdict, valid, validCounted, satisfiable, branchBudget
+@docs Verdict, valid, validCounted, satisfiable, branchBudget, validWithin, validCountedWithin, satisfiableWithin
 @docs atoms, cone, holdsAt, splits, toString, toSmtLib
 
 -}
@@ -141,7 +144,9 @@ type Verdict
     | Undecided Cause
 
 
-{-| The most Omega tests one decision makes before it is `Undecided`. -}
+{-| The most Omega tests one decision makes before it is `Undecided`, unless
+its definition's `@proofBudget` gives another (geng-lang `m4-lemmas.md`
+§LM47, Dbee32). -}
 branchBudget : Int
 branchBudget =
     2048
@@ -155,12 +160,24 @@ valid hypotheses goal0 =
     (validCounted hypotheses goal0).verdict
 
 
+{-| `valid` with at most `budget` Omega tests (§LM47). -}
+validWithin : Int -> Array Formula -> Formula -> Verdict
+validWithin budget hypotheses goal0 =
+    (validCountedWithin budget hypotheses goal0).verdict
+
+
 {-| `valid`, and how many Omega tests it took: the checker's unit of work,
 which repeats exactly where its time does not (`GENG_REFINE_PROFILE`,
 geng-lang `m4-investigate.md` I1). 0 when the goal held with no search.
 -}
 validCounted : Array Formula -> Formula -> { verdict : Verdict, tests : Int }
-validCounted hypotheses goal0 =
+validCounted =
+    validCountedWithin branchBudget
+
+
+{-| `validCounted` with at most `budget` Omega tests (§LM47). -}
+validCountedWithin : Int -> Array Formula -> Formula -> { verdict : Verdict, tests : Int }
+validCountedWithin budget hypotheses goal0 =
     let
         -- A conjunct of the goal that is a conjunct of a hypothesis holds
         -- with no search. Left in, its negation is one more branch on every
@@ -182,7 +199,7 @@ validCounted hypotheses goal0 =
     else
         let
             asked =
-                satisfiableCounted (Array.pushLast (Not goal) hypotheses)
+                satisfiableCountedWithin budget (Array.pushLast (Not goal) hypotheses)
         in
         { verdict =
             when asked.answer is
@@ -255,18 +272,24 @@ conjuncts f =
 {-| Whether every one of `fs` can hold at once. -}
 satisfiable : Array Formula -> Answer
 satisfiable fs =
-    (satisfiableCounted fs).answer
+    (satisfiableCountedWithin branchBudget fs).answer
 
 
-satisfiableCounted : Array Formula -> { answer : Answer, tests : Int }
-satisfiableCounted fs =
+{-| `satisfiable` with at most `budget` Omega tests (§LM47). -}
+satisfiableWithin : Int -> Array Formula -> Answer
+satisfiableWithin budget fs =
+    (satisfiableCountedWithin budget fs).answer
+
+
+satisfiableCountedWithin : Int -> Array Formula -> { answer : Answer, tests : Int }
+satisfiableCountedWithin budget fs =
     when gather (Array.map (normal True) fs) { conj = { eqs = [], ineqs = [], nonzero = [] }, ors = [] } is
         Just { conj, ors } ->
             let
                 decided =
-                    decide { conj = conj, ors = ors } [] [] conj (whole ors) branchBudget
+                    decide { conj = conj, ors = ors } [] [] conj (whole ors) budget
             in
-            { answer = decided.answer, tests = branchBudget - decided.left }
+            { answer = decided.answer, tests = budget - decided.left }
 
         Nothing ->
             { answer = Unsat, tests = 0 }

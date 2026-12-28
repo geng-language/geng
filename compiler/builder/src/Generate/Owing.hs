@@ -265,6 +265,7 @@ checkerReads cores =
                     Core._moduleCandidates = filter named (Core._moduleCandidates m),
                     Core._moduleTrusted = filter named (Core._moduleTrusted m),
                     Core._moduleLemmas = filter named (Core._moduleLemmas m),
+                    Core._moduleProofBudgets = filter (named . Core._budgetName) (Core._moduleProofBudgets m),
                     Core._moduleExterns = filter (named . Core.QualName home . Core._binderName . Core._externBinder) (Core._moduleExterns m),
                     Core._moduleSignatures = [sig | sig <- Core._moduleSignatures m, Core._sigBinder sig `elem` binders],
                     -- the ownership checker's, which the refinement checker does not read

@@ -30,8 +30,10 @@ the simulation gate's JS builds again, §LM39 finds the least value a
 product of one value wraps at, §LM40 records the BEAM and native builds
 with devbox's toolchain in WSL, §LM41 puts a call's spaced argument in
 parentheses, §LM42 proves a fold's invariant by induction over its
-turns, §LM43 lets a measure fold an array, and §LM44 plans facts about
-what an array holds.
+turns, §LM43 lets a measure fold an array, §LM44 plans facts about
+what an array holds, §LM45 has the solver learn from a failed branch,
+§LM46 joins two `Bytes` in a predicate, and §LM47 lets a definition give
+its questions more tests, `@proofBudget(n)`.
 
 ## LM1 · The answer
 
@@ -3113,6 +3115,136 @@ What it does not do: an array in a predicate is read only as
 `Bytes.length (runText r)`, is still refused, so `runText r == bytes` and
 `Bytes.length bytes` are related only through the equality's own length
 lemma.
+
+## LM47 · `@proofBudget`: a definition's own budget
+
+Dbee31 made the branch budget 2048, measured on `runsOf`'s proofs. Gilbert
+asked on 2026-12-27 whether a user should be able to raise it: a program can
+meet a question nobody measured, one past 2048 that more tests would decide.
+A number in the compiler cannot be raised from a program, and an environment
+variable raises it for every definition of every package in the build, and
+for one build only, so a package's proof would hold on one machine and not
+on the next.
+
+- **Dbee32 · A definition may give its questions more tests, by
+  `@proofBudget(n)`.** Gilbert's, 2026-12-27: the name, and the number a
+  count of Omega tests, the unit `GENG_REFINE_PROFILE` already counts in
+  (`m4-investigate.md` I1). It is written in the source, so it travels with
+  the package and every build checks the same. It is per definition, as a
+  question is asked of one; a module's or a package's would raise every
+  definition's for the one that needed it. `n` is from 1 to 65536, 32 times
+  the default: past that, a question the checker cannot decide could keep a
+  build searching for hours, and a function of its own with the fact as its
+  refinement is the better way to decide it. It can be lowered as well as
+  raised, which a test of a budget needs.
+
+**Built:**
+- **The grammar** (`Parse/Declaration.hs`, `chompBudgetArg`). The attribute
+  is `@proofBudget(n)`, `n` a whole number, decimal or hex, on a row of its
+  own before an annotated value, or before `@candidate` or `@lemma` and
+  then one (`Decl.Budgeted`, the declaration it is on). Anything else after
+  it is `MISPLACED ATTRIBUTE` (`AttributeProofBudgetNotOnValue`), a fraction
+  or no number `UNFINISHED ATTRIBUTE` (`AttributeBudget`).
+  `Parse.Module.proofBudgets` collects them, `Src._proofBudgets`.
+- **Canonicalization** holds `n` to its range (`Canonicalize.Module.
+  proofBudget`, `mostProofBudget`): outside it is `PROOF BUDGET OUT OF
+  RANGE`, with the number and the range. `Can._proofBudgets` maps each name
+  to its `n`.
+- **Core**: `_moduleProofBudgets`, a `ProofBudget` of a name and its tests,
+  sorted by name, field 25 of `Module` (`schema/geng/core/v7.proto`,
+  `repeated ProofBudget proof_budgets = 25`, a message of `name = 1` and
+  `tests = 2`): a pure addition at an unused tag, so the version stays 7,
+  and a module with none writes no byte. The reader refuses an entry that
+  is not a binding of the module, out of name order, named twice, or out of
+  range. `Core.Pretty` prints them as `-- proof budgets`. Owing's cut keeps
+  the ones it keeps the bindings of. `internal/core-wire` reads and writes
+  it (`Core.ProofBudget`, `proofBudgetOf`, `emitProofBudget`,
+  `ProofBudgetNotABinding`, `ProofBudgetOutOfRange`), and `V7.geng` is
+  `geng generate protobuf`'s from the schema. `harness/wire.py`'s unknown
+  field moves to 26.
+- **The checker.** `Formula.validCountedWithin`, `validWithin` and
+  `satisfiableWithin` take the budget; `validCounted`, `valid` and
+  `satisfiable` are them at `branchBudget`. `State` carries `budget`, the
+  one of the definition being walked, set by `Check.walkAll` for each
+  top-level definition, and `budgets`, each definition's by name: `solve`
+  asks a question with its definition's, and otherwise the walk's, so an
+  obligation raised after a definition's walk keeps its definition's.
+  Every question of the walk takes it: `solve`'s tries, `productBounds`
+  (`productBoundsWithin`), `fixedFactors`, `nearer` (`nearerWithin`), a
+  loop's invariant (`Loops.infer`, `minimal`), `unreachableHere`,
+  `overflowOf` and `knowOneOf`. Two take the default still: `selfEvident`,
+  a formula valid with no hypotheses, and `Semver.implies`, which compares
+  two versions' refinements and has no definition's budget to use.
+- **The message.** An undecided question's reason, past its budget, names
+  the budget it had and says what gives more: "I cannot decide it: the facts
+  here need more cases than I try for one question (2048 tests). A test of
+  the values it is about just before it, or a function of its own with the
+  fact as a refinement, can settle it. Failing those, `@proofBudget` above
+  the definition gives each of its questions more tests, up to 65536." It
+  was the one reason worded apart (`Error.geng`'s `reason == ""`), and is
+  now one of `undecidedReason`'s. `GENG_REFINE_PROFILE`'s header says a
+  question's budget is 2048 "or its definition's @proofBudget".
+- **The formatter.** `Compiler.Parse.Declaration` reads the attribute
+  (`ProofBudget_`, `budgetParser`) and keeps `proofBudget = Just { tests,
+  nextAt }` on the value, `tests` as written; `MakeLogical.attributeOf`
+  writes it as a row of its own above the rest (`attributesAt`);
+  `Compare` and `geng generate ast`'s JSON (`"proofBudget"`, with
+  `corpus/ast` re-recorded, the version kept at 1 as §LM13 and §LM20 kept
+  it) carry it, and the CLI's `ShiftPositions` moves its `nextAt`. The
+  fuzzer's generator (`gen-random.py`, `budget_rng`) writes one above some
+  signed values, candidates and lemmas.
+- **Help**: `refinements.md`'s "More tests for one definition:
+  `@proofBudget`", which says to try a test or a helper's promise first,
+  since a budget only lets a question take longer; its error example and
+  profile paragraph, which still said 1024, say 2048.
+
+**Measured:**
+- `refine/proof-budget`, new: eight values, each an `if` of 0 or 1, summed
+  and promised to be at least 0. Seven are proved within the default (2,363
+  tests for all seven's questions). Eight are undecided at 2048 (6,737 tests,
+  every retry included) and proved under `@proofBudget(3000)` and
+  `@proofBudget(4096)` (5,190 tests), and nine under `@proofBudget(16384)`
+  (a probe, `pbsum`). The case has seven, eight, and eight under
+  `@proofBudget(4096)`; `errors.txt` holds eight's one error, the message
+  above.
+- `Test.Formula`: the same eight at the formula layer are undecided within
+  16 tests, having taken the 16, undecided within 2048, and proved within
+  4096, past 2048; `validCounted` takes what `validCountedWithin
+  branchBudget` takes.
+- A budget lowered can turn a proof into a refutation, not only an
+  undecided answer: rt7's `runsOf` (§LM46's probe), under
+  `@proofBudget(1024)`, keeps only its loop's length invariant, `the turns
+  <= Bytes.length bytes && Array.length acc.text <= the turns`; the
+  contents conjunct's step is undecided within 1024 tests, and the result,
+  `runText r == bytes`, is then refuted from the facts left, in 45 s. A
+  global `branchBudget` of 1024 (`try.sh 6 96 1024`) gives the same lines,
+  word for word: §LM46's "undecided at 1024" was the step's, and the result
+  was refuted. At 2048, restored, the invariant has all three conjuncts and
+  the result is proved, in 104 s. A refutation is only ever of the facts the
+  checker kept.
+- the gates: wire, against the second codec, its unknown field now 26, in
+  889 s; proto 32/32; core-golden 277 items, no Core moved, since a module
+  with no budget writes no byte; refine 159/159 in 1370 s, `proof-budget`
+  new and `errors` re-recorded; oracle 143/143, 19,674 questions against
+  Z3, in 775 s; run on geng-hs 456 pass, 60 skip of 516, with the two new
+  reject cases, `reject/proof-budget-misplaced` and
+  `reject/proof-budget-range`; the compiler's cabal tests 571 examples, 0
+  failures; fmt-fuzz 8 of 8 fuzzers, 0 findings, since the syntax changed.
+  docs failed at first on `help/width`: `@proofBudget`'s example signature
+  is 91 columns, and the formatter keeps a refinement on one line, so it is
+  in `WIDE_SOURCE` with the others; then 71/71 in 640 s. fmt failed at
+  first on four sources of this change not formatted; formatted, it is 277
+  items with no Core changed, in 2220 s, and suite-refine (357/357) and
+  `proof-budget` were run again after. suites: refine 357, compiler 570,
+  format 409, format-cli 92, each count moved by the new tests
+  (`harness/suites.py`). The rest are not run: the change is the grammar,
+  Core's one new field, the checker and the formatter, and no other gate
+  reads a budget.
+
+What it does not do: a budget is a definition's, not a question's or a
+module's; a `@proofBudget` on a local definition, a type or a port is
+refused. It changes how long a question may take, never what is proved:
+the same question is proved or not at every budget past the tests it takes.
 
 ## Dbee1 · Beelink1's work is on `proofs`, its decisions `Dbee<N>`
 

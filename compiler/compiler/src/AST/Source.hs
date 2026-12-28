@@ -286,7 +286,11 @@ data Module = Module
     -- | The values declared under @\@lemma@ (geng-lang @m4-lemmas.md@
     -- §LM20): a fact proved, answering @{}@. One under @\@lemma \@trusted@
     -- is in '_trusted' as well.
-    _lemmas :: [A.Located Name]
+    _lemmas :: [A.Located Name],
+    -- | The values declared under @\@proofBudget(n)@ (geng-lang
+    -- @m4-lemmas.md@ §LM47, Dbee32), each with the most Omega tests one
+    -- question of its check may take, as written.
+    _proofBudgets :: [(A.Located Name, A.Located Integer)]
   }
   deriving (Show)
 
@@ -298,7 +302,7 @@ unnamed =
   Name.fromChars "_"
 
 getName :: Module -> Name
-getName (Module maybeName _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) =
+getName (Module maybeName _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) =
   case maybeName of
     Just (A.At _ name) ->
       name
