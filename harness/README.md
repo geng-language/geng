@@ -359,6 +359,14 @@ prints diffs, and `--show CASE` and `--show-errors CASE` print a case's report
 and errors as they are now, which is how each file is checked by hand before
 it is written.
 
+Each case is also built as a package (`harness/as_package.py`,
+`docs/m4-test-gaps.md` §TG6.11): `Main` is its one exposed module, with
+`main` renamed `program` and documented as a package's rules ask, and
+`geng package validate` must refuse it exactly when `geng make` in the
+package does, with the same errors. Those must have the headers of the
+case's `errors.txt`. A case that uses `Debug` is skipped, since a package may
+not, and its line says so.
+
 `GENG_REFINE_JSON` has the CLI write the same goals as JSON, for tools
 (`m4-refine-wrap.md` §WR10, Dgmk10). For every case the gate holds it to the
 report: it parses, is version 1, and has one goal for each line, in order,
@@ -468,6 +476,14 @@ colour, and `GENG_OWN_REPORT` the checker's lines; the errors must equal the
 case's authored `errors.txt`, empty for a case the checker accepts, and the
 lines of the case's own modules its `lines.txt`. A case with errors must be
 refused, with the errors on its output, and one without must build.
+
+Each case is also built as a package (`harness/as_package.py`,
+`docs/m4-test-gaps.md` §TG6.11): `Main` is its one exposed module, with
+`main` renamed `program` and documented as a package's rules ask, and
+`geng package validate` must refuse it exactly when `geng make` in the
+package does, with the same errors. Those must have the headers of the
+case's `errors.txt`. A case that uses `Debug` is skipped, since a package may
+not, and its line says so.
 
 Every case is built twice with a `GENG_HOME` the gate makes afresh, and the
 second build, which reads each module's check from its record (§OW26), must

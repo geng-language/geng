@@ -70,6 +70,13 @@ is written `<work>` wherever it shows.
 front end's first build through `build_front_end.sh` unchecked, and nothing
 else: `power-bases`, a refused case, is built with it set, to `1` and to the
 fork's own directory, and must be refused both times.
+
+**Each case as a package** (`as_package.py`, `m4-test-gaps.md` §TG6.11). Each
+case is also made a package, `Main` its one exposed module, renamed and
+documented as a package's rules ask, and `geng package validate` there must
+refuse exactly when `geng make` there does, with the same errors, which must
+be the case's `errors.txt`'s headers. A case that uses `Debug` is skipped and
+says so.
 """
 
 from __future__ import annotations
@@ -84,6 +91,8 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import as_package
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -678,6 +687,8 @@ def main() -> int:
     # the cases' own builds
     pool = ThreadPoolExecutor(max_workers=4)
     everything = {case: pool.submit(every_module, case) for case in cases}
+    # and each as a package, validate held to make (as_package.py, §TG6.11)
+    packaged = {case: pool.submit(as_package.agrees, case, WORK / "as-package" / case.name, FORK, semver_env(WORK)) for case in cases}
     for case in cases:
         text, errors = report(case)
         if text is None:
@@ -756,12 +767,17 @@ def main() -> int:
                         print(f"  only walking every module: {g}")
                     for g in sorted(extra):
                         print(f"  only by default: {g}")
+        kind, why = packaged[case].result()
+        if kind == "FAIL":
+            differs.append("as a package: " + why.splitlines()[0])
+            if args.verbose:
+                print(why)
         if differs:
             print(f"[ FAIL ] {case.name}: " + ", ".join(differs))
             failed.append(case.name)
         else:
             refused = errors.count("\n-- ") + (1 if errors.startswith("-- ") else 0)
-            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors")
+            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors" + (f"; as a package, skipped: {why}" if kind == "skip" else ""))
             if (case / "checks-core").exists():
                 recorded = record_core(WORK / case.name / "core-fingerprint")
                 if recorded:

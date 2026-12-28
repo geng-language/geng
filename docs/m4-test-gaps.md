@@ -695,3 +695,44 @@ again: their backend runs would need recordings of their own.
 
 0.1_fixes has all three bugs: `CacheClean`, `DocsHtml`'s `packages.json`
 and `writeVersion`'s `writeFile`. They are not ported, unless asked.
+
+### TG6.11 · P10: validate gives make's verdict (2026-12-28, on gmktec7)
+
+`geng package validate` and `geng make` reach the checkers by two paths.
+`validate` builds the exposed modules in the backend's own validate command,
+and `make` goes through the front end's build. P10 asks that, for every
+`refine` and `own` case set up as a package, `validate` refuses exactly when
+`make` does.
+
+`harness/as_package.py` makes each case a package. `Main` is its one exposed
+module, and it reaches the others. A package's rules ask for three changes,
+and none of them moves what a checker reads:
+
+- `main` is a `Task`, which a package may not expose (BAD MAIN TYPE), so it
+  is renamed `program`, on its own lines;
+- the module comment gains an `@docs` line, or `Main` gains a comment
+  holding one (DOCS MISTAKE);
+- an exposed value with no comment of its own gets one (NO DOCS).
+
+The package gets a README and a LICENSE, and its 1.0.0 is tagged and
+published, as `refine.py`'s package cases are. Then:
+
+- `make` in the package must refuse exactly when the case's `errors.txt` is
+  not empty, with its errors' headers;
+- `validate` must print `make`'s errors exactly. Both build the same copy,
+  so the errors' lines are the same.
+
+`refine.py` and `own.py` run it for every case beside their own builds.
+
+**What it found.** Over the 136 cases (105 `refine`, 31 `own`), 134 agree,
+both refused and accepted. No checker verdict differs between the two paths.
+The other two, `refine/explain` and `refine/results`, call `Debug`, which
+`validate` refuses in any package (DEBUG IN A PACKAGE) before anything else.
+They are skipped, and their lines say why.
+
+**It can fail.** `own/twice` with its `errors.txt` emptied fails: make
+refuses where the case is accepted. `refine/explain` with the `Debug` skip
+taken out fails: validate's errors are not make's.
+
+`resolve` already compares `bootstrap.js` with the front end, and P11's
+rehearsal runs that at two more versions.
