@@ -132,7 +132,7 @@ rule). The plain `D<N>` numbers up to D1102 stay, and no machine adds more.
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. Twenty-three gates in all, each with its section in
+observable output. Twenty-three gates, and two more before a release, each with its section in
 `harness/README.md` (which says what it holds and why):
 
 | gate | holds |
@@ -158,8 +158,11 @@ observable output. Twenty-three gates in all, each with its section in
 | `outputs` | every accept case's source map and every reject case's `--report=json`, parsed strictly and held to the source |
 | `rehearse` | `resolve`, `docs`, `simulation` and `cache` at two versions no release has had, and the version written only where `set-version.py` writes it |
 | `fmt-fuzz` | the formatter's fuzzers, 35 minutes: only when Geng's syntax changed |
+| `gen` | release set: 200 generated programs on geng-hs, geng-beam, geng-c with Core.Lint |
+| `semver-oracle` | release set: `geng package diff` held to a consumer of every exposed thing |
 
-`./harness/gates.py` runs them all (`suites` alone first, since some suites
-time themselves), each into `.harness-work/gates/<gate>.log`; `--remote
+`./harness/gates.py` runs them all but the release set (`suites` alone first,
+since some suites time themselves; `--release` adds `gen` and `semver-oracle`,
+which run before a release, Dgmk139), each into `.harness-work/gates/<gate>.log`; `--remote
 gmktec7` runs them there. A change that moves any of them without an
 explanation in the same commit is not finished.

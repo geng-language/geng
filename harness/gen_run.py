@@ -7,7 +7,7 @@ writes them, on `run.py`'s targets (`docs/m4-test-gaps.md` §TG6.12).
 Each DIR holds `src/Case.geng` and `expected.txt`. `--lint` sets
 `GENG_CORE_LINT`, so Core.Lint checks the Core after every pass. The
 workspaces are `.harness-work/gen-run/<target>/`. It prints each target's
-count and every case that did not pass."""
+count and every case that did not pass, and exits 1 if any did not."""
 import argparse, os, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -29,6 +29,7 @@ if a.lint:
     os.environ["GENG_CORE_LINT"] = "1"
 cases = [run.Case(kind="accept", name=Path(d).name, path=Path(d).resolve(), meta={}) for d in a.dirs]
 root = REPO / ".harness-work" / "gen-run"
+failed = 0
 for tname in a.t:
     target = run.TARGETS[tname]
     why = target.available()
@@ -51,7 +52,9 @@ for tname in a.t:
     target.finish()
     bad = [r for r in results if r.status not in (run.PASS, run.SKIP)]
     print(f"{tname}{' --optimize' if a.optimize else ''}: {len(results) - len(bad)}/{len(results)} pass in {time.time() - started:.0f}s", flush=True)
+    failed += len(bad)
     for r in bad:
         print(f"  {r.status} {r.case.name}: {r.detail[:300]}")
         if r.diff:
             print("    " + r.diff[:1500].replace("\n", "\n    "))
+sys.exit(1 if failed else 0)

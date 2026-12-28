@@ -42,6 +42,9 @@ Each release's notes, with what it adds and what it breaks, are in
   generate docs --html` are both kept and listed.
 - Fixed: `geng package bump` replaces `geng.toml` whole, so a failed write
   leaves the old one.
+- Fixed: `geng package diff`, `bump` and `validate` call it MAJOR when a type
+  of a module the package does not expose, which an exposed function
+  returns, loses an instance such as `Eq`.
 - Fixed: a source map holds each source's text exactly, past ASCII too, and
   credits code inlined or specialized from another module to that module's
   lines; a module of a project's own with a standard module's name is a source

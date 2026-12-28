@@ -53,7 +53,9 @@ case is one. The repository git fetches from is a bare clone holding only
 has a cache of its own, since the package cache keeps a version's clone by its
 number. `old/` and `new/` hold modules only that version has, and `name.txt`
 the package's name when it is not `example.com/refined`: only a first-party
-package may declare a class (`releasing.md` §RL23).
+package may declare a class (`releasing.md` §RL23). `unexposed.txt` names
+modules of `src/`, `old/` or `new/` the package does not expose, one a line
+(`m4-test-gaps.md` §TG6.14, Dgmk138).
 
 **The package cases** (§RF30, D858–D861). Each `corpus/refine/package/<case>/`
 is a package's one module, `Refined.geng`, and an application's `Main.geng`
@@ -294,11 +296,13 @@ def semver(
     package = package.replace('"example.com/refined"', json.dumps(name))
     (repo / "geng.toml").write_text(package)
     (repo / ".gitignore").write_text(".geng/\ngeng.lock\n")
+    # modules the package has and does not expose (Dgmk138)
+    unexposed = set((case / "unexposed.txt").read_text().split()) if (case / "unexposed.txt").exists() else set()
     if (case / "src").is_dir():
         # modules both versions have beside `Refined`, exposed too, since a
         # package compiles only what its exposed modules reach
         shutil.copytree(case / "src", repo / "src", dirs_exist_ok=True)
-        shared = sorted(p.stem for p in (case / "src").glob("*.geng"))
+        shared = sorted(p.stem for p in (case / "src").glob("*.geng") if p.stem not in unexposed)
         package = package.replace('exposed = ["Refined"]', "exposed = " + json.dumps(["Refined", *shared]))
         (repo / "geng.toml").write_text(package)
 
@@ -310,7 +314,7 @@ def semver(
                     stale.unlink()
             if (case / which).is_dir():
                 shutil.copytree(case / which, repo / "src", dirs_exist_ok=True)
-            exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))})
+            exposed = sorted({"Refined", *(p.stem for p in (repo / "src").glob("*.geng"))} - unexposed)
             (repo / "geng.toml").write_text(re.sub(r"(?m)^exposed = .*$", lambda _: "exposed = " + json.dumps(exposed), package))
         shutil.copy(case / f"{which}.geng", repo / "src" / "Refined.geng")
 

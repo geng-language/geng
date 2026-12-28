@@ -376,6 +376,7 @@ def main():
             print(f"[ {mark:^4} ] {name}: the consumer {'breaks' if r['after'] else 'builds'}, diff says {said}")
             if said is None:
                 print(r["diff_text"][-1500:])
+    print(f"semver-oracle: {len(todo)} changes, {holes} where diff falls short of the consumer")
     return 1 if holes else 0
 
 

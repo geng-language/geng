@@ -397,7 +397,9 @@ both versions keep and expose beside `Refined`, and a `platform.txt` whose lines
 naming, so the module's targets change while the package's do not (Dgmk49).
 `old/` and `new/` hold modules only that version has, and `name.txt` the
 package's name when it must be a first-party one, to declare a class
-(`semver/every-change`, `semver/classes`; `releasing.md` §RL23).
+(`semver/every-change`, `semver/classes`; `releasing.md` §RL23). `unexposed.txt`
+names modules the package has and does not expose, whose types an exposed
+signature may name (`semver/hidden-type-loses-eq`, Dgmk138).
 
 The cases in `corpus/refine/package/` are a package and an application that
 lists it by path (§RF31, D858–D861). The package is committed, tagged and
@@ -1248,6 +1250,15 @@ node .harness-work/coverage/tool/app render text .harness-work/coverage/merged.j
 Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 ## Running the gates together
+
+### The release set (Dgmk139, 2026-12-28)
+
+Two gates are for a release, not for every change: `gen`, the generated
+programs (`gen.py`: 200 of seed 3 on `geng-hs`, `geng-beam` and `geng-c` with
+`Core.Lint`, about 40 minutes at `-j 3`, §TG6.12), and `semver-oracle`
+(`semver_oracle.py`, about 90 s, §TG6.13). `gates.py` leaves them out unless
+`--release` asks for the set or `-g` names one. `./harness/gen.py --seed N
+--count M` is the long run on new seeds.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the

@@ -902,3 +902,52 @@ edit from a list, not drawn.
 
 Either way, the oracle's three HOLE lines become `ok`, and the three changes
 become semver cases in `corpus/refine/semver/`.
+
+### TG6.14 · Dgmk138 and Dgmk139: `diff` follows a hidden type, and a release set of gates (2026-12-28, on gmktec7)
+
+Gilbert chose §TG6.13's first fix, and asked for the generator as a gate run
+before a release and not on every commit.
+
+**Dgmk138 · `diff` compares the instances of a hidden type an exposed
+signature names.** A build for comparing versions (`KeepDocsAndCore`, which
+`diff`, `bump` and `validate` use) now also makes the documentation of each
+module the package does not expose, leniently, since such a module owes no
+doc comments. `Build.withHiddenInstances` then gives each exposed module the
+instances, derived and declared, of every unexposed type its signatures name
+(values, aliases, constructors' arguments, operators and class methods),
+followed through an unexposed module's aliases. A type named by two exposed
+modules goes with the first by name. `Deps.Diff` compares them as any
+other instance, so a lost one is MAJOR and a gained one MINOR; one that moves
+from one exposed module to another is not lost, since a removal is checked
+against the whole package's instances. The published documentation is
+unchanged: `KeepDocs` and `WriteDocs` make none for an unexposed module.
+
+`semver_oracle.py` now gives 28 `ok` and 4 `OVER`, and no `HOLE`. The three
+changes are semver cases, each MAJOR:
+
+| case | `diff` says, under `Refined` |
+|---|---|
+| `hidden-type-loses-eq` | removed: `instance Basics.Eq Hidden.Shape`, and `Ord` and `Inspect` |
+| `hidden-type-made-opaque` | the same three, removed |
+| `hidden-instance-lost` | removed: `instance Basics.Eq Hidden.Shape`, which `Hidden` declared |
+
+`refine.py`'s semver cases gain `unexposed.txt`, the modules of `src/`,
+`old/` or `new/` the package does not expose. Before the fix, the oracle gave
+these three changes HOLE: `diff` said PATCH.
+
+**Dgmk139 · A release set of gates.** `gates.py` holds two gates it leaves
+out unless `--release` or `-g` names them:
+
+- `gen` (`harness/gen.py`): 200 programs of seed 3 from `gen_programs.py`,
+  on `geng-hs`, `geng-beam` and `geng-c` with `Core.Lint`; `--seed` and
+  `--count` make the long run on new seeds;
+- `semver-oracle` (`semver_oracle.py`).
+
+`gen_run.py` now exits 1 when a case does not pass, which a gate needs.
+
+**The gates.** `refine` 148/148 (145 before: the three cases), `own` 35,
+`resolve` 37, `docs` 91, `cache` 288, `fmt`, and `simulation` 84 (run again
+alone: under load its "each way a run ends" search stopped at 497 of 729
+runs). The release set: `semver-oracle` 32 changes and no hole, and `gen`
+200/200 on each of `geng-hs` (305 s), `geng-beam` (641 s) and `geng-c`
+(1285 s) at `-j 3`, 2269 s in all beside the others.
