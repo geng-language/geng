@@ -1215,6 +1215,18 @@ of `run.py`'s targets, with `--lint` setting `GENG_CORE_LINT`:
 A program is the same for the same seed. `--split` is the first step in
 shrinking a failure: each row becomes a case of its own, with its helpers.
 
+## A semver oracle: `semver_oracle.py`
+
+`./harness/semver_oracle.py [FILTER...]` holds `geng package diff` to a
+consumer (`docs/m4-test-gaps.md` §TG6.13, P9's survey). It is a tool, not a
+gate. One package is published at 1.0.0, and an application that lists it
+by path uses everything it exposes every way the tool knows. Each of a list
+of changes is applied, the consumer built again and `diff` asked. A line is
+`ok` when `diff` gives the consumer's verdict (MAJOR when it stops building,
+MINOR when the change only adds), `HOLE` when the consumer broke and `diff`
+said less, and `OVER` when `diff` said MAJOR and this consumer still built.
+It exits 1 on a `HOLE`, and takes about 85 s.
+
 ## What the tests run: `coverage.py`
 
 `./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It

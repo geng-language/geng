@@ -821,3 +821,84 @@ pre-pass and 1042 post-pass modules (401 and 1041 before: the new case),
 `suites` 61/61 and `simulation` 84. `fmt` found two of §TG6.10's sources not
 formatted, `DocsHtml.geng` and the install simulation's `Simulations.geng`;
 they are formatted here, with no change but layout.
+
+### TG6.13 · P9's survey: a semver oracle made of the compiler (2026-12-28, on gmktec7)
+
+P9 asks that `geng package diff` say MAJOR exactly when a consumer that uses
+every exposed thing every way stops building, and MINOR when the change only
+adds. This survey built such an oracle, by hand rather than generated, and
+it found a hole.
+
+**The tool.** `harness/semver_oracle.py` has one package of three modules:
+
+- `Refined`, exposed: a custom type with its constructors, an opaque type
+  with an `Eq` instance, a record alias, a type with a parameter, an
+  instance, and values plain, polymorphic, over an extensible record, and
+  returning a type of `Hidden`'s;
+- `Classes`, exposed: a class;
+- `Hidden`, not exposed: a type with its constructors, and its instance of
+  `Classes`' class.
+
+The consumer is an application that lists the package by path. It matches
+every constructor without a wildcard, makes each one, uses one as a
+function, compares with `==`, uses a type as a `Dict` key, annotates each
+value at its old type, passes a bigger record to the extensible one, calls
+methods at the package's instances, and does all of that to the value of
+`Hidden`'s type, which it cannot name. Each of 32 changes is published as
+1.0.0 then changed, and then the consumer is built again and `geng package
+diff 1.0.0` asked. The consumer is the judge, and one run takes 85 s.
+
+**What it found.** 25 agree: values added, removed and retyped, a variable
+renamed, a record closed, constructors added and removed, a type made
+opaque, an opaque type's inside changed (even to hold a function), its
+instance removed, alias fields, type parameters added and renamed, method
+types, instances added and removed, a module added, and the doc comments.
+
+Three are holes, all the same one. A type in a module the package does not
+expose, reached through an exposed value, lost something the consumer used,
+and `diff` said "No API changes detected, so this is a PATCH change":
+
+| change in `Hidden` | the consumer's error |
+|---|---|
+| its type gains a field that is a function | NO INSTANCE for `==` and for the `Dict` key |
+| its constructors are hidden, behind a function | NO INSTANCE for `==` and for the `Dict` key |
+| its instance of `Classes.Area` removed | NO INSTANCE for `Classes.area` |
+
+A consumer cannot name the type, but it has the type's derived `Eq`, `Ord`
+and `Inspect` (`classes.md` §2.1: a type with its constructors exposed by
+its module derives them) and its declared instances. `diff` reads the
+documentation, and that covers exposed modules only. Where an exposed type
+wraps the hidden one, `type Wrapped = Wrapped Hidden.Shape`, `diff` does say
+MAJOR, and names the three derived instances `Wrapped` lost, so the instances
+of exposed types are covered.
+
+Four say more than this consumer needs, and none is wrong:
+
+- a value generalized (`Array a -> Int` to `b -> Int`) and an alias written
+  out where it is used: `diff` compares the text of a type, so a type that
+  means the same, or more, is a change;
+- a constraint added (`Ord a =>`): it breaks a use at a type without `Ord`,
+  which this consumer does not make;
+- a method added to a class: it breaks an instance outside the package, and
+  only the toolchain's packages may declare instances now.
+
+**What is missing,** against P9 as proposed: the consumer is written by
+hand for one package, not generated from the old version's documentation;
+there are no operators, no type with a refinement, and no ownership
+contract, which the corpus's semver cases cover; and a change is a text
+edit from a list, not drawn.
+
+**The fix is a decision** (Gilbert's), between two:
+
+1. `diff` also compares the instances, derived and declared, of every type
+   of an unexposed module that an exposed signature names, as it compares
+   an exposed type's. A hidden type then loses `Eq` as `Wrapped` does, as a
+   MAJOR change.
+2. `validate` refuses an exposed signature that names a type of an
+   unexposed module, so there is no type a consumer has but cannot see. It
+   is simpler, and the documentation, which today cannot link
+   `Hidden.Shape`, has every type it shows. A package that does this now
+   must expose the module, or wrap the type.
+
+Either way, the oracle's three HOLE lines become `ok`, and the three changes
+become semver cases in `corpus/refine/semver/`.
